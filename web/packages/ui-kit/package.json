@@ -17,6 +17,7 @@
     "./forms": "./src/forms.ts",
     "./shooting": "./src/shooting.ts",
     "./endphase": "./src/endphase.ts",
+    "./codex": "./src/codex/index.ts",
     "./ui-kit.css": "./src/ui-kit.css"
   },
   "scripts": {

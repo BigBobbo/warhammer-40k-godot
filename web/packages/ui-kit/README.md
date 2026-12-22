@@ -46,6 +46,39 @@ Two more builders:
 
 Show any of them with `mountPrompt` / `hud.prompt`.
 
+## Codex prompts
+
+Faction sessions add `src/codex/<faction>.ts` and one import line in
+`src/codex/all.ts`. A module is registered with
+`registerCodexPrompts({ id, requests?(ctx, state), fromResult?(ctx, state, action, result) })`
+and can provide:
+
+- `requests`: its pending prompts, shown after the stratagem window and the
+  secondary interactions, before the phase's own prompts.
+- `fromResult`: tried before the core result prompts.
+
+Rules for modules:
+
+- Every option must be an action the engine accepts. Check with
+  `engineAccepts` or `engineValidate` from `forms.ts`.
+- A module that throws is skipped; its error is logged.
+
+## End Phase
+
+The HUD sends the phase bar's End through `endPhaseRequest`, which ports
+Godot's `_phase_action_needs_confirm`:
+
+| Phase | What is asked first |
+|---|---|
+| Command | battle-shock warning when tests are left |
+| Deployment | deployment summary |
+| Shooting | shooting summary |
+| Fight | end-of-fight confirm in the Fight step, once every eligible unit has fought |
+| Scoring, Movement, Charge | plain confirm |
+| Formations, roll-offs | none |
+
+Pass `confirmEndPhase: false` to `mountHud` to skip it.
+
 ## Board moves (agreed with @w40k/board)
 
 A `'board'` prompt option carries a `BoardMove`. These are pile in,

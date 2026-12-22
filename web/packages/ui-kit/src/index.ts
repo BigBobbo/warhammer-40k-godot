@@ -13,3 +13,6 @@ export * from './hud.ts';
 export * from './forms.ts';
 export * from './shooting.ts';
 export * from './endphase.ts';
+export { registerCodexPrompts, unregisterCodexPrompts, codexPromptModules } from './codex/index.ts';
+export type { CodexPromptModule } from './codex/index.ts';
+import './codex/all.ts';

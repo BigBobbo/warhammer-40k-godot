@@ -21,6 +21,7 @@ import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
+import { codexRequestFromResult, codexRequests } from './codex/index.ts';
 import { attackAssignmentRequest, consolidateRequest, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
@@ -227,7 +228,7 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
 /** Every decision the state waits on, the open window first. */
 export function pendingRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   const w = windowRequest(state);
-  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available)];
+  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available)];
 }
 
 /**
@@ -243,6 +244,8 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
   if (!isDict(result)) return null;
   // Shooting's own pauses (staged hits / wounds with the engine's re-roll gate, next weapon, saves).
   if (ctx !== undefined) {
+    const codex = codexRequestFromResult(ctx, state, action, result);
+    if (codex !== null) return codex;
     const shot = shootingRequestFromResult(ctx, state, result);
     if (shot !== null) return shot;
   }
