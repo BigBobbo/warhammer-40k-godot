@@ -275,6 +275,44 @@ function clearTryDatFlags(rt: FightRt, scope: string): Change[] {
   return out;
 }
 
+/**
+ * Replay (Godot oracle gap, GODOT DEFECT Y6-4): the action that completes FIGHT is never recorded.
+ * During the Consolidate step (12.07) the last unit's AI CONSOLIDATE completes the phase: the
+ * phase step then carries its model moves, and the action is rebuilt from them (movement keys as
+ * the AI sends them: model index, "<attached unit>:<index>" for a leader). Otherwise — and when the
+ * moves cannot be tied to one unit — the AI ended the step with END_FIGHT (END_CONSOLIDATION is the
+ * same step end while consolidating).
+ */
+export function fightUnrecordedCompletion(_ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null {
+  const L = (state.phase_state?.[SECTION] ?? {}) as Dict;
+  if (Number(L.consolidation_step_11e ?? 0) !== STEP_ACTIVE) return { type: 'END_FIGHT' };
+  const moved: { [uid: string]: { [idx: string]: { x?: number; y?: number } } } = {};
+  for (const c of step.changes) {
+    const m = /^units\.([^.]+)\.models\.(\d+)\.position(?:\.(x|y))?$/.exec(String(c.path));
+    if (m === null || c.op !== 'set') continue;
+    const at = ((moved[m[1]] ??= {})[m[2]] ??= {});
+    if (m[3] === undefined) {
+      const v = (c.value ?? {}) as Dict;
+      at.x = Number(v.x);
+      at.y = Number(v.y);
+    } else at[m[3] as 'x' | 'y'] = Number(c.value);
+  }
+  const ids = Object.keys(moved);
+  if (ids.length === 0) return { type: 'END_FIGHT' };
+  const units = (state.units ?? {}) as Dict;
+  const headOf = (uid: string): string => String(get(units[uid] ?? {}, 'attached_to', '') || uid);
+  const head = headOf(ids[0]);
+  if (!ids.every((u) => headOf(u) === head)) return { type: 'END_FIGHT' };
+  const movements: Dict = {};
+  for (const uid of ids) {
+    for (const [idx, p] of Object.entries(moved[uid])) {
+      const cur = (get(((units[uid] as Dict)?.models ?? [])[Number(idx)] ?? {}, 'position', {}) ?? {}) as Dict;
+      movements[uid === head ? idx : `${uid}:${idx}`] = { x: p.x ?? Number(cur.x), y: p.y ?? Number(cur.y) };
+    }
+  }
+  return { type: 'CONSOLIDATE', unit_id: head, movements, player: Number(get(units[head] ?? {}, 'owner', 0)) };
+}
+
 const inner: PhaseHandler = {
   phase: FIGHT,
   actionTypes: new Set(FIGHT_ACTIONS),
@@ -329,12 +367,7 @@ const inner: PhaseHandler = {
     }
   },
   shouldComplete: () => false,
-  /**
-   * Replay (Godot oracle gap, GODOT DEFECT Y6-4): the action that completes FIGHT is never recorded.
-   * The AI ends every step with END_FIGHT (END_CONSOLIDATION is the same step end
-   * while consolidating), so the completing action is END_FIGHT.
-   */
-  unrecordedCompletion: () => ({ type: 'END_FIGHT' }),
+  unrecordedCompletion: fightUnrecordedCompletion,
 };
 
 /** The Fight phase handler (FightPhase + BasePhase windows); the kill-scan tail runs outside the window wrapper. */
