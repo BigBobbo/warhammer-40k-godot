@@ -272,6 +272,7 @@ function clearRerollPause(tx: Tx): void {
 export function applyInsaneBravery(ctx: EngineContext, state: State, tx: Tx, unitId: string, _stratResult: Dict): ProcessResult {
   const unit = unitOf(state, unitId);
   const name = unitName(unit, unitId);
+  // GODOT DEFECT Y2-2: no duplicate check; the raw (not effective) Leadership below.
   setL(tx, '_units_tested', [...L(state)._units_tested, unitId]);
   setL(tx, '_units_auto_passed', [...L(state)._units_auto_passed, unitId]);
   ctx.logger.info(`CommandPhase: ${name} AUTO-PASSED battle-shock test via INSANE BRAVERY!`);

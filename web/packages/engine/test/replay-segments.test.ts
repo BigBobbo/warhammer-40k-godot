@@ -65,13 +65,13 @@ for (const file of CF) {
     assert.equal(ftr.actionsReplayed, ftr.actions);
     assert.equal(ftr.exitPhase, Phase.SCOUT);
 
-    // SCOUT: auto-completes into COMMAND (2.11). COMMAND's entry calls the secondary-mission
-    // port (item 2.10, not wired yet): without it the entry stops there, naming the item;
+    // SCOUT: auto-completes into COMMAND (2.11). COMMAND's entry runs the secondary deck (Y1) and calls the
+    // 11e primary half (item 2.10, not shipped yet): without it the entry stops there, naming the item;
     // with the recorded 2.10 stand-in the COMMAND entry hits Godot's hash point exactly.
     const scout = one(plain, Phase.SCOUT);
     assert.equal(scout.status, 'stopped', formatSegment(scout));
     assert.equal(scout.stop?.reason, 'unported_rule', formatSegment(scout));
-    assert.match(scout.stop!.detail, /2\.10 secondary \/ primary missions .*SecondaryMissionManager\./, formatSegment(scout));
+    assert.match(scout.stop!.detail, /2\.10 secondary \/ primary missions .*MissionManager\.on_turn_start_11e/, formatSegment(scout));
     assert.equal(scout.exitPhase, Phase.COMMAND);
     assert.ok(scout.entry.rngCounter! >= 1, 'after the first-turn roll-off');
     const scoutRm = recordedMissions(source);

@@ -87,3 +87,10 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `apply_hit_bits` / `apply_wound_bits` merge `_cus11e_codex()`, `_sw11e_codex()` and `_sm11e_codex()` implementations whose Godot signatures differ (Custodes melee wound bits also take strength / toughness, hit bits take `board`); the hook signature carries `[bits, attacker, target, is_melee, ledger]` only.
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
+
+## From item 2.11 (Command phase, session Y2)
+Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/`.
+
+35. **Y2-1** A failed battle-shock test paused for a Command Re-roll decision (`_awaiting_reroll_decision`) does not block other actions: `validate_action` accepts END_COMMAND (and other tests) meanwhile. END_COMMAND's auto-resolve then rolls the paused unit's test AGAIN (it is not in `_units_tested` yet) — a free re-roll — and leaves the pause flags set on a dead phase. The AI always answers the pause first, so no recording reaches it. `src/phases/command/phase.ts` (`validateCommand`).
+36. **Y2-2** `_apply_insane_bravery` appends to `_units_tested` / `_units_auto_passed` without the duplicate check the other paths use, and reports the raw `meta.stats.leadership` instead of the effective Leadership (`_get_effective_leadership`) in its phase-log entry and result. Display only. `src/phases/command/battle-shock.ts`.
+37. **Y2-3** At 11e the Command phase still dispatches USE_NEW_ORDERS (and offers it in `get_available_actions`) through the 10e `new_orders` stratagem, which StratagemManager refuses at 11e ("NEW ORDERS was retired"): the action is dead at 11e; the 11e 1CP swap is REPLACE_SECONDARY_MISSION. Behaviour copied (refused the same way).

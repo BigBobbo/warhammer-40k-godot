@@ -32,8 +32,8 @@ const GOLD = read('godot-diff-goldens-asym-1001.json.gz');
 const BUNDLE_V1 = { ...BUNDLE, version: 1 };
 
 
-/** The engine reaches COMMAND (2.11) and stops at its first secondary-mission call (item 2.10, not wired yet). */
-const COMMAND_ENTRY_STOP = /2\.10 secondary \/ primary missions .*SecondaryMissionManager\.is_initialized/;
+/** The engine reaches COMMAND (2.11): the secondary deck runs (Y1, 2.10); the entry stops at the 11e primary half (2.10, not shipped). */
+const COMMAND_ENTRY_STOP = /2\.10 secondary \/ primary missions .*MissionManager\.on_turn_start_11e/;
 
 test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game (actions, phase changes, hashes)', () => {
   const a = fromBundle(BUNDLE_V1, 'bundle v1');

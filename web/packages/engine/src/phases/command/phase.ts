@@ -560,9 +560,11 @@ export function validateCommand(ctx: EngineContext, state: State, action: Action
       break;
     case 'USE_COMMAND_REROLL':
     case 'DECLINE_COMMAND_REROLL':
+      // GODOT DEFECT Y2-1: nothing else is refused while this decision is pending (END_COMMAND re-rolls the test).
       if (!L(state)._awaiting_reroll_decision) errors.push('Not awaiting a Command Re-roll decision');
       break;
     case 'USE_NEW_ORDERS':
+      // GODOT DEFECT Y2-3: the 10e `new_orders` stratagem is refused at 11e, so this always fails here.
       errors = validateUseNewOrders(ctx, state, action);
       break;
     case 'REPLACE_SECONDARY_MISSION':

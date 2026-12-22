@@ -21,7 +21,7 @@ import type { EngineContext, State } from '../../src/core/registry.ts';
 import type { Tx } from '../../src/core/tx.ts';
 import type { CommandMissionsPort, SecondaryInteractionResponder } from '../../src/phases/command/missions-port.ts';
 import { commandMissionsOf } from '../../src/phases/command/missions-port.ts';
-import type { ReplaySource, ReplayStep, SegmentEntry, SegmentOptions } from '../../src/replay/index.ts';
+import type { ReplayOptions, ReplaySource, ReplayStep, SegmentEntry, SegmentOptions } from '../../src/replay/index.ts';
 import { engineContextFor } from '../../src/replay/engine-context.ts';
 import { SeedSource } from '../../src/rng/seeds.ts';
 import { primeSecondaryRng } from '../../src/missions/secondary/recover.ts';
@@ -77,6 +77,8 @@ export interface RecordedMissions {
   responder: SecondaryInteractionResponder;
   /** SegmentOptions with the cursor-moving atHashPoint and a ctxFor that wires the stand-in. */
   options(base?: SegmentOptions): SegmentOptions;
+  /** A full engine-mode replay (replay()): the context and the cursor-moving atHashPoint. */
+  replayOptions(base?: Pick<ReplayOptions, 'beforeAction' | 'atHashPoint'>): ReplayOptions;
   /** Calls made, in order (diagnostics). */
   calls: string[];
 }
@@ -170,6 +172,21 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
     port,
     responder,
     calls,
+    replayOptions(base: Pick<ReplayOptions, 'beforeAction' | 'atHashPoint'> = {}): ReplayOptions {
+      cursor = 0;
+      const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
+      const ctx = engineContextFor(source, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
+      if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, 0, source.rng.testModeSeed);
+      return {
+        mode: 'engine',
+        ctx,
+        beforeAction: base.beforeAction,
+        atHashPoint: (state: State, step: ReplayStep) => {
+          base.atHashPoint?.(state, step);
+          cursor = step.step + 1;
+        },
+      };
+    },
     options(base: SegmentOptions = {}): SegmentOptions {
       return {
         ...base,
