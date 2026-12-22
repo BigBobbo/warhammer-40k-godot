@@ -50,16 +50,19 @@
     "./phases/command": "./src/phases/command.ts",
     "./phases/scoring": "./src/phases/scoring.ts",
     "./reactive/decider": "./src/reactive/decider.ts",
-    "./reactive/secondaries": "./src/reactive/secondaries.ts"
+    "./reactive/secondaries": "./src/reactive/secondaries.ts",
+    "./seat": "./src/seat/index.ts",
+    "./seat/worker": "./src/seat/worker-core.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.e2e.json",
     "gen:params": "node scripts/gen-params-defaults.ts",
     "gen:data": "node scripts/build-data.ts",
     "ai-replay": "node scripts/ai-replay.ts",
     "bench:games": "node scripts/bench-games.ts",
-    "slim:trace": "node scripts/slim-ai-trace.ts"
+    "slim:trace": "node scripts/slim-ai-trace.ts",
+    "test:e2e:seat": "node e2e/human-vs-ai.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"
