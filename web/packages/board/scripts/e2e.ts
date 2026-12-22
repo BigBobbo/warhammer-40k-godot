@@ -555,6 +555,52 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => a.type))).includes('SELECT_SHOOTER'), 'the phase is free again (SELECT_SHOOTER offered)');
   }
 
+  // Phase 5: a Movement-phase reactive normal move by the other player — Custodes SWIFT AS THE EAGLE on the Godot
+  // fixture cus11e_c5_reactive (as sp/cus11e_swift_as_the_eagle_guardians: the Gretchin move 5", enemy_ended_move, Use, drag)
+  {
+    await page.goto(`${url}?save=cus11e_c5_reactive&phase=7&seed=42&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // setup, not under test (the scenario's H.move): the Ork player moves the Gretchin 5"; other windows declined
+    const moved = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const declineAll = (keep: string) => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes(keep)) return; ui.run(F.declineWindowAction(w)); } };
+      declineAll('~');
+      const b = ui.run({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_GRETCHIN_C', player: 1 });
+      declineAll('~');
+      const v = ui.runAll(F.unitMoveActions(s.state, 'U_GRETCHIN_C', 200, 0, null));
+      declineAll('swift');
+      return { b, v: v.valid, reason: v.reason, window: F.pendingWindow(s.state)?.windowId ?? '', player: F.pendingWindow(s.state)?.player ?? 0 };
+    });
+    check(moved.b && moved.v && moved.window === 'enemy_ended_move' && moved.player === 2, `setup: the Gretchin moved 5", enemy_ended_move open for P2 (${JSON.stringify(moved)})`);
+    const use = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ac_guardians_of_the_throne_swift_as_the_eagle"]');
+    check((await use.count()) === 1, 'SWIFT AS THE EAGLE offered on the Custodian Wardens');
+    const cp0 = await page.evaluate(() => (window as any).__board.session.state.players['2'].cp);
+    await use.click();
+    const banner = page.locator('#reactive-move[data-phase="7"]');
+    check((await banner.count()) === 1 && (await banner.getAttribute('data-unit')) === 'U_CUSTODIAN_WARDENS_A' && (await banner.getAttribute('data-player')) === '2' && (await banner.getAttribute('data-mine')) === 'true', `used (CP ${cp0} -> ${await page.evaluate(() => (window as any).__board.session.state.players['2'].cp)}): the reactive move banner for P2's Wardens (${await banner.getAttribute('data-max')}")`);
+    const offered = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => `${a.type}:${a.actor_unit_id ?? ''}`));
+    check(offered.length > 0 && offered.every((x: string) => x.endsWith(':U_CUSTODIAN_WARDENS_A')), `the reactive move holds the phase: only the Wardens' actions (${offered.join(', ')})`);
+    await page.screenshot({ path: join(out, `board-p5-reactive-movement-offered${SFX}.png`), fullPage: true });
+    // the Wardens' drag (2" down), as any move: STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE on the drop
+    const w0 = await page.evaluate(() => (window as any).__board.session.state.units.U_CUSTODIAN_WARDENS_A.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })));
+    const a = await screenOf('U_CUSTODIAN_WARDENS_A');
+    const b = await screenOf('U_CUSTODIAN_WARDENS_A', 0, 80);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 10 });
+    await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 }).catch(() => undefined);
+    check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true' && (await page.locator('#board svg g.move-preview').count()) === 1, 'dragging the Wardens: green ghost + move readouts');
+    await page.screenshot({ path: join(out, `board-p5-reactive-movement-drag${SFX}.png`), fullPage: true });
+    await page.mouse.up();
+    const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_CUSTODIAN_WARDENS_A.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })), active: s.state.meta.active_player }; });
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0, `drop: CONFIRM_UNIT_MOVE ends the reactive move (${after.last})`);
+    check(after.ps.every((p: any, i: number) => Math.abs(p.y - w0[i].y - 80) < 1.5 && Math.abs(p.x - w0[i].x) < 1.5), 'the Wardens moved 2" (formation kept)');
+    check((await page.locator('#reactive-move').count()) === 0 && after.active === 1, 'the phase is back with the Ork player (banner gone)');
+    const back = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => a.type));
+    check(back.includes('BEGIN_NORMAL_MOVE'), 'the Ork player\'s moves are offered again');
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(

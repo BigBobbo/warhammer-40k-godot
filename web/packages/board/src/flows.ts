@@ -157,6 +157,23 @@ export function reactiveMove(state: Dict): ReactiveMove | null {
   };
 }
 
+/**
+ * MovementPhase._ork11e_reactive_move: a reactive normal move in the Movement phase (SWIFT AS THE EAGLE,
+ * SCARPER!, WHILE THEIR BACKS ARE TURNED, ...): the other player's unit moves with the regular
+ * STAGE_MODEL_MOVE / CONFIRM_UNIT_MOVE (its active move is set up), and nothing else is accepted meanwhile.
+ */
+export function movementReactiveMove(state: Dict): { player: number; unitId: string; maxInches: number; source: string } | null {
+  if (Number(state.meta?.phase ?? -1) !== Phase.MOVEMENT) return null;
+  const rm = state.phase_state?.movement?._ork11e_reactive_move;
+  if (!rm || typeof rm !== 'object' || !rm.unit_id) return null;
+  return { player: Number(rm.player ?? 0), unitId: String(rm.unit_id), maxInches: Number(rm.max_inches ?? 0), source: String(rm.source ?? '') };
+}
+
+/** Any reactive move holds the phase (its own actions only). */
+export function reactivePending(state: Dict): boolean {
+  return reactiveMove(state) !== null || movementReactiveMove(state) !== null;
+}
+
 /** A move panel action (Ork11eReactiveMovePanel buttons): AUTO / REROLL / RESET / SKIP / CONFIRM. */
 export function reactiveMoveAction(rm: ReactiveMove, type: string): Dict {
   return { type, player: rm.player };

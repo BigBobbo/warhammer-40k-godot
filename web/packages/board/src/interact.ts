@@ -406,7 +406,7 @@ export class BoardUI {
     const av = availableActionsFor(this.session.ctx, this.state);
     let actions = F.seatActions(this.state, av.actions, this.session.seat);
     // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
-    if (F.reactiveMove(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
+    if (F.reactivePending(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
     return (this.#av = { ...av, actions });
   }
 
@@ -885,6 +885,9 @@ export class BoardUI {
     const phase = this.session.phase;
     const acts = this.#unitActions(unitId);
     if (phase === F.Phase.MOVEMENT) {
+      // a reactive normal move (SWIFT AS THE EAGLE, SCARPER!, ...): only its unit moves, by its owner — often not the active player
+      const mrm = F.movementReactiveMove(st);
+      if (mrm) return unitId === mrm.unitId && (!this.session.seat || this.session.seat === mrm.player) && F.activeMove(st, unitId) ? 'move' : null;
       if (Number(u.owner) !== Number(st.meta?.active_player)) return null;
       if (F.activeMove(st, unitId)) return 'move';
       return this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId }).valid ? 'move' : null;
@@ -1592,6 +1595,14 @@ export class BoardUI {
         out.push(`<b>${esc(rm.source)} — Player ${rm.player}</b><div class="rm-header">${esc(rm.source)} — ${esc(unitName)}</div><div class="rm-rule hint">${esc(rule)}</div><div class="rm-status ${tone}">${esc(status)}</div>`);
         out.push(`<div class="rm-buttons">${btn('ORK11E_REACTIVE_MOVE_AUTO', 'Auto-move')} ${rm.kind === 'surge' ? `${btn('ORK11E_REACTIVE_MOVE_REROLL', 'Re-roll D6', !info.reroll_available)} ` : ''}${btn('ORK11E_REACTIVE_MOVE_RESET', 'Reset')} ${btn('ORK11E_REACTIVE_MOVE_SKIP', "Don't move")} ${btn('ORK11E_REACTIVE_MOVE_CONFIRM', 'Confirm move', !valid)}</div></div>`);
       }
+    }
+
+    // a Movement-phase reactive normal move: the unit's regular move (drag, confirmed on the drop; Reset in its actions)
+    const mrm = F.movementReactiveMove(st);
+    if (mrm) {
+      const mine = !s.seat || s.seat === mrm.player;
+      const left = unitMovePreview(s.ctx, st as never, mrm.unitId)?.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null) ?? [];
+      out.push(`<div id="reactive-move" data-phase="7" data-unit="${esc(mrm.unitId)}" data-player="${mrm.player}" data-source="${esc(mrm.source)}" data-max="${mrm.maxInches}" data-mine="${mine}"><b>${esc(mrm.source)} — Player ${mrm.player}</b><div class="rm-header">${esc(mrm.source)} — ${esc(this.#name(mrm.unitId))}</div>${mine ? `<div class="rm-rule hint">Normal move of up to ${mrm.maxInches.toFixed(0)}"${left.length ? ` (${Math.min(...left).toFixed(1)}" left)` : ''}: drag the unit on the board — the move is confirmed on the drop. The phase returns to Player ${String(st.meta?.active_player ?? '?')} after it.</div> <button data-ui="select" data-unit="${esc(mrm.unitId)}">Select ${esc(this.#name(mrm.unitId))}</button>` : `<span class="na">Waiting for Player ${mrm.player} to finish the move.</span>`}</div>`);
     }
 
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
