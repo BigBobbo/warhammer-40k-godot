@@ -23,6 +23,7 @@ import type { CommandMissionsPort, SecondaryInteractionResponder } from '../../s
 import { commandMissionsOf } from '../../src/phases/command/missions-port.ts';
 import type { ReplayOptions, ReplaySource, ReplayStep, SegmentEntry, SegmentOptions } from '../../src/replay/index.ts';
 import { engineContextFor } from '../../src/replay/engine-context.ts';
+import { segmentContext } from '../../src/replay/segments.ts';
 import { SeedSource } from '../../src/rng/seeds.ts';
 import { primeSecondaryRng } from '../../src/missions/secondary/recover.ts';
 
@@ -192,11 +193,8 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
         ...base,
         ctxFor: (src: ReplaySource, entry: SegmentEntry) => {
           cursor = entry.enterStep;
-          const seeds = src.rng ? new SeedSource({ testModeSeed: src.rng.testModeSeed, counter: entry.rngCounter ?? src.rng.counter }) : new SeedSource();
-          const ctx = engineContextFor(src, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
-          // As segments.ts defaultCtx: continue Godot's (unsaved) secondary deck stream.
-          if (src.rng && src.hasRecordedDiffs) primeSecondaryRng(ctx, src, entry.enterStep, src.rng.testModeSeed);
-          return ctx;
+          // segments.ts segmentContext: seed counter, AI window decisions from the entry, secondary deck stream.
+          return segmentContext(src, entry, { services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
         },
         atHashPoint: (state: State, step: ReplayStep) => {
           base.atHashPoint?.(state, step);

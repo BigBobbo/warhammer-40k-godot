@@ -3715,7 +3715,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "stratagems",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:1063 (guard return); OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl is registered as (player, strat_name, target) and answers undefined when no discount",
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:1063 (guard return); OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl takes (strat_name, target_unit_id), as :1010, and answers undefined when no discount",
     impls: ["scripts/codex/orks/OrkAbilities11e.gd:1061"],
     sites: [
       "autoloads/StratagemManager.gd:1010 can_use_stratagem -> OrkAbilities11e",

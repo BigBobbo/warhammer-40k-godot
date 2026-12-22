@@ -9,8 +9,8 @@
 //     either is accepted. charge_roll_bonus returns Godot's `bonus` (the sum);
 //     the {bonus, sources} dict is `chargeRollBonus` (for the site's log).
 //   stratagem_cp_discount  Orks take (strat_name, target_unit_id) (StratagemManager.gd:1010,
-//     :1366): called here as (player, strat_name, target); no discount answers
-//     undefined so a `first` combination falls through to the other codexes.
+//     :1366), the Ork-only `sum` hook of the per-module split (validate.ts orkCpDiscount);
+//     no discount answers 0, as OrkAbilities11e.gd:1063.
 //   defence_mods_now  an all-zero answer is undefined (see the registration).
 //   use  answers only for its own ids ("ork11e_ab_*"), as Godot's per-module
 //     handles_id dispatch (StratagemManager.gd:1316).
@@ -76,9 +76,9 @@ export function registerOrkAbilities(codex: CodexHooks): CodexHooks {
   codex.register('blocks_fire_overwatch', (env, uid) => blocksFireOverwatch(env.state, uid), T('blocks_fire_overwatch'));
   codex.register(
     'stratagem_cp_discount',
-    (env, _player, stratName, target) => {
-      const d = stratagemCpDiscount(env.state, gstr(stratName), gstr(target));
-      return d > 0 ? (d as never) : undefined;
+    (env, stratName, target) => {
+      // StratagemManager.gd:1010 / :1366: OrkAbilities11e.stratagem_cp_discount(strat_name, target_unit_id).
+      return stratagemCpDiscount(env.state, gstr(stratName), gstr(target));
     },
     T('stratagem_cp_discount'),
   );

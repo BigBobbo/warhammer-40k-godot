@@ -42,17 +42,17 @@ const UI = { beforeAction: (s: Obj) => void applyTokenLoadoutStamping(s) };
 // ── the exit oracle ──────────────────────────────────────────────────────
 
 for (const file of CF) {
-  test(`every COMMAND segment is exact up to the exit into MOVEMENT in ${file}`, () => {
+  test(`every COMMAND segment is exact, through its exit into MOVEMENT, in ${file}`, () => {
     const source = load(file);
     const rm = recordedMissions(source);
     const reps = replaySegments(source, Phase.COMMAND, rm.options(UI));
     assert.equal(reps.length, 10, 'five rounds, two player turns each');
     for (const r of reps) {
-      assert.equal(r.status, 'exact_to_exit', formatSegment(r));
+      // MOVEMENT (2.12) is registered: the exit transition itself is now checked against Godot's hashes.
+      assert.equal(r.status, 'exact', formatSegment(r));
       assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
       assert.equal(r.exitPhase, Phase.MOVEMENT);
-      assert.deepEqual(r.exitCheck?.wrong, [], formatSegment(r));
-      assert.equal(r.phaseChangesMatched, 1, 'the COMMAND entry (MOVEMENT has no handler)');
+      assert.equal(r.phaseChangesMatched, 2, 'the COMMAND entry and the exit into MOVEMENT');
     }
     // The real secondary deck ran: Y1's port drew every card; only the primary half and AI answers were recorded.
     assert.ok(!rm.calls.includes('draw_missions_to_hand') && !rm.calls.includes('setup_tactical_deck'));
@@ -83,7 +83,7 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
       return { ...ctx, services: { ...ctx.services, SecondaryInteractionResponder: undefined } };
     },
   });
-  const stopped = reps.filter((r) => r.status !== 'exact_to_exit');
+  const stopped = reps.filter((r) => r.status !== 'exact' && r.status !== 'exact_to_exit');
   assert.ok(stopped.length >= 1);
   for (const r of stopped) {
     assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
@@ -91,16 +91,18 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
   }
 });
 
-test('engine-mode full replay goes past COMMAND into MOVEMENT', () => {
+test('engine-mode full replay goes past COMMAND and MOVEMENT into SHOOTING', () => {
   for (const file of CF) {
     const source = load(file);
     const rm = recordedMissions(source);
     const r = replay(source, rm.replayOptions(UI));
-    // Through FORMATIONS..SCOUT, the first COMMAND (entry, its actions, the unrecorded END_COMMAND), into MOVEMENT.
+    // FORMATIONS..SCOUT, the first COMMAND (entry, its actions, the unrecorded END_COMMAND),
+    // the whole first MOVEMENT (2.12, ending with its unrecorded END_MOVEMENT), into SHOOTING (2.13, not registered).
     assert.equal(r.stop?.reason, 'no_handler', formatReport(r));
-    assert.equal(r.stop?.phase, Phase.MOVEMENT, formatReport(r));
-    assert.match(r.stop!.detail, /no handler to enter MOVEMENT \(Godot entered it after END_COMMAND \(unrecorded\)\)|no handler to enter MOVEMENT/);
-    assert.ok(r.phaseChangesMatched >= 5, formatReport(r));
+    assert.equal(r.stop?.phase, Phase.SHOOTING, formatReport(r));
+    assert.match(r.stop!.detail, /no handler to enter SHOOTING \(Godot entered it after .*unrecorded END_MOVEMENT\)/);
+    assert.ok(r.phaseChangesMatched >= 6, formatReport(r));
+    assert.ok(r.actionsReplayed >= 90, formatReport(r));
   }
 });
 

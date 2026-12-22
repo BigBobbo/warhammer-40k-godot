@@ -998,6 +998,9 @@ test('22. vehicle passives', () => {
   assert.equal(mods('U_HUNTA_RIG_A', 'U_CUSTODIAN_GUARD_A', true, 'Butcha Boyz').attacks, 20, 'Fully Loaded Butchery: 10 embarked models — +20 A on Butcha Boyz');
   assert.equal(C.stratagemCpDiscount(S, 'CRUSHING IMPACT', 'U_HUNTA_RIG_A'), 1, 'Tramplasquig Charge: Crushing Impact on the Hunta Rig is -1 CP');
   assert.ok(C.stratagemCpDiscount(S, 'SMOKESCREEN', 'U_HUNTA_RIG_A') === 0 && C.stratagemCpDiscount(S, 'CRUSHING IMPACT', 'U_GUNWAGON_A') === 0, 'Tramplasquig Charge: other stratagems / units unaffected');
+  // Through the registered hook with StratagemManager.gd:1010's arguments (strat_name, target_unit_id), as validate.ts orkCpDiscount calls it.
+  assert.equal(ctx.codex.sum('stratagem_cp_discount', E(), 'CRUSHING IMPACT', 'U_HUNTA_RIG_A'), 1, 'Tramplasquig Charge via the codex hook: -1 CP');
+  assert.equal(ctx.codex.sum('stratagem_cp_discount', E(), 'CRUSHING IMPACT', 'U_GUNWAGON_A'), 0, 'Tramplasquig Charge via the codex hook: other units 0');
   U('U_STOMPA_B').owner = 1;
   transition(P_SHOOT, P_CHG);
   assert.ok(OA.groupRiledUp(S, 'U_STOMPA_B'), 'Waaagh! Effigy: the Stompa is riled up (permanently)');

@@ -7,8 +7,9 @@ import type { PhaseHandler } from '../core/registry.ts';
 import { SETUP_PHASE_HANDLERS } from '../phases/setup/index.ts';
 import { CHARGE_PHASE_HANDLER } from '../phases/charge/index.ts';
 import { commandPhase } from '../phases/command/index.ts';
+import { movementPhase } from '../phases/movement/index.ts';
 
-export const PORTED_PHASE_HANDLERS: readonly PhaseHandler[] = [...SETUP_PHASE_HANDLERS, commandPhase, CHARGE_PHASE_HANDLER];
+export const PORTED_PHASE_HANDLERS: readonly PhaseHandler[] = [...SETUP_PHASE_HANDLERS, commandPhase, movementPhase, CHARGE_PHASE_HANDLER];
 
 /**
  * Phase-ending actions Godot never records: the AI sends them, the phase emits
