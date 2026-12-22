@@ -28,7 +28,7 @@ import { getFactionStratagemsForPlayer, loadFactionStratagems } from '../src/str
 import { DATA, makeCtx, readFixture, statesAt } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { REPO_40K } from './support/save-roundtrip.ts';
-import { bundleUrl } from './support/bundle-path.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
 
 const GOLDEN = new URL('./fixtures/godot-sw-stratagem-goldens.json.gz', import.meta.url);
@@ -199,7 +199,8 @@ for (const [file, samples] of SOURCES) {
       assert.ok(r.ok, `save ${file} loads`);
       for (const sm of samples) checkSample(sm, (r as Obj).state, strats, reasons, seed, t);
     } else {
-      const url = bundleUrl(file);
+      // The goldens address snapshots of the 2.0.0 recordings (replay-legacy-2.0 wins over the 2.1.0 re-recordings).
+      const url = oracleBundleUrl(file);
       assert.ok(url !== null, `bundle ${file} missing`);
       const states = statesAt(readFixture(url), samples.map((sm) => ({ actions: sm.at.actions, events: sm.at.events })));
       for (const sm of samples) checkSample(sm, states.get(`${sm.at.actions}:${sm.at.events}`)!, strats, reasons, seed, t);

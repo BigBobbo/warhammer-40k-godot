@@ -12,3 +12,7 @@ byte-identical to their old MANIFEST sha256, for the inference regression test
 Also `g30_wvw_disruption_vs_disruption_2_4030.json.gz` (Space Wolves, 2.0.0, byte-identical to its
 pre-2.1.0 replay-astartes copy): its 2.1.0 re-recording is manifest-only, and
 `test/movement-rapid-ingress-oracle.test.ts` needs its per-coordinate Rapid Ingress placement.
+
+Also `g25_mvw_…_4025`, `g26_wvm_…_4026`, `g28_wvc_…_4028` (Space Wolves, 2.0.0, byte-identical to
+their pre-2.1.0 replay-astartes copies): `test/sw11e-stratagem-goldens.test.ts` addresses their
+snapshots by index (godot-sw-stratagem-goldens.json.gz was exported against them); oracleBundleUrl.
