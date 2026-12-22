@@ -2,6 +2,9 @@
 // recorded Space Marines / Space Wolves games (test/fixtures/replay-astartes,
 // session R1), and the AI's Space Wolves rule picks.
 //
+// (Session Z3b wrote this as test/sw11e-window-oracle.test.ts; session Y5b wrote a
+// different oracle, the SW codex stratagem cards, under that name. Both are kept.)
+//
 // Every bundle records each synchronous AI window decision with the offers
 // Godot built (ai_window_decisions). From Godot's state before the step in
 // which the window opened (plus, for a window opened at a phase change, the

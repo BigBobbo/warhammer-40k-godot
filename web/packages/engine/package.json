@@ -14,6 +14,7 @@
     "./phases/state": "./src/phases/state.ts",
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
+    "./phases/movement": "./src/phases/movement/index.ts",
     "./replay": "./src/replay/index.ts",
     "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
@@ -43,6 +44,8 @@
     "./engine/windows": "./src/engine/windows/index.ts",
     "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
     "./rules/state-geometry": "./src/rules/state-geometry.ts",
+    "./debug": "./src/debug/index.ts",
+    "./testing/scenarios": "./test/support/scenarios/index.ts",
     "./rules/wall-overlap": "./src/rules/wall-overlap.ts",
     "./preview/shooting": "./src/preview/shooting.ts"
   },

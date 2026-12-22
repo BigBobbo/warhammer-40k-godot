@@ -627,11 +627,14 @@ function resolveChargeRoll(r: Run, unitId: string): ProcessResult {
     bonus += Math.trunc(Number(fv.bonus));
     logPhase(r, `Charge roll +${Math.trunc(Number(fv.bonus))} (${str(fv.source)})`);
   }
-  // SPEAR OF CHOGORIS (SMAbilitiesC) / ANGEL'S WRATH (SMAbilitiesA).
-  const rb = (r.ctx.codex.first('roll_bonus', hookEnv, unitId) ?? { bonus: 0, source: '' }) as Dict;
-  if (Math.trunc(Number(rb.bonus ?? 0)) > 0) {
-    bonus += Math.trunc(Number(rb.bonus));
-    logPhase(r, `Charge roll +${Math.trunc(Number(rb.bonus))} (${str(rb.source)})`);
+  // SPEAR OF CHOGORIS (SMAbilitiesC, ChargePhase.gd:837-841) then ANGEL'S WRATH (SMAbilitiesA, :842-846):
+  // two Godot calls, two hooks (gen-codex-hooks SPLITS), both added.
+  for (const hook of ['sm_ability_c_roll_bonus', 'sm_ability_a_roll_bonus'] as const) {
+    const rb = (r.ctx.codex.first(hook, hookEnv, unitId) ?? { bonus: 0, source: '' }) as Dict;
+    if (Math.trunc(Number(rb.bonus ?? 0)) > 0) {
+      bonus += Math.trunc(Number(rb.bonus));
+      logPhase(r, `Charge roll +${Math.trunc(Number(rb.bonus))} (${str(rb.source)})`);
+    }
   }
   // CustodesCodex11e.charge_roll_modifier(unit, bonus) returns the new bonus (FURY OF THE EMPEROR, GRAVIMETRIC GRENADE).
   if (r.ctx.codex.has('charge_roll_modifier')) bonus = Math.trunc(r.ctx.codex.sum('charge_roll_modifier', hookEnv, unit, bonus));
@@ -1679,10 +1682,19 @@ const BASE_HANDLER: PhaseHandler = setupPhaseHandler({
   shouldComplete,
 });
 
+/** Godot's end of frame: the deferred objective check a charge move queued (also run before the next action). */
+function chargeEndOfFrame(ctx: EngineContext, state: State, tx: Tx): void {
+  if (!hasOwn(state.phase_state, S) || !chargeLocal(state)._deferred_objective_check) return;
+  const r = begin(ctx, state, tx);
+  runDeferred(r);
+  commit(r);
+}
+
 /** The Charge phase (11e) with the stratagem-window framework. */
 export const CHARGE_PHASE_HANDLER: PhaseHandler & { unrecordedCompletion: typeof chargeUnrecordedCompletion; availableActions: typeof chargeAvailableActions } = {
   ...withStratagemWindows(BASE_HANDLER, CHARGE_WINDOW_SPEC),
   unrecordedCompletion: chargeUnrecordedCompletion,
+  endOfFrame: chargeEndOfFrame,
   // ChargePhase.get_available_actions (the AI driver's duck-typed source of legal actions).
   availableActions: chargeAvailableActions,
 };
