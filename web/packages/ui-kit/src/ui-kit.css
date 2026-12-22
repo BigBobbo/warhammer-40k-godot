@@ -278,3 +278,6 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-mh-below .uk-mh-bar-v { background: rgb(77 128 217); } .uk-mh-above .uk-mh-bar-v { background: rgb(51 191 89); }
 .uk-mh-legend .uk-mh-below { color: rgb(77 140 217); } .uk-mh-legend .uk-mh-avg { color: rgb(255 217 0); } .uk-mh-legend .uk-mh-above { color: rgb(51 191 89); }
 .uk-mh-bar-p { text-align: right; font-size: 11px; }
+
+/* Godot's status label under a pick / assign (missions.ts: Relic setup count, Guards duplicates). */
+[data-uk-problem] { color: var(--uk-warn); min-height: 1em; }

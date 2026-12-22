@@ -18,6 +18,7 @@
     "./shooting": "./src/shooting.ts",
     "./endphase": "./src/endphase.ts",
     "./codex": "./src/codex/index.ts",
+    "./missions": "./src/missions.ts",
     "./ui-kit.css": "./src/ui-kit.css"
   },
   "scripts": {

@@ -18,6 +18,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
+import { beaconRequest, missionRequests } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
@@ -61,9 +62,25 @@ export interface DecisionRequest {
   /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
   grouped?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
-  pick?: { min: number; max: number; submit(ids: readonly string[]): Action; /** the engine accepts this combination (e.g. a shared transport capacity) */ valid?(ids: readonly string[]): boolean };
+  pick?: {
+    min: number;
+    max: number;
+    submit(ids: readonly string[]): Action;
+    /** the engine accepts this combination (e.g. a shared transport capacity) */ valid?(ids: readonly string[]): boolean;
+    /** ids ticked when the prompt opens (Godot's current picks: Condemn, relic markers) */ selected?: readonly string[];
+    /** the confirm button's text (default "Confirm (min–max)") */ submitLabel?: string;
+    /** null, or the message shown instead of sending (Godot's status label; default: the min–max count) */ problem?(ids: readonly string[]): string | null;
+  };
   /** assign: rows each given one of `targets`; submit(map row -> target) builds the answer. */
-  assign?: { rows: Array<{ id: string; label: string }>; targets: Array<{ id: string; label: string }>; /** one action, or the sequence Godot sends (ASSIGN_ATTACKS per weapon, then CONFIRM) */ submit(map: { [row: string]: string }): Action | Action[] };
+  assign?: {
+    rows: Array<{ id: string; label: string }>;
+    targets: Array<{ id: string; label: string }>;
+    /** one action, or the sequence Godot sends (ASSIGN_ATTACKS per weapon, then CONFIRM) */ submit(map: { [row: string]: string }): Action | Action[];
+    /** per-row targets (default: `targets` for every row) */ rowTargets?: { [row: string]: Array<{ id: string; label: string }> };
+    /** the target each row starts on (Godot's pre-filled pickers) */ selected?: { [row: string]: string };
+    /** null, or the message shown instead of sending (Godot's status label) */ problem?(map: { [row: string]: string }): string | null;
+    submitLabel?: string;
+  };
 }
 
 type AvailableFn = (ctx: EngineContext, state: State) => Dict[];
@@ -356,6 +373,9 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
         if (valid(a)) options.push({ id, label: id.replace(/_/g, ' '), action: a, tone: 'primary' });
       }
       if (options.length) out.push({ key: `secondary:${p.mission_id}:${p.player}`, dialog: 'TemptingTargetDialog', variant: 'choose', player: p.responder, title: 'A Tempting Target', body: `Player ${p.responder}: choose an objective in No Man's Land for Player ${p.player}'s mission`, options });
+    } else if (p.mission_id === 'beacon') {
+      const r = beaconRequest(ctx, state, p.player);
+      if (r !== null) out.push(r);
     } else if (p.mission_id === 'marked_for_death') {
       const units = Object.keys(state.units ?? {}).filter((uid) => valid({ type: 'RESOLVE_MARKED_FOR_DEATH', player: p.player, alpha_targets: [uid], gamma_target: '' }));
       if (units.length === 0) continue;
@@ -381,7 +401,9 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
 /** Every decision the state waits on, the open window first. */
 export function pendingRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   const w = windowRequest(state);
-  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available)];
+  // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
+  // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
+  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -508,11 +530,13 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   let body = '';
   if (theirs) body = `<div class="uk-waiting">Waiting for Player ${req.player}…</div>`;
   else if (req.variant === 'multi' && req.pick) {
-    const boxes = req.options.map((o) => `<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick> ${esc(o.label)}</label>`).join('');
-    body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">Confirm (${req.pick.min}–${req.pick.max})</button>`;
+    const on = new Set(req.pick.selected ?? []);
+    const boxes = req.options.map((o) => `<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick${on.has(o.id) ? ' checked' : ''}> ${esc(o.label)}</label>`).join('');
+    body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">${esc(req.pick.submitLabel ?? `Confirm (${req.pick.min}–${req.pick.max})`)}</button>`;
   } else if (req.variant === 'assign' && req.assign) {
-    const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${req.assign!.targets.map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join('')}</select>`;
-    body = `<table class="uk-table">${req.assign.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`).join('')}</table><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">Confirm</button>`;
+    const a = req.assign;
+    const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${(a.rowTargets?.[row] ?? a.targets).map((t) => `<option value="${esc(t.id)}"${a.selected?.[row] === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
+    body = `<table class="uk-table">${a.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`).join('')}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
@@ -577,7 +601,11 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {
       const ids = [...p.el.querySelectorAll('input[data-uk-pick]')].filter((x) => (x as HTMLInputElement).checked).map((x) => (x as HTMLInputElement).value);
-      if (ids.length < current.pick.min || ids.length > current.pick.max) return;
+      const slot = p.el.querySelector('[data-uk-problem]');
+      const count = ids.length < current.pick.min || ids.length > current.pick.max ? (current.pick.min === current.pick.max ? `Select exactly ${current.pick.min} (${ids.length} selected)` : `Select ${current.pick.min}–${current.pick.max} (${ids.length} selected)`) : null;
+      const problem = current.pick.problem?.(ids) ?? count;
+      if (slot) slot.textContent = problem ?? '';
+      if (problem !== null) return;
       if (current.pick.valid && !current.pick.valid(ids)) {
         p.el.setAttribute('data-uk-invalid', 'true');
         return;
@@ -587,6 +615,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     } else if (t.getAttribute('data-uk-submit') === 'assign' && current.assign) {
       const map: { [row: string]: string } = {};
       for (const s of p.el.querySelectorAll('select[data-uk-assign]')) map[(s as HTMLSelectElement).getAttribute('data-uk-assign') ?? ''] = (s as HTMLSelectElement).value;
+      const problem = current.assign.problem?.(map) ?? null;
+      const slot = p.el.querySelector('[data-uk-problem]');
+      if (slot) slot.textContent = problem ?? '';
+      if (problem !== null) return;
       const out = current.assign.submit(map);
       for (const a of Array.isArray(out) ? out : [out]) events.onAction?.(a);
     }
