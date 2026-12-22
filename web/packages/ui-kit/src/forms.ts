@@ -27,6 +27,7 @@ import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import { cloneValue } from '@w40k/engine/core';
 import { phaseActions } from './phase-bar.ts';
+import { codexFormationOptions } from './codex/index.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
 import { esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
@@ -246,9 +247,12 @@ export function formationsRequest(ctx: EngineContext, state: State, player: numb
   const offers = phaseActions(ctx, state).filter((a) => Number(a.player ?? player) === player);
   if (offers.length === 0) return null;
   const end = offers.find((a) => String(a.type).startsWith('END_'));
-  const options: PromptOption[] = offers
-    .filter((a) => a !== end)
-    .map((a, i) => ({ id: `f${i}`, label: String(a.description ?? a.type), group: String(a.type).replace(/_/g, ' ').toLowerCase(), action: a as Action, tone: 'primary' as const }));
+  const options: PromptOption[] = codexFormationOptions(
+    state,
+    offers
+      .filter((a) => a !== end)
+      .map((a, i) => ({ id: `f${i}`, label: String(a.description ?? a.type), group: String(a.type).replace(/_/g, ' ').toLowerCase(), action: a as Action, tone: 'primary' as const })),
+  );
   return {
     key: `formations:${player}`,
     dialog: 'FormationsDeclarationDialog',

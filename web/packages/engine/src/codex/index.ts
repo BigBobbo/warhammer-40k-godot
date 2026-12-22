@@ -13,3 +13,6 @@ export * as custodes from './custodes/index.ts';
 export { registerAstartes } from './astartes/index.ts';
 export { registerSpaceMarines } from './space_marines/index.ts';
 export { hasSwCommandAction, swAiCommandAction } from './space_wolves/ai.ts';
+export * as astartesDoctrines from './astartes/doctrines.ts';
+export * as astartesCommon from './astartes/common.ts';
+export { splitKind as swSplitKind, DISPLAY as SW_DISPLAY } from './space_wolves/abilities-core.ts';

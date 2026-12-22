@@ -1,0 +1,95 @@
+// Codex prompt scenarios (session Z3b) on the recorded Space Wolves (P1) vs
+// Adeptus Custodes (P2) game g28 (R1, engine/test/fixtures/replay-astartes): the
+// recording's own state at a step (initial state + recorded diffs, as
+// test/fixture.ts does for cf_g01), then, for a window, the recorded transition
+// dispatched in the ENGINE for a HUMAN seat (no AI window decider), so the window
+// the AI answered in Godot stays open for the player:
+//   sw_doctrines    P1 Command phase: the COMBAT DOCTRINES block (SWArmyRules11e)
+//   sw_high_king    P1 END_COMMAND -> Movement phase_start: HIGH KING OF FENRIS,
+//                   whose secondary pick is the unit in strategic reserves
+//   cus_conservai   P2 END_COMMAND -> command_phase_main: the CONSERVAI ka'tah card
+//   sw_formations   Formations (the initial state, unconfirmed): the UNIT SPLITS rows (SW11E_SPLIT_UNIT)
+// Scenarios are FOUND by what the engine offers, not pinned to step numbers.
+
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import type { EngineContext } from '@w40k/engine/core';
+import { engineContextFor } from '@w40k/engine/replay';
+import type { ReplaySource } from '@w40k/engine/replay';
+import { Phase } from '@w40k/engine/state';
+import { fileURLToPath } from 'node:url';
+import { formationsRequest } from '../src/forms.ts';
+import { pendingRequests, windowRequest } from '../src/prompt.ts';
+import type { State } from '../src/model.ts';
+import { loadSource } from './fixture.ts';
+import type { Scenario } from './scenarios.ts';
+
+export const G28 = fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g28_wvc_disruption_vs_purge_the_foe_1_4028.json.gz', import.meta.url));
+
+export interface CodexScenarios {
+  source: ReplaySource;
+  /** The engine with both seats human (no window decider): what a player is asked. */
+  human: EngineContext;
+  scenarios: Scenario[];
+}
+
+let cache: CodexScenarios | null = null;
+
+function offered(st: State, pattern: RegExp): boolean {
+  const w = windowRequest(st);
+  return w !== null && w.options.some((o) => pattern.test(String(o.action.stratagem_id ?? '')));
+}
+
+export function codexScenarios(): CodexScenarios {
+  if (cache !== null) return cache;
+  const source = loadSource(G28);
+  const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const states: State[] = [];
+  const state = cloneValue(source.initialState) as State;
+  for (const s of source.steps) {
+    for (const b of s.batches ?? []) applyStateChanges(state as never, b.changes);
+    if (s.residual && s.residual.length > 0) applyStrictOps(state as never, s.residual);
+    states.push(cloneValue(state) as State);
+  }
+  const at = (i: number): State => cloneValue(states[i]) as State;
+  const phaseOf = (i: number): number => Number(states[i].meta?.phase);
+  const apOf = (i: number): number => Number(states[i].meta?.active_player);
+  const mk = (id: string, title: string, step: number, st: State, viewer: number): Scenario => ({ id, title, step, viewer, selectedUnitId: null, state: st, log: [] });
+  /** The Command phase states whose next step is the move to Movement: END_COMMAND for a human seat. */
+  const endCommand = (player: number, pattern: RegExp): [number, State] | null => {
+    for (let i = 0; i + 1 < states.length; i++) {
+      if (phaseOf(i) !== Phase.COMMAND || apOf(i) !== player || source.steps[i + 1]?.kind !== 'phase') continue;
+      const st = at(i);
+      if (dispatch(human, st, { type: 'END_COMMAND', player }).success && offered(st, pattern)) return [i, st];
+    }
+    return null;
+  };
+  const list: Scenario[] = [];
+  {
+    const i = states.findIndex((s, k) => phaseOf(k) === Phase.COMMAND && apOf(k) === 1 && pendingRequests(human, s).some((r) => r.dialog === 'SW11eDoctrinesBox'));
+    if (i < 0) throw new Error('g28: no Space Wolves Command phase with the COMBAT DOCTRINES offers');
+    list.push(mk('sw_doctrines', 'Space Wolves — Combat Doctrines (Command phase)', i, at(i), 1));
+  }
+  {
+    const f = endCommand(1, /^sw11e_ab_high_king_of_fenris$/);
+    if (f === null) throw new Error('g28: no Movement phase_start window with HIGH KING OF FENRIS');
+    list.push(mk('sw_high_king', 'Space Wolves — High King of Fenris (Movement phase start)', f[0], f[1], 1));
+  }
+  {
+    const f = endCommand(2, /^cus11e_katah_/);
+    if (f === null) throw new Error("g28: no command_phase_main window with a ka'tah card");
+    list.push(mk('cus_conservai', "Adeptus Custodes — Martial Ka'tah (Command phase)", f[0], f[1], 2));
+  }
+  {
+    // g28 was recorded from Deployment on (Formations already confirmed): its initial state, back in
+    // Declare Battle Formations with neither side confirmed, is that step as Godot had it.
+    const st = cloneValue(source.initialState) as State;
+    st.meta.phase = Phase.FORMATIONS;
+    st.meta.active_player = 1;
+    st.meta.formations_p1_confirmed = false;
+    st.meta.formations_p2_confirmed = false;
+    if (!formationsRequest(human, st, 1)?.options.some((o) => o.action.type === 'SW11E_SPLIT_UNIT')) throw new Error('g28: no SPLIT UNIT rows in Formations');
+    list.push(mk('sw_formations', 'Space Wolves — Split Unit (Formations)', 0, st, 1));
+  }
+  cache = { source, human, scenarios: list };
+  return cache;
+}

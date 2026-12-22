@@ -10,10 +10,10 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, attackAssignmentRequest, characterAttachRequest, confirmRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
-interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[] }
+interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string }
 // Written by `npm run demo:states` into demo/public (fetched: the typecheck does not need the file).
 const SCENARIOS = (await (await fetch('./states.json')).json()) as DemoScenario[];
 
@@ -27,6 +27,11 @@ for (const s of SCENARIOS) pick.add(new Option(`${s.id} — ${s.title}`, s.id));
 function contextFor(state: State): EngineContext {
   // Dice from a fixed test seed (reproducible screenshots); a real host passes its session's seeds.
   return engineContextFor({ initialState: state } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 4001, counter: 0 }) });
+}
+
+/** The host-raised FormationsDeclarationDialog (Main opens it in Declare Battle Formations): null outside it. */
+function formations(state: State): DecisionRequest | null {
+  return formationsRequest(ctx, state, model?.viewer ?? Number(state.meta?.active_player ?? 1));
 }
 
 let ctx: EngineContext;
@@ -83,7 +88,7 @@ function onAction(a: Action): void {
   const entry: LogEntry = { seq: ++seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String((r.result as State | undefined)?.log_text ?? r.action?._log_text ?? a.type), dice: (r.result as State | undefined)?.dice };
   model = { ...model, state, log: [...(model.log ?? []), entry] };
   hud?.update(model);
-  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined));
+  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined) ?? formations(state));
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
 }
 
@@ -98,7 +103,8 @@ function load(id: string): void {
   hud.boardPanelSlot!.innerHTML = '<div class="uk-panel"><b>Board controls</b><div class="uk-muted uk-tiny">BoardUI opts.panel renders here (Controls tab).</div></div>';
   hud.el.dataset.scenario = sc.id;
   render();
-  status.textContent = `${sc.title} (cf_g01 step ${sc.step})`;
+  hud.prompt(formations(state));
+  status.textContent = `${sc.title} (${sc.game ?? 'cf_g01'} step ${sc.step})`;
   delete status.dataset.ok;
 }
 
