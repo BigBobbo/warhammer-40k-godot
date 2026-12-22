@@ -1,7 +1,10 @@
 // Weapon stat-string parsing without dice (checklist 2.1, weapons/parse).
 // Source: RulesEngine.gd:12916-13000 (parse_weapon_stats, _parse_dice_notation,
 // _parse_range, _parse_stat_value, _parse_ap_value, _parse_damage) and
-// :13082-13114 (validate_weapon_special_rules). Rolling lives in src/rules/dice.ts.
+// :13060-13114 (get_unit_parsed_weapons, validate_weapon_special_rules).
+// Rolling (roll_variable_characteristic) lives in src/rules/dice.ts. This is the
+// only copy of these Godot functions (sessions H and I both ported them; the
+// rules-kernels and effects-modifiers oracle suites both run against this file).
 //
 // Godot's String.to_int() skips every non-digit up to the first '.', so the
 // fallbacks below turn unknown notations into odd numbers ("2D6+2" -> 262,
@@ -9,6 +12,7 @@
 // uses _parse_damage for the integer `attacks`/`damage` of a variable stat.
 
 import { toInt } from '../compat/strings.ts';
+import { stripEdges, toLower } from '../data/godot-string.ts';
 import { get, has } from '../data/loadout/gd.ts';
 import type { Dict } from '../data/loadout/gd.ts';
 
@@ -85,6 +89,8 @@ export interface ParsedWeaponStats {
   damage: DiceRange;
   special_rules: unknown;
   type: unknown;
+  /** Set by get_unit_parsed_weapons only. */
+  name?: unknown;
 }
 
 /** RulesEngine.parse_weapon_stats(weapon_data) (string-valued stats, as in army files). */
@@ -109,10 +115,30 @@ export function parseWeaponStats(weaponData: Dict): ParsedWeaponStats {
   };
 }
 
+/** RulesEngine.get_unit_parsed_weapons (Godot reads GameState.get_unit(unit_id); the unit is passed here). */
+export function getUnitParsedWeapons(unit: Dict): ParsedWeaponStats[] {
+  if (Object.keys(unit).length === 0) return [];
+  const out: ParsedWeaponStats[] = [];
+  for (const weapon of get<Dict[]>(get<Dict>(unit, 'meta', {}), 'weapons', [])) {
+    const parsed = parseWeaponStats(weapon);
+    parsed.name = get(weapon, 'name', 'Unknown Weapon');
+    out.push(parsed);
+  }
+  return out;
+}
+
+const KNOWN_RULES = ['assault', 'heavy', 'rapid fire', 'pistol', 'torrent', 'blast', 'precision', 'sustained hits', 'devastating wounds', 'lethal hits', 'twin-linked', 'ignores cover', 'lance', 'anti-infantry', 'anti-vehicle', 'anti-monster', 'feel no pain'];
+
 /**
  * RulesEngine.validate_weapon_special_rules: Godot only prints a warning for an
- * unknown rule and always reports valid.
+ * unknown rule (`log`) and always reports valid.
  */
-export function validateWeaponSpecialRules(_specialRules: string): { valid: boolean; errors: string[] } {
-  return { valid: true, errors: [] };
+export function validateWeaponSpecialRules(specialRules: string, log?: (line: string) => void): { valid: boolean; errors: string[] } {
+  const result = { valid: true, errors: [] as string[] };
+  if (specialRules === '') return result;
+  for (const rule of specialRules.split(',')) {
+    const name = toLower(stripEdges(rule));
+    if (!KNOWN_RULES.some((k) => name.includes(k))) log?.(`Warning: Unknown weapon special rule: ${name}`);
+  }
+  return result;
 }

@@ -18,7 +18,7 @@ import { modelDistancePxState } from './state-geometry.ts';
 import { FLAG_IGNORES_COVER } from '../effects/vocabulary.ts';
 import { flagsOf, get, truthy, vInt } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
-import { hasAbility } from './deps.ts';
+import { hasAbility } from '../weapons/ability-registry.ts';
 import type { EngagementDeps } from './deps.ts';
 
 export const DICE_ROLL_TYPES: readonly string[] = Object.freeze(['hit_roll', 'wound_roll', 'save_roll', 'charge_roll', 'advance_roll']);

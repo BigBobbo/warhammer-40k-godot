@@ -49,6 +49,9 @@ export interface DiceRng {
   randfRange(from: number, to: number): number;
 }
 
+/** The one draw most rules code needs (re-rolls, variable characteristics): RNGService.roll_d6. */
+export type D6Roller = Pick<DiceRng, 'rollD6'>;
+
 /** RNGService.roll_d6(count): `count` draws of randi_range(1, 6). */
 export function rollD6(rng: DiceRng, count: number): number[] {
   return rng.rollD6(count);
@@ -100,7 +103,7 @@ const vr = (value: number, rolled: boolean, notation: string, roll: number): Var
  * "D3", "D6", "2D6", "ND6", "D6+N", "D3+N" or a plain integer. Statement for
  * statement, including the to_int() fallbacks (D-DICE-1, D-DICE-2).
  */
-export function rollVariableCharacteristic(valueStr: string, rng: DiceRng): VariableRoll {
+export function rollVariableCharacteristic(valueStr: string, rng: D6Roller): VariableRoll {
   if (valueStr === null || valueStr === undefined || valueStr.length === 0) return vr(1, false, '', 0);
   if (isValidInt(valueStr)) return vr(toInt(valueStr), false, '', 0);
 
@@ -158,7 +161,7 @@ export type SustainedRollEntry = { dice: string; roll: number; result: number } 
  * (RulesEngine.gd:9504): bonus hits per critical hit; "D3" is one d6 halved
  * (convention a), any other dice value is the d6 itself.
  */
-export function rollSustainedHits(criticalHits: number, data: SustainedData, rng: DiceRng): { bonus_hits: number; rolls: SustainedRollEntry[] } {
+export function rollSustainedHits(criticalHits: number, data: SustainedData, rng: D6Roller): { bonus_hits: number; rolls: SustainedRollEntry[] } {
   if (criticalHits <= 0 || data.value <= 0) return { bonus_hits: 0, rolls: [] };
   let total = 0;
   const rolls: SustainedRollEntry[] = [];

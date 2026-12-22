@@ -4,6 +4,15 @@
 // BLITZA FIRE, ANTI-X incl. the Attached-unit keyword union), snap shooting
 // and indirect-fire thresholds, STEALTH and Damaged profiles.
 //
+// The one copy of these Godot functions: sessions H (direct imports) and I
+// (dependency-injected) both ported them in checklist 2.1; this merged file
+// keeps I's injected signatures (WeaponDeps / UnitDeps / EngagementDeps from
+// ./deps.ts; wire the real ports with defaultRulesDeps in ./default-deps.ts)
+// and H's Godot string semantics (String.to_upper / strip_edges from
+// data/godot-string.ts, PCRE2 \s in the conversion regex). Both oracle suites
+// (test/rules-kernels.test.ts, test/effects-modifiers-goldens.test.ts and
+// test/attack-goldens-thresholds.test.ts) run against it.
+//
 // 11th edition only (plan §10.1): Godot's `GameConstants.edition >= 11`
 // branches are taken, its 10e branches dropped (noted where they were).
 //
@@ -15,6 +24,8 @@
 
 import { gdFormat, str } from '../compat/format.ts';
 import { toInt } from '../compat/strings.ts';
+import { stripEdges, toUpper } from '../data/godot-string.ts';
+import { conversionThresholdOfProfile } from '../weapons/keywords.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { modelDistancePxState } from './state-geometry.ts';
 import type { HookEnv } from '../codex/hooks.ts';
@@ -177,22 +188,17 @@ export function isDamagedProfileActive(unit: Dict): boolean {
   return false;
 }
 
-function stripEdges(s: string): string {
-  let a = 0;
-  let b = s.length;
-  while (a < b && s.charCodeAt(a) <= 32) a++;
-  while (b > a && s.charCodeAt(b - 1) <= 32) b--;
-  return s.slice(a, b);
-}
-
 /**
  * RulesEngine.get_critical_wound_threshold: 6, or the lowest X+ of an
  * applicable [ANTI-KEYWORD X+] (ISS-059 / 19.03: matched against the Attached
  * unit's keyword union too; Godot consults that union only when the
- * CharacterAttachmentManager node exists, `deps.attachedUnitKeywords` -> null).
- * GODOT DEFECT (known, port-inventory rules-engine §2.1): that node gate makes
- * headless and live results differ; the manager also reads the LIVE GameState,
- * not the passed board.
+ * CharacterAttachmentManager node exists, `deps.attachedUnitKeywords` -> null;
+ * defaultRulesDeps models the live game, where it always exists).
+ * "anti-non-X/Y" matches a target with none of the keywords.
+ * GODOT DEFECT (known, port-inventory rules-engine §2.1; D-ATT-1 in
+ * .llm/godot-defects-copied.md): that node gate makes headless and live results
+ * differ; the manager also reads the LIVE GameState, not the passed board (the
+ * port reads `board`, which is the live state at every game call site).
  */
 export function getCriticalWoundThreshold(weaponId: string, targetUnit: Dict, board: Dict, deps: Pick<WeaponDeps, 'getAntiKeywordData'> & Pick<UnitDeps, 'unitHasKeyword' | 'attachedUnitKeywords'>): number {
   const antiData = deps.getAntiKeywordData(weaponId, board);
@@ -200,7 +206,7 @@ export function getCriticalWoundThreshold(weaponId: string, targetUnit: Dict, bo
   let union: unknown[] = [];
   const attachedChars = get(get(targetUnit, 'attachment_data', {}), 'attached_characters', []) as unknown[];
   if (attachedChars.length > 0 || get(targetUnit, 'attached_to', null) !== null) {
-    const kws = deps.attachedUnitKeywords(str(get(targetUnit, 'id', '')));
+    const kws = deps.attachedUnitKeywords(str(get(targetUnit, 'id', '')), board);
     if (kws !== null) union = kws;
   }
   let lowest = 6;
@@ -209,7 +215,7 @@ export function getCriticalWoundThreshold(weaponId: string, targetUnit: Dict, bo
       let hasAny = false;
       for (const nk of anti.negated as unknown[]) {
         if (deps.unitHasKeyword(targetUnit, str(nk))) hasAny = true;
-        for (const kw of union) if (str(kw).toUpperCase() === str(nk)) hasAny = true;
+        for (const kw of union) if (toUpper(str(kw)) === str(nk)) hasAny = true;
       }
       if (!hasAny) lowest = Math.min(lowest, anti.threshold);
       continue;
@@ -217,7 +223,7 @@ export function getCriticalWoundThreshold(weaponId: string, targetUnit: Dict, bo
     let matches = deps.unitHasKeyword(targetUnit, anti.keyword);
     if (!matches && union.length > 0) {
       for (const kw of union) {
-        if (str(kw).toUpperCase() === str(anti.keyword).toUpperCase()) {
+        if (toUpper(str(kw)) === toUpper(str(anti.keyword))) {
           matches = true;
           break;
         }
@@ -228,26 +234,16 @@ export function getCriticalWoundThreshold(weaponId: string, targetUnit: Dict, bo
   return lowest;
 }
 
-/** RulesEngine._parse_conversion_from_string: X of "conversion X+" (regex `conversion\s+(\d+)\+?`), else 0. */
-export function parseConversionFromString(text: string): number {
-  const m = /conversion\s+(\d+)\+?/.exec(text);
-  return m ? toInt(m[1]) : 0;
-}
-
-/** RulesEngine.get_conversion_threshold (T4-16): Conversion X+ from special_rules, then keywords (0 = none). */
+/**
+ * RulesEngine.get_conversion_threshold (T4-16) through WeaponDeps: Conversion X+
+ * from special_rules, then keywords (0 = none). The parsing is
+ * weapons/keywords.ts (conversionThresholdOfProfile, parseConversionFromString).
+ */
 export function getConversionThreshold(weaponId: string, board: Dict, deps: Pick<WeaponDeps, 'getWeaponProfile'>): number {
-  const profile = deps.getWeaponProfile(weaponId, board);
-  if (isEmpty(profile)) return 0;
-  const r = parseConversionFromString((get(profile, 'special_rules', '') as string).toLowerCase());
-  if (r > 0) return r;
-  for (const keyword of get(profile, 'keywords', []) as string[]) {
-    const k = parseConversionFromString(keyword.toLowerCase());
-    if (k > 0) return k;
-  }
-  return 0;
+  return conversionThresholdOfProfile(deps.getWeaponProfile(weaponId, board));
 }
 
-/** RulesEngine.has_conversion */
+/** RulesEngine.has_conversion through WeaponDeps. */
 export function hasConversion(weaponId: string, board: Dict, deps: Pick<WeaponDeps, 'getWeaponProfile'>): boolean {
   return getConversionThreshold(weaponId, board, deps) > 0;
 }
