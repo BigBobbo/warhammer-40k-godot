@@ -78,7 +78,9 @@ for (const assist of [false, true]) {
       better.push(`${nr.phaseName}#${nr.segment}`);
     });
     t.diagnostic(`segments where the 2.0.0 inference was wrong and 2.1.0 gets further: ${better.join(', ') || 'none'}`);
-    assert.ok(better.length <= 4, `${better.length} segments differ`);
+    // 5 with every head merged (C1 scout): SCORING#2-#6 of the twin, each checked above to be a recorded completion
+    // entering the phase where the 2.0.0 inference stopped before it.
+    assert.ok(better.length <= 5, `${better.length} segments differ`);
   });
 }
 
