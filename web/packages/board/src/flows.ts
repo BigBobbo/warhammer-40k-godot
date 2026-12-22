@@ -79,6 +79,30 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
   return out;
 }
 
+// ------------------------------------------------------------------ group selection (MovementController multi-select)
+
+/** A group member's key, as ModelFilter reads it: `${sourceUnitId}/${modelId}` (attached characters reuse the bodyguard's model ids). */
+export const groupKey = (sourceUnitId: string, modelId: string): string => `${sourceUnitId}/${modelId}`;
+
+/** MovementController._select_all_unit_models: every alive model of the unit and its attached characters. */
+export function allGroupKeys(state: Dict, unitId: string): string[] {
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) for (const m of alive(state.units?.[id])) out.push(groupKey(id, String(m.id)));
+  return out;
+}
+
+/** MovementController._select_models_in_box: the unit's (and attached characters') alive models whose centre is inside the box (board px corners). */
+export function modelsInBox(state: Dict, unitId: string, a: { x: number; y: number }, b: { x: number; y: number }): string[] {
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)])
+    for (const m of alive(state.units?.[id])) {
+      const x = Number(m.position.x), y = Number(m.position.y);
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) out.push(groupKey(id, String(m.id)));
+    }
+  return out;
+}
+
 // ------------------------------------------------------------------ SHOOTING
 
 /** The active shooter (ShootingPhase.active_shooter_id), '' when none. */

@@ -370,6 +370,120 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(last === 'REMAIN_STATIONARY' && (await page.locator('#board').getAttribute('data-hash')) !== hm, `REMAIN_STATIONARY dispatched (${last})`);
   }
 
+  // Phase 5: multi-select group drag (MovementController selected_models: drag box / Ctrl-click / Ctrl+A, formation kept, partial drop)
+  {
+    await live('live=movement');
+    const GU = 'U_CUSTODIAN_GUARD_C';
+    await clickUnit(GU);
+    const gs = page.locator('#group-select');
+    check((await gs.count()) === 1 && Number(await gs.getAttribute('data-count')) === 0 && (await gs.locator('button[data-ui="box-select"]').count()) === 1, 'group select: the Models row with Box select, nothing selected');
+    type M = { id: string; x: number; y: number };
+    const models = (): Promise<M[]> => page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => ({ id: String(m.id), x: m.position.x, y: m.position.y })), GU);
+    const at = (x: number, y: number): Promise<{ x: number; y: number }> =>
+      page.evaluate(([bx, by]: [number, number]) => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+        return { x: q.x, y: q.y };
+      }, [x, y]);
+    const ms0 = (await models()).sort((a, b) => a.x - b.x);
+    const [m1, m2, m3] = ms0;
+    // the box around the two left-most models (Shift-drag on desktop, the Box select button on the phone)
+    if (PHONE) {
+      await gs.locator('button[data-ui="box-select"]').click();
+      check((await page.locator('#group-select').getAttribute('data-armed')) === 'true', 'Box select armed (touch)');
+    } else await page.keyboard.down('Shift');
+    const b0 = await at(m1.x - 34, m1.y - 50);
+    const b1 = await at(m2.x + 34, m2.y + 50);
+    await page.mouse.move(b0.x, b0.y);
+    await page.mouse.down();
+    await page.mouse.move(b1.x, b1.y, { steps: 8 });
+    check(Number(await page.locator('#board svg g.select-box').getAttribute('data-count')) === 2, 'drag box: rings preview the 2 models inside it');
+    await page.mouse.up();
+    if (!PHONE) await page.keyboard.up('Shift');
+    const n = async (): Promise<number> => Number(await page.locator('#group-select').getAttribute('data-count'));
+    check((await n()) === 2 && (await page.locator('#board svg g.group-select circle.group-ring').count()) === 2 && (await page.locator('#board svg g.select-box').count()) === 0, `drag box: 2 models selected, ringed (${await n()})`);
+    await page.screenshot({ path: join(out, `board-p5-group-box${SFX}.png`), fullPage: true });
+    // Ctrl-click toggles a model in and out
+    const ctrlClick = async (): Promise<void> => {
+      const c3 = await at(m3.x, m3.y);
+      await page.keyboard.down('Control');
+      await page.mouse.move(c3.x, c3.y);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+    };
+    await ctrlClick();
+    check((await n()) === 3 && (await page.locator(`#board svg g.group-select circle.group-ring[data-key="${GU}/${m3.id}"]`).count()) === 1, 'Ctrl-click adds a model (3 selected)');
+    await ctrlClick();
+    check((await n()) === 2, 'Ctrl-click again removes it (2 selected)');
+    // drag one ringed model: the two move together, formation kept; the others stay
+    const h0 = await page.locator('#board').getAttribute('data-hash');
+    const g0 = await at(m1.x, m1.y);
+    const g1 = await at(m1.x, m1.y - 40);
+    await page.mouse.move(g0.x, g0.y);
+    await page.mouse.down();
+    await page.mouse.move(g1.x, g1.y, { steps: 10 });
+    await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
+    const gr = page.locator('#board svg g.group-readout');
+    check((await gr.count()) === 1 && Number(await gr.getAttribute('data-count')) === 2 && ((await gr.locator('text').allTextContents()).join(' ')).includes('Group Max Used'), `group drag: Group Max Used / Min Left readout (${(await gr.locator('text').allTextContents()).join(' · ')})`);
+    check((await page.locator('#board svg g.ghost g.ghost-model').count()) === 2 && (await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'group drag: 2 green ghosts');
+    await page.screenshot({ path: join(out, `board-p5-group-drag${SFX}.png`), fullPage: true });
+    await page.mouse.up();
+    const ms1 = await models();
+    const moved = (id: string): number => { const a = ms0.find((m) => m.id === id)!, b = ms1.find((m) => m.id === id)!; return Math.hypot(b.x - a.x, b.y - a.y); };
+    check((await page.locator('#board').getAttribute('data-hash')) !== h0 && Math.abs(moved(m1.id) - 40) < 1.5 && Math.abs(moved(m2.id) - 40) < 1.5 && ms0.slice(2).every((m) => moved(m.id) < 0.01), `group drop: ${m1.id} ${moved(m1.id).toFixed(1)}px, ${m2.id} ${moved(m2.id).toFixed(1)}px, the rest 0`);
+    const a1 = ms1.find((m) => m.id === m1.id)!, a2 = ms1.find((m) => m.id === m2.id)!;
+    check(Math.abs((a2.x - a1.x) - (m2.x - m1.x)) < 0.01 && Math.abs((a2.y - a1.y) - (m2.y - m1.y)) < 0.01, 'formation kept (same offset between the two)');
+    check((await n()) === 2, 'the group stays selected after a full drop');
+    // Ctrl+A selects the whole unit, Escape clears
+    await page.keyboard.press('Control+a');
+    check((await n()) === ms0.length, `Ctrl+A: all ${ms0.length} models`);
+    await page.keyboard.press('Escape');
+    check((await n()) === 0 && (await page.locator('#board svg g.group-select').count()) === 0, 'Escape clears the selection');
+    // partial placement: a drop where only some of the group fit (the rest stay selected)
+    const part = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const st = session.state;
+      const keys: string[] = F.allGroupKeys(st, u);
+      const ok = (dx: number, dy: number, only: string[]) => session.trial(F.unitMoveActions(st, u, dx, dy, F.activeMove(st, u) ? null : 'BEGIN_NORMAL_MOVE', new Set(only))).valid;
+      const fate = (dx: number, dy: number) => {
+        if (ok(dx, dy, keys)) return null;
+        const good = keys.filter((k) => ok(dx, dy, [k]));
+        return good.length > 0 && good.length < keys.length && ok(dx, dy, good) ? good.join(',') : null;
+      };
+      for (const r of [80, 120, 60, 100, 140])
+        for (let a = 0; a < 24; a++) {
+          const dx = Math.round(r * Math.cos((a * Math.PI) / 12)), dy = Math.round(r * Math.sin((a * Math.PI) / 12));
+          const f = fate(dx, dy);
+          if (f && [[3, 0], [-3, 0], [0, 3], [0, -3]].every(([ex, ey]) => fate(dx + ex, dy + ey) === f)) return { dx, dy, good: f.split(',') };
+        }
+      return null;
+    }, GU);
+    check(part !== null, `a partial group drop exists (${JSON.stringify(part)})`);
+    if (part) {
+      await page.locator('#group-select button[data-ui="group-all"]').click();
+      check((await n()) === ms0.length, 'Select all button');
+      const grab = ms1.find((m) => part.good.includes(`${GU}/${m.id}`))!;
+      const p0 = await at(grab.x, grab.y);
+      const p1 = await at(grab.x + part.dx, grab.y + part.dy);
+      await page.mouse.move(p0.x, p0.y);
+      await page.mouse.down();
+      await page.mouse.move(p1.x, p1.y, { steps: 10 });
+      await page.waitForFunction(() => Number(document.querySelector('#board svg g.group-readout')?.getAttribute('data-placeable') ?? -1) >= 0 && document.querySelector('#board svg g.ghost')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 }).catch(() => undefined);
+      await page.waitForFunction(() => !!document.querySelector('#board svg g.ghost g.ghost-model[data-placeable]'), undefined, { timeout: 10000 }).catch(() => undefined);
+      const pl = Number(await page.locator('#board svg g.group-readout').getAttribute('data-placeable'));
+      check(pl === part.good.length && ((await page.locator('#board svg g.group-readout text').allTextContents()).join(' ')).includes(`${pl} of ${ms0.length} models can be placed here`), `partial: "${pl} of ${ms0.length} models can be placed here"`);
+      check((await page.locator('#board svg g.ghost g.ghost-model[data-placeable="false"]').count()) === ms0.length - pl && (await page.locator('#board svg g.ghost g.ghost-model[data-placeable="true"]').count()) === pl, 'partial: green ghosts for the placed, red for the blocked');
+      await page.screenshot({ path: join(out, `board-p5-group-partial${SFX}.png`), fullPage: true });
+      await page.mouse.up();
+      const ms2 = await models();
+      const went = ms2.filter((m) => { const a = ms1.find((q) => q.id === m.id)!; return Math.hypot(m.x - a.x, m.y - a.y) > 1; }).map((m) => `${GU}/${m.id}`).sort();
+      check(JSON.stringify(went) === JSON.stringify([...part.good].sort()), `partial drop: only the placeable models moved (${went.join(' ')})`);
+      check((await n()) === ms0.length - pl && ((await page.locator('#group-select .group-note').textContent()) ?? '').startsWith(`Placed ${pl} of ${ms0.length} models`), `partial drop: the ${ms0.length - pl} blocked stay selected + "${await page.locator('#group-select .group-note').textContent()}"`);
+    }
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(

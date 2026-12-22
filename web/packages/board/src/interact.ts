@@ -31,9 +31,9 @@ import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
-import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, movePreview, movePreviewSvg } from './move-preview.ts';
+import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
-import type { MovePreview } from './move-preview.ts';
+import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -112,6 +112,11 @@ interface Drag {
   grab?: { src: string; modelId: string; from: { x: number; y: number } } | null;
   moveState?: { state: Dict; ctx: EngineContext } | null;
   preview?: MovePreview | null;
+  /** MOVEMENT group drag (a model of the multi-selection grabbed): `only` is the group. */
+  group?: boolean;
+  groupPreview?: GroupDragPreview | null;
+  /** A group drop that is refused as a whole: the members that can be placed (partial placement), else null. */
+  placeable?: ReadonlySet<string> | null;
 }
 
 interface DiceEntry {
@@ -146,8 +151,20 @@ export class BoardUI {
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
+  /**
+   * MOVEMENT multi-select (MovementController selected_models): group keys (`${source unit}/${model}`) of
+   * `groupUnit`'s models and its attached characters'. Ctrl/Cmd-click toggles a model, Shift-drag on empty
+   * board (or the Box select button) box-selects, Ctrl+A selects all; dragging a selected model moves the group.
+   */
+  group = new Set<string>();
+  groupUnit = '';
+  /** Touch: the next drag on empty board draws a selection box (desktop: Shift-drag). */
+  boxArmed = false;
+  /** The last group drop's note ("Placed 3 of 5 models — ..."), '' when none. */
+  groupNote = '';
+  #box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   #drag: Drag | null = null;
-  #down: { unitId: string; x: number; y: number } | null = null;
+  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string } } | null = null;
   #raf = 0;
   #buttons: Dict[] = [];
   /** History lengths before each user step (one Undo = one step). */
@@ -164,6 +181,13 @@ export class BoardUI {
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+      else if (e.key === 'Escape' && this.#box) this.#cancelBox();
+      // MovementController: Escape clears the multi-selection, select_all (Ctrl+A) selects the whole unit
+      else if (e.key === 'Escape' && this.group.size > 0) this.clearGroup();
+      else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey) && !this.#drag && this.#groupable() !== '' && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+        e.preventDefault();
+        this.selectAllModels();
+      }
       // MovementController toggle_take_to_skies (default J)
       else if ((e.key === 'j' || e.key === 'J') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
         const u = F.actingUnit(this.state, this.selected);
@@ -193,6 +217,10 @@ export class BoardUI {
     this.#move = null;
     this.#steps = [];
     this.decisions = [];
+    this.group.clear();
+    this.groupUnit = '';
+    this.groupNote = '';
+    this.boxArmed = false;
     this.render();
   }
 
@@ -520,6 +548,7 @@ export class BoardUI {
     const to = this.#steps.length ? this.#steps.pop()! : this.session.history.length - 1;
     this.session.undo(this.session.history.length - to);
     this.last = null;
+    this.groupNote = '';
     this.lastResult = null;
     this.fight = null;
     this.error = '';
@@ -564,6 +593,7 @@ export class BoardUI {
     if (changed) {
       this.chosen.clear();
       this.last = null;
+      if (this.groupUnit && F.actingUnit(this.state, unitId) !== this.groupUnit) this.clearGroup(false);
       if (this.placing && this.placing !== unitId) this.placing = '';
     }
     this.selected = unitId;
@@ -591,6 +621,92 @@ export class BoardUI {
     this.last = { unitId, dx, dy, verdict: out, dispatched, only };
     this.selected = unitId;
     this.render();
+    return out;
+  }
+
+  // ------------------------------------------------------------------ MOVEMENT multi-select (group drag)
+
+  /** The unit a group may be made of now: the selected unit's acting unit, while it can move (MOVEMENT); '' otherwise. */
+  #groupable(): string {
+    if (this.session.phase !== F.Phase.MOVEMENT || !this.selected) return '';
+    const u = F.actingUnit(this.state, this.selected);
+    return this.#dragKind(u) === 'move' ? u : '';
+  }
+
+  /** Replace the multi-selection (keys of `unitId`'s and its attached characters' models; others are dropped). */
+  setGroup(unitId: string, keys: Iterable<string>): void {
+    const ok = new Set(F.allGroupKeys(this.state, unitId));
+    this.group = new Set([...keys].filter((k) => ok.has(k)));
+    this.groupUnit = this.group.size ? unitId : '';
+    this.groupNote = '';
+    this.render();
+  }
+
+  /** Ctrl/Cmd-click (MovementController _handle_multi_select_click): add or remove one model. */
+  toggleGroupModel(unitId: string, key: string): void {
+    const next = this.groupUnit === unitId ? new Set(this.group) : new Set<string>();
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    if (this.selected === '' || F.actingUnit(this.state, this.selected) !== unitId) this.select(unitId);
+    this.setGroup(unitId, next);
+  }
+
+  /** MovementController._select_all_unit_models (Ctrl+A). */
+  selectAllModels(): void {
+    const u = this.#groupable();
+    if (u) this.setGroup(u, F.allGroupKeys(this.state, u));
+  }
+
+  /** MovementController._select_models_in_box: the selected unit's models with their centre in the box (board px corners). */
+  selectBox(a: { x: number; y: number }, b: { x: number; y: number }): string[] {
+    const u = this.#groupable();
+    if (!u) return [];
+    const keys = F.modelsInBox(this.state, u, a, b);
+    this.setGroup(u, keys);
+    return keys;
+  }
+
+  clearGroup(render = true): void {
+    this.group.clear();
+    this.groupUnit = '';
+    this.groupNote = '';
+    if (render) this.render();
+  }
+
+  /** Touch: arm (or disarm) a selection box for the next drag on empty board. */
+  armBoxSelect(on = !this.boxArmed): void {
+    this.boxArmed = on && this.#groupable() !== '';
+    this.render();
+  }
+
+  /** The members of a refused group drop that can be placed (each alone, then together), or an empty set. */
+  #placeable(unitId: string, dx: number, dy: number, members: readonly string[]): Set<string> {
+    const ok = new Set(members.filter((k) => this.#trial('move', unitId, dx, dy, new Set([k])).valid));
+    if (ok.size === 0 || ok.size === members.length) return ok.size === members.length ? new Set() : ok;
+    return this.#trial('move', unitId, dx, dy, ok).valid ? ok : new Set();
+  }
+
+  /**
+   * Drop the group by (dx, dy) board px (MovementController._end_group_drag): the whole group if it can go;
+   * else partial placement (the members that can be placed move, the rest stay selected); else refused.
+   */
+  dragGroup(dx: number, dy: number): Verdict {
+    const unitId = this.groupUnit;
+    const members = [...this.group];
+    if (!unitId || members.length === 0) return { valid: false, reason: 'no models selected', failedAt: -1 };
+    const all = new Set(members);
+    const whole = this.#trial('move', unitId, dx, dy, all);
+    const part = whole.valid ? all : this.#placeable(unitId, dx, dy, members);
+    const out = this.dragUnit(unitId, dx, dy, part.size ? part : all);
+    if (out.valid && this.last?.dispatched && part.size && part.size < members.length) {
+      const blocked = members.filter((k) => !part.has(k));
+      this.group = new Set(blocked);
+      this.groupNote = `Placed ${part.size} of ${members.length} models — ${blocked.length} couldn't be placed there (${whole.reason})`;
+      this.render();
+    } else {
+      this.groupNote = out.valid ? '' : `No model in the group can be placed there (${out.reason})`;
+      this.render();
+    }
     return out;
   }
 
@@ -718,19 +834,43 @@ export class BoardUI {
     if (!p) return;
     const clicked = g?.getAttribute('data-unit') ?? '';
     this.#down = { unitId: clicked, x: p.x, y: p.y };
-    if (clicked === '') return;
+    if (clicked === '') {
+      // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
+      if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
+        this.#box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        this.opts.board.setPointerCapture?.(e.pointerId);
+        e.preventDefault();
+      }
+      return;
+    }
     const acting = F.actingUnit(this.state, clicked);
     const kind = this.#dragKind(acting);
     if (!kind) return;
     const mg = (e.target as Element).closest('g.model');
-    const only = e.shiftKey && mg ? new Set([`${clicked}/${mg.getAttribute('data-model') ?? ''}`]) : null;
-    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null };
+    const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
+    // Ctrl/Cmd-click a model: toggle it in the multi-selection (no drag)
+    if (kind === 'move' && mg && (e.ctrlKey || e.metaKey)) {
+      this.#down.toggle = { unit: acting, key };
+      e.preventDefault();
+      return;
+    }
+    const group = kind === 'move' && !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
+    const only = group ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   }
 
   #pointerMove(e: PointerEvent): void {
+    if (this.#box) {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#box.x1 = p.x;
+      this.#box.y1 = p.y;
+      this.#boxOverlay();
+      return;
+    }
     const d = this.#drag;
     if (!d && this.#move?.spec.kind === 'disembark') {
       const p = this.#point(e);
@@ -774,16 +914,18 @@ export class BoardUI {
     if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
     d.moved = true;
     this.#measure(d);
-    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only);
-    this.#overlay(d.preview ?? null);
+    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
+    this.#overlay(d.preview ?? null, d);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
         const cur = this.#drag;
         if (!cur) return;
         cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
-        this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only);
-        this.#overlay(cur.preview ?? null);
+        // group: per-model fate (MovementController._update_group_drag colours each ghost)
+        cur.placeable = cur.group && !cur.verdict.valid && cur.only ? this.#placeable(cur.unitId, cur.dx, cur.dy, [...cur.only]) : null;
+        this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
+        this.#overlay(cur.preview ?? null, cur);
       });
     }
   }
@@ -799,6 +941,22 @@ export class BoardUI {
     }
     this.opts.board.releasePointerCapture?.(e.pointerId);
     const p = this.#point(e);
+    if (this.#box) {
+      const b = this.#box;
+      if (p) {
+        b.x1 = p.x;
+        b.y1 = p.y;
+      }
+      this.#box = null;
+      this.boxArmed = false;
+      if (Math.hypot(b.x1 - b.x0, b.y1 - b.y0) < 4) this.clearGroup();
+      else this.selectBox({ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 });
+      return;
+    }
+    if (down?.toggle) {
+      this.toggleGroupModel(down.toggle.unit, down.toggle.key);
+      return;
+    }
     if (d?.kind === 'draft') {
       if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
       return;
@@ -813,7 +971,8 @@ export class BoardUI {
         d.dy = p.y - d.y0;
         this.#measure(d);
       }
-      this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
+      else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
       if (this.last && !this.last.dispatched && d.preview) {
         this.last.preview = d.preview;
         this.#overlay(d.preview);
@@ -844,6 +1003,9 @@ export class BoardUI {
     const st = this.state;
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'box-select') this.armBoxSelect();
+    else if (ui === 'group-all') this.selectAllModels();
+    else if (ui === 'group-clear') this.clearGroup();
     else if (ui === 'select') this.select(String(t.dataset.unit));
     else if (ui === 'room-decide') {
       const a = this.#buttons[Number(t.dataset.idx)];
@@ -901,6 +1063,12 @@ export class BoardUI {
     this.#mark(targets);
     this.#erOverlay();
     this.#trails();
+    if (this.groupUnit && (this.session.phase !== F.Phase.MOVEMENT || this.#dragKind(this.groupUnit) !== 'move')) this.clearGroup(false);
+    if (this.group.size) {
+      const alive = new Set(F.allGroupKeys(this.state, this.groupUnit));
+      for (const k of [...this.group]) if (!alive.has(k)) this.group.delete(k);
+    }
+    this.#groupRings();
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -933,6 +1101,12 @@ export class BoardUI {
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
+  }
+
+  #cancelBox(): void {
+    this.#box = null;
+    this.#down = null;
+    this.render();
   }
 
   /** Drop the drag in progress without dispatching (Escape). */
@@ -968,8 +1142,14 @@ export class BoardUI {
   #measure(d: Drag): void {
     if (!d.grab || !d.moveState) return;
     const g = d.grab;
+    if (d.group && d.only) {
+      // MovementController._clamp_group_drag_vector: the formation stops at the tightest member's budget
+      d.groupPreview = groupDragPreview(d.moveState.state, d.unitId, [...d.only], d.dx, d.dy);
+      d.dx = d.groupPreview.dx;
+      d.dy = d.groupPreview.dy;
+    }
     try {
-      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null });
+      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
     } catch (err) {
       d.preview = null;
       console.warn('[board] move preview failed', err);
@@ -1016,18 +1196,74 @@ export class BoardUI {
   }
 
   /** The ruler / range circle / coherency / readout overlay (one at a time). */
-  #overlay(p: MovePreview | null): void {
+  #overlay(p: MovePreview | null, d: Drag | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.move-preview')?.remove();
+    svg.querySelector('g.group-readout')?.remove();
     if (!p) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = movePreviewSvg(p);
     const g = holder.firstElementChild;
     if (g) svg.appendChild(g);
+    // group drag (MovementController._update_group_drag): Group Max Used / Min Left, "k of N models can be placed here"
+    const gp = d?.group ? d.groupPreview : null;
+    if (!gp || !d?.only) return;
+    const n = d.only.size;
+    const ok = d.verdict === null || d.verdict.valid ? n : (d.placeable?.size ?? 0);
+    const lines: Array<[string, string]> = [[`Group: ${n} models`, '#1a1a1a'], [`Group Max Used: ${gp.maxUsedInches.toFixed(1)}"`, '#1a1a1a']];
+    if (gp.minLeftInches !== null) lines.push([`Group Min Left: ${Math.max(0, gp.minLeftInches).toFixed(1)}"`, '#1a1a1a']);
+    if (ok < n) lines.push([ok === 0 ? 'No model can be placed here' : `${ok} of ${n} models can be placed here`, ok === 0 ? '#e01e1e' : '#ff8c00']);
+    const x = p.dest.x + 30;
+    let y = p.dest.y - 90 - 28 * lines.length; // above the ghost's engine reason (drawn 40px over the unit's first model)
+    const out = [`<g class="group-readout" data-count="${n}" data-placeable="${ok}" data-clamped="${gp.clamped}" data-max-used="${gp.maxUsedInches.toFixed(1)}" data-min-left="${gp.minLeftInches === null ? '' : gp.minLeftInches.toFixed(1)}" pointer-events="none" font-family="sans-serif" font-size="24" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="5">`];
+    for (const [t, c] of lines) {
+      out.push(`<text x="${x}" y="${y}" fill="${c}">${esc(t)}</text>`);
+      y += 28;
+    }
+    out.push('</g>');
+    holder.innerHTML = out.join('');
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
   }
 
-  #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null): void {
+  /** MovementController._update_drag_box_visual / _update_drag_box_preview: the box and rings on the models inside it. */
+  #boxOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const b = this.#box;
+    if (!svg) return;
+    svg.querySelector('g.select-box')?.remove();
+    if (!b) return;
+    const u = this.#groupable();
+    const keys = u ? F.modelsInBox(this.state, u, { x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }) : [];
+    const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1);
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="select-box" data-count="${keys.length}" pointer-events="none"><rect x="${x}" y="${y}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="#3399ff" fill-opacity="0.12" stroke="#3399ff" stroke-width="3" stroke-dasharray="10 6"/>${this.#ringsSvg(keys, '#3399ff')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  /** Selection rings (MovementController._create_selection_ring_indicator) around the given models. */
+  #ringsSvg(keys: readonly string[], colour: string): string {
+    const out: string[] = [];
+    for (const k of keys) {
+      const i = k.lastIndexOf('/');
+      const m = ((this.state.units?.[k.slice(0, i)]?.models ?? []) as Dict[]).find((q) => String(q.id) === k.slice(i + 1));
+      if (!m?.position) continue;
+      const r = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4) + 6;
+      out.push(`<circle class="group-ring" data-key="${esc(k)}" cx="${Number(m.position.x)}" cy="${Number(m.position.y)}" r="${r.toFixed(1)}" fill="none" stroke="${colour}" stroke-width="4"/>`);
+    }
+    return out.join('');
+  }
+
+  /** The multi-selection's rings (yellow, MovementController selection_indicators). */
+  #groupRings(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.group.size === 0) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="group-select" data-unit="${esc(this.groupUnit)}" data-count="${this.group.size}" pointer-events="none">${this.#ringsSvg([...this.group], '#ffd400')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null, placeable: ReadonlySet<string> | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.ghost')?.remove();
@@ -1043,14 +1279,18 @@ export class BoardUI {
     const colour = state === 'illegal' ? '#e01e1e' : state === 'legal' ? '#1ea84a' : '#888';
     for (const src of srcs)
       for (const m of Array.from(src.querySelectorAll('g.model'))) {
-        if (only && !only.has(`${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`)) continue;
+        const key = `${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`;
+        if (only && !only.has(key)) continue;
         const c = m.cloneNode(true) as SVGGElement;
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
+        // a partial group drop: each ghost shows its own fate (green placed / red stays behind)
+        const mc = placeable && placeable.size > 0 ? (placeable.has(key) ? '#1ea84a' : '#e01e1e') : colour;
+        if (placeable && placeable.size > 0) c.setAttribute('data-placeable', String(placeable.has(key)));
         for (const s of Array.from(c.querySelectorAll('circle,ellipse,rect'))) {
-          s.setAttribute('fill', colour);
+          s.setAttribute('fill', mc);
           s.setAttribute('fill-opacity', '0.45');
-          s.setAttribute('stroke', colour);
+          s.setAttribute('stroke', mc);
           s.setAttribute('stroke-width', '3');
           s.removeAttribute('stroke-dasharray');
         }
@@ -1219,6 +1459,11 @@ export class BoardUI {
           // FLY (21.03): the take-to-the-skies toggle while the mode is not locked (MovementController._update_take_to_skies_visibility)
           if (this.canFly(mu) && !mp.mode_locked && !(F.activeMove(st, mu)?.completed)) {
             out.push(`<label id="take-to-skies" data-unit="${esc(mu)}"><input type="checkbox" data-ui="skies" data-unit="${esc(mu)}"${this.takesToSkies(mu) ? ' checked' : ''}> Take to the skies (-2" move) [J]</label>`);
+          }
+          // multi-select (MovementController selected_models): box / Ctrl-click / all; drag a ringed model to move them
+          if (this.#dragKind(mu) === 'move') {
+            const n = this.groupUnit === mu ? this.group.size : 0;
+            out.push(`<div id="group-select" data-unit="${esc(mu)}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${n ? `${n} selected — drag one to move them together` : 'Shift-drag a box or Ctrl-click models to move some of them'} <button data-ui="box-select" class="${this.boxArmed ? 'on' : ''}">Box select</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''}${this.groupNote ? `<div class="group-note">${esc(this.groupNote)}</div>` : ''}</div>`);
           }
         }
       }

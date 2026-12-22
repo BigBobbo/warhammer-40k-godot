@@ -168,6 +168,46 @@ export function movePreview(i: MovePreviewInput): MovePreview {
   };
 }
 
+/** A group drag's budget (MovementController._clamp_group_drag_vector + _update_group_drag's labels). */
+export interface GroupDragPreview {
+  /** The drag vector, held to the tightest member's remaining move (straight line, board px). */
+  dx: number;
+  dy: number;
+  clamped: boolean;
+  capInches: number | null;
+  /** "Group Max Used" / "Group Min Left" after this drag (inches). */
+  maxUsedInches: number;
+  minLeftInches: number | null;
+}
+
+/**
+ * MovementController._clamp_group_drag_vector: no member may go past its remaining move, so the whole
+ * formation stops at cap - (the most any member has spent). Geometry only; legality stays with the drop.
+ * `members` are group keys (`${source unit}/${model}`).
+ */
+export function groupDragPreview(state: Dict, unitId: string, members: readonly string[], dx: number, dy: number, clamp = true): GroupDragPreview {
+  const cap = effectiveMoveCap(state as never, unitId);
+  let spentMax = 0;
+  for (const k of members) {
+    const i = k.lastIndexOf('/');
+    const src = k.slice(0, i);
+    spentMax = Math.max(spentMax, modelMoveSpent(state as never, unitId, k.slice(i + 1), src !== unitId ? src : ''));
+  }
+  let len = Math.hypot(dx, dy) / PX_PER_INCH;
+  let clamped = false;
+  if (clamp && cap !== null && len > 0) {
+    const allowed = Math.max(0, cap - spentMax);
+    if (len > allowed + 0.001) {
+      const k = allowed / len;
+      dx *= k;
+      dy *= k;
+      len = allowed;
+      clamped = true;
+    }
+  }
+  return { dx, dy, clamped, capInches: cap, maxUsedInches: spentMax + len, minLeftInches: cap === null ? null : cap - spentMax - len };
+}
+
 const f1 = (x: number): string => x.toFixed(1);
 
 /** The overlay markup (board px): range circle, ruler runs, coherency lines, readout label. Drawn without pointer events. */
