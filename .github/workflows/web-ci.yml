@@ -192,7 +192,11 @@ jobs:
           cd web
           mkdir -p dist dist-next .build
           tar -cf "$RUNNER_TEMP/web-dist.tar" dist dist-next .build
-          tar -tf "$RUNNER_TEMP/web-dist.tar" | head -50
+          # No `tar -tf | head`: the step runs under bash -eo pipefail, and once the listing outgrows the pipe
+          # buffer head's early exit makes tar die of SIGPIPE (141) and fails the step.
+          tar -tf "$RUNNER_TEMP/web-dist.tar" > "$RUNNER_TEMP/web-dist.lst"
+          sed -n 1,50p "$RUNNER_TEMP/web-dist.lst"
+          echo "web-dist.tar: $(wc -l < "$RUNNER_TEMP/web-dist.lst") entries"
 
       - name: Upload web/dist
         uses: actions/upload-artifact@v4
