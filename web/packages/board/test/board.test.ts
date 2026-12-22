@@ -9,8 +9,7 @@ import { computeStateHash, parseGodotJson } from '@w40k/engine/state';
 import { actionCount, actionLabel, boardView, renderBoardSvg, resolveAnchor, stateAtAction } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 
-// The 2.0.0 recording the SVG snapshots were made from (exporter 2.1.0 re-recordings add the phase-completing actions).
-const FIXTURE = new URL('../../engine/test/fixtures/replay-legacy-2.0/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 const B = parseGodotJson(new TextDecoder().decode(gunzipSync(readFileSync(FIXTURE)))) as BundleLike & { [k: string]: any };
 
