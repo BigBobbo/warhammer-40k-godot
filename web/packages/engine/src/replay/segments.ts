@@ -395,7 +395,26 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
   // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
   // segment entered from a phase with no handler (entryDecisionCursor).
   const lEntry0: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
-  const lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
+  let lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
+  // Exporter 2.1.0 (Y6 8accde0d): the action that completed the phase before is recorded after this
+  // entry step, but Godot ran it (and its draws, e.g. a Heroic Intervention's charge roll) before the
+  // entry. Its draws are not recorded apart from the entry's, so the entry starts at Godot's counter
+  // after the entry step minus the draws the engine's entry makes (counted on a copy, with the same
+  // re-entry as below); the entry hash point then checks what those draws produced.
+  const first0 = steps[L + 1];
+  const leading0 = source.recordsPhaseCompletions === true && first0?.kind === 'action' && first0.phaseCompleting === true && first0.processedInPhase !== fromPhase;
+  if (leading0 && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined) {
+    const probe = (opts.ctxFor ?? segmentContext)(source, lEntry);
+    if (probe.seeds.testMode) {
+      const c0 = probe.seeds.counter;
+      try {
+        startWarm(probe, cloneValue(afterL), source, L);
+        lEntry = { ...lEntry, rngCounter: Number(steps[L].rngCounterAfter) - (probe.seeds.counter - c0) };
+      } catch {
+        // an entry the engine cannot run is reported by the real run below
+      }
+    }
+  }
   const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
   const wrep = newReport(source, 'engine');
   let cutLocal: State['phase_state'] | null = null;
