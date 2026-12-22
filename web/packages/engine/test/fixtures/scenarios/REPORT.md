@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 419 run
 
-- pass: 388
-- fail: 13
+- pass: 387
+- fail: 14
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 18
 - harness error: 0
@@ -42,6 +42,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 | scenario | step | detail |
 |---|---|---|
+| infantry_enters_ruin_wall | 14 expect_action_result | last_result[success]: expected false, got true |
 | iss074_aircraft_reserve_cycle_11e | 18 expect_action_result | last_result[success]: expected true, got false |
 | reinforcement_no_overlap | 18 expect_action_result | last_result[success]: expected true, got false |
 | sm11e_ab_a_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |

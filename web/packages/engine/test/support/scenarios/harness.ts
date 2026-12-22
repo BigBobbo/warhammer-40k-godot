@@ -18,7 +18,7 @@ import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts'
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
-import { ShootingPhase } from '../../../src/phases/shooting/phase.ts';
+import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
@@ -50,6 +50,13 @@ import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
+import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
+import type { TargetingDeps } from '../../../src/rules/targeting.ts';
+import { createAttackEnv } from '../../../src/attack/env.ts';
+import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
+import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
+import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
+import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
@@ -154,6 +161,17 @@ export class ScenarioRun {
       gc.player2_type = 'HUMAN';
       state.meta.game_config = gc;
     }
+    // GameState.load_from_snapshot (GameState.gd:1729-1760): a save naming board.terrain_layout reloads
+    // the terrain from that layout file (TerrainManager.load_terrain_layout, which mirrors it into
+    // board.terrain) and mirrors TerrainManager's features back into board.terrain_features; the
+    // saved terrain_features are used only when no layout is named.
+    const layout = String(((state.board ?? {}) as Dict).terrain_layout ?? '');
+    if (layout !== '') {
+      const layouts = (nodeEngineData() as Dict).terrainLayouts as { load(name: string): { terrain_features: Dict[] } };
+      const loaded = layouts.load(layout);
+      (state.board as Dict).terrain = structuredClone(loaded.terrain_features);
+      if (loaded.terrain_features.length > 0) (state.board as Dict).terrain_features = loaded.terrain_features;
+    }
     // Main._recreate_unit_visuals: TokenVisual stamps the resolved loadout (port-inventory N17).
     applyTokenLoadoutStamping(state);
     this.state = state;
@@ -257,9 +275,22 @@ export class ScenarioRun {
    * the controller's own active_shooter_id (read as the phase's), networked play.
    */
   private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
-    if (depth > 4 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
+    if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
     const player = Number(this.state.meta.active_player);
     if (this.ctx.seats.isAi(player)) return;
+    // ResolutionDockBase._on_stage_paused (ResolutionDockBase.gd:377-400): a staged hit / wound pause the
+    // pause policy does not stop at (_pause_should_stop: "never" never; "decisions" only with a usable
+    // Command Re-roll and a failed die) is continued (call_deferred _auto_continue_stage).
+    const paused = events.find((e) => e.type === 'phase_signal' && e.name === 'shooting_stage_paused');
+    if (paused !== undefined) {
+      const info = (paused.data ?? {}) as Dict;
+      const stage = String(info.stage ?? '');
+      if ((stage === 'hits' || stage === 'wounds') && !this.pauseShouldStop(info)) {
+        this.ctx.logger.info(`[scenario harness] ResolutionDock auto-continue (${this.pausePolicy}) at ${stage}`);
+        this.controllerDispatch({ type: stage === 'hits' ? 'CONTINUE_TO_WOUNDS' : 'CONTINUE_TO_SAVES' }, depth, true);
+      }
+      return;
+    }
     const order = events.find((e) => e.type === 'phase_signal' && e.name === 'weapon_order_required');
     if (order !== undefined) {
       const assignments = ((order.data ?? {}) as Dict).assignments as Dict[] ?? [];
@@ -270,6 +301,17 @@ export class ScenarioRun {
       return;
     }
     if (events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.SHOOTING)) this.shootingAutoSelect(depth);
+  }
+
+  /** ResolutionDockBase._pause_should_stop (no fast-finish in a scenario). */
+  private pauseShouldStop(info: Dict): boolean {
+    if (this.pausePolicy === 'never') return false;
+    if (this.pausePolicy === 'decisions') {
+      if (info.reroll_available !== true) return false;
+      const rolls = (info.hit_rolls ?? info.wound_rolls ?? []) as unknown[];
+      return Number(info.hits ?? info.wounds ?? 0) < rolls.length;
+    }
+    return true;
   }
 
   /** ShootingController._refresh_unit_list(auto_select = true)'s auto-selection (see shootingControllerFrame). */
@@ -302,6 +344,9 @@ export class ScenarioRun {
     if (refreshAfter && Number(this.state.meta.phase) === Phase.SHOOTING) this.shootingAutoSelect(depth + 1);
   }
 
+  /** SettingsService.shooting_pause_policy (fresh-install default "every_step"). */
+  pausePolicy = 'every_step';
+
   /** phase.execute_action(action) -> the Godot-shaped result dict. */
   execute(action: Dict): Dict {
     const r = dispatch(this.ctx, this.state, structuredClone(action) as Action);
@@ -328,6 +373,8 @@ export class ScenarioRun {
     if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
     // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
     if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
+    // ShootingPhase._SAVE_LOCKED_ACTIONS (ShootingPhase.gd:523): the engine's SAVE_LOCKED_ACTIONS.
+    if (phase === Phase.SHOOTING && name === '_SAVE_LOCKED_ACTIONS') return [...SAVE_LOCKED_ACTIONS];
     const b = windowBase(this.state) as Dict;
     if (Object.prototype.hasOwnProperty.call(b, name)) return b[name];
     throw new UnsupportedScript(`phase member '${name}' has no engine equivalent (phase ${phase})`);
@@ -485,6 +532,8 @@ export class ScenarioRun {
           case 'get_current_phase': return Number(run.state.meta.phase);
           case 'transition_to_phase': run.transition(Number(a[0])); return null;
           case 'apply_state_changes': applyStateChanges(run.state, structuredClone(a[0]) as never); return null;
+          // PhaseManager.get_available_actions: the current phase instance's.
+          case 'get_available_actions': return phaseObj.callMethod!('get_available_actions', []);
         }
         throw new UnsupportedScript(`PhaseManager.${n}()`);
       },
@@ -500,6 +549,8 @@ export class ScenarioRun {
         throw new UnsupportedScript(`GameConstants.${n} = ${gdStr(v)} (11e only)`);
       },
     };
+    /** The engine's TargetingDeps (the attack env's, as ShootingPhase uses) over `board`. */
+    const targetingDeps = (board: Dict): TargetingDeps => createAttackEnv(run.ctx, board, loadoutOf(run.ctx)).targeting;
     const rules: HostObject = {
       __host: 'RulesEngine',
       getMember: (n) => { throw new UnsupportedScript(`RulesEngine.${n}`); },
@@ -513,6 +564,25 @@ export class ScenarioRun {
         }
         if (n === 'check_units_in_engagement_range') return checkUnitsInEngagementRange(a[0] as Dict, a[1] as Dict, (a[2] ?? run.state) as Dict);
         if (n === 'count_alive_models') return countAliveModels(a[0] as Dict);
+        // RulesEngine targeting / loadout queries (src/rules/targeting.ts, src/data/loadout/stamping.ts), over the
+        // board the snippet passes (GameState.state, a snapshot, or the phase's game_state_snapshot).
+        if (n === 'get_eligible_targets') {
+          const board = (a[1] ?? run.state) as Dict;
+          const only = a[3] && typeof a[3] === 'object' ? Object.keys(a[3] as Dict) : null;
+          return getEligibleTargets(String(a[0]), board, targetingDeps(board), a[2] === true, only);
+        }
+        // RulesEngine.prepare_save_resolution(wounds, target, shooter, profile, board, dev, melta, precision) and
+        // precision_eligible_groups_11e(save_data, board) (24.28 visibility: the default LoS check).
+        if (n === 'prepare_save_resolution') {
+          const board = (a[4] ?? run.state) as Dict;
+          return prepareSaveResolution(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), Number(a[0]), String(a[1]), String(a[2]), a[3] as Dict, board, (a[5] ?? {}) as Dict, (a[6] ?? {}) as Dict, (a[7] ?? {}) as Dict);
+        }
+        if (n === 'precision_eligible_groups_11e') return precisionEligibleGroups11e({ ctx: run.ctx, state: run.state }, a[0] as never, (a[1] ?? run.state) as Dict, null);
+        if (n === 'get_target_ineligibility_reason') return explainTargetIneligibility(String(a[0]), String(a[1]), a[2] as Dict, targetingDeps(a[2] as Dict)).reason;
+        if (n === 'explain_target_ineligibility') return explainTargetIneligibility(String(a[0]), String(a[1]), a[2] as Dict, targetingDeps(a[2] as Dict));
+        if (n === '_check_target_visibility') return checkTargetVisibility(String(a[0]), String(a[1]), String(a[2]), a[3] as Dict, targetingDeps(a[3] as Dict));
+        if (n === 'get_eligible_shooter_models') return getEligibleShooterModels(String(a[0]), String(a[1]), String(a[2]), a[3] as Dict, targetingDeps(a[3] as Dict));
+        if (n === 'get_unit_weapons') return getUnitWeapons(String(a[0]), (a[1] && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict, loadoutOf(run.ctx));
         if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
         if (n === 'set_test_seed') {
           const s = Number(a[0]);
@@ -523,17 +593,27 @@ export class ScenarioRun {
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
       },
     };
+    /**
+     * SettingsService.shooting_pause_policy (ResolutionDockBase._pause_policy): the staged resolution
+     * docks' auto-continue (emulated for the shooting dock in shootingControllerFrame).
+     */
+    const pausePolicy = (v: unknown): void => {
+      if (!['every_step', 'decisions', 'never'].includes(String(v))) throw new UnsupportedScript(`SettingsService.shooting_pause_policy = ${String(v)}`);
+      run.pausePolicy = String(v);
+    };
     const settings: HostObject = {
       __host: 'SettingsService',
       getMember: (n) => {
         if (n === 'disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
         if (n === 'auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
+        if (n === 'shooting_pause_policy') return run.pausePolicy;
         throw new UnsupportedScript(`SettingsService.${n}`);
       },
       // The rules-relevant settings the engine has (ctx.settings); the rest are presentation.
       setMember: (n, v) => {
         if (n === 'disable_vehicle_collision') { (run.ctx.settings as Dict).disableVehicleCollision = !!v; return; }
         if (n === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!v; return; }
+        if (n === 'shooting_pause_policy') { pausePolicy(v); return; }
         throw new UnsupportedScript(`SettingsService.${n} = ...`);
       },
       callMethod: (n, a) => {
@@ -546,6 +626,8 @@ export class ScenarioRun {
         if (n === 'set' && String(a[0]) === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[1]; return null; }
         if (n === 'set_auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[0]; return null; }
         if (n === 'get_auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
+        if (n === 'set_shooting_pause_policy') { pausePolicy(a[0]); return null; }
+        if (n === 'get_shooting_pause_policy') return run.pausePolicy;
         throw new UnsupportedScript(`SettingsService.${n}()`);
       },
     };

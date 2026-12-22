@@ -32,10 +32,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 0, 1, 2, 3, 8, 10, 11, 13): 271 run
 
-- pass: 245
+- pass: 260
 - fail: 9
 - blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 17
+- unsupported (reached a Godot member / call with no engine equivalent): 2
 - harness error: 0
 
 ### fail
@@ -56,21 +56,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 | scenario | step | detail |
 |---|---|---|
-| ai_shooting_stall_defender_lock | 12 execute_script | PhaseManager.get_available_actions() |
-| cus11e_captain_general_reroll_display | 3 execute_script | SettingsService.shooting_pause_policy = ... |
-| cus11e_katah_salvus_shoot | 4 execute_script | RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests) |
 | fight_no_targets_autoend_11e | 16 execute_script | phase.emit_signal() has no engine equivalent |
-| firing_deck_weapon_grouping_11e | 3 execute_script | RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests) |
-| iss047b_precision_choice_11e | 4 execute_script | RulesEngine.prepare_save_resolution() (rules queries are checked by the engine's own tests) |
-| iss048_shooting_types_11e | 19 execute_script | RulesEngine._check_target_visibility() (rules queries are checked by the engine's own tests) |
-| iss052b_gone_to_ground_11e | 12 execute_script | RulesEngine._check_target_visibility() (rules queries are checked by the engine's own tests) |
-| iss_firing_deck_autoresolve_11e | 3 execute_script | RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests) |
-| iss_loadout_coverage_taskc_11e | 3 execute_script | RulesEngine.get_unit_weapons() (rules queries are checked by the engine's own tests) |
-| iss_loadout_resolution_11e | 3 execute_script | RulesEngine.get_unit_weapons() (rules queries are checked by the engine's own tests) |
-| los_terrain_area_11e_far | 2 execute_script | RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests) |
-| los_terrain_area_11e_near | 5 execute_script | RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests) |
-| pause_policy_never_auto_continues | 3 execute_script | SettingsService.set_shooting_pause_policy() |
-| shoot_blocked_bearers_visible | 4 execute_script | RulesEngine.get_eligible_shooter_models() (rules queries are checked by the engine's own tests) |
-| shooting_offers_equipped_weapons_only | 3 execute_script | RulesEngine.get_unit_weapons() (rules queries are checked by the engine's own tests) |
 | tier1_visual_polish | 4 execute_script | SettingsService.terrain_debug_labels |
 
