@@ -88,6 +88,32 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
 
+## From Phase 4.1 AI shooting (session AI1)
+Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the oracle checks depend on them). Codes `AI1-<n>`.
+- **AI1-1** `RulesEngine.get_grenade_eligible_targets` (RulesEngine.gd:17537): docstring says "within 8\" and visible", body compares model CENTRES only (float32 `distance_to` <= 320 px): no LoS, no base sizes, engaged targets kept. Feeds only the AI grenade heuristic (the stratagem validates its own target list). `web/packages/engine/src/rules/grenade-targets.ts`.
+- **AI1-2** `_estimate_unit_ranged_strength` (grenade heuristic) reads `weapon["bs"]` (default "4+"), but weapons carry `ballistic_skill`, so every unit is scored as BS 4+. `src/eval/stratagems.ts`.
+- **AI1-3** `_estimate_unit_shooting_value` (secondary / burn / ritual / terraform trade-off) reads `bs` / `skill` (absent: BS 4) and ignores the model count; only upper-case "D" dice are averaged. `src/phases/shooting-actions.ts`.
+- **AI1-4** `_score_grenade_target` sums `model["wounds"]` (the profile value) as "remaining wounds", not `current_wounds`, so wounded models never raise a grenade target's score. `src/eval/stratagems.ts`.
+- **AI1-5** `_get_player_cp_from_snapshot` / FIRE OVERWATCH gates read `players[p].cp` from the AI snapshot while `decide_window_stratagem` reads `StratagemManager.get_player_cp` (live); same value in every traced call, noted because they could diverge mid-action. Traced, not run apart.
+
+## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
+- AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
+- AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
+- AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
+
+## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
+Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
+
+- **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
+- **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+
+## From Phase 4.1 movement AI (session AI3)
+Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/src`.
+- **AI3-1** `evaluate_rapid_ingress`: when the first candidate's formation is invalid, the alternate candidates are validated with the unit's own `reserve_type`, not the placement type being tried (P2-80 Deep Strike from Strategic Reserves). `phases/movement-reactive.ts`. Traced, not run (no recorded game reaches the alternate path).
+- **AI3-2** `_decide_reserves_arrival` / `evaluate_rapid_ingress`: the logged / recorded `centroid` (`spot_in`) is candidate 0 even when an alternate placement was used. Log and decision record only. `phases/reserves.ts`, `phases/movement-reactive.ts`.
+- **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
+- **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
+- Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 ## From item 2.13 (Shooting phase, session Y4)
 Marked `GODOT DEFECT (copied, Y4-<n>)` in `web/packages/engine/src/phases/shooting/` (or listed here where the behaviour is simply ported as is). Y4-1 is reproduced by every codex-free bundle; the others are traced, not run.
 
@@ -152,6 +178,7 @@ Codes as in the TS source comments (`GODOT DEFECT Z1-<letter><n>`: E enhancement
 - **Z1-E1** `_wimp_kickaz_units` takes its unit list from the passed `board`, but `OrkAbilities11e._units_engaged` reads live GameState positions (`OrkEnhancements11e.gd:947`, `OrkAbilities11e.gd:906`): a hypothetical FallBackMove board is not what the engagement test sees. Copied (`codex/orks/enhancements.ts`).
 - **Z1-E2** `OrkEnhancements11e._apply_use` calls `Ab._rng()` (RulesEngine.make_rng) for every slug (`:1301`), so the shared test-seed counter ticks even for the three activated enhancements that roll no dice. Copied (the counter scheme is the parity contract).
 - **Z1-A1** `OrkAbilities11e._madcap_effect` resolves the unit's loadout in place on the live unit (lazy loadout stamping into hashed state, port-inventory §6 N17). Not copyable as a write: resolved on a copy, which reads the same weapon ids (`codex/orks/abilities-helpers.ts`).
+- **Z1-P1** Big Booms (`UnitAbilityManager.roll_big_booms_concussive_wave`, UnitAbilityManager.gd:3765) checks the actor's TOP-LEVEL `abilities` array; army units keep abilities in `meta.abilities`, so the check always fails and no concussive wave is ever rolled. The ShootingPhase call site still builds `RulesEngine.rng_for_action(action)` first (ShootingPhase.gd:1560), ticking the test-seed counter on every supa-kannon assignment. Both copied (`codex/orks/phases/shooting.ts`).
 - **Z1-D1** `OrkDetachments11e._rng(rng_seed)` ignores the action's seed and calls `RulesEngine.make_rng()` (shared test-seed counter). Copied (`codex/orks/detachments.ts`).
 - **Z1-D2** Supa-glowy Fing's `OrkEnhancements11e.on_targets_confirmed` writes state in place and returns nothing (called from `OrkDetachments11e.ug_on_targets_confirmed`); the port returns that write at the head of `ug_on_targets_confirmed`'s diffs (same final state).
 - **Z1-D3** `OrkDetachments11e.mortal_wounds_to_unit` hands the FNP RNG only to the first component of an Attached unit, so FNP is rolled only for it. Copied.
@@ -183,3 +210,8 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
+## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
+No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:
+- `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).
+- Site finding (fixed at the TS site with the Godot evidence): MovementPhase._resolve_advance_roll calls each advance-roll-bonus module at its own site with its own dice-log type and phase line — Auric Eagle / Encircling Jaws / Fuel-mixa Grot (MovementPhase.gd:1503-1527); the TS site summed the `advance_roll_bonus` hook under one `advance_roll_bonus` dice-log entry. `phases/movement/advance.ts` now walks `codex.results` in Godot order with the Godot labels.
+- Exporter finding: `SWCommon.group_in_objective_range` -> `MissionManager.model_in_objective_range` reads the live `TerrainManager.terrain_features` (terrain-hosted objectives), not the state; a parity exporter that only sets `GameState.state` to a recorded snapshot must also load its terrain / mission state (`export_sw11e_hook_goldens.gd` `_setup`, as `export_ai_setup_goldens.gd`).
