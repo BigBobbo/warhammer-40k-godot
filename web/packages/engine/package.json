@@ -35,6 +35,7 @@
     "./phases/shooting": "./src/phases/shooting/index.ts",
     "./phases/fight": "./src/phases/fight/index.ts",
     "./preview/charge": "./src/preview/charge.ts",
+    "./preview/movement": "./src/preview/movement.ts",
     "./rules/fight": "./src/rules/fight.ts",
     "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
     "./rules/reactive-move": "./src/rules/reactive-move.ts",
