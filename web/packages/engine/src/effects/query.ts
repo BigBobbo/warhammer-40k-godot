@@ -17,12 +17,11 @@
 //   891      _cus11e_grants             grants (any)
 //   896-899  reroll_charge              charge_reroll_source (first, ""), reroll_source (first, "")
 //   904/905  reroll_advance             advance_reroll_source (first), reroll_source
-// PHASE 3 NOTE: Godot reads `defence_mods_now` from TWO codex modules (Orks,
-// Custodes) and keeps the best value (lowest invuln, highest AP worsen / -D),
-// and takes the max (not the sum) of the `damage_minus` / `ap_worsen` modules.
-// The hook registry combines those as `first` / `sum`; with one implementation
-// registered the result is the same. Phase 3 must check this when a second
-// implementation is registered for the same unit.
+// Godot reads `defence_mods_now` from TWO codex modules (Orks, Custodes) and
+// keeps the best value (lowest positive invuln, highest AP worsen / -D), and
+// takes the maxi (not the sum) of the `damage_minus` / `ap_worsen` modules
+// (EffectPrimitives.gd:619-623, 749-751, 798-804): every module's answer is
+// read (CodexHooks.results) and combined here as Godot does (session Z1).
 
 import type { HookEnv } from '../codex/hooks.ts';
 import * as V from './vocabulary.ts';
@@ -38,20 +37,23 @@ function flag(unit: Unit, name: string, dflt: unknown): any {
   return get(flagsOf(unit), name, dflt);
 }
 
-function defenceModsNow(env: EffectEnv, unit: Unit): Dict {
-  if (env === undefined || !env.ctx.codex.has('defence_mods_now')) return {};
-  const r = env.ctx.codex.first('defence_mods_now', env, unit);
-  return r !== null && typeof r === 'object' ? (r as Dict) : {};
+/** Each codex module's defence_mods_now(unit) dict, in Godot's order (Orks, Custodes). */
+function defenceModsNow(env: EffectEnv, unit: Unit): Dict[] {
+  if (env === undefined) return [];
+  return env.ctx.codex.results('defence_mods_now', env, unit).map((r) => (r.value !== null && typeof r.value === 'object' ? (r.value as Dict) : {}));
+}
+
+/** maxi over every module's answer of a numeric hook (ap_worsen / damage_minus); 0 when none. */
+function maxOf(env: EffectEnv, name: 'ap_worsen' | 'damage_minus', unit: Unit): number {
+  if (env === undefined) return 0;
+  let best = 0;
+  for (const r of env.ctx.codex.results(name, env, unit)) best = Math.max(best, vInt(r.value ?? 0));
+  return best;
 }
 
 function any(env: EffectEnv, name: Parameters<NonNullable<EffectEnv>['ctx']['codex']['any']>[0], ...args: any[]): boolean {
   if (env === undefined) return false;
   return (env.ctx.codex.any as (n: typeof name, e: HookEnv, ...a: any[]) => boolean)(name, env, ...args);
-}
-
-function sum(env: EffectEnv, name: 'ap_worsen' | 'damage_minus', unit: Unit): number {
-  if (env === undefined) return 0;
-  return env.ctx.codex.sum(name, env, unit);
 }
 
 function source(env: EffectEnv, name: 'charge_reroll_source' | 'reroll_source' | 'advance_reroll_source', unit: Unit): string {
@@ -67,8 +69,10 @@ export function hasEffectInvuln(unit: Unit): boolean {
 export function getEffectInvuln(unit: Unit, env?: EffectEnv): number {
   let inv = vInt(flag(unit, V.FLAG_INVULN, 0));
   // WP-O6 Kustom Force Field (Orks), WP-C7 Moment Shackle (Custodes): codex hooks.
-  const codexInv = vInt(get(defenceModsNow(env, unit), 'invuln', 0));
-  if (codexInv > 0 && (inv === 0 || codexInv < inv)) inv = codexInv;
+  for (const m of defenceModsNow(env, unit)) {
+    const codexInv = vInt(get(m, 'invuln', 0));
+    if (codexInv > 0 && (inv === 0 || codexInv < inv)) inv = codexInv;
+  }
   return inv;
 }
 
@@ -156,7 +160,7 @@ export function hasEffectWorsenAp(unit: Unit): boolean {
 
 export function getEffectWorsenAp(unit: Unit, env?: EffectEnv): number {
   const mods = defenceModsNow(env, unit);
-  return Math.max(vInt(flag(unit, V.FLAG_WORSEN_AP, 0)), vInt(get(mods, 'ap_worsen', 0)), vInt(sum(env, 'ap_worsen', unit)));
+  return Math.max(vInt(flag(unit, V.FLAG_WORSEN_AP, 0)), ...mods.map((m) => vInt(get(m, 'ap_worsen', 0))), maxOf(env, 'ap_worsen', unit));
 }
 
 export function hasEffectImproveAp(unit: Unit): boolean {
@@ -197,7 +201,7 @@ export function hasEffectMinusDamage(unit: Unit): boolean {
 
 export function getEffectMinusDamage(unit: Unit, env?: EffectEnv): number {
   const mods = defenceModsNow(env, unit);
-  return Math.max(vInt(flag(unit, V.FLAG_MINUS_DAMAGE, 0)), vInt(get(mods, 'damage_minus', 0)), vInt(sum(env, 'damage_minus', unit)));
+  return Math.max(vInt(flag(unit, V.FLAG_MINUS_DAMAGE, 0)), ...mods.map((m) => vInt(get(m, 'damage_minus', 0))), maxOf(env, 'damage_minus', unit));
 }
 
 export function hasEffectCritHitOn(unit: Unit): boolean {
