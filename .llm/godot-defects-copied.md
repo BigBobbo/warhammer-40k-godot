@@ -188,11 +188,13 @@ Codes as in the TS source comments (`GODOT DEFECT Z1-<letter><n>`: E enhancement
 - Hook-registry findings above (session X) resolved in `scripts/gen-codex-hooks.ts` OVERRIDES with Godot evidence: `anti_threshold` first/neutral 6; `apply_hit_bits` / `apply_wound_bits` SM/SW parameter order with Custodes' extra arguments trailing, and every attack site folds over its own Godot subset (`CodexHooks.foldOf`: ranged hit Custodes+SM, ranged wound SW+SM, melee all three — the single fold over every registered impl would have run Custodes' wound bits on the ranged path and SW's hit bits on the ranged path); `magna_pick_index` first/neutral -1. Also `apply_list_build` gains Ork's `detachment` argument; `validate_army` / `rapid_fire_grant` notes (per-script sites, `maxi` at the site).
 
 ## From item 2.11 (Command phase, session Y2)
-Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/`.
+Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/` (Y2-4/5: `src/phases/setup/`).
 
 35. **Y2-1** A failed battle-shock test paused for a Command Re-roll decision (`_awaiting_reroll_decision`) does not block other actions: `validate_action` accepts END_COMMAND (and other tests) meanwhile. END_COMMAND's auto-resolve then rolls the paused unit's test AGAIN (it is not in `_units_tested` yet) — a free re-roll — and leaves the pause flags set on a dead phase. The AI always answers the pause first, so no recording reaches it. `src/phases/command/phase.ts` (`validateCommand`).
 36. **Y2-2** `_apply_insane_bravery` appends to `_units_tested` / `_units_auto_passed` without the duplicate check the other paths use, and reports the raw `meta.stats.leadership` instead of the effective Leadership (`_get_effective_leadership`) in its phase-log entry and result. Display only. `src/phases/command/battle-shock.ts`.
 37. **Y2-3** At 11e the Command phase still dispatches USE_NEW_ORDERS (and offers it in `get_available_actions`) through the 10e `new_orders` stratagem, which StratagemManager refuses at 11e ("NEW ORDERS was retired"): the action is dead at 11e; the 11e 1CP swap is REPLACE_SECONDARY_MISSION. Behaviour copied (refused the same way).
+38. **Y2-4** `RedeploymentPhase.get_available_actions` offers BEGIN_REDEPLOY for a Razgit's Magik Map / Encircling Hunter unit (pending without a redeploy ability), but `_validate_begin_redeploy` (:132-134) refuses every unit without one, so for such a unit only SEND_TO_STRATEGIC_RESERVES / SKIP_REDEPLOY are playable (and the Razgit slot-marking in `_process_confirm_redeploy` is unreachable). Copied (`phases/setup/redeployment.ts` `redeploymentAvailableActions`).
+39. **Y2-5** `FormationsPhase.get_available_actions` offers DESIGNATE_WARLORD for every non-Warlord CHARACTER (only Anathema Psykana filtered) even when the army has a Supreme Commander, which `_validate_designate_warlord` (:539-547) then requires as the Warlord and refuses every other one. Copied (`phases/setup/formations.ts` `formationsAvailableActions`).
 
 ## From item 3.3 (Custodes non-stratagem codex, session Z3)
 Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packages/engine/src/codex/custodes/`).
@@ -225,3 +227,15 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
+
+## From item 3.8 (Space Wolves codex stratagems, session Y5b)
+
+- No Godot defect copied: SWCodex11e / SWCodexCombat / SWCodexMovement / SWCodexCommand
+  match the goldens (`test/sw11e-stratagem-goldens.test.ts`) and the recorded windows
+  of the replay-astartes bundles with no deviation kept on purpose.
+- TS-port note (not a Godot defect): `SWCodexMovement._mobile_helps` (FENRISIAN FEROCITY AI)
+  must read `TerrainManager.terrain_features` with their 13.06 fields; the mission-geometry
+  conversion (`missions/util.ts stateTerrainPieces`: id / class / polygon only) makes every
+  dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
+  as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
+  `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
