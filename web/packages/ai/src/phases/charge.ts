@@ -14,6 +14,8 @@ import { isValidFloat as isValidFloatS, isValidInt as isValidIntS, toFloat as to
 import { saveProbability, woundProbability } from '@w40k/engine/attack';
 import { hasEffectRerollCharge } from '@w40k/engine/effects';
 import type { AiContext } from '../context.ts';
+import type { PhasePlugin } from '../driver/interfaces.ts';
+import { Phase } from '@w40k/engine/state';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -990,3 +992,7 @@ export function decideCharge(c: AiContext, snapshot: Dict, available: readonly D
 }
 
 export type { V };
+
+/** The CHARGE phase plug-in (driver/interfaces.ts): _decide_charge. */
+export const chargePlugin: PhasePlugin = { phase: Phase.CHARGE, owner: 'AI2', decide: decideCharge };
+
