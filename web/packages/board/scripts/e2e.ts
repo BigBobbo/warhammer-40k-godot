@@ -952,7 +952,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const spared = Number(await grp.locator('button[data-ui="save-pick"]').first().getAttribute('data-vi'));
     const firstAt = await page.evaluate((vi: number) => {
       const { ui, F } = (window as any).__board;
-      const p = F.savesPreview(ui.session.ctx, ui.session.state, 1);
+      const p = F.savesPreview(ui.session.ctx, ui.session.state, 1).batches[0];
       const m = p.models[vi];
       const pos = ui.session.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).position;
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
@@ -966,7 +966,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     for (let i = 1; i < need; i++) await page.locator('#manual-saves .save-group button[data-ui="save-pick"]:not(.on)').last().click();
     check(!(await page.locator('#confirm-removal').isDisabled()), `${need} picked: Confirm removal enabled`);
     const picked = await page.locator('#manual-saves button[data-ui="save-pick"].on').evaluateAll((els: Element[]) => els.map((e) => Number(e.getAttribute('data-vi'))));
-    const realPicked = await page.evaluate((vis: number[]) => { const { ui, F } = (window as any).__board; const p = F.savesPreview(ui.session.ctx, ui.session.state, 1); return vis.map((v) => p.models[v]); }, [...picked, spared]);
+    const realPicked = await page.evaluate((vis: number[]) => { const { ui, F } = (window as any).__board; const p = F.savesPreview(ui.session.ctx, ui.session.state, 1).batches[0]; return vis.map((v) => p.models[v]); }, [...picked, spared]);
     const sparedModel = realPicked.pop();
     await page.locator('#confirm-removal').click();
     const after = await page.evaluate((ms: any[]) => {
@@ -978,6 +978,58 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!picked.includes(spared), 'the first candidate is not picked');
     check(after.payload.rng_seed === 1 && JSON.stringify(after.payload.casualty_picks) === JSON.stringify([...picked].sort((a, b) => a - b)), `ALLOCATE_SAVES {rng_seed: 1, casualty_picks: ${JSON.stringify(after.payload.casualty_picks)}}`);
     check(after.dead.slice(0, -1).every(Boolean) && after.dead[after.dead.length - 1] === false, `exactly the picked models are removed (${realPicked.map((m: any) => m.label).join(', ')}); ${sparedModel.label}, not picked, survives`);
+  }
+
+  // Phase 5: manual wound allocation in the FIGHT (APPLY_MELEE_SAVES -> ALLOCATE_SAVES {rng_seed, allocations}) — g03 #427,
+  // the melee into Gretchin Alpha: the dice are rolled ahead with the seed, and the phase rolls exactly those
+  {
+    await page.goto(`${url}?bundle=g03_cvo_disruption_vs_purge_the_foe_2_4003&live=427&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // setup, not under test: pile-ins, the first fighter's attacks and its hits / wounds, up to the defender's saves
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const trace: string[] = [];
+      for (let i = 0; i < 40; i++) {
+        const av = ui.available().actions;
+        const w = F.pendingWindow(s.state);
+        if (w) { trace.push(`decline ${w.windowId}`); ui.run(F.declineWindowAction(w)); continue; }
+        if (av.some((a: any) => a.type === 'APPLY_MELEE_SAVES')) return { owed: s.state.phase_state.fight.pending_melee_save_data.map((p: any) => p.target_unit_id), trace };
+        const a = ['PILE_IN', 'END_PILE_IN', 'SELECT_FIGHTER', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ASSIGN_ATTACKS_UI', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'].map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) { trace.push(`stuck: ${av.map((x: any) => x.type).join(',')} phase ${s.phase}`); break; }
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          const ws = f ? F.meleeWeaponIds(s.ctx, s.state, f.fighter) : [];
+          if (!f || !f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })))) { trace.push(`no attack: ${JSON.stringify(f)} ${ui.error}`); break; }
+          trace.push('ASSIGN_ATTACKS');
+          continue;
+        }
+        const d = a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a);
+        const ok = ui.run(d);
+        trace.push(`${d.type}${ok ? '' : ` refused: ${ui.error}`}`);
+        if (!ok) break;
+      }
+      return { owed: [] as string[], trace };
+    });
+    const owed = setup.owed;
+    check(owed.length > 0, `setup: the defender owes melee saves (${owed.join(', ')}; ${setup.trace.join(' > ')})`);
+    await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 7; });
+    await page.locator('#allocate-manually').click();
+    const ms = page.locator('#manual-saves');
+    const rolls = (await ms.locator('.save-batch').first().locator('.die').allTextContents()).map(Number);
+    const lastRolls = (await ms.locator('.save-batch').last().locator('.die').allTextContents()).map(Number);
+    check(Number(await ms.getAttribute('data-batches')) === owed.length && rolls.length > 0, `fight: every pending melee batch rolled ahead (${owed.length}; first ${rolls.join(' ')})`);
+    await page.screenshot({ path: join(out, `board-p5-manual-melee-saves${SFX}.png`), fullPage: true });
+    if (await page.locator('#confirm-removal').isDisabled()) await page.locator('#auto-pick').click();
+    else await page.locator('#confirm-removal').click();
+    const done = await page.evaluate(() => {
+      const s = (window as any).__board.session;
+      const a = s.history.slice().reverse().find((x: any) => x.action.type === 'ALLOCATE_SAVES').action;
+      const save = (s.state.phase_state.fight?.dice_log ?? []).filter((d: any) => d.context === 'save').pop() ?? null;
+      return { payload: a.payload, rolls: save?.rolls_raw ?? null, owed: (s.state.phase_state.fight?.pending_melee_save_data ?? []).length };
+    });
+    check(done.payload.rng_seed === 7 && Array.isArray(done.payload.allocations) && done.payload.allocations.length === owed.length && done.owed === 0, `ALLOCATE_SAVES ${JSON.stringify(done.payload)}: the melee saves are applied`);
+    check(JSON.stringify(done.rolls) === JSON.stringify(lastRolls), `the phase rolled the previewed dice (last batch: ${JSON.stringify(done.rolls)} vs ${JSON.stringify(lastRolls)})`);
   }
 
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */

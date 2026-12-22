@@ -188,7 +188,7 @@ export class BoardUI {
   /** SHOOTING: the weapon tree's last note ("... is already aimed at ...", "... can't fire on ..."). */
   shootNote: { text: string; tone: string } | null = null;
   /** SHOOTING saves allocated by hand (AllocationGroupOverlay): the previewed batch and the defender's picks (virtual model indices). */
-  #manualSaves: { preview: F.SavesPreview; picks: Set<number> } | null = null;
+  #manualSaves: { preview: F.SavesPreview; picks: Array<Set<number>> } | null = null;
   /** Test seam: the next manual allocation's seed (default: a fresh random one, as the overlay's _fresh_seed). */
   nextSavesSeed: number | null = null;
   /** CHARGE: the last Snap to Contact's note, '' when none. */
@@ -1036,65 +1036,78 @@ export class BoardUI {
 
   // ------------------------------------------------------------------ manual wound allocation (AllocationGroupOverlay)
 
-  /** Roll the first pending save batch ahead (its seed goes with the ALLOCATE_SAVES) and show the pick step. */
+  /** Roll the pending save batches ahead (their seed goes with the ALLOCATE_SAVES) and show the pick step. */
   startManualSaves(): F.SavesPreview | null {
     const seed = this.nextSavesSeed ?? Math.floor(Math.random() * 0x7fffffff);
     this.nextSavesSeed = null;
     const preview = F.savesPreview(this.session.ctx, this.state, seed);
-    this.#manualSaves = preview ? { preview, picks: new Set() } : null;
+    this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
     this.render();
     return preview;
   }
 
-  /** Toggle a casualty pick (a candidate of a group that still needs picks; never a locked, pre-wounded model). */
-  toggleSavePick(vi: number): void {
+  /** The group of batch `bi` that `vi` can be picked in (a candidate, not locked), '' when none. */
+  #pickGroup(bi: number, vi: number): string {
+    const b = this.#manualSaves?.preview.batches[bi];
+    if (!b || b.step !== 'pick' || !b.candidates.includes(vi)) return '';
+    return Object.keys(b.required).find((g) => b.members[g].includes(vi) && !b.locked[g].includes(vi)) ?? '';
+  }
+
+  #picked(bi: number, gid: string): number {
+    const ms = this.#manualSaves!;
+    return [...ms.picks[bi]].filter((p) => ms.preview.batches[bi].members[gid].includes(p)).length;
+  }
+
+  /** Toggle a casualty pick in batch `bi` (a candidate of a group that still needs picks; never a locked, pre-wounded model). */
+  toggleSavePick(vi: number, bi = 0): void {
     const ms = this.#manualSaves;
-    if (!ms || ms.preview.step !== 'pick') return;
-    const gid = Object.keys(ms.preview.required).find((g) => ms.preview.members[g].includes(vi) && !ms.preview.locked[g].includes(vi));
-    if (!gid || !ms.preview.candidates.includes(vi)) return;
-    if (ms.picks.has(vi)) ms.picks.delete(vi);
-    else {
-      const need = ms.preview.required[gid] - ms.preview.locked[gid].length;
-      if ([...ms.picks].filter((p) => ms.preview.members[gid].includes(p)).length >= need) return;
-      ms.picks.add(vi);
-    }
+    const gid = this.#pickGroup(bi, vi);
+    if (!ms || gid === '') return;
+    const b = ms.preview.batches[bi];
+    if (ms.picks[bi].has(vi)) ms.picks[bi].delete(vi);
+    else if (this.#picked(bi, gid) < b.required[gid] - b.locked[gid].length) ms.picks[bi].add(vi);
+    else return;
     this.render();
   }
 
-  /** The picks complete every group (Confirm removal enabled). */
+  /** The picks complete every group of every batch (Confirm removal enabled). */
   #picksComplete(): boolean {
     const ms = this.#manualSaves;
     if (!ms) return false;
-    return Object.keys(ms.preview.required).every((g) => [...ms.picks].filter((p) => ms.preview.members[g].includes(p)).length === ms.preview.required[g] - ms.preview.locked[g].length);
+    return ms.preview.batches.every((b, bi) => b.step !== 'pick' || Object.keys(b.required).every((g) => this.#picked(bi, g) === b.required[g] - b.locked[g].length));
   }
 
   /** Confirm removal (the picks) / Auto-pick (none) / Apply (no choice): ALLOCATE_SAVES with the previewed seed. */
   confirmManualSaves(auto = false): boolean {
     const ms = this.#manualSaves;
     if (!ms) return false;
-    const payload: Dict = { rng_seed: ms.preview.seed };
-    if (!auto && ms.preview.step === 'pick') payload.casualty_picks = [...ms.picks].sort((a, b) => a - b);
     this.#manualSaves = null;
-    return this.run({ type: 'ALLOCATE_SAVES', player: ms.preview.defender, payload });
+    return this.run(F.manualSavesAction(ms.preview, ms.picks.map((set) => (auto ? null : [...set]))));
   }
 
   #manualSavesHtml(av: AvailableActions): string {
-    if (av.phase !== F.Phase.SHOOTING || !av.actions.some((a) => a.type === 'APPLY_SAVES')) {
+    const owed = (av.phase === F.Phase.SHOOTING && av.actions.some((a) => a.type === 'APPLY_SAVES')) || (av.phase === F.Phase.FIGHT && av.actions.some((a) => a.type === 'APPLY_MELEE_SAVES'));
+    if (!owed) {
       this.#manualSaves = null;
       return '';
     }
     const ms = this.#manualSaves;
     if (!ms) return '<div id="manual-saves"><button data-ui="manual-saves" id="allocate-manually" title="Roll the saves, then choose which models are removed (AllocationGroupOverlay)">Allocate wounds manually</button></div>';
     const p = ms.preview;
-    const out: string[] = [`<div id="manual-saves" data-step="${esc(p.step)}" data-seed="${p.seed}" data-target="${esc(p.targetId)}"><b>Saves for ${esc(this.#name(p.targetId))}</b> <span class="dice">${p.rolls.map((r) => `<span class="die">${r}</span>`).join('')}</span> — ${p.failed} failed, ${p.casualties} casualt${p.casualties === 1 ? 'y' : 'ies'}`];
-    if (p.step === 'pick') {
-      for (const gid of Object.keys(p.required)) {
-        const need = p.required[gid] - p.locked[gid].length;
-        const got = [...ms.picks].filter((x) => p.members[gid].includes(x)).length;
-        out.push(`<div class="save-group" data-group="${esc(gid)}" data-need="${need}" data-picked="${got}">Pick ${need} to remove (${got}/${need})${p.locked[gid].length ? ` · already wounded: ${p.locked[gid].map((v) => esc(p.models[v]?.label ?? String(v))).join(', ')}` : ''}: ${p.members[gid].filter((v) => p.candidates.includes(v) && !p.locked[gid].includes(v)).map((v) => `<button data-ui="save-pick" data-vi="${v}" class="${ms.picks.has(v) ? 'on' : ''}">${esc(p.models[v]?.label ?? String(v))}</button>`).join(' ')}</div>`);
+    const anyPick = p.batches.some((b) => b.step === 'pick');
+    const out: string[] = [`<div id="manual-saves" data-step="${anyPick ? 'pick' : 'done'}" data-seed="${p.seed}" data-batches="${p.batches.length}">`];
+    p.batches.forEach((b, bi) => {
+      out.push(`<div class="save-batch" data-batch="${bi}" data-step="${esc(b.step)}" data-target="${esc(b.targetId)}"><b>Saves for ${esc(this.#name(b.targetId))}</b> <span class="dice">${b.rolls.map((r) => `<span class="die">${r}</span>`).join('')}</span> — ${b.failed} failed, ${b.casualties} casualt${b.casualties === 1 ? 'y' : 'ies'}`);
+      if (b.step === 'pick') {
+        for (const gid of Object.keys(b.required)) {
+          const need = b.required[gid] - b.locked[gid].length;
+          const got = this.#picked(bi, gid);
+          out.push(`<div class="save-group" data-group="${esc(gid)}" data-need="${need}" data-picked="${got}">Pick ${need} to remove (${got}/${need})${b.locked[gid].length ? ` · already wounded: ${b.locked[gid].map((v) => esc(b.models[v]?.label ?? String(v))).join(', ')}` : ''}: ${b.members[gid].filter((v) => b.candidates.includes(v) && !b.locked[gid].includes(v)).map((v) => `<button data-ui="save-pick" data-batch="${bi}" data-vi="${v}" class="${ms.picks[bi].has(v) ? 'on' : ''}">${esc(b.models[v]?.label ?? String(v))}</button>`).join(' ')}</div>`);
+        }
       }
-      out.push(`<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>`);
-    } else out.push(` <button data-ui="save-confirm" id="confirm-removal">Apply</button>`);
+      out.push('</div>');
+    });
+    out.push(anyPick ? `<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>` : '<button data-ui="save-confirm" id="confirm-removal">Apply</button>');
     out.push(' <button data-ui="save-cancel">Cancel</button></div>');
     return out.join('');
   }
@@ -1103,10 +1116,15 @@ export class BoardUI {
   #savePickRings(): void {
     const svg = this.opts.board.querySelector('svg');
     const ms = this.#manualSaves;
-    if (!svg || !ms || ms.preview.step !== 'pick') return;
-    const key = (vi: number): string => `${ms.preview.models[vi]?.unitId}/${ms.preview.models[vi]?.modelId}`;
-    const cand = ms.preview.candidates.filter((v) => !ms.picks.has(v)).map(key);
-    const picked = [...ms.picks].map(key);
+    if (!svg || !ms) return;
+    const cand: string[] = [];
+    const picked: string[] = [];
+    ms.preview.batches.forEach((b, bi) => {
+      if (b.step !== 'pick') return;
+      const key = (vi: number): string => `${b.models[vi]?.unitId}/${b.models[vi]?.modelId}`;
+      for (const v of b.candidates) (ms.picks[bi].has(v) ? picked : cand).push(key(v));
+    });
+    if (cand.length + picked.length === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="save-picks" data-candidates="${cand.length}" data-picked="${picked.length}" pointer-events="none">${this.#ringsSvg(cand, '#ffd400')}${this.#ringsSvg(picked, '#e01e1e')}</g>`;
     if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
@@ -1244,15 +1262,21 @@ export class BoardUI {
     const clicked = g?.getAttribute('data-unit') ?? '';
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
-    if (ms && ms.preview.step === 'pick') {
+    if (ms) {
       const mg = (e.target as Element).closest('g.model');
       const unit = mg?.closest('g.unit')?.getAttribute('data-unit') ?? '';
       const model = mg?.getAttribute('data-model') ?? '';
-      const vi = Object.keys(ms.preview.models).map(Number).find((v) => ms.preview.models[v].unitId === unit && ms.preview.models[v].modelId === model);
-      if (vi !== undefined && ms.preview.candidates.includes(vi)) {
+      for (let bi = 0; bi < ms.preview.batches.length; bi++) {
+        const b = ms.preview.batches[bi];
+        const vi = Object.keys(b.models).map(Number).find((v) => b.models[v].unitId === unit && b.models[v].modelId === model);
+        if (vi === undefined) continue;
+        const gid = this.#pickGroup(bi, vi);
+        if (gid === '') continue;
+        // a batch where this model is picked, or still needs picks
+        if (!ms.picks[bi].has(vi) && this.#picked(bi, gid) >= b.required[gid] - b.locked[gid].length) continue;
         this.#down = null;
         e.preventDefault();
-        this.toggleSavePick(vi);
+        this.toggleSavePick(vi, bi);
         return;
       }
     }
@@ -1472,7 +1496,7 @@ export class BoardUI {
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
     else if (ui === 'manual-saves') this.startManualSaves();
-    else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi));
+    else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi), Number(t.dataset.batch ?? 0));
     else if (ui === 'save-confirm') this.confirmManualSaves(false);
     else if (ui === 'save-auto') this.confirmManualSaves(true);
     else if (ui === 'save-cancel') {

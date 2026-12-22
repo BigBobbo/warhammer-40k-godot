@@ -287,15 +287,14 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   return out;
 }
 
-/** The defender's first pending shooting save batch, rolled ahead with `seed` (the ALLOCATE_SAVES rng_seed it will be sent with). */
-export interface SavesPreview {
-  seed: number;
+/** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
+export interface SavesBatchPreview {
   targetId: string;
   defender: number;
   rolls: number[];
   failed: number;
   casualties: number;
-  /** 'pick': the defender picks casualties (AllocationGroupOverlay's pick step); 'done': nothing to choose */
+  /** 'pick': the defender picks casualties; 'done': nothing to choose */
   step: string;
   /** group id -> casualties to pick there / its locked (pre-wounded) models / its members (virtual model indices) */
   required: { [gid: string]: number };
@@ -306,33 +305,56 @@ export interface SavesPreview {
   models: { [vi: number]: { unitId: string; modelId: string; label: string; wounds: number } };
 }
 
+/** The defender's pending saves rolled ahead with `seed` — the ALLOCATE_SAVES rng_seed they will be sent with. */
+export interface SavesPreview {
+  seed: number;
+  /** SHOOTING: the first pending batch only (ALLOCATE_SAVES answers one); FIGHT: every pending melee batch (payload.allocations) */
+  phase: number;
+  defender: number;
+  batches: SavesBatchPreview[];
+}
+
 /**
- * AllocationGroupOverlay's manual allocation, previewed: the save dice and the pick requirements of the first
- * pending shooting batch exactly as ALLOCATE_SAVES {rng_seed: seed} will roll them (src/damage/allocate-saves.ts
- * startAllocation on a copy, the same seed); the defender's picks then go in its casualty_picks. null: no batch.
+ * AllocationGroupOverlay's manual allocation, previewed: the save dice and the pick requirements exactly as
+ * ALLOCATE_SAVES {rng_seed: seed} will roll them — src/damage/allocate-saves.ts startAllocation on a copy with the
+ * phase's own RNG use: SHOOTING one GodotRng(seed) for the first batch (ShootingPhase allocateSavesSummaries), FIGHT
+ * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
+ * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
  */
 export function savesPreview(ctx: EngineContext, state: Dict, seed: number): SavesPreview | null {
-  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
-  const sd = (state.phase_state?.shooting?.pending_save_data ?? [])[0] as Dict | undefined;
-  if (!sd) return null;
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  if (!Array.isArray(pending) || pending.length === 0) return null;
   const work = structuredClone(state);
-  const targetId = String(sd.target_unit_id ?? '');
-  const defender = Number(work.units?.[targetId]?.owner ?? 0);
   const env = { ctx, state: work } as never;
-  const st = startAllocation(env, sd as never, defender, {}, work, new GodotRng(BigInt(seed)), {});
-  if (!st.session || !st.batch) return null;
-  const virt = buildAttachedAllocationUnit11e(env, targetId, work);
-  const models: SavesPreview['models'] = {};
-  virt.sources.forEach((src, vi) => {
-    const m = (work.units?.[src.unit_id]?.models ?? [])[src.model_index] ?? {};
-    const name = String(work.units?.[src.unit_id]?.meta?.display_name ?? work.units?.[src.unit_id]?.meta?.name ?? src.unit_id);
-    models[vi] = { unitId: src.unit_id, modelId: String(m.id ?? src.model_index), label: `${name} ${String(m.id ?? src.model_index)}`, wounds: Number(m.current_wounds ?? m.wounds ?? 0) };
-  });
-  const pick = st.session.pick;
-  return {
-    seed, targetId, defender, rolls: [...st.session.current_rolls], failed: Number(st.batch.saves_failed ?? 0), casualties: Number(st.batch.casualties ?? 0), step: st.session.step,
-    required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
-  };
+  const rng = new GodotRng(BigInt(seed));
+  const batches: SavesBatchPreview[] = [];
+  for (const sd of phase === Phase.SHOOTING ? pending.slice(0, 1) : pending) {
+    const targetId = String(sd.target_unit_id ?? '');
+    const defender = Number(work.units?.[targetId]?.owner ?? 0);
+    const st = startAllocation(env, sd as never, defender, {}, work, rng, {});
+    if (!st.session || !st.batch) return null;
+    const virt = buildAttachedAllocationUnit11e(env, targetId, work);
+    const models: SavesBatchPreview['models'] = {};
+    virt.sources.forEach((src, vi) => {
+      const m = (work.units?.[src.unit_id]?.models ?? [])[src.model_index] ?? {};
+      const name = String(work.units?.[src.unit_id]?.meta?.display_name ?? work.units?.[src.unit_id]?.meta?.name ?? src.unit_id);
+      models[vi] = { unitId: src.unit_id, modelId: String(m.id ?? src.model_index), label: `${name} ${String(m.id ?? src.model_index)}`, wounds: Number(m.current_wounds ?? m.wounds ?? 0) };
+    });
+    const pick = st.session.pick;
+    batches.push({
+      targetId, defender, rolls: [...st.session.current_rolls], failed: Number(st.batch.saves_failed ?? 0), casualties: Number(st.batch.casualties ?? 0), step: st.session.step,
+      required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
+    });
+  }
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches };
+}
+
+/** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
+export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
+  const one = (i: number): Dict => (p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {});
+  if (p.phase === Phase.FIGHT) return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, allocations: p.batches.map((_b, i) => one(i)) } };
+  return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, ...one(0) } };
 }
 
 /** One unit of "Shoot All Remaining": every ranged weapon in range at its nearest eligible target. */
