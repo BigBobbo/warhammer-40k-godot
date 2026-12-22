@@ -227,3 +227,81 @@ export function diceRows(result: Dict | undefined): DiceRow[] {
   for (const w of Array.isArray(result?.weapon_results) ? result!.weapon_results : []) for (const d of Array.isArray(w?.dice) ? w.dice : []) add(d);
   return out;
 }
+
+// ------------------------------------------------------------------ decisions
+
+/** A decision_required event (stratagem windows are shown from the pending window instead). */
+export interface Decision {
+  kind: string;
+  player: number;
+  data: Dict;
+}
+
+const DECISION_LABELS: { [kind: string]: string } = {
+  command_reroll: 'Command Re-roll?',
+  ability_reroll: 'Re-roll (ability)?',
+  fire_overwatch: 'Fire Overwatch?',
+  rapid_ingress: 'Rapid Ingress?',
+  heroic_intervention: 'Heroic Intervention?',
+  tank_shock: 'Tank Shock?',
+  saves: 'Saves to roll',
+  secondary_interaction: 'Secondary mission choice',
+  coherency_removal: 'Remove models for coherency',
+  acrobatic_escape: 'Acrobatic Escape?',
+  end_turn_redeploy: 'Redeploy at the end of the turn?',
+  card_action: 'Card action',
+  codex_reactive_move: 'Reactive move?',
+  epic_challenge: 'Epic Challenge?',
+};
+
+export function decisionLabel(kind: string): string {
+  return DECISION_LABELS[kind] ?? kind.replace(/_/g, ' ');
+}
+
+/** The decision_required events of a step (not the stratagem windows: the pending-window prompt covers those). */
+export function decisionsFrom(events: readonly Dict[] | undefined): Decision[] {
+  return (events ?? []).filter((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window').map((e) => ({ kind: String(e.kind), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict }));
+}
+
+const ANSWERS: { [kind: string]: string[] } = {
+  command_reroll: ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL'],
+  ability_reroll: ['USE_ABILITY_REROLL', 'DECLINE_ABILITY_REROLL'],
+  fire_overwatch: ['USE_FIRE_OVERWATCH', 'DECLINE_FIRE_OVERWATCH'],
+  rapid_ingress: ['USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS'],
+  heroic_intervention: ['USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'],
+  tank_shock: ['USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'],
+  saves: ['ALLOCATE_SAVES'],
+  acrobatic_escape: ['DECLINE_ACROBATIC_ESCAPE'],
+  end_turn_redeploy: ['CONFIRM_REDEPLOY', 'SKIP_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY'],
+  card_action: ['RESOLVE_CARD_ACTION', 'SKIP_CARD_ACTION'],
+  coherency_removal: ['REMOVE_MODEL_FOR_COHERENCY'],
+};
+
+/**
+ * The answers to a decision the engine accepts now: the available actions of
+ * the kind's types first, else actions built from the event's data (Godot's
+ * dialogs build them the same way: unit_id / player from the signal payload).
+ */
+export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, available: readonly Dict[], d: Decision): Dict[] {
+  const types = ANSWERS[d.kind] ?? [];
+  const fromList = available.filter((a) => types.includes(String(a.type))).map((a) => (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES' ? asDispatchable(a)! : a));
+  const unit = d.data.unit_id ?? d.data.vehicle_unit_id;
+  const built = types.filter((t) => !fromList.some((a) => a.type === t)).map((t) => {
+    const a: Dict = { type: t, player: d.player };
+    if (t === 'ALLOCATE_SAVES') return { type: t, payload: {} };
+    if (unit !== undefined) {
+      a.actor_unit_id = String(unit);
+      a.unit_id = String(unit);
+    }
+    return a;
+  });
+  const label = (t: string): string =>
+    t === 'USE_COMMAND_REROLL' ? 'Use a Command Re-roll (1 CP)' : t === 'DECLINE_COMMAND_REROLL' ? 'Keep the roll' : t === 'ALLOCATE_SAVES' ? 'Roll saves' : /^(USE|CONFIRM|RESOLVE)_/.test(t) ? 'Yes' : /^(DECLINE|SKIP)_/.test(t) ? 'No' : t.replace(/_/g, ' ').toLowerCase();
+  return [...fromList, ...built].map((a) => ({ ...a, description: label(String(a.type)) })).filter((a) => {
+    try {
+      return validate(a).valid;
+    } catch {
+      return false;
+    }
+  });
+}

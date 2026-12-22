@@ -28,6 +28,7 @@ import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, esc, renderBoardSvg } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { deployAction, deploymentExtras } from './setup.ts';
+import { scoreHtml, scoreView } from './hud.ts';
 
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -43,6 +44,8 @@ export interface BoardUIOptions {
   onChange?: () => void;
   /** Board -> host: the selection changed (ui-kit panels follow it). */
   onSelect?: (unitId: string | null) => void;
+  /** Show the score / VP HUD at the top of the panel (default true). */
+  hud?: boolean;
 }
 
 type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE';
@@ -90,6 +93,8 @@ export class BoardUI {
   placing = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
+  /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
+  decisions: F.Decision[] = [];
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
   #drag: Drag | null = null;
   #down: { unitId: string; x: number; y: number } | null = null;
@@ -125,6 +130,7 @@ export class BoardUI {
     this.placing = '';
     this.#placeAt = null;
     this.#steps = [];
+    this.decisions = [];
     this.render();
   }
 
@@ -221,6 +227,12 @@ export class BoardUI {
     const ok = fn();
     if (ok && this.session.history.length > n) this.#steps.push(n);
     this.#av = null;
+    if (ok) {
+      const fresh = F.decisionsFrom(this.session.lastEvents);
+      const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
+      const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
+      this.decisions = [...fresh, ...keep];
+    }
     this.render();
     if (ok) this.opts.onChange?.();
     return ok;
@@ -654,6 +666,7 @@ export class BoardUI {
     const av = this.available();
     this.#buttons = [];
     const out: string[] = [];
+    if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
     out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
@@ -668,6 +681,18 @@ export class BoardUI {
         out.push('</div>');
       }
       out.push(`<button data-ui="decline-window" id="decline-window">Decline</button></div>`);
+    }
+
+    // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
+    const decided = new Set<string>();
+    if (!w) {
+      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d) })).filter((x) => x.answers.length > 0);
+      this.decisions = open.map((x) => x.d);
+      for (const { d, answers } of open) {
+        const who = d.data.unit_id ?? d.data.vehicle_unit_id;
+        for (const a of answers) decided.add(String(a.type));
+        out.push(`<div class="decision" id="decision" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b>${who ? ` <small>${esc(this.#name(String(who)))}</small>` : ''} ${answers.map((a) => this.#button(a, String(a.description))).join(' ')}</div>`);
+      }
     }
 
     // selected unit
@@ -716,8 +741,8 @@ export class BoardUI {
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
-    const follow = w ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => s.validate(a).valid);
-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '');
+    const follow = w ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
     // dice / results

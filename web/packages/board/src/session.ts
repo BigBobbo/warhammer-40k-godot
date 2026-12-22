@@ -73,6 +73,8 @@ export interface DispatchOutcome {
   success: boolean;
   error?: string;
   result?: Dict;
+  /** Engine events of the dispatch (decision_required, dice_rolled, ...), when known. */
+  events?: readonly Dict[];
 }
 
 /**
@@ -98,11 +100,16 @@ export interface BoardSession {
   readonly canUndo?: boolean;
   /** true while sent actions have not come back. */
   readonly pending?: boolean;
+  /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */
+  readonly lastEvents?: readonly Dict[];
 }
 
 export class LiveSession implements BoardSession {
   readonly canUndo = true;
   readonly pending = false;
+  /** Events of the last dispatch / dispatchAll. */
+  lastEvents: Dict[] = [];
+  #collect = false;
   readonly entry: Dict;
   readonly entryHash: number;
   state: Dict;
@@ -138,6 +145,8 @@ export class LiveSession implements BoardSession {
   /** Dispatch for real; recorded in the history on success. */
   dispatch(action: Dict): DispatchResult {
     const r = dispatch(this.ctx, this.state as never, action as never);
+    if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
+    else this.lastEvents = [...(r.events as unknown as Dict[])];
     if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
     return r;
   }
@@ -147,12 +156,18 @@ export class LiveSession implements BoardSession {
     const t = this.trial(actions);
     if (!t.valid) return t;
     const n = this.history.length;
-    for (let i = 0; i < actions.length; i++) {
-      const r = this.dispatch(actions[i]);
-      if (!r.success) {
-        this.#rebuild(n);
-        return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+    this.lastEvents = [];
+    this.#collect = true;
+    try {
+      for (let i = 0; i < actions.length; i++) {
+        const r = this.dispatch(actions[i]);
+        if (!r.success) {
+          this.#rebuild(n);
+          return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+        }
       }
+    } finally {
+      this.#collect = false;
     }
     return { valid: true, reason: '', failedAt: -1 };
   }

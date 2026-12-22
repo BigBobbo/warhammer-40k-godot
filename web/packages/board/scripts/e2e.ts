@@ -77,7 +77,17 @@ const check = (ok: boolean, what: string): void => {
 };
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2, acceptDownloads: true });
+  const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
+  const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
+  const which = arg('device', 'both');
+  if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
+  if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
+} finally {
+  await browser.close();
+  await server.close();
+}
+async function suite(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device, acceptDownloads: true });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
   page.on('console', (m) => {
@@ -97,14 +107,14 @@ try {
   check((await page.locator('#board svg polygon.terrain-piece').count()) > 0, 'terrain drawn');
   check((await page.locator('#board svg polygon.zone').count()) === 2, 'two deployment zones');
   check((await page.locator('#offboard li').count()) > 0, 'reserves listed off the board');
-  await page.screenshot({ path: join(out, 'board-cf_g01-action30.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-cf_g01-action30${SFX}.png`), fullPage: true });
 
   await page.goto(`${url}?action=720`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
   const before = await page.locator('#board svg g.model').count();
   check(((await page.locator('#label').textContent()) ?? '').includes('END_FIGHT'), 'action 720 is END_FIGHT');
   check(before > 0, `models at action 720 (${before})`);
-  await page.screenshot({ path: join(out, 'board-cf_g01-action720.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-cf_g01-action720${SFX}.png`), fullPage: true });
 
   await page.locator('#next').click();
   check((await page.locator('#board').getAttribute('data-action')) === '721', 'the ▶ button steps one action');
@@ -113,6 +123,12 @@ try {
   await page.goto(`${url}?live=movement`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
   check(((await page.locator('#where').textContent()) ?? '').includes('MOVEMENT'), 'live engine: R1 P1 MOVEMENT');
+  check((await page.locator('#hud .hud-player').count()) === 2, 'score HUD shown');
+  if (PHONE) {
+    const geo = await page.evaluate(() => { const b = document.querySelector('#board svg')!.getBoundingClientRect(); const p = document.querySelector('#panel')!.getBoundingClientRect(); return { bw: b.width, vw: window.innerWidth, bBottom: b.bottom + window.scrollY, pTop: p.top + window.scrollY }; });
+    check(geo.bw <= geo.vw && geo.bw > geo.vw * 0.9, `phone: board fills the width (${Math.round(geo.bw)} of ${geo.vw}px)`);
+    check(geo.pTop >= geo.bBottom - 1, 'phone: panel below the board');
+  }
   check(((await page.locator('#label').textContent()) ?? '').includes('#31'), 'live from before action #31 (first MOVEMENT action)');
   const entryHash = await page.locator('#board').getAttribute('data-hash');
 
@@ -120,7 +136,7 @@ try {
   const screenOf = (unit: string, dx = 0, dy = 0): Promise<{ x: number; y: number }> =>
     page.evaluate(
       ([u, ddx, ddy]: [string, number, number]) => {
-        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement;
         const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
         const p = new DOMPoint(m.position.x + ddx, m.position.y + ddy).matrixTransform(svg.getScreenCTM()!);
         return { x: p.x, y: p.y };
@@ -165,7 +181,7 @@ try {
   if (delta) {
     await drag(LEGAL, delta[0], delta[1], async () => {
       check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'legal drag: green ghost (engine trial valid)');
-      await page.screenshot({ path: join(out, 'board-live-legal-drag.png'), fullPage: true });
+      await page.screenshot({ path: join(out, `board-live-legal-drag${SFX}.png`), fullPage: true });
     });
     check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', 'drop dispatched the move');
     const h1 = await page.locator('#board').getAttribute('data-hash');
@@ -177,7 +193,7 @@ try {
       return Math.abs(s.state.units[u].models[0].position.x - (e + dx)) < 0.05;
     }, [LEGAL, delta[0]]);
     check(moved, 'models moved by the drag delta in the engine state');
-    await page.screenshot({ path: join(out, 'board-live-legal-moved.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-live-legal-moved${SFX}.png`), fullPage: true });
   }
 
   // an illegal drag: far beyond the movement cap
@@ -191,7 +207,7 @@ try {
   check(reason.length > 5, `engine reason on the ghost: "${reason}"`);
   check(((await page.locator('#move-result').textContent()) ?? '').includes(reason), 'reason in the panel');
   check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'state unchanged by the illegal move');
-  await page.screenshot({ path: join(out, 'board-live-illegal.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-live-illegal${SFX}.png`), fullPage: true });
 
   // undo = rebuild from history
   await page.locator('#undo').click();
@@ -244,16 +260,28 @@ try {
   const alive = (unit: string): Promise<number> => page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).length, unit);
   const flag = (unit: string, f: string): Promise<unknown> => page.evaluate(([u, k]: [string, string]) => (window as any).__board.session.state.units[u].flags?.[k], [unit, f]);
 
+  // ---- HUD: VP / CP / objectives follow the engine state (cf_g01 #720, after three rounds)
+  await live('live=720');
+  const hv = await page.evaluate(() => { const st = (window as any).__board.session.state; return [1, 2].map((p) => ({ vp: st.players[String(p)].vp, cp: st.players[String(p)].cp })); });
+  for (const p of [1, 2]) {
+    const el = page.locator(`#hud .hud-player[data-player="${p}"]`);
+    check((await el.getAttribute('data-vp')) === String(hv[p - 1].vp) && (await el.getAttribute('data-cp')) === String(hv[p - 1].cp), `HUD P${p}: ${hv[p - 1].vp} VP, ${hv[p - 1].cp} CP (engine state)`);
+  }
+  check(Number(hv[0].vp) + Number(hv[1].vp) > 0, 'VP scored by #720');
+  await page.screenshot({ path: join(out, `board-55-hud${SFX}.png`), fullPage: true });
+
   // ---- MOVEMENT: advance (dice + re-roll prompt) then drag
   await live('live=movement');
   const ADV = 'U_CUSTODIAN_GUARD_B';
   await clickUnit(ADV);
   await press('BEGIN_ADVANCE', ADV);
   check(await has('#dice .roll[data-type="BEGIN_ADVANCE"] tr[data-context="advance"]'), 'advance: the roll is shown in the dice panel');
-  if (await has('#phase-actions button[data-action-type="DECLINE_COMMAND_REROLL"]')) {
-    check(await has('#phase-actions button[data-action-type="USE_COMMAND_REROLL"]'), 'advance: Command Re-roll prompt');
-    await press('DECLINE_COMMAND_REROLL');
-  }
+  if (await has('#decision[data-kind="command_reroll"]')) {
+    check(await has('#decision button[data-action-type="USE_COMMAND_REROLL"]') && await has('#decision button[data-action-type="DECLINE_COMMAND_REROLL"]'), 'advance: decision_required prompt (Command Re-roll: use / decline)');
+    await page.screenshot({ path: join(out, `board-55-decision-reroll${SFX}.png`), fullPage: true });
+    await page.locator('#decision button[data-action-type="DECLINE_COMMAND_REROLL"]').click();
+    check(!(await has('#decision[data-kind="command_reroll"]')), 'decision answered: prompt gone');
+  } else check(false, 'advance: no decision_required prompt for the Command Re-roll');
   const hint = ((await page.locator('#drag-hint').textContent()) ?? '').toLowerCase();
   check(hint.includes('advance') || hint.includes('in progress'), `advance in progress: drag hint ("${hint.slice(0, 60)}")`);
   const ad = await legal(ADV, 'move', '', [240, 200, 160, 120]);
@@ -261,7 +289,7 @@ try {
   if (ad) {
     await drag(ADV, ad[0], ad[1]);
     check((await flag(ADV, 'advanced')) === true, 'advance move dispatched (flags.advanced)');
-    await page.screenshot({ path: join(out, 'board-53-advance.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-53-advance${SFX}.png`), fullPage: true });
   }
 
   // ---- MOVEMENT: fall back (first engaged unit: cf_g01 #323, Wazdakka Gutsmek)
@@ -275,7 +303,7 @@ try {
   if (fd) {
     await drag(FB, fd[0], fd[1]);
     check((await flag(FB, 'fell_back')) === true, 'fall back dispatched (flags.fell_back)');
-    await page.screenshot({ path: join(out, 'board-53-fall-back.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-53-fall-back${SFX}.png`), fullPage: true });
   }
 
   // ---- MOVEMENT: attached character drags with its bodyguard (scenario attachment)
@@ -289,7 +317,7 @@ try {
     const ch0 = await page.evaluate((c: string) => ({ ...(window as any).__board.session.state.units[c].models[0].position }), CH);
     await drag(CH, atd[0], atd[1], async () => {
       check((await page.locator('#board svg g.ghost .ghost-model').count()) === 6, 'ghost shows bodyguard + character (6 models)');
-      await page.screenshot({ path: join(out, 'board-53-attached-drag.png'), fullPage: true });
+      await page.screenshot({ path: join(out, `board-53-attached-drag${SFX}.png`), fullPage: true });
     });
     const ch1 = await page.evaluate((c: string) => (window as any).__board.session.state.units[c].models[0].position, CH);
     check(Math.abs(ch1.x - (ch0.x + atd[0])) < 0.1 && Math.abs(ch1.y - (ch0.y + atd[1])) < 0.1, 'the character moved with its bodyguard');
@@ -310,7 +338,7 @@ try {
   check(tcount > 0, `eligible targets listed (${tcount})`);
   const tgts = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
   check((await page.locator('#board svg g.unit.target').count()) === tgts.length && tgts.length > 0, `targets highlighted on the board (${tgts.join(', ')})`);
-  await page.screenshot({ path: join(out, 'board-53-shoot-targets.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-53-shoot-targets${SFX}.png`), fullPage: true });
   const TGT = tgts[0];
   const aliveBefore = await alive(TGT);
   await clickUnit(TGT);
@@ -318,15 +346,15 @@ try {
   await press('CONFIRM_TARGETS');
   await press('RESOLVE_SHOOTING', SHOOTER);
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
-  for (let i = 0; i < 6 && (await has('#phase-actions button[data-action-type="ALLOCATE_SAVES"]')); i++) {
+  for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
     await press('ALLOCATE_SAVES');
-    if (await has('#phase-actions button[data-action-type="CONTINUE_SEQUENCE"]')) await press('CONTINUE_SEQUENCE');
+    if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) await press('CONTINUE_SEQUENCE');
   }
-  if (await has('#phase-actions button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await press('COMPLETE_SHOOTING_FOR_UNIT');
+  if (await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await press('COMPLETE_SHOOTING_FOR_UNIT');
   check((await flag(SHOOTER, 'has_shot')) === true, 'shooter done (flags.has_shot)');
   check(await has('#dice tr[data-context*="wound"]'), 'wound rolls in the dice panel');
   check((await alive(TGT)) <= aliveBefore, `results applied to ${TGT}`);
-  await page.screenshot({ path: join(out, 'board-53-shoot-208.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
 
   // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here)
   await live('live=279');
@@ -337,12 +365,12 @@ try {
   await press('CONFIRM_TARGETS');
   await press('RESOLVE_SHOOTING', 'U_ALLARUS_CUSTODIANS_A');
   await press('ALLOCATE_SAVES');
-  check(await has('#phase-actions button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]'), 'sequence dialog: Complete shooting');
+  check(await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]'), 'sequence dialog: Complete shooting');
   await press('COMPLETE_SHOOTING_FOR_UNIT');
   const g1 = await alive('U_GRETCHIN_A');
   check(g0 === 11 && g1 === 4, `casualties applied: Gretchin ${g0} -> ${g1} (7 slain, as Godot recorded)`);
   check((await page.locator('#board svg g.unit[data-unit="U_GRETCHIN_A"] g.model').count()) === g1, 'dead models removed from the board');
-  await page.screenshot({ path: join(out, 'board-53-shoot-resolved.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-53-shoot-resolved${SFX}.png`), fullPage: true });
 
   // ---- CHARGE (#286): declare (click targets) -> roll -> re-roll -> illegal / legal charge drag
   await live('live=286');
@@ -355,19 +383,19 @@ try {
   await page.locator('#declare-charge').click();
   await press('CHARGE_ROLL', CU);
   check(await has('#dice tr[data-context="charge_roll"]'), 'charge roll shown');
-  if (await has('#phase-actions button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+  if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
   await drag(CU, 0, -40, async () => {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'charge drag away: red ghost');
   });
   const creason = (await page.locator('#board svg g.ghost text.ghost-reason').getAttribute('data-reason')) ?? '';
   check(/engagement|1"/.test(creason), `charge refused with the engine reason: "${creason.slice(0, 90)}"`);
-  await page.screenshot({ path: join(out, 'board-53-charge-illegal.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-53-charge-illegal${SFX}.png`), fullPage: true });
   const cd = await legal(CU, 'charge', 'U_WAZDAKKA_GUTSMEK_A', [240, 220, 260, 200, 280]);
   check(cd !== null, `charge: a legal drag (${JSON.stringify(cd)})`);
   if (cd) {
     await drag(CU, cd[0], cd[1]);
     check((await flag(CU, 'charged_this_turn')) === true, 'charge move dispatched (charged_this_turn)');
-    await page.screenshot({ path: join(out, 'board-53-charge-moved.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-53-charge-moved${SFX}.png`), fullPage: true });
   }
 
   // ---- FIGHT (#302, first fight): pile in (drag) -> select fighter -> target -> weapon -> dice -> saves
@@ -400,14 +428,14 @@ try {
     await page.locator('#weapons button[data-ui="attack"]').first().click();
     await press('CONFIRM_AND_RESOLVE_ATTACKS');
     for (let i = 0; i < 6; i++) {
-      const t = await page.evaluate(() => { const b = document.querySelector('#phase-actions button[data-action-type="ROLL_DICE"], #phase-actions button[data-action-type="CONTINUE_TO_WOUNDS"], #phase-actions button[data-action-type="CONTINUE_TO_SAVES"], #phase-actions button[data-action-type="ALLOCATE_SAVES"]'); return b ? b.getAttribute('data-action-type') : null; });
+      const t = await page.evaluate(() => { const b = document.querySelector('#panel button[data-action-type="ROLL_DICE"], #panel button[data-action-type="CONTINUE_TO_WOUNDS"], #panel button[data-action-type="CONTINUE_TO_SAVES"], #panel button[data-action-type="ALLOCATE_SAVES"]'); return b ? b.getAttribute('data-action-type') : null; });
       if (!t) break;
       await press(t);
-      if (t === 'CONTINUE_TO_SAVES') await page.screenshot({ path: join(out, 'board-53-fight-dice.png'), fullPage: true });
+      if (t === 'CONTINUE_TO_SAVES') await page.screenshot({ path: join(out, `board-53-fight-dice${SFX}.png`), fullPage: true });
     }
     check(await has('#dice tr[data-context^="hit_roll"], #dice tr[data-context*="hit"]'), 'melee hit dice shown');
     check(await has('#dice tr[data-context*="wound"]'), 'melee wound dice shown');
-    await page.screenshot({ path: join(out, 'board-53-fight-resolved.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-53-fight-resolved${SFX}.png`), fullPage: true });
   }
 
   // ... keep fighting through the panel (Epic Challenge prompts, every fighter, END_FIGHT) until a CONSOLIDATE is offered
@@ -418,7 +446,7 @@ try {
       const acts = ui.available().actions;
       const c = acts.find((x: any) => x.type === 'CONSOLIDATE');
       if (c) return { kind: 'consolidate', unit: String(c.unit_id) };
-      const btn = (t: string) => document.querySelector(`#phase-actions button[data-action-type="${t}"]`);
+      const btn = (t: string) => document.querySelector(`#panel button[data-action-type="${t}"]`);
       for (const t of ['DECLINE_EPIC_CHALLENGE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
       if (document.querySelector('#weapons button[data-ui="attack"]')) return { kind: 'weapon' };
       const fa = ui.activeFight(); if (fa && fa.targets.length && !fa.target) return { kind: 'target', unit: fa.targets[0] };
@@ -459,7 +487,7 @@ try {
       return null;
     }, consolidator);
     if (one) {
-      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
       const a = await toScreen(one.x, one.y);
       const b = await toScreen(one.x + one.dx, one.y + one.dy);
       if (one.model) await page.keyboard.down('Shift');
@@ -468,7 +496,7 @@ try {
       await page.mouse.move(b.x, b.y, { steps: 10 });
       await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
       if (one.model) check((await page.locator('#board svg g.ghost .ghost-model').count()) === 1, 'Shift-drag: the ghost is the one grabbed model');
-      await page.screenshot({ path: join(out, 'board-53-fight-consolidate-drag.png'), fullPage: true });
+      await page.screenshot({ path: join(out, `board-53-fight-consolidate-drag${SFX}.png`), fullPage: true });
       await page.mouse.up();
       if (one.model) await page.keyboard.up('Shift');
       check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', `consolidate drag dispatched (${one.model ? `model ${one.model}` : 'whole unit'} by ${one.dx}, ${one.dy})`);
@@ -476,7 +504,7 @@ try {
       const why = await page.evaluate((u: string) => { const { session, F } = (window as any).__board; return session.trial([F.fightMoveAction(session.state, 'CONSOLIDATE', u, 0, 40)]).reason.slice(0, 160); }, consolidator);
       check(false, `no legal consolidate drag (engine: ${why})`);
     }
-    await page.screenshot({ path: join(out, 'board-53-fight-consolidate.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-53-fight-consolidate${SFX}.png`), fullPage: true });
   }
 
   // ---- Stratagem window: END_MOVEMENT after the recorded movement -> FIRE OVERWATCH prompt for Player 2
@@ -486,7 +514,7 @@ try {
   check(!(await has('#phase-actions button')), 'no other action offered while the window waits');
   check((await page.locator('#window').getAttribute('data-player')) === '2', 'prompt is for the other player (P2)');
   check(await has('#window .offer[data-stratagem="fire_overwatch_11e"] button[data-ui="use-window"]'), 'FIRE OVERWATCH offered with its targets');
-  await page.screenshot({ path: join(out, 'board-53-window-prompt.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-53-window-prompt${SFX}.png`), fullPage: true });
   const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
   await page.locator('#window button[data-ui="use-window"]').first().click();
   check(!(await has('#window')), 'window closed after the decision');
@@ -507,7 +535,7 @@ try {
     check((await page.locator('#p1-army option').count()) >= 10, `army lists from 40k/armies (${await page.locator('#p1-army option').count()})`);
     check((await page.locator('#p1-disp option').count()) === 5, 'five Force Dispositions');
     check((await page.locator('#layout option').count()) >= 3, 'terrain layouts for the disposition pairing');
-    await page.screenshot({ path: join(out, 'board-54-setup-form.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-54-setup-form${SFX}.png`), fullPage: true });
     await page.locator('#start').click();
     await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
     check((await where()).includes('FORMATIONS'), `game started in FORMATIONS (${await where()})`);
@@ -534,7 +562,7 @@ try {
     check((await where()).includes('DEPLOYMENT'), `DEPLOYMENT (${await where()})`);
 
     // deployment by pointer placement (engine-validated), reserves when nothing fits
-    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
     let deployed = 0, reserved = 0, shotIllegal = false;
     for (let i = 0; i < 80 && (await where()).includes('DEPLOYMENT'); i++) {
       const next = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions; const d = a.find((x: any) => x.type === 'DEPLOY_UNIT'); return d ? String(d.unit_id) : ''; });
@@ -565,12 +593,12 @@ try {
         await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 });
         const r = (await page.locator('#board svg g.ghost.placement text.ghost-reason').getAttribute('data-reason')) ?? '';
         check(r.length > 5, `placement outside the zone: red formation + engine reason ("${r.slice(0, 70)}")`);
-        await page.screenshot({ path: join(out, 'board-54-deploy-illegal.png'), fullPage: true });
+        await page.screenshot({ path: join(out, `board-54-deploy-illegal${SFX}.png`), fullPage: true });
       }
       const p = await toScreen(spot.x, spot.y);
       await page.mouse.move(p.x, p.y, { steps: 4 });
       await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
-      if (!shotIllegal) { await page.screenshot({ path: join(out, 'board-54-deploy-legal.png'), fullPage: true }); shotIllegal = true; }
+      if (!shotIllegal) { await page.screenshot({ path: join(out, `board-54-deploy-legal${SFX}.png`), fullPage: true }); shotIllegal = true; }
       await page.mouse.down();
       await page.mouse.up();
       const st = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].status, next);
@@ -586,7 +614,7 @@ try {
     }
     check((await where()).includes('COMMAND'), `reached the first COMMAND (${await where()})`);
     check(await hasS('#dice .roll[data-type="ROLL_OFF_FIRST_TURN"]'), 'first-turn roll-off shown');
-    await page.screenshot({ path: join(out, 'board-54-first-command.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-54-first-command${SFX}.png`), fullPage: true });
     const hash = await page.locator('#board').getAttribute('data-hash');
     const actions = await page.evaluate(() => (window as any).__board.session.history.length);
 
@@ -611,11 +639,8 @@ try {
     await page.locator('#load-file').setInputFiles(file);
     await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
     check((await page.locator('#board').getAttribute('data-hash')) === hash, 'loaded the downloaded file: same state hash');
-    await page.screenshot({ path: join(out, 'board-54-loaded.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-54-loaded${SFX}.png`), fullPage: true });
   }
-} finally {
-  await browser.close();
-  await server.close();
 }
 process.stdout.write(`screenshots: ${out}\n`);
 if (failures.length) {
