@@ -25,12 +25,15 @@ import { engineRegistry } from '../../../src/replay/registry.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
 import { liveStratagemRules } from '../../../src/stratagems/live-rules.ts';
 import { canUseStratagem } from '../../../src/stratagems/validate.ts';
+import { getStratagem } from '../../../src/stratagems/registry.ts';
+import { isLastTurnOfRound } from '../../../src/phases/scoring/scoring.ts';
+import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
 import { applyStateChanges } from '../../../src/core/index.ts';
 import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
-import { movementAvailableActions } from '../../../src/phases/movement/index.ts';
+import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
@@ -40,28 +43,10 @@ import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { Phase } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
-import type { CommandMissionsPort } from '../../../src/phases/command/index.ts';
 
 type Dict = { [k: string]: any };
 
 export interface ScenarioStep { act: string; [k: string]: any }
-/**
- * MissionManager's 11e primary half (on_turn_start_11e, score_primary_objectives,
- * Condemn / relic prompts) is item 2.10 (Y1), not ported. 'unported' (the
- * default) lets the engine throw UnportedRuleError when a scenario reaches it;
- * 'noop' is the PROVISIONAL stand-in test/command-phase.test.ts uses, so the
- * rest of such a scenario can still be checked — its results are labelled
- * provisional, never counted as passes.
- */
-export type PrimaryMissionsMode = 'unported' | 'noop';
-
-export const PRIMARY_MISSIONS_NOOP: Partial<CommandMissionsPort> = {
-  on_turn_start_11e: () => {},
-  score_primary_objectives: () => {},
-  get_pending_condemn_choice_11e: () => ({}),
-  get_pending_relic_setup_11e: () => ({}),
-};
-
 export interface Scenario {
   id: string;
   fixture?: string;
@@ -137,7 +122,7 @@ export class ScenarioRun {
 
   readonly scenario: Scenario;
 
-  constructor(scenario: Scenario, primaryMissions: PrimaryMissionsMode = 'unported', aiFactory: ScenarioAiFactory | null = null) {
+  constructor(scenario: Scenario, aiFactory: ScenarioAiFactory | null = null) {
     this.scenario = scenario;
     const fx = scenario.fixture ? fixturePath(scenario.fixture) : null;
     if (scenario.fixture && fx === null) throw new Error(`fixture not found: ${scenario.fixture}`);
@@ -169,7 +154,6 @@ export class ScenarioRun {
       hooks: missionCoreHooks(),
       // ScenarioRunner HERMETIC_SETTINGS = fresh-install defaults; the ability-card offers are off unless opted in.
       settings: { offersSuppressed: !optIn },
-      ...(primaryMissions === 'noop' ? { services: { CommandMissions: PRIMARY_MISSIONS_NOOP } } : {}),
     });
     this.ctx.stratagemRules = liveStratagemRules(this.ctx);
     // AIPlayer is configured before Main enters the saved phase (its window answers are synchronous).
@@ -299,6 +283,8 @@ export class ScenarioRun {
       __host: 'GameState',
       getMember: (n) => {
         if (n === 'state') return run.state;
+        // GameStateData.UnitStatus (GameState.UnitStatus.IN_RESERVES etc.).
+        if (n === 'UnitStatus') return Object.fromEntries(UNIT_STATUS_NAMES.map((k, i) => [k, i]));
         throw new UnsupportedScript(`GameState.${n}`);
       },
       callMethod: (n, a) => {
@@ -320,6 +306,8 @@ export class ScenarioRun {
           case 'unit_has_infiltrators': return unitHasInfiltrators(run.ctx, run.state, String(a[0]));
           case 'is_at_half_strength_combined': return isAtHalfStrengthCombined(run.state, String(a[0]));
           case 'create_snapshot': return structuredClone(run.state);
+          case 'is_last_turn_of_round': return isLastTurnOfRound(run.state, Number(a[0]));
+          case 'get_reserves_for_player': return reservesForPlayer(run.state, Number(a[0]));
           case 'is_below_half_strength_combined': return isBelowHalfStrengthCombined(run.state, String(a[0]));
           case 'unit_must_start_in_reserves': return unitMustStartInReserves(run.state, String(a[0]));
           case 'get_scout_reserve_units_for_player': return scoutReserveUnitsForPlayer(run.ctx, run.state, Number(a[0]));
@@ -388,6 +376,8 @@ export class ScenarioRun {
         if (n === 'get_disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
         // ShootingController's "show all units" list filter (ShootingController.gd:791): UI only.
         if (n === 'set_shooting_show_all_units') return null;
+        // Presentation-only preferences (menus, pad, terrain decoration): no engine effect.
+        if (['set_menu_scroll_speed', 'set_pad_swap_sticks', 'set_show_terrain_scatter'].includes(n)) return null;
         if (n === 'set' && String(a[0]) === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[1]; return null; }
         if (n === 'set_auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[0]; return null; }
         if (n === 'get_auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
@@ -403,6 +393,7 @@ export class ScenarioRun {
           applyStateChanges(run.state, loadAllFactionStratagemsDiffs(run.ctx, run.state).filter((c) => !c.path.startsWith('stratagem_manager.player_faction_stratagems.') || c.path.endsWith(`.${p}`)) as never);
           return null;
         }
+        if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
         if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
         throw new UnsupportedScript(`StratagemManager.${n}()`);
       },

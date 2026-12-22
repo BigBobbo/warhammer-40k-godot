@@ -10,7 +10,7 @@ import { aiSeats } from '../test/support/scenarios-ai.ts';
 type Entry = { outcome: string; at: number | null; cause: string };
 const FILE = fileURLToPath(new URL('../test/fixtures/scenarios-ai-expected.json', import.meta.url));
 const converted = JSON.parse(readFileSync(SCENARIO_FIXTURES_DIR + 'converted.json', 'utf8')) as ConvertedScenario[];
-const results: RunResult[] = converted.filter((c) => c.status === 'needs_ai').map((c) => runConverted(c, 'unported', aiSeats(Number(c.options.rng_seed ?? 0))));
+const results: RunResult[] = converted.filter((c) => c.status === 'needs_ai').map((c) => runConverted(c, aiSeats(Number(c.options.rng_seed ?? 0))));
 for (const r of results) console.log(r.outcome.padEnd(11), r.id.padEnd(42), `ph${r.phase}`, r.failedAt !== undefined ? `@${r.failedAt} ${r.failedAct}` : '', r.error ? `| ${r.error.slice(0, 160)}` : '');
 const n = (o: string) => results.filter((r) => r.outcome === o).length;
 console.log(`${results.length}: pass ${n('pass')}, fail ${n('fail')}, blocked ${n('blocked')}, unsupported ${n('unsupported')}, error ${n('error')}`);

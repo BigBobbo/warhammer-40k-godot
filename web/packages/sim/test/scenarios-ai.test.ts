@@ -38,7 +38,7 @@ let pass = 0;
 test(`the scenarios with a live AI seat exist (${withAi.length})`, () => assert.ok(withAi.length > 0));
 for (const c of withAi) {
   test(`live AI seat, played by AI4's driver: ${c.id}`, () => {
-    const r = runConverted(c, 'unported', aiSeats(Number(c.options.rng_seed ?? 0)));
+    const r = runConverted(c, aiSeats(Number(c.options.rng_seed ?? 0)));
     check(r, expected[c.id]);
     if (r.outcome === 'pass') pass++;
   });

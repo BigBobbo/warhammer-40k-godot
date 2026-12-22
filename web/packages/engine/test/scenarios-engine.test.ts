@@ -9,9 +9,7 @@
 // Every non-pass outcome is pinned in test/fixtures/scenarios/expected.json
 // with its step and root cause (strict expected-failure: a scenario that
 // starts passing, or fails at another step, fails this test, so the entry is
-// updated or removed — nothing is skipped). Scenarios blocked by item 2.10
-// (MissionManager's 11e primary half, Y1) are also run with the provisional
-// no-op primary half, pinned the same way in `provisional_primary_noop`.
+// updated or removed — nothing is skipped).
 //
 // Regenerate after editing scenarios / the converter:
 //   node scripts/scenarios-convert.ts --run --phases=6,7,9 --write-expected
@@ -31,7 +29,7 @@ type Entry = { outcome: string; at: number | null; cause: string };
 const DIR = fileURLToPath(new URL('./fixtures/scenarios/', import.meta.url));
 const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
 const converted = JSON.parse(readFileSync(DIR + 'converted.json', 'utf8')) as ConvertedScenario[];
-const expected = JSON.parse(readFileSync(DIR + 'expected.json', 'utf8')) as { strict: Record<string, Entry>; provisional_primary_noop: Record<string, Entry> };
+const expected = JSON.parse(readFileSync(DIR + 'expected.json', 'utf8')) as { strict: Record<string, Entry> };
 
 /** The phases this suite runs (Y3b scope so far: Command, Movement, Charge). */
 const PHASES = [Phase.COMMAND, Phase.MOVEMENT, Phase.CHARGE];
@@ -52,7 +50,7 @@ test('converted.json is up to date with the scenarios on disk', () => {
 
 test('every expectation entry names a scenario in scope and a hand-triaged cause', () => {
   const ids = new Set(inScope.map((c) => c.id));
-  for (const [sect, entries] of Object.entries({ strict: expected.strict, provisional_primary_noop: expected.provisional_primary_noop })) {
+  for (const [sect, entries] of Object.entries({ strict: expected.strict })) {
     for (const [id, e] of Object.entries(entries)) {
       assert.ok(ids.has(id), `${sect}.${id}: not a converted scenario of phases ${PHASES.join(', ')}`);
       assert.ok(!e.cause.startsWith('UNTRIAGED'), `${sect}.${id}: untriaged (${e.cause})`);
@@ -82,11 +80,4 @@ test(`the converted Command / Movement / Charge scenarios (${inScope.length})`, 
   assert.ok(pass >= 100, `${pass} scenarios pass`);
 });
 
-test('the scenarios blocked by 2.10, with the provisional no-op MissionManager primary half', async (t) => {
-  const blocked = inScope.filter((c) => expected.strict[c.id]?.outcome === 'blocked' && expected.strict[c.id].cause.startsWith('Y1 (2.10)'));
-  assert.ok(blocked.length > 0);
-  for (const c of blocked) {
-    await t.test(c.id, () => check(runConverted(c, 'noop'), expected.provisional_primary_noop[c.id]));
-  }
-});
 

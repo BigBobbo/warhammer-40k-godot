@@ -4,20 +4,10 @@
   "at": 5,
   "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
  },
- "382_cp_grant_both_players": {
-  "outcome": "blocked",
-  "at": null,
-  "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
- },
  "383_battleshock_can_shoot": {
   "outcome": "unsupported",
   "at": 5,
   "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
- },
- "auto_save_phase_start": {
-  "outcome": "blocked",
-  "at": null,
-  "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
  },
  "charge_congestion": {
   "outcome": "blocked",

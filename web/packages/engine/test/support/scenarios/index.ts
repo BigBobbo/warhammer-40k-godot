@@ -4,7 +4,7 @@
 import { fileURLToPath } from 'node:url';
 
 export { ScenarioRun, aiActionDelay, compare, fixturePath, hasExpectation, readFixtureInfo, walk } from './harness.ts';
-export type { PrimaryMissionsMode, Scenario, ScenarioAi, ScenarioAiFactory, ScenarioStep, StepOutcome } from './harness.ts';
+export type { Scenario, ScenarioAi, ScenarioAiFactory, ScenarioStep, StepOutcome } from './harness.ts';
 export { convertScenario } from './classify.ts';
 export type { ConvertedScenario, FixtureInfo, ScenarioStatus } from './classify.ts';
 export { runConverted } from './run.ts';

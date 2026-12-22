@@ -2,7 +2,7 @@
 // --run report and test/scenarios-engine.test.ts).
 
 import { ScenarioRun } from './harness.ts';
-import type { PrimaryMissionsMode, ScenarioAiFactory } from './harness.ts';
+import type { ScenarioAiFactory } from './harness.ts';
 import { UnportedRuleError } from '../../../src/phases/unported.ts';
 import type { ConvertedScenario } from './classify.ts';
 
@@ -19,11 +19,11 @@ export interface RunResult {
   stepsRun: number;
 }
 
-export function runConverted(c: ConvertedScenario, primaryMissions: PrimaryMissionsMode = 'unported', ai: ScenarioAiFactory | null = null): RunResult {
+export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
   let run: ScenarioRun;
   try {
-    run = new ScenarioRun({ id: c.id, ...c.options, steps: [] }, primaryMissions, ai);
+    run = new ScenarioRun({ id: c.id, ...c.options, steps: [] }, ai);
   } catch (e) {
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', blockedBy: e.item, error: `set-up: ${e.message}` };
     return { ...base, outcome: 'error', error: `set-up: ${(e as Error).message}` };

@@ -32,47 +32,11 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 419 run
 
-- pass: 158
-- fail: 2
-- blocked (UnportedRuleError of another item): 245
-- unsupported (reached a Godot member / call with no engine equivalent): 14
+- pass: 385
+- fail: 13
+- blocked (UnportedRuleError of another item): 0
+- unsupported (reached a Godot member / call with no engine equivalent): 21
 - harness error: 0
-
-### blocked, by rule
-
-| count | rule |
-|---|---|
-| 245 | set-up: unported rule (2.10 secondary / primary missions (session Y1)): MissionManager.on_turn_start_11e |
-
-### provisional: the 245 scenarios blocked by 2.10, re-run with a no-op MissionManager 11e primary half (NOT passes)
-
-pass 222, fail 11, blocked 0, unsupported 12, error 0
-
-| scenario | outcome | step | detail |
-|---|---|---|---|
-| command_battleshock_ui_renders | unsupported | 5 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
-| first_turn_p2_no_reserves_turn_one | unsupported | 6 execute_script | GameState.is_last_turn_of_round() has no engine equivalent here |
-| iss065_at_half_battleshock_11e | unsupported | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
-| ork11e_dread_power | unsupported | 3 execute_script | StratagemManager.get_stratagem() |
-| ork11e_mind_mostly_on_the_mission | unsupported | 3 execute_script | StratagemManager.get_stratagem() |
-| ork11e_no_stale_boot_stratagems | unsupported | 4 execute_script | StratagemManager.stratagems |
-| ork11e_unbridled_carnage | unsupported | 4 execute_script | StratagemManager.get_stratagem() |
-| sm11e_ab_a_drop_pod | unsupported | 7 execute_script | phase._cus11e_lightning_descent_reserves() has no engine equivalent |
-| sm11e_ab_a_movement_cards | fail | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_a_round1_cards | fail | 6 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_a_wargear | unsupported | 10 execute_script | RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests) |
-| sm11e_ab_b_command_cards | fail | 3 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_b_movement_cards | fail | 3 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_b_teleport_homer | fail | 3 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_c_combat_embarkation | fail | 10 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_c_command_cards | fail | 5 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_ab_c_movement_cards | fail | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sm11e_det_stormlance | unsupported | 8 execute_script | phase.get_unit_movement() has no engine equivalent |
-| sw11e_ab_command_cards | fail | 5 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_movement_cards | fail | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_slayers_oath | fail | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| terrain_scatter_toggle | unsupported | 1 execute_script | SettingsService.set_show_terrain_scatter() |
-| waaagh_advance_then_charge | unsupported | 33 dispatch_action | engine: no handler for phase 8 |
 
 ### fail
 
@@ -80,6 +44,17 @@ pass 222, fail 11, blocked 0, unsupported 12, error 0
 |---|---|---|
 | iss074_aircraft_reserve_cycle_11e | 18 expect_action_result | last_result[success]: expected true, got false |
 | reinforcement_no_overlap | 18 expect_action_result | last_result[success]: expected true, got false |
+| sm11e_ab_a_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_a_round1_cards | 6 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_b_command_cards | 3 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_b_movement_cards | 3 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_b_teleport_homer | 3 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_c_combat_embarkation | 10 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_c_command_cards | 5 execute_script | script error: invalid access to property or key 'window_id' |
+| sm11e_ab_c_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
+| sw11e_ab_command_cards | 5 execute_script | script error: invalid access to property or key 'window_id' |
+| sw11e_ab_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
+| sw11e_ab_slayers_oath | 4 execute_script | script error: invalid access to property or key 'window_id' |
 
 ### unsupported
 
@@ -87,16 +62,23 @@ pass 222, fail 11, blocked 0, unsupported 12, error 0
 |---|---|---|
 | board_grass_texture_loads | 1 execute_script | SettingsService.board_style |
 | charge_base_contact_enforced | 15 execute_script | phase.get_charge_distance() has no engine equivalent |
-| deep_strike_attached_character_placement | 3 execute_script | GameState.UnitStatus |
+| command_battleshock_ui_renders | 5 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
+| first_turn_p2_no_reserves_turn_one | 17 dispatch_action | engine: no handler for phase 8 |
 | infantry_tall_ruin_traversal | 3 execute_script | phase._position_intersects_terrain() has no engine equivalent |
 | iss047d_crushing_impact_prompt_11e | 6 execute_script | StratagemManager.get_stratagem_enemy_targets() |
+| iss065_at_half_battleshock_11e | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | iss067_scout_only_reserve_no_skip | 4 execute_script | GameState.get_scout_units_for_player() has no engine equivalent here |
 | iss067_scout_reserve_skippable_handoff | 11 execute_script | phase._should_complete_phase() has no engine equivalent |
 | iss067_scout_reserves_11e | 6 execute_script | get_available_actions for phase 4 is not ported |
 | iss068_infiltrators_8in_11e | 11 execute_script | phase._validate_infiltrators_position() has no engine equivalent |
 | iss069_lone_operative_range_11e | 6 execute_script | RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests) |
-| menu_scroll_speed_setting | 2 execute_script | SettingsService.set_menu_scroll_speed() |
-| pad_controller_settings | 3 execute_script | SettingsService.set_pad_swap_sticks() |
+| ork11e_no_stale_boot_stratagems | 4 execute_script | StratagemManager.stratagems |
+| pad_controller_settings | 7 execute_script | SettingsService.set_pad_cursor_sensitivity() |
 | reserves_arrival_distances_11e | 4 execute_script | GameConstants.reinforcement_min_enemy_distance_inches() is not supported |
 | reserves_opponent_dz_ban_11e | 3 execute_script | GameState.get_deployment_zone_poly_px() has no engine equivalent here |
+| sm11e_ab_a_drop_pod | 7 execute_script | phase._cus11e_lightning_descent_reserves() has no engine equivalent |
+| sm11e_ab_a_wargear | 10 execute_script | RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests) |
+| sm11e_det_stormlance | 8 execute_script | phase.get_unit_movement() has no engine equivalent |
+| terrain_scatter_toggle | 8 execute_script | SettingsService.show_terrain_scatter |
+| waaagh_advance_then_charge | 33 dispatch_action | engine: no handler for phase 8 |
 
