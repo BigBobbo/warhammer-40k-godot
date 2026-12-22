@@ -227,7 +227,7 @@ function dialogData(rt: FightRt, eligible: Dict): Dict {
 }
 
 /** _build_fight_selection_dialog_data_internal (no player switch) */
-function buildFightSelectionDialogDataInternal(rt: FightRt): Dict {
+export function buildFightSelectionDialogDataInternal(rt: FightRt): Dict {
   rt.log('=== REQUESTING FIGHT SELECTION ===');
   const eligible = eligibleUnitsForSelection(rt);
   rt.log(`Eligible Units: ${Object.keys(eligible).length}`);
