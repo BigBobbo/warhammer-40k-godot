@@ -1,9 +1,10 @@
 // The real-game scenario (engine registry + codex + mission hooks) on a
 // recorded Godot game's initial state (codex-free cf_g01, 28 units), played by
-// the ported setup-phase AI. Until the battle phases (Y2-Y6) and the AI driver
-// (AI4) land, a play-out runs deployment and the first-turn roll-off, then
-// stops in the COMMAND phase with the AI's / engine's "not ported" error —
-// counted in summary.errors, as designed.
+// the ported setup-phase AI. A play-out runs deployment and the first-turn
+// roll-off; CONFIRM_FIRST_TURN then enters COMMAND (ported, Y2), whose start
+// needs MissionManager's 11e primary half (2.10, Y1, not ported): the dispatch
+// throws UnportedRuleError (the action is not traced) — counted in
+// summary.errors, as designed, until 2.10 lands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
@@ -15,14 +16,15 @@ const FILE = 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz';
 const root = bundleInitialState(FILE);
 const scenario = createGameScenario({ createPolicies: (_spec, streams) => ({ 1: aiSetupPolicy(streams.aiSeed(1)), 2: aiSetupPolicy(streams.aiSeed(2)) }) });
 
-test('real game state: setup AI deploys both armies and rolls for the first turn, then the play-out stops at the unported COMMAND phase', () => {
+test('real game state: setup AI deploys both armies and rolls for the first turn, then the play-out stops entering COMMAND at the unported 2.10 primary half', () => {
   assert.equal(root.meta.phase, Phase.DEPLOYMENT);
   const r = runPlayout(scenario, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true });
   const types = r.trace!.map((t) => t.action.type);
   assert.ok(types.filter((t) => t === 'DEPLOY_UNIT').length >= 20, `deployed ${types.filter((t) => t === 'DEPLOY_UNIT').length}`);
-  assert.ok(types.includes('ROLL_OFF_FIRST_TURN') && types.includes('CONFIRM_FIRST_TURN'), types.join(' '));
+  assert.ok(types.includes('ROLL_OFF_FIRST_TURN'), types.join(' '));
+  assert.equal(r.trace!.at(-1)!.phase, Phase.FIRST_TURN_ROLLOFF, 'the last traced action is the first-turn roll-off; CONFIRM_FIRST_TURN threw entering COMMAND');
   assert.equal(r.stop, 'error');
-  assert.match(r.error!, /not ported|NotPorted|Unported/i);
+  assert.match(r.error!, /UnportedRuleError: unported rule \(2\.10 secondary \/ primary missions \(session Y1\)\): MissionManager\.on_turn_start_11e/);
   assert.equal(r.losses[0] + r.losses[1], 0);
   // Reproducible: same seed, same play-out.
   assert.deepEqual(runPlayout(scenario, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true }), r);
