@@ -1,0 +1,303 @@
+// AiContext: the injected replacement for AIDecisionMaker's late-bound autoload
+// getters (AIDecisionMaker.gd:51-100, 3264, 22853 and ~20 inline
+// `Engine.get_main_loop().root.get_node_or_null(...)` sites). Godot reaches 11
+// autoloads that way (port inventory ai.md §2.1 row 1, §6 risk 2); here every
+// one of them is a field of this object, built once per decision from the
+// engine context and the live state (plan §2.3 rule 5: no globals).
+//
+// Rules:
+//  - The AI never re-implements a rule. Each port method calls the engine's
+//    query API for the Godot method of the same name (named in its comment).
+//  - Where that engine query is not ported yet the method throws
+//    NotPortedError naming the owning session (O = LoS / targeting /
+//    RulesEngine, R = movement / terrain movement / engagement, S = stratagems,
+//    U = codex / faction & unit abilities), so a game that reaches it stops
+//    with a clear reason instead of a guessed answer. createAiContext accepts
+//    overrides for every port, which is how the owners plug theirs in.
+//  - `log` is Godot's `print(...)`, `debug` is DebugLogger.info (CLAUDE.md: the
+//    AI's debug logging is kept, routed through these sinks; a bulk sim passes
+//    no-ops).
+
+import type { EngineContext, State } from '@w40k/engine/core';
+import { setupQueries, placement } from '@w40k/engine/phases/setup';
+import { gapToObjectiveRangePx, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
+import {
+  modelInObjectiveRange,
+  modelWithinInchesOfObjective,
+  modelOc,
+  modelEdgeToPointPx,
+  geomModel,
+  geomObjective,
+  objectiveHostAreas11e,
+  objectiveIdsByDesignation,
+  isObjectiveSecured,
+  getStickyObjectives,
+  stateTerrainPieces,
+} from '@w40k/engine/missions';
+import type { V } from '@w40k/engine/compat';
+import type { AiData } from './data.ts';
+import type { AbilityEffectsTable } from './eval/abilities.ts';
+import type { AiLogger, AiMemory, Dict } from './memory.ts';
+
+/** Which porting session owns a not-yet-ported engine query (coordinator's session letters). */
+export type PortOwner = 'O (LoS / targeting / RulesEngine)' | 'R (movement / terrain movement / engagement)' | 'S (stratagems)' | 'U (codex / faction & unit abilities)' | 'missions (secondary deck)' | 'phases (phase_state)';
+
+export class NotPortedError extends Error {
+  readonly owner: PortOwner;
+  readonly site: string;
+  constructor(owner: PortOwner, site: string) {
+    super(`NOT-PORTED (${owner}): ${site}`);
+    this.name = 'NotPortedError';
+    this.owner = owner;
+    this.site = site;
+  }
+}
+
+function notPorted(owner: PortOwner, site: string): never {
+  throw new NotPortedError(owner, site);
+}
+
+/** A Godot Vector2 in board px (float32 components). */
+export type Vec = V;
+
+// ---------------------------------------------------------------- ports
+
+/** Measurement autoload (the methods AIDecisionMaker calls). Positions are float32 px. */
+export interface MeasurementPort {
+  /** Measurement.model_overlaps_any_wall(model with position/rotation, keywords) */
+  modelOverlapsAnyWall(model: Dict, pos: Vec, rotation: number, keywords: readonly unknown[]): boolean;
+  /** Measurement.shape_wholly_in_polygon(center, model, rotation, polygon) */
+  shapeWhollyInPolygon(center: Vec, model: Dict, rotation: number, poly: readonly Vec[]): boolean;
+  /** Measurement.model_outside_board(pos, model) */
+  modelOutsideBoard(pos: Vec, model: Dict): boolean;
+  /** Measurement.create_base_shape(a).overlaps_with(create_base_shape(b), posA, rotA, posB, rotB) */
+  shapesOverlap(posA: Vec, modelA: Dict, rotA: number, posB: Vec, modelB: Dict, rotB: number): boolean;
+  /** AttackSequence.check_unit_coherency({models}) (11e), models carry px positions. */
+  checkUnitCoherency(models: Dict[]): { coherent: boolean; offenders: string[] };
+  /** Measurement.is_in_engagement_range_shape_aware */
+  isInEngagementRangeShapeAware(a: Dict, b: Dict): boolean;
+  /** Measurement.model_to_model_distance_inches */
+  modelToModelDistanceInches(a: Dict, b: Dict): number;
+}
+
+/** GameState autoload. */
+export interface GameStatePort {
+  /** GameState.state (the live dictionary; Godot reads it directly at _objective_at_pos and friends). */
+  readonly state: State;
+  /** GameState.get_active_player() */
+  getActivePlayer(): number;
+  /** GameState.unit_has_deep_strike(unit_id) */
+  unitHasDeepStrike(unitId: string): boolean;
+}
+
+/** MissionManager autoload (objective range / OC / secured locks). */
+export interface MissionPort {
+  modelInObjectiveRange(model: Dict, objective: Dict): boolean;
+  modelGapToObjectiveRangePx(model: Dict, objective: Dict): number;
+  modelWithinInchesOfObjective(model: Dict, objective: Dict, inches: number): boolean;
+  modelOc(unit: Dict, model: Dict): number;
+  /** Measurement.model_edge_to_point_distance_px(model, point) */
+  modelEdgeToPointPx(model: Dict, point: Vec): number;
+  /** MissionManager._objective_host_areas_for_edition(objective): the hosting areas' px polygons. */
+  objectiveHostAreaPolygons(objective: Dict): Vec[][];
+  isObjectiveSecured(objId: string): { secured: boolean; player: number };
+  getStickyObjectives(): { [id: string]: Dict };
+  getObjectiveIdsByDesignation(designation: string): unknown[];
+}
+
+/** RulesEngine (targeting, weapon profiles, LoS) — session O. */
+export interface RulesPort {
+  getEligibleTargets(unitId: string, state: State): Dict;
+  checkTargetVisibility(shooterId: string, targetId: string, state: State): Dict;
+  getUnitWeapons(unitId: string, state?: State): Dict;
+  getWeaponProfile(weaponId: string, state?: State): Dict;
+  validateBlastTargeting(...args: unknown[]): Dict;
+  buildSnapAssignments11e(...args: unknown[]): unknown[];
+}
+
+/** TerrainManager movement/charge/hidden queries — R (movement) and O (hidden / detection). */
+export interface TerrainPort {
+  calculateMovementTerrainPenalty(from: Vec, to: Vec, keywords: readonly unknown[], unit: Dict): number;
+  calculateChargeTerrainPenalty(from: Vec, to: Vec, hasFly: boolean, keywords: readonly unknown[]): number;
+  canMoveThrough11e(...args: unknown[]): boolean;
+  isModelHidden(...args: unknown[]): boolean;
+  detectionRangeBaseInches(...args: unknown[]): number;
+}
+
+/** StratagemManager — session S. */
+export interface StratagemPort {
+  getPlayerCp(player: number): number;
+  canUseStratagem(player: number, stratagemId: string, unitId?: string): Dict;
+  getStratagem(stratagemId: string): Dict;
+  getImplementedFactionStratagemsForPlayer(player: number): unknown[];
+}
+
+/** FactionAbilityManager / UnitAbilityManager / codex modules — session U. */
+export interface CodexPort {
+  waaaghMeleeBonusApplies(unit: Dict): boolean;
+  waaaghEffectsSummary(): string;
+  unitHasDetachmentChargeReroll(unitId: string): boolean;
+  getUsedOncePerBattleAbilities(): Dict;
+  /** FormationsPhase / detachment helpers the formations decider reaches through `load()` (Custodes / SM). */
+  formationsHint(kind: string, ...args: unknown[]): unknown;
+}
+
+/** SecondaryMissionManager (deck state lives in state.secondary_missions). */
+export interface SecondaryPort {
+  getActiveMissions(player: number): unknown[];
+  getDeckSize(player: number): number;
+  isInitialized(): boolean;
+}
+
+export interface AiContext {
+  mem: AiMemory;
+  /** Godot print(). */
+  log: AiLogger;
+  /** DebugLogger.info(). */
+  debug: AiLogger;
+  data: AiData;
+  /** AbilityRegistry effects table (engine data generated/abilities-tables.json ABILITY_EFFECTS), for AIAbilityAnalyzer. */
+  abilityEffects: AbilityEffectsTable;
+  engine: EngineContext;
+  measurement: MeasurementPort;
+  gameState: GameStatePort;
+  missions: MissionPort;
+  rules: RulesPort;
+  terrain: TerrainPort;
+  stratagems: StratagemPort;
+  codex: CodexPort;
+  secondaries: SecondaryPort;
+}
+
+const noLog: AiLogger = () => {};
+
+/** Measurement over the engine's setup-placement and geometry kernels (bit-exact ports). */
+export function engineMeasurement(engine: EngineContext, state: State): MeasurementPort {
+  return {
+    modelOverlapsAnyWall: (model, pos, rotation, keywords) => placement.modelOverlapsAnyWall(engine, state, model, pos, rotation, keywords),
+    shapeWhollyInPolygon: (center, model, rotation, poly) => placement.shapeWhollyInPolygon(center, model, rotation, poly),
+    modelOutsideBoard: (pos, model) => placement.modelOutsideBoard(pos, model),
+    shapesOverlap: (posA, modelA, rotA, posB, modelB, rotB) =>
+      shapesOverlapPx(makeShape(modelA as GeomModel), posA, rotA, makeShape(modelB as GeomModel), posB, rotB),
+    checkUnitCoherency: (models) => placement.checkUnitCoherency(models),
+    isInEngagementRangeShapeAware: () => notPorted('R (movement / terrain movement / engagement)', 'Measurement.is_in_engagement_range_shape_aware (EngagementDeps, checklist 2.2 / 2.7)'),
+    modelToModelDistanceInches: () => notPorted('R (movement / terrain movement / engagement)', 'Measurement.model_to_model_distance_inches'),
+  };
+}
+
+export function engineGameState(engine: EngineContext, state: State): GameStatePort {
+  return {
+    state,
+    getActivePlayer: () => Math.trunc(Number(state.meta?.active_player ?? 1)),
+    unitHasDeepStrike: (unitId) => setupQueries.unitHasDeepStrike(engine, state, unitId),
+  };
+}
+
+export function engineMissions(engine: EngineContext, state: State): MissionPort {
+  const features = () => stateTerrainPieces(state);
+  return {
+    modelInObjectiveRange: (model, objective) => modelInObjectiveRange(model, objective, features()),
+    // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
+    modelGapToObjectiveRangePx: (model, objective) => gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features(), 11),
+    modelWithinInchesOfObjective: (model, objective, inches) => modelWithinInchesOfObjective(model, objective, inches, features()),
+    modelOc: (unit, model) => modelOc(unit, model, engine, state),
+    objectiveHostAreaPolygons: (objective) => objectiveHostAreas11e(objective, features()).map((a) => a.poly),
+    modelEdgeToPointPx: (model, point) => modelEdgeToPointPx(model, point),
+    isObjectiveSecured: (objId) => isObjectiveSecured(state, objId),
+    getStickyObjectives: () => getStickyObjectives(state) as unknown as { [id: string]: Dict },
+    getObjectiveIdsByDesignation: (designation) => objectiveIdsByDesignation(state, designation),
+  };
+}
+
+function stubRules(): RulesPort {
+  const o = 'O (LoS / targeting / RulesEngine)' as const;
+  return {
+    getEligibleTargets: () => notPorted(o, 'RulesEngine.get_eligible_targets'),
+    checkTargetVisibility: () => notPorted(o, 'RulesEngine._check_target_visibility'),
+    getUnitWeapons: () => notPorted(o, 'RulesEngine.get_unit_weapons'),
+    getWeaponProfile: () => notPorted(o, 'RulesEngine.get_weapon_profile'),
+    validateBlastTargeting: () => notPorted(o, 'RulesEngine.validate_blast_targeting'),
+    buildSnapAssignments11e: () => notPorted(o, 'RulesEngine.build_snap_assignments_11e'),
+  };
+}
+
+function stubTerrain(): TerrainPort {
+  const r = 'R (movement / terrain movement / engagement)' as const;
+  const o = 'O (LoS / targeting / RulesEngine)' as const;
+  return {
+    calculateMovementTerrainPenalty: () => notPorted(r, 'TerrainManager.calculate_movement_terrain_penalty'),
+    calculateChargeTerrainPenalty: () => notPorted(r, 'TerrainManager.calculate_charge_terrain_penalty'),
+    canMoveThrough11e: () => notPorted(r, 'TerrainManager.can_move_through_11e'),
+    isModelHidden: () => notPorted(o, 'TerrainManager.is_model_hidden'),
+    detectionRangeBaseInches: () => notPorted(o, 'TerrainManager.detection_range_base_inches'),
+  };
+}
+
+function stubStratagems(): StratagemPort {
+  const s = 'S (stratagems)' as const;
+  return {
+    getPlayerCp: () => notPorted(s, 'StratagemManager.get_player_cp'),
+    canUseStratagem: () => notPorted(s, 'StratagemManager.can_use_stratagem'),
+    getStratagem: () => notPorted(s, 'StratagemManager.get_stratagem'),
+    getImplementedFactionStratagemsForPlayer: () => notPorted(s, 'StratagemManager.get_implemented_faction_stratagems_for_player'),
+  };
+}
+
+function stubCodex(): CodexPort {
+  const u = 'U (codex / faction & unit abilities)' as const;
+  return {
+    waaaghMeleeBonusApplies: () => notPorted(u, 'FactionAbilityManager.waaagh_melee_bonus_applies'),
+    waaaghEffectsSummary: () => notPorted(u, 'FactionAbilityManager.waaagh_effects_summary'),
+    unitHasDetachmentChargeReroll: () => notPorted(u, 'FactionAbilityManager.unit_has_detachment_charge_reroll'),
+    getUsedOncePerBattleAbilities: () => notPorted(u, 'UnitAbilityManager.get_used_once_per_battle_abilities'),
+    formationsHint: (kind) => notPorted(u, `formations codex hook ${kind}`),
+  };
+}
+
+function stubSecondaries(): SecondaryPort {
+  const m = 'missions (secondary deck)' as const;
+  return {
+    getActiveMissions: () => notPorted(m, 'SecondaryMissionManager.get_active_missions'),
+    getDeckSize: () => notPorted(m, 'SecondaryMissionManager.get_deck_size'),
+    isInitialized: () => notPorted(m, 'SecondaryMissionManager.is_initialized'),
+  };
+}
+
+export interface AiContextOptions {
+  mem: AiMemory;
+  data: AiData;
+  abilityEffects: AbilityEffectsTable;
+  engine: EngineContext;
+  /** The live state (GameState.state). The snapshot passed to decide() is a copy of it. */
+  state: State;
+  log?: AiLogger;
+  debug?: AiLogger;
+  /** Replace any port (how sessions O/R/S/U plug their queries in). */
+  ports?: Partial<Pick<AiContext, 'measurement' | 'gameState' | 'missions' | 'rules' | 'terrain' | 'stratagems' | 'codex' | 'secondaries'>>;
+}
+
+export function createAiContext(o: AiContextOptions): AiContext {
+  const p = o.ports ?? {};
+  return {
+    mem: o.mem,
+    log: o.log ?? noLog,
+    debug: o.debug ?? noLog,
+    data: o.data,
+    abilityEffects: o.abilityEffects,
+    engine: o.engine,
+    measurement: p.measurement ?? engineMeasurement(o.engine, o.state),
+    gameState: p.gameState ?? engineGameState(o.engine, o.state),
+    missions: p.missions ?? engineMissions(o.engine, o.state),
+    rules: p.rules ?? stubRules(),
+    terrain: p.terrain ?? stubTerrain(),
+    stratagems: p.stratagems ?? stubStratagems(),
+    codex: p.codex ?? stubCodex(),
+    secondaries: p.secondaries ?? stubSecondaries(),
+  };
+}
+
+/** _debug_log_info / _plan_log style: print + DebugLogger.info. */
+export function logBoth(c: AiContext, printed: string, debugged: string = printed): void {
+  c.log(printed);
+  c.debug(debugged);
+}

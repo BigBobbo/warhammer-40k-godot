@@ -94,6 +94,17 @@ export function distanceToObjective(m: GeomModel, obj: Objective, features: read
   return distanceToObjectivePx(m, obj, objectiveHostAreas(obj, features, edition)) / 40;
 }
 
+/**
+ * MissionManager.model_gap_to_objective_range_px itself, in px (no /40 then *40
+ * round trip, which is off by an ulp on some inputs). Added for the AI port.
+ */
+export function gapToObjectiveRangePx(m: GeomModel, obj: Objective, features: readonly TerrainPiece[], edition: Edition = 11): number {
+  const hosts = objectiveHostAreas(obj, features, edition);
+  const d = distanceToObjectivePx(m, obj, hosts);
+  if (hosts.length > 0) return d;
+  return maxf(0.0, d - 3.0 * 40);
+}
+
 /** MissionManager.model_gap_to_objective_range_px / 40: 0 exactly when inObjectiveRange is true. */
 export function gapToObjectiveRange(m: GeomModel, obj: Objective, features: readonly TerrainPiece[], edition: Edition = 11): number {
   const hosts = objectiveHostAreas(obj, features, edition);

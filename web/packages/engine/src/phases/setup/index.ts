@@ -20,3 +20,5 @@ export type { NewGameOptions } from './new-game.ts';
 export { UnportedRuleError } from '../unported.ts';
 export { servicesOf, DEFAULT_SERVICES } from '../services.ts';
 export type { RulesServices, CharacterAttachmentManagerPort, TransportManagerPort, FactionAbilityManagerPort } from '../services.ts';
+// Placement geometry (Measurement wrappers over state px dicts), exported for the AI port (@w40k/ai context.ts).
+export * as placement from './placement.ts';

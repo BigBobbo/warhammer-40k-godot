@@ -13,6 +13,19 @@ export interface AiData {
   profiles: Record<string, unknown>;
   /** res://data/ai_plans/<file>.json, file-name order */
   plans: Record<string, unknown>;
+  /** What PlanValidator / PlanManager read besides plans (absent = nothing resolvable). */
+  planEnv?: PlanEnvData;
+  /** user://ai_plans/<file>.json (player-authored, searched FIRST by PlanManager.list_plans); runtime input. */
+  userPlans?: Record<string, unknown>;
+}
+
+export interface PlanEnvData {
+  /** deployment zone id -> parsed res://deployment_zones/<id>.json */
+  zones: Record<string, unknown>;
+  /** res://terrain_layouts/<id>.json ids */
+  layoutIds: string[];
+  /** army file -> {faction, units} of res://armies/<file>.json ({} = unreadable) */
+  armies: Record<string, { faction?: unknown; units?: unknown }>;
 }
 
 /** Godot's two config layers: the shipped file, then the optional per-machine override (null = absent). */
@@ -29,5 +42,5 @@ export function aiDataFrom(v: unknown): AiData {
   if (o === null || typeof o !== 'object' || !('config' in o) || !('profiles' in o) || !('plans' in o)) {
     throw new Error('aiDataFrom: expected {config, profiles, plans}');
   }
-  return { config: o.config, profiles: o.profiles, plans: o.plans };
+  return { config: o.config, profiles: o.profiles, plans: o.plans, planEnv: (o as AiData).planEnv, userPlans: (o as AiData).userPlans };
 }

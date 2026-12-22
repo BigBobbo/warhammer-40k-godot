@@ -19,6 +19,7 @@ export {
   baseRadiusPx,
   baseRadiusIn,
   makeShape,
+  shapesOverlapPx,
 } from './bases.ts';
 export type { GeomModel, Shape, BaseType } from './bases.ts';
 
@@ -119,6 +120,7 @@ export {
   withinOfObjective,
   distanceToObjective,
   gapToObjectiveRange,
+  gapToObjectiveRangePx,
 } from './objectives.ts';
 export type { Objective } from './objectives.ts';
 
