@@ -663,9 +663,10 @@ export const handlesId = (sid: string): boolean => gstr(sid).startsWith(SID_PREF
 export const slugOf = (sid: string): string => gstr(sid).slice(SID_PREFIX.length);
 export const sidOf = (slug: string): string => SID_PREFIX + slug;
 
-/** Offers for `player` in `windowId` (StratagemManager.get_all_window_offers). `offers_suppressed` is a ScenarioRunner switch: never set here. */
+/** Offers for `player` in `windowId` (StratagemManager.get_all_window_offers). Godot's static offers_suppressed (:865) = ctx.settings.offersSuppressed. */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
+  if (env.ctx.settings.offersSuppressed) return offers;
   for (const slug of WINDOW_ABILITIES[windowId] ?? []) {
     const targets = targetsFor(env, slug, player, windowId, ctx);
     if (targets.length === 0) continue;

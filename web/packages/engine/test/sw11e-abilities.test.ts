@@ -805,6 +805,11 @@ test('20. Hammer Blow', () => {
   const c = { phase: 'fight', unit_id: 'U_WULFEN_WITH_STORM_SHIELDS_A', hit_unit_ids: ['U_DEFF_DREAD_A', 'U_BOYZ_B'] };
   assert.deepEqual(secondaryIds(offer(1, 'unit_has_fought', c, 'hammer_blow'), 'U_WULFEN_WITH_STORM_SHIELDS_A'), ['U_DEFF_DREAD_A'], 'MONSTER/VEHICLE units hit only');
   assert.ok((ctx.codex.concat('unit_has_fought_entries', E(), 'U_WULFEN_WITH_STORM_SHIELDS_A', ['U_DEFF_DREAD_A']) as unknown[]).length > 0 && (ctx.codex.concat('unit_has_fought_entries', E(), 'U_WULFEN_WITH_STORM_SHIELDS_A', ['U_BOYZ_B']) as unknown[]).length === 0, 'FightPhase entry only with a MONSTER/VEHICLE hit');
+  // Godot's static offers_suppressed (SWAbilities11e.gd:1582 / :1290) = ctx.settings.offersSuppressed: no entry, no card
+  ctx.settings.offersSuppressed = true;
+  assert.deepEqual(ctx.codex.concat('unit_has_fought_entries', E(), 'U_WULFEN_WITH_STORM_SHIELDS_A', ['U_DEFF_DREAD_A']), [], 'offers suppressed: no FightPhase entry');
+  assert.equal(Object.keys(offer(1, 'unit_has_fought', c, 'hammer_blow')).length, 0, 'offers suppressed: no card');
+  ctx.settings.offersSuppressed = false;
   phase(P_FIGHT, 2);
   assert.ok(Object.keys(offer(1, 'unit_has_fought', c, 'hammer_blow')).length > 0, "in the opponent's Fight phase too");
   phase(P_FIGHT, 1);
