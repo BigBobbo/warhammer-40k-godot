@@ -2,7 +2,9 @@
 // demo with Vite, then in headless Chromium at a desktop and a phone viewport:
 //   1. keyboard shortcuts card (hotkeys.ts / HotkeyHelpOverlay.gd): Shift+/ opens it
 //      (desktop), the header link opens it (phone), every binding listed, Esc / × close;
-//   2. no page errors; screenshots.
+//   2. game over (game-over.ts / GameOverDialog.gd) on cf_g01's final state: banner, reason,
+//      FINAL SCORE, Battle Rounds, VP Progression chart, Return to Menu;
+//   3. no page errors; screenshots.
 //
 //   npm run test:e2e:panels -w @w40k/ui-kit [-- --out DIR]
 // Output: web/test-results/ui-kit-panels/ (git-ignored) unless --out.
@@ -104,6 +106,20 @@ try {
     }
     await card.locator('[data-uk-hk-close]').click();
     check(!(await card.isVisible()), `${vp.name} × closes the card`);
+
+    // 2. Game over (game-over.ts / GameOverDialog.gd) on cf_g01's final recorded state.
+    await page.goto(`${url}#game_over`);
+    await page.waitForFunction('window.__ukReady === true');
+    const go = page.locator('.uk-game-over');
+    await go.waitFor();
+    const gt = (await go.textContent()) ?? '';
+    check(/Adeptus Custodes \(codex-free\) Wins!/.test(gt) && /All 5 battle rounds completed/.test(gt), `${vp.name} game over: banner + reason`);
+    check(/FINAL SCORE/.test(gt) && /: 87 VP {2}\(Primary 45 \+ Secondary 42\)/.test(gt) && /: 44 VP {2}\(Primary 20 \+ Secondary 24\)/.test(gt), `${vp.name} game over: final score lines`);
+    check(/Battle Rounds: 5 \/ 5/.test(gt) && (await go.locator('circle.uk-vp-p1').count()) === 6, `${vp.name} game over: rounds + VP Progression chart (6 points)`);
+    await shot('game_over');
+    await go.locator('[data-uk-go-menu]').click();
+    const gs = (await page.locator('#demo-status').textContent()) ?? '';
+    check(/Return to Menu requested/.test(gs), `${vp.name} game over: Return to Menu`);
 
     check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
   }
