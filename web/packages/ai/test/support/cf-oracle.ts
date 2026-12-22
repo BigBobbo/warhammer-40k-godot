@@ -6,7 +6,6 @@
 
 import { applyStateChanges, cloneValue, type EngineContext, type State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle, type ReplaySource, type ReplayStep } from '@w40k/engine/replay';
-import { engineTerrainPort } from '../../src/eval/cf-geometry.ts';
 import { createAiContext, type AiContext } from '../../src/context.ts';
 import type { AiData } from '../../src/data.ts';
 import type { AiMemory } from '../../src/memory.ts';
@@ -51,7 +50,7 @@ export function walkBundle(file: string, visit: (v: Visit) => boolean | void, af
 
 /** The AiContext for a decision on `state` (live GameState.state). */
 export function cfContext(mem: AiMemory, data: AiData, engine: EngineContext, state: State, log?: (m: string) => void): AiContext {
-  return createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine, state, log, ports: { terrain: engineTerrainPort(engine, state) } });
+  return createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine, state, log });
 }
 
 /** JSON with object keys sorted (Godot's JSON.stringify sorts keys: the bundles' dict order is not insertion order). */

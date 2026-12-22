@@ -24,7 +24,6 @@ import { createAiMemory } from '../../src/memory.ts';
 import { loadConfigOverrides } from '../../src/params.ts';
 import { setAiSeed } from '../../src/rng.ts';
 import { decide } from '../../src/decide.ts';
-import { engineTerrainPort } from '../../src/eval/cf-geometry.ts';
 import { evaluateCommandRerollCharge } from '../../src/reactive/charge-fight.ts';
 import { CHARGE_WITHIN_TOLERANCE_INCHES } from '../../src/eval/melee.ts';
 import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './setup-oracle.ts';
@@ -88,7 +87,7 @@ export function runChargeExam(state: Obj, player: number, seed: number, guard = 
   enterPhase(engine, state as State, new Tx(state), Phase.CHARGE);
   let pendingReroll: Obj | null = null;
   for (let i = 0; i < guard && Number(state.meta.phase) === Phase.CHARGE; i++) {
-    const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine, state: state as State, log, ports: { terrain: engineTerrainPort(engine, state as State) } });
+    const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine, state: state as State, log });
     const available = chargeAvailableActions(engine, state as State);
     let d: Obj;
     if (pendingReroll !== null && available.some((a) => REROLL.has(String(a.type)))) {

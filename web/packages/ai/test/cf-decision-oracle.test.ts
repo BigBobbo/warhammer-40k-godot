@@ -5,13 +5,12 @@
 //
 // Codex-free games (godot-ai-charge-fight.json.gz): exact, in both memory
 // modes; carry mode also checks the AI statics before every decision.
-// Codex games (godot-ai-charge-fight-codex.json.gz): no decision may differ;
-// the only misses allowed are the two paths not on this branch yet (fight-phase
-// faction stratagems, owner U/AI4; AIPlayer's ability re-roll handler, AI4).
+// Codex games (godot-ai-charge-fight-codex.json.gz): the same checks, in
+// test/cf-decision-oracle-codex.test.ts (a separate file so node --test runs it in parallel).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CF_GOLDENS, CF_GOLDENS_CODEX, loadCfGoldens, runCfDecisionOracle, summarize, type DecisionCheck } from './support/cf-decision-oracle.ts';
+import { CF_GOLDENS, loadCfGoldens, runCfDecisionOracle, summarize, type DecisionCheck } from './support/cf-decision-oracle.ts';
 import type { Obj } from './support/cf-oracle.ts';
 
 const quiet = (): void => {};
@@ -38,21 +37,3 @@ for (const mode of ['inject', 'carry'] as const) {
     assert.deepEqual(totals, { n: 1111, godot: 1111, recorded: 1083 });
   });
 }
-
-const codex = loadCfGoldens(CF_GOLDENS_CODEX);
-test('charge / fight goldens fixture is present (codex)', () => assert.ok(codex, CF_GOLDENS_CODEX));
-const NOT_ON_BRANCH = [/^threw: NOT-PORTED \(U \(codex \/ faction & unit abilities\)\): AIDecisionMaker\.evaluate_proactive_faction_stratagems \(fight\)/, /^threw: reactive ability_reroll: /];
-const codexTotals = { n: 0, godot: 0 };
-for (const entry of ((codex?.bundles ?? []) as Obj[])) {
-  test(`codex decisions: none differs from Godot: ${String(entry.file)}`, () => {
-    const checks = runCfDecisionOracle(entry, { mode: 'inject', log: quiet });
-    const s = summarize(checks);
-    codexTotals.n += s.n; codexTotals.godot += s.godot;
-    const wrong = checks.filter((c) => !c.matchesGodot && !NOT_ON_BRANCH.some((re) => re.test(c.detail)));
-    assert.deepEqual(wrong.map((c) => c.index), [], show(wrong));
-  });
-}
-test('codex decisions: totals', () => {
-  assert.equal(codexTotals.n, 4678);
-  assert.ok(codexTotals.godot >= 4298, `matched ${codexTotals.godot}`);
-});

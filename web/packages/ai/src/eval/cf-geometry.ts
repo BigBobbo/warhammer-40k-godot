@@ -12,19 +12,13 @@
 //   TerrainManager.get_engagement_range_for_positions  geometry engagementRangeForPositions
 //   TerrainManager.calculate_charge_terrain_penalty    geometry chargeTerrainPenalty
 //
-// Also `engineTerrainPort`: context.ts `engineTerrain` (createAiContext's
-// default) with the charge terrain penalty taken from engineCfGeometry, which
-// converts px -> inches the way Godot does (Vector2 / 40 in float32,
-// placement.pxToPoint / terrainFeatures). engineTerrain's own
-// calculateChargeTerrainPenalty divides in double (pxToIn) and misses Godot on
-// recorded charge moves (charge-move oracle g12; cf decision oracle).
+// The TerrainPort is context.ts `engineTerrain` (createAiContext's default).
 
 import { vec, type V } from '@w40k/engine/compat';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
 import { distIn, inEngagementRange, verticalIn } from '@w40k/engine/rules/movetypes';
-import { engineTerrain, type TerrainPort } from '../context.ts';
 import type { Dict } from '../gd.ts';
 
 /** Measurement DISTANCE_TOLERANCE_INCHES */
@@ -64,10 +58,4 @@ export function engineCfGeometry(engine: EngineContext, state: State): CfGeometr
     chargeTerrainPenalty: (from, to, hasFly, keywords) =>
       chargeTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), hasFly, keywords.map(String), features(), 11),
   };
-}
-
-/** engineTerrain with Godot's charge terrain penalty (see the header). Pass it as createAiContext's `ports.terrain`. */
-export function engineTerrainPort(engine: EngineContext, state: State): TerrainPort {
-  const g = engineCfGeometry(engine, state);
-  return { ...engineTerrain(engine, state), calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => g.chargeTerrainPenalty(from, to, hasFly, keywords) };
 }

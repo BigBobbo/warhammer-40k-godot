@@ -437,7 +437,6 @@ interface MultiResult { score: number; action: Dict; description: string }
 
 /** _score_multi_target_combo: expected value over 2D6 of the best subset in reach. */
 function scoreMultiTargetCombo(c: AiContext, chargerId: string, charger: Unit, chargerName: string, combo: ScoredTarget[],
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Godot's signature (player unused there too)
   _meleeBonus: number, ow: OverwatchRisk, snapshot: Dict, _player: number): MultiResult {
   const result: MultiResult = { score: -Infinity, action: {}, description: '' };
   const cms = get(charger, 'models', []) as Dict[];

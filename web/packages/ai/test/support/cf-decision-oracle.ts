@@ -27,6 +27,8 @@ import { loadConfigOverrides } from '../../src/params.ts';
 import { configLayers, type AiData } from '../../src/data.ts';
 import { setAiSeed } from '../../src/rng.ts';
 import { decide, invalidatePhaseCaches } from '../../src/decide.ts';
+import { reactiveHandlerFor, type ReactiveDriver } from '../../src/driver/reactive.ts';
+import { Phase } from '@w40k/engine/state';
 import { getArmyArchetype } from '../../src/eval/strategy.ts';
 import {
   evaluateCommandRerollCharge, evaluateCounterOffensive, evaluateEpicChallenge, evaluateFireOverwatch, evaluateHeroicIntervention, evaluateTankShock,
@@ -98,7 +100,16 @@ function runReactive(c: ReturnType<typeof cfContext>, r: Obj, snapshot: Obj): un
       if (String(a.evaluator) !== 'evaluate_command_reroll_charge') throw new Error(`reactive command_reroll: evaluator ${String(a.evaluator)} is AI4's (not charge / fight)`);
       return evaluateCommandRerollCharge(c, Number(a.player), Number(a.rolled), Number(a.required), snapshot);
     }
-    case 'ability_reroll': throw new Error('reactive ability_reroll: AIPlayer._on_ability_reroll_opportunity is AI4\'s (driver/reactive.ts), not on this branch');
+    case 'ability_reroll': {
+      // AIPlayer._on_ability_reroll_opportunity (AI4's driver/reactive.ts). The golden records required =
+      // ceil(max(0, min_distance - 0.02")); min_distance = required reproduces it exactly.
+      let submitted: Obj = {};
+      const drv = { c, isAi: () => true, submitReactive: (_p: number, d: Obj) => void (submitted = d) } as unknown as ReactiveDriver;
+      reactiveHandlerFor('ability_reroll', Phase.CHARGE)!(drv, Number(a.player), {
+        player: a.player, unit_id: a.unit_id, roll_context: { total: Number(a.rolled), min_distance: Number(a.required) },
+      });
+      return submitted.type === 'USE_ABILITY_REROLL';
+    }
     case 'counter_offensive': return evaluateCounterOffensive(c, Number(a.player), a.eligible_units ?? [], snapshot);
     case 'epic_challenge': return evaluateEpicChallenge(c, Number(a.player), String(a.unit_id), snapshot);
     case 'fire_overwatch': return evaluateFireOverwatch(c, Number(a.player), a.eligible_units ?? [], String(a.enemy_unit_id ?? ''), snapshot);
