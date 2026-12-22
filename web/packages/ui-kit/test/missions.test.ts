@@ -1,0 +1,233 @@
+// The Command-phase mission prompts (src/missions.ts) on real recorded states, human seats:
+// Burden of Trust guards (cf_g01), Punishment's Condemn (g03), the Disruption relic markers
+// (cf_g02) and a Beacon drawn by replacing a card (cf_g02, engine segment-replay state). Each
+// prompt is mounted and answered through its buttons; the engine accepts what it sends.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import type { Action, EngineContext } from '@w40k/engine/core';
+import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import type { ReplaySource } from '@w40k/engine/replay';
+import { Phase } from '@w40k/engine/state';
+import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
+import type { DecisionRequest } from '../src/prompt.ts';
+import type { State } from '../src/model.ts';
+import { loadSource } from './fixture.ts';
+
+const fx = (p: string): string => fileURLToPath(new URL(`../../engine/test/fixtures/${p}`, import.meta.url));
+const CF_G02 = fx('replay/cf_g02_ovo_disruption_vs_priority_assets_3_4002.json.gz');
+const G03 = fx('replay/g03_cvo_disruption_vs_purge_the_foe_2_4003.json.gz');
+
+const humanCtx = (source: ReplaySource): EngineContext => engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+
+/** The first recorded state (Godot's own, step by step) whose pending prompts include `dialog`. */
+function firstRecorded(source: ReplaySource, ctx: EngineContext, dialog: string): { state: State; req: DecisionRequest } {
+  const state = cloneValue(source.initialState) as State;
+  for (const s of source.steps) {
+    for (const b of s.batches ?? []) applyStateChanges(state as never, b.changes);
+    if (s.residual && s.residual.length > 0) applyStrictOps(state as never, s.residual);
+    const req = pendingRequests(ctx, state).find((r) => r.dialog === dialog);
+    if (req !== undefined) return { state: cloneValue(state) as State, req };
+  }
+  throw new Error(`no recorded state raises ${dialog}`);
+}
+
+function mount(ctx: EngineContext, state: State, req: DecisionRequest): { el: HTMLElement; sent: () => Action[] } {
+  const w = new Window();
+  const host = w.document.createElement('div') as unknown as HTMLElement;
+  w.document.body.appendChild(host as never);
+  const sent: Action[] = [];
+  const p = mountPrompt(host, { ctx, state, viewer: req.player }, { onAction: (a) => sent.push(a) }, req);
+  return { el: p.el, sent: () => sent };
+}
+const click = (el: Element | null): void => (el as unknown as HTMLElement).click();
+const accepted = (ctx: EngineContext, state: State, a: Action): State => {
+  const s = cloneValue(state) as State;
+  const r = dispatch(ctx, s, a);
+  assert.equal(r.success, true, `${String(a.type)}: ${r.error ?? (r.errors ?? []).join('; ')}`);
+  return s;
+};
+
+test('GuardDialog (Burden of Trust) on cf_g01: one picker per objective pre-set to the auto guard; a unit on two objectives is refused in place; Confirm Guards and Keep Auto Picks are accepted', () => {
+  const source = loadSource();
+  const ctx = humanCtx(source);
+  const { state, req } = firstRecorded(source, ctx, 'GuardDialog');
+  assert.equal(req.title, 'Burden of Trust — Assign Guards');
+  assert.equal(req.player, Number(state.meta.active_player));
+  assert.match(req.body!, /^SELECT ONE FRIENDLY UNIT PER OBJECTIVE TO GUARD IT/);
+  const a = req.assign!;
+  assert.ok(a.rows.length >= 2, a.rows.map((r) => r.id).join());
+  assert.ok(a.rows.every((r) => /^Objective /.test(r.label)), a.rows.map((r) => r.label).join());
+  assert.ok(a.rows.every((r) => a.rowTargets![r.id][0].label === '— No guard —'));
+  const guards = state.secondary_missions.player_state[String(req.player)].active.find((m: State) => m.id === 'burden_of_trust').mission_data.guards as State;
+  for (const r of a.rows) assert.equal(a.selected![r.id], String(guards[r.id] ?? ''), `${r.id} starts on the auto guard`);
+  const { el, sent: got } = mount(ctx, state, req);
+  const selects = [...el.querySelectorAll('select[data-uk-assign]')] as unknown as HTMLSelectElement[];
+  assert.equal(selects.length, a.rows.length);
+  // The same unit on the first two objectives: Godot's status line, nothing sent.
+  const unit = a.rowTargets![a.rows[0].id].find((t) => t.id !== '' && a.rowTargets![a.rows[1].id].some((u) => u.id === t.id))!.id;
+  selects[0].value = unit;
+  selects[1].value = unit;
+  click(el.querySelector('[data-uk-submit="assign"]'));
+  assert.deepEqual(got(), []);
+  assert.equal(el.querySelector('[data-uk-problem]')!.textContent, 'Each unit can guard only one objective.');
+  // Back to the pre-filled picks: Confirm Guards sends RESOLVE_GUARDS, accepted.
+  for (const [i, r] of a.rows.entries()) selects[i].value = a.selected![r.id];
+  click(el.querySelector('[data-uk-submit="assign"]'));
+  assert.equal(got().length, 1);
+  assert.equal(got()[0].type, 'RESOLVE_GUARDS');
+  assert.match(el.querySelector('[data-uk-submit="assign"]')!.textContent ?? '', /Confirm Guards/);
+  accepted(ctx, state, got()[0]);
+  assert.equal(req.decline!.label, 'Keep Auto Picks');
+  accepted(ctx, state, req.decline!.action);
+});
+
+test('CondemnChoiceDialog (Punishment) on g03: the auto picks start ticked, at most 3; Confirm Condemned Units and Keep Current Picks are accepted', () => {
+  const source = loadSource(G03);
+  const ctx = humanCtx(source);
+  const { state, req } = firstRecorded(source, ctx, 'CondemnChoiceDialog');
+  assert.match(req.title, /— Condemn$/);
+  assert.match(req.body!, /^CONDEMN UP TO 3 ENEMY UNITS/);
+  assert.equal(req.pick!.max, 3);
+  const { el, sent: got } = mount(ctx, state, req);
+  const boxes = [...el.querySelectorAll('input[data-uk-pick]')] as unknown as HTMLInputElement[];
+  assert.equal(boxes.length, req.options.length);
+  assert.deepEqual(boxes.filter((b) => b.checked).map((b) => b.value), [...req.pick!.selected!].filter((id) => req.options.some((o) => o.id === id)));
+  // Four ticked: past the cap, nothing sent.
+  if (boxes.length >= 4) {
+    for (const b of boxes.slice(0, 4)) b.checked = true;
+    click(el.querySelector('[data-uk-submit="pick"]'));
+    assert.deepEqual(got(), []);
+    for (const b of boxes) b.checked = false;
+  }
+  boxes[0].checked = true;
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.deepEqual(got(), [{ type: 'RESOLVE_CONDEMN', player: req.player, unit_ids: [boxes[0].value] }]);
+  accepted(ctx, state, got()[0]);
+  assert.equal(req.decline!.label, 'Keep Current Picks');
+  accepted(ctx, state, req.decline!.action);
+});
+
+test('RelicSetupDialog (Disruption) on cf_g02: exactly N terrain areas — fewer shows Godot\'s count line; Place Markers and Keep Current Locations are accepted', () => {
+  const source = loadSource(CF_G02);
+  const ctx = humanCtx(source);
+  const { state, req } = firstRecorded(source, ctx, 'RelicSetupDialog');
+  assert.equal(req.title, 'Operation Markers — Disruption Setup');
+  const n = req.pick!.min;
+  assert.equal(req.pick!.max, n);
+  assert.match(req.body!, new RegExp(`^MARK ${n} TERRAIN AREAS`));
+  const { el, sent: got } = mount(ctx, state, req);
+  const boxes = [...el.querySelectorAll('input[data-uk-pick]')] as unknown as HTMLInputElement[];
+  assert.equal(boxes.filter((b) => b.checked).length, n, 'the current markers start ticked');
+  for (const b of boxes) b.checked = false;
+  boxes[0].checked = true;
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.deepEqual(got(), []);
+  assert.equal(el.querySelector('[data-uk-problem]')!.textContent, `Select exactly ${n} terrain areas (1 selected)`);
+  for (const b of boxes.slice(0, n)) b.checked = true;
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.equal(got().length, 1);
+  assert.equal(got()[0].type, 'RESOLVE_RELIC_SETUP');
+  assert.equal((got()[0].feature_ids as string[]).length, n);
+  accepted(ctx, state, got()[0]);
+  assert.equal(req.decline!.label, 'Keep Current Locations');
+  accepted(ctx, state, req.decline!.action);
+});
+
+test('BeaconDialog on cf_g02: replacing a card in the Command-phase review draws Beacon (human seat, no decider); one button per eligible unit; each is accepted', () => {
+  const source = loadSource(CF_G02);
+  const ctx = humanCtx(source);
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.COMMAND, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let reached: { state: State; req: DecisionRequest } | null = null;
+  for (const [, s0] of [...caps].sort((x, y) => x[0] - y[0])) {
+    for (const o of pendingRequests(ctx, s0).find((r) => r.dialog === 'SecondaryMissionReviewDialog')?.options ?? []) {
+      const st = cloneValue(s0) as State;
+      if (!dispatch(ctx, st, o.action).success) continue;
+      const req = pendingRequests(ctx, st).find((r) => r.dialog === 'BeaconDialog');
+      if (req !== undefined) reached = { state: st, req };
+      if (reached) break;
+    }
+    if (reached) break;
+  }
+  assert.ok(reached, 'some replacement draws Beacon');
+  const { state, req } = reached;
+  assert.equal(req.title, 'Beacon — Designate Your Beacon Unit');
+  assert.match(req.body!, /^BEACON\nDesignate one friendly unit as your beacon unit\./);
+  assert.equal(req.decline, undefined, 'Beacon must be answered');
+  assert.ok(req.options.length >= 2);
+  assert.ok(req.options.every((o) => Number(state.units[String(o.action.unit_id)].owner) === req.player), 'friendly units only');
+  const { el, sent: got } = mount(ctx, state, req);
+  click(el.querySelector('[data-uk-action]'));
+  assert.deepEqual(got(), [req.options[0].action]);
+  const after = accepted(ctx, state, got()[0]);
+  assert.equal(after.units[String(got()[0].unit_id)].flags.beacon, true);
+  assert.equal(pendingRequests(ctx, after).find((r) => r.dialog === 'BeaconDialog'), undefined, 'answered');
+});
+
+// ── The 11e primary card action at the end of the turn (CardActionDialog) ──
+// Godot holds it open only for a HUMAN seat (ScoringPhase: game_config.player<N>_type). The recorded
+// games are AI vs AI, so the active seat's type is set to HUMAN on the engine state before the turn
+// ends (a labelled edit; everything else is the engine's own SCORING segment-replay state).
+function cardActionAt(path: string, cardId: string): { ctx: EngineContext; state: State; req: DecisionRequest } {
+  const source = loadSource(path);
+  const ctx = humanCtx(source);
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.SCORING, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  for (const [k, s0] of [...caps].sort((x, y) => x[0] - y[0])) {
+    const end = source.steps[k + 1]?.action;
+    if (end === undefined || !['END_SCORING', 'END_TURN'].includes(String(end.type))) continue;
+    const st = cloneValue(s0) as State;
+    const p = Number(st.meta.active_player);
+    st.meta.game_config = { ...(st.meta.game_config ?? {}), [`player${p}_type`]: 'HUMAN' }; // labelled edit: a human seat
+    const r = dispatch(ctx, st, end);
+    const res = r.result as State | undefined;
+    if (!r.success || res?.trigger_card_action_prompt !== true || res.card_action_pending.card_id !== cardId) continue;
+    const req = requestFromResult(st, r.action ?? end, res, ctx);
+    assert.ok(req, 'the result raises the card action');
+    assert.deepEqual(pendingRequests(ctx, st).find((q) => q.dialog === 'CardActionDialog')?.key, req.key, 'the pending state raises it too');
+    return { ctx, state: st, req };
+  }
+  throw new Error(`${path}: no ${cardId} card action`);
+}
+
+test('CardActionDialog, single target (cf_g02 Extract Relic): one button per target sends RESOLVE_CARD_ACTION with it; Skip (no action this turn) is accepted; END_TURN waits for the answer', () => {
+  const { ctx, state, req } = cardActionAt(CF_G02, 'extract_relic');
+  const pending = state.phase_state.scoring._card_action_pending as State;
+  assert.equal(req.title, `${String(pending.card_name)} — ${String(pending.action_name)}`);
+  assert.equal(req.variant, 'choose');
+  assert.ok(req.body!.startsWith(String(pending.action_name).toUpperCase()));
+  assert.deepEqual(req.options.map((o) => o.label), (pending.targets as State[]).map((t) => String(t.label)));
+  assert.equal(dispatch(ctx, cloneValue(state) as State, { type: 'END_SCORING', player: req.player } as Action).success, false, 'the turn cannot end before the answer');
+  const { el, sent: got } = mount(ctx, state, req);
+  click(el.querySelector('[data-uk-action]'));
+  assert.deepEqual(got(), [{ type: 'RESOLVE_CARD_ACTION', targets: [req.options[0].id], player: req.player }]);
+  const after = accepted(ctx, state, got()[0]);
+  assert.equal(after.phase_state.scoring._awaiting_card_action, false);
+  assert.equal(req.decline!.label, 'Skip (no action this turn)');
+  accepted(ctx, state, req.decline!.action);
+});
+
+test('CardActionDialog, multi (g12 Booby Trap): the engine\'s default picks start ticked; ticking past max_picks shows Godot\'s notice and sends nothing; Confirm Selection is accepted', () => {
+  const { ctx, state, req } = cardActionAt(fx('replay/g12_ovo_take_and_hold_vs_disruption_1_4012.json.gz'), 'death_trap');
+  const pending = state.phase_state.scoring._card_action_pending as State;
+  assert.equal(req.variant, 'multi');
+  assert.match(req.body!, /Every area you can trap is outlined in orange on the board/);
+  const cap = Number(pending.max_picks);
+  const { el, sent: got } = mount(ctx, state, req);
+  const boxes = [...el.querySelectorAll('input[data-uk-pick]')] as unknown as HTMLInputElement[];
+  assert.deepEqual(boxes.filter((b) => b.checked).map((b) => b.value), (pending.default_selected as string[]).map(String));
+  assert.ok(boxes.length > cap, `${boxes.length} areas, ${cap} units`);
+  for (const b of boxes) b.checked = true;
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.deepEqual(got(), []);
+  assert.equal(el.querySelector('[data-uk-problem]')!.textContent, `You have ${cap} unit(s) able to do this — untick ${boxes.length - cap} area(s).`);
+  for (const b of boxes) b.checked = (pending.default_selected as string[]).includes(b.value);
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.equal(got().length, 1);
+  assert.equal(got()[0].type, 'RESOLVE_CARD_ACTION');
+  assert.match(el.querySelector('[data-uk-submit="pick"]')!.textContent ?? '', /Confirm Selection/);
+  accepted(ctx, state, got()[0]);
+});
