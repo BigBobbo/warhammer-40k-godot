@@ -539,7 +539,16 @@ export function drive(spec: DriveSpec): DriveResult {
     if (mode === 'engine' && step.phaseCompleting === true && entryCompletionPending) {
       // The leaving phase's completing action on a segment entry (see the entry above):
       // Godot's writes, then its hash point. It belongs to the phase before the segment.
-      if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {
+      entryCompletionPending = false;
+      for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
+      if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
+      observer.unroutedActionTaken(state);
+      const mm = currentMismatch();
+      if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
+      continue;
+    }
+    entryCompletionPending = false;
+    if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {
       // The unported previous phase's completing action: Godot's writes, then its hash point.
       for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
       if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
@@ -548,15 +557,6 @@ export function drive(spec: DriveSpec): DriveResult {
       if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
       continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
-    entryCompletionPending = false;
-      for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
-      if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
-      observer.unroutedActionTaken(state);
-      const mm = currentMismatch();
-      if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
-      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
-    }
-    entryCompletionPending = false;
     if (mode === 'engine' && step.phaseCompleting === true) {
       // Exporter 2.1.0: this action completed its phase inside process_action, after which Godot
       // had already entered the next phase. Reaching it here means the engine completed that
