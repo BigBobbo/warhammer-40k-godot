@@ -27,6 +27,33 @@ export function modelDistancePxState(m1: Dict, m2: Dict): number {
   return modelDistancePxPrepared(pxModelFromState(m1), pxModelFromState(m2));
 }
 
+/** A state model -> prepared px model lookup (see pxModelCache). */
+export type PxOf = (m: Dict) => PxModel;
+
+/**
+ * Perf (not in Godot): one query's prepared models. pxModelFromState is a pure function of
+ * the model dict, which nothing writes during a read-only query, so a model met again in the
+ * same query reuses its first result; each model is still prepared at its first use (same
+ * order and same errors as preparing it per pair). Keep a cache to ONE call: never across writes.
+ */
+export function pxModelCache(): PxOf {
+  const memo = new Map<Dict, PxModel>();
+  return (m) => {
+    let r = memo.get(m);
+    if (r === undefined) memo.set(m, (r = pxModelFromState(m)));
+    return r;
+  };
+}
+
+/** modelDistancePxState(m1, m2) through a pxModelCache (bit-identical); two round bases take the scalar path. */
+/** modelDistancePxState(m1, m2) through a pxModelCache (bit-identical; two circles take the scalar path). */
+export function modelDistancePxCached(px: PxOf, m1: Dict, m2: Dict): number {
+  const r1 = circleRadiusPxOf(m1);
+  const r2 = circleRadiusPxOf(m2);
+  if (r1 !== null && r2 !== null) return circlesDistancePx(m1, r1, m2, r2);
+  return modelDistancePxPrepared(px(m1), px(m2));
+}
+
 // ── circle / circle without allocation ───────────────────────────────────
 //
 // modelDistancePxPrepared(pxModelFromState(m1), pxModelFromState(m2)) for two circular bases, on

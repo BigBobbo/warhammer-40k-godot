@@ -34,6 +34,7 @@ import { unported } from '../unported.ts';
 import { createResult } from './phase.ts';
 import type { ShootingPhase } from './phase.ts';
 import { secondaryMissions } from './ports.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 type Dict = { [key: string]: any };
 
@@ -485,7 +486,7 @@ export function processStartAction(sp: ShootingPhase, action: Action): ProcessRe
   const am = actionsManager(sp.ctx);
   const res = am.start_action(sp.ctx, unitId, actionId, board, player, turn);
   if (!truthy(res.success ?? false)) return createResult(false, [], 'Cannot start action: ' + arrOf(res.errors).map((e) => gdStr(e)).join(', '));
-  const changes: Change[] = structuredClone(arrOf(res.changes)) as Change[];
+  const changes: Change[] = cloneStructured(arrOf(res.changes)) as Change[];
   // Mission-card actions flip their card's scoring to the action path for
   // this turn (started = authoritative, even if the action later fails).
   const mm = missionActions(sp.ctx);

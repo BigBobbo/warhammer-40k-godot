@@ -657,17 +657,29 @@ export function getSpecialWeaponModelIds(unit: Dict, ctx: LoadoutContext): strin
   return out;
 }
 
+// Allocation-free reads (perf, not in Godot): for...in with an own-key filter visits exactly
+// Object.keys' keys in the same order (nothing writes the dict during the scan), and the frozen
+// EMPTY / EMPTY_ARR defaults stand in for per-call `{}` / `[]` literals that are only read.
+const EMPTY_DICT: Dict = Object.freeze({}) as Dict;
+const EMPTY_LIST: readonly unknown[] = Object.freeze([]);
+function hasOwnKeyDict(d: object): boolean {
+  for (const k in d) if (Object.prototype.hasOwnProperty.call(d, k)) return true;
+  return false;
+}
+
 /** RulesEngine.attached_unit_component_ids */
 export function attachedUnitComponentIds(unitId: string, board: Dict): string[] {
-  const units = dictOr(get(board, 'units', {}));
+  // Allocation-free reads (perf, not in Godot): see hasOwnKeyDict / EMPTY_DICT.
+  const units = dictOr(get(board, 'units', EMPTY_DICT));
   const out = [unitId];
-  const unit = dictOr(get(units, unitId, {}));
-  if (Object.keys(unit).length === 0) return out;
-  for (const cid of arrOr(get(dictOr(get(unit, 'attachment_data', {})), 'attached_characters', []))) {
+  const unit = dictOr(get(units, unitId, EMPTY_DICT));
+  if (!hasOwnKeyDict(unit)) return out;
+  for (const cid of arrOr(get(dictOr(get(unit, 'attachment_data', EMPTY_DICT)), 'attached_characters', EMPTY_LIST))) {
     const c = str(cid);
     if (has(units, c) && c !== unitId && !out.includes(c)) out.push(c);
   }
-  for (const otherId of Object.keys(units)) {
+  for (const otherId in units) {
+    if (!Object.prototype.hasOwnProperty.call(units, otherId)) continue;
     if (otherId === unitId || out.includes(otherId)) continue;
     const back = get<unknown>(dictOr(units[otherId]), 'attached_to', null);
     if (back !== null && back !== undefined && str(back) === unitId) out.push(otherId);
