@@ -114,11 +114,11 @@ test('seatActions FIGHT: the active fighter\'s steps go to its owner; a staged r
   assert.deepEqual(F.seatActions(p2fights, acts, 2).map((a) => a.type), ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS']);
   assert.deepEqual(F.seatActions(p2fights, acts, 1).map((a) => a.type), ['END_FIGHT']);
   // #231: P1's fighter attacks P2's unit; hits revealed — both the fighter's owner and the defender may continue
-  const reveal = base({ active_fighter_id: 'A', staged_fight_state: { stage: 'hits_pending', current_index: 0, assignments: [{ target_unit_id: 'B' }] } });
+  const reveal = base({ active_fighter_id: 'A', staged_fight_state: { stage: 'hits_pending', current_index: 0, assignments: [{ attacker: 'A', target: 'B', weapon: 'w', models: [] }] } });
   assert.ok(F.seatActions(reveal, acts, 2).some((a) => a.type === 'CONTINUE_TO_WOUNDS'), 'the defender continues the reveal');
   assert.ok(!F.seatActions(reveal, acts, 2).some((a) => a.type === 'CONFIRM_AND_RESOLVE_ATTACKS'), 'but not the fighter\'s other steps');
   assert.ok(F.seatActions(reveal, acts, 1).some((a) => a.type === 'CONTINUE_TO_WOUNDS'), 'the fighter\'s owner too');
   // not a reveal: CONTINUE_TO_WOUNDS is the fighter's owner's only
-  const plain = base({ active_fighter_id: 'A', staged_fight_state: { stage: '', assignments: [{ target_unit_id: 'B' }] } });
+  const plain = base({ active_fighter_id: 'A', staged_fight_state: { stage: '', assignments: [{ attacker: 'A', target: 'B', weapon: 'w', models: [] }] } });
   assert.ok(!F.seatActions(plain, acts, 2).some((a) => a.type === 'CONTINUE_TO_WOUNDS'));
 });

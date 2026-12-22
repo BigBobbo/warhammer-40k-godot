@@ -412,7 +412,7 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
   const staged = fight.staged_fight_state ?? {};
   const revealing = ['hits_pending', 'wounds_pending'].includes(String(staged.stage ?? ''));
   const assignment = revealing ? ((staged.assignments ?? []) as Dict[])[Number(staged.current_index ?? 0)] : undefined;
-  const target = String(assignment?.target_unit_id ?? assignment?.target_id ?? '');
+  const target = String(assignment?.target ?? assignment?.target_unit_id ?? assignment?.target_id ?? '');
   const defender = target !== '' && units[target] ? Number(units[target].owner) : 0;
   return actions.filter((a) => {
     // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
