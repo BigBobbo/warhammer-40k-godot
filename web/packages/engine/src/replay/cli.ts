@@ -50,6 +50,8 @@ function main(argv: string[]): number {
   let assistFile = '';
   let assistPaths: string[] = [];
   let segmentPhases: number[] = [];
+  let entryFrom: 'complete' | 'after' = 'complete';
+  let entryDraws = 0;
   const files: string[] = [];
   for (const a of argv) {
     if (a.startsWith('--mode=')) mode = a.slice(7) as 'engine' | 'recorded';
@@ -58,6 +60,8 @@ function main(argv: string[]): number {
     else if (a.startsWith('--assist-residuals=')) assistFile = a.slice('--assist-residuals='.length);
     else if (a.startsWith('--assist-recorded=')) assistPaths = a.slice('--assist-recorded='.length).split(',').filter((p) => p !== '');
     else if (a.startsWith('--max-actions=')) maxActions = Number(a.slice(14));
+    else if (a.startsWith('--segment-entry=')) entryFrom = a.slice('--segment-entry='.length) === 'after' ? 'after' : 'complete';
+    else if (a.startsWith('--entry-draws=')) entryDraws = Number(a.slice('--entry-draws='.length));
     else if (a.startsWith('--segments=')) {
       try {
         segmentPhases = segmentPhases.concat(a.slice('--segments='.length).split(',').filter((x) => x !== '').map(parsePhase));
@@ -67,7 +71,7 @@ function main(argv: string[]): number {
       }
     }
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] FILE...\n');
+      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--segment-entry=complete|after] [--entry-draws=N] FILE...\n');
       return 0;
     } else files.push(a);
   }
@@ -75,7 +79,7 @@ function main(argv: string[]): number {
     process.stderr.write(`unknown mode ${mode}\n`);
     return 2;
   }
-  if (segmentPhases.length > 0) return segmentsMain(files, segmentPhases, json, uiEffects);
+  if (segmentPhases.length > 0) return segmentsMain(files, segmentPhases, json, uiEffects, entryFrom, entryDraws);
   const reports: ReplayReport[] = [];
   let code = 0;
   for (const f of files) {
@@ -120,14 +124,14 @@ function main(argv: string[]): number {
   return code;
 }
 
-function segmentsMain(files: string[], phases: number[], json: boolean, uiEffects: boolean): number {
+function segmentsMain(files: string[], phases: number[], json: boolean, uiEffects: boolean, entryFrom: 'complete' | 'after' = 'complete', entryDraws = 0): number {
   const all: SegmentReport[] = [];
   let code = 0;
   for (const f of files) {
     try {
       const source = toReplaySource(readReplayFile(f) as { [key: string]: unknown }, basename(f));
       const beforeAction = uiEffects ? (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) : undefined;
-      const byPhase = replayPhaseSegments(source, phases, { beforeAction });
+      const byPhase = replayPhaseSegments(source, phases, { beforeAction, entryFrom, entryDraws });
       for (const p of phases) {
         const rs = byPhase.get(p) ?? [];
         all.push(...rs);

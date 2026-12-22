@@ -72,6 +72,13 @@ export interface PhaseHandler {
    * window, PhaseManager.gd:432-441): a reason to hold completion, or null.
    */
   completionHold?(ctx: EngineContext, state: State): string | null;
+  /**
+   * The action that ends the phase on request (END_SHOOTING, ...): it emits
+   * phase_completed inside process_action, so Godot's recordings never contain
+   * it (action_taken is disconnected by then). A replay that sees Godot leave
+   * the phase with no recorded action dispatches it.
+   */
+  readonly endAction?: string;
 }
 
 export class PhaseRegistry {

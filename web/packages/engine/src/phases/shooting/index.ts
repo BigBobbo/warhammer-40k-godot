@@ -1,0 +1,87 @@
+// The Shooting phase handler (checklist 2.13): ShootingPhase.gd as a
+// PhaseHandler wrapped with the stratagem-window framework, plus Godot's
+// execute_action override (ShootingPhase.gd:280): after the action's changes
+// are applied, the kill scan runs on them (and on the window diffs the event
+// flush appended), then the event windows it raised open.
+
+import type { Change } from '../../core/diff.ts';
+import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '../../core/registry.ts';
+import type { Tx } from '../../core/tx.ts';
+import { Phase } from '../../state/schema.ts';
+import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
+import { baseValidate } from '../base.ts';
+import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
+
+export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
+export { secondaryMissions, UNPORTED_SECONDARY_MISSIONS, shootingStratagemRules, loadoutOf } from './ports.ts';
+export type { SecondaryMissionManagerPort } from './ports.ts';
+
+/** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
+const core: PhaseHandler = {
+  phase: Phase.SHOOTING,
+  actionTypes: new Set(SHOOTING_ACTIONS),
+  enter(ctx, state, tx) {
+    shootingFor(ctx, state, tx).enter();
+  },
+  exit(ctx, state, tx) {
+    shootingFor(ctx, state, tx).exit();
+  },
+  validate(ctx, state, action) {
+    return baseValidate(action) ?? shootingFor(ctx, state, null).validate(action);
+  },
+  process(ctx, state, action, tx) {
+    const sp = shootingFor(ctx, state, tx);
+    const r = sp.process(action);
+    sp.flush();
+    return r;
+  },
+  shouldComplete(ctx, state) {
+    return shootingFor(ctx, state, null).shouldComplete();
+  },
+};
+
+const windowed = withStratagemWindows(core, SHOOTING_WINDOW_SPEC);
+
+/** ShootingPhase.execute_action (ShootingPhase.gd:280) around BasePhase.execute_action. */
+function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
+  const type = String(action.type ?? '');
+  const isWindowAction = WINDOW_ACTION_TYPES.includes(type);
+  const sp0 = shootingFor(ctx, state, tx);
+  const shotBefore = isWindowAction ? sp0.L.units_that_shot.length : 0;
+  const mark = tx.batches.length;
+  const result = windowed.process(ctx, state, action, tx);
+  if (!result.success) return result;
+  // The result's changes as BasePhase applied them (the wrapper applies them itself and hands the pipeline []).
+  const scan: Change[] = [];
+  for (let i = mark; i < tx.batches.length; i++) if (tx.batches[i].source === 'result') scan.push(...tx.batches[i].changes);
+  scan.push(...((result.window_sync_diffs ?? []) as Change[]));
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return result;
+  const sp = shootingFor(ctx, state, tx);
+  if (isWindowAction) {
+    // ShootingPhase._process_window_action (ShootingPhase.gd:5483): a window answer can complete a held atomic SHOOT.
+    const post: ProcessResult = { success: true, changes: [] };
+    sp.ork11eQueuePostShot(type, shotBefore, post);
+    const after = sp.ork11eRunPostShotWindows(post);
+    const extra = (after.changes ?? []) as Change[];
+    if (extra.length > 0) {
+      tx.apply('result', extra);
+      scan.push(...extra);
+    }
+  }
+  sp.checkKillDiffs(scan);
+  // Units destroyed / battle-shocked by Deadly Demise or emergency disembarks open their windows too.
+  const flushRes: ProcessResult = { success: true, changes: [] };
+  windowEventsFlush(windowCtx(ctx, state, tx, SHOOTING_WINDOW_SPEC), flushRes);
+  const sync = (flushRes.changes ?? []) as Change[];
+  if (sync.length > 0) result.window_sync_diffs = [...((result.window_sync_diffs ?? []) as Change[]), ...sync];
+  if (flushRes.stratagem_window_opened) result.stratagem_window_opened = flushRes.stratagem_window_opened;
+  sp.flush();
+  return result;
+}
+
+/** The registered Shooting phase. */
+export const shootingPhase: PhaseHandler = {
+  ...windowed,
+  process: executeAction,
+  endAction: 'END_SHOOTING',
+};

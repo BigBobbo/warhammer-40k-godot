@@ -232,6 +232,8 @@ export function drive(spec: DriveSpec): DriveResult {
 
   // Expected phase steps are consumed by the phaseChanged observer, in order.
   let cursor = start;
+  /** The phase step an unrecorded endAction was dispatched for (once per step). */
+  let endedAt = -1;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
@@ -297,6 +299,8 @@ export function drive(spec: DriveSpec): DriveResult {
   const missingPhaseChange = (after: string, changes: Change[]): DriveResult | null => {
     if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
     const missing = steps[cursor].phase;
+    // The engine is still in its phase and the phase ends on request: the loop dispatches the unrecorded endAction.
+    if (mode === 'engine' && Number(state.meta.phase) !== missing && endedAt !== cursor && ctx.registry.get(Number(state.meta.phase))?.endAction !== undefined) return null;
     if (ctx.registry.get(missing) === undefined) {
       result.noHandlerAt = { step: steps[cursor], changes };
       if (cursor === end) return stopAt(steps[cursor], 'no_handler', `no handler to enter ${phaseName(missing)} (Godot entered it ${after})`);
@@ -341,7 +345,26 @@ export function drive(spec: DriveSpec): DriveResult {
       cursor++;
       continue;
     }
-    if (step.kind !== 'action') return stopAt(step, 'phase_mismatch', `Godot changed phase to ${phaseName(step.phase)} here, the engine did not`);
+    if (step.kind !== 'action') {
+      // An unrecorded phase-ending request (the handler's endAction, e.g. the AI's
+      // END_SHOOTING): it completes the phase inside its own dispatch.
+      const endAction = mode === 'engine' ? ctx.registry.get(Number(state.meta.phase))?.endAction : undefined;
+      if (endAction === undefined || step.kind !== 'phase' || endedAt === cursor) return stopAt(step, 'phase_mismatch', `Godot changed phase to ${phaseName(step.phase)} here, the engine did not`);
+      endedAt = cursor;
+      if (opts.beforeAction) opts.beforeAction(state);
+      let ended: DispatchResult;
+      try {
+        ended = dispatch(ctx, state, { type: endAction, player: Number(state.meta.active_player) }, { observer });
+      } catch (e) {
+        if (e instanceof UnportedRuleError) return stopAt(step, 'unported_rule', e.message);
+        throw e;
+      }
+      if (!ended.success) return stopAt(step, 'rejected', `${endAction} (unrecorded phase end): ${ended.error ?? String(ended.failure)}`);
+      if (playbackProblem() || mismatch) return stopAt(mismatch!.step ?? step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+      const r = missingPhaseChange(`after the unrecorded ${endAction}`, ended.changes);
+      if (r) return r;
+      continue;
+    }
     if (opts.maxActions && report.actionsReplayed >= opts.maxActions) break;
     const action = cloneValue(step.action!);
     if (mode === 'engine') opts.beforeAction?.(state);
