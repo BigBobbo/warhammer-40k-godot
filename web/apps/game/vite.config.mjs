@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { appConfig } from '../../tools/vite/app-preset.mjs';
+import { appById } from '../../tools/vite/apps.mjs';
 import { VERSION_HISTORY } from '../../tools/vite/version-plugin.mjs';
 
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url)).replace(/\/$/, '');
@@ -25,5 +26,6 @@ function releasesPlugin(n = 8) {
   };
 }
 
-const base = appConfig({ app: 'game', base: '/game/', outSub: 'game', sw: true, devPort: 5176, appDir: APP_DIR });
+const { base: at, outSub, sw, devPort } = appById('game');
+const base = appConfig({ app: 'game', base: at, outSub, sw, devPort, appDir: APP_DIR });
 export default { ...base, plugins: [releasesPlugin(), ...base.plugins], server: { ...base.server, host: '127.0.0.1' } };

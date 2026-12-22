@@ -230,9 +230,9 @@ test('check-dist: an app not marked data40kdc that ships the chunk fails (apps.m
   assert.match(p, /calc: \.\/assets\/data-40kdc-data-[\w-]+\.js ships the 40kdc data, but the app is not marked data40kdc/);
 });
 
-test('apps.mjs: the builder and the calc bundle the 40kdc data, Terrain Setup does not', () => {
+test('apps.mjs: the builder and the calc bundle the 40kdc data, Terrain Setup and the game do not', () => {
   assert.deepEqual(APPS.filter(a => a.data40kdc).map(a => a.id), ['builder', 'calc']);
-  assert.deepEqual(APPS.filter(a => a.data40kdc === false).map(a => a.id), ['terrain']);
+  assert.deepEqual(APPS.filter(a => a.data40kdc === false).map(a => a.id), ['terrain', 'game']);
 });
 
 test('check-dist: an empty dist (no apps yet) passes; a missing app build fails', () => {
