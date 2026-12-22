@@ -39,8 +39,11 @@ test('visibilityBoard: same targets and same side effects as get_eligible_target
       for (const uid of ids) {
         const comps = attachedUnitComponentIds(attachedUnitTargetId(uid, board), board).map(String);
         const viaCopy = getEligibleTargets(uid, snapBoardUnengaged(twin, comps), envTwin.targeting);
-        const viaOption = getEligibleTargets(uid, snapBoardUnengaged(board, comps), env.targeting, false, null, { visibilityBoard: board });
+        const viaOption = getEligibleTargets(uid, snapBoardUnengaged(board, comps), env.targeting, false, null, false, { visibilityBoard: board });
         assert.deepEqual(viaOption, viaCopy, `${name}@${k} ${uid}`);
+        // The snap-shooting call shape (Y3's keysOnly + visibilityBoard): same eligible keys, in order.
+        const keysOnly = getEligibleTargets(uid, snapBoardUnengaged(board, comps), env.targeting, false, null, true, { visibilityBoard: board });
+        assert.deepEqual(Object.keys(keysOnly), Object.keys(viaCopy), `${name}@${k} ${uid} keysOnly`);
         compared += 1;
         if (Object.keys(viaCopy).length > 0) nonEmpty += 1;
       }

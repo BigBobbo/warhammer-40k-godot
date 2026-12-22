@@ -47,7 +47,8 @@ export interface StratagemRules {
   /**
    * RulesEngine.snap_shooting_targets_11e(shooter_unit_id, board, pts_cache) (2.2 targeting, 15.09).
    * `ptsCache`: the caller's per-board target-point cache, shared across shooters as Godot's
-   * get_fire_overwatch_offer_targets_11e shares pts_cache (opaque to the caller).
+   * get_fire_overwatch_offer_targets_11e shares pts_cache (opaque to the caller). The targeting
+   * memo is the per-board one (rules/targeting-memo-cache.ts), not a parameter.
    */
   snap_shooting_targets_11e(shooterUnitId: string, board: Dict, ptsCache?: Map<string, unknown>): SnapTarget[];
   /**

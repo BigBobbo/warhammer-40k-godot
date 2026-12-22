@@ -13,6 +13,7 @@ import type { EngineContext, State } from '@w40k/engine/core';
 import type { ReplaySource, ReplayStep } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { aiDataFrom } from '../src/data.ts';
+import type { Dict } from '../src/gd.ts';
 import { registerAvailableActions } from '../src/driver/available.ts';
 import type { SnapshotMode } from '../src/driver/snapshot.ts';
 import { movementAvailableActions } from '../test/support/movement-oracle.ts';
@@ -70,7 +71,13 @@ export function replayOne(path: string, verbose = false, missions = false, snaps
   const abilityEffects = readJson(join(GEN, 'abilities-tables.json')).ABILITY_EFFECTS;
   const tables = engineData();
   let onActionMatched: ((s: State, i: number) => void) | undefined;
-  if (missions) registerAvailableActions(Phase.MOVEMENT, (engine, state) => movementAvailableActions(engine, state));
+  // The phase handler's own availableActions (Y3) wins; AI3's test shim only stands in without it.
+  if (missions) {
+    registerAvailableActions(Phase.MOVEMENT, (engine, state) => {
+      const h = engine.registry.get(Phase.MOVEMENT) as { availableActions?: (c: EngineContext, s: State) => Dict[] } | undefined;
+      return typeof h?.availableActions === 'function' ? h.availableActions(engine, state) : movementAvailableActions(engine, state);
+    });
+  }
   try {
     return replayWith();
   } finally {

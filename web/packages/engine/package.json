@@ -49,7 +49,8 @@
     "./rules/state-geometry": "./src/rules/state-geometry.ts",
     "./testing/scenarios": "./test/support/scenarios/index.ts",
     "./preview/shooting": "./src/preview/shooting.ts",
-    "./debug": "./src/debug/index.ts"
+    "./debug": "./src/debug/index.ts",
+    "./rules/wall-overlap": "./src/rules/wall-overlap.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

@@ -34,6 +34,7 @@ import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMust
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
+import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
@@ -275,6 +276,9 @@ export class ScenarioRun {
             throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
+          case 'get_eligible_charge_units':
+            if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
+            return eligibleChargeUnits(run.ctx, run.state);
         }
         throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
       },

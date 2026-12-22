@@ -4,6 +4,14 @@
 // END_MOVEMENT), filtered at 11e through the MoveType registry with the
 // surge affordance (21.02) and the top-up of template-eligible basics.
 // Godot's debug prints are kept as logger calls.
+//
+// A pending advance Command Re-roll (_awaiting_reroll_decision, BEGIN_ADVANCE
+// result awaiting_reroll) is NOT offered here, as in Godot: MovementPhase's
+// get_available_actions has no USE/DECLINE_COMMAND_REROLL rows (unlike
+// CommandPhase.gd:470 / ChargePhase.gd:2794). Godot's AI answers it from the
+// command_reroll_opportunity signal (AIPlayer._on_command_reroll_opportunity,
+// AIPlayer.gd:1570); here that is the `decision_required` event of kind
+// command_reroll (advance.ts), whose data.roll_context carries the roll.
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -108,6 +116,9 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   }
 
   // Active moves: completion read from the synced flags.moved (T2-12).
+  // GODOT DEFECT Y3-3: CONFIRM_UNIT_MOVE is offered for every unfinished active move, even when
+  // _validate_confirm_unit_move will refuse it (broken coherency, a Fall Back ending in engagement
+  // range). Copied as-is; RESET_UNIT_MOVE (always offered beside it) is the way out.
   const am = activeMoves(state);
   for (const id of Object.keys(am)) {
     if ((getUnit(state, id).flags ?? {}).moved) continue;

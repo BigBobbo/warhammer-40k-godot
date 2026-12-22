@@ -35,7 +35,7 @@ import {
   units,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { arrOr, dictOr, engagedEnemyIds, gdFormat, isDict, katahGroupUnion, logInfo, nearestEnemyInches, withScratch } from './common.ts';
+import { anyEnemyWithinInches, arrOr, dictOr, engagedEnemyIds, gdFormat, isDict, katahGroupUnion, logInfo, nearestEnemyInches, withScratch } from './common.ts';
 import type { Scratch } from './common.ts';
 import { favouredKatah, favouredKatahExtraEffect, favouredKatahSecondary, favouredKatahText, allowsAnathemaPsykanaWarlord } from './detachments.ts';
 
@@ -316,7 +316,13 @@ function windowCandidates(state: Dict, player: number, kid: string, windowId: st
         const head = headId(state, uid);
         if (out.includes(head)) continue;
         if (gint(unit(state, head).owner, 0) !== player) continue;
-        if (windowId === 'fight_phase_start' && nearestEnemyInches(state, katahGroupUnion(state, head)) > FIGHT_START_RANGE_IN) continue;
+        if (windowId === 'fight_phase_start') {
+          // Perf (bit-identical): the pure per-head filters below first, then an early-exit range test
+          // (nearest_enemy_inches(...) > 6 is "no enemy within 6"); same heads, same order.
+          const hu = unit(state, head);
+          if (!isOnBattlefieldPlaced(hu) || !groupHasMartialKatah(state, head) || katahActive(hu, kid)) continue;
+          if (!anyEnemyWithinInches(state, katahGroupUnion(state, head), FIGHT_START_RANGE_IN)) continue;
+        }
         out.push(head);
       }
       break;

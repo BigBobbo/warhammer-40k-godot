@@ -38,7 +38,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { applyStateChanges } from '../../core/diff.ts';
 import { getAllWindowOffers } from '../../stratagems/offers.ts';
-import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffs, isAlive, unitDistanceInches, unitName, units } from '../common.ts';
+import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffs, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import * as C from '../astartes/common.ts';
 
@@ -195,8 +195,20 @@ export const HONOUR_OF_ULTRAMAR_PASS = 2;
 // Names / membership (SMAbilitiesC.gd:200-387)
 // ===========================================================================
 
+/** fold is pure: memoised per name (perf; the datasheet / ability / wargear names are a small set). */
+const FOLDED = new Map<string, string>();
+
 /** SMAbilitiesC.fold (:203): lower case, apostrophes removed, "(…)" dropped, non-alphanumerics -> one space. */
 export function fold(name: string): string {
+  let hit = FOLDED.get(name);
+  if (hit === undefined) {
+    hit = foldUncached(name);
+    if (FOLDED.size < 20000) FOLDED.set(name, hit);
+  }
+  return hit;
+}
+
+function foldUncached(name: string): string {
   let s = name.trim();
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -1928,7 +1940,7 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('on_movement_phase_end', (env, p) => onMovementPhaseEnd(env, p), `${S}.on_movement_phase_end`);
   codex.register('on_fight_phase_start', (env) => onFightPhaseStart(env), `${S}.on_fight_phase_start`);
   codex.register('on_unit_has_fought', (env, id) => onUnitHasFought(env, id), `${S}.on_unit_has_fought`);
-  codex.register('on_phase_transition', (env, o, n) => onPhaseTransition(env, o, n), `${S}.on_phase_transition`);
+  codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, o: number, n: number) => onPhaseTransition(env, o, n)), `${S}.on_phase_transition`);
   codex.register('handles_id', (_env, sid) => handlesId(sid), `${S}.handles_id`);
   codex.register('window_offers', (env, p, w, ctx) => windowOffers(env, p, w, ctx), `${S}.window_offers`);
   codex.register('phase_start_entries', (env, phase, existing) => phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
