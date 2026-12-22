@@ -195,7 +195,7 @@ export const HONOUR_OF_ULTRAMAR_PASS = 2;
 // ===========================================================================
 
 /** SMAbilitiesC.fold (:203): lower case, apostrophes removed, "(…)" dropped, non-alphanumerics -> one space. */
-export function fold(name: string): string {
+function foldUncached(name: string): string {
   let s = name.trim();
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -207,6 +207,19 @@ export function fold(name: string): string {
   }
   while (out.includes('  ')) out = out.replace(/ {2}/g, ' ');
   return out.trim();
+}
+
+const FOLD_MEMO = new Map<string, string>();
+/** fold, memoized (a pure string function on the few names a game has; perf: the ability tests fold on every query). */
+export function fold(name: string): string {
+  const key = name;
+  let v = FOLD_MEMO.get(key);
+  if (v === undefined) {
+    v = foldUncached(name);
+    if (FOLD_MEMO.size >= 8192) FOLD_MEMO.clear();
+    FOLD_MEMO.set(key, v);
+  }
+  return v;
 }
 
 function abilityName(ab: unknown): string {

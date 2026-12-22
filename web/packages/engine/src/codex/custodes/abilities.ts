@@ -88,7 +88,7 @@ export const FIREBOMBS_MW_CAP = 6;
 // --- names / membership (:152-224) -------------------------------------------------------------
 
 /** Lower case, apostrophes dropped, a trailing "(…)" dropped, non-alphanumerics -> one space, stripped. */
-export function fold(name: string): string {
+function foldUncached(name: string): string {
   let s = name.trim();
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -100,6 +100,19 @@ export function fold(name: string): string {
   }
   while (out.includes('  ')) out = out.replace(/ {2}/g, ' ');
   return out.trim();
+}
+
+const FOLD_MEMO = new Map<string, string>();
+/** fold, memoized (a pure string function on the few names a game has; perf: the ability tests fold on every query). */
+export function fold(name: string): string {
+  const key = name;
+  let v = FOLD_MEMO.get(key);
+  if (v === undefined) {
+    v = foldUncached(name);
+    if (FOLD_MEMO.size >= 8192) FOLD_MEMO.clear();
+    FOLD_MEMO.set(key, v);
+  }
+  return v;
 }
 
 /** The unit's datasheet lists the ability of `slug`. */
