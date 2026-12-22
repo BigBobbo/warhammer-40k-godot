@@ -50,7 +50,7 @@ function accepted(sc: Scenario, a: Action): State {
 }
 
 test('codex modules: one file per faction, each consuming only its own action types', () => {
-  assert.deepEqual(CODEX_PROMPTS.map((m) => m.faction), ['Adeptus Custodes', 'Space Wolves', 'Space Marines']);
+  assert.deepEqual(CODEX_PROMPTS.map((m) => m.faction), ['Adeptus Custodes', 'Space Wolves', 'Space Marines', 'Orks']);
   const all = CODEX_PROMPTS.flatMap((m) => m.consumes ?? []);
   assert.equal(new Set(all).size, all.length, 'no action type is claimed twice');
 });

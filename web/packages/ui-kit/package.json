@@ -28,7 +28,8 @@
     "test:e2e": "node scripts/e2e.ts",
     "test:e2e:codex": "node scripts/e2e-codex.ts",
     "test:e2e:panels": "node scripts/e2e-panels.ts",
-    "test:e2e:astartes": "node scripts/e2e-astartes.ts"
+    "test:e2e:astartes": "node scripts/e2e-astartes.ts",
+    "test:e2e:codex:orks": "node scripts/e2e-codex-orks.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"

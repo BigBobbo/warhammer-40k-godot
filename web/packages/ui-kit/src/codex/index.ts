@@ -14,6 +14,7 @@ import type { Dict, State } from '../model.ts';
 import { CUSTODES_PROMPTS } from './custodes.ts';
 import { SPACE_WOLVES_PROMPTS } from './space-wolves.ts';
 import { SPACE_MARINES_PROMPTS } from './astartes.ts';
+import { ORKS_PROMPTS } from './orks.ts';
 
 export interface OfferArgs {
   state: State;
@@ -38,7 +39,7 @@ export interface CodexPrompts {
   formationOption?(state: State, option: PromptOption): PromptOption | null;
 }
 
-export const CODEX_PROMPTS: readonly CodexPrompts[] = [CUSTODES_PROMPTS, SPACE_WOLVES_PROMPTS, SPACE_MARINES_PROMPTS];
+export const CODEX_PROMPTS: readonly CodexPrompts[] = [CUSTODES_PROMPTS, SPACE_WOLVES_PROMPTS, SPACE_MARINES_PROMPTS, ORKS_PROMPTS];
 
 /**
  * A card target's secondary pick (Main._on_window_stratagem_selected, Main.gd:16420-16446: the second
