@@ -1,4 +1,6 @@
 // Demo. Two modes:
+//   (N / K: an action number or an ANCHORS name — first-turn, movement, fall-back, shooting,
+//    shooting-kill, charge, fight, fight-2, movement-end, r3-fight, r4-fight)
 //   ?action=N          replay viewer: cf_g01 rebuilt from its recorded diffs at action N (slider)
 //   ?live=K|movement   live engine (createEngineContext, browser-safe): continue cf_g01 just
 //                      before action K (or its first MOVEMENT action), human seats (stratagem
@@ -14,7 +16,7 @@
 //                      browser storage)
 import { engineDataFromJson } from '@w40k/engine/engine-context';
 import { parseGodotJson } from '@w40k/engine/state';
-import { actionCount, actionLabel, boardView, firstActionInPhase, flows, liveSessionFromBundle, renderBoardSvg, stateAtAction, unitMoveActions } from '../src/index.ts';
+import { actionCount, actionLabel, boardView, flows, liveSessionFromBundle, renderBoardSvg, resolveAnchor, stateAtAction, unitMoveActions } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
 import { mountKit } from './kit.ts';
@@ -179,14 +181,14 @@ const N = actionCount(bundle);
 
 if (params.has('live')) {
   const p = params.get('live') ?? '';
-  const k = p === 'movement' || p === '' ? firstActionInPhase(bundle, 7) : Math.max(1, Math.min(N, Number(p)));
+  const k = Math.max(1, Math.min(N, resolveAnchor(bundle, p === '' ? 'movement' : p)));
   document.body.classList.add('live');
   $('replay-controls').hidden = true;
   $('label').textContent = `Live engine from before ${actionLabel(bundle, k)}${params.has('upto') ? ` (recorded play to #${params.get('upto')})` : ''}${params.has('attach') ? ` · scenario: ${params.get('attach')} attached` : ''}`;
   const attach = (params.get('attach') ?? '').split(':');
   const session = liveSessionFromBundle(bundle as never, await loadTables(), k, {
     seats: params.get('seats') === 'recorded' ? 'recorded' : 'human',
-    replayTo: params.has('upto') ? Number(params.get('upto')) : undefined,
+    replayTo: params.has('upto') ? resolveAnchor(bundle, params.get('upto')!) : undefined,
     editEntry: attach.length === 2 ? (st) => attachForScenario(st, attach[0], attach[1]) : undefined,
   });
   if (params.has('kit')) {
@@ -203,7 +205,7 @@ if (params.has('live')) {
 } else {
   const slider = $<HTMLInputElement>('action');
   slider.max = String(N);
-  const q = Number(params.get('action'));
+  const q = params.has('action') ? resolveAnchor(bundle, params.get('action')!) : 0;
   let current = Number.isFinite(q) && q >= 0 ? Math.min(q, N) : 0;
   const show = (n: number): void => {
     current = Math.max(0, Math.min(N, n));

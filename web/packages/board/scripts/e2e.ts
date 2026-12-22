@@ -96,9 +96,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   });
 
   if (ONLY !== 'setup') {
-  await page.goto(`${url}?action=30`);
+  await page.goto(`${url}?action=first-turn`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
-  check((await page.locator('#board').getAttribute('data-action')) === '30', '?action=30 selects action 30');
+  const firstTurn = Number(await page.locator('#board').getAttribute('data-action'));
+  check(firstTurn > 0, `?action=first-turn selects action ${firstTurn}`);
   check(((await page.locator('#label').textContent()) ?? '').includes('CONFIRM_FIRST_TURN'), 'label names the action');
   const units = await page.locator('#board svg g.unit').count();
   const ovals = await page.locator('#board svg ellipse').count();
@@ -110,15 +111,16 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check((await page.locator('#offboard li').count()) > 0, 'reserves listed off the board');
   await page.screenshot({ path: join(out, `board-cf_g01-action30${SFX}.png`), fullPage: true });
 
-  await page.goto(`${url}?action=720`);
+  await page.goto(`${url}?action=r4-fight`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
+  const r4 = Number(await page.locator('#board').getAttribute('data-action'));
   const before = await page.locator('#board svg g.model').count();
   check(((await page.locator('#label').textContent()) ?? '').includes('END_FIGHT'), 'action 720 is END_FIGHT');
   check(before > 0, `models at action 720 (${before})`);
   await page.screenshot({ path: join(out, `board-cf_g01-action720${SFX}.png`), fullPage: true });
 
   await page.locator('#next').click();
-  check((await page.locator('#board').getAttribute('data-action')) === '721', 'the ▶ button steps one action');
+  check(Number(await page.locator('#board').getAttribute('data-action')) === r4 + 1, 'the ▶ button steps one action');
 
   // ---- Phase 5.2: live engine from cf_g01's first MOVEMENT action ----
   await page.goto(`${url}?live=movement`);
@@ -130,7 +132,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(geo.bw <= geo.vw && geo.bw > geo.vw * 0.9, `phone: board fills the width (${Math.round(geo.bw)} of ${geo.vw}px)`);
     check(geo.pTop >= geo.bBottom - 1, 'phone: panel below the board');
   }
-  check(((await page.locator('#label').textContent()) ?? '').includes('#31'), 'live from before action #31 (first MOVEMENT action)');
+  check(/#\d+ \S+ — R1 P1 MOVEMENT/.test((await page.locator('#label').textContent()) ?? ''), 'live from before the first MOVEMENT action');
   const entryHash = await page.locator('#board').getAttribute('data-hash');
 
   /** Screen point of a model centre (board px -> client px through the SVG CTM). */
@@ -262,13 +264,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const flag = (unit: string, f: string): Promise<unknown> => page.evaluate(([u, k]: [string, string]) => (window as any).__board.session.state.units[u].flags?.[k], [unit, f]);
 
   // ---- HUD: VP / CP / objectives follow the engine state (cf_g01 #720, after three rounds)
-  await live('live=720');
+  await live('live=r4-fight');
   const hv = await page.evaluate(() => { const st = (window as any).__board.session.state; return [1, 2].map((p) => ({ vp: st.players[String(p)].vp, cp: st.players[String(p)].cp })); });
   for (const p of [1, 2]) {
     const el = page.locator(`#hud .hud-player[data-player="${p}"]`);
     check((await el.getAttribute('data-vp')) === String(hv[p - 1].vp) && (await el.getAttribute('data-cp')) === String(hv[p - 1].cp), `HUD P${p}: ${hv[p - 1].vp} VP, ${hv[p - 1].cp} CP (engine state)`);
   }
-  check(Number(hv[0].vp) + Number(hv[1].vp) > 0, 'VP scored by #720');
+  check(Number(hv[0].vp) + Number(hv[1].vp) > 0, 'VP scored by round 4');
   await page.screenshot({ path: join(out, `board-55-hud${SFX}.png`), fullPage: true });
 
   // ---- MOVEMENT: advance (dice + re-roll prompt) then drag
@@ -294,7 +296,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   }
 
   // ---- MOVEMENT: fall back (first engaged unit: cf_g01 #323, Wazdakka Gutsmek)
-  await live('live=323');
+  await live('live=fall-back');
   const FB = 'U_WAZDAKKA_GUTSMEK_A';
   await clickUnit(FB);
   check(await has(`#actions button[data-action-type="BEGIN_FALL_BACK"]`), 'fall back offered for the engaged unit');
@@ -325,7 +327,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   }
 
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
-  await live('live=208');
+  await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
   const SHOOTER = await page.evaluate(() => {
     const { ui, session, F } = (window as any).__board;
@@ -358,7 +360,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
 
   // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here)
-  await live('live=279');
+  await live('live=shooting-kill');
   await clickUnit('U_ALLARUS_CUSTODIANS_A');
   await press('SELECT_SHOOTER', 'U_ALLARUS_CUSTODIANS_A');
   const g0 = await alive('U_GRETCHIN_A');
@@ -374,7 +376,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await page.screenshot({ path: join(out, `board-53-shoot-resolved${SFX}.png`), fullPage: true });
 
   // ---- CHARGE (#286): declare (click targets) -> roll -> re-roll -> illegal / legal charge drag
-  await live('live=286');
+  await live('live=charge');
   const CU = 'U_CUSTODIAN_GUARD_C';
   await clickUnit(CU);
   check(Number(await page.locator('#charge-targets').getAttribute('data-count')) >= 2, 'charge targets from the engine');
@@ -400,7 +402,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   }
 
   // ---- FIGHT (#302, first fight): pile in (drag) -> select fighter -> target -> weapon -> dice -> saves
-  await live('live=302');
+  await live('live=fight');
   check(((await page.locator('#where').textContent()) ?? '').includes('FIGHT'), 'live FIGHT');
   const pileUnit = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions.find((x: any) => x.type === 'PILE_IN'); return a ? String(a.unit_id) : ''; });
   check(pileUnit !== '', `pile-in offered (${pileUnit})`);
@@ -509,7 +511,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   }
 
   // ---- Stratagem window: END_MOVEMENT after the recorded movement -> FIRE OVERWATCH prompt for Player 2
-  await live('live=movement&upto=92');
+  await live('live=movement&upto=movement-end');
   await press('END_MOVEMENT');
   check(await has('#window[data-window="movement_phase_end"]'), 'stratagem window prompt opened');
   check(!(await has('#phase-actions button')), 'no other action offered while the window waits');
@@ -524,7 +526,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // ================= Phase 5.5: host-requested board moves (ui-kit 'board' prompts: beginMove / onDraft) =================
   {
-    await page.goto(`${url}?live=302`);
+    await page.goto(`${url}?live=fight`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     // a 'board' request as the ui-kit makes it: validate = the engine handler's verdict on the full PILE_IN
     const unit = await page.evaluate(() => {
@@ -607,7 +609,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // ================= ui-kit 'board' prompts drive the board's draft mode (pile in, FIGHT #302) =================
   {
-    await page.goto(`${url}?live=302&kit`);
+    await page.goto(`${url}?live=fight&kit`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     // the ui-kit raises the pile-in prompt (pendingRequests); pick a unit's board option if it is not active yet
     await page.waitForSelector('.uk-hud .uk-hud-prompt button', { timeout: 10000 });

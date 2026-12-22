@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { computeStateHash, parseGodotJson } from '@w40k/engine/state';
-import { actionCount, actionLabel, boardView, renderBoardSvg, stateAtAction } from '../src/index.ts';
+import { actionCount, actionLabel, boardView, renderBoardSvg, resolveAnchor, stateAtAction } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 
 const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
@@ -20,9 +20,9 @@ function after(type: string, nth = 1): number {
 }
 
 const CASES: Array<{ name: string; n: () => number }> = [
-  { name: 'cf_g01-deployed', n: () => after('CONFIRM_FIRST_TURN') },
+  { name: 'cf_g01-deployed', n: () => resolveAnchor(B, 'first-turn') },
   { name: 'cf_g01-after-first-movement', n: () => after('END_MOVEMENT') },
-  { name: 'cf_g01-r3-after-fight', n: () => after('END_FIGHT', 5) },
+  { name: 'cf_g01-r3-after-fight', n: () => resolveAnchor(B, 'r3-fight') },
 ];
 
 test('stateAtAction reproduces Godot state_hash_after at sampled actions', () => {
