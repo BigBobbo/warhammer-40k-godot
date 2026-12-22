@@ -98,6 +98,8 @@ export interface SegmentReport {
   stop: ReplayStop | null;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
+  /** SegmentOptions.assistUnportedEntry applied: the unported outgoing phase's exit was Godot's recorded writes. */
+  assistedEntry?: boolean;
 }
 
 export interface ExitCheck {
@@ -117,6 +119,14 @@ export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'at
    * the same for the RNG counter.
    */
   ctxFor?: (source: ReplaySource, entry: SegmentEntry) => EngineContext;
+  /**
+   * Diagnostics, not parity: when the engine has no handler for the phase the
+   * segment's entry completes (its exit cannot run), stand in for that exit with
+   * Godot's recorded writes of the entry phase step (meta.phase excepted); the
+   * segment's own enter then runs as usual. Measures a phase before the one
+   * before it is ported. Reported as `assistedEntry`.
+   */
+  assistUnportedEntry?: boolean;
 }
 
 /** Phase steps that enter `phase`, each with the phase step that leaves it (null: none, the game ends there). */
@@ -291,6 +301,17 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     }
     const state = pre.state;
     const ctx = (opts.ctxFor ?? defaultCtx)(source, entry);
+    if (opts.assistUnportedEntry && prevStep >= 0 && ctx.registry.get(fromPhase) === undefined) {
+      const recorded = (steps[e].batches ?? []).flatMap((b) => b.changes).filter((c) => c.path !== 'meta.phase');
+      ctx.registry.register({
+        phase: fromPhase,
+        actionTypes: new Set(),
+        validate: () => ({ valid: false, errors: ['assisted entry: no handler'] }),
+        process: () => ({ success: false, error: 'assisted entry: no handler' }),
+        exit: (_c, _s, tx) => void tx.apply('assisted_exit', recorded),
+      });
+      rep.assistedEntry = true;
+    }
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = prevStep < 0 ? 'start' : 'complete';
@@ -339,7 +360,7 @@ export function parsePhase(text: string): number {
 /** One line per segment report. */
 export function formatSegment(r: SegmentReport): string {
   const exit = r.exitPhase === null ? 'game end' : phaseName(r.exitPhase);
-  const head = `${r.label} ${r.phaseName}#${r.segment} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions, ${r.phaseChangesMatched} phase changes`;
+  const head = `${r.label} ${r.phaseName}#${r.segment}${r.assistedEntry ? ' (assisted entry)' : ''} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions, ${r.phaseChangesMatched} phase changes`;
   const xc = r.exitCheck ? ` (exit writes: ${r.exitCheck.reproduced} reproduced, ${r.exitCheck.missing.length} missing, ${r.exitCheck.wrong.length} wrong${r.exitCheck.wrong.length ? ': ' + r.exitCheck.wrong.slice(0, 5).join(', ') : ''})` : '';
   if (r.status === 'exact') return `${head} — EXACT`;
   if (r.status === 'exact_to_exit') return `${head} — EXACT up to the exit: no handler for ${exit}${xc}`;
