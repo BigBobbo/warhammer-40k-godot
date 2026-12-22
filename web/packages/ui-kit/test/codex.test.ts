@@ -240,3 +240,21 @@ for (const [id, card, window, title] of [
     accepted(sc, actions[1]);
   });
 }
+
+test("sw_hi_countercharge: Heroic Intervention costs 0 CP for a CHARACTER unit (Countercharge), the cost line says so (HeroicInterventionDialog.gd:157-190); the free use is accepted and recorded", () => {
+  const sc = scenario('sw_hi_countercharge');
+  const { el, req, actions } = mounted(sc);
+  assert.equal(req.dialog, 'HeroicInterventionDialog');
+  assert.match(req.body ?? '', /^Cost: 1 CP \(You have \d+ CP\) — less for some units: see each button$/);
+  const free = req.options.filter((o) => / \(0 CP\)$/.test(o.label));
+  const paid = req.options.filter((o) => / \(1 CP\)$/.test(o.label));
+  assert.ok(free.length >= 1 && paid.length >= 1, 'discounted and full-cost rows');
+  assert.ok(free.every((o) => o.detail === "Countercharge / Grimnar's Mark: this use costs 0 CP"));
+  for (const o of free) assert.ok(/CHARACTER/.test(JSON.stringify((Object.values(sc.state.units) as Dict[]).filter((u) => u.id === o.action.unit_id || u.attachment_data?.attached_to === o.action.unit_id || (sc.state.units[String(o.action.unit_id)]?.attachment_data?.attached_characters ?? []).includes(u.id)).map((u) => u.meta?.keywords))), `${o.group}: a CHARACTER in the unit`);
+  assert.match(el.textContent ?? '', /less for some units/);
+  buttons(el)[req.options.indexOf(free[0])].click();
+  const cpBefore = Number(sc.state.players['1'].cp);
+  const after = accepted(sc, actions[0]);
+  assert.equal(Number(after.players['1'].cp), cpBefore, 'no CP spent');
+  assert.ok((Object.values(after.units) as Dict[]).some((u) => u.flags?.sw11e_countercharge_round === Number(sc.state.meta.battle_round)), 'Countercharge used this battle round');
+});

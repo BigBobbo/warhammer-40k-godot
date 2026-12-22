@@ -188,16 +188,21 @@ test('charge_reroll: the Command Re-roll prompt shows the 2D6 Godot rolled and i
   snapshot('charge_reroll.prompt', hud.panels.prompt.el.innerHTML);
 });
 
-test('charge_hi: the Heroic Intervention template becomes one option per eligible unit, each accepted', () => {
+test('charge_hi: the Heroic Intervention template becomes Leap to Defend / Into the Fray per eligible unit (HeroicInterventionDialog.gd:86-190), each accepted', () => {
   const { sc, hud, actions } = mounted('charge_hi');
   const req = hud.panels.prompt.request()!;
   assert.equal(req.dialog, 'HeroicInterventionDialog');
   const eligible = heroicInterventionEligibleUnits11e(scenarios().ctx, sc.state, sc.viewer);
-  assert.equal(req.options.length, eligible.length);
+  // Each 15.11 mode the engine accepts for the unit (Into the Fray needs an enemy within 6").
+  const modes = eligible.flatMap((e) => (['leap_to_defend', 'into_the_fray'] as const).filter((m) => dispatch(engineContextFor(scenarios().source), cloneValue(sc.state), { type: 'USE_HEROIC_INTERVENTION', player: sc.viewer, unit_id: e.unit_id, mode: m } as Action).success).map((m) => [e.unit_id, m]));
+  assert.equal(req.options.length, modes.length);
+  assert.ok(modes.filter(([, m]) => m === 'leap_to_defend').length === eligible.length, 'Leap to Defend for every eligible unit');
   assert.ok(eligible.length >= 2);
+  assert.match(req.body ?? '', /^Cost: 1 CP \(You have \d+ CP\)$/, 'cost line; no codex discount in cf_g01');
+  assert.ok(req.options.every((o) => /^(Leap to Defend|Into the Fray) \(1 CP\)$/.test(o.label)));
   for (const b of hud.panels.prompt.el.querySelectorAll('[data-uk-action]')) click(b);
-  assert.equal(actions.length, eligible.length + 1);
-  assert.deepEqual(actions.slice(0, -1).map((a) => a.unit_id), eligible.map((e) => e.unit_id));
+  assert.equal(actions.length, modes.length + 1);
+  assert.deepEqual(actions.slice(0, -1).map((a) => [a.unit_id, a.mode]), modes);
   assert.equal(actions[actions.length - 1].type, 'DECLINE_HEROIC_INTERVENTION');
   for (const a of actions) accepted(sc, a);
   snapshot('charge_hi.prompt', hud.panels.prompt.el.innerHTML);
