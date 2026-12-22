@@ -12,6 +12,26 @@ const NEG_EPS = f(-0.00001);
  * T-junctions and touching endpoints count.
  */
 export function segmentIntersectsSegmentPx(fromA: V, toA: V, fromB: V, toB: V): V | null {
+  // Pure speed-up, verdict-neutral: the float32 test below returns null when both B
+  // endpoints lie beyond EPS on one side of line A (C.y, D.y = cross / |AB|^2). The same
+  // crosses in float64, without allocating, decide that whenever they clear EPS by more
+  // than the float32 rounding of C.y / D.y (a few ulp of |C| / |AB|, bounded here by
+  // 2e-6 * L1 norms). NaN / Infinity fail every comparison and take the exact path.
+  const bx = toA.x - fromA.x;
+  const by = toA.y - fromA.y;
+  const bb = bx * bx + by * by;
+  if (bb > 0) {
+    const cx = fromB.x - fromA.x;
+    const cy = fromB.y - fromA.y;
+    const dx = toB.x - fromA.x;
+    const dy = toB.y - fromA.y;
+    const crossC = cy * bx - cx * by;
+    const crossD = dy * bx - dx * by;
+    const bl1 = Math.abs(bx) + Math.abs(by);
+    const tolC = 1.000001e-5 * bb + 2e-6 * (Math.abs(cx) + Math.abs(cy)) * bl1;
+    const tolD = 1.000001e-5 * bb + 2e-6 * (Math.abs(dx) + Math.abs(dy)) * bl1;
+    if ((crossC < -tolC && crossD < -tolD) || (crossC > tolC && crossD > tolD)) return null;
+  }
   const B = sub(toA, fromA);
   let C = sub(fromB, fromA);
   let D = sub(toB, fromA);
