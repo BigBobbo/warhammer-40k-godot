@@ -28,6 +28,8 @@ import type { Dict } from './local.ts';
 import { moveEnv, requestDeferredObjectiveCheck, withEnemyEndedMove } from './moves.ts';
 import { checkFireOverwatchOpportunity } from './reactive.ts';
 import { completeMovementPhase } from './end.ts';
+import { pmOverlapsPolygonPx } from '../../geometry/polygon.ts';
+import { pxModelFromState } from '../../rules/state-geometry.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -519,8 +521,6 @@ function whollyWithinSetupDistance(pos: V, md: Dict, rotations: unknown[], i: nu
   return bands.some((band) => shapeWhollyInPolygon(pos, probe, rot, band));
 }
 
-import { pmOverlapsPolygonPx } from '../../geometry/polygon.ts';
-import { pxModelFromState } from '../../rules/state-geometry.ts';
 
 /** Measurement.model_overlaps_polygon(model, poly px). */
 function modelOverlapsPolygon(model: Dict, poly: V[]): boolean {

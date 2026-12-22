@@ -60,6 +60,12 @@ export interface DriveEnv {
   dispatch(action: Action): DispatchResult;
   /** True once the play-out is over (game end, horizon, budget): a driver loop may check it between steps. */
   stopped(): boolean;
+  /**
+   * The run asked for startPhase (a game that has not started): the driver must
+   * enter meta.phase itself (AiDriver.start()). Entry draws are keyed to the
+   * entry stream of the current position.
+   */
+  readonly startPhase: boolean;
 }
 
 /** Builds a scenario from JSON options. */

@@ -21,6 +21,9 @@ import {
   computeExtendedStateHash,
 } from '../src/state/index.ts';
 import { applyChanges, applyStateChanges } from '../src/core/index.ts';
+import { createContext, PhaseRegistry, seatsFromState } from '../src/core/registry.ts';
+import { fromBundle } from '../src/replay/index.ts';
+import { replayPhaseSegments, SEGMENT_PHASE_ORDER } from '../src/replay/segments.ts';
 
 type Obj = { [key: string]: any };
 
@@ -175,6 +178,18 @@ for (const [file, dir] of [...FILES.map((f) => [f, DIR] as const), ...ASTARTES_F
       if (noops.length > 0) t.diagnostic(`Godot no-op removes (reactive move inside CONFIRM_UNIT_MOVE): ${noops.join('; ')}`);
       assert.equal(dropped, 0, 'no diff was dropped');
     });
+
+    if (dir === ASTARTES) {
+      await t.test('every phase segment entry state rebuilds from the recording (no setup_failed)', () => {
+        // Segment replay rebuilds Godot's state before each phase entry from the recorded diffs
+        // (segments.ts); an empty registry makes every segment stop at once, after the rebuild.
+        const src = fromBundle(B, file);
+        const reps = [...replayPhaseSegments(src, SEGMENT_PHASE_ORDER, { ctxFor: (s) => createContext({ registry: new PhaseRegistry([]), seats: seatsFromState(s.initialState) }) }).values()].flat();
+        assert.ok(reps.length >= 60, `only ${reps.length} segments`);
+        const bad = reps.filter((r) => r.status === 'setup_failed');
+        assert.deepEqual(bad.map((r) => `${r.phaseName}#${r.segment}: ${r.stop?.detail}`), []);
+      });
+    }
 
     await t.test('every snapshot has the extended hash Godot recorded', () => {
       for (const i of Object.keys(B.snapshots).map(Number)) {

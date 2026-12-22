@@ -173,6 +173,33 @@ export function lineOfSight11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx
   return res;
 }
 
+/**
+ * lineOfSight11ePx(from, to, pieces, ctx).hasLos without the blocker list: the
+ * same tests in the same order, stopping at the first blocker (callers that
+ * only need the verdict, e.g. EnhancedLineOfSight's has_los over many sample
+ * lines). TS-only; always equal to lineOfSight11ePx(...).hasLos.
+ */
+export function lineClear11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx: PairContext11e): boolean {
+  for (const p of pieces) {
+    if (!segmentTouchesPolygonPx(from, to, p.poly)) continue;
+    const pid = p.id;
+    const cat = categoryOf(p.src);
+    const pclass = String(p.src.piece_class ?? '');
+    if (pclass !== 'feature') {
+      if ((cat === 'light' || cat === 'dense') && !ctx.excludeGroups.has(ctx.groupMap.get(pid) ?? 'id:' + pid)) return false;
+    }
+    if (pclass !== 'area') {
+      if (cat === 'dense' && ctx.groundLevel && !ctx.excludeFeatureIds.has(pid)) return false;
+    }
+  }
+  for (const p of pieces) {
+    for (const w of p.src.walls ?? []) {
+      if ((w.blocks_los ?? true) && segmentHitsWallPx(from, to, w)) return false;
+    }
+  }
+  return true;
+}
+
 /** _resolve_block_point (debug overlay): nearest point along the line where a blocker starts. */
 function resolveBlockPointPx(from: V, to: V, pieces: readonly PxPiece[], blockingIds: readonly string[]): { point: V; id: string } | null {
   const wanted = new Set(blockingIds.map(String));

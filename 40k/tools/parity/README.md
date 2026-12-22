@@ -115,6 +115,23 @@ are obsolete: re-export them.
   includes a `.`, so int and float stay distinct in the text. Dictionary keys
   are sorted as strings.
 
+### Exporter 2.1.0: phase-completing actions, unit order, secondary-deck RNG
+
+Same format version 2; a reader tells the bundles apart by these top-level keys
+(absent = exporter 2.0.0):
+
+| key | content |
+|---|---|
+| `records_phase_completions: true` | actions that complete their phase INSIDE `process_action` are recorded. Before 2.1.0 they were lost: `PhaseManager.transition_to_phase` disconnects the outgoing instance's `action_taken` before `BasePhase.execute_action` emits it, and `_on_phase_action_taken` drops actions once `game_ended` is set. Measured on a Custodes mirror: every END_COMMAND / END_MOVEMENT / END_SHOOTING / END_CHARGE / END_FIGHT that the AI dispatches is such an action (10 in round 1). The exporter also listens on each phase instance's own `action_taken` and records exactly the actions PhaseManager did not pass on. Order is Godot's real order: the phase events the completion caused come FIRST (the transition ran inside `process_action`, before BasePhase applied the action's diffs), then the action, whose `_replay_diffs` / `unrecorded_diffs` / hashes are the state after those diffs. Such an entry carries `phase_completing: true` and `processed_in_phase` (the phase it was processed in; `phase` = the phase current when recorded). `stats.phase_completing_actions` counts them. In a 2.0.0 bundle their diffs show up in the next action's `unrecorded_diffs` (or the final diffs). |
+| `unit_order: {initial, final}` | insertion order of `GameState.state.units` (Godot iterates it; the JSON writer sorts keys) |
+| `secondary_rng_in_snapshots: true` | `SecondaryMissionManager._rng` as `secondary_missions.rng = {seed, state}` (decimal strings, int64 as Godot prints them) in `initial_snapshot`, every sampled snapshot and `final_snapshot`. NOT in the hashes, diffs or phase events (the TS extended hash drops it: `EXTENDED_HASH_TS_ONLY`). |
+
+`compare_phase_completions.py OLD NEW` checks a 2.1.0 re-recording against a
+2.0.0 bundle of the same game: with the phase-completing actions taken out,
+every other action, hash, RNG counter, phase event and AI window decision must
+be equal (indices remapped), and the only other difference allowed is that the
+inserted actions' diffs move out of the following step's residual diffs.
+
 ### Hash algorithm (mirrored in `web/packages/engine/src/state/`)
 
 1. view = `{units, players, factions, meta − [created_at, game_id, version]}`
