@@ -251,6 +251,58 @@ export function positionCollidesWithDeployed(pos: V, baseMm: number, obstacles: 
   return false;
 }
 
+/**
+ * positionCollidesWithDeployed(pos, …, obstacles, minGapPx, …, 1.0) for a fixed obstacle list
+ * queried many times (the spiral searches): the obstacles are bucketed in a grid once, and a
+ * query runs the same per-obstacle test on the buckets within reach only. The verdict is an
+ * any-of, so it equals the full scan's whenever the buckets hold every obstacle that can
+ * collide: within mine + the largest other radius + minGapPx (+1 px slack for the float32
+ * distance) on each axis. A position or radius that is not finite or beyond ±1e5 px (float32
+ * distances there are coarser than the slack) is never bucketed: it is tested on every query,
+ * and such a query runs the full scan.
+ */
+export function obstacleGrid(obstacles: readonly Obstacle[]): (pos: V, baseMm: number, minGapPx: number, baseType: unknown, baseDimensions: unknown) => boolean {
+  const LIMIT = 1.0e5;
+  const ok = (v: number): boolean => Number.isFinite(v) && Math.abs(v) <= LIMIT;
+  const radii = obstacles.map((dm) => modelMovementRadiusPx(gdFloat(dm.base_mm ?? 32), dm.base_type ?? 'circular', dm.base_dimensions ?? {}) * 1.0);
+  let maxR = 0;
+  const loose: number[] = [];
+  for (let i = 0; i < obstacles.length; i++) {
+    const p = obstacles[i].position;
+    if (ok(radii[i]) && ok(p.x) && ok(p.y)) maxR = Math.max(maxR, radii[i]);
+    else loose.push(i);
+  }
+  const cell = Math.max(64, 2 * maxR);
+  const cells = new Map<string, number[]>();
+  for (let i = 0; i < obstacles.length; i++) {
+    const p = obstacles[i].position;
+    if (!(ok(radii[i]) && ok(p.x) && ok(p.y))) continue;
+    const k = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
+    const b = cells.get(k);
+    if (b === undefined) cells.set(k, [i]);
+    else b.push(i);
+  }
+  return (pos, baseMm, minGapPx, baseType, baseDimensions) => {
+    const mine = modelMovementRadiusPx(baseMm, baseType, baseDimensions) * 1.0;
+    const reach = mine + maxR + minGapPx + 1.0;
+    if (!(ok(pos.x) && ok(pos.y) && ok(reach))) return positionCollidesWithDeployed(pos, baseMm, obstacles, minGapPx, baseType, baseDimensions);
+    const hits = (i: number): boolean => dist(pos, obstacles[i].position) < mine + radii[i] + minGapPx;
+    for (const i of loose) if (hits(i)) return true;
+    if (reach < 0) return false;
+    const x0 = Math.floor((pos.x - reach) / cell);
+    const x1 = Math.floor((pos.x + reach) / cell);
+    const y0 = Math.floor((pos.y - reach) / cell);
+    const y1 = Math.floor((pos.y + reach) / cell);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const b = cells.get(`${x},${y}`);
+        if (b !== undefined) for (const i of b) if (hits(i)) return true;
+      }
+    }
+    return false;
+  };
+}
+
 /** _resolve_formation_collisions: spiral each colliding / incoherent position to a free coherent spot. */
 export function resolveFormationCollisions(c: AiContext, positions: readonly V[], baseMm: number, deployed: readonly Obstacle[], zone: ZoneBounds,
   baseType: unknown = 'circular', baseDimensions: unknown = {}): V[] {
@@ -278,9 +330,11 @@ export function resolveFormationCollisions(c: AiContext, positions: readonly V[]
     resolved.push(p);
     placed.push({ position: p, base_mm: b, base_type: baseType, base_dimensions: baseDimensions });
   };
+  // positionCollidesWithDeployed over deployed + placed: the fixed deployed models through the grid.
+  const deployedHits = obstacleGrid(deployed);
+  const collides = (p: V): boolean => deployedHits(p, b, 1.0, baseType, baseDimensions) || positionCollidesWithDeployed(p, b, placed, 1.0, baseType, baseDimensions);
   for (const pos of positions) {
-    const all = deployed.concat(placed);
-    if (!positionCollidesWithDeployed(pos, b, all, 1.0, baseType, baseDimensions) && coherentWith(pos)) {
+    if (!collides(pos) && coherentWith(pos)) {
       place(pos);
       continue;
     }
@@ -293,7 +347,7 @@ export function resolveFormationCollisions(c: AiContext, positions: readonly V[]
         let cand = vec(pos.x + Math.cos(angle) * ringRadius, pos.y + Math.sin(angle) * ringRadius);
         cand = vec(clamp(cand.x, zone.min_x + margin, zone.max_x - margin), cand.y);
         cand = vec(cand.x, clamp(cand.y, zone.min_y + margin, zone.max_y - margin));
-        if (!positionCollidesWithDeployed(cand, b, all, 1.0, baseType, baseDimensions) && coherentWith(cand)) {
+        if (!collides(cand) && coherentWith(cand)) {
           place(cand);
           found = true;
           break;

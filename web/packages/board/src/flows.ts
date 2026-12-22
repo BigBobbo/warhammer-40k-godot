@@ -1,0 +1,307 @@
+// Engine-facing helpers for the board's phase flows (plan Phase 5.3). Pure:
+// they read the engine State / call engine queries and build engine actions;
+// the DOM layer (interact.ts) only decides WHEN to call them.
+//
+//   MOVEMENT  whole-unit drags as BEGIN_* + STAGE_MODEL_MOVE (bodyguard and
+//             attached characters, model_source_unit_id) + CONFIRM_UNIT_MOVE
+//   SHOOTING  eligible targets (RulesEngine.get_eligible_targets), the
+//             controller's quick-assign plan (preview/shooting) as ASSIGN_TARGET
+//   CHARGE    eligible charge targets (charge queries), the charge move as
+//             APPLY_CHARGE_MOVE per_model_paths + COMPLETE_UNIT_CHARGE
+//   FIGHT     pile-in / consolidate movements ({index | charId:index -> pos}),
+//             the fighter's melee weapon ids for ASSIGN_ATTACKS
+//   windows   the pending stratagem window (phase_state.base._window_pending)
+//   results   dice rows from dispatch results; the follow-up a result asks for
+
+import type { EngineContext } from '@w40k/engine/engine';
+import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
+import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
+import { getEligibleTargets } from '@w40k/engine/targeting';
+import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
+
+type Dict = { [key: string]: any };
+
+export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+
+/** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
+export type ModelFilter = ReadonlySet<string> | null | undefined;
+const pick = (only: ModelFilter, unitId: string, m: Dict): boolean => !only || only.has(`${unitId}/${String(m.id)}`);
+
+const alive = (u: Dict | undefined): Dict[] => (Array.isArray(u?.models) ? u!.models : []).filter((m: Dict) => m && m.alive !== false && m.position);
+
+/** The unit a click / drag on `unitId` acts for: an attached character acts through its bodyguard. */
+export function actingUnit(state: Dict, unitId: string): string {
+  const u = state.units?.[unitId];
+  const bg = u?.attached_to;
+  return typeof bg === 'string' && bg !== '' && state.units?.[bg] ? bg : unitId;
+}
+
+/** Attached character ids of a bodyguard. */
+export function attachedCharacters(state: Dict, unitId: string): string[] {
+  const ids = state.units?.[unitId]?.attachment_data?.attached_characters;
+  return Array.isArray(ids) ? ids.map(String).filter((id) => state.units?.[id]) : [];
+}
+
+// ------------------------------------------------------------------ MOVEMENT
+
+export type BeginMove = 'BEGIN_NORMAL_MOVE' | 'BEGIN_ADVANCE' | 'BEGIN_FALL_BACK';
+
+/** The move in progress for a unit (MovementPhase.active_moves), or null. */
+export function activeMove(state: Dict, unitId: string): Dict | null {
+  const m = state.phase_state?.movement?.active_moves?.[unitId];
+  return m && typeof m === 'object' ? m : null;
+}
+
+/**
+ * A whole-unit drag: `begin` (none when a move is already in progress), a
+ * STAGE_MODEL_MOVE per alive model of the unit and of its attached characters
+ * (model_source_unit_id), leading model first (no model is staged onto a
+ * team-mate that has not moved yet), then CONFIRM_UNIT_MOVE.
+ */
+export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter): Dict[] {
+  if (!state.units?.[unitId]) return [];
+  const beginType: BeginMove | null = begin === true ? 'BEGIN_NORMAL_MOVE' : begin === false ? null : begin;
+  const rows: Array<{ src: string; m: Dict }> = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) for (const m of alive(state.units[id])) if (pick(only, id, m)) rows.push({ src: id, m });
+  const proj = (m: Dict) => Number(m.position.x) * dx + Number(m.position.y) * dy;
+  rows.sort((a, b) => proj(b.m) - proj(a.m));
+  const out: Dict[] = [];
+  if (beginType) out.push({ type: beginType, actor_unit_id: unitId });
+  for (const { src, m } of rows) {
+    const payload: Dict = { model_id: String(m.id), dest: [Number(m.position.x) + dx, Number(m.position.y) + dy], rotation: Number(m.rotation ?? 0) };
+    if (src !== unitId) payload.model_source_unit_id = src;
+    out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
+  }
+  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  return out;
+}
+
+// ------------------------------------------------------------------ SHOOTING
+
+/** The active shooter (ShootingPhase.active_shooter_id), '' when none. */
+export function activeShooter(state: Dict): string {
+  return String(state.phase_state?.shooting?.active_shooter_id ?? '');
+}
+
+/** RulesEngine.get_eligible_targets for the shooter: target unit ids. */
+export function shootingTargets(ctx: EngineContext, state: Dict, shooterId: string): string[] {
+  if (!shooterId) return [];
+  return Object.keys(getEligibleTargets(shooterId, state as never, previewEnv(ctx, state).targeting as never));
+}
+
+/** ShootingController quick-assign ("All → target") as ASSIGN_TARGET actions; [] when the target is not eligible. */
+export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId: string, targetId: string): Dict[] {
+  const plan = planBulkAssign(ctx, state, shooterId, targetId, { mode: 'quick_assign', validate: shootingAssignValidator(ctx, state) });
+  return (plan?.payloads ?? []).map((p) => ({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: p }));
+}
+
+// ------------------------------------------------------------------ CHARGE
+
+/** Enemy units the unit may declare a charge against (ChargePhase eligible targets). */
+export function chargeTargets(ctx: EngineContext, state: Dict, unitId: string): string[] {
+  return Object.keys(eligibleTargetsForUnit(chargeEnv(ctx, state as never), unitId, Number(state.meta?.active_player ?? 0)));
+}
+
+/** A whole-unit charge move: APPLY_CHARGE_MOVE (straight per-model paths) + COMPLETE_UNIT_CHARGE. */
+export function chargeMoveActions(state: Dict, unitId: string, dx: number, dy: number, only?: ModelFilter): Dict[] {
+  const paths: Dict = {};
+  for (const m of alive(state.units?.[unitId])) if (pick(only, unitId, m)) paths[String(m.id)] = [[Number(m.position.x), Number(m.position.y)], [Number(m.position.x) + dx, Number(m.position.y) + dy]];
+  return [
+    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } },
+    { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId },
+  ];
+}
+
+// ------------------------------------------------------------------ FIGHT
+
+/** PILE_IN / CONSOLIDATE of the whole unit (+ attached characters) by (dx, dy): movements keyed index / charId:index. */
+export function fightMoveAction(state: Dict, type: 'PILE_IN' | 'CONSOLIDATE', unitId: string, dx: number, dy: number, only?: ModelFilter): Dict {
+  const movements: Dict = {};
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) {
+    const models = Array.isArray(state.units?.[id]?.models) ? state.units[id].models : [];
+    models.forEach((m: Dict, i: number) => {
+      if (!m || m.alive === false || !m.position || !pick(only, id, m)) return;
+      movements[id === unitId ? String(i) : `${id}:${i}`] = { x: Number(m.position.x) + dx, y: Number(m.position.y) + dy };
+    });
+  }
+  return { type, actor_unit_id: unitId, unit_id: unitId, movements };
+}
+
+/** The fighter's melee weapon ids (RulesEngine.get_unit_melee_weapons names -> _generate_weapon_id), first-seen order. */
+export function meleeWeaponIds(ctx: EngineContext, state: Dict, unitId: string): Array<{ id: string; name: string }> {
+  const work = structuredClone(state); // get_unit_melee_weapons resolves loadouts in place
+  const per = getUnitMeleeWeapons(unitId, work as never, (ctx.data as Dict).loadout);
+  const seen = new Map<string, string>();
+  for (const names of Object.values(per)) for (const n of names as unknown[]) {
+    const name = String(n);
+    const id = generateWeaponId(name, 'Melee');
+    if (!seen.has(id)) seen.set(id, name);
+  }
+  return [...seen].map(([id, name]) => ({ id, name }));
+}
+
+// ------------------------------------------------------------------ windows
+
+export interface PendingWindowView {
+  player: number;
+  windowId: string;
+  offers: Array<{ stratagemId: string; name: string; cp: number; text: string; targets: string[] }>;
+}
+
+/** The stratagem window waiting for a human decision, or null. */
+export function pendingWindow(state: Dict): PendingWindowView | null {
+  const p = state.phase_state?.base?._window_pending;
+  if (!p || typeof p !== 'object' || !p.window_id) return null;
+  const offers = (Array.isArray(p.offers) ? p.offers : []).map((o: Dict) => ({
+    stratagemId: String(o.stratagem_id ?? ''),
+    name: String(o.name ?? o.stratagem_id ?? ''),
+    cp: Number(o.cp_cost ?? 0),
+    text: String(o.effect_text ?? ''),
+    targets: (Array.isArray(o.targets) ? o.targets : []).map((t: unknown) => (t && typeof t === 'object' ? String((t as Dict).unit_id ?? '') : String(t))).filter((t: string) => t !== ''),
+  }));
+  return { player: Number(p.player ?? 0), windowId: String(p.window_id), offers };
+}
+
+export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string): Dict {
+  return { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+}
+
+export function declineWindowAction(w: PendingWindowView): Dict {
+  return { type: 'DECLINE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId };
+}
+
+// ------------------------------------------------------------------ results
+
+/** Actions the board never dispatches as offered: the overlay variants it replaces with an engine resolution. */
+export function asDispatchable(a: Dict): Dict | null {
+  if (a.type === 'ASSIGN_ATTACKS_UI') return null; // the fight UI's own step (the board assigns with ASSIGN_ATTACKS)
+  if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves (engine allocation)' };
+  return a;
+}
+
+/** What a dispatch result asks for next that the available-actions list does not offer: the re-roll prompt (awaiting_reroll), the Epic Challenge prompt (trigger_epic_challenge), ShootingController's sequence dialog (sequential_pause). */
+export function resultFollowUps(result: Dict | undefined, actor: string): Dict[] {
+  if (result?.awaiting_reroll) {
+    return [
+      { type: 'USE_COMMAND_REROLL', actor_unit_id: actor, description: 'Use a Command Re-roll (1 CP)' },
+      { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: actor, description: 'Keep the roll' },
+    ];
+  }
+  if (result?.trigger_epic_challenge) {
+    const unit = String(result.epic_challenge_unit_id ?? actor);
+    const player = Number(result.epic_challenge_player ?? 0);
+    return [
+      { type: 'USE_EPIC_CHALLENGE', unit_id: unit, player, description: 'Epic Challenge (1 CP)' },
+      { type: 'DECLINE_EPIC_CHALLENGE', unit_id: unit, player, description: 'No Epic Challenge' },
+    ];
+  }
+  if (!result?.sequential_pause) return [];
+  const remaining = Array.isArray(result.remaining_weapons) ? result.remaining_weapons : [];
+  return remaining.length === 0
+    ? [{ type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: actor, description: 'Complete shooting for this unit' }]
+    : [{ type: 'CONTINUE_SEQUENCE', actor_unit_id: actor, description: `Next weapon (${remaining.length} left)` }];
+}
+
+export interface DiceRow {
+  context: string;
+  label: string;
+  rolls: number[];
+  detail: string;
+}
+
+/** The dice of a dispatch result (shooting / charge / fight `dice` arrays), flattened for the dice panel. */
+export function diceRows(result: Dict | undefined): DiceRow[] {
+  const out: DiceRow[] = [];
+  const add = (d: Dict): void => {
+    if (!d || typeof d !== 'object') return;
+    const rolls = (Array.isArray(d.rolls_raw) ? d.rolls_raw : Array.isArray(d.rolls) ? d.rolls : []).map(Number);
+    const parts: string[] = [];
+    if (d.threshold !== undefined) parts.push(`need ${d.threshold}`);
+    if (d.successes !== undefined) parts.push(`${d.successes} success${Number(d.successes) === 1 ? '' : 'es'}`);
+    if (d.total !== undefined) parts.push(`total ${d.total}`);
+    if (d.wounds !== undefined) parts.push(`${d.wounds} wounds`);
+    if (d.message) parts.push(String(d.message));
+    out.push({ context: String(d.context ?? ''), label: String(d.unit_name ?? d.weapon_name ?? d.weapon_id ?? ''), rolls, detail: parts.join(' · ') });
+  };
+  for (const d of Array.isArray(result?.dice) ? result!.dice : []) add(d);
+  for (const w of Array.isArray(result?.weapon_results) ? result!.weapon_results : []) for (const d of Array.isArray(w?.dice) ? w.dice : []) add(d);
+  return out;
+}
+
+// ------------------------------------------------------------------ decisions
+
+/** A decision_required event (stratagem windows are shown from the pending window instead). */
+export interface Decision {
+  kind: string;
+  player: number;
+  data: Dict;
+}
+
+const DECISION_LABELS: { [kind: string]: string } = {
+  command_reroll: 'Command Re-roll?',
+  ability_reroll: 'Re-roll (ability)?',
+  fire_overwatch: 'Fire Overwatch?',
+  rapid_ingress: 'Rapid Ingress?',
+  heroic_intervention: 'Heroic Intervention?',
+  tank_shock: 'Tank Shock?',
+  saves: 'Saves to roll',
+  secondary_interaction: 'Secondary mission choice',
+  coherency_removal: 'Remove models for coherency',
+  acrobatic_escape: 'Acrobatic Escape?',
+  end_turn_redeploy: 'Redeploy at the end of the turn?',
+  card_action: 'Card action',
+  codex_reactive_move: 'Reactive move?',
+  epic_challenge: 'Epic Challenge?',
+};
+
+export function decisionLabel(kind: string): string {
+  return DECISION_LABELS[kind] ?? kind.replace(/_/g, ' ');
+}
+
+/** The decision_required events of a step (not the stratagem windows: the pending-window prompt covers those). */
+export function decisionsFrom(events: readonly Dict[] | undefined): Decision[] {
+  return (events ?? []).filter((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window').map((e) => ({ kind: String(e.kind), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict }));
+}
+
+const ANSWERS: { [kind: string]: string[] } = {
+  command_reroll: ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL'],
+  ability_reroll: ['USE_ABILITY_REROLL', 'DECLINE_ABILITY_REROLL'],
+  fire_overwatch: ['USE_FIRE_OVERWATCH', 'DECLINE_FIRE_OVERWATCH'],
+  rapid_ingress: ['USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS'],
+  heroic_intervention: ['USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'],
+  tank_shock: ['USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'],
+  saves: ['ALLOCATE_SAVES'],
+  acrobatic_escape: ['DECLINE_ACROBATIC_ESCAPE'],
+  end_turn_redeploy: ['CONFIRM_REDEPLOY', 'SKIP_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY'],
+  card_action: ['RESOLVE_CARD_ACTION', 'SKIP_CARD_ACTION'],
+  coherency_removal: ['REMOVE_MODEL_FOR_COHERENCY'],
+};
+
+/**
+ * The answers to a decision the engine accepts now: the available actions of
+ * the kind's types first, else actions built from the event's data (Godot's
+ * dialogs build them the same way: unit_id / player from the signal payload).
+ */
+export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, available: readonly Dict[], d: Decision): Dict[] {
+  const types = ANSWERS[d.kind] ?? [];
+  const fromList = available.filter((a) => types.includes(String(a.type))).map((a) => (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES' ? asDispatchable(a)! : a));
+  const unit = d.data.unit_id ?? d.data.vehicle_unit_id;
+  const built = types.filter((t) => !fromList.some((a) => a.type === t)).map((t) => {
+    const a: Dict = { type: t, player: d.player };
+    if (t === 'ALLOCATE_SAVES') return { type: t, payload: {} };
+    if (unit !== undefined) {
+      a.actor_unit_id = String(unit);
+      a.unit_id = String(unit);
+    }
+    return a;
+  });
+  const label = (t: string): string =>
+    t === 'USE_COMMAND_REROLL' ? 'Use a Command Re-roll (1 CP)' : t === 'DECLINE_COMMAND_REROLL' ? 'Keep the roll' : t === 'ALLOCATE_SAVES' ? 'Roll saves' : /^(USE|CONFIRM|RESOLVE)_/.test(t) ? 'Yes' : /^(DECLINE|SKIP)_/.test(t) ? 'No' : t.replace(/_/g, ' ').toLowerCase();
+  return [...fromList, ...built].map((a) => ({ ...a, description: label(String(a.type)) })).filter((a) => {
+    try {
+      return validate(a).valid;
+    } catch {
+      return false;
+    }
+  });
+}

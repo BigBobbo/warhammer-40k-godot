@@ -12,6 +12,7 @@
     "./sources": "./src/sources.ts",
     "./session": "./src/session.ts",
     "./calc-table": "./src/calc-table.ts",
+    "./testing/calc-engine-scenario": "./src/testing/calc-engine-scenario.ts",
     "./whatif.css": "./src/whatif.css",
     "./board": "./src/board.ts",
     "./bundle": "./src/bundle.ts",
@@ -22,6 +23,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "dev": "vite demo",
     "test:e2e": "node scripts/e2e.ts",
+    "test:browser-engine": "node scripts/browser-calc-scenario.ts",
     "test:e2e:ai": "node scripts/e2e-ai.ts"
   },
   "dependencies": {

@@ -42,13 +42,31 @@ for (const file of files) {
     const src = fromBundle(raw, file);
     const ctx = engineContextFor(src);
     const decisions: Obj[] = raw.ai_window_decisions ?? [];
-    const states = statesAt(raw, decisions.map((d) => ({ actions: Number(d.next_action_index), events: Number(d.phase_events_before) })));
+    const states = statesAt(raw, decisions.flatMap((d) => [
+      { actions: Number(d.next_action_index), events: Number(d.phase_events_before) },
+      { actions: Number(d.next_action_index) + 1, events: Number(d.phase_events_before) },
+    ]));
     const n = { windows: 0, offers: 0, uses: 0 };
     for (const d of decisions) {
       const state: Obj = structuredClone(states.get(`${d.next_action_index}:${d.phase_events_before}`)!);
       const player = Number(d.player);
       const wid = String(d.window_id);
       const wctx: Obj = structuredClone(d.ctx ?? {});
+      // The state is Godot's before the step in which the window opened, but the window opened
+      // mid-action, after that action's damage: the models the window context records as
+      // destroyed (destroyed_unit_ids = units that lost models) are dead when Godot builds the
+      // offers. Take their alive / current_wounds from the state after the action (first needed in
+      // g39 seq 35: the Stompa's shot wipes Thunderwolf Cavalry Beta, so IMPETUOSITY cannot target it).
+      const after: Obj | undefined = states.get(`${Number(d.next_action_index) + 1}:${d.phase_events_before}`);
+      for (const id of (wctx.destroyed_unit_ids ?? []) as string[]) {
+        const now = (after?.units?.[id]?.models ?? []) as Obj[];
+        ((state.units?.[id]?.models ?? []) as Obj[]).forEach((m, i) => {
+          if (now[i] && now[i].alive === false) {
+            m.alive = false;
+            m.current_wounds = now[i].current_wounds;
+          }
+        });
+      }
       const where = `${file} seq ${d.seq} ${wid} P${player}`;
       const isSw = (o: Obj): boolean => SW_DISPATCHER.handles(getStratagem(ctx, state, String(o.stratagem_id ?? '')));
       const rec = (d.offers as Obj[]).filter(isSw);
@@ -85,7 +103,9 @@ for (const file of files) {
 }
 
 test('Space Wolves window oracle: the recorded SW uses were all replayed', () => {
-  // g25 / g26 / g28 / g30: 6 IMPETUOSITY + 6 CO-ORDINATED STRIKE uses (counted from ai_window_decisions).
-  assert.equal(totals.uses, 12, JSON.stringify(totals));
+  // The 2.1.0 replay-astartes corpus (12 bundles, 8 with a Space Wolves army): 22 recorded
+  // IMPETUOSITY / CO-ORDINATED STRIKE uses (counted from ai_window_decisions; the 2.0.0 milestone-1
+  // corpus, g25-g30 + g32, had 12).
+  assert.equal(totals.uses, 22, JSON.stringify(totals));
   assert.ok(totals.windows > 0 && totals.offers >= totals.windows, JSON.stringify(totals));
 });
