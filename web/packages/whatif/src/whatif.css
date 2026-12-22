@@ -29,3 +29,50 @@
 .wi-key { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
 .wi-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 #whatif-trace ol { max-height: 240px; overflow: auto; }
+
+/* Option builder: the mini board (board.ts) next to the grouped legal actions. */
+.wi-build-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+#whatif-board-help { flex: 1 1 100%; }
+.wi-build-grid > .wi-legal:only-child { grid-column: 1 / -1; }
+.wi-legal { display: grid; gap: 8px; max-height: 420px; overflow: auto; align-content: start; }
+.wi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wi-group .title { font-weight: 600; margin-bottom: 4px; }
+.wi-group[data-group="unit"] { padding: 6px; border-radius: 8px; background: var(--surface-3); }
+.wi-board-wrap { display: grid; gap: 6px; }
+.wi-board { display: block; width: 100%; height: auto; max-height: 520px; border-radius: 8px; background: #e9e6dc; touch-action: manipulation; }
+.wi-board-bg { fill: transparent; cursor: crosshair; }
+.wi-zone { opacity: .16; pointer-events: none; }
+.wi-zone.p1 { fill: var(--series-1, #3987e5); }
+.wi-zone.p2 { fill: #d03b3b; }
+.wi-terrain { fill: #8a8478; opacity: .45; stroke: #5c574d; stroke-width: 3; pointer-events: none; }
+.wi-obj .range { fill: none; stroke: #b8962e; stroke-width: 4; stroke-dasharray: 12 10; pointer-events: none; }
+.wi-obj .marker { fill: #b8962e; pointer-events: none; }
+.wi-unit circle { stroke: #fff; stroke-width: 3; }
+.wi-unit.p1 circle { fill: var(--series-1, #3987e5); }
+.wi-unit.p2 circle { fill: #d03b3b; }
+.wi-unit:not(.pick) { opacity: .75; }
+.wi-unit.pick { cursor: pointer; }
+.wi-unit.pick:hover circle { stroke: var(--text-primary); }
+.wi-unit.sel circle { stroke: #ffcf33; stroke-width: 8; }
+.wi-ghost { fill: none; stroke-width: 4; stroke-dasharray: 8 6; pointer-events: none; }
+.wi-ghost.p1 { stroke: var(--series-1, #3987e5); }
+.wi-ghost.p2 { stroke: #d03b3b; }
+.wi-trail { stroke: var(--text-muted); stroke-width: 3; stroke-dasharray: 6 6; pointer-events: none; }
+
+/* Phone: one column, the table scrolls sideways, touch-sized controls. */
+@media (max-width: 640px) {
+  .wi-build-grid { grid-template-columns: 1fr; }
+  .wi-board { max-height: 60vh; }
+  .wi-opt .row { flex-wrap: wrap; row-gap: 6px; }
+  .wi-opt .row > b { flex-basis: 100%; }
+  .wi-run { gap: 8px; }
+  .wi-run label { flex: 1 1 45%; }
+  .wi-run input.sel { width: 100%; }
+  .wi-run .btn.primary, .wi-run .btn { flex: 1 1 100%; min-height: 44px; }
+  #whatif-results { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #whatif-stats { min-width: 560px; }
+  .wi-legal { max-height: none; }
+  .chip { min-height: 40px; }
+}
+.wi-src .wi-action { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wi-src .wi-action input.sel { width: 96px; }

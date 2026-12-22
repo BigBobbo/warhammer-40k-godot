@@ -24,6 +24,7 @@ import { Phase, UnitStatus } from '../../state/schema.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
 import { openStratagemWindowBothPlayers } from '../../engine/windows/queue.ts';
 import { getPendingStratagemWindowDecider } from '../../engine/windows/state.ts';
+import { reactiveMoveGate } from './reactive-normal.ts';
 import { checkAllObjectives } from '../../missions/control.ts';
 import { clearScatterTurnTracking, onMovementPhaseEnd, onMovementPhaseStart } from '../../abilities/unit.ts';
 import { onPhaseEnd as strategemPhaseEnd } from '../../stratagems/effects.ts';
@@ -212,8 +213,13 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
     if (!type.startsWith('DEBUG_')) return invalid(`Waiting for Player ${Math.trunc(Number(snap.defender ?? 0))} to allocate the FIRE OVERWATCH wounds (05.03)`);
   }
   const l = ml(state);
-  if (!type.startsWith('DEBUG_') && (Object.keys(l._ork11e_reactive_move ?? {}).length > 0 || Object.keys(l._ork11e_assault_disembark ?? {}).length > 0)) {
-    return unported(Mv.CODEX_ORKS, 'MovementPhase._ork11e_followup_gate', type);
+  // MovementPhase._ork11e_followup_gate: a human follow-up owns the phase.
+  if (!type.startsWith('DEBUG_')) {
+    const rmGate = reactiveMoveGate(state, action);
+    if (rmGate !== null && !rmGate.valid) return rmGate;
+    if (rmGate === null && Object.keys(l._ork11e_assault_disembark ?? {}).length > 0) {
+      return unported(Mv.CODEX_ORKS, 'MovementPhase._ork11e_followup_gate (READIED BRAWLERS assault disembark)', type);
+    }
   }
   switch (type) {
     case 'BEGIN_NORMAL_MOVE':

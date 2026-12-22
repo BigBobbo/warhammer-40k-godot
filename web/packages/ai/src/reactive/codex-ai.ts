@@ -13,8 +13,7 @@
 import { NotPortedError } from '../context.ts';
 import type { AiContext } from '../context.ts';
 import { get, type Dict } from '../gd.ts';
-import { CUSTODES_CODEX_AI } from './codex/custodes.ts';
-import { ORK_DISPATCHER, custodes, orks } from '@w40k/engine/codex';
+import { CUSTODES_DISPATCHER, ORK_DISPATCHER, custodes, orks } from '@w40k/engine/codex';
 
 /** The codex dispatcher a stratagem belongs to (by its marker effect), with its AI API. */
 export interface CodexStratAi {
@@ -31,6 +30,17 @@ export interface CodexStratAi {
 export const ORK_CODEX_AI: CodexStratAi = {
   aiKind: (_c, strat) => ORK_DISPATCHER.aiKind(strat),
   aiScore: (c, strat, player, tid, windowId, ctx) => ORK_DISPATCHER.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, strat, player, tid, windowId, ctx),
+};
+
+/**
+ * CustodesCodex11e.ai_kind / ai_score (CustodesCodex11e.gd:172-183): delegated
+ * to the engine's Custodes stratagem dispatcher, which holds every group's
+ * port (Z4: src/codex/custodes/stratagems — Fight, Shooting, Movement, Other;
+ * 'utility' / 0 when no group, 0 when not implemented).
+ */
+export const CUSTODES_CODEX_AI: CodexStratAi = {
+  aiKind: (_c, strat) => CUSTODES_DISPATCHER.aiKind(strat),
+  aiScore: (c, strat, player, tid, windowId, ctx) => CUSTODES_DISPATCHER.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, strat, player, tid, windowId, ctx),
 };
 
 /**
