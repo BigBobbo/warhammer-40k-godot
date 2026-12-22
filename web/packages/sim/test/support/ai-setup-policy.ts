@@ -50,6 +50,16 @@ function available(ctx: EngineContext, state: State, phase: number): Obj[] {
     case Phase.ROLL_OFF: return rollOffAvailableActions(state);
     case Phase.DEPLOYMENT: return deploymentAvailableActions(state);
     case Phase.FIRST_TURN_ROLLOFF: return firstTurnAvailableActions(state).map((a) => ({ ...a, player: Number(state.meta.active_player) }));
+    // FIGHT / SCORING: the registered handler's get_available_actions (the AI fight / scoring
+    // deciders need them to propose END_FIGHT / END_SCORING). COMMAND - CHARGE keep [] : with
+    // their actions the AI Command decider reaches SecondaryMissionManager.is_initialized
+    // (NOT-PORTED, AI side) and the Movement / Shooting / Charge deciders make a play-out
+    // run for minutes.
+    case Phase.FIGHT:
+    case Phase.SCORING: {
+      const h = ctx.registry.get(phase) as { availableActions?: (c: EngineContext, s: State) => Obj[] } | undefined;
+      return h?.availableActions ? h.availableActions(ctx, state) : [];
+    }
     default: return [];
   }
 }
