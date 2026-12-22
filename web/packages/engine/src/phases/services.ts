@@ -5,13 +5,17 @@
 // src/rules/transports.ts) can be plugged in through ctx.services unchanged;
 // every method takes the live `state` first (Godot read GameState globally).
 //
-// The defaults below either are faithful ports of trivially pure helpers, or
-// throw UnportedRuleError: a game that actually needs the rule stops with a
-// clear reason instead of a guess.
+// The defaults below delegate to the ported modules (CharacterAttachmentManager
+// and TransportManager: src/rules/attachments.ts, src/rules/transports.ts,
+// checked against Godot by test/transports-attachments.test.ts), or throw
+// UnportedRuleError (FactionAbilityManager, 2.8): a game that actually needs
+// the rule stops with a clear reason instead of a guess.
 
 import type { Dict } from './state-types.ts';
 import type { EngineContext } from '../engine/context.ts';
 import { unported } from './unported.ts';
+import { attachmentRole, canAttach, enhancementCanLeadExtras } from '../rules/attachments.ts';
+import { getAttachedUnitGroup, hasRequiredKeywords, unitCapacityCost } from '../rules/transports.ts';
 
 type State = { [key: string]: any };
 
@@ -52,8 +56,6 @@ export interface RulesServices {
   FactionAbilityManager: FactionAbilityManagerPort;
 }
 
-const ATTACH = '2.5 attachments (CharacterAttachmentManager)';
-const TRANSPORT = '2.5 transports (TransportManager)';
 const FAM = '2.8 FactionAbilityManager';
 
 /** FactionAbilityManager.REDEPLOY_ENHANCEMENTS names (FactionAbilityManager.gd:2004). */
@@ -93,37 +95,24 @@ export const DEFAULT_SERVICES: RulesServices = Object.freeze({
   CharacterAttachmentManager: Object.freeze({
     get_enhancement_can_lead_extras(ctx: EngineContext, state: State, character: Dict): string[] {
       // OrkEnhancements11e.leader_extras + SWEnhancements11e.leader_extras (codex hooks; [] when none registered).
-      return (ctx.codex.concat('leader_extras', { ctx, state }, character) as unknown[]).map(String);
+      return enhancementCanLeadExtras({ ctx, state }, character).map(String);
     },
-    can_attach(_ctx: EngineContext, _state: State, character_id: string, bodyguard_id: string): { valid: boolean; reason?: string } {
-      return unported(ATTACH, `CharacterAttachmentManager.can_attach(${character_id}, ${bodyguard_id})`);
+    can_attach(ctx: EngineContext, state: State, character_id: string, bodyguard_id: string): { valid: boolean; reason?: string } {
+      return canAttach({ ctx, state }, character_id, bodyguard_id);
     },
-    attachment_role(_ctx: EngineContext, _state: State, character: Dict): string {
-      return unported(ATTACH, `CharacterAttachmentManager.attachment_role(${String(character?.id ?? '')})`, 'needs UnitAbilities.has_datasheet_ability (2.1)');
+    attachment_role(ctx: EngineContext, state: State, character: Dict): string {
+      return attachmentRole({ ctx, state }, character);
     },
   }),
   TransportManager: Object.freeze({
-    // Pure and 15 lines (TransportManager.gd:28-46): ported here so attached units
-    // deploy/embark as one before 2.5 lands; session L's module replaces it.
-    get_attached_unit_group(_ctx: EngineContext, state: State, unit_id: string): string[] {
-      const units = state.units ?? {};
-      const unit = units[unit_id];
-      if (unit === undefined || unit === null || Object.keys(unit).length === 0) return [unit_id];
-      let root = unit_id;
-      const at = unit.attached_to;
-      if (at !== undefined && at !== null && String(at) !== '' && Object.prototype.hasOwnProperty.call(units, String(at))) root = String(at);
-      const group = [root];
-      for (const c of units[root]?.attachment_data?.attached_characters ?? []) {
-        const cid = String(c);
-        if (cid !== root && !group.includes(cid) && Object.prototype.hasOwnProperty.call(units, cid)) group.push(cid);
-      }
-      return group;
+    get_attached_unit_group(ctx: EngineContext, state: State, unit_id: string): string[] {
+      return getAttachedUnitGroup({ ctx, state }, unit_id);
     },
-    _get_unit_capacity_cost(_ctx: EngineContext, _state: State, unit: Dict): number {
-      return unported(TRANSPORT, `TransportManager._get_unit_capacity_cost(${String(unit?.id ?? '')})`);
+    _get_unit_capacity_cost(ctx: EngineContext, state: State, unit: Dict, transport: Dict): number {
+      return unitCapacityCost({ ctx, state }, unit, transport);
     },
-    _has_required_keywords(_ctx: EngineContext, _state: State, unit: Dict): boolean {
-      return unported(TRANSPORT, `TransportManager._has_required_keywords(${String(unit?.id ?? '')})`);
+    _has_required_keywords(_ctx: EngineContext, _state: State, unit: Dict, required_keywords: unknown[]): boolean {
+      return hasRequiredKeywords(unit, required_keywords);
     },
   }),
   FactionAbilityManager: Object.freeze({
