@@ -30,6 +30,20 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { nearestObjectivePos } from '../eval/shoot-range.ts';
 import { computeMovementTowardTarget } from '../move/compute.ts';
 
+/**
+ * The counter / skip-list resets of AIPlayer._on_phase_changed (:1074-1088):
+ * the phase action counter and the failed deploy / reinforcement / transport /
+ * disembark lists start empty in every phase. (The thinking / signal wiring of
+ * that handler is UI and driver-loop plumbing.)
+ */
+export function onPhaseChangedResets(m: AiContext['mem']): void {
+  m.driver.currentPhaseActions = 0;
+  m.driver.failedDeployUnitIds.length = 0;
+  m.driver.failedReinforcementUnitIds.length = 0;
+  m.driver.failedTransportIds.length = 0;
+  m.caches.failedDisembarkUnitIds.length = 0;
+}
+
 /** NetworkIntegration.route_action result as the driver reads it. */
 export interface RouteResult {
   success: boolean;
@@ -197,7 +211,8 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
   let result = tryStageAndConfirm(c, player, unitId, destinations, description, origin, unitName, get(decision, '_ai_model_waypoints', {}) as Dict, io);
   if (result === 'success') return true;
 
-  const unitFresh = get(get(io.snapshot(), 'units', {}), unitId, {}) as Dict;
+  // Held across the re-begin submits below (Godot reads its snapshot copy): copy the unit (driver snapshots may be live views).
+  const unitFresh = structuredClone(get(get(io.snapshot(), 'units', {}), unitId, {})) as Dict;
   const moveStat = gdFloat(get(get(get(unitFresh, 'meta', {}), 'stats', {}), 'move', 6));
   for (const scale of [0.75, 0.5, 0.25]) {
     drv.currentPhaseActions += 1;

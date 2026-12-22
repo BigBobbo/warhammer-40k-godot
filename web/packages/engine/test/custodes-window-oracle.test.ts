@@ -58,6 +58,10 @@ for (const url of files) {
       if (k !== key) {
         key = k;
         cur = structuredClone(states.get(k)!);
+      }
+      {
+        // a window opened inside a phase change (also later in the same step: END_MOVEMENT's
+        // movement_phase_end window, then the Shooting phase_start windows under one key)
         const prev = Number(cur.meta.phase);
         const now = Number(d.phase);
         if (prev !== now) {

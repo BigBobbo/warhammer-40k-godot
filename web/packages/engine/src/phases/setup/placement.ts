@@ -10,11 +10,11 @@
 import type { EngineContext, State } from '../../core/registry.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { makeShape, shapesOverlapPx } from '../../geometry/bases.ts';
-import type { GeomModel } from '../../geometry/bases.ts';
-import { clamp, dist, f, toIn, vec } from '../../compat/f32.ts';
+import type { GeomModel, PxModel } from '../../geometry/bases.ts';
+import { clamp, dist, f, toIn, vec, ZERO } from '../../compat/f32.ts';
 import type { Point, V } from '../../compat/f32.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
-import { DEFAULT_BOARD, modelsOverlap, outsideBoard } from '../../geometry/measure.ts';
+import { DEFAULT_BOARD, outsideBoard } from '../../geometry/measure.ts';
 import { pointToLineDistancePx, whollyWithinPx } from '../../geometry/polygon.ts';
 import { overlapsAnyWall } from '../../geometry/terrain.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
@@ -110,7 +110,22 @@ export function modelOutsideBoard(pos: V, model: Dict): boolean {
 
 /** Measurement.models_overlap(m1, m2) for state model dicts (px positions). */
 export function modelsOverlapPx(m1: Dict, m2: Dict): boolean {
-  return modelsOverlap(geomModel(m1), geomModel(m2));
+  // = modelsOverlap(geomModel(m1), geomModel(m2)) without the two dict copies: the same
+  // px -> inch -> px chain (coercePos, toIn, float32 * 40) prepModel runs on the copies.
+  const a = prepFromState(m1);
+  const b = prepFromState(m2);
+  return shapesOverlapPx(a.shape, a.pos, a.rot, b.shape, b.pos, b.rot);
+}
+
+/** prepModel(geomModel(m)) for a state model dict (position px), field for field. */
+function prepFromState(m: Dict): PxModel {
+  const p = m.position;
+  let pos: V = ZERO;
+  if (p !== null && p !== undefined) {
+    const q = pxToPoint(coercePos(p));
+    pos = { x: f(q.x * 40), y: f(q.y * 40) };
+  }
+  return { pos, rot: (m as GeomModel).rotation ?? 0.0, shape: makeShape(m as GeomModel) };
 }
 
 /** AttackSequence.check_unit_coherency({models}) for state model dicts (px positions). */

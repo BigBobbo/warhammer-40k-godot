@@ -9,4 +9,4 @@ export { recordedPathAssist, residualAssist } from './assist.ts';
 export type { Assist, AssistLogEntry } from './assist.ts';
 export { replaySegments, replayPhaseSegments, phaseSegments, formatSegment, parsePhase, SEGMENT_PHASE_ORDER } from './segments.ts';
 export type { SegmentEntry, SegmentOptions, SegmentReport, SegmentStatus, ExitCheck } from './segments.ts';
-export { applyTokenLoadoutStamping, nodeLoadoutContext } from './godot-ui-effects.ts';
+export { nodeLoadoutContext, applyTokenLoadoutStamping } from './godot-ui-effects.ts';

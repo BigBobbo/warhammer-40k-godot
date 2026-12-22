@@ -1,0 +1,6 @@
+{
+  "//": "Strict type check of the Node AI-lab runner (npx tsc -p tools/ai-lab). Node APIs come from @w40k/ai's node shim, as in the packages.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "types": [] },
+  "include": ["../../packages/ai/types/*.d.ts", "*.ts"]
+}
