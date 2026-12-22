@@ -1,7 +1,7 @@
 // Exact prefilters in front of the engine's per-piece terrain scans (perf only; every answer is the
 // engine's). The AI asks the engine the same terrain questions thousands of times per decision
-// (can_move_through_11e for every candidate path, the charge terrain penalty for every candidate
-// destination). The engine converts and tests every piece on each call. These helpers hand it only
+// (can_move_through_11e for every candidate path; the charge terrain penalty has AI2's own filter,
+// eval/terrain-reject.ts). The engine converts and tests every piece on each call. These helpers hand it only
 // the pieces that could contribute, so every dropped piece is one the engine provably skips:
 //   - an edge crossing (Geometry2D.segment_intersects_segment) needs the segment within the polygon's
 //     bbox grown by its longest edge + 1 px (the 1e-5 near-collinear slack bounds a hit to one edge
@@ -132,15 +132,6 @@ export function piecesForMoveThrough(features: readonly TerrainPiece[], a: V, b:
     }
     const pad = baseExtentPx > 0 ? baseExtentPx + 2.0 : p.edgePad;
     if (segmentNearBox(a, b, p.box, pad)) out.push(p.piece);
-  }
-  return out;
-}
-
-/** The pieces the charge terrain penalty might count for a -> b (px): crossed, or containing an end. */
-export function piecesForChargePenalty(features: readonly TerrainPiece[], a: V, b: V): TerrainPiece[] {
-  const out: TerrainPiece[] = [];
-  for (const p of preparePieces(features)) {
-    if (!p.measured || segmentNearBox(a, b, p.box, p.edgePad) || pipMayHit(a, p.box) || pipMayHit(b, p.box)) out.push(p.piece);
   }
   return out;
 }

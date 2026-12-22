@@ -1,5 +1,5 @@
-// move/terrain-prefilter.ts: the pieces handed to the engine's can_move_through_11e and charge terrain
-// penalty must give exactly the engine's answer over all pieces. Fuzzed over the terrain of every
+// move/terrain-prefilter.ts: the pieces handed to the engine's can_move_through_11e must give exactly
+// the engine's answer over all pieces. Fuzzed over the terrain of every
 // recorded codex-free game's initial board: short and long segments anywhere, near and through
 // pieces, from vertices and polygon edges, centre line and swept bases of every shape, keyword sets
 // that pass dense terrain or not, FLY and not.
@@ -8,12 +8,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { canMoveThrough11e, chargeTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
+import { canMoveThrough11e, type TerrainPiece } from '@w40k/engine/geometry';
 import { PhaseRegistry, createContext, type State } from '@w40k/engine/core';
 import { createAiContext } from '../src/context.ts';
 import { createAiMemory } from '../src/memory.ts';
 import { vec, type V } from '@w40k/engine/compat';
-import { piecesForChargePenalty, piecesForMoveThrough } from '../src/move/terrain-prefilter.ts';
+import { piecesForMoveThrough } from '../src/move/terrain-prefilter.ts';
 import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './support/setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- recorded JSON
@@ -54,11 +54,10 @@ function segments(pieces: readonly TerrainPiece[]): [V, V][] {
   return out;
 }
 
-test('terrain prefilter: can_move_through_11e and the charge penalty answer as over all pieces', () => {
+test('terrain prefilter: can_move_through_11e answers as over all pieces', () => {
   const files = readdirSync(REPLAY_DIR).filter((f) => f.startsWith('cf_') && f.endsWith('.json.gz')).sort();
   assert.ok(files.length >= 4);
   let blocked = 0;
-  let penalised = 0;
   let dropped = 0;
   let checked = 0;
   for (const f of files) {
@@ -84,18 +83,8 @@ test('terrain prefilter: can_move_through_11e and the charge penalty answer as o
           checked++;
         }
       }
-      const keptP = piecesForChargePenalty(pieces, a, z);
-      for (const kw of KWS) {
-        for (const fly of [false, true]) {
-          const all = chargeTerrainPenalty(ai, zi, fly, kw, pieces);
-          const some = chargeTerrainPenalty(ai, zi, fly, kw, keptP);
-          assert.ok(Object.is(some, all), `${f}: charge penalty ${JSON.stringify([a, z, kw, fly])} ${some} vs ${all}`);
-          if (all > 0) penalised++;
-        }
-      }
     }
   }
   assert.ok(blocked > 500, `blocked ${blocked}`);
-  assert.ok(penalised > 500, `penalised ${penalised}`);
   assert.ok(dropped > checked / 10, `the prefilter drops pieces (${dropped})`);
 });

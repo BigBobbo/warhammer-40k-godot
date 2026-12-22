@@ -36,7 +36,6 @@ import {
   stateTerrainPieces,
 } from '@w40k/engine/missions';
 import type { V } from '@w40k/engine/compat';
-import { piecesForChargePenalty } from './move/terrain-prefilter.ts';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
 import { findFactionStratagemByName } from '@w40k/engine/stratagems';
 import { orks } from '@w40k/engine/codex';
@@ -368,8 +367,7 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
   const r = 'R (movement / terrain movement / engagement)' as const;
   return {
     calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
-    // Only the pieces the engine could count (move/terrain-prefilter.ts): the same sum, in the same order.
-    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => chargeTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), piecesForChargePenalty(features(), from, to)),
+    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => chargeTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
     getTerrainAtPosition: (pos) => {
       for (const piece of features()) {
         const poly = (piece.polygon ?? []).map((p) => ({ x: Math.fround(p.x * 40), y: Math.fround(p.y * 40) }));
