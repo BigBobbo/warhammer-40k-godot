@@ -93,3 +93,10 @@ test('available actions: engine lists for CHARGE (per unit); MOVEMENT via the ha
   if (am.via === 'handler') assert.ok(Array.isArray(am.actions));
   else assert.deepEqual([am.available, am.via], [false, 'none']);
 });
+
+test('LiveSession is a BoardSession (the interface BoardUI drives; networked adapters implement it too)', () => {
+  const s: import('../src/index.ts').BoardSession = liveSessionFromBundle(B, engineTables(), K);
+  assert.equal(s.canUndo, true);
+  assert.equal(s.pending, false);
+  assert.equal(s.dispatch({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_PROSECUTORS_A' }).success, true);
+});

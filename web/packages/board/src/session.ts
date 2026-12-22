@@ -39,7 +39,41 @@ export interface Verdict {
 
 const clone = <T>(v: T): T => structuredClone(v);
 
-export class LiveSession {
+/** What a dispatch reports back: a networked session may only know it was sent (success, no result yet). */
+export interface DispatchOutcome {
+  success: boolean;
+  error?: string;
+  result?: Dict;
+}
+
+/**
+ * What BoardUI drives: LiveSession (in-process engine) or an adapter over a
+ * networked game (@w40k/net: the room applies the actions; `pending` while
+ * results are in flight, no undo). The UI re-renders on every change it makes
+ * and when the host calls BoardUI.render() (e.g. on each room result).
+ */
+export interface BoardSession {
+  readonly state: Dict;
+  /** The engine context the UI queries with (available actions, targets, validate / trial); a networked session's scratch context. */
+  readonly ctx: EngineContext;
+  readonly hash: number;
+  readonly phase: number;
+  readonly history: readonly HistoryEntry[];
+  validate(action: Dict): Verdict;
+  trial(actions: Dict[]): Verdict;
+  dispatch(action: Dict): DispatchOutcome;
+  /** valid = applied (local) or sent (networked: the state changes when the results arrive). */
+  dispatchAll(actions: Dict[]): Verdict;
+  undo(n?: number): void;
+  /** false: no undo (networked); default true. */
+  readonly canUndo?: boolean;
+  /** true while sent actions have not come back. */
+  readonly pending?: boolean;
+}
+
+export class LiveSession implements BoardSession {
+  readonly canUndo = true;
+  readonly pending = false;
   readonly entry: Dict;
   readonly entryHash: number;
   state: Dict;

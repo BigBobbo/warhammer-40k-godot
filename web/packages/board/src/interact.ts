@@ -11,7 +11,7 @@
 
 import { actionsForUnit, availableActionsFor, describeAction } from './actions.ts';
 import { unitMoveActions } from './move.ts';
-import type { LiveSession, Verdict } from './session.ts';
+import type { BoardSession, Verdict } from './session.ts';
 import { esc, renderBoardSvg } from './svg.ts';
 
 type Dict = { [key: string]: any };
@@ -21,7 +21,8 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 export interface BoardUIOptions {
   board: HTMLElement;
   panel: HTMLElement;
-  session: LiveSession;
+  /** LiveSession, or any BoardSession (e.g. a networked adapter). */
+  session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
   /** Called after every state change (dispatch / undo). */
@@ -59,7 +60,7 @@ export class BoardUI {
     this.render();
   }
 
-  get session(): LiveSession {
+  get session(): BoardSession {
     return this.opts.session;
   }
 
@@ -70,6 +71,7 @@ export class BoardUI {
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
     board.dataset.history = String(this.session.history.length);
+    board.dataset.pending = String(this.session.pending === true);
     this.#highlight();
     if (this.last && !this.last.dispatched && this.last.unitId === this.selected) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict);
     this.#panel();
@@ -81,7 +83,7 @@ export class BoardUI {
   }
 
   undo(): void {
-    if (this.session.history.length === 0) return;
+    if (this.session.history.length === 0 || this.session.canUndo === false) return;
     // A unit move is BEGIN + STAGE x n + CONFIRM: undo back to before its BEGIN.
     const h = this.session.history;
     let j = h.length - 1;
@@ -265,7 +267,7 @@ export class BoardUI {
     const av = availableActionsFor(s.ctx, st);
     const out: string[] = [];
     out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}</div>`);
-    out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) <button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button></div>`);
+    out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.selected) {
       const u = st.units?.[this.selected];
       const name = String(u?.meta?.display_name ?? u?.meta?.name ?? this.selected);
@@ -281,7 +283,7 @@ export class BoardUI {
     } else out.push('<div class="hint">Click a unit.</div>');
     if (this.last) {
       const v = this.last.verdict;
-      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `Moved ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal move: ${esc(v.reason)}`}</div>`);
+      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal move: ${esc(v.reason)}`}</div>`);
     }
     if (s.history.length) {
       out.push('<details open><summary>History</summary><ol id="history">');
