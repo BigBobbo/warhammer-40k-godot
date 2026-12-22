@@ -3,7 +3,7 @@
 // the driver must play the cf_g01 setup reproducibly through the sim.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runPlayout } from '../src/index.ts';
+import { KeyedSeedSource, runPlayout } from '../src/index.ts';
 import { AiDriverMissingError, createAiGameScenario } from '../src/ai-game.ts';
 import { bundleInitialState } from './support/ai-setup-policy.ts';
 
@@ -20,4 +20,10 @@ test('AI4 driver scenario: rejects clearly without AI4; with AI4, plays reproduc
   const a = runPlayout(sc, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true, maxActions: 400 });
   assert.ok(a.trace!.some((t) => t.action.type === 'CONFIRM_FIRST_TURN'), 'reached the battle');
   assert.deepEqual(runPlayout(sc, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true, maxActions: 400 }), a);
+  // installAi on every context the scenario creates: a what-if option's own actions (dispatched
+  // before the driver exists) are answered by the AI (windows, in-action decisions, secondary cards).
+  const ctx = sc.createContext(new KeyedSeedSource(4001), root);
+  assert.ok(ctx.windowDecider, 'window decider installed');
+  assert.ok(ctx.decider, 'in-action decider installed');
+  assert.ok(ctx.services.SecondaryInteractionResponder, 'Command-phase secondary responder installed');
 });

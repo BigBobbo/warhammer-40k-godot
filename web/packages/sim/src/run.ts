@@ -202,9 +202,11 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       return r;
     };
     // Policy mode: a rejected action is undone. Returns true when the action went through.
+    let lastRejection = '';
     const step = (action: Action, isChoice: boolean, policy: Policy | null): boolean => {
       const r = send(action, isChoice);
       if (!r.success) {
+        lastRejection = String(r.error ?? r.failure ?? '');
         undo(state, r);
         policy?.feedback?.(action, { success: false, error: r.error });
         return false;
@@ -295,12 +297,12 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         legal: () => (legal ??= scenario.legalActions ? scenario.legalActions(ctx, state, player) : []),
       };
       const action = policy.decide(view);
-      if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}`; break; }
+      if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}${streak > 0 ? ` (every legal action rejected; last: ${lastRejection})` : ''}`; break; }
       if (step(action, false, policy)) { streak = 0; attempt = 0; }
       else {
         streak += 1;
         attempt += 1;
-        if (streak >= maxRejections) { stop = 'stuck'; error = `player ${player} (${policy.id}): ${streak} rejected actions in a row (last ${String(action.type)})`; break; }
+        if (streak >= maxRejections) { stop = 'stuck'; error = `player ${player} (${policy.id}): ${streak} rejected actions in a row (last ${String(action.type)}: ${lastRejection})`; break; }
       }
     }
   } catch (e) {
