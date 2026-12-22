@@ -337,6 +337,18 @@ g25–g32, one per pairing).
 - Results, per-game table and coverage: `batch-report-sm-sw.md` (summary in
   `batch-report.md`).
 
+### Extra games (session R1, 2026-12-22, exporter 2.1.0)
+
+- **g46–g49, g66–g69** (milestone `jetbike_sweeping_advance`): `40k/armies/adeptus_custodes.json`
+  (Guardians of the Throne, with the Shield-Captain on Dawneagle Jetbike, the only Sweeping
+  Advance unit) vs Orks / Space Wolves (`custodes_gott_*_2000_predeploy`). Only g68 recorded a
+  SWEEPING_ADVANCE (action 522); it is in `test/fixtures/replay-extra/` (IDENTICAL rerun,
+  recorded-mode exact). The other seven recorded no offer (the Jetbike did not fight or died).
+- **g50–g65** (milestone `ai1_smsw`): 2 more games per SM/SW pairing, fresh seeds 5050–5065,
+  for the AI parity measurement. All IDENTICAL reruns, recorded-mode exact. In
+  `test/fixtures/replay-ai-parity/` (16.2 MB, own MANIFEST.json; not scanned by the batch tests).
+  Recorded from 3c7ffc3 / cd699fc (game code identical: only batch-matrix.json differs).
+
 ### Non-JSON values in the state (inputs for the engine state schema)
 
 - `Vector2`: `board.objectives[].position`, `board.terrain[]/terrain_features[].position|size`,
