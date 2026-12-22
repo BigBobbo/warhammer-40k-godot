@@ -22,8 +22,8 @@ import { isTrackedState, stateEpoch, terrainVersion } from '../core/epoch.ts';
 import { distSq, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { gdFormat, str } from '../compat/format.ts';
-import { buildPairContext, buildPairContextPx, lineClear11ePx, lineOfSight11e, losShape, samplePointsPx } from '../geometry/los.ts';
-import { buildAreaGroupMap, categoryOf, modelTerrainKey, modelTerrainPx, obscuredByDense11e, piecesModelWithin, prepPieces } from '../geometry/terrain.ts';
+import { buildPairContext, buildPairContextPx, lineClear11ePx, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
+import { buildAreaGroupMap, registerStableTerrain, categoryOf, modelTerrainKey, modelTerrainPx, obscuredByDense11e, piecesModelWithin, prepPieces } from '../geometry/terrain.ts';
 import type { ModelTerrainPx, PxPiece, TerrainPiece } from '../geometry/terrain.ts';
 import type { GeomModel } from '../geometry/bases.ts';
 import type { PairContext11e } from '../geometry/los.ts';
@@ -91,14 +91,35 @@ function pieceBox(p: PxPiece): [number, number, number, number] | null {
   return x0 === Infinity ? null : [x0, y0, x1, y1];
 }
 
+/**
+ * The prepared terrain of a TRACKED state (core/epoch.ts), shared by every caller and kept
+ * until a new terrain array or terrainVersion; registered with geometry as stable terrain
+ * (prepPieces / buildAreaGroupMap / per-model piece flags reuse it).
+ */
+const sharedPrepared = new WeakMap<object, { raw: unknown[]; version: number; pt: PreparedTerrain }>();
+
 function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
   const raw = rawTerrain(board);
   if (raw === null) return NO_TERRAIN;
+  if (isTrackedState(board)) {
+    const version = terrainVersion(board);
+    const e = sharedPrepared.get(board);
+    if (e !== undefined && e.raw === raw && e.version === version) return e.pt;
+    const pieces = (raw as Dict[]).map(terrainPieceInches);
+    const px = prepPieces(pieces);
+    const pt: PreparedTerrain = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes: px.map(pieceBox) };
+    registerStableTerrain(pt.pieces, pt.px, pt.groupMap);
+    sharedPrepared.set(board, { raw, version, pt });
+    return pt;
+  }
   let hit = memo.terrain.get(raw);
   if (hit === undefined) {
     const pieces = (raw as Dict[]).map(terrainPieceInches);
     const px = prepPieces(pieces);
     hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes: px.map(pieceBox) };
+    // Built here and owned by the memo (never written): stable terrain for geometry too, so
+    // callers handed `pieces` (terrainOf: the AI's terrain port) reuse these px pieces.
+    registerStableTerrain(hit.pieces, hit.px, hit.groupMap);
     memo.terrain.set(raw, hit);
   }
   return hit;

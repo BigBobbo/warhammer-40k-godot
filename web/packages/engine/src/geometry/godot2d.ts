@@ -35,6 +35,41 @@ export function segmentIntersectsSegmentPx(fromA: V, toA: V, fromB: V, toB: V): 
   return { x: f(fromA.x + f(bx * abPos)), y: f(fromA.y + f(by * abPos)) };
 }
 
+/**
+ * Whether some edge i of `poly` (poly[i] -> poly[(i + 1) % n]) gives a TRUTHY
+ * segmentIntersectsSegmentPx(a, b, poly[i], poly[i + 1]) (non-null, and not the point (0, 0):
+ * GDScript Vector2 truthiness), in edge order. The segment a-b is the A side of every call, so
+ * its terms (b, abLen, bnx, bny) are computed once; each edge then runs the same float32 steps
+ * as segmentIntersectsSegmentPx: bit-identical, with no per-edge division or allocation.
+ */
+export function segmentTruthyHitsPolygonEdgePx(a: V, b: V, poly: readonly V[]): boolean {
+  const c = poly.length;
+  const bx = f(b.x - a.x);
+  const by = f(b.y - a.y);
+  const abLen = f(f(bx * bx) + f(by * by));
+  if (abLen <= 0) return false;
+  const bnx = f(bx / abLen);
+  const bny = f(by / abLen);
+  for (let i = 0; i < c; i++) {
+    const q = poly[i];
+    const r = poly[(i + 1) % c];
+    const cx = f(q.x - a.x);
+    const cy = f(q.y - a.y);
+    const dx = f(r.x - a.x);
+    const dy = f(r.y - a.y);
+    const ncy = f(f(cy * bnx) - f(cx * bny));
+    const ndy = f(f(dy * bnx) - f(dx * bny));
+    if ((ncy < NEG_EPS && ndy < NEG_EPS) || (ncy > EPS && ndy > EPS)) continue;
+    if (eqApprox(ncy, ndy)) continue;
+    const ncx = f(f(cx * bnx) + f(cy * bny));
+    const ndx = f(f(dx * bnx) + f(dy * bny));
+    const abPos = f(ndx + f(f(f(ncx - ndx) * ndy) / f(ndy - ncy)));
+    if (abPos < 0 || abPos > 1) continue;
+    if (f(a.x + f(bx * abPos)) !== 0 || f(a.y + f(by * abPos)) !== 0) return true;
+  }
+  return false;
+}
+
 const FAR_MUL: V = vec(1.221313, 1.512312);
 const BIG = f(1e20);
 
@@ -65,6 +100,123 @@ export function isPointInPolygonPx(p: V, poly: readonly V[]): boolean {
       n++;
       if (veqApprox(res, p)) return true;
     }
+  }
+  return (n & 1) === 1;
+}
+
+
+
+// ── prepared polygons ────────────────────────────────────────────────────
+//
+// isPointInPolygonPx runs segment_intersects_segment(poly[i], poly[i+1], p, further) per edge.
+// Everything but the query point is a per-polygon constant: `further`, and per edge A = poly[i],
+// b = poly[i+1] - A, abLen, bnx / bny (two divisions), and further's terms ndx / ndy. A prepared
+// polygon keeps them, computed by the SAME float32 operations on the SAME inputs, so the per-query
+// work (cx, cy, ncx, ncy, then the identical tests) gives bit-identical answers. Callers that own a
+// stable polygon (a prepared terrain piece, geometry/terrain.ts PxPiece) prepare it once and keep
+// it; isPointInPreparedPolygonPx checks the vertex snapshot first (Object.is per coordinate) and
+// answers from the plain loop if the points changed in place, so it is never stale.
+
+export interface PreparedPolygon {
+  /** Vertex snapshot: x0, y0, x1, y1, ... */
+  verts: Float64Array;
+  furtherX: number;
+  furtherY: number;
+  /** Per edge, EDGE_STRIDE values: ax, ay, bx, by, bnx, bny, ndx, ndy, abLen. */
+  edges: Float64Array;
+}
+const EDGE_STRIDE = 9;
+
+function snapshotMatches(pp: PreparedPolygon, poly: readonly V[]): boolean {
+  const v = pp.verts;
+  if (v.length !== poly.length * 2) return false;
+  for (let i = 0, j = 0; i < poly.length; i++, j += 2) {
+    const q = poly[i];
+    if (!Object.is(v[j], q.x) || !Object.is(v[j + 1], q.y)) return false;
+  }
+  return true;
+}
+
+/** The per-polygon constants of isPointInPolygonPx (null for fewer than 3 vertices). */
+export function preparePolygonPx(poly: readonly V[]): PreparedPolygon | null {
+  if (poly.length < 3) return null;
+  return preparePolygon(poly);
+}
+
+function preparePolygon(poly: readonly V[]): PreparedPolygon {
+  const c = poly.length;
+  const verts = new Float64Array(c * 2);
+  let fx = -BIG;
+  let fy = -BIG;
+  let ox = BIG;
+  let oy = BIG;
+  for (let i = 0; i < c; i++) {
+    const q = poly[i];
+    verts[2 * i] = q.x;
+    verts[2 * i + 1] = q.y;
+    fx = fx > q.x ? fx : q.x;
+    fy = fy > q.y ? fy : q.y;
+    ox = ox < q.x ? ox : q.x;
+    oy = oy < q.y ? oy : q.y;
+  }
+  const furtherX = f(fx + f(f(fx - ox) * FAR_MUL.x));
+  const furtherY = f(fy + f(f(fy - oy) * FAR_MUL.y));
+  const edges = new Float64Array(c * EDGE_STRIDE);
+  for (let i = 0; i < c; i++) {
+    const a = poly[i];
+    const t = poly[(i + 1) % c];
+    // segmentIntersectsSegmentPx(fromA = a, toA = t, fromB = p, toB = further): the terms without p.
+    const bx = f(t.x - a.x);
+    const by = f(t.y - a.y);
+    const abLen = f(f(bx * bx) + f(by * by));
+    const bnx = f(bx / abLen);
+    const bny = f(by / abLen);
+    const dx = f(furtherX - a.x);
+    const dy = f(furtherY - a.y);
+    const k = i * EDGE_STRIDE;
+    edges[k] = a.x;
+    edges[k + 1] = a.y;
+    edges[k + 2] = bx;
+    edges[k + 3] = by;
+    edges[k + 4] = bnx;
+    edges[k + 5] = bny;
+    edges[k + 6] = f(f(dx * bnx) + f(dy * bny));
+    edges[k + 7] = f(f(dy * bnx) - f(dx * bny));
+    edges[k + 8] = abLen;
+  }
+  return { verts, furtherX, furtherY, edges };
+}
+
+/** = isPointInPolygonPx(p, poly) for `pp` = preparePolygonPx(poly) (null: fewer than 3 vertices). */
+export function isPointInPreparedPolygonPx(p: V, poly: readonly V[], pp: PreparedPolygon | null): boolean {
+  if (pp === null || !snapshotMatches(pp, poly)) return isPointInPolygonPx(p, poly);
+  return pointInPrepared(p, pp);
+}
+
+/** isPointInPolygonPx(p, poly) on the prepared constants: the same float32 steps per edge. */
+function pointInPrepared(p: V, pp: PreparedPolygon): boolean {
+  const e = pp.edges;
+  const px = p.x;
+  const py = p.y;
+  let n = 0;
+  for (let k = 0; k < e.length; k += EDGE_STRIDE) {
+    if (e[k + 8] <= 0) continue; // abLen <= 0: segmentIntersectsSegmentPx returns null
+    const ax = e[k];
+    const ay = e[k + 1];
+    const bnx = e[k + 4];
+    const bny = e[k + 5];
+    const ndy = e[k + 7];
+    const cx = f(px - ax);
+    const cy = f(py - ay);
+    const ncy = f(f(cy * bnx) - f(cx * bny));
+    if ((ncy < NEG_EPS && ndy < NEG_EPS) || (ncy > EPS && ndy > EPS)) continue;
+    if (eqApprox(ncy, ndy)) continue;
+    const ndx = e[k + 6];
+    const ncx = f(f(cx * bnx) + f(cy * bny));
+    const abPos = f(ndx + f(f(f(ncx - ndx) * ndy) / f(ndy - ncy)));
+    if (abPos < 0 || abPos > 1) continue;
+    n++;
+    if (eqApprox(f(ax + f(e[k + 2] * abPos)), px) && eqApprox(f(ay + f(e[k + 3] * abPos)), py)) return true;
   }
   return (n & 1) === 1;
 }
