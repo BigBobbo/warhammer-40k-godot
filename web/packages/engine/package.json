@@ -20,7 +20,8 @@
     "./rules-modifiers": "./src/rules/index-modifiers.ts",
     "./rules": "./src/rules/index.ts",
     "./weapons": "./src/weapons/index.ts",
-    "./missions": "./src/missions/index.ts"
+    "./missions": "./src/missions/index.ts",
+    "./geometry": "./src/geometry/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
