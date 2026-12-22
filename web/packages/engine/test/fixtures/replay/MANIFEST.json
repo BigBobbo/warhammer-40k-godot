@@ -1,7 +1,7 @@
 {
  "format": "w40k-replay-batch-manifest",
  "version": 1,
- "description": "Every bundle of the replay batch (40k/tools/parity/batch-matrix.json), incl. the 4 codex-free (cf_) games. committed=true files are in this directory; the others are generated artefacts (parity-oracles D4): regenerate with the command below from the listed Godot commit, then check sha256. The codex-free games were recorded from 90691d7, whose game code is identical to b6275de. All 28 bundles are the exporter 2.1.0 re-recordings (records_phase_completions, recorded from a08ded1; game code identical); their 2.0.0 recordings are in ../replay-legacy-2.0/ (legacy_2_0 per entry). The 2.1.0 bundles are ~4% larger: the 18 committed bundles are 12.23 MB, 0.23 MB over the 12 MB plan budget, kept because the phase tests assert the corpus size (>=18 games, >=190 SCORING segments, >=10 CALL_WAAAGH segments); moving g20 to manifest-only (matchup covered by g09, no unique action type or stratagem) would restore the budget if the thresholds are lowered.",
+ "description": "Every bundle of the replay batch (40k/tools/parity/batch-matrix.json), incl. the 4 codex-free (cf_) games. committed=true files are in this directory; the others are generated artefacts (parity-oracles D4): regenerate with the command below from the listed Godot commit, then check sha256. The codex-free games were recorded from 90691d7, whose game code is identical to b6275de. All 28 bundles are the exporter 2.1.0 re-recordings (records_phase_completions, recorded from a08ded1; game code identical); their 2.0.0 recordings are in ../replay-legacy-2.0/ (legacy_2_0 per entry). The 2.1.0 bundles are ~4% larger: the 18 committed bundles are 12.23 MB, within the corpus budget, raised from 12 MB to 12.5 MB (coordinator, 2026-12-22) because the 2.1.0 recordings are ~4% larger and the phase tests assert the corpus size (>=18 games, >=190 SCORING segments, >=10 CALL_WAAAGH segments); moving g20 to manifest-only (matchup covered by g09, no unique action type or stratagem) would restore the budget if the thresholds are lowered.",
  "regenerate": "export PATH=\"$HOME/bin:$PATH\"; git checkout <git_commit>; godot --headless --path 40k --import; bash 40k/tools/parity/run_batch.sh --jobs=2 --only=<id> --out=<dir>  (bundle: <dir>/<id>.json.gz, written with gzip -9 -n)",
  "coverage_features_committed": 137,
  "coverage_features_all": 137,
@@ -791,5 +791,6 @@
     "file": "../replay-legacy-2.0/g24_ovc_take_and_hold_vs_priority_assets_3_4024.json.gz"
    }
   }
- ]
+ ],
+ "budget_mb": 12.5
 }

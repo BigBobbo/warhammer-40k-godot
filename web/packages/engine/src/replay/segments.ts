@@ -474,6 +474,15 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
         let cutLocal: State['phase_state'] | null = null;
         try {
           startPhase(wctx, warm);
+          // The rebuild starts from Godot's state AFTER the entry step L. Decisions Godot took in
+          // that transition which this restart does not re-open (COMMAND's phase_start windows:
+          // Godot's state already marks the command start resolved) are behind it: move the
+          // scripted decider to L's hash point (a re-opened one, e.g. FIGHT's fight_phase_start in
+          // its enter, has consumed its decision already). Before: g44 MOVEMENT#6/#8 rebuilt
+          // COMMAND with the decider still at #81 phase_start when command_phase_main opened.
+          const atL = decisionCursor(source, L);
+          const dec = (wctx as { windowDecider?: unknown }).windowDecider as { next?: number } | null | undefined;
+          if (dec && typeof dec.next === 'number' && atL !== undefined && dec.next < atL) dec.next = atL;
           opts.atHashPoint?.(warm, steps[L]);
           const counterOk = steps[L].rngCounterAfter === undefined || !wctx.seeds.testMode || wctx.seeds.counter === steps[L].rngCounterAfter;
           if (stateHash(warm) !== steps[L].hashAfter || !counterOk) {
