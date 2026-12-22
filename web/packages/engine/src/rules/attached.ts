@@ -39,7 +39,13 @@ export function attachedUnitTargetId(unitId: string, board: Dict): string {
   if (back !== null && back !== undefined && gdStr(back) !== '' && unitHasAliveModel(dictOr(get(units, gdStr(back), {})))) return gdStr(back);
   for (const otherId of Object.keys(units)) {
     if (otherId === unitId) continue;
-    if (attachedChars(dictOr(units[otherId])).includes(unitId) && unitHasAliveModel(dictOr(units[otherId]))) return otherId;
+    // = attachedChars(dictOr(units[otherId])).includes(unitId), without the default {} / [] per unit
+    // (perf, not in Godot): a unit with no own attachment_data dict / attached_characters key has [].
+    const other = units[otherId];
+    if (!isDict(other) || !Object.prototype.hasOwnProperty.call(other, 'attachment_data')) continue;
+    const ad = other.attachment_data;
+    if (!isDict(ad) || !Object.prototype.hasOwnProperty.call(ad, 'attached_characters')) continue;
+    if ((ad.attached_characters as unknown[]).includes(unitId) && unitHasAliveModel(other)) return otherId;
   }
   return unitId;
 }
