@@ -43,8 +43,12 @@ test('the four codex-free games are in the corpus', () => {
 
 const ok = (r: SegmentReport): boolean => r.status === 'exact' || r.status === 'exact_to_exit';
 
+// Since FIGHT (2.15, session Y6) is registered, the exit is checked against
+// Godot's FIGHT entry hash (both views), not just the exit check. With Y5c's
+// unrecorded-completion inference (the AI's unrecorded USE_HEROIC_INTERVENTION /
+// APPLY_HEROIC_INTERVENTION_MOVE, the move after the transition) all 40 are exact.
 for (const file of CF) {
-  test(`CHARGE segments are exact through the exit in ${file} (assisted SHOOTING exit)`, () => {
+  test(`CHARGE segments are exact through the exit in ${file} (assisted SHOOTING exit; FIGHT entry hash checked)`, () => {
     const source = load(file);
     const reps = replaySegments(source, Phase.CHARGE, { ...UI, assistUnportedEntry: true });
     assert.equal(reps.length, 10, 'ten Charge phases');
