@@ -192,6 +192,9 @@ export function restrictFightCandidates(env: HookEnv, player: number, candidates
 }
 
 
+/** SMCodexACombat.FLAG_FOD_MODE (:101): the engine's Fight On Death mode key (FightPhase). */
+const FOD_MODE_FLAG = 'ork11e_fod_mode';
+
 export function isFodMode(mode: string): boolean {
   return mode === FOD_MODE_WORTHY;
 }
@@ -230,7 +233,9 @@ export function registerSmCodex(codex: CodexHooks): CodexHooks {
   codex.register('disembark_range_ok', (env, id, rr, r) => disembarkRangeOk(env, id, rr, r), `${S}.disembark_range_ok`);
   codex.register('restrict_fight_candidates', (env, player, cands) => restrictFightCandidates(env, player, cands) as never, `${S}.restrict_fight_candidates`);
   codex.register('is_fod_mode', (_env, mode) => isFodMode(mode), `${S}.is_fod_mode`);
-  codex.register('fod_roll', (_env, id, idx) => fodRoll(id, idx), `${S}.fod_roll`);
+  // FightPhase.gd:3128-3137 calls each module's fod_roll only when that module's is_fod_mode(mode)
+  // holds; on the one `first` hook, answer only for a unit in A WORTHY DEATH's mode (Z5).
+  codex.register('fod_roll', (env, id, idx) => (isFodMode(gstr(env.state?.units?.[id]?.flags?.[FOD_MODE_FLAG] ?? '')) ? fodRoll(id, idx) : undefined), `${S}.fod_roll`);
   codex.register('on_action_begin', (env, actionType) => snareBaseline(env, actionType), `${S}.on_action_begin`);
   codex.register('on_action_applied', (env, phaseName) => snareDetect(env, phaseName), `${S}.on_action_applied`);
   return codex;
