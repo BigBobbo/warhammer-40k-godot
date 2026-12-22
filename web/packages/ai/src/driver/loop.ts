@@ -33,7 +33,7 @@ import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -232,6 +232,17 @@ export class AiDriver implements ScoutDriver {
     return out;
   }
 
+  /**
+   * Hear the events of an action another component dispatched on this driver's
+   * state (a local game's human seat, a host applying another seat's action):
+   * the same listeners submit() runs, so reactive prompts for this driver's
+   * seats are answered.
+   */
+  observe(r: DispatchResult): void {
+    this.#epoch += 1;
+    this.#handleEvents(r);
+  }
+
   /** PhaseManager.phase_action_taken / phase_changed listeners, then the phase signals the AI listens to. */
   #handleEvents(r: DispatchResult): void {
     for (const ev of r.events) {
@@ -308,12 +319,20 @@ export class AiDriver implements ScoutDriver {
       // AIPlayer never meets this case: it plays both seats).
       else if (this.o.aiSeats !== undefined && this.o.aiSeats(fp)) return 'idle';
     }
+    // Human seats (AIPlayer.is_ai_player over the GAME's seats): the AI idles while a human owns
+    // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
+    // resolves it. Never true in AI-vs-AI.
+    const gameAi = this.o.aiSeats ?? this.isAi;
+    if (humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
+    if (humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
     const rp = pendingReactiveWindowPlayer(this.state);
     if (rp > 0) {
       if (!this.isAi(rp)) return 'idle';
       if (rp !== acting) acting = rp;
     }
     if (!this.isAi(acting)) return 'idle';
+    // a when-drawn secondary interaction waits on a human's choice
+    if (humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
     if (this.mem.driver.currentPhaseActions >= MAX_ACTIONS_PER_PHASE) {
       this.#maxActionsEscape();
       return 'acted';
