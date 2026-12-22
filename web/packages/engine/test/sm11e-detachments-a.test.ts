@@ -16,21 +16,16 @@
 //   A. "edition 10: no detachment rule" — the JS engine is 11e only (§10.1).
 //   B. EnhancementRules11e bearer restrictions — data layer
 //      (src/data/army/enhancement-rules.ts), not this module.
-//   E. the real END_COMMAND (CommandPhase, 2.11 / Y2): the Command-phase-end
-//      hook it calls (on_command_phase_end) is driven directly.
-//   F. MovementPhase.get_unit_movement (2.12 / Y3): the move_bonus_inches hook
-//      it reads is checked; the real BEGIN_ADVANCE free re-roll dialog (Y3).
 //   G. FactionAbilityManager.unit_has_detachment_charge_reroll (unported 2.8
 //      manager): the charge_reroll_source hook it reads is checked;
 //      AIDecisionMaker.decide_window_stratagem (Phase 4).
-//   I. the real BEGIN_ADVANCE (Y3). Martial Paragon real melee: Godot asserts
-//      the static ledger is non-empty after the resolver ran; the TS resolver
-//      (attack/faction.ts sm11eRerollOneHit / Wound) calls reroll_one_consume
-//      with `each` and drops the returned ledger diffs (reported), so the check
-//      reads the resolver's dice ledger naming Martial Paragon instead.
-//   J. the real END_MOVEMENT (MovementPhase, Y3): on_movement_phase_end is
-//      driven directly.
 //   K. AIDecisionMaker (Phase 4): this module's ai_decide is checked.
+// Driven through the real phases (test/support/sm11e.ts phaseCtx: Command /
+// Movement handlers, every codex module): E END_COMMAND (Redoubtable heal),
+// F get_unit_movement + BEGIN_ADVANCE / USE_COMMAND_REROLL (Supercharged
+// Engines), I BEGIN_ADVANCE / DECLINE_COMMAND_REROLL (Wrath of the Chapter),
+// J END_MOVEMENT (Vanguard Ambushers). Martial Paragon reads the resolver's
+// reroll_one_used ledger, as Godot's check does.
 //   "Game Log line" checks read the module's debug-log line (GameEventLog is UI).
 
 import { test } from 'node:test';
@@ -42,6 +37,7 @@ import { resolveMeleeAttacks } from '../src/attack/melee.ts';
 import { resolveShoot } from '../src/attack/ranged.ts';
 import { snapShootingTargets11e } from '../src/attack/overwatch.ts';
 import { WoundModifier } from '../src/rules/modifiers.ts';
+import { unitMove } from '../src/rules/movement.ts';
 import { doctrineActive, isEngaged } from '../src/codex/astartes/common.ts';
 import { onCommandPhaseStart } from '../src/codex/astartes/doctrines.ts';
 import { CodexHooks } from '../src/codex/hooks.ts';
@@ -60,7 +56,7 @@ import { getAllWindowOffers, getWindowOffers } from '../src/stratagems/offers.ts
 import { useStratagem } from '../src/stratagems/use.ts';
 import { getWeaponProfile } from '../src/weapons/catalog.ts';
 import type { EngineContext } from '../src/engine/context.ts';
-import { applyDiffs, env, fac, flagsOf, loadFixture, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { act, applyDiffs, declineWindows, enterPhase, env, fac, flagsOf, loadFixture, phaseCtx, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
 
 const FIXTURE = 'sm11e_m2a_marines_active';
@@ -102,22 +98,9 @@ const logger = recordingLogger();
 let diceSeed = 11;
 const ctx: EngineContext = smCtx({
   logger,
-  codex: registerCodexModules(new CodexHooks(), [...CODEX_MODULES, D.registerSmDetachmentsA, registerSmDetachmentsB]).register(
-    'magna_pick_index',
-    // INJECTED: CustodesDetachments.magna_pick_index (CustodesDetachments.gd:597-605), owned by the
-    // Custodes port (session Z3) and not registered yet; RulesEngine.sm11e_reroll_one_hit / _wound
-    // use it to pick the die the SM single-die re-roll re-rolls.
-    (_env, evals, key) => {
-      for (let i = 0; i < evals.length; i++) {
-        const ev = evals[i] as Obj;
-        if (ev === null || typeof ev !== 'object' || Array.isArray(ev)) continue;
-        if (Boolean(ev[key] ?? false) || Boolean(ev.rerolled ?? false) || Boolean(ev.auto_fail_locked ?? false)) continue;
-        return i;
-      }
-      return -1;
-    },
-    'CustodesDetachments.magna_pick_index',
-  ),
+  // Every ported codex module (CODEX_MODULES includes Space Marines); the SM single-die re-roll
+  // picks its die with attack/faction.ts's port of CustodesDetachments.magna_pick_index.
+  codex: registerCodexModules(new CodexHooks()),
   stratagemRules: {
     make_rng: () => {
       const r = new GodotRng(BigInt(diceSeed));
@@ -380,15 +363,25 @@ test('E. Ironstorm — Auto-targeters, Gunnery Honours, Redoubtable heal', () =>
   assert.ok(mods(s, LANCER, DREAD, false, lprof).hit_plus, 'moved 3" or less: bonus');
   assert.ok(!mods(s, LANCER, DREAD, true, lprof).hit_plus, 'not melee');
   assert.ok(!mods(s, LANCER, DREAD, false, { name: 'x', keywords: ['HEAVY'] }).hit_plus, 'a weapon that already has [HEAVY] is not doubled');
-  // Redoubtable Machine Spirit — heals 1 at the end of your Command phase (the END_COMMAND hook).
+  // Redoubtable Machine Spirit — heals 1 at the end of your Command phase (real END_COMMAND).
   s = fresh();
   const rm = unitOf(s, REPULSOR).models[0];
   const full = Number(rm.wounds);
   rm.current_wounds = full - 3;
-  s.meta.phase = PHASE_COMMAND;
-  applyDiffs(s, ctx.codex.concat('on_command_phase_end', E(s), 1));
-  assert.equal(Number(unitOf(s, REPULSOR).models[0].current_wounds), full - 2, 'end of the Command phase: Redoubtable Machine Spirit healed 1 wound');
+  {
+    const pctx = phaseCtx({ logger });
+    s.meta.active_player = 1;
+    enterPhase(pctx, s, PHASE_COMMAND);
+    declineWindows(pctx, s);
+    assert.equal(Number(unitOf(s, REPULSOR).models[0].current_wounds), full - 3, 'not healed on entering the Command phase');
+    act(pctx, s, { type: 'SKIP_COMBAT_DOCTRINE', player: 1 });
+    const er = act(pctx, s, { type: 'END_COMMAND', player: 1 });
+    declineWindows(pctx, s, 4);
+    assert.ok(er.success && Number(s.meta.phase) === PHASE_MOVEMENT, `END_COMMAND accepted, the game is in the Movement phase: ${er.error ?? ''} phase ${s.meta.phase}`);
+    assert.equal(Number(unitOf(s, REPULSOR).models[0].current_wounds), full - 2, `END_COMMAND: Redoubtable Machine Spirit healed 1 wound (end result ${er.success} ${er.error ?? ''})`);
+  }
   assert.ok(logged('Redoubtable Machine Spirit'), 'the (Game Log) line');
+  s.meta.phase = PHASE_COMMAND;
   applyDiffs(s, D.onCommandPhaseEnd(E(s), 1));
   assert.equal(Number(unitOf(s, REPULSOR).models[0].current_wounds), full - 2, 'once per Command phase');
   s = fresh();
@@ -403,11 +396,42 @@ test('F. Stormlance — Lightning-fast Strike, Supercharged Engines, Auspex Tria
   assert.equal(ctx.codex.sum('move_bonus_inches', E(s), unitOf(s, OUTRIDERS)), 2.0, '... through the hook (MovementPhase.get_unit_movement)');
   assert.equal(D.moveBonusInches(s, unitOf(s, SPEEDER)), 2.0, 'Land Speeder (SPEEDER) +2" M');
   assert.equal(D.moveBonusInches(s, unitOf(s, INTER)), 0.0, 'Intercessors: no bonus');
-  setDets(s, ['Gladius Task Force']);
-  assert.equal(ctx.codex.sum('move_bonus_inches', E(s), unitOf(s, OUTRIDERS)), 0, 'without Stormlance: M unchanged');
+  {
+    const pctx = phaseCtx({ logger });
+    s.meta.active_player = 1;
+    enterPhase(pctx, s, PHASE_MOVEMENT);
+    const baseM = Number(unitOf(s, OUTRIDERS).meta.stats.move ?? 0);
+    const mvOf = (): number => unitMove({ ctx: pctx, state: s }, unitOf(s, OUTRIDERS));
+    assert.ok(Math.abs(mvOf() - (baseM + 2.0)) < 0.01, `MovementPhase.get_unit_movement: Outriders M + 2 (${mvOf()}, base ${baseM})`);
+    setDets(s, ['Gladius Task Force']);
+    assert.ok(Math.abs(mvOf() - baseM) < 0.01, `without Stormlance: M unchanged (${mvOf()})`);
+  }
   s = fresh();
   assert.equal(D.freeAdvanceRerollSource(s, unitOf(s, OUTRIDERS)), 'Supercharged Engines', 'Supercharged Engines: Outriders can re-roll advance rolls');
   assert.equal(D.freeAdvanceRerollSource(s, unitOf(s, SPEEDER)), '', 'Land Speeder (no enhancement, not TACTICUS): no re-roll');
+  // The real BEGIN_ADVANCE: a roll below 6 pauses on the free Supercharged Engines re-roll (no CP).
+  {
+    let gotFree = false;
+    for (let seed = 1; seed < 30 && !gotFree; seed++) {
+      s = fresh();
+      s.meta.active_player = 1;
+      const pctx = phaseCtx({ logger });
+      enterPhase(pctx, s, PHASE_MOVEMENT);
+      declineWindows(pctx, s, 6);
+      act(pctx, s, { type: 'BEGIN_ADVANCE', actor_unit_id: OUTRIDERS, player: 1, payload: { rng_seed: 300 + seed } });
+      // Stormlance's SUDDEN ONSLAUGHT (WP-M3a) opens unit_selected_to_move first: decline it.
+      declineWindows(pctx, s, 4);
+      const mvl = s.phase_state?.movement ?? {};
+      if (mvl._awaiting_reroll_decision === true && String(mvl._reroll_pending_data?.free_ability ?? '') === 'Supercharged Engines') {
+        gotFree = true;
+        const cpBefore = Number(s.players['1'].cp);
+        const rr = act(pctx, s, { type: 'USE_COMMAND_REROLL', player: 1 });
+        assert.ok(rr.success && Number(s.players['1'].cp) === cpBefore, `the free re-roll resolves (no CP): ${rr.error ?? ''} cp ${cpBefore} -> ${s.players['1'].cp}`);
+      }
+    }
+    assert.ok(gotFree, 'real advance roll below 6: the free Supercharged Engines re-roll is offered');
+  }
+  s = fresh();
   // Auspex Triangulation Shrines — phase_start card of your Shooting phase.
   enter(s, PHASE_SHOOTING);
   const pctx = { phase: 'shooting', window_id: 'phase_start' };
@@ -553,6 +577,26 @@ test('I. Tacticus — Wrath of the Chapter, Martial Paragon, Spearpoint War Lead
   let s = fresh();
   assert.equal(D.freeAdvanceRerollSource(s, unitOf(s, INTER)), 'Wrath of the Chapter', 'Wrath of the Chapter: Intercessors (TACTICUS) re-roll advance rolls');
   assert.equal(D.freeAdvanceRerollSource(s, unitOf(s, INFIL)), '', 'not the Infiltrators (PHOBOS)');
+  // The real BEGIN_ADVANCE (a roll of 6 offers only the Command Re-roll — try the next seed).
+  {
+    let got = false;
+    for (let seed = 1; seed < 30 && !got; seed++) {
+      s = fresh();
+      s.meta.active_player = 1;
+      const pctx = phaseCtx({ logger });
+      enterPhase(pctx, s, PHASE_MOVEMENT);
+      declineWindows(pctx, s, 6);
+      act(pctx, s, { type: 'BEGIN_ADVANCE', actor_unit_id: INTER, player: 1, payload: { rng_seed: 500 + seed } });
+      const mvl = s.phase_state?.movement ?? {};
+      if (mvl._awaiting_reroll_decision === true) {
+        got = String(mvl._reroll_pending_data?.free_ability ?? '') === 'Wrath of the Chapter';
+        const d = act(pctx, s, { type: 'DECLINE_COMMAND_REROLL', player: 1 });
+        assert.ok(d.success, `DECLINE_COMMAND_REROLL: ${d.error ?? ''}`);
+      }
+    }
+    assert.ok(got, 'real advance: the free Wrath of the Chapter re-roll is offered');
+  }
+  s = fresh();
   setDets(s, ['Gladius Task Force']);
   assert.equal(D.freeAdvanceRerollSource(s, unitOf(s, INTER)), '', 'without Tacticus: none');
   // Martial Paragon.
@@ -564,12 +608,17 @@ test('I. Tacticus — Wrath of the Chapter, Martial Paragon, Spearpoint War Lead
   moveTo(s, JUDICIAR, 12.2, 30.9);
   let found = false;
   for (let k = 1; k < 40; k++) {
-    if (diceText(melee(s, JUDICIAR, BOYZ, 'Executioner Relic Blade', 700 + k)).includes('Martial Paragon')) {
+    // D.reset_reroll_ledger(): a fresh copy per seed; the resolver spends the re-roll into its board's ledger.
+    const board = structuredClone(s);
+    const res = resolveMeleeAttacks(createAttackEnv(ctx, board, LOADOUT), { type: 'FIGHT', actor_unit_id: JUDICIAR, payload: { assignments: [{ attacker: JUDICIAR, target: BOYZ, weapon: 'Executioner Relic Blade' }] } }, board, new GodotRng(BigInt(700 + k)));
+    const spent = Object.keys(board.phase_state?.codex?.reroll_one_used ?? {});
+    if (spent.length > 0) {
+      assert.ok(diceText(res).includes('Martial Paragon'), `the resolver's dice ledger names Martial Paragon: ${diceText(res)}`);
       found = true;
       break;
     }
   }
-  assert.ok(found, 'real melee: Martial Paragon re-rolls a failed die (the resolver names it)');
+  assert.ok(found, 'real melee: Martial Paragon re-rolls a failed die (spent in the resolver: reroll_one_used ledger)');
   // Spearpoint War Leader.
   s = fresh();
   assert.ok(unitHasScout(ctx, s, APOTH), 'Spearpoint War Leader: the Apothecary has Scouts');
@@ -586,8 +635,14 @@ test('J. Phobos Shock Force — Vanguard Ambushers, Seal of Shrouding', () => {
   let s = fresh();
   ruinAround(s, 7.0, 38.0, 19.0, 44.0);
   assert.ok(D.unitIsHidden(E(s), unitOf(s, INFIL)), 'the Infiltrators (not shot) are hidden in the ruin');
-  enter(s, PHASE_MOVEMENT);
-  applyDiffs(s, ctx.codex.each('on_movement_phase_end', E(s), 1));
+  {
+    const pctx = phaseCtx({ logger });
+    s.meta.active_player = 1;
+    enterPhase(pctx, s, PHASE_MOVEMENT);
+    declineWindows(pctx, s, 6);
+    const r = act(pctx, s, { type: 'END_MOVEMENT', player: 1 });
+    assert.ok(r.success, `END_MOVEMENT accepted: ${r.error ?? ''}`);
+  }
   assert.equal(flagsOf(s, INFIL)[D.F_AMBUSH], D.turnStamp(s), `Vanguard Ambushers: hidden PHOBOS Infiltrators marked at the end of the Movement phase ${JSON.stringify(flagsOf(s, INFIL))}`);
   assert.ok(!Object.hasOwn(flagsOf(s, INTER), D.F_AMBUSH), 'not the Intercessors (not PHOBOS / not hidden)');
   assert.ok(!Object.hasOwn(flagsOf(s, LIB_PHOBOS), D.F_AMBUSH), 'not the Librarian in Phobos (not hidden)');

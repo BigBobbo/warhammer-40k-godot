@@ -447,6 +447,9 @@ export class AiDriver implements ScoutDriver {
     }
     decision.player = player;
     if (Object.hasOwn(decision, '_ai_player_override')) decision.player = gdInt(decision._ai_player_override);
+    // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
+    // export / the M1 game record's `decisions`) and the action-log entry, before routing.
+    this.#recordDecision(player, phase, snapshot, decision);
     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
     delete decision._ai_thinking_steps;
     delete decision._ai_decision_records;
@@ -457,6 +460,30 @@ export class AiDriver implements ScoutDriver {
     if (!result.success) this.#onFailure(player, decision, result, snapshot);
     else this.#onSuccess(player, decision, result);
     return 'acted';
+  }
+
+  /** AIPlayer.gd:2349-2380: the decision batch (ring of maxDecisionRecordBatches) and _append_action_log. */
+  #recordDecision(player: number, phase: number, snapshot: Dict, decision: Dict): void {
+    const d = this.mem.driver;
+    const records = get(decision, '_ai_decision_records', []);
+    if (Array.isArray(records) && records.length > 0) {
+      const meta = get(snapshot, 'meta', {}) as Dict;
+      d.allDecisionRecords.push({
+        round: get(meta, 'battle_round', get(snapshot, 'battle_round', 1)),
+        phase_name: (PHASE_DISPLAY_NAMES[phase] ?? 'unknown').toLowerCase(),
+        player,
+        records,
+        thinking_steps: get(decision, '_ai_thinking_steps', []),
+        actions: [{ type: get(decision, 'type', ''), description: get(decision, '_ai_description', '') }],
+      });
+      d.decisionBatchesTotal += 1;
+      // MEM-4: bound retained batches (oldest drop first)
+      while (d.allDecisionRecords.length > d.maxDecisionRecordBatches) {
+        d.allDecisionRecords.shift();
+        d.decisionRecordsDropped += 1;
+      }
+    }
+    appendActionLog(d, { phase, action_type: get(decision, 'type', ''), description: get(decision, '_ai_description', String(get(decision, 'type', 'unknown'))), player });
   }
 
   #onSuccess(player: number, decision: Dict, result: SubmitResult): void {
@@ -642,6 +669,22 @@ export class AiDriver implements ScoutDriver {
     const over = this.gameOver();
     const winner = over ? Number(this.state.meta?.winner ?? this.state.meta?.game_winner ?? 0) : null;
     return { stopped: over ? 'game_over' : 'max_steps', steps, submitted: this.submitted, accepted: this.accepted, winner };
+  }
+}
+
+/** AIPlayer.PHASE_DISPLAY_NAMES (:3793). */
+const PHASE_DISPLAY_NAMES: Readonly<Record<number, string>> = {
+  [Phase.FORMATIONS]: 'Formations', [Phase.DEPLOYMENT]: 'Deployment', [Phase.SCOUT]: 'Scout Moves', [Phase.ROLL_OFF]: 'Roll-Off',
+  [Phase.FIRST_TURN_ROLLOFF]: 'First-Turn Roll-Off', [Phase.COMMAND]: 'Command', [Phase.MOVEMENT]: 'Movement', [Phase.SHOOTING]: 'Shooting',
+  [Phase.CHARGE]: 'Charge', [Phase.FIGHT]: 'Fight', [Phase.SCORING]: 'Scoring', [Phase.MORALE]: 'Morale',
+};
+
+/** AIPlayer._append_action_log(entry): push, then drop the oldest beyond _max_action_log_entries. */
+export function appendActionLog(d: AiMemory['driver'], entry: Dict): void {
+  d.actionLog.push(entry);
+  while (d.actionLog.length > d.maxActionLogEntries) {
+    d.actionLog.shift();
+    d.turnStartLogIndex = Math.max(0, d.turnStartLogIndex - 1);
   }
 }
 
