@@ -8,6 +8,7 @@ import type { EngineContext, State } from '@w40k/engine/core';
 import { InProcessLink, KvRoomStore, RelayClientLink, RelayRoomHost, Room, TurnTimer } from '@w40k/net';
 import type { NetClient, RoomRecord, RoomStore, ServerMessage, SyncKv, WebSocketCtor } from '@w40k/net';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 type Logger = { info(msg: string): void; warn(msg: string): void };
 

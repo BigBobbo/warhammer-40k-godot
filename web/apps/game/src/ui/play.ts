@@ -21,6 +21,7 @@ import { loadAiData, localEffectFor } from './data.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

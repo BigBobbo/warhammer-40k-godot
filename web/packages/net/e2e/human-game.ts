@@ -10,6 +10,7 @@
 // restarted from SQLite. Asserts game end, equal final hashes on both pages and
 // the room, 0 desyncs; reports clicks vs assisted moves.
 //   node packages/net/e2e/human-game.ts [--out DIR]   (needs @w40k/ai's driver + @w40k/board + Y4's human save allocation)
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -19,7 +20,7 @@ import { fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
-import { nodeEngineData } from '../../engine/src/replay/node-data.ts';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { Room, stateHashes } from '../src/index.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
