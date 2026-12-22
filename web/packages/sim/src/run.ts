@@ -4,7 +4,7 @@
 // options): the same inputs give the same result, bit for bit, in any thread.
 
 import { dispatch, queries, startPhase, undo } from '@w40k/engine/core';
-import type { DispatchResult } from '@w40k/engine/core';
+import type { DispatchObserver, DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import type { GodotRng } from '@w40k/engine/rng';
@@ -29,6 +29,14 @@ export interface Choice {
    * luck vs decisions.
    */
   diceSeed?: number;
+  /**
+   * Godot's counter-scheme dice for this option's own actions AND the phase
+   * entry (opts.startPhase): a Godot recording's seed and its RulesEngine
+   * test-seed counter at the root. Replays a recorded turn with the rolls
+   * Godot made (where the engine's ported phases match Godot's). Takes
+   * precedence over diceSeed.
+   */
+  diceCounter?: { testModeSeed: number; counter: number };
 }
 
 export interface PlayoutOptions {
@@ -44,6 +52,8 @@ export interface PlayoutOptions {
   trace?: boolean;
   /** Include the final state hash (reproducibility checks). */
   hash?: boolean;
+  /** IN-PROCESS ONLY: read-only taps passed to every dispatch (and the scenario's start). Replay checks hash at observer.actionTaken. */
+  observer?: DispatchObserver;
   /**
    * IN-PROCESS ONLY (a function does not cross a worker boundary): called
    * after every successful dispatch with the live state (read-only) and the
@@ -171,7 +181,8 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       const slot = slotOf(state);
       const player = action.player !== undefined ? Number(action.player) : queries.activePlayer(state);
       seeds.setCursor(cursorOf(state, ordinals.get(slot) ?? 0));
-      const r = dispatch(ctx, state, action);
+      scenario.beforeDispatch?.(state);
+      const r = dispatch(ctx, state, action, opts.observer ? { observer: opts.observer } : {});
       if (!r.success) {
         rejected += 1;
         return r;
@@ -204,10 +215,14 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     const driverStarts = opts.startPhase === true && scenario.drive !== undefined;
     if (driverStarts && choice) throw new Error('a choice needs an entered state (startPhase with a choice is not supported in driver mode)');
     seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
-    if (opts.startPhase && !driverStarts) startPhase(ctx, state);
+    if (choice?.diceCounter) seeds.useGodotScheme(choice.diceCounter.testModeSeed, choice.diceCounter.counter);
+    if (opts.startPhase && !driverStarts) {
+      if (scenario.start) scenario.start(ctx, state, opts.observer);
+      else startPhase(ctx, state, opts.observer ? { observer: opts.observer } : {});
+    }
 
     if (choice) {
-      if (choice.diceSeed !== undefined) seeds.setBase(choice.diceSeed);
+      if (choice.diceSeed !== undefined && !choice.diceCounter) seeds.setBase(choice.diceSeed);
       for (const a of choice.actions) {
         const action = structuredClone(a) as Action;
         if (!step(action, true, null)) {
@@ -218,6 +233,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       }
       seeds.setBase(seed);
     }
+    seeds.useKeyed();
 
     if (stop === 'game_end' && scenario.drive) {
       // Driver mode: the scenario's driver (the AI4 AiDriver) owns dispatch and submits through env.dispatch.

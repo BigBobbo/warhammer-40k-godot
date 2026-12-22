@@ -118,12 +118,37 @@ export class KeyedSeedSource extends SeedSource {
 
   /** Seed the next generator would get, without consuming it. */
   override peekTestSeed(): number {
+    if (this.#godot !== null) return godotHash([this.#godot, BigInt(this.counter + 1)]);
     return toSeed(godotHash([this.#base, STREAM_DICE, ...this.#key, this.#draw + 1]));
   }
 
-  #nextSeed(): number {
-    this.#draw += 1;
+  #godot: bigint | null = null;
+
+  /**
+   * Godot's test-seed scheme (rng/seeds.ts SeedSource test mode: generator
+   * seed = hash([testModeSeed, ++counter]), one shared counter) until
+   * useKeyed(). With a recorded game's seed and its counter at a point, the
+   * next generators are exactly the ones Godot drew there (a Godot recording's
+   * "its dice"). `counter` then tracks Godot's counter.
+   */
+  useGodotScheme(testModeSeed: number | bigint, counter: number): void {
+    this.#godot = BigInt(testModeSeed);
+    this.counter = counter;
+  }
+
+  /** Back to position-keyed dice (the default). */
+  useKeyed(): void {
+    this.#godot = null;
+  }
+
+  get godotScheme(): boolean {
+    return this.#godot !== null;
+  }
+
+  #nextSeed(): number | bigint {
     this.counter += 1;
+    if (this.#godot !== null) return godotHash([this.#godot, BigInt(this.counter)]);
+    this.#draw += 1;
     return toSeed(godotHash([this.#base, STREAM_DICE, ...this.#key, this.#draw]));
   }
 

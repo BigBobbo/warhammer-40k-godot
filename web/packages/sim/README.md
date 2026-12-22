@@ -37,6 +37,18 @@ report.options[1].vsBaseline.vpMargin;    // paired (per-seed) difference vs the
 | `src/testing/mini.ts` | A synthetic mini game on the real pipeline: the engine's setup handlers + COMMAND…SCORING stand-ins (move to objective/cover, shoot with keyed dice, score, 5 rounds, engine game end) |
 | `scripts/bench.ts` | `npm run bench -w @w40k/sim -- --n 200 --options 3 --workers 0,1,2,4` |
 
+## Luck vs decisions on recorded games
+
+An option can replay a recorded turn with that game's own dice:
+- **sim recordings**: `Choice.diceSeed`. Dice are keyed by position, so the recording's seed reproduces its rolls.
+- **Godot recordings** (Node: `@w40k/sim/godot`):
+  - `godotPoints(source)` lists the phase entries;
+  - `godotRootAt(source, point, 'phase' | 'turn')` rebuilds Godot's state before the entry from the bundle's recorded writes (hash-checked), with its RNG counter, AI window-decision cursor and the recorded actions;
+  - `godotTurnChoices(root)` gives "as played, its dice" (`Choice.diceCounter`: Godot's counter scheme) and "as played, fresh dice";
+  - `godotRecordingScenario(source, root)` enters the phase as Godot did (`completeCurrentPhase`, Godot's token-loadout stamping, scripted window decisions).
+
+`test/godot-turn.test.ts`: every segment the engine's own segment replay reproduces is also reproduced through the sim, with Godot's hash after every action. Today that is 2 first-turn roll-off segments with dice. The battle phases are blocked upstream (missions, Y1). Fresh dice do not reproduce Godot. The continuation of a Godot turn (the play-outs after it) needs the battle phases and the AI driver.
+
 ## Policy mode and driver mode
 
 - **Policy mode** (`createPolicies`): the sim asks the actor's `Policy` for one action at a time; a rejected action is undone.

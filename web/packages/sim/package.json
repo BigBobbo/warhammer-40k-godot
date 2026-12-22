@@ -11,6 +11,7 @@
     "./stats": "./src/stats.ts",
     "./serialize": "./src/serialize.ts",
     "./game": "./src/game.ts",
+    "./godot": "./src/godot.ts",
     "./node": "./src/node.ts",
     "./browser": "./src/browser.ts",
     "./browser-worker": "./src/browser-worker.ts",
