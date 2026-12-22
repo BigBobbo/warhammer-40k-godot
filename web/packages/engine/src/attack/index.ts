@@ -5,3 +5,7 @@ export * from './env.ts';
 export * from './ranged.ts';
 export * from './save-data.ts';
 export * from './melee.ts';
+export * from './overwatch.ts';
+export * from './reroll.ts';
+export * from './preview.ts';
+export * from './faction.ts';
