@@ -59,6 +59,13 @@ export interface DriverOptions {
   onSubmit?: (action: Dict, result: SubmitResult) => void;
   /** Called with the live state right before every submit (replay: Godot's UI token-loadout stamping, @w40k/engine/replay godot-ui-effects). */
   beforeSubmit?: (state: State) => void;
+  /**
+   * The dispatch every submitted action goes through (movement chains, fallbacks, reactive
+   * submits included). Default: core dispatch(engine, state, action, {observer}). A sim
+   * injects its own (dice keying, horizons); anything it throws propagates out of step() /
+   * runGame() unchanged (the driver catches nothing).
+   */
+  dispatch?: (action: Action) => DispatchResult;
   /** Read-only taps passed to every dispatch (replay oracles hash at observer.actionTaken, Godot's hash point). */
   observer?: DispatchObserver;
   /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
@@ -157,7 +164,7 @@ export class AiDriver implements ScoutDriver {
   submit(action: Dict): SubmitResult {
     const act = structuredClone(action) as Action;
     this.o.beforeSubmit?.(this.state);
-    const r = dispatch(this.engine, this.state, act, { observer: this.o.observer });
+    const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
     this.submitted += 1;
     const out: SubmitResult = { success: r.success, error: r.error, errors: r.errors, result: (r.result ?? {}) as Dict, dispatch: r };
     if (r.success) this.accepted += 1;
