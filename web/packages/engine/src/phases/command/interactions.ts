@@ -8,7 +8,7 @@
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { get, gdStr } from '../../missions/util.ts';
-import { commandMissionsOf, interactionResponder, interactionResponderOf } from './missions-port.ts';
+import { commandMissionsOf, interactionResponderOf } from './missions-port.ts';
 
 type Dict = { [key: string]: any };
 
@@ -28,9 +28,8 @@ export function withInteractionResponses<T>(ctx: EngineContext, state: State, tx
     if (!get(m, 'pending_interaction', false) || before.has(id)) continue;
     const type = gdStr(get(m, 'interaction_type', ''));
     ctx.logger.info(`CommandPhase: P${player} drew ${id} — when-drawn interaction ${type}`);
+    // (decision_required for a card left pending is emitted by the draw itself, src/missions/secondary/deck.ts.)
     interactionResponderOf(ctx)(ctx, state, tx, player, m);
-    const still = missions.get_active_missions(ctx, state, player).some((x) => gdStr(get(x, 'id', '')) === id && get(x, 'pending_interaction', false));
-    if (still) tx.emit({ type: 'decision_required', kind: 'secondary_interaction', player: interactionResponder(type, player), data: { drawer: player, mission_id: id, interaction_type: type, details: get(m, 'interaction_details', {}) } });
   }
   return out;
 }

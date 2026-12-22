@@ -503,3 +503,35 @@ test('the registered COMMAND handler exposes availableActions (CommandPhase.get_
   // every offered action validates
   for (const a of viaHandler) assert.equal(commandPhase.validate(ctx, s, a as never).valid, true, `${a.type} ${a.description}`);
 });
+
+// ── a when-drawn card the AI finds no candidate for ───────────────────────
+
+test('AI seats, a decider with no candidate: the drawn card stays pending and the Command phase goes on (as Godot)', () => {
+  // The card data and when-drawn rule of A Tempting Target (opponent_selects_objective; an NML objective exists).
+  const deckWith = (s: Obj): void => {
+    const ps = s.secondary_missions.player_state['1'];
+    Object.assign(ps, { initialized: true, mode: 'tactical', deck: ['a_tempting_target', 'behind_enemy_lines', 'engage_on_all_fronts'], active: [], discard: [] });
+    const p2 = s.secondary_missions.player_state['2'];
+    Object.assign(p2, { initialized: true, mode: 'tactical', deck: ['behind_enemy_lines', 'engage_on_all_fronts'], active: [], discard: [] });
+  };
+  const asked: Obj[] = [];
+  const decider = { decide: (_s: Obj, req: Obj) => { asked.push(req); return { kind: 'none' }; } };
+  const seats = { isAi: () => true, networked: false };
+  const ctx = ctxWith({ seats, decider });
+  const s = commandState({ U_T: unit('U_T', 1, 10, 10), U_E: unit('U_E', 2, 10, 10) }, { round: 2 });
+  deckWith(s);
+  const r = enter(ctx, s);
+  const tt = getActiveMissions(s, 1).find((m) => m.id === 'a_tempting_target');
+  assert.ok(tt !== undefined, 'drawn');
+  assert.equal(tt!.pending_interaction, true, 'left pending: the AI found no candidate');
+  assert.equal(asked.filter((q) => q.kind === 'secondary_interaction' && (q.data as Obj).mission_id === 'a_tempting_target').length, 1, 'the decider was asked once, inside the draw');
+  assert.equal(r.events.filter((e) => e.type === 'decision_required' && (e as Obj).kind === 'secondary_interaction').length, 1, 'one decision_required');
+  // ... and the phase ends normally (the END_COMMAND auto-resolve picks the first NML objective, as Godot).
+  const end = act(ctx, s, { type: 'END_COMMAND' });
+  assert.equal(end.success, true, end.error);
+  assert.equal(getActiveMissions(s, 1).find((m) => m.id === 'a_tempting_target')!.pending_interaction, false);
+  // Without a decider an AI seat that must answer still stops (AIPlayer is Phase 4).
+  const s2 = commandState({ U_T: unit('U_T', 1, 10, 10), U_E: unit('U_E', 2, 10, 10) }, { round: 2 });
+  deckWith(s2);
+  assert.throws(() => enter(ctxWith({ seats }), s2), /4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction/);
+});
