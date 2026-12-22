@@ -104,3 +104,21 @@ test('reactive stratagem (Smokescreen while P1 shoots P2): a decision for the de
   assert.equal(s.state.phase_state.shooting.awaiting_reactive_stratagem, false);
   assert.equal(Number(s.state.players['2'].cp), cp - 1, 'Smokescreen paid');
 });
+
+test('seatActions FIGHT: the active fighter\'s steps go to its owner; a staged reveal also to the defender (Y1 R4 #231 / #238)', () => {
+  const units = { A: { owner: 1 }, B: { owner: 2 }, C: { owner: 1 } };
+  const base = (fight: Dict) => ({ meta: { phase: 10, active_player: 1 }, units, phase_state: { fight } });
+  const acts = [{ type: 'CONFIRM_AND_RESOLVE_ATTACKS' }, { type: 'ROLL_DICE' }, { type: 'CONTINUE_TO_WOUNDS' }, { type: 'END_FIGHT' }];
+  // #238: P2's fighter during P1's turn — its steps are P2's, the phase-level END_FIGHT stays P1's
+  const p2fights = base({ active_fighter_id: 'B' });
+  assert.deepEqual(F.seatActions(p2fights, acts, 2).map((a) => a.type), ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS']);
+  assert.deepEqual(F.seatActions(p2fights, acts, 1).map((a) => a.type), ['END_FIGHT']);
+  // #231: P1's fighter attacks P2's unit; hits revealed — both the fighter's owner and the defender may continue
+  const reveal = base({ active_fighter_id: 'A', staged_fight_state: { stage: 'hits_pending', current_index: 0, assignments: [{ target_unit_id: 'B' }] } });
+  assert.ok(F.seatActions(reveal, acts, 2).some((a) => a.type === 'CONTINUE_TO_WOUNDS'), 'the defender continues the reveal');
+  assert.ok(!F.seatActions(reveal, acts, 2).some((a) => a.type === 'CONFIRM_AND_RESOLVE_ATTACKS'), 'but not the fighter\'s other steps');
+  assert.ok(F.seatActions(reveal, acts, 1).some((a) => a.type === 'CONTINUE_TO_WOUNDS'), 'the fighter\'s owner too');
+  // not a reveal: CONTINUE_TO_WOUNDS is the fighter's owner's only
+  const plain = base({ active_fighter_id: 'A', staged_fight_state: { stage: '', assignments: [{ target_unit_id: 'B' }] } });
+  assert.ok(!F.seatActions(plain, acts, 2).some((a) => a.type === 'CONTINUE_TO_WOUNDS'));
+});

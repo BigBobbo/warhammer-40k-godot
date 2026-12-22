@@ -285,15 +285,33 @@ export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId
 // ------------------------------------------------------------------ seats (networked)
 
 /** The actions a seat may take: unit actions of its own units, and phase-level ones (the room refuses the rest anyway). */
+/** FIGHT actions that carry neither a player nor a unit but belong to the active fighter's owner (the room's FIGHTER_OWNED_ACTIONS). */
+const FIGHTER_OWNED_ACTIONS = ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION', 'ASSIGN_ATTACKS_UI', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'];
+
 export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
   if (seat === undefined || seat === 0) return [...actions];
   const units = state.units ?? {};
   const active = Number(state.meta?.active_player ?? 0);
+  // FIGHT: the active fighter (often NOT the active player's: alternating fights) and the staged reveal's defender
+  const fight = Number(state.meta?.phase) === Phase.FIGHT ? (state.phase_state?.fight ?? {}) : {};
+  const fighter = String(fight.active_fighter_id ?? '');
+  const fighterOwner = fighter !== '' && units[fighter] ? Number(units[fighter].owner) : 0;
+  const staged = fight.staged_fight_state ?? {};
+  const revealing = ['hits_pending', 'wounds_pending'].includes(String(staged.stage ?? ''));
+  const assignment = revealing ? ((staged.assignments ?? []) as Dict[])[Number(staged.current_index ?? 0)] : undefined;
+  const target = String(assignment?.target_unit_id ?? assignment?.target_id ?? '');
+  const defender = target !== '' && units[target] ? Number(units[target].owner) : 0;
   return actions.filter((a) => {
     // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
     if (a.player !== undefined && a.player !== null && a.player !== '') return Number(a.player) === seat;
     const u = String(a.actor_unit_id ?? a.unit_id ?? '');
     if (u !== '' && units[u] !== undefined) return Number(units[u].owner) === seat;
+    const t = String(a.type ?? '');
+    // the staged reveal (hits / wounds shown before the next step): the fighter's owner or the defender continues
+    // (the room's stagedRevealDefender: an AI attacker's reveal waits on the human defender)
+    if (revealing && (t === 'CONTINUE_TO_WOUNDS' || t === 'CONTINUE_TO_SAVES')) return seat === fighterOwner || seat === defender || (fighterOwner === 0 && defender === 0);
+    // the active fighter's own steps go to its owner
+    if (fighterOwner !== 0 && FIGHTER_OWNED_ACTIONS.includes(t)) return seat === fighterOwner;
     // phase-level (END_SHOOTING, ...): the active player's
     return active === 0 || active === seat;
   });
