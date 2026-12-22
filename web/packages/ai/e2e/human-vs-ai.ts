@@ -47,7 +47,10 @@ const START = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
-const { build, preview } = (await import('vite')) as Any;
+// Variable specifiers: tsc must not load vite's / playwright's typings (with test/'s Node shims they
+// make the package's typecheck take many minutes); both are typed as Any here anyway.
+const load = (spec: string): Promise<Any> => import(spec);
+const { build, preview } = await load('vite');
 const root = resolve(here, 'human-vs-ai');
 const config = { root, logLevel: 'warn', configFile: false, build: { outDir: join(web, '.build', 'ai-human-vs-ai-e2e'), emptyOutDir: true, target: 'es2022', minify: false, assetsInlineLimit: 0 }, worker: { format: 'es' } };
 await build(config);
@@ -55,7 +58,7 @@ const server = await preview({ ...config, preview: { port: 0, strictPort: false 
 const base: string = server.resolvedUrls.local[0];
 say(`page at ${base}`);
 
-const { chromium, devices } = (await import('playwright')) as Any;
+const { chromium, devices } = await load('playwright');
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 
