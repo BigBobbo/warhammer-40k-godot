@@ -114,10 +114,12 @@ function killScanAndFlush(ctx: EngineContext, state: State, scan: readonly unkno
 /** The registered Shooting phase. */
 /**
  * PhaseHandler.unrecordedCompletion (replay only): the phase-completing action
- * Godot could not record. For Shooting it is always the AI's END_SHOOTING (the
- * phase never auto-completes on entry).
+ * Godot could not record: the AI's END_SHOOTING, unless the last recorded action
+ * completed the phase itself (_should_complete_phase, read from has_shot flags).
  */
-function shootingUnrecordedCompletion(_ctx: EngineContext, state: State, _step: { phase: number; changes: readonly Change[] }): Action | null {
+function shootingUnrecordedCompletion(ctx: EngineContext, state: State, _step: { phase: number; changes: readonly Change[] }): Action | null {
+  // Every unit that can shoot has shot / been skipped: the last action completed the phase itself (no END_SHOOTING).
+  if (shootingFor(ctx, state, null).shouldCompleteFromFlags()) return null;
   return { type: 'END_SHOOTING', player: Number(state.meta?.active_player) };
 }
 

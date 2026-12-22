@@ -44,7 +44,7 @@ import { hasEffectAdvanceAndShoot, hasEffectFallBackAndShoot } from '../../effec
 import { clearAllEffectFlagsChanges } from '../../effects/primitives.ts';
 import { createAttackEnv } from '../../attack/env.ts';
 import type { AttackEnv } from '../../attack/env.ts';
-import { resolveShootUntilWounds } from '../../attack/ranged.ts';
+import { resolveShoot, resolveShootUntilWounds } from '../../attack/ranged.ts';
 import { checkKillDiffs, killedUnitIds } from '../../damage/destruction.ts';
 import { resolveHazardousCheck } from '../../damage/hazardous.ts';
 import { buildAttachedAllocationUnit11e, normalizeAllocation11eDice, resolveAllocationBatch11e } from '../../damage/allocation-11e.ts';
@@ -59,9 +59,18 @@ import { getStratagem } from '../../stratagems/registry.ts';
 import { getReactiveStratagemsForShooting } from '../../stratagems/offers.ts';
 import { executeGrenade } from '../../stratagems/core/shooting-command.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
-import { base as winBase, consumeWindowDiffs, getPendingStratagemWindow, hasPendingStratagemWindow, openStratagemWindows, setBase, windowCtx } from '../../engine/windows/index.ts';
+import { base as winBase, consumeWindowDiffs, finishWindowFollowup, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow, openStratagemWindows, setBase, windowCtx, windowEventsDetect } from '../../engine/windows/index.ts';
 import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windows/index.ts';
-import { postShotStep } from '../../codex/orks/phases/shooting.ts';
+import { forcedShootAssignments, postShotStep, startReactiveMove } from '../../codex/orks/phases/shooting.ts';
+import type { ForcedShootHost } from '../../codex/orks/phases/shooting.ts';
+import { moveEnv as orkMoveEnvFor } from '../../codex/orks/stratagems/deps.ts';
+import { currentPositions, positionDiffs, solveReactiveMove, validateReactiveMove } from '../../rules/reactive-move.ts';
+import type { Positions, ReactiveOpts } from '../../rules/reactive-move.ts';
+import type { MoveEnv } from '../../rules/movetypes/common.ts';
+import { add as f32add, dist as f32dist, length as f32length, mulS, normalized, vec } from '../../compat/f32.ts';
+import type { V } from '../../compat/f32.ts';
+import { engagementRangeInches } from '../../geometry/measure.ts';
+import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
@@ -90,6 +99,16 @@ const gdInt = (v: unknown): number => {
 const payloadOf = (a: Dict): Dict => dictOf(a.payload);
 
 /** Actions refused while a save batch is pending (ShootingPhase.gd:517). */
+/** _ork11e_positions_from(origin, translation). */
+function positionsFrom(origin: Positions, v: V): Positions {
+  const out: Positions = {};
+  for (const key of Object.keys(origin)) out[key] = f32add(origin[key], v);
+  return out;
+}
+
+/** ShootingPhase._ork11e_validate_reactive_move_gate: the reactive move's own actions. */
+export const ORK11E_REACTIVE_MOVE_ACTIONS: readonly string[] = ['ORK11E_REACTIVE_MOVE_STAGE', 'ORK11E_REACTIVE_MOVE_AUTO', 'ORK11E_REACTIVE_MOVE_RESET', 'ORK11E_REACTIVE_MOVE_REROLL', 'ORK11E_REACTIVE_MOVE_CONFIRM', 'ORK11E_REACTIVE_MOVE_SKIP'];
+
 export const SAVE_LOCKED_ACTIONS: readonly string[] = [
   'SELECT_SHOOTER', 'ASSIGN_TARGET', 'CLEAR_ASSIGNMENT', 'CLEAR_ALL_ASSIGNMENTS',
   'CONFIRM_TARGETS', 'RESOLVE_SHOOTING', 'RESOLVE_WEAPON_SEQUENCE', 'SKIP_UNIT',
@@ -702,14 +721,24 @@ export class ShootingPhase {
     }
   }
 
-  /** _ork11e_validate_reactive_move_gate: an Ork reactive move in progress (codex follow-up). */
+  /** _ork11e_validate_reactive_move_gate (ShootingPhase.gd:5593): its own actions, and nothing else while it is in progress. */
   ork11eValidateReactiveMoveGate(action: Action): Validation | null {
     const t = gdStr(action.type ?? '');
-    if (Object.keys(dictOf(this.L._ork11e_followup)).length === 0) {
-      if (t.startsWith('ORK11E_REACTIVE_MOVE_')) return { valid: false, errors: ['No reactive move in progress'] };
-      return null;
+    const fu = dictOf(this.L._ork11e_followup);
+    const inProgress = Object.keys(fu).length > 0;
+    if (t.startsWith('ORK11E_REACTIVE_MOVE_')) {
+      if (!inProgress) return { valid: false, errors: ['No reactive move is in progress'] };
+      if (Object.prototype.hasOwnProperty.call(action, 'player') && gdInt(action.player ?? 0) !== gdInt(fu.player)) {
+        return { valid: false, errors: [`Player ${gdInt(fu.player)} is making this move, not Player ${gdInt(action.player ?? 0)}`] };
+      }
+      if (t === 'ORK11E_REACTIVE_MOVE_REROLL' && !(gdStr(fu.kind) === 'surge' && !!fu.reroll_allowed && !fu.rerolled)) return { valid: false, errors: ['The D6 cannot be re-rolled'] };
+      if (!ORK11E_REACTIVE_MOVE_ACTIONS.includes(t)) return { valid: false, errors: ['Unknown action type: ' + t] };
+      return { valid: true, errors: [] };
     }
-    return unported(CODEX + ' Orks', 'ShootingPhase._ork11e_validate_reactive_move_gate (GRAB IT / GOADED INTO ACTION reactive move)');
+    if (inProgress && !t.startsWith('DEBUG_')) {
+      return { valid: false, errors: [`Waiting for Player ${gdInt(fu.player)} to finish the ${gdStr(fu.kind)} move (${gdStr(fu.source)})`] };
+    }
+    return null;
   }
 
   /** _validate_select_shooter (ShootingPhase.gd:781). */
@@ -761,7 +790,7 @@ export class ShootingPhase {
       this.log(`[StratagemWindow] ASSIGN_TARGET held until the unit_selected_to_shoot decision (${L._sts_held_actions.length} held)`);
       return createResult(true, [], '', { stratagem_window_pending: true });
     }
-    if (aType.startsWith('ORK11E_REACTIVE_MOVE_')) return unported(CODEX + ' Orks', 'ShootingPhase._ork11e_process_reactive_move_action');
+    if (aType.startsWith('ORK11E_REACTIVE_MOVE_')) return this.ork11eProcessReactiveMoveAction(action);
     if (aType === 'SELECT_SHOOTER' || aType === 'SHOOT') this.ork11eBeginShotTracking(gdStr(action.actor_unit_id ?? ''));
     if (aType === 'SELECT_SHOOTER') this.stsNoteSelection(action);
     else if (STS_DEFERRED_TRIGGERS.includes(aType) && this.stsDeferredWindowDue(action)) {
@@ -1076,6 +1105,19 @@ export class ShootingPhase {
   shouldComplete(): boolean {
     for (const [unitId, unit] of this.unitsForPlayer(this.currentPlayer())) {
       if (this.canUnitShoot(unit) && !this.L.units_that_shot.includes(unitId)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Replay only: _should_complete_phase from the hashed state alone — every
+   * SHOOT / SKIP_UNIT writes units.<id>.flags.has_shot as it appends to
+   * units_that_shot, so a segment entered from Godot's state (no phase
+   * members) can tell whether the last recorded action completed the phase.
+   */
+  shouldCompleteFromFlags(): boolean {
+    for (const [, unit] of this.unitsForPlayer(this.currentPlayer())) {
+      if (this.canUnitShoot(unit) && !truthy(dictOf(unit.flags).has_shot ?? false)) return false;
     }
     return true;
   }
@@ -1668,6 +1710,231 @@ export class ShootingPhase {
     return result;
   }
 
+  // ── Codex: Orks (11e) window follow-ups: reactive moves, forced shooting (ShootingPhase.gd:5498-5866) ──
+  // The reactive move itself is ReactiveMove11eLib (rules/reactive-move.ts) through Z1's
+  // startReactiveMove (codex/orks/phases/shooting.ts) — not MovementPhase's _ork11e_auto_reactive_move.
+
+  get orkMoveEnv(): MoveEnv {
+    return orkMoveEnvFor({ ctx: this.ctx, state: this.state });
+  }
+
+  /** _execute_window_followup (ShootingPhase.gd:5498): true = paused (a human's move). */
+  executeWindowFollowup(w: WindowCtx, player: number, windowId: string, followup: Dict): boolean {
+    switch (gdStr(followup.type ?? '')) {
+      case 'reactive_normal_move': return this.ork11eStartReactiveMove(w, player, 'normal', followup);
+      case 'surge_move': return this.ork11eStartReactiveMove(w, player, 'surge', followup);
+      case 'shoot':
+        this.ork11eForcedShoot(w, player, followup);
+        return false;
+    }
+    // BasePhase._execute_window_followup: refuses loudly, skips the effect.
+    w.ctx.logger.error(`[StratagemWindow] unsupported followup '${gdStr(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${PHASE} — no executor; effect skipped`);
+    return false;
+  }
+
+  /** _ork11e_move_opts(fu). */
+  ork11eMoveOpts(fu: Dict): ReactiveOpts {
+    return { end_condition: gdStr(fu.end_condition ?? ''), surge_target: gdStr(fu.surge_target ?? ''), reference: (fu.reference ?? {}) as Positions };
+  }
+
+  /** _ork11e_start_reactive_move(player, kind, followup) (ShootingPhase.gd:5527). */
+  ork11eStartReactiveMove(w: WindowCtx, player: number, kind: string, followup: Dict): boolean {
+    const isAi = this.ctx.seats.isAi(player);
+    const res = startReactiveMove({ ctx: this.ctx, state: this.state, moveEnv: this.orkMoveEnv }, player, kind, followup, isAi, () => this.ctx.seeds.make(), engagementRangeInches());
+    for (const line of res.log) this.log(line);
+    if (res.diffs.length > 0) {
+      this.applyNow(res.diffs, 'window_followup');
+      w.run.syncDiffs.push(...res.diffs);
+    }
+    if (res.pending === null) return false;
+    this.L._ork11e_followup = res.pending;
+    this.emit('ork11e_reactive_move_started', this.ork11eReactiveMoveInfo());
+    return true;
+  }
+
+  /** ork11e_reactive_move_info(positions): the human's move in progress (move panel, scenarios). */
+  ork11eReactiveMoveInfo(positions: Positions | null = null): Dict {
+    const fu = dictOf(this.L._ork11e_followup);
+    if (Object.keys(fu).length === 0) return {};
+    const unitId = gdStr(fu.unit_id);
+    const origin = (fu.origin ?? {}) as Positions;
+    const current = positions !== null && Object.keys(positions).length > 0 ? positions : currentPositions(unitId, this.state);
+    let moved = 0.0;
+    for (const key of Object.keys(origin)) if (Object.prototype.hasOwnProperty.call(current, key)) moved = Math.max(moved, f32dist(origin[key], current[key]) / 40.0);
+    const check = validateReactiveMove(this.orkMoveEnv, gdStr(fu.kind), unitId, origin, current, Number(fu.max_inches), this.ork11eMoveOpts(fu), this.state);
+    const st = gdStr(fu.surge_target ?? '');
+    const tr = fu.translation as { x: number; y: number } | undefined;
+    return {
+      player: fu.player, kind: fu.kind, unit_id: unitId, unit_name: this.unitDisplayName(unitId), source: fu.source,
+      max_inches: fu.max_inches, moved_inches: moved, roll: fu.roll,
+      reroll_available: gdStr(fu.kind) === 'surge' && !!fu.reroll_allowed && !fu.rerolled,
+      surge_target: st, surge_target_name: st !== '' ? this.unitDisplayName(st) : '',
+      end_condition: fu.end_condition, valid: check.ok, violations: check.violations,
+      translation: tr !== undefined ? { x: tr.x, y: tr.y } : { x: 0.0, y: 0.0 },
+    };
+  }
+
+  /** GameState.get_unit_display_name: meta.display_name, else meta.name, else the id. */
+  unitDisplayName(unitId: string): string {
+    const u = this.getUnit(unitId);
+    if (Object.keys(u).length === 0) return unitId;
+    const meta = dictOf(u.meta);
+    return gdStr(meta.display_name ?? meta.name ?? unitId);
+  }
+
+  /** get_pending_stratagem_window_decider (ShootingPhase.gd:5492): a human's reactive move keeps the AI attacker idle. */
+  pendingStratagemWindowDecider(): number {
+    const decider = getPendingStratagemWindowDecider(this.state);
+    const fu = dictOf(this.L._ork11e_followup);
+    if (decider === 0 && Object.keys(fu).length > 0) return gdInt(fu.player ?? 0);
+    return decider;
+  }
+
+  /** _ork11e_process_reactive_move_action (ShootingPhase.gd:5617). */
+  ork11eProcessReactiveMoveAction(action: Action): ProcessResult {
+    const L = this.L;
+    const fu = dictOf(L._ork11e_followup);
+    const unitId = gdStr(fu.unit_id);
+    const origin = (fu.origin ?? {}) as Positions;
+    let positions: Positions = {};
+    switch (gdStr(action.type ?? '')) {
+      case 'ORK11E_REACTIVE_MOVE_STAGE': {
+        // Whole-unit drag: the formation is kept, the translation is measured from where the unit
+        // started this move and clamped to the maximum distance (payload.model_positions stages per model).
+        const payload = dictOf(action.payload);
+        if (Object.prototype.hasOwnProperty.call(payload, 'model_positions')) {
+          positions = { ...origin };
+          const mp = dictOf(payload.model_positions);
+          for (const key of Object.keys(mp)) {
+            if (!Object.prototype.hasOwnProperty.call(positions, key)) continue;
+            const p = dictOf(mp[key]);
+            positions[key] = vec(Number(p.x ?? 0), Number(p.y ?? 0));
+          }
+        } else {
+          const tr = dictOf(payload.translation);
+          let v = vec(Number(tr.x ?? 0.0), Number(tr.y ?? 0.0));
+          const maxPx = Number(fu.max_inches) * 40.0;
+          if (f32length(v) > maxPx) v = mulS(normalized(v), maxPx);
+          fu.translation = v;
+          positions = positionsFrom(origin, v);
+        }
+        break;
+      }
+      case 'ORK11E_REACTIVE_MOVE_AUTO':
+        positions = solveReactiveMove(this.orkMoveEnv, gdStr(fu.kind), unitId, origin, Number(fu.max_inches), this.ork11eMoveOpts(fu), this.state);
+        if (Object.keys(positions).length === 0) {
+          return createResult(false, [], `${gdStr(fu.source)}: no legal placement found for ${this.unitDisplayName(unitId)} — move it by hand or choose Don't move`);
+        }
+        break;
+      case 'ORK11E_REACTIVE_MOVE_RESET':
+        fu.translation = vec(0, 0);
+        positions = { ...origin };
+        break;
+      case 'ORK11E_REACTIVE_MOVE_REROLL': {
+        fu.roll = this.ctx.seeds.make().rollD6(1)[0];
+        fu.max_inches = Number(fu.roll);
+        fu.rerolled = true;
+        fu.translation = vec(0, 0);
+        fu.reference = solveReactiveMove(this.orkMoveEnv, 'surge', unitId, origin, Number(fu.max_inches), { surge_target: gdStr(fu.surge_target) }, this.state);
+        positions = { ...origin };
+        this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`);
+        break;
+      }
+      case 'ORK11E_REACTIVE_MOVE_CONFIRM': {
+        const current = currentPositions(unitId, this.state);
+        const check = validateReactiveMove(this.orkMoveEnv, gdStr(fu.kind), unitId, origin, current, Number(fu.max_inches), this.ork11eMoveOpts(fu), this.state);
+        if (!check.ok) return createResult(false, [], `${gdStr(fu.source)}: ${check.violations.join('; ')}`);
+        return this.ork11eFinishReactiveMove(positionDiffs(current), true);
+      }
+      case 'ORK11E_REACTIVE_MOVE_SKIP':
+        return this.ork11eFinishReactiveMove(positionDiffs(origin), false);
+    }
+    L._ork11e_followup = fu;
+    const diffs = positionDiffs(positions);
+    const info = this.ork11eReactiveMoveInfo(positions);
+    this.emit('ork11e_reactive_move_updated', info);
+    return createResult(true, diffs, '', { ork11e_reactive_move: info });
+  }
+
+  /** _ork11e_finish_reactive_move(diffs, moved) (ShootingPhase.gd:5671). */
+  ork11eFinishReactiveMove(diffs: Change[], moved: boolean): ProcessResult {
+    const fu = dictOf(this.L._ork11e_followup);
+    const unitId = gdStr(fu.unit_id);
+    this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`);
+    const ended = { player: fu.player, unit_id: unitId, source: fu.source, moved };
+    this.L._ork11e_followup = {};
+    this.emit('ork11e_reactive_move_ended', ended);
+    const result = finishWindowFollowup(this.w, diffs);
+    result.ork11e_reactive_move_ended = ended;
+    return result;
+  }
+
+  /** _ork11e_forced_shoot(player, followup) (ShootingPhase.gd:5782): GUN-CRAZY SHOW-OFFS, auto-resolved normal shooting. */
+  ork11eForcedShoot(w: WindowCtx, player: number, followup: Dict): void {
+    const unitId = gdStr(followup.unit_id ?? '');
+    const targetId = gdStr(followup.forced_target_id ?? '');
+    const source = gdStr(followup.source ?? 'Stratagem');
+    const unitName = this.unitDisplayName(unitId);
+    const targetName = this.unitDisplayName(targetId);
+    // GameState.create_snapshot(): a deep copy (lazy loadout stamping stays off the live state).
+    const board = structuredClone(this.state) as Dict;
+    const loadout = loadoutOf(this.ctx);
+    const host: ForcedShootHost = {
+      weaponsInRange: (uid, tid, b) => (dictOf(dictOf(getEligibleTargets(uid, b, this.targeting))[tid]).weapons_in_range ?? []) as string[],
+      unitWeapons: (uid, b) => getUnitWeapons(uid, b, loadout) as { [modelId: string]: string[] },
+    };
+    const assignments = forcedShootAssignments(host, unitId, targetId, board);
+    if (assignments.length === 0) {
+      this.log(`${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
+      return;
+    }
+    const weaponNames = assignments.map((a) => gdStr(dictOf(getWeaponProfile(gdStr(a.weapon_id), board, { legacy: loadout.legacy })).name ?? a.weapon_id));
+    this.log(`${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`);
+    const res = resolveShoot(createAttackEnv(this.ctx, board, loadout), { type: 'SHOOT', actor_unit_id: unitId, payload: { assignments } }, board, this.ctx.seeds.make()) as Dict;
+    const diffs = (res.diffs ?? []) as Change[];
+    let hits = 0;
+    let wounds = 0;
+    const resDice = (res.dice ?? []) as Dict[];
+    for (const db of resDice) {
+      const c = gdStr(db.context ?? '');
+      // Every attack here is against the forced target: tag the attack dice with it.
+      if (['to_hit', 'auto_hit', 'to_wound'].includes(c) && !Object.prototype.hasOwnProperty.call(db, 'target_unit_id')) db.target_unit_id = targetId;
+      this.L.dice_log.push(db);
+      this.emit('dice_rolled', db);
+      if (c === 'to_hit' || c === 'auto_hit') hits += gdInt(db.successes ?? 0);
+      else if (c === 'to_wound') wounds += gdInt(db.successes ?? 0);
+    }
+    let casualties = 0;
+    const damageDiffs: Change[] = [];
+    for (const d of diffs) {
+      const path = gdStr(d.path ?? '');
+      if (path.includes('.models.') && (path.endsWith('.alive') || path.endsWith('.current_wounds'))) damageDiffs.push(d);
+      if (path.startsWith(`units.${targetId}.`) && path.endsWith('.alive') && (d as Dict).value === false) casualties++;
+    }
+    if (diffs.length > 0) {
+      // Event attribution (framework F9): the forced shooter's attacks, not the active shooter's.
+      windowEventsDetect(w);
+      const prev = gdStr(winBase(this.state)._ev_action_attacker ?? '');
+      setBase(w, '_ev_action_attacker', unitId);
+      this.applyNow(diffs, 'window_followup');
+      w.run.syncDiffs.push(...diffs);
+      windowEventsDetect(w);
+      setBase(w, '_ev_action_attacker', prev);
+    }
+    this.emit('ai_shooting_visual', { unit_id: unitId, targets: [{ target_unit_id: targetId, weapon_names: weaponNames }], summary: { hits, wounds, saves_passed: 0, saves_failed: 0, casualties } });
+    if (damageDiffs.length > 0) this.emit('shooting_damage_applied', { unit_id: unitId, diffs: damageDiffs });
+    let summary = `${source}: ${unitName} → ${targetName}: ${hits} hit(s), ${wounds} wound(s), ${casualties} model(s) slain`;
+    // LV2-G1: the forced shooter's own [HAZARDOUS] roll(s).
+    const hazLines: string[] = [];
+    for (let hi = 0; hi < resDice.length; hi++) {
+      if (gdStr(resDice[hi].context ?? '') !== 'hazardous_check') continue;
+      const line = hazardGameLogLine(resDice.slice(hi, hi + 2));
+      if (line !== '') hazLines.push(line);
+    }
+    if (hazLines.length > 0) summary += ` [${hazLines.join('; ')}]`;
+    this.log(summary);
+  }
+
   // ── secondary action + grenade (ShootingPhase.gd:2172, 5864) ──────────
 
   /** _validate_perform_secondary_action (ShootingPhase.gd:1103). */
@@ -1960,12 +2227,7 @@ export const SHOOTING_WINDOW_SPEC: WindowPhaseSpec = {
     _ork11e_resume_after_post_shot_windows: (w) => shootingFor(w.ctx, w.state, w.tx).ork11eRunPostShotWindows(createResult(true, [])),
     _ork11e_resume_after_hop_splat: () => unported(CODEX + ' Orks', 'ShootingPhase._ork11e_resume_after_hop_splat (Hop Splat)'),
   },
-  executeFollowup(w, player, windowId, followup) {
-    const t = gdStr(followup.type ?? '');
-    if (t === 'reactive_normal_move' || t === 'surge_move' || t === 'shoot') return unported(CODEX + ' Orks', `ShootingPhase._execute_window_followup ${t}`, `${windowId} P${player}`);
-    w.ctx.logger.error(`[StratagemWindow] unsupported followup '${t}' from window ${windowId} (P${player}) in phase ${PHASE} — no executor; effect skipped`);
-    return false;
-  },
+  executeFollowup: (w, player, windowId, followup) => shootingFor(w.ctx, w.state, w.tx).executeWindowFollowup(w, player, windowId, followup),
   attackingUnitId: (w) => gdStr(shootingFor(w.ctx, w.state, w.tx).L.active_shooter_id ?? ''),
   resolvesDeadlyDemise: true,
   resolveDeadlyDemise: (w, unitId) => shootingFor(w.ctx, w.state, w.tx).resolveDeadlyDemiseAfterWindow(unitId),
