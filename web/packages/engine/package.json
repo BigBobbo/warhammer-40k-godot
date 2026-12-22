@@ -13,7 +13,10 @@
     "./codex": "./src/codex/index.ts",
     "./phases/state": "./src/phases/state.ts",
     "./replay": "./src/replay/index.ts",
-    "./data": "./src/data/index.ts"
+    "./data": "./src/data/index.ts",
+    "./effects": "./src/effects/index.ts",
+    "./attack": "./src/attack/index.ts",
+    "./rules-modifiers": "./src/rules/index-modifiers.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
