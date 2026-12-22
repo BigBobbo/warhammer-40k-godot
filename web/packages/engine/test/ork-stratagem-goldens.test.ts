@@ -38,12 +38,6 @@ const UPSTREAM: Array<{ id: string; item: string; why: string; match: (m: M) => 
       return JSON.stringify(m.actual) !== JSON.stringify(strip(m.actual)) && JSON.stringify(strip(m.actual)) === JSON.stringify(strip(m.expected)) && JSON.stringify(m.expected) === JSON.stringify(strip(m.expected));
     },
   },
-  {
-    id: '3.3-custodes-fnp',
-    item: '3.3 Custodes (CustodesKatah.fnp_vs hook, not registered yet)',
-    why: "ork11e_ab_charge/casualties: FLYIN' HEADBUTT's 5 mortal wounds on U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H; Godot RulesEngine.get_unit_fnp_vs = 5 (CustodesKatah.fnp_vs = 5, Ka'tah), TS has no Custodes FNP hook yet: same dice, Godot keeps 2 more wounds",
-    match: (m) => m.where.startsWith('ork11e_ab_charge/casualties apply flyin-headbutt-flyboyz') && m.where.endsWith('[diffs]') && m.call.c?.secondary_id === 'U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H',
-  },
 ];
 const upstreamHits = new Map<string, number>();
 

@@ -95,7 +95,7 @@ Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` gro
 - **Z2-D2** (difference) IMPENDING KRUNCH: `FactionAbilityManager.force_battle_shock_test` writes `battle_shocked` in place during `apply()` and also returns the same writes as diffs (applied twice, idempotent). The port returns the diffs only; the test's own reads use a scratch copy.
 - Findings for other owners (root-caused with Godot debug runs, kept as named exceptions in `test/ork-stratagem-goldens.test.ts`):
   - **2.2 targeting / visibility**: `mirror_orks_2000_postdeploy`: `RulesEngine._check_line_of_sight(U_STOMPA_A m1 -> U_DEFFKILLA_WARTRIKE_A_P2 m1)` is false in Godot, `unitSightLine(...).has_los` true in the TS port on the same 44 terrain features (no pokes needed: the plain fixture state already differs). GUN-CRAZY SHOW-OFFS then offers the Stompa (17 mismatching target lists).
-  - **3.3 Custodes**: `CustodesKatah.fnp_vs` (5+ for a readied Contemptor-Achillus) is not registered yet, so FLYIN' HEADBUTT's mortal wounds on it lose Godot's FNP saves (same dice).
+  - (resolved: Z3 registered it; the FLYIN' HEADBUTT case now matches) **3.3 Custodes**: `CustodesKatah.fnp_vs` (5+ for a readied Contemptor-Achillus) is not registered yet, so FLYIN' HEADBUTT's mortal wounds on it lose Godot's FNP saves (same dice).
 - Framework note: the codex `apply` hook combined as `concat`, which drops a dispatcher's `{diffs, followup}` result (every Ork follow-up). Fixed on the coordinator branch by Z5 (hook kind `first`, owner-only answer); the Ork `apply` implementation answers `undefined` for rows that are not Ork codex rows.
 
 ## From item 2.14 (charge phase, session Y5)
