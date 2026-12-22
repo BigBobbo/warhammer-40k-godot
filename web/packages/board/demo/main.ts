@@ -16,7 +16,7 @@
 //                      browser storage)
 import { engineDataFromJson } from '@w40k/engine/engine-context';
 import { parseGodotJson } from '@w40k/engine/state';
-import { actionCount, actionLabel, boardView, flows, liveSessionFromBundle, renderBoardSvg, resolveAnchor, stateAtAction, unitMoveActions } from '../src/index.ts';
+import { actionCount, actionLabel, availableActionsFor, boardView, flows, liveSessionFromBundle, NetBoardSession, renderBoardSvg, resolveAnchor, stateAtAction, unitMoveActions } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
 import { mountKit } from './kit.ts';
@@ -198,6 +198,34 @@ if (params.has('live')) {
     (document.querySelector('.wrap') as HTMLElement).hidden = true;
     const kit = mountKit(host, session, () => `live from #${k}`);
     (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, unitMoveActions, k, F: flows };
+  } else if (params.has('seat')) {
+    // &seat=N: the board as one seat of a networked game. The live session above plays the room
+    // (in-page, answering asynchronously like a server); the board drives a NetBoardSession for
+    // seat N over a client that gets the room's state and result messages (no result payloads).
+    // window.__room.play(action) is the other seat acting.
+    const seat = Number(params.get('seat')) || 1;
+    const room = session;
+    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a };
+    const net = new NetBoardSession(client as never, await loadTables(), seat);
+    let seq = 0;
+    let ui: BoardUI | null = null;
+    const apply = (action: { [k: string]: unknown }): boolean => {
+      const r = room.dispatch(action);
+      if (!r.success) {
+        net.received({ t: 'rejected', actionType: String(action.type), reason: String(r.error ?? 'refused') } as never);
+        ui?.render();
+        return false;
+      }
+      client.state = structuredClone(room.state);
+      net.received({ t: 'result', seq: ++seq, action, by: Number((room.state.units as { [k: string]: { owner?: number } })?.[String(action.unit_id ?? action.actor_unit_id ?? '')]?.owner ?? seat), events: r.events ?? [] } as never);
+      ui?.render();
+      return true;
+    };
+    client.submit = (a) => void setTimeout(() => apply(a), 0);
+    ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
+    $('label').textContent += ` · networked seat P${seat}`;
+    (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows };
+    (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions };
   } else {
     const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
     (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };

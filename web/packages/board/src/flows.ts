@@ -15,6 +15,7 @@
 
 import type { EngineContext } from '@w40k/engine/engine';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
+import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -93,6 +94,18 @@ export function shootingTargets(ctx: EngineContext, state: Dict, shooterId: stri
 export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId: string, targetId: string): Dict[] {
   const plan = planBulkAssign(ctx, state, shooterId, targetId, { mode: 'quick_assign', validate: shootingAssignValidator(ctx, state) });
   return (plan?.payloads ?? []).map((p) => ({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: p }));
+}
+
+// ------------------------------------------------------------------ seats (networked)
+
+/** The actions a seat may take: unit actions of its own units, and phase-level ones (the room refuses the rest anyway). */
+export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
+  if (seat === undefined || seat === 0) return [...actions];
+  const units = state.units ?? {};
+  return actions.filter((a) => {
+    const u = String(a.actor_unit_id ?? a.unit_id ?? '');
+    return u === '' || units[u] === undefined || Number(units[u].owner) === seat;
+  });
 }
 
 // ------------------------------------------------------------------ CHARGE
@@ -235,6 +248,8 @@ export interface Decision {
   kind: string;
   player: number;
   data: Dict;
+  /** The answering action's `player` when it differs from the seat that decides (A Tempting Target: the drawer's). */
+  actingPlayer?: number;
 }
 
 const DECISION_LABELS: { [kind: string]: string } = {
@@ -252,6 +267,7 @@ const DECISION_LABELS: { [kind: string]: string } = {
   card_action: 'Card action',
   codex_reactive_move: 'Reactive move?',
   epic_challenge: 'Epic Challenge?',
+  counter_offensive: 'Counter-Offensive? (2 CP: fight next)',
 };
 
 export function decisionLabel(kind: string): string {
@@ -275,14 +291,47 @@ const ANSWERS: { [kind: string]: string[] } = {
   end_turn_redeploy: ['CONFIRM_REDEPLOY', 'SKIP_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY'],
   card_action: ['RESOLVE_CARD_ACTION', 'SKIP_CARD_ACTION'],
   coherency_removal: ['REMOVE_MODEL_FOR_COHERENCY'],
+  counter_offensive: ['USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'],
 };
+
+/**
+ * Decisions whose answers carry a choice from the event's data (Godot's dialog
+ * lists one button per option), built before the generic ones.
+ */
+function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
+  if (d.kind === 'counter_offensive') {
+    // FightController Counter-Offensive dialog: one button per eligible unit (StratagemManager rows), and decline
+    const rows = (d.data.eligible_units ?? []) as Dict[];
+    return [
+      ...rows.map((r) => ({ type: 'USE_COUNTER_OFFENSIVE', unit_id: String(r.unit_id), player: d.player, description: `Counter-Offensive: ${String(r.unit_name ?? r.unit_id)}` })),
+      { type: 'DECLINE_COUNTER_OFFENSIVE', player: d.player, description: 'No Counter-Offensive' },
+    ];
+  }
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'a_tempting_target') {
+    // A Tempting Target: the opponent picks a No Man's Land objective for the drawer (RESOLVE_TEMPTING_TARGET, player = the drawer)
+    const objs = ((state?.board?.objectives ?? []) as Dict[]).filter((o) => String(o.zone ?? '') === 'no_mans_land');
+    const player = d.actingPlayer ?? Number(d.data.drawer ?? d.data.player ?? d.player);
+    return objs.map((o) => ({ type: 'RESOLVE_TEMPTING_TARGET', player, objective_id: String(o.id), description: `A Tempting Target: ${String(o.name ?? o.id)}` }));
+  }
+  return null;
+}
 
 /**
  * The answers to a decision the engine accepts now: the available actions of
  * the kind's types first, else actions built from the event's data (Godot's
  * dialogs build them the same way: unit_id / player from the signal payload).
  */
-export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, available: readonly Dict[], d: Decision): Dict[] {
+export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, available: readonly Dict[], d: Decision, state?: Dict): Dict[] {
+  const choices = choiceAnswers(state, d);
+  if (choices !== null) {
+    return choices.filter((a) => {
+      try {
+        return validate(a).valid;
+      } catch {
+        return false;
+      }
+    });
+  }
   const types = ANSWERS[d.kind] ?? [];
   const fromList = available.filter((a) => types.includes(String(a.type))).map((a) => (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES' ? asDispatchable(a)! : a));
   const unit = d.data.unit_id ?? d.data.vehicle_unit_id;
@@ -304,4 +353,16 @@ export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, avail
       return false;
     }
   });
+}
+
+/**
+ * The active fighter's attack targets while its attacks are being assigned (ASSIGN_ATTACKS_UI
+ * offered): FightPhase._get_eligible_melee_targets of the state, the ids SELECT_FIGHTER's result
+ * carries as attack_targets. For a session without dispatch results (networked) or after a reload.
+ */
+export function fightAttackTargets(ctx: EngineContext, state: Dict, available: readonly Dict[]): { fighter: string; targets: string[] } | null {
+  const fid = String(state.phase_state?.fight?.active_fighter_id ?? '');
+  if (fid === '' || Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  if (!available.some((a) => a.type === 'ASSIGN_ATTACKS_UI' && String(a.unit_id ?? a.actor_unit_id ?? '') === fid)) return null;
+  return { fighter: fid, targets: Object.keys(fightEligibleMeleeTargets(ctx, state as never, fid)) };
 }

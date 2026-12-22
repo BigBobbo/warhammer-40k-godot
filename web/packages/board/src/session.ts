@@ -96,6 +96,8 @@ export interface BoardSession {
   readonly ctx: EngineContext;
   readonly hash: number;
   readonly phase: number;
+  /** The seat this session plays (a networked session: its player); undefined / 0 = every seat (hot-seat). */
+  readonly seat?: number;
   readonly history: readonly HistoryEntry[];
   validate(action: Dict): Verdict;
   trial(actions: Dict[]): Verdict;

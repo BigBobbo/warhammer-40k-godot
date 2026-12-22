@@ -39,6 +39,10 @@ export class NetBoardSession implements BoardSession {
   readonly canUndo = false;
   readonly client: NetClientLike;
   readonly player: number;
+  /** BoardSession.seat: the board offers this seat's actions only. */
+  get seat(): number {
+    return this.player;
+  }
   readonly tables: EngineTables;
   history: HistoryEntry[] = [];
   lastEvents: Dict[] = [];

@@ -6,7 +6,7 @@ import { parseGodotJson } from '@w40k/engine/state';
 import type { BundleLike } from '../../src/index.ts';
 
 const ENGINE = new URL('../../../engine/', import.meta.url);
-export const B = parseGodotJson(new TextDecoder().decode(gunzipSync(readFileSync(new URL('test/fixtures/replay-legacy-2.0/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', ENGINE))))) as BundleLike & { [k: string]: any };
+export const B = parseGodotJson(new TextDecoder().decode(gunzipSync(readFileSync(new URL('test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', ENGINE))))) as BundleLike & { [k: string]: any };
 
 let tables: ReturnType<typeof engineDataFromJson> | undefined;
 export function engineTables(): ReturnType<typeof engineDataFromJson> {

@@ -311,13 +311,26 @@ export class BoardUI {
 
   /** The fight attack choice, while its fighter is the engine's active fighter (null otherwise). */
   activeFight(): { fighter: string; targets: string[]; target: string } | null {
+    if (this.session.phase !== F.Phase.FIGHT) return null;
+    const fid = String(this.state.phase_state?.fight?.active_fighter_id ?? '');
+    if (fid === '') return null;
     const f = this.fight;
-    return f && this.session.phase === F.Phase.FIGHT && String(this.state.phase_state?.fight?.active_fighter_id ?? '') === f.fighter ? f : null;
+    if (f && f.fighter === fid) return f;
+    // No SELECT_FIGHTER result here (a networked session gets the room's state, not the result; or a reload).
+    const d = F.fightAttackTargets(this.session.ctx, this.state, this.available().actions);
+    if (!d) return null;
+    this.fight = { ...d, target: '' };
+    return this.fight;
   }
 
-  /** The engine's available actions now (cached per render). */
+  /**
+   * The engine's available actions now (cached per render). A session bound to a seat (networked)
+   * gets only that seat's: unit actions of its own units (the room refuses the others anyway).
+   */
   available(): AvailableActions {
-    return (this.#av ??= availableActionsFor(this.session.ctx, this.state));
+    if (this.#av) return this.#av;
+    const av = availableActionsFor(this.session.ctx, this.state);
+    return (this.#av = { ...av, actions: F.seatActions(this.state, av.actions, this.session.seat) });
   }
 
   // ------------------------------------------------------------------ steps
@@ -927,14 +940,14 @@ export class BoardUI {
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
     const room = prompts && s.openDecisions ? s.openDecisions() : [];
     for (const d of room) {
-      const cands = F.decisionAnswers((a) => s.validate(a), av.actions, { kind: d.kind, player: d.player, data: d.data }).filter((a) => d.responses.length === 0 || d.responses.includes(String(a.type)));
+      const cands = F.decisionAnswers((a) => s.validate(a), av.actions, { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer }, st).filter((a) => d.responses.length === 0 || d.responses.includes(String(a.type)));
       out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
     }
 
     // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
     const decided = new Set<string>();
     if (!w && prompts) {
-      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d) })).filter((x) => x.answers.length > 0);
+      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d, st) })).filter((x) => x.answers.length > 0);
       this.decisions = open.map((x) => x.d);
       for (const { d, answers } of open) {
         const who = d.data.unit_id ?? d.data.vehicle_unit_id;

@@ -35,10 +35,13 @@ interface Loc {
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
   click(): Promise<void>;
+  locator(s: string): Loc;
+  allTextContents(): Promise<string[]>;
 }
 interface Keyboard {
   down(k: string): Promise<void>;
   up(k: string): Promise<void>;
+  press(k: string): Promise<void>;
 }
 interface Mouse {
   move(x: number, y: number, o?: unknown): Promise<void>;
@@ -582,6 +585,57 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+
+  // ================= the board as one networked seat (NetBoardSession: no dispatch results; Y1's human-seat findings) =================
+  {
+    await page.goto(`${url}?live=fight&seat=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const seq = (): Promise<number> => page.evaluate(() => (window as any).__room.seq());
+    const settle = async (n: number): Promise<void> => {
+      await page.waitForFunction((k: number) => (window as any).__room.seq() >= k && !(window as any).__board.session.pending, n, { timeout: 10000 });
+    };
+    // P1 piles in twice through its own board (sent to the room, applied when the room answers)
+    for (let i = 0; i < 2; i++) {
+      const u = await page.evaluate(() => { const a = (window as any).__board.ui.available().actions.find((x: any) => x.type === 'PILE_IN'); return a ? String(a.unit_id) : ''; });
+      if (!u) break;
+      const n = await seq();
+      await clickUnit(u);
+      await press('PILE_IN', u);
+      await settle(n + 1);
+    }
+    // now the room offers P2's pile-in: seat 1's board does not
+    const p2 = await page.evaluate(() => { const r = (window as any).__room; const a = r.offered().find((x: any) => x.type === 'PILE_IN'); return a ? { id: String(a.unit_id), owner: Number(r.room.state.units[String(a.unit_id)].owner) } : null; });
+    check(!!p2 && p2.owner === 2, `the room offers P2's pile-in (${JSON.stringify(p2)})`);
+    if (p2) {
+      check(!(await page.evaluate(() => (window as any).__board.ui.available().actions.some((x: any) => x.type === 'PILE_IN'))), 'seat 1 is not offered the opponent\'s pile-in');
+      check((await page.locator(`#board svg g.unit.can-act[data-unit="${p2.id}"]`).count()) === 0, `${p2.id} not marked to act on seat 1's board`);
+      await page.screenshot({ path: join(out, `board-net-seat1-opponent-pile${SFX}.png`), fullPage: true });
+      const n = await seq();
+      await page.evaluate((u: string) => (window as any).__room.play({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, player: 2 }), p2.id);
+      await settle(n + 1);
+    }
+    // P1 selects a fighter: the room's SELECT_FIGHTER result never reaches the board, the targets come from the state
+    const fighter = await page.evaluate(() => { const a = (window as any).__board.ui.available().actions.find((x: any) => x.type === 'SELECT_FIGHTER'); return a ? String(a.unit_id) : ''; });
+    check(fighter !== '', `seat 1 offered a fighter (${fighter})`);
+    if (fighter) {
+      const n = await seq();
+      await clickUnit(fighter);
+      await press('SELECT_FIGHTER', fighter);
+      await settle(n + 1);
+      const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
+      check(ft.length > 0 && (await page.locator('#fight-targets button[data-ui="fight-target"]').count()) === ft.length, `networked: attack targets from the state (${ft.join(', ')})`);
+      if (ft.length) {
+        await clickUnit(ft[0]);
+        check(await has('#weapons button[data-ui="attack"]'), 'networked: melee weapons offered');
+        await page.screenshot({ path: join(out, `board-net-seat1-fight-targets${SFX}.png`), fullPage: true });
+        const m = await seq();
+        await page.locator('#weapons button[data-ui="attack"]').first().click();
+        await settle(m + 1);
+        const last = await page.evaluate(() => { const h = (window as any).__room.room.history; return h.length ? h[h.length - 1].action : null; });
+        check(last?.type === 'ASSIGN_ATTACKS' && last?.unit_id === fighter && last?.target_id === ft[0], `the room applied seat 1's ASSIGN_ATTACKS (${JSON.stringify(last)})`);
+      }
+    }
+  }
 
   // ================= Phase 5.5: host-requested board moves (ui-kit 'board' prompts: beginMove / onDraft) =================
   {
