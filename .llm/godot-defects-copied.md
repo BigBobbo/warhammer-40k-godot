@@ -106,6 +106,17 @@ Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/sr
 
 - **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
 - **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+
+## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
+Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` group scripts). Oracle: `40k/tools/parity/export_ork_stratagem_goldens.gd` -> `test/ork-stratagem-goldens.test.ts` (every stratagem's targets / validate / AI score / apply + RNG / clear, exact) and the Ork codex rows of S's offer goldens (`test/ork-stratagem-offers.test.ts`).
+- Copied defects: none beyond **U1** (`OrkCodexMovement._reactive_move_apply`, `OrkCodexMovement.gd:731`, falls back to the unseeded `randi_range` without a RulesEngine; not copyable, the engine always has `ctx.seeds`).
+- **Z2-D1** (difference, not a defect copy) DUBIOUS RESTRAINT: Godot calls `MissionManager.secure_objective` IN PLACE inside `apply()` (the write is in no action diff: not undoable, not network-mirrored). The port returns the `mission_manager.*` writes in the apply diffs (same final state).
+- **Z2-D2** (difference) IMPENDING KRUNCH: `FactionAbilityManager.force_battle_shock_test` writes `battle_shocked` in place during `apply()` and also returns the same writes as diffs (applied twice, idempotent). The port returns the diffs only; the test's own reads use a scratch copy.
+- Findings for other owners (root-caused with Godot debug runs, kept as named exceptions in `test/ork-stratagem-goldens.test.ts`):
+  - **2.2 targeting / visibility**: `mirror_orks_2000_postdeploy`: `RulesEngine._check_line_of_sight(U_STOMPA_A m1 -> U_DEFFKILLA_WARTRIKE_A_P2 m1)` is false in Godot, `unitSightLine(...).has_los` true in the TS port on the same 44 terrain features (no pokes needed: the plain fixture state already differs). GUN-CRAZY SHOW-OFFS then offers the Stompa (17 mismatching target lists).
+  - (resolved: Z3 registered it; the FLYIN' HEADBUTT case now matches) **3.3 Custodes**: `CustodesKatah.fnp_vs` (5+ for a readied Contemptor-Achillus) is not registered yet, so FLYIN' HEADBUTT's mortal wounds on it lose Godot's FNP saves (same dice).
+- Framework note: the codex `apply` hook combined as `concat`, which drops a dispatcher's `{diffs, followup}` result (every Ork follow-up). Fixed on the coordinator branch by Z5 (hook kind `first`, owner-only answer); the Ork `apply` implementation answers `undefined` for rows that are not Ork codex rows.
+
 ## From item 2.14 (charge phase, session Y5)
 Codes are the ones in the TS source comments (`GODOT DEFECT Y5-<n>`) or the defect named.
 - **R2 (session R) confirmed for the live validator.** `ChargePhase._validate_charge_movement_constraints` calls `Measurement.distance_polyline_inches` on the payload paths unconverted; run in Godot 4.4.1 (2026-12-22): `distance_polyline_inches([[0,0],[400,0]]) == 0.0`, `([Vector2(0,0), Vector2(400,0)]) == 10.0`. Every AI / network / replay `APPLY_CHARGE_MOVE` sends `[x, y]` arrays, so the live charge distance cap is never applied to them. Copied in `src/rules/charge.ts` `validateChargeMovementConstraints` (the terrain penalty IS applied: `_calculate_path_terrain_penalty` converts arrays).
