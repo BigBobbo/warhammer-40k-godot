@@ -41,6 +41,9 @@ import { ork11eAntiThreshold } from './ranged.ts';
 import { checkModelHasCover } from './save-data.ts';
 import { findAllocationTargetModel } from '../damage/damage.ts';
 import { applyHalfDamage, getUnitHalfDamage } from '../damage/fnp.ts';
+
+/** Godot's dice-log source per allocated_damage implementation (RulesEngine.gd:2047, :2051). */
+const OW_ALLOCATED_DAMAGE_LABEL: { readonly [script: string]: string } = { CustodesAbilities: 'Praesidium Shield', SMAbilitiesB: 'Refuse to Yield' };
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
 
 const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length === 0;
@@ -243,11 +246,13 @@ export function resolveOverwatchAssignment(env: AttackEnv, assignment: Dict, sho
     if (getUnitHalfDamage(target)) dmg = applyHalfDamage(dmg);
     const minus = EP.getEffectMinusDamage(target, env);
     if (minus > 0) dmg = Math.max(1, dmg - minus);
-    // Praesidium Shield / Refuse to Yield: CustodesAbilities / SMAbilitiesB allocated_damage, one 'first' hook.
-    const ps = env.ctx.codex.first('allocated_damage', env, dmg, target, tm, minus) as Dict | undefined;
-    if (ps !== undefined && str(get(ps, 'note', '')) !== '') {
+    // Praesidium Shield / Refuse to Yield (RulesEngine.gd:2044-2051): CustodesAbilities, then SMAbilitiesB,
+    // each on the damage the previous returned (hook kind `pipe`, as in allocation-11e.ts).
+    const piped = env.ctx.codex.pipe('allocated_damage', env, dmg, target, tm, minus);
+    for (const { source, result: ps } of piped.results) {
+      if (str(get(ps, 'note', '')) === '') continue;
       dmg = gdIntOf(get(ps, 'damage', dmg));
-      result.dice.push({ context: 'damage_modifier', source: str(get(ps, 'source', '')), message: str(get(ps, 'note', '')) });
+      result.dice.push({ context: 'damage_modifier', source: OW_ALLOCATED_DAMAGE_LABEL[source.split('.')[0]] ?? str(get(ps, 'source', '')), message: str(get(ps, 'note', '')) });
     }
     const cur = get(tm, 'current_wounds', get(tm, 'wounds', 1));
     const nw = Math.max(0, cur - dmg);
