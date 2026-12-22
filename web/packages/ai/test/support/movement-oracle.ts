@@ -40,6 +40,8 @@ import { setAiSeed } from '../../src/rng.ts';
 import { decide, invalidatePhaseCaches } from '../../src/decide.ts';
 import { movementDiagnostics } from '../../src/phases/movement.ts';
 import { evaluateRapidIngress } from '../../src/phases/movement-reactive.ts';
+import { handleFailedReinforcement } from '../../src/driver/reinforcement-fallback.ts';
+import { buildPrimaryAwareness, buildSecondaryAwareness } from '../../src/eval/awareness.ts';
 import type { Dict } from '../../src/gd.ts';
 import { vec } from '@w40k/engine/compat';
 import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
@@ -86,6 +88,8 @@ export interface MoveCheck {
   stagingDetail: string;
   detail: string;
   error: string | null;
+  /** The TS decision (kept when MovementOracleOptions.keepDecisions). */
+  decision?: Obj;
 }
 
 export interface MovementOracleResult {
@@ -225,6 +229,12 @@ export interface MovementOracleOptions {
   stopAtFirstFailure?: boolean;
   /** Only check decisions of these rounds. */
   rounds?: readonly number[];
+  /** Skip the command-phase awareness stand-in (awareness then comes from the movement fallback build). */
+  noCommandAwareness?: boolean;
+  /** Diagnostics: called after each movement decide() with the context it used. */
+  inspect?: (c: AiContext, check: MoveCheck, recorded: Obj) => void;
+  /** Keep each TS decision on its check (diagnostics). */
+  keepDecisions?: boolean;
   /** Diagnostic: feed the recorded `_ai_assignment`s in place of the battle-plan assignment (isolates per-unit execution). */
   recordedAssignments?: boolean;
   /** Hook to adjust the AI context (ports) per decision. */
@@ -277,7 +287,61 @@ function recordedAssigner(actions: Obj[]): (c: AiContext, snapshot: Dict, movabl
   };
 }
 
+/** Command actions _decide_command answers BEFORE its awareness build (:6355-6420 early returns). */
+const COMMAND_EARLY = new Set(['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL', 'BATTLE_SHOCK_TEST', 'CALL_WAAAGH']);
+
+/**
+ * _decide_command's awareness build (:6615-6640), the harness stand-in for the
+ * command decider (AI4): secondary awareness when empty, primary when empty or
+ * from another round. Godot runs it at the first command decide() that passes
+ * the early returns — the decision that becomes the first non-early command
+ * action, or END_COMMAND (a phase step in the bundle, hence the exit hook).
+ */
+function commandAwareness(mem: AiMemory, data: AiData, engCtx: EngineContext, st: State, built: Set<string>): void {
+  const s = st as Obj;
+  const player = Number(s.meta.active_player);
+  const round = Number(s.meta.battle_round ?? 1);
+  const key = `${round}:${player}`;
+  if (built.has(key)) return;
+  built.add(key);
+  invalidatePhaseCaches(mem, Phase.COMMAND, s, player);
+  const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state: st });
+  const snap = cloneValue(st) as Obj;
+  const caches = mem.caches;
+  mem.caches.currentPlayer = player;
+  if (player === 1) {
+    if (Object.keys(caches.secondaryAwarenessP1).length === 0) {
+      caches.secondaryAwarenessP1 = buildSecondaryAwareness(c, snap, player);
+      caches.secondaryAwarenessRoundP1 = round;
+    }
+    if (Object.keys(caches.primaryAwarenessP1).length === 0 || caches.primaryAwarenessRoundP1 !== round) {
+      caches.primaryAwarenessP1 = buildPrimaryAwareness(c, snap, player);
+      caches.primaryAwarenessRoundP1 = round;
+    }
+  } else {
+    if (Object.keys(caches.secondaryAwarenessP2).length === 0) {
+      caches.secondaryAwarenessP2 = buildSecondaryAwareness(c, snap, player);
+      caches.secondaryAwarenessRoundP2 = round;
+    }
+    if (Object.keys(caches.primaryAwarenessP2).length === 0 || caches.primaryAwarenessRoundP2 !== round) {
+      caches.primaryAwarenessP2 = buildPrimaryAwareness(c, snap, player);
+      caches.primaryAwarenessRoundP2 = round;
+    }
+  }
+}
+
 function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineContext, state: State, engCtx: EngineContext, mem: AiMemory, data: AiData, opts: MovementOracleOptions, result: MovementOracleResult): MovementOracleResult {
+  const built = new Set<string>();
+  if (!opts.noCommandAwareness) {
+    const h = recCtx.registry.get(Phase.COMMAND) as Obj | undefined;
+    if (h !== undefined) {
+      const origExit = h.exit;
+      h.exit = (ctx: EngineContext, st: State, tx: unknown) => {
+        commandAwareness(mem, data, engCtx, st, built);
+        return origExit(ctx, st, tx);
+      };
+    }
+  }
   let lastPhaseKey = '';
   for (const step of source.steps) {
     if (step.kind !== 'action') continue;
@@ -290,6 +354,9 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
     if (phaseKey !== lastPhaseKey) {
       lastPhaseKey = phaseKey;
       invalidatePhaseCaches(mem, phase, st, player);
+    }
+    if (!opts.noCommandAwareness && phase === Phase.COMMAND && !COMMAND_EARLY.has(String(recorded.type)) && !String(recorded.stratagem_id ?? '').startsWith('insane_bravery')) {
+      commandAwareness(mem, data, engCtx, state, built);
     }
     if (phase === Phase.MOVEMENT && recorded.type === 'USE_RAPID_INGRESS' && (opts.rounds === undefined || opts.rounds.includes(round))) {
       result.checks.push(checkRapidIngress(mem, data, engCtx, state, round, step.actionIndex!, recorded, opts));
@@ -314,13 +381,14 @@ function checkOne(mem: AiMemory, data: AiData, engCtx: EngineContext, state: Sta
   const base: MoveCheck = { index, round, player, type: String(recorded.type), unit: String(recorded.actor_unit_id ?? recorded.unit_id ?? ''), typeOk: false, destsOk: false, fullOk: false, stagingOk: null, stagingDetail: '', detail: '', error: null };
   let decision: Obj;
   try {
-    const available = movementAvailableActions(engCtx, state);
-    decision = decide(c, Phase.MOVEMENT, cloneValue(state), available, player) as Obj;
+    decision = decideWithReinforcementFailures(c, engCtx, state, player, recorded);
   } catch (e) {
     base.error = `${(e as Error).name}: ${(e as Error).message}`;
     base.detail = base.error;
     return base;
   }
+  if (opts.keepDecisions) base.decision = decision;
+  opts.inspect?.(c, base, recorded);
   const mineUnit = String(decision.actor_unit_id ?? decision.unit_id ?? '');
   base.typeOk = String(decision.type) === base.type && mineUnit === base.unit;
   if (!base.typeOk) {
@@ -378,6 +446,47 @@ function checkRapidIngress(mem: AiMemory, data: AiData, engCtx: EngineContext, s
     base.detail = base.error;
   }
   return base;
+}
+
+/** model_positions equal as Godot would serialise them (null or float32 {x, y}). */
+function samePlacement(a: Obj, r: Obj): boolean {
+  if (a.unit_id !== r.unit_id) return false;
+  const p = (a.model_positions ?? []) as unknown[];
+  const q = (r.model_positions ?? []) as unknown[];
+  if (p.length !== q.length) return false;
+  for (let i = 0; i < p.length; i++) {
+    const x = p[i] as Obj | null;
+    const y = q[i] as Obj | null;
+    if (x === null || y === null) {
+      if (x !== y) return false;
+      continue;
+    }
+    if (Math.fround(Number(x.x)) !== y.x || Math.fround(Number(x.y)) !== y.y) return false;
+  }
+  return true;
+}
+
+/**
+ * decide() plus AIPlayer's PLACE_REINFORCEMENT failure handling: a placement
+ * Godot did not record was rejected by its MovementPhase, so the driver ran
+ * _handle_failed_reinforcement (AI RNG retries) and, when every retry failed,
+ * stopped offering the unit and asked decide() again.
+ */
+function decideWithReinforcementFailures(c: AiContext, engCtx: EngineContext, state: State, player: number, recorded: Obj): Obj {
+  for (let guard = 0; guard < 20; guard++) {
+    let available = movementAvailableActions(engCtx, state);
+    const failed = c.mem.driver.failedReinforcementUnitIds;
+    if (failed.length > 0) available = available.filter((a) => !(a.type === 'PLACE_REINFORCEMENT' && failed.includes(String(a.unit_id))));
+    const decision = decide(c, Phase.MOVEMENT, cloneValue(state), available, player) as Obj;
+    if (decision.type !== 'PLACE_REINFORCEMENT') return decision;
+    decision.player = player;
+    if (recorded.type === 'PLACE_REINFORCEMENT' && samePlacement(decision, recorded)) return decision;
+    c.mem.driver.currentPhaseActions += 1;
+    const fb = handleFailedReinforcement(c, cloneValue(state) as Obj, player, decision, (a) =>
+      recorded.type === 'PLACE_REINFORCEMENT' && samePlacement(a, recorded) ? { success: true } : { success: false, error: 'not in the recording' });
+    if (fb.accepted !== null) return fb.accepted;
+  }
+  throw new Error('reinforcement failure loop did not settle');
 }
 
 const REACTIVE_REROLL = (a: Obj): boolean =>
