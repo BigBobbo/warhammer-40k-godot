@@ -15,6 +15,7 @@ import { DeploymentZones } from '../data/zones/index.ts';
 import type { DeploymentZoneFiles } from '../data/zones/index.ts';
 import type { CoreStratagemData, FactionStratagemData } from '../data/stratagems/index.ts';
 import type { AbilityTablesData } from '../data/abilities/tables.ts';
+import type { MissionCardsData } from '../data/missions/missions.ts';
 import type { EngineData } from '../engine/context.ts';
 import { nodeLoadoutContext } from './godot-ui-effects.ts';
 
@@ -30,6 +31,7 @@ export function nodeEngineData(): EngineData {
       deploymentZones: new DeploymentZones(read('zones-deployment.json') as DeploymentZoneFiles),
       stratagems: { faction: read('stratagems-faction.json') as FactionStratagemData, core: read('stratagems-core.json') as CoreStratagemData },
       abilityTables: read('abilities-tables.json') as AbilityTablesData,
+      missionCards: read('missions-cards.json') as MissionCardsData,
       loadout: nodeLoadoutContext(),
     });
   }

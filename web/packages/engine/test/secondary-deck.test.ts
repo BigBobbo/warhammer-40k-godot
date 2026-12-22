@@ -1,5 +1,6 @@
 // Secondary deck (item 2.10): deck order against the recorded Godot games, and
 // the port of 40k/tests/test_secondary_draw_shuffle_back_terminates.gd.
+import { CARD_CTX, MISSION_CARDS } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -20,7 +21,7 @@ import { SecondaryMissions } from '../src/data/missions/missions.ts';
 const DIR = new URL('./fixtures/replay/', import.meta.url);
 
 function work(state: any, seed = 1001): SmmWork {
-  const ctx = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: seed }) });
+  const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: seed }) });
   return new SmmWork(ctx, state, new Tx(state));
 }
 
@@ -73,7 +74,7 @@ function prime(w: SmmWork, player: number, deck: string[]): void {
 
 test('test_secondary_draw_shuffle_back_terminates', () => {
   const sbId = 'behind_enemy_lines';
-  assert.equal(SecondaryMissions.getWhenDrawn(missionById(sbId)).condition, 'first_battle_round');
+  assert.equal(SecondaryMissions.getWhenDrawn(missionById(CARD_CTX, sbId)).condition, 'first_battle_round');
   const state: any = { meta: { battle_round: 1, active_player: 1 }, units: {}, board: { objectives: [] } };
   let w = work(state);
   prime(w, 1, [sbId]);
@@ -119,7 +120,7 @@ import { toReplaySource } from '../src/replay/source.ts';
 test('secondary deck RNG recovery follows every recorded game to the end', () => {
   for (const f of readdirSync(DIR).filter((x) => x.endsWith('.json.gz'))) {
     const src = toReplaySource(JSON.parse(gunzipSync(readFileSync(new URL(f, DIR))).toString()), f);
-    const t = secondaryRngTimeline(src, src.rng!.testModeSeed);
+    const t = secondaryRngTimeline(src, src.rng!.testModeSeed, CARD_CTX.data);
     assert.equal(t.length, src.steps.length + 1, f);
     assert.equal(t.indexOf(null), -1, `${f}: deck stream lost at step ${t.indexOf(null) - 1}`);
   }
@@ -139,7 +140,7 @@ test('a Godot-recorded deck RNG ({seed, state} as signed int64 strings) continue
 test('a when-drawn interaction is answered by ctx.decider inside the draw (AIPlayer resolves synchronously)', () => {
   const state: any = { meta: { battle_round: 2, active_player: 1 }, units: { E1: { owner: 2, status: 2, meta: { keywords: [] }, models: [{ alive: true, position: { x: 100, y: 100 } }] } }, board: { objectives: [] }, players: { '1': {}, '2': {} } };
   const asked: any[] = [];
-  const ctx = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: 1 }), decider: { decide: (_s: any, req: any) => { asked.push(req); return { kind: 'marked_for_death', alpha_targets: ['E1'], gamma_target: '' }; } } });
+  const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: 1 }), decider: { decide: (_s: any, req: any) => { asked.push(req); return { kind: 'marked_for_death', alpha_targets: ['E1'], gamma_target: '' }; } } });
   const w = new SmmWork(ctx, state, new Tx(state));
   prime(w, 1, ['marked_for_death']);
   drawMissionsToHand(w, 1, 1);
