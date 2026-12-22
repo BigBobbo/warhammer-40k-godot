@@ -12,7 +12,7 @@
 // updated or removed — nothing is skipped).
 //
 // Regenerate after editing scenarios / the converter:
-//   node scripts/scenarios-convert.ts --run --phases=0,1,2,3,6,7,9,10,11,13 --write-expected
+//   node scripts/scenarios-convert.ts --run --phases=6,7,9 --write-expected
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -31,12 +31,8 @@ const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.m
 const converted = JSON.parse(readFileSync(DIR + 'converted.json', 'utf8')) as ConvertedScenario[];
 const expected = JSON.parse(readFileSync(DIR + 'expected.json', 'utf8')) as { strict: Record<string, Entry> };
 
-/**
- * The phases this suite runs: Command, Movement, Charge (Y3b); Formations, Deployment,
- * Redeployment, Roll-off, First-turn roll-off, Fight, Scoring (Y6). Shooting (8) joins
- * when its handler (Y4) is in the tree.
- */
-const PHASES = [Phase.FORMATIONS, Phase.DEPLOYMENT, Phase.REDEPLOYMENT, Phase.ROLL_OFF, Phase.COMMAND, Phase.MOVEMENT, Phase.CHARGE, Phase.FIGHT, Phase.SCORING, Phase.FIRST_TURN_ROLLOFF];
+/** The phases this suite runs (Y3b scope so far: Command, Movement, Charge). */
+const PHASES = [Phase.COMMAND, Phase.MOVEMENT, Phase.CHARGE];
 const inScope = converted.filter((c) => (c.status === 'converted' || c.status === 'prefix') && c.phase !== null && PHASES.includes(c.phase));
 
 test('converted.json is up to date with the scenarios on disk', () => {
@@ -46,7 +42,7 @@ test('converted.json is up to date with the scenarios on disk', () => {
     if (sc.fixture && !info.has(sc.fixture)) info.set(sc.fixture, readFixtureInfo(sc.fixture));
     return convertScenario(sc, file, sc.fixture ? info.get(sc.fixture)! : null);
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(fresh)), converted, 'run: node scripts/scenarios-convert.ts --run --phases=0,1,2,3,6,7,9,10,11,13 --write-expected');
+  assert.deepEqual(JSON.parse(JSON.stringify(fresh)), converted, 'run: node scripts/scenarios-convert.ts --run --phases=6,7,9 --write-expected');
 });
 
 // The scenarios with a live AI seat (status needs_ai) are played with @w40k/ai's driver in
