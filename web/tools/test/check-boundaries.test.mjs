@@ -45,6 +45,19 @@ const FILES = {
   'web/apps/calc/src/r6.mjs': "import { S } from '../../../packages/builder-core/src/store.js';\nexport { S };\n",
   'web/apps/calc/src/r6legacy.mjs': "import { S } from '../../../../server/public/js/builder/store.js';\nexport { S };\n",
   'web/apps/calc/src/r1tools.mjs': "import { H } from '../../../tools/e2e/harness.mjs';\nexport { H };\n",
+  // rule 1: what ships. A package entry at the package root ships (like @w40k/version index.mjs); its build script
+  // and tests do not. An app's public/ ships.
+  'web/packages/rootentry/index.mjs': "import { H } from '../../tools/e2e/harness.mjs';\nexport { H };\n",
+  'web/packages/rootentry/lib/deep.mjs': "import { H } from '../../../tools/e2e/harness.mjs';\nexport { H };\n",
+  'web/packages/rootentry/build.mjs': "import { H } from '../../tools/e2e/harness.mjs';\nconsole.log(H);\n",
+  'web/packages/rootentry/vite.config.mjs': "import { appConfig } from '../../tools/vite/app-preset.mjs';\nexport default appConfig();\n",
+  'web/packages/rootentry/test/a.test.mjs': "import { H } from '../../../tools/e2e/harness.mjs';\nconsole.log(H);\n",
+  'web/apps/calc/public/pub.js': "import { H } from '../../../tools/e2e/harness.mjs';\nexport { H };\n",
+  // rule 5 covers web/tools too: a tool may name server/public only if LEGACY_TREE_FILES lists it
+  'web/tools/e2e/r5tool.mjs': "export const LEGACY = 'server/public';\n",
+  'web/tools/e2e/build-stamp.mjs': "// hashes server/public while facades exist\nexport const S = 1;\n",
+  'web/tools/e2e/upgrade/u.mjs': "// --legacy: a server/public tree of an installed release\nexport const U = 1;\n",
+  'web/tools/test/check-boundaries.test.mjs': "// 'server/public' in the rule's own test\n",
 };
 
 test('specifiers: static, multi-line, dynamic, require; comments ignored', () => {
@@ -58,8 +71,11 @@ test('every rule fires on its case and nowhere else', () => {
     const { violations } = checkBoundaries({ web: join(repo, 'web'), repo });
     const got = violations.map(v => `${v.rule} ${v.at.split(':')[0]}`).sort();
     assert.deepEqual(got, [
+      '1 apps/calc/public/pub.js',
       '1 apps/calc/src/r1r4.mjs',
       '1 apps/calc/src/r1tools.mjs',
+      '1 packages/rootentry/index.mjs',
+      '1 packages/rootentry/lib/deep.mjs',
       '1 apps/calc/src/r6.mjs',
       '1 apps/calc/src/r6legacy.mjs',
       '1 packages/geo/src/r3.mjs',
@@ -70,6 +86,7 @@ test('every rule fires on its case and nowhere else', () => {
       '4 apps/calc/src/r4.mjs',
       '5 apps/calc/src/r5.mjs',
       '5 apps/calc/src/r6legacy.mjs',
+      '5 tools/e2e/r5tool.mjs',
       '6 apps/calc/src/r6.mjs',
       '6 apps/calc/src/r6legacy.mjs',
     ].sort());
@@ -85,6 +102,21 @@ test('rule 5: facades must be [] once server/public is gone, and must exist', ()
     const why = checkBoundaries({ web: join(repo, 'web'), repo }).violations.filter(v => v.rule === 5).map(v => v.why).join('\n');
     assert.match(why, /server\/public is gone, so the facade list must be \[\]/);
     assert.match(why, /lists packages\/nope\/index\.mjs, which does not exist/);
+    // the until-S8 exemptions end with server/public; the legacy-release ones do not
+    const at = checkBoundaries({ web: join(repo, 'web'), repo }).violations.filter(v => v.rule === 5).map(v => v.at.split(':')[0]);
+    assert.ok(at.includes('tools/e2e/build-stamp.mjs'), 'build-stamp.mjs may name server/public only while it exists');
+    assert.ok(!at.includes('tools/e2e/upgrade/u.mjs'), 'the upgrade e2e names a legacy release tree for good');
+    assert.ok(!at.includes('tools/test/check-boundaries.test.mjs'));
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('rule 5 scans every text file under web/, not only apps/, packages/ and tools/vite/', () => {
+  const repo = tree({ ...FILES, 'web/tools/e2e/upgrade/u.mjs': 'export const U = 1;\n', 'web/tools/run-x.mjs': "const root = 'server/public';\n", 'web/eslint.config.js': "// ignore server/public\n", 'web/README.md': 'server/public is gone after S8\n' });
+  try {
+    const at = checkBoundaries({ web: join(repo, 'web'), repo }).violations.filter(v => v.rule === 5).map(v => v.at);
+    assert.ok(at.includes('tools/run-x.mjs:1'));
+    assert.ok(at.includes('eslint.config.js:1'));
+    assert.ok(!at.some(a => a.startsWith('README.md')), 'Markdown docs are not scanned');
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
