@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-8.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-8.sh                     # -> "perf tree 8 OK: 69ba6e10…"  (then: cd web && npm install)
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-8.1.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-8.1.sh                   # -> "perf tree 8.1 OK: 5aa9676a…"  (then: cd web && npm install)
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -24,7 +24,8 @@ not part of any package build or test.
 | 6 | 57c9dd65722d4b78aadfe12cabd1f7c7c56df434 | claude/w40k-sim 4f424964 | tree 5 + AI1 d2a85c76 + AI3 90149c86 + AI2 2e83685a + Z5 80a63f37 + Y3 6d61aac7 (one leaving-phase rebuild, Y6 8accde0d folded) + Y6 87f2b955 + AI4 16eeaf29; sim games identical to the first tree-6 build b286ce97 (Y3 a2d26202); **not** bit-identical to tree 5 (Y6 ad045ff8b reads terrain polygons: new baselines) |
 | 7 | 37487c97254795a25d555c81a5cf424f12effd27 | C1 3759df668 (cp3 9e6965f2) | + claude/w40k-sim 30dec74f + the tree-6 heads not in cp3 (-X ours) + Y3 6f6fdd78 + AI1 2c143e836 + Y5 21643b2b + AI2 d3b23ad7 + Z3 9e5a44e55 + Z5 c02938c2; games identical to tree 6 |
 | 8 | 69ba6e1065795159051d1754a6cd700b27d1e445 | epic-bell cp4 7195771ae | + claude/w40k-sim 404951e1 + Y6 73d486d7 + Y3 6780cf64 + AI1 9242879e1 + Y5 21643b2b + AI2 7619c124 + Z3 9e5a44e5 + Z5 d3619514 + Y1 5d058a3d + Y4 351bab81 + Z4 179995fa + AI3 51ed3f80; games identical to trees 6 / 7 |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (8).
+| 8.1 | 5aa9676a99f34f978d4de541a49d50e3e7a6177e | tree 8 | + Y6 31adc8ee + Z1 12b12de2 + Z5 64a591bf + AI1 745b850f + AI2 00ecba9a + C1 f8dd51ab + AI4 L4c patch (c84bd2ea) + C1 OC epoch-cache patch (1995eb8a); scenario harness / pins repaired; games identical to trees 6-8 |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (8.1).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -156,3 +157,14 @@ Profiles: `tree-7/profile-<root>.md`. Lever map, per-step attribution and what t
 | ironhands-vs-wolves | **311.0 s** (tree 7 417.0) | 42.0 s | 149.4 s |
 
 Profiles: `tree-8/profile-<root>.md`. Lever map, registry and remaining gap: `tree-8/lever-map.md`.
+
+## Tree 8.1 measurements (4 cores = all, idle; policy ai)
+
+| root | 3x200 full (A/B vs tree 8) | after 1 round | after 2 rounds |
+|---|---|---|---|
+| orks-vs-custodes | **116.1 s** (116.5 / 115.7; tree 8 131.6 / 129.8) | 28.3 s | 60.5 s |
+| ironhands-vs-wolves | **266.5 s** (tree 8 288.3) | 34.2 s | 125.5 s |
+
+Notes:
+- **Tree 8's scenario suites failed:** the tree-8 build fails the engine scenario suites (the Y3-merge harness / pins). The 8.1 build repairs them (scenarios 715/715). Use 8.1.
+- **Details:** what went in, the C1 objective-control A/B (kept), AI1 vs Z5 cache stacking, lever shares with who is working on each, and the remaining gap are all in `tree-8.1/lever-map.md`.
