@@ -25,7 +25,8 @@
 // returns the net writes as diffs, so a hook can return them (hooks.ts) with
 // the same final state.
 
-import type { HookEnv } from './hooks.ts';
+import type { HookEnv, HookName, HookSpec } from './hooks.ts';
+import { HOOK_SPECS } from './hooks.ts';
 import { cloneValue } from '../core/diff.ts';
 import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
@@ -349,22 +350,38 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
 }
 
 /**
- * True when the faction has a unit in the game (any status, destroyed
- * included): a unit with its keyword, or a unit of a player whose army is that
- * faction (units without the faction keyword, e.g. Anathema Psykana in a
- * Custodes army, act through its abilities too).
+ * True when the faction can be in the game: a player's army is that faction
+ * (state.factions.<p>.name, units or not — list building runs before any unit
+ * exists), or a unit of any status (destroyed included) carries its keyword,
+ * or neither army is named (a bare test board: nothing to rule it out by).
+ * Units without the faction keyword in that faction's army (Anathema Psykana
+ * in a Custodes army) are covered by the army name.
+ *
+ * The keyword scan is cached per `state.units` object and its unit count
+ * (hooks are called many times per action on the same units): a game's units
+ * never change faction, and a unit added in place changes the count.
  */
 export function factionInGame(state: Dict, f: FactionId): boolean {
   const factions = dictOr(state.factions);
-  const armyOf = (p: number): boolean => f.names.includes(gstr(dictOr(factions[String(p)]).name ?? ''));
-  if (armyOf(1) || armyOf(2)) {
-    const all = units(state);
-    for (const uid of Object.keys(all)) if (armyOf(gint(dictOr(all[uid]).owner, 0))) return true;
-  }
+  const n1 = gstr(dictOr(factions['1']).name ?? '');
+  const n2 = gstr(dictOr(factions['2']).name ?? '');
+  // Neither army named: not a game the faction can be ruled out of (unit-test boards without
+  // state.factions; every game and recording names both armies).
+  if (n1 === '' && n2 === '') return true;
+  if (f.names.includes(n1) || f.names.includes(n2)) return true;
   const all = units(state);
-  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) return true;
-  return false;
+  let byFaction = KEYWORD_SCAN.get(all);
+  if (byFaction === undefined) KEYWORD_SCAN.set(all, (byFaction = new Map()));
+  const n = Object.keys(all).length;
+  const hit = byFaction.get(f.keyword);
+  if (hit !== undefined && hit.n === n) return hit.v;
+  let v = false;
+  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) { v = true; break; }
+  byFaction.set(f.keyword, { n, v });
+  return v;
 }
+
+const KEYWORD_SCAN = new WeakMap<object, Map<string, { n: number; v: boolean }>>();
 
 export const ORKS: FactionId = { keyword: 'ORKS', names: ['Orks'] };
 export const ADEPTUS_CUSTODES: FactionId = { keyword: 'ADEPTUS CUSTODES', names: ['Adeptus Custodes'] };
@@ -386,6 +403,56 @@ export function forFaction<A extends unknown[]>(f: FactionId, hook: (env: HookEn
 
 /** forFaction's hook without the gate (the exactness test). */
 export const UNGATED = new WeakMap<object, (env: HookEnv, ...a: never[]) => Change[]>();
+
+/**
+ * What a skipped implementation of hook `name` returns: the value its hook
+ * kind's combination treats as "this implementation says nothing" (CodexHooks:
+ * each / concat / accumulate add no items, any false, all true, fold hands its
+ * argument on, sum / min_positive 0, first / pipe undefined = skipped).
+ */
+export function skippedValue(name: HookName, args: readonly unknown[]): unknown {
+  const spec = HOOK_SPECS[name] as HookSpec;
+  switch (spec.kind) {
+    case 'each':
+    case 'concat':
+    case 'accumulate':
+      return [];
+    case 'any':
+      return false;
+    case 'all':
+      return true;
+    case 'fold':
+      return args[spec.foldArg ?? 0];
+    case 'sum':
+    case 'min_positive':
+      return 0;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Any hook implementation of a faction's module, skipped (skippedValue) when
+ * the faction cannot be in the game (factionInGame): registerCodexModules gates
+ * every hook of the Space Marines / Space Wolves modules this way (perf: their
+ * per-action hooks ran in every game). Exactness: codex-faction-gate.test.ts
+ * replays every recorded game without the faction with each skipped call run
+ * ungated, and its answer must equal the skipped value under the hook's kind.
+ */
+export function factionGated(name: HookName, f: FactionId, impl: (env: HookEnv, ...a: any[]) => unknown): (env: HookEnv, ...a: any[]) => unknown {
+  // skippedValue, resolved once per hook (perf: per-model hooks such as model_oc).
+  const spec = HOOK_SPECS[name] as HookSpec;
+  const kind = spec.kind;
+  const foldArg = spec.foldArg ?? 0;
+  const list = kind === 'each' || kind === 'concat' || kind === 'accumulate';
+  const constant = skippedValue(name, []);
+  const gated = (env: HookEnv, ...a: any[]): unknown => {
+    if (factionInGame(env.state, f)) return impl(env, ...a);
+    return list ? [] : kind === 'fold' ? a[foldArg] : constant;
+  };
+  UNGATED.set(gated, impl as never);
+  return gated;
+}
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
 export function flagsOf(u: Dict): Dict {
