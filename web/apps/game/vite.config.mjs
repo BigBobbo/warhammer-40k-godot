@@ -1,5 +1,5 @@
 // The game app's Vite build: the workspace app preset (web/tools/vite/app-preset.mjs: version plugin, service
-// worker with this version's SHELL) with packages/game as the app directory (root src/, publicDir public/), served
+// worker with this version's SHELL) with apps/game as the app directory (root src/, publicDir public/), served
 // at /game/. Plus `virtual:w40k-releases`: the newest releases of 40k/data/version_history.json for What's New
 // (the version plugin keeps only the version string of the changelog in bundles).
 import { readFileSync } from 'node:fs';

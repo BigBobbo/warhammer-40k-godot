@@ -9,8 +9,8 @@ import { cloneValue } from '@w40k/engine/core';
 import { stateHashes } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../src/core/online.ts';
 import type { HostOptions } from '../src/core/online.ts';
-import { freshContext, loadOpening, localEffect } from '../../net/test/support/cf-opening.ts';
-import { LegacyRelay } from '../../net/test/support/legacy-relay.ts';
+import { freshContext, loadOpening, localEffect } from '../../../packages/net/test/support/cf-opening.ts';
+import { LegacyRelay } from '../../../packages/net/test/support/legacy-relay.ts';
 
 const opening = loadOpening();
 

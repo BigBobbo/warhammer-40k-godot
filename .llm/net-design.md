@@ -143,7 +143,7 @@ extended, the engine's TS-only keys excluded) instead of one.
   other seat. `KvRoomStore`: RoomStore over localStorage's API (a host page resumes its room).
 - Host-authoritative over the existing relay (`src/relay.ts`, plan `.llm/net-relay-wiring.md`
   §1b): the host page runs the Room; the guest is a `RelayClientLink`.
-- The game app (`packages/game`) uses all of it: hot-seat / vs AI rooms in the page, online
+- The game app (`apps/game`) uses all of it: hot-seat / vs AI rooms in the page, online
   host/guest over the relay.
 
 ## Tests

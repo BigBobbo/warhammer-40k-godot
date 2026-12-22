@@ -1,6 +1,6 @@
 # @w40k/game — the game app shell
 
-Lives under `packages/` until the app move lands `web/apps/` (then: `apps/game`, served at `/game/`).
+Served at `/game/` (`web/apps/game`).
 
 | Screen | What |
 |---|---|
@@ -20,7 +20,7 @@ vs AI = a local seat + `src/ui/ai-seat.ts` (AI4's driver over a lockstep replica
 - `node e2e/run.ts` (from `web/`) — production build + Chromium desktop and iPhone 13: menu, settings,
   hot-seat with handoff / resume / surrender, vs AI, host + phone guest over a relay (timer, disconnect
   dialog, reconnect, surrender), PWA manifest / service worker / offline. Screenshots: `web/test-results/game/`.
-- Build: `npx vite build -c packages/game/vite.config.mjs` (workspace app preset: version plugin, `sw.js`).
+- Build: `npx vite build -c apps/game/vite.config.mjs` (workspace app preset: version plugin, `sw.js`).
 
 Not ported: "Continue in single-player" after a disconnect (the room would need an AI seat for the
 opponent; the button is shown disabled).

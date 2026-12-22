@@ -7,5 +7,5 @@
     "types": [],
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["../net/types/*.d.ts", "../net/test/support/cf-opening.ts", "../net/test/support/legacy-relay.ts", "src/core/**/*.ts", "test/**/*.ts"]
+  "include": ["../../packages/net/types/*.d.ts", "../../packages/net/test/support/cf-opening.ts", "../../packages/net/test/support/legacy-relay.ts", "src/core/**/*.ts", "test/**/*.ts"]
 }

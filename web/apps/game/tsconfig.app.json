@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "types": [], "lib": ["ES2023", "DOM", "DOM.Iterable"] },
-  "include": ["../net/types/*.d.ts", "src/**/*.ts", "e2e/**/*.ts"]
+  "include": ["../../packages/net/types/*.d.ts", "src/**/*.ts", "e2e/**/*.ts"]
 }

@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LegacyRelay } from '../../net/test/support/legacy-relay.ts';
+import { LegacyRelay } from '../../../packages/net/test/support/legacy-relay.ts';
 
 type Page = any;
 const here = fileURLToPath(new URL('.', import.meta.url));

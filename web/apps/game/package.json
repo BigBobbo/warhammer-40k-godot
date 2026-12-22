@@ -2,7 +2,7 @@
   "name": "@w40k/game",
   "private": true,
   "type": "module",
-  "description": "The game app shell (plan Phase 6/7): main menu with version + What's New, new game (armies, dispositions, terrain, deployment through the engine's initializeMission), settings persistence, online lobby over the existing relay (host-authoritative Room in the host page; codes, invites, resume), disconnect dialog, turn-timer HUD, surrender, hot-seat handoff, PWA manifest + offline service worker, phone layout. Mounts @w40k/board's BoardUI inside @w40k/ui-kit's HUD. Lives under packages/ until the app move lands web/apps/.",
+  "description": "The game app shell (plan Phase 6/7): main menu with version + What's New, new game (armies, dispositions, terrain, deployment through the engine's initializeMission), settings persistence, online lobby over the existing relay (host-authoritative Room in the host page; codes, invites, resume), disconnect dialog, turn-timer HUD, surrender, hot-seat handoff, PWA manifest + offline service worker, phone layout. Mounts @w40k/board's BoardUI inside @w40k/ui-kit's HUD. web/apps/game.",
   "exports": {
     "./settings": "./src/core/settings.ts",
     "./whats-new": "./src/core/whats-new.ts",

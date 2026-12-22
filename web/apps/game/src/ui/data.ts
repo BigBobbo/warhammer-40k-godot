@@ -11,18 +11,18 @@ import type { Release } from '../core/whats-new.ts';
 type Dict = { [key: string]: any };
 
 const DATA_URLS: { [file: string]: string } = {
-  'leaders-pairings.json': new URL('../../../engine/src/data/generated/leaders-pairings.json', import.meta.url).href,
-  'terrain-layouts.json': new URL('../../../engine/src/data/generated/terrain-layouts.json', import.meta.url).href,
-  'zones-deployment.json': new URL('../../../engine/src/data/generated/zones-deployment.json', import.meta.url).href,
-  'stratagems-faction.json': new URL('../../../engine/src/data/generated/stratagems-faction.json', import.meta.url).href,
-  'stratagems-core.json': new URL('../../../engine/src/data/generated/stratagems-core.json', import.meta.url).href,
-  'abilities-tables.json': new URL('../../../engine/src/data/generated/abilities-tables.json', import.meta.url).href,
-  'missions-cards.json': new URL('../../../engine/src/data/generated/missions-cards.json', import.meta.url).href,
-  'loadout-index.json': new URL('../../../engine/src/data/generated/loadout-index.json', import.meta.url).href,
-  'loadout-legacy-weapons.json': new URL('../../../engine/src/data/generated/loadout-legacy-weapons.json', import.meta.url).href,
+  'leaders-pairings.json': new URL('../../../../packages/engine/src/data/generated/leaders-pairings.json', import.meta.url).href,
+  'terrain-layouts.json': new URL('../../../../packages/engine/src/data/generated/terrain-layouts.json', import.meta.url).href,
+  'zones-deployment.json': new URL('../../../../packages/engine/src/data/generated/zones-deployment.json', import.meta.url).href,
+  'stratagems-faction.json': new URL('../../../../packages/engine/src/data/generated/stratagems-faction.json', import.meta.url).href,
+  'stratagems-core.json': new URL('../../../../packages/engine/src/data/generated/stratagems-core.json', import.meta.url).href,
+  'abilities-tables.json': new URL('../../../../packages/engine/src/data/generated/abilities-tables.json', import.meta.url).href,
+  'missions-cards.json': new URL('../../../../packages/engine/src/data/generated/missions-cards.json', import.meta.url).href,
+  'loadout-index.json': new URL('../../../../packages/engine/src/data/generated/loadout-index.json', import.meta.url).href,
+  'loadout-legacy-weapons.json': new URL('../../../../packages/engine/src/data/generated/loadout-legacy-weapons.json', import.meta.url).href,
 };
-const ARMY_TABLES_URL = new URL('../../../engine/src/data/generated/army-40kdc.json', import.meta.url).href;
-const AI_DATA_URL = new URL('../../../ai/src/data/generated/ai-data.json', import.meta.url).href;
+const ARMY_TABLES_URL = new URL('../../../../packages/engine/src/data/generated/army-40kdc.json', import.meta.url).href;
+const AI_DATA_URL = new URL('../../../../packages/ai/src/data/generated/ai-data.json', import.meta.url).href;
 const ARMY_URLS = import.meta.glob('../../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 
 export const RELEASES: Release[] = releases as Release[];
