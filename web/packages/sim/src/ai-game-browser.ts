@@ -7,6 +7,7 @@
 
 import { aiDataFrom } from '@w40k/ai/data';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import { installAi } from '@w40k/ai/driver/install';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { createAiGameScenarioFrom } from './ai-game-core.ts';
@@ -21,7 +22,7 @@ export interface AiGameBrowserOptions extends AiGameOptions {
   aiDataUrl: string;
 }
 
-export const DRIVER: DriverModules = { AiDriver, AiWindowDecider, AiDecider } as unknown as DriverModules;
+export const DRIVER: DriverModules = { AiDriver, AiWindowDecider, AiDecider, installAi } as unknown as DriverModules;
 
 export async function createAiGameScenarioBrowser(o: AiGameBrowserOptions, fetchFn: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = (u) => fetch(u)): Promise<Scenario> {
   const [data, aiJson] = await Promise.all([

@@ -7,6 +7,10 @@
 // Per play-out, as AI4 specified: ONE AiMemory shared by the driver, the
 // window decider and the in-action decider, seeded from the play-out seed
 // (aiSeed(seed, 0)); every submit goes through env.dispatch; both seats are AI.
+// AI4 e89b51e: the context gets the AI installed when it is created
+// (installAi: window decider, in-action decider, the Command phase's
+// secondary-card responder), so a what-if option's own actions (e.g. a
+// hand-ended Command phase) already have them; drive() reuses that memory.
 
 import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import type { LoadoutContext } from '@w40k/engine/data';
@@ -34,6 +38,8 @@ export interface DriverModules {
   AiDriver: new (o: DeciderOptions & { state: State; dispatch: (a: Action) => DispatchResult; maxSteps?: number; beforeSubmit?: (s: State) => void }) => { start(): void; runGame(): { stopped: string } };
   AiWindowDecider: new (o: DeciderOptions) => NonNullable<EngineContext['windowDecider']>;
   AiDecider: new (o: DeciderOptions) => NonNullable<EngineContext['decider']>;
+  /** @w40k/ai/driver/install (AI4 e89b51e): install the AI on a context at creation; absent = installed in drive(). */
+  installAi?: (engine: EngineContext, o: Omit<DeciderOptions, 'engine'>) => EngineContext;
 }
 
 export interface AiGameOptions {
@@ -57,20 +63,32 @@ export function createAiGameScenarioFrom(o: AiGameInputs): Scenario {
   const mods = o.driver;
   const data = o.aiData;
   const stamp = o.stampLoadout ? (o.stamp ?? null) : null;
-  return createGameScenario({
+  // The memory of each play-out's context (installAi at createContext; drive() reuses it).
+  const memOf = new WeakMap<EngineContext, AiMemory>();
+  const deciderOptions = (engine: EngineContext, mem: AiMemory): DeciderOptions => ({
+    mem,
+    data,
+    abilityEffects: (engine.data.abilityTables as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS,
+    loadout: engine.data.loadout as LoadoutContext,
+    engine,
+  });
+  const sc = createGameScenario({
     data: o.data,
     id: o.id ?? 'w40k-ai',
     contextParts: () => ({ seats: { isAi: () => true, networked: false } }),
     drive(env) {
       const engine = env.ctx;
-      const abilityEffects = (engine.data.abilityTables as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS;
-      const loadout = engine.data.loadout as LoadoutContext;
-      const mem = createAiMemory();
-      loadConfigOverrides(mem, configLayers(data));
+      let mem = memOf.get(engine);
+      if (mem === undefined) {
+        mem = createAiMemory();
+        loadConfigOverrides(mem, configLayers(data));
+      }
       setAiSeed(mem, env.aiSeed(0));
-      const opts = { mem, data, abilityEffects, loadout, engine };
-      engine.windowDecider = new mods.AiWindowDecider(opts);
-      engine.decider = new mods.AiDecider(opts);
+      const opts = deciderOptions(engine, mem);
+      if (!mods.installAi) {
+        engine.windowDecider = new mods.AiWindowDecider(opts);
+        engine.decider = new mods.AiDecider(opts);
+      }
       const drv = new mods.AiDriver({
         ...opts,
         state: env.state,
@@ -83,4 +101,18 @@ export function createAiGameScenarioFrom(o: AiGameInputs): Scenario {
       return r.stopped === 'game_over' ? undefined : r.stopped;
     },
   });
+  if (mods.installAi) {
+    const install = mods.installAi;
+    const create = sc.createContext.bind(sc);
+    sc.createContext = (seeds, state) => {
+      const engine = create(seeds, state);
+      const mem = createAiMemory();
+      loadConfigOverrides(mem, configLayers(data));
+      memOf.set(engine, mem);
+      const { engine: _e, ...rest } = deciderOptions(engine, mem);
+      install(engine, rest);
+      return engine;
+    };
+  }
+  return sc;
 }

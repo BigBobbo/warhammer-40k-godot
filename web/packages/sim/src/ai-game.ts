@@ -41,7 +41,9 @@ async function loadDriver(): Promise<DriverModules> {
   const spec = (s: string): string => s;
   try {
     const [loop, wd, d] = await Promise.all([import(spec('@w40k/ai/driver/loop')), import(spec('@w40k/ai/reactive/window-decider')), import(spec('@w40k/ai/reactive/decider'))]);
-    return { AiDriver: (loop as Dict).AiDriver, AiWindowDecider: (wd as Dict).AiWindowDecider, AiDecider: (d as Dict).AiDecider } as DriverModules;
+    // installAi (AI4 e89b51e): optional, older AI4 trees install in drive().
+    const inst = (await import(spec('@w40k/ai/driver/install')).catch(() => null)) as Dict | null;
+    return { AiDriver: (loop as Dict).AiDriver, AiWindowDecider: (wd as Dict).AiWindowDecider, AiDecider: (d as Dict).AiDecider, installAi: inst?.installAi } as DriverModules;
   } catch (e) {
     throw new AiDriverMissingError(e instanceof Error ? e.message : String(e));
   }
