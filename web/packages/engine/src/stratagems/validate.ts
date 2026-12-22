@@ -283,7 +283,7 @@ export function canUseStratagem(ctx: EngineContext, state: State, player: number
     }
   }
 
-  // GODOT DEFECT (copied, .llm/godot-defects-copied.md #9): the INSANE BRAVERY
+  // GODOT DEFECT (copied, .llm/godot-defects-copied.md D-STRAT-1): the INSANE BRAVERY
   // exemptions below compare the literal 10e id "insane_bravery", but the id
   // was already resolved to insane_bravery_11e, so at 11e INSANE BRAVERY can
   // neither target nor be used by a battle-shocked unit.

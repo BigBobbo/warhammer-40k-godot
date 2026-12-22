@@ -28,7 +28,7 @@ import {
   resolveCoreId,
   useStratagem,
 } from '../src/stratagems/index.ts';
-import { applyStateChanges } from '../src/state/index.ts';
+import { applyStateChanges } from '../src/core/index.ts';
 import { makeCtx } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 

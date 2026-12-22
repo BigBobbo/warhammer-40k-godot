@@ -91,7 +91,7 @@ export function buildPairContext(shooter: GeomModel, target: GeomModel, features
   return buildPairContextPx(shooter, target, prepPieces(features), buildAreaGroupMap(features));
 }
 
-function buildPairContextPx(shooter: GeomModel, target: GeomModel, pieces: readonly PxPiece[], groupMap: Map<string, string>): PairContext11e {
+export function buildPairContextPx(shooter: GeomModel, target: GeomModel, pieces: readonly PxPiece[], groupMap: Map<string, string>): PairContext11e {
   const ex = visibilityExclusionsPx(shooter, target, pieces, groupMap);
   return {
     groupMap,

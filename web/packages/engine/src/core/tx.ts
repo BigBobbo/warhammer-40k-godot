@@ -17,6 +17,8 @@ export type BatchSource =
   | 'phase_enter' // the new phase's enter_phase side effects
   | 'game_end' // PhaseManager._handle_game_end
   | 'turn_ending_hook'
+  | 'phase_completed' // PhaseManager.phase_completed listeners (CoreHooks.onPhaseCompleted)
+  | 'turn_ending' // PhaseManager.turn_ending listeners (CoreHooks.onTurnEnding)
   | string;
 
 export interface AppliedBatch {

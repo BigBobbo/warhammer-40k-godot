@@ -28,7 +28,6 @@ import {
   SETUP_PHASE_HANDLERS,
   setupQueries as Q,
 } from '../src/phases/setup/index.ts';
-import { UnportedRuleError } from '../src/phases/unported.ts';
 
 type Obj = { [k: string]: any };
 
@@ -427,11 +426,17 @@ test('formations: both players already confirmed (loaded save) -> completes by i
   assert.equal(s.meta.phase, Phase.ROLL_OFF);
 });
 
-test('formations: two characters on one bodyguard need the unported attachment role (stops with UnportedRuleError)', () => {
+test('formations: two characters on one bodyguard: 11e one LEADER + one SUPPORT (attachment_role via src/rules/attachments.ts)', () => {
   const { ctx, s } = formations();
   s.units.captain_b = { ...JSON.parse(JSON.stringify(s.units.captain_a)), id: 'captain_b' };
   act(ctx, s, { type: 'DECLARE_LEADER_ATTACHMENT', character_id: 'captain_a', bodyguard_id: 'intercessors_a', player: 1 });
-  assert.throws(() => fv(ctx, s, { type: 'DECLARE_LEADER_ATTACHMENT', character_id: 'captain_b', bodyguard_id: 'intercessors_a', player: 1 }), UnportedRuleError);
+  // FormationsPhase.gd:242-246: both are leaders -> the second is refused.
+  const second = fv(ctx, s, { type: 'DECLARE_LEADER_ATTACHMENT', character_id: 'captain_b', bodyguard_id: 'intercessors_a', player: 1 });
+  assert.equal(second.valid, false);
+  assert.deepEqual(second.errors, ['Bodyguard already has a leader unit attached: captain_a']);
+  // A SUPPORT character takes the other slot.
+  s.units.captain_b.meta = { ...s.units.captain_b.meta, abilities: [...(s.units.captain_b.meta.abilities ?? []), { name: 'Support' }] };
+  assert.equal(fv(ctx, s, { type: 'DECLARE_LEADER_ATTACHMENT', character_id: 'captain_b', bodyguard_id: 'intercessors_a', player: 1 }).valid, true);
 });
 
 // ── Redeployment ─────────────────────────────────────────────────────────

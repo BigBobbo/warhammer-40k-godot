@@ -15,8 +15,9 @@
 // designation is overwritten in the same batch (FormationsPhase.gd:798-812, 1240-1249).
 // Not ported: SW11E_SPLIT_UNIT and SM11E_FORMATION_GRANT (codex actions, Phase 3)
 // and an AI seat's formation picks when a codex registers formation_choices
-// -> UnportedRuleError. CharacterAttachmentManager.attachment_role (2.5) is a
-// service port (stub throws) reached only when two characters share a bodyguard.
+// -> UnportedRuleError. CharacterAttachmentManager.attachment_role (2.5) comes
+// through ctx.services (default: src/rules/attachments.ts), reached only when two
+// characters share a bodyguard.
 
 import type { Change } from '../../core/diff.ts';
 import { completePhase } from '../../core/phase-machine.ts';

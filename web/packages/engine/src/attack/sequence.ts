@@ -5,7 +5,7 @@
 
 import { clampf } from '../compat/math.ts';
 import { applyHitModifiers, applyWoundModifiers } from '../rules/modifiers.ts';
-import type { D6Roller } from '../rules/modifiers.ts';
+import type { D6Roller } from '../rules/dice.ts';
 
 /** evaluate_hit_roll result (Godot key order). */
 export interface HitEval {

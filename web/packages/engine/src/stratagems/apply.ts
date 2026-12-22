@@ -128,7 +128,7 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
             const rules = stratagemRules(ctx);
             const rc = rules.resolve_crushing_impact_11e(targetUnitId, enemy, state, rules.make_rng());
             diffs11.push(...(get<Change[]>(rc, 'diffs', [])));
-            // GODOT DEFECT (copied, #11): an 11e CRUSHING IMPACT whose T dice did no
+            // GODOT DEFECT (copied, D-STRAT-3): an 11e CRUSHING IMPACT whose T dice did no
             // damage (empty diffs) falls through to the 10e Bully Boyz sweep case
             // below and rolls AGAIN (RulesEngine.resolve_krunchin_descent).
             if (diffs11.length === 0) unported('2.4 allocation/damage', 'StratagemManager._apply_ork_sweep_effects CRUSHING IMPACT (resolve_krunchin_descent second roll)');

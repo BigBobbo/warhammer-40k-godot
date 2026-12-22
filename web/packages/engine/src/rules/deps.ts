@@ -1,12 +1,10 @@
-// Narrow interfaces to rules modules other sessions port in checklist 2.1/2.2
-// (session H: weapons/AbilityRegistry, catalog, keywords, unit-abilities,
-// attached; targeting/engagement: item 2.2). The modules in this branch
-// (effects, modifier stack, attack sequence/gather, thresholds) take these as
-// injected functions instead of importing modules that do not exist here yet.
-// Every member names the Godot function it stands for; at merge each one is
-// wired to the real port (`RulesDeps` built once per context).
-
-import { str } from '../compat/format.ts';
+// Narrow dependency interfaces the injected rules modules (effects, modifier
+// stack, attack sequence/gather, thresholds, attack keywords) take instead of
+// importing weapons / units / engagement directly, so the phases can call them
+// through ctx and tests can answer from Godot-recorded deps.
+// Every member names the Godot function it stands for. defaultRulesDeps
+// (./default-deps.ts) wires WeaponDeps / UnitDeps to the real ports; the
+// EngagementDeps geometry queries arrive with checklist items 2.2 / 2.7.
 
 type Dict = { [key: string]: any };
 
@@ -35,9 +33,10 @@ export interface UnitDeps {
   /**
    * CharacterAttachmentManager.attached_unit_keywords(unit_id): the Attached
    * unit's keyword union. Godot only consults it when the autoload node exists
-   * (RulesEngine.gd:11007); return null to model "no node".
+   * (RulesEngine.gd:11007); return null to model "no node". Godot's manager
+   * reads the live GameState; the port passes the board it is evaluating.
    */
-  attachedUnitKeywords(unitId: string): unknown[] | null;
+  attachedUnitKeywords(unitId: string, board: Dict): unknown[] | null;
   /** RulesEngine.resolve_bearer_model(actor_unit, bearer_id, board) ({} if none). */
   resolveBearerModel(actorUnit: Dict, bearerId: string, board: Dict): Dict;
 }
@@ -54,15 +53,4 @@ export interface EngagementDeps {
   isTargetWithinRangeInches(actorUnit: Dict, targetUnit: Dict, inches: number): boolean;
   /** RulesEngine._has_los_to_target_unit(actor_unit_id, target_unit_id, board) */
   hasLosToTargetUnit(actorUnitId: string, targetUnitId: string, board: Dict): boolean;
-}
-
-/** AbilityRegistry.has_ability: is there an entry with this id? (4 lines; duplicated here on purpose.) */
-export function hasAbility(abilities: readonly unknown[], id: string): boolean {
-  for (const entry of abilities) {
-    if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
-      const v = Object.hasOwn(entry, 'id') ? (entry as Dict).id : '';
-      if (str(v) === id) return true;
-    }
-  }
-  return false;
 }

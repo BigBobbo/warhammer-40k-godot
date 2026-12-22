@@ -12,7 +12,6 @@ import {
   parseGodotJson,
   computeStateHash,
   computeExtendedStateHash,
-  applyStateChanges,
   canonicalStateJson,
   godotJsonFloat,
   printfFixed,
@@ -20,6 +19,7 @@ import {
   compareCodePoints,
   GodotFloat,
 } from '../src/state/index.ts';
+import { applyStateChanges } from '../src/core/index.ts';
 
 type Obj = { [key: string]: any };
 

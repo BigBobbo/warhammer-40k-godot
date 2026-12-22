@@ -16,7 +16,7 @@
 
 ## Oracles
 
-- `test/stratagem-offer-goldens.test.ts` — `40k/tools/parity/export_stratagem_offer_goldens.gd` over every committed replay bundle (+ the codex-free bundle `test/fixtures/replay-codexfree/cf_g01…`): validation matrix (every core id and faction id × every own unit), window offers (every window, both players, every phase event; the recorded window at every AI decision), core eligibility lists; generated cases (CP, limits, phases, use / expiry op scripts). Exact. Codex rows and codex offers (Phase 3) are excluded and counted.
+- `test/stratagem-offer-goldens.test.ts` — `40k/tools/parity/export_stratagem_offer_goldens.gd` over every committed replay bundle (+ the codex-free bundle `test/fixtures/replay/cf_g01…`; g02 / g06 / g08 are read from `replay-extra/`): validation matrix (every core id and faction id × every own unit), window offers (every window, both players, every phase event; the recorded window at every AI decision), core eligibility lists; generated cases (CP, limits, phases, use / expiry op scripts). Exact. Codex rows and codex offers (Phase 3) are excluded and counted.
 - `test/windows.test.ts` — the framework through the pipeline, and every recorded AI window with a core offer reopening with the same offers and the scripted decision.
 - `test/ability-goldens.test.ts` — `export_ability_goldens.gd`.
 - `test/stratagems-godot-ports.test.ts`, `test/abilities-godot-ports.test.ts` — the Godot tests of the 2.8 row (11e parts).
@@ -33,7 +33,7 @@ Resolution owned by unported items throws `UnportedRuleError` (`engine/windows/f
 | `heroic_intervention_move` | 2.14 | ChargePhase USE_HEROIC_INTERVENTION charge roll + move |
 | `rapid_ingress_move` | 2.12 | MovementPhase rapid ingress arrival |
 | `explosives_resolution` | 2.4 | `RulesEngine.resolve_explosives_11e` |
-| `crushing_impact_resolution` | 2.4 | `RulesEngine.resolve_crushing_impact_11e` (+ GODOT DEFECT #11) |
+| `crushing_impact_resolution` | 2.4 | `RulesEngine.resolve_crushing_impact_11e` (+ GODOT DEFECT D-STRAT-3) |
 | `tank_shock_mortal_wounds` | 2.4 | `RulesEngine.apply_mortal_wounds` (TANK SHOCK, GRENADE) |
 | — | 2.5 | `RulesEngine.resolve_deadly_demise` (event windows' held Deadly Demise) |
 | — | 4 | `AIDecisionMaker.decide_window_stratagem` (an AI seat with no `ctx.windowDecider`) |

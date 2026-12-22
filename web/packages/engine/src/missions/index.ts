@@ -13,3 +13,4 @@ export * from './control.ts';
 export * from './secured.ts';
 export * from './kills.ts';
 export * from './vp.ts';
+export * from './hooks.ts';

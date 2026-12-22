@@ -21,4 +21,6 @@ export function orderedTurnEndingHooks(hooks: readonly TurnEndingHook[]): TurnEn
 export function runTurnEndingHooks(ctx: EngineContext, state: State, tx: Tx, player: number): void {
   for (const h of orderedTurnEndingHooks(ctx.turnEndingHooks)) h.run(ctx, state, player, tx);
   tx.emit({ type: 'phase_signal', name: 'turn_ending', data: { player } });
+  // turn_ending listeners (MissionManager._on_turn_ending_11e).
+  tx.apply('turn_ending', ctx.hooks.onTurnEnding?.(ctx, state, player, tx) || null);
 }

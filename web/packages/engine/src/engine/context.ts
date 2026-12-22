@@ -29,6 +29,9 @@ import type { HookEnv } from '../codex/hooks.ts';
 import type { Change } from '../core/diff.ts';
 import type { CoreHooks, EngineOptions, PhaseRegistry, SeatConfig, State, TurnEndingHook } from '../core/registry.ts';
 import { SeedSource } from '../rng/seeds.ts';
+import type { LeaderPairings, LeaderPairingsData } from '../data/leaders/pairings.ts';
+import type { TerrainLayouts } from '../data/terrain/layouts.ts';
+import type { DeploymentZones } from '../data/zones/deployment-zones.ts';
 import type { RulesServices } from '../phases/services.ts';
 import type { StratagemRules } from '../stratagems/deps.ts';
 
@@ -50,8 +53,43 @@ export const DEFAULT_SETTINGS: EngineSettings = Object.freeze({
 
 export const DEFAULT_OPTIONS: EngineOptions = Object.freeze({ maxHistoryEntries: 200 });
 
-/** Read-only data tables (weapons, stratagems, missions, layouts, …). Filled by the data loaders (checklist 1.5). */
-export interface EngineData {
+/**
+ * `ctx.data`: read-only data tables (src/data loaders, checklist 1.5), one key
+ * per table. Conventions:
+ *   * camelCase key named after the table, the value the src/data class that
+ *     loads it (or, where noted, its raw parsed data);
+ *   * every key is optional: a reader whose table is absent behaves as Godot
+ *     does without the file (documented at the reader), or throws when no such
+ *     fallback exists — never guesses;
+ *   * game state never lives here (it is per context, shared by every game the
+ *     context runs, and never serialised); mission set-up data that Godot
+ *     re-reads from files on load (layout objectives, zones) does.
+ * New tables: add the key below with its type, Godot source and readers.
+ */
+export interface EngineDataTables {
+  /**
+   * LeaderPairingsLoader (data/leader_pairings: Datasheets + Datasheets_leader
+   * CSVs). A LeaderPairings or its raw LeaderPairingsData. Read by
+   * src/rules/attachments.ts (canonical can_lead keywords); absent = the
+   * loader found no files (no canonical keywords).
+   */
+  readonly leaderPairings?: LeaderPairings | LeaderPairingsData;
+  /**
+   * TerrainManager's layout files (data/terrain_layouts). Read by
+   * src/missions/objectives.ts (layout_objectives of board.terrain_layout);
+   * absent = no layout objectives (falls back to deploymentZones).
+   */
+  readonly terrainLayouts?: TerrainLayouts;
+  /**
+   * DeploymentZoneData (data/deployment_zones). Read by src/missions
+   * (objective set-up fallback, zone helpers); needed only when objectives must
+   * be set up without layout objectives (throws then if absent).
+   */
+  readonly deploymentZones?: DeploymentZones;
+}
+
+/** ctx.data: the documented tables (EngineDataTables) plus any table not documented yet. */
+export interface EngineData extends EngineDataTables {
   readonly [table: string]: unknown;
 }
 

@@ -321,3 +321,55 @@ test('completePhase is a no-op once the game end ran', () => {
   assert.equal(s.meta.phase, Phase.COMMAND);
   assert.equal(tx.batches.length, 0);
 });
+
+test('phase_completed listeners (CoreHooks.onPhaseCompleted) run after TurnManager and before the transition', () => {
+  // SCOUT completion: TurnManager seats the first-turn player, then MissionManager
+  // (autoload order), then PhaseManager advances to COMMAND.
+  const s = baseState(Phase.SCOUT);
+  s.meta.first_turn_player = 2;
+  const seen: Array<[number, number, number]> = [];
+  const c = ctxWith([fake(Phase.SCOUT, { shouldComplete: () => true })], {
+    hooks: {
+      onPhaseCompleted: (_c, st, phase) => {
+        seen.push([phase, Number(st.meta.active_player), Number(st.meta.phase)]);
+        return [{ op: 'set', path: 'mission_manager.checked', value: phase }];
+      },
+    },
+  });
+  const r = dispatch(c, s, { type: 'ACT' });
+  assert.ok(r.success);
+  assert.deepEqual(seen, [[Phase.SCOUT, 2, Phase.SCOUT]], 'seat already applied, phase not yet left');
+  const sources = r.batches.map((b) => b.source);
+  const at = sources.indexOf('phase_completed');
+  assert.ok(sources.indexOf('turn_order') !== -1 && sources.indexOf('turn_order') < at, sources.join());
+  assert.ok(at < sources.indexOf('phase_transition'), sources.join());
+  assert.equal(s.mission_manager.checked, Phase.SCOUT);
+  assert.equal(s.meta.phase, Phase.COMMAND);
+});
+
+test('phase_completed listeners also run on the game-end SCORING emit (PhaseManager._handle_game_end)', () => {
+  const s = baseState(Phase.SCORING);
+  s.meta.battle_round = 6;
+  const seen: number[] = [];
+  const c = ctxWith([fake(Phase.SCORING, { shouldComplete: () => true })], {
+    hooks: { onPhaseCompleted: (_c, st, phase) => void seen.push(phase, Number(st.meta.game_ended)) },
+  });
+  dispatch(c, s, { type: 'END' });
+  assert.deepEqual(seen, [Phase.SCORING, 1], 'after meta.game_ended');
+});
+
+test('turn_ending listeners (CoreHooks.onTurnEnding) run after every End-of-Turn hook', () => {
+  const ran: string[] = [];
+  const s = baseState(Phase.SCORING);
+  const tx = new Tx(s);
+  const hooks: TurnEndingHook[] = [{ name: 'm', missionRule: true, run: () => void ran.push('hook') }];
+  const c = createContext({
+    registry: new PhaseRegistry(),
+    turnEndingHooks: hooks,
+    hooks: { onTurnEnding: (_c, _s, p) => (ran.push(`listener:${p}`), [{ op: 'set', path: 'meta.x', value: p }]) },
+  });
+  runTurnEndingHooks(c, s, tx, 2);
+  assert.deepEqual(ran, ['hook', 'listener:2']);
+  assert.equal(s.meta.x, 2);
+  assert.equal(tx.batches.at(-1)?.source, 'turn_ending');
+});

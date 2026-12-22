@@ -67,10 +67,30 @@ function stripTimestamps(v: CanonicalValue): CanonicalValue {
   return v;
 }
 
-/** {k: snapshot[k] for k in EXTENDED_HASH_KEYS}, wall-clock `timestamp` keys under stratagem_manager.usage_history removed. */
+/**
+ * Keys the TS engine keeps inside a manager dump that Godot's dump
+ * (get_state_for_save) does not have, so Godot's extended hash never saw them:
+ * mission_manager.objective_contested_state (src/missions/state.ts).
+ */
+export const EXTENDED_HASH_TS_ONLY: { readonly [dump: string]: readonly string[] } = Object.freeze({
+  mission_manager: Object.freeze(['objective_contested_state']),
+});
+
+/**
+ * {k: snapshot[k] for k in EXTENDED_HASH_KEYS}, wall-clock `timestamp` keys
+ * under stratagem_manager.usage_history removed, TS-only dump keys
+ * (EXTENDED_HASH_TS_ONLY) left out.
+ */
 export function extendedStateHashView(snapshot: Obj): Obj {
   const view: Obj = {};
   for (const k of EXTENDED_HASH_KEYS) if (k in snapshot) view[k] = snapshot[k];
+  for (const [dump, keys] of Object.entries(EXTENDED_HASH_TS_ONLY)) {
+    const d = view[dump];
+    if (d === null || typeof d !== 'object' || Array.isArray(d) || !keys.some((k) => k in (d as Obj))) continue;
+    const out: Obj = {};
+    for (const k of Object.keys(d as Obj)) if (!keys.includes(k)) out[k] = (d as Obj)[k];
+    view[dump] = out;
+  }
   const sm = view.stratagem_manager;
   if (sm !== null && typeof sm === 'object' && !Array.isArray(sm) && 'usage_history' in (sm as Obj)) {
     view.stratagem_manager = { ...(sm as Obj), usage_history: stripTimestamps((sm as Obj).usage_history) };

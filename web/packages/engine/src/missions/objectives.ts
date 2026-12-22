@@ -14,8 +14,8 @@ import { mmPath } from './state.ts';
 import type { MissionCtx } from './oc.ts';
 
 /**
- * Data tables the mission core reads from `ctx.data` (key names proposed here;
- * src/data has no ctx.data convention yet):
+ * Data tables the mission core reads from `ctx.data` (conventions and types:
+ * EngineDataTables in src/engine/context.ts):
  *   terrainLayouts   TerrainLayouts  (TerrainManager.layout_objectives of board.terrain_layout)
  *   deploymentZones  DeploymentZones (DeploymentZoneData.get_objectives_px fallback)
  */
@@ -25,8 +25,8 @@ export interface MissionDataTables {
 }
 
 export function missionData(ctx: MissionCtx | undefined): MissionDataTables {
-  const d = (ctx?.data ?? {}) as Dict;
-  return { terrainLayouts: d.terrainLayouts, deploymentZones: d.deploymentZones };
+  const d = ctx?.data;
+  return { terrainLayouts: d?.terrainLayouts, deploymentZones: d?.deploymentZones };
 }
 
 /** GameState.get_deployment_type (GameState.gd:223). */

@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { applyChanges, applyReverse, cloneValue } from '../src/core/diff.ts';
+import { applyChanges, applyReverse, applyStateChanges, cloneValue } from '../src/core/diff.ts';
 import type { ReverseOp, Segment } from '../src/core/diff.ts';
 import { isDict } from '../src/core/paths.ts';
 import { godotStateHash, godotValueHash, restoreComplexTypes } from '../src/state/serializer.ts';
@@ -210,4 +210,16 @@ test('diff goldens: the phase result diffs are one recorded batch for every acti
     }
   }
   assert.equal(found, 368, 'actions with non-empty result diffs in this game (measured)');
+});
+
+test('applyStateChanges (diff-only replay helper) counts every change that did not modify the state', () => {
+  const state: Obj = { meta: { a: 1 }, l: [1] };
+  // applied, silent no-op (add on a missing key), silent no-op (remove index out of range), dropped (set through a string)
+  assert.equal(applyStateChanges(state, [{ op: 'set', path: 'meta.a', value: 2 }, { op: 'add', path: 'nope', value: 1 }, { op: 'remove', path: 'l', index: 5 }, { op: 'set', path: 'meta.a.x', value: 3 }]), 3);
+  assert.equal(state.meta.a, 2);
+  // an abort skips the rest of the batch: all of it counts
+  assert.equal(applyStateChanges(state, [{ op: 'set', path: 'meta.a', value: 4 }, { op: 'set', value: 5 }, { op: 'set', path: 'meta.a', value: 6 }]), 2);
+  assert.equal(state.meta.a, 4);
+  assert.equal(applyStateChanges(state, [{ op: 'remove', path: 'l', index: 0 }]), 0);
+  assert.deepEqual(state.l, []);
 });

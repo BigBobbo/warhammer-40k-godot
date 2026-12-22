@@ -14,8 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { Tx } from '../src/core/tx.ts';
-import { applyStateChanges } from '../src/state/index.ts';
-import type { StateChange } from '../src/state/index.ts';
+import { applyStateChanges } from '../src/core/index.ts';
 import {
   canUseStratagem,
   counterOffensiveEligibleUnits,
@@ -161,7 +160,7 @@ test('offer goldens: generated cases (limits, CP, targets, use, expiry)', { skip
   const tally: Tally = { compared: 0, skippedCodex: 0 };
   for (const c of G!.cases as Obj[]) {
     const state = structuredClone(base!);
-    applyStateChanges(state, c.pokes as StateChange[]);
+    applyStateChanges(state, c.pokes as unknown[]);
     const ctx = factCtx(c.facts as Facts);
     compareValidate(ctx, state, c.validate, `case ${c.id}`, tally);
     compareEligible(ctx, state, c.eligible, `case ${c.id}`);
@@ -202,7 +201,7 @@ test('offer goldens: generated cases (limits, CP, targets, use, expiry)', { skip
           onBattleRoundStart(ctx, state, tx, Number(op[1]));
           break;
         case 'poke':
-          applyStateChanges(state, [{ op: 'set', path: String(op[1]), value: op[2] as never }]);
+          applyStateChanges(state, [{ op: 'set', path: String(op[1]), value: op[2] }]);
           break;
       }
       const after = step.after;

@@ -3,8 +3,9 @@
 // as ctx.stratagemRules, and the bundle diff replay the exporter uses.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { applyStateChanges, parseGodotJson } from '../../src/state/index.ts';
-import type { StateChange } from '../../src/state/index.ts';
+import { applyStateChanges } from '../../src/core/index.ts';
+import { parseGodotJson } from '../../src/state/index.ts';
+import { bundleUrl } from './bundle-path.ts';
 import { createContext } from '../../src/engine/context.ts';
 import type { ContextParts, EngineContext } from '../../src/engine/context.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
@@ -32,11 +33,10 @@ export function readFixture(url: URL): Obj {
 
 /** The first existing fixture among the candidate directories. */
 export function findFixture(file: string): URL | null {
-  for (const d of ['./fixtures/replay/', './fixtures/replay-codexfree/', './fixtures/']) {
-    const u = new URL(`../${d}${file}`, import.meta.url);
-    if (existsSync(u)) return u;
-  }
-  return null;
+  const u = bundleUrl(file);
+  if (u !== null) return u;
+  const top = new URL(`../fixtures/${file}`, import.meta.url);
+  return existsSync(top) ? top : null;
 }
 
 /** Facts recorded per sample by export_stratagem_offer_goldens.gd. */
@@ -103,14 +103,14 @@ export function walkBundle(b: Obj, visit: (at: At, state: Obj) => void): void {
   for (;;) {
     visit({ actions: ai, events: ei }, state);
     if (ei < events.length && Number(events[ei].after_action_index) === ai - 1) {
-      applyStateChanges(state, (events[ei].state_diffs ?? []) as StateChange[]);
+      applyStateChanges(state, (events[ei].state_diffs ?? []) as unknown[]);
       ei += 1;
       continue;
     }
     if (ai >= actions.length) break;
     const a = actions[ai];
-    applyStateChanges(state, (a.action?._replay_diffs ?? []) as StateChange[]);
-    applyStateChanges(state, (a.unrecorded_diffs ?? []) as StateChange[]);
+    applyStateChanges(state, (a.action?._replay_diffs ?? []) as unknown[]);
+    applyStateChanges(state, (a.unrecorded_diffs ?? []) as unknown[]);
     ai += 1;
   }
 }

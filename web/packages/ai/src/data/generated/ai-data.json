@@ -1,0 +1,1555 @@
+{
+ "source": "40k/data (ai_config.json, ai_profiles/, ai_plans/)",
+ "config": {
+  "_readme": [
+   "Hand-editable AI tuning file — ships with the game and is read at startup.",
+   "Put entries in 'parameters' to override the AI's built-in scoring weights, e.g.:",
+   "  \"parameters\": { \"WEIGHT_UNCONTROLLED_OBJ\": 14.0, \"FACTION_AGGRESSION_ORKS\": 2.2 }",
+   "Every tunable parameter (all 91), its default and what it does is documented in docs/AI_TUNING.md.",
+   "Layering: values here override the code defaults; user://ai_config.json (exported by the",
+   "AI Gameplay Visualizer) overrides this file; per-player profiles (user://ai_profiles/) and",
+   "their conditional rules override everything. Only 'parameters' is read — keys starting",
+   "with '_' are ignored, so keep notes wherever you like.",
+   "Leave 'parameters' empty to play with the built-in defaults.",
+   "PLANS_ENABLED (1 = on) is the master switch for the AI Plan system:",
+   "  set it to 0 and the AI ignores every plan and behaves exactly as it did",
+   "  before plans existed. See docs/PLAN_FORMAT.md."
+  ],
+  "parameters": {
+   "PLANS_ENABLED": 1
+  }
+ },
+ "profiles": {
+  "baseline_2026_08.json": {
+   "format": "wh40k_ai_profile",
+   "version": 1,
+   "profile_name": "Frozen baseline 2026-08",
+   "description": "The incumbent AI, frozen. Every comparison in this repo has been candidate-vs-current, which is a moving target: a change measured +2 VP against a version that had itself drifted tells you nothing about absolute progress. This profile pins the opponent. It lists an EXPLICIT value for every parameter in the manifest, so a future change to a `const` default cannot silently move the baseline underneath a comparison — which is also why it dodges the silent-zero trap by construction (validate_profile.py refuses multiply/add on a parameter the profile does not declare; this one declares all of them). Re-freeze only at major milestones, and KEEP THE OLD FREEZES FOREVER: the ladder is the point.",
+   "frozen_at": {
+    "git_sha": "333f23f",
+    "date": "2026-08-07",
+    "manifest_parameters": 238
+   },
+   "parameters": {
+    "AAO_CLUMP_PENALTY": 2.5,
+    "ANTI_INFANTRY_STRENGTH_CAP": 5,
+    "ANTI_KEYWORD_BONUS": 1.5,
+    "ANTI_TANK_AP_THRESHOLD": 2,
+    "ANTI_TANK_STRENGTH_THRESHOLD": 7,
+    "BATTLE_SHOCK_DENIAL_WEIGHT": 0,
+    "CHARGE_BELOW_HALF_BONUS": 3,
+    "CHARGE_CANT_HURT_PENALTY": 1,
+    "CHARGE_CHARACTER_BONUS": 2,
+    "CHARGE_GANG_UP_BONUS": 3,
+    "CHARGE_HALF_KILL_BONUS": 3,
+    "CHARGE_LIKELY_KILL_BONUS": 5,
+    "CHARGE_LOW_TOUGHNESS_BONUS": 1,
+    "CHARGE_MELEE_DAMAGE_WEIGHT": 2,
+    "CHARGE_SHORT_3IN_MULT": 1.3,
+    "CHARGE_SHORT_6IN_MULT": 1.2,
+    "CHARGE_TARGET_ON_OBJ_MULT": 1.5,
+    "CHARGE_TIE_UP_SHOOTER_BONUS": 2,
+    "CORRIDOR_BLOCK_MAX_POSITIONS": 4,
+    "CORRIDOR_BLOCK_POSITION_RATIO": 0.55,
+    "CORRIDOR_BLOCK_SCORE_BASE": 7,
+    "DAMAGE_WASTE_PENALTY_HEAVY": 0.4,
+    "DAMAGE_WASTE_PENALTY_MODERATE": 0.7,
+    "DEEP_STRIKE_DENIAL_RANGE_PX": -1,
+    "DEPLOY_TERRAIN_CHAR_COVER": 2,
+    "DEPLOY_TERRAIN_CHAR_LOS_BLOCK": 5,
+    "DEPLOY_TERRAIN_DURABLE_COVER": 2.5,
+    "DEPLOY_TERRAIN_DURABLE_LOS_BLOCK": 1,
+    "DEPLOY_TERRAIN_FORWARD_WEIGHT": 2,
+    "DEPLOY_TERRAIN_FRAGILE_COVER": 3.5,
+    "DEPLOY_TERRAIN_FRAGILE_LOS_BLOCK": 3,
+    "DEPLOY_TERRAIN_MELEE_COVER": 1.5,
+    "DEPLOY_TERRAIN_MELEE_LOS_BLOCK": 4,
+    "DEPLOY_TERRAIN_SCREEN_COVER": 2,
+    "DEPLOY_TERRAIN_SCREEN_LOS_BLOCK": 1.5,
+    "DISEMBARK_AGGRESSIVE_FACTION": 0.2,
+    "DISEMBARK_CHARGE_CHANCE": 0.4,
+    "DISEMBARK_COSTLY_CARGO": 0.15,
+    "DISEMBARK_ELITE_CARGO": 0.3,
+    "DISEMBARK_NO_FIRING_DECK": 0.4,
+    "DISEMBARK_OBJ_FAR": 0.15,
+    "DISEMBARK_OBJ_NEAR": 0.4,
+    "DISEMBARK_OBJ_ON_TOP": 0.8,
+    "DISEMBARK_OC_BONUS": 0.1,
+    "DISEMBARK_ROUND_1_PENALTY": 0.2,
+    "DISEMBARK_ROUND_2_BONUS": 0.3,
+    "DISEMBARK_ROUND_3_BONUS": 0.8,
+    "DISEMBARK_SHOOTING_BASE": 0.3,
+    "DISEMBARK_SHOOTING_PER_TARGET": 0.1,
+    "DISEMBARK_TRANSPORT_STUCK": 0.3,
+    "DISEMBARK_TRANSPORT_THREATENED": 0.25,
+    "EFFICIENCY_GOOD_MATCH": 1.15,
+    "EFFICIENCY_PERFECT_MATCH": 1.4,
+    "EFFICIENCY_POOR_MATCH": 0.6,
+    "EMBARK_COSTLY": 0.1,
+    "EMBARK_EXPENSIVE": 0.15,
+    "EMBARK_INFANTRY": 0.1,
+    "EMBARK_LOW_TOUGHNESS": 0.3,
+    "EMBARK_MEDIUM_UNIT": 0.15,
+    "EMBARK_MELEE": 0.25,
+    "EMBARK_MID_RANGE": 0.15,
+    "EMBARK_OC_PER_POINT": 0.1,
+    "EMBARK_POOR_SAVE": 0.2,
+    "EMBARK_SHORT_RANGE": 0.3,
+    "EMBARK_SINGLE_WOUND": 0.2,
+    "EMBARK_SLOW": 0.1,
+    "EMBARK_SMALL_UNIT": 0.3,
+    "EMBARK_VERY_SLOW": 0.2,
+    "FACTION_AGGRESSION_CUSTODES": 1.5,
+    "FACTION_AGGRESSION_DEFAULT": 1,
+    "FACTION_AGGRESSION_KHORNE": 1.8,
+    "FACTION_AGGRESSION_ORKS": 1.2,
+    "FACTION_AGGRESSION_WORLD_EATERS": 2,
+    "FIGHT_ALREADY_OVERKILLED": 1,
+    "FIGHT_BELOW_HALF_BONUS": 3,
+    "FIGHT_CANT_HURT_PENALTY": 3,
+    "FIGHT_CAN_HALVE_BONUS": 3,
+    "FIGHT_CAN_WIPE_BONUS": 6,
+    "FIGHT_CHARACTER_BONUS": 2,
+    "FIGHT_LOCK_DANGEROUS_SHOOTER": 1.5,
+    "FIGHT_LOCK_LONG_RANGE": 2,
+    "FIGHT_LOW_TOUGHNESS": 1,
+    "FIGHT_MELEE_DAMAGE_WEIGHT": 2,
+    "FIGHT_ORDER_BADLY_HURT": 1.5,
+    "FIGHT_ORDER_CAN_WIPE": 6,
+    "FIGHT_ORDER_CHARACTER": 2,
+    "FIGHT_ORDER_DAMAGE_WEIGHT": 1,
+    "FIGHT_ORDER_DANGEROUS_SHOOTER": 2,
+    "FIGHT_ORDER_HALF_KILL": 3,
+    "FIGHT_ORDER_LIKELY_TO_DIE": 3,
+    "FIGHT_ORDER_MASSIVE_OVERKILL": 1.5,
+    "FIGHT_ORDER_TARGET_ON_OBJ": 1.5,
+    "FIGHT_OVERKILL_PENALTY": 1,
+    "FIGHT_TARGET_ON_OBJ": 2,
+    "FIRING_POSITION_BLEND": 0.35,
+    "HALF_RANGE_APPROACH_MARGIN_INCHES": 1,
+    "HALF_RANGE_MIN_BENEFIT": 2,
+    "HALF_RANGE_MOVE_BLEND": 0.4,
+    "HEAVY_STATIONARY_MIN_BENEFIT": 0.15,
+    "HEAVY_STATIONARY_OBJ_OVERRIDE_SCORE": 10,
+    "HIDDEN_FORFEIT_PENALTY": 0,
+    "HIDDEN_WINDOW_BONUS": 1,
+    "KILL_BONUS_MULTIPLIER": 2,
+    "LOW_HEALTH_BONUS": 1.5,
+    "MACRO_ABILITY_VALUE_WEIGHT": 0.5,
+    "MACRO_LEADER_BUFF_BONUS": 1.5,
+    "MACRO_MELEE_OUTPUT_WEIGHT": 0.1,
+    "MACRO_OC_NEAR_OBJECTIVE_WEIGHT": 0.2,
+    "MACRO_OC_ON_OBJECTIVE_WEIGHT": 0.5,
+    "MACRO_POINTS_WEIGHT": 0.008,
+    "MACRO_RANGED_OUTPUT_WEIGHT": 0.15,
+    "MACRO_SURVIVABILITY_DISCOUNT": 0.15,
+    "MELEE_AGGRESSION_ADVANCE_THRESHOLD_INCHES": 20,
+    "MELEE_WOUND_OVERFLOW_CAP": 1,
+    "MICRO_MARGINAL_KILL_BONUS": 2.5,
+    "MICRO_MODEL_KILL_VALUE": 0.6,
+    "MICRO_OVERKILL_DECAY": 0.35,
+    "MOVE_ADVANCE_REACHABLE_BONUS": 1.5,
+    "MOVE_HORDE_BONUS_LARGE": 2,
+    "MOVE_HORDE_BONUS_MEDIUM": 1,
+    "MOVE_REACHABLE_BONUS": 3,
+    "MOVE_REACH_HORIZON": 0,
+    "MOVE_STAY_BONUS_EARLY": 5,
+    "MOVE_STAY_BONUS_LATE": 7,
+    "MOVE_STAY_BONUS_SCORING": 6,
+    "MOVE_TURNS_AWAY_PENALTY": 2,
+    "MOVE_UNREACHABLE_EARLY_PENALTY": 2,
+    "MOVE_UNREACHABLE_FLOOR": 0.05,
+    "OVERKILL_TOLERANCE": 1.15,
+    "OVERWATCH_EXPOSURE_PENALTY": 0,
+    "OVERWATCH_RANGE_INCHES": 24,
+    "OVERWATCH_SHOTS_REFERENCE": 20,
+    "PHASE_PLAN_CHARGE_INTENT_THRESHOLD": 3,
+    "PHASE_PLAN_CHARGE_LANE_BONUS": 3,
+    "PHASE_PLAN_DONT_SHOOT_CHARGE_TARGET": 0.5,
+    "PHASE_PLAN_LOCK_SHOOTER_BONUS": 3,
+    "PHASE_PLAN_SHOOTING_LANE_BONUS": 2,
+    "PROJECTED_NEED_CAP": 4,
+    "REINFORCE_AAO_BROKEN": 3,
+    "REINFORCE_AAO_CLEAR": 4,
+    "REINFORCE_CHARGE_RANGE": 3,
+    "REINFORCE_NEAR_CHARGE_RANGE": 2,
+    "REINFORCE_OBJ_FAR_BASE": 8,
+    "REINFORCE_OBJ_NEAR_BASE": 10,
+    "RESERVES_CHEAP_SCREEN_PENALTY": 0.5,
+    "RESERVES_DS_LONG_RANGE": 1.5,
+    "RESERVES_DS_MID_RANGE": 3.5,
+    "RESERVES_DS_MIXED_MELEE": 6,
+    "RESERVES_DS_POINTS_CAP": 3,
+    "RESERVES_DS_POINTS_DIVISOR": 100,
+    "RESERVES_DS_PURE_MELEE": 8,
+    "RESERVES_DS_SHORT_RANGE": 5,
+    "RESERVES_LONG_RANGE_PENALTY": 0.3,
+    "RESERVES_SR_MIXED_MELEE": 2.5,
+    "RESERVES_SR_MOVE_10": 1.5,
+    "RESERVES_SR_MOVE_12": 2,
+    "RESERVES_SR_MOVE_8": 0.5,
+    "RESERVES_SR_POINTS_CAP": 1.5,
+    "RESERVES_SR_POINTS_DIVISOR": 200,
+    "RESERVES_SR_PURE_MELEE": 4,
+    "RESERVES_SR_RANGED": 0.5,
+    "RESERVES_SR_SHORT_RANGE": 2,
+    "RESERVES_VEHICLE_MELEE_PENALTY": 0.7,
+    "RESERVES_VEHICLE_RANGED_PENALTY": 0.4,
+    "RESERVE_DEPLOY_CONTESTED_OBJ": 1.5,
+    "RESERVE_DEPLOY_DEEP_STRIKE": 2,
+    "RESERVE_DEPLOY_MELEE": 1.5,
+    "RESERVE_DEPLOY_OPEN_OBJ": 0.5,
+    "RESERVE_DEPLOY_POINTS_DIVISOR": 50,
+    "RESERVE_DEPLOY_ROUND_4": 2,
+    "RESERVE_DEPLOY_ROUND_5": 5,
+    "RESERVE_DEPLOY_SHORT_RANGE": 1,
+    "SCOUT_OBJ_ALREADY_HELD": 5,
+    "SCOUT_OBJ_CONTESTED": 5,
+    "SCOUT_OBJ_DISTANCE_PENALTY": 0.3,
+    "SCOUT_OBJ_ENEMY_HELD": 7,
+    "SCOUT_OBJ_ENEMY_ZONE": 4,
+    "SCOUT_OBJ_NO_MANS_LAND": 3,
+    "SCOUT_OBJ_OWN_ZONE": 2,
+    "SCOUT_OBJ_UNCONTROLLED": 10,
+    "SCREEN_CHEAP_UNIT_POINTS": 100,
+    "SCREEN_SCORE_BASE": 8,
+    "SECONDARY_CENTER_BONUS": 3.5,
+    "SECONDARY_ENEMY_ZONE_PUSH_BONUS": 7,
+    "SECONDARY_KILL_PROXIMITY_BONUS": 2,
+    "SECONDARY_OBJECTIVE_ZONE_BONUS": 3.5,
+    "SECONDARY_POSITIONAL_BONUS": 4,
+    "SECONDARY_SPREAD_BONUS": 6,
+    "STRATEGY_EARLY_AGGRESSION": 1.3,
+    "STRATEGY_EARLY_CHARGE": 0.5,
+    "STRATEGY_EARLY_OBJECTIVE": 0.95,
+    "STRATEGY_EARLY_SURVIVAL": 0.7,
+    "STRATEGY_LATE_AGGRESSION": 0.7,
+    "STRATEGY_LATE_CHARGE": 1.3,
+    "STRATEGY_LATE_CHARGE_ON_OBJ_BONUS": 1.5,
+    "STRATEGY_LATE_OBJECTIVE": 1.6,
+    "STRATEGY_LATE_OBJ_TARGET_BONUS": 1.3,
+    "STRATEGY_LATE_SURVIVAL": 1.4,
+    "SUPPORT_STACK_PENALTY": 3.5,
+    "SURVIVAL_LETHAL_THRESHOLD": 0.75,
+    "SURVIVAL_SEVERE_THRESHOLD": 0.5,
+    "TEMPO_AHEAD_CONSERVATION": 0.8,
+    "TEMPO_BEHIND_AGGRESSION_BOOST": 1.5,
+    "TEMPO_CHARGE_THRESHOLD_REDUCTION": 0.4,
+    "TEMPO_DESPERATION_MULTIPLIER": 1.8,
+    "TEMPO_DESPERATION_ROUND": 4,
+    "TEMPO_MAX_ROUNDS": 5,
+    "TEMPO_VP_DIFF_WEIGHT": 0.1,
+    "THREAT_CHARGE_PENALTY": 2,
+    "THREAT_CLOSE_MELEE_PENALTY": 2,
+    "THREAT_FRAGILE_BONUS": 1.3,
+    "THREAT_MELEE_UNIT_IGNORE": 0.05,
+    "THREAT_SHOOTING_PENALTY": 0.5,
+    "TRADE_FAVORABLE_BONUS": 1.3,
+    "TRADE_PPW_WEIGHT": 0.25,
+    "TRADE_UNFAVORABLE_PENALTY": 0.7,
+    "URGENCY_LATE_GAME_PUSH": 2.5,
+    "URGENCY_ROUND_2_CONTEST": 2,
+    "URGENCY_ROUND_3_HOLD": 1.5,
+    "WARLORD_ATTACHED_BONUS": 10,
+    "WEIGHT_AAO_ISOLATION": 2.5,
+    "WEIGHT_ALREADY_HELD_OBJ": -3,
+    "WEIGHT_CONTESTED_OBJ": 8,
+    "WEIGHT_ENEMY_STRONG_OBJ": -5,
+    "WEIGHT_ENEMY_WEAK_OBJ": 7,
+    "WEIGHT_FIRING_POSITION_GAINED": 1.5,
+    "WEIGHT_FIRING_POSITION_KEPT": 3,
+    "WEIGHT_FIRING_POSITION_LOST": -2.5,
+    "WEIGHT_HIDDEN_GAINED": 0,
+    "WEIGHT_HOME_UNDEFENDED": 9,
+    "WEIGHT_OC_EFFICIENCY": 2,
+    "WEIGHT_SCORING_URGENCY": 3,
+    "WEIGHT_UNCONTROLLED_OBJ": 10,
+    "WEIGHT_VP_PER_POINT": 1.2
+   },
+   "rules": []
+  }
+ },
+ "plans": {
+  "orks_free_grab_grip_hammer_anvil.json": {
+   "author": "Claude — played via the Plan Editor and sim-tested 11-1 vs the shipped plan; human review still wanted",
+   "deployment": {
+    "attachments": [
+     {
+      "bodyguard": "U_WARBIKERS_C",
+      "character": "U_DEFFKILLA_WARTRIKE_A"
+     },
+     {
+      "bodyguard": "U_WARBIKERS_D",
+      "character": "U_DEFFKILLA_WARTRIKE_B"
+     }
+    ],
+    "embarkations": [],
+    "order": [
+     "U_GRETCHIN_A",
+     "U_GRETCHIN_B",
+     "U_MEK_A",
+     "U_STOMPA_A",
+     "U_WAZDAKKA_GUTSMEK_A",
+     "U_STORMBOYZ_D",
+     "U_STORMBOYZ_A",
+     "U_STORMBOYZ_B",
+     "U_STORMBOYZ_C",
+     "U_WARBIKERS_A",
+     "U_WARBIKERS_B",
+     "U_WARBIKERS_C",
+     "U_WARBIKERS_D"
+    ],
+    "placements": [
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 7,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "corner-short-22"
+      },
+      "models_inches": [
+       [
+        11,
+        7
+       ]
+      ],
+      "unit": "U_MEK_A",
+      "unit_name": "Mek"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 2.9,
+       "nearest_objective": "obj_nml_1",
+       "nearest_terrain_piece": "corner-short-10"
+      },
+      "models_inches": [
+       [
+        28.56,
+        15.14
+       ]
+      ],
+      "unit": "U_WAZDAKKA_GUTSMEK_A",
+      "unit_name": "Wazdakka Gutsmek"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 1.4,
+       "nearest_objective": "obj_nml_1",
+       "nearest_terrain_piece": "area-large-2"
+      },
+      "models_inches": [
+       [
+        36.2,
+        16.6
+       ],
+       [
+        34.85,
+        16.6
+       ],
+       [
+        33.5,
+        16.6
+       ],
+       [
+        32.15,
+        16.6
+       ],
+       [
+        30.8,
+        16.6
+       ]
+      ],
+      "unit": "U_STORMBOYZ_A",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 4.5,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "barricade-32"
+      },
+      "models_inches": [
+       [
+        14.7,
+        13.5
+       ],
+       [
+        13.35,
+        13.5
+       ],
+       [
+        12,
+        13.5
+       ],
+       [
+        10.65,
+        13.5
+       ],
+       [
+        9.3,
+        13.5
+       ]
+      ],
+      "unit": "U_STORMBOYZ_B",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 6,
+       "nearest_objective": "obj_nml_1",
+       "nearest_terrain_piece": "area-medium-7"
+      },
+      "models_inches": [
+       [
+        32.7,
+        12
+       ],
+       [
+        31.35,
+        12
+       ],
+       [
+        30,
+        12
+       ],
+       [
+        28.65,
+        12
+       ],
+       [
+        27.3,
+        12
+       ]
+      ],
+      "unit": "U_STORMBOYZ_C",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 1.1,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "corner-ruin-left-20"
+      },
+      "models_inches": [
+       [
+        19.35,
+        16.85
+       ],
+       [
+        18,
+        16.85
+       ],
+       [
+        16.65,
+        16.85
+       ],
+       [
+        15.3,
+        16.85
+       ],
+       [
+        13.95,
+        16.85
+       ]
+      ],
+      "unit": "U_STORMBOYZ_D",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 1.3,
+       "nearest_objective": "obj_nml_1",
+       "nearest_terrain_piece": "corner-ruin-right-6"
+      },
+      "models_inches": [
+       [
+        42.7,
+        10.3
+       ],
+       [
+        42.7,
+        13.4
+       ],
+       [
+        42.7,
+        16.5
+       ]
+      ],
+      "unit": "U_WARBIKERS_A",
+      "unit_name": "Warbikers"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 1,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "barricade-34"
+      },
+      "models_inches": [
+       [
+        1,
+        10.3
+       ],
+       [
+        1,
+        13.4
+       ],
+       [
+        1,
+        16.5
+       ]
+      ],
+      "unit": "U_WARBIKERS_B",
+      "unit_name": "Warbikers"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 6.5,
+       "nearest_objective": "obj_nml_1",
+       "nearest_terrain_piece": "corner-short-12"
+      },
+      "models_inches": [
+       [
+        39.5,
+        8
+       ],
+       [
+        37.5,
+        8
+       ],
+       [
+        35.5,
+        8
+       ],
+       [
+        39.5,
+        11.2
+       ],
+       [
+        37.5,
+        11.2
+       ],
+       [
+        35.5,
+        11.2
+       ]
+      ],
+      "unit": "U_WARBIKERS_C",
+      "unit_name": "Warbikers"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 7.5,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "area-long-line-28"
+      },
+      "models_inches": [
+       [
+        9.5,
+        8.1
+       ],
+       [
+        7.5,
+        8.1
+       ],
+       [
+        5.5,
+        8.1
+       ],
+       [
+        9.5,
+        11.3
+       ],
+       [
+        7.5,
+        11.3
+       ],
+       [
+        5.5,
+        11.3
+       ]
+      ],
+      "unit": "U_WARBIKERS_D",
+      "unit_name": "Warbikers"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 7.9,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "area-large-14"
+      },
+      "models_inches": [
+       [
+        25.38,
+        7.42
+       ],
+       [
+        24.23,
+        7.42
+       ],
+       [
+        23.08,
+        7.42
+       ],
+       [
+        21.93,
+        7.42
+       ],
+       [
+        20.78,
+        7.42
+       ],
+       [
+        19.63,
+        7.42
+       ],
+       [
+        25.38,
+        8.57
+       ],
+       [
+        24.23,
+        8.57
+       ],
+       [
+        23.08,
+        8.57
+       ],
+       [
+        21.93,
+        8.57
+       ]
+      ],
+      "unit": "U_GRETCHIN_A",
+      "unit_name": "Gretchin"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 4.4,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "corner-short-10"
+      },
+      "models_inches": [
+       [
+        30,
+        3.85
+       ],
+       [
+        28.4,
+        3.85
+       ],
+       [
+        26.8,
+        3.85
+       ],
+       [
+        25.2,
+        3.85
+       ],
+       [
+        23.6,
+        3.85
+       ],
+       [
+        22,
+        3.85
+       ],
+       [
+        30,
+        5.15
+       ],
+       [
+        28.4,
+        5.15
+       ],
+       [
+        26.8,
+        5.15
+       ],
+       [
+        25.2,
+        5.15
+       ]
+      ],
+      "unit": "U_GRETCHIN_B",
+      "unit_name": "Gretchin"
+     },
+     {
+      "anchors": {
+       "depth_from_zone_edge_in": 4.5,
+       "nearest_objective": "obj_home_1",
+       "nearest_terrain_piece": "area-large-14"
+      },
+      "models_inches": [
+       [
+        22,
+        13.5
+       ]
+      ],
+      "unit": "U_STOMPA_A",
+      "unit_name": "Stompa"
+     }
+    ],
+    "reserves": [
+     {
+      "arrival_round": 2,
+      "unit": "U_DEFFKOPTAS_A"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_DEFFKOPTAS_B"
+     }
+    ]
+   },
+   "description": "Take three objectives and keep them: bike columns ride the clear board-edge corridors to grab both no-mans-land markers on the first move, Stormboyz jump the ruins to back them up, and the home objective sits behind 44 OC of Gretchin. The Stompa parks on the centre marker to deny it and soak fire — the plan does not need the centre to hit the max primary bracket. Deffkoptas deep strike in on round 2, one to the centre scrum, one to menace the enemy home.",
+   "earmarks": [
+    {
+     "target": "obj_home_1",
+     "unit": "U_GRETCHIN_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "unit": "U_GRETCHIN_B",
+     "verb": "SCREEN"
+    },
+    {
+     "unit": "U_MEK_A",
+     "verb": "SCREEN"
+    },
+    {
+     "target": "obj_center",
+     "unit": "U_STOMPA_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "unit": "U_WAZDAKKA_GUTSMEK_A",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "target": "obj_nml_1",
+     "unit": "U_STORMBOYZ_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_nml_2",
+     "unit": "U_STORMBOYZ_B",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "unit": "U_STORMBOYZ_C",
+     "verb": "SCREEN"
+    },
+    {
+     "unit": "U_STORMBOYZ_D",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "target": "obj_nml_1",
+     "unit": "U_WARBIKERS_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_nml_2",
+     "unit": "U_WARBIKERS_B",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_nml_1",
+     "unit": "U_WARBIKERS_C",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_nml_2",
+     "unit": "U_WARBIKERS_D",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_center",
+     "unit": "U_DEFFKOPTAS_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_home_2",
+     "unit": "U_DEFFKOPTAS_B",
+     "verb": "HOLD_OBJECTIVE"
+    }
+   ],
+   "format": "wh40k_ai_plan",
+   "keys": {
+    "army_file": "recon_stomps",
+    "deployment_zone_id": "hammer_anvil",
+    "detachment_hint": "Kult of Speed",
+    "mission_id": "take_and_hold",
+    "terrain_layout_id": "take_and_hold_mirror_1"
+   },
+   "name": "Orks — Da Free-Grab Grip",
+   "version": 1
+  },
+  "orks_recon_stomps_crucible.json": {
+   "author": "claude-draft — owner review wanted",
+   "deployment": {
+    "attachments": [
+     {
+      "bodyguard": "U_WARBIKERS_C",
+      "character": "U_DEFFKILLA_WARTRIKE_A"
+     },
+     {
+      "bodyguard": "U_WARBIKERS_D",
+      "character": "U_DEFFKILLA_WARTRIKE_B"
+     }
+    ],
+    "embarkations": [],
+    "order": [
+     "U_GRETCHIN_A",
+     "U_GRETCHIN_B",
+     "U_STORMBOYZ_A",
+     "U_STORMBOYZ_B",
+     "U_STOMPA_A",
+     "U_WAZDAKKA_GUTSMEK_A",
+     "U_WARBIKERS_C",
+     "U_WARBIKERS_D",
+     "U_WARBIKERS_A",
+     "U_WARBIKERS_B",
+     "U_MEK_A"
+    ],
+    "placements": [
+     {
+      "models_inches": [
+       [
+        15.4,
+        13.32
+       ],
+       [
+        14.04,
+        13.32
+       ],
+       [
+        12.68,
+        13.32
+       ],
+       [
+        11.32,
+        13.32
+       ],
+       [
+        9.96,
+        13.32
+       ],
+       [
+        8.6,
+        13.32
+       ],
+       [
+        15.4,
+        14.68
+       ],
+       [
+        14.04,
+        14.68
+       ],
+       [
+        12.68,
+        14.68
+       ],
+       [
+        11.32,
+        14.68
+       ]
+      ],
+      "unit": "U_GRETCHIN_A",
+      "unit_name": "Gretchin"
+     },
+     {
+      "models_inches": [
+       [
+        20.04,
+        10.64
+       ],
+       [
+        18.68,
+        10.64
+       ],
+       [
+        17.32,
+        10.64
+       ],
+       [
+        15.96,
+        10.64
+       ],
+       [
+        20.04,
+        12
+       ],
+       [
+        18.68,
+        12
+       ],
+       [
+        17.32,
+        12
+       ],
+       [
+        15.96,
+        12
+       ],
+       [
+        20.04,
+        13.36
+       ],
+       [
+        18.68,
+        13.36
+       ]
+      ],
+      "unit": "U_GRETCHIN_B",
+      "unit_name": "Gretchin"
+     },
+     {
+      "models_inches": [
+       [
+        30.72,
+        5
+       ],
+       [
+        29.36,
+        5
+       ],
+       [
+        28,
+        5
+       ],
+       [
+        26.64,
+        5
+       ],
+       [
+        25.28,
+        5
+       ]
+      ],
+      "unit": "U_STORMBOYZ_A",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "models_inches": [
+       [
+        13.72,
+        6
+       ],
+       [
+        12.36,
+        6
+       ],
+       [
+        11,
+        6
+       ],
+       [
+        9.64,
+        6
+       ],
+       [
+        8.28,
+        6
+       ]
+      ],
+      "unit": "U_STORMBOYZ_B",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "models_inches": [
+       [
+        6.5,
+        20
+       ]
+      ],
+      "unit": "U_STOMPA_A",
+      "unit_name": "Stompa"
+     },
+     {
+      "models_inches": [
+       [
+        4,
+        12
+       ]
+      ],
+      "unit": "U_WAZDAKKA_GUTSMEK_A",
+      "unit_name": "Wazdakka Gutsmek"
+     },
+     {
+      "models_inches": [
+       [
+        14.88,
+        9
+       ],
+       [
+        13.13,
+        9
+       ],
+       [
+        11.38,
+        9
+       ],
+       [
+        9.62,
+        9
+       ],
+       [
+        7.87,
+        9
+       ],
+       [
+        6.12,
+        9
+       ]
+      ],
+      "unit": "U_WARBIKERS_C",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        18.38,
+        2.45
+       ],
+       [
+        16.62,
+        2.45
+       ],
+       [
+        18.38,
+        5.5
+       ],
+       [
+        16.62,
+        5.5
+       ],
+       [
+        18.38,
+        8.55
+       ],
+       [
+        16.62,
+        8.55
+       ]
+      ],
+      "unit": "U_WARBIKERS_D",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        5.75,
+        4
+       ],
+       [
+        4,
+        4
+       ],
+       [
+        2.25,
+        4
+       ]
+      ],
+      "unit": "U_WARBIKERS_A",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        11.25,
+        3.5
+       ],
+       [
+        9.5,
+        3.5
+       ],
+       [
+        7.75,
+        3.5
+       ]
+      ],
+      "unit": "U_WARBIKERS_B",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        14.5,
+        5
+       ]
+      ],
+      "unit": "U_MEK_A",
+      "unit_name": "Mek"
+     }
+    ],
+    "reserves": [
+     {
+      "arrival_round": 2,
+      "unit": "U_STORMBOYZ_C"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_STORMBOYZ_D"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_DEFFKOPTAS_A"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_DEFFKOPTAS_B"
+     }
+    ]
+   },
+   "description": "Gretchin hold the home objective with a second mob screening beside them. The Stompa leads Wazdakka and both Warbiker mobs — each led by a Deffkilla Wartrike — straight up the middle, with two Stormboyz mobs screening the approach. Two more Stormboyz mobs and both Deffkopta units stay in Reserves and arrive on round 2, the Deffkoptas dropping in on whichever character is worth hunting.",
+   "earmarks": [
+    {
+     "target": "obj_home_1",
+     "unit": "U_GRETCHIN_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_home_1",
+     "unit": "U_GRETCHIN_B",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "unit": "U_STORMBOYZ_A",
+     "verb": "SCREEN"
+    },
+    {
+     "unit": "U_STORMBOYZ_B",
+     "verb": "SCREEN"
+    },
+    {
+     "round": 2,
+     "unit": "U_STORMBOYZ_C",
+     "verb": "RESERVE_UNTIL"
+    },
+    {
+     "round": 2,
+     "unit": "U_STORMBOYZ_D",
+     "verb": "RESERVE_UNTIL"
+    },
+    {
+     "unit": "U_STOMPA_A",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_WAZDAKKA_GUTSMEK_A",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_WARBIKERS_C",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_WARBIKERS_D",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_DEFFKOPTAS_A",
+     "verb": "HUNT_CHARACTERS"
+    },
+    {
+     "unit": "U_DEFFKOPTAS_B",
+     "verb": "HUNT_CHARACTERS"
+    }
+   ],
+   "format": "wh40k_ai_plan",
+   "keys": {
+    "army_file": "recon_stomps",
+    "deployment_zone_id": "crucible_of_battle",
+    "detachment_hint": "",
+    "mission_id": "",
+    "terrain_layout_id": "take_and_hold_mirror_1"
+   },
+   "name": "Orks — Recon Stomps on Crucible",
+   "version": 1
+  },
+  "orks_recon_stomps_hammer_anvil.json": {
+   "author": "claude-draft — owner review wanted",
+   "deployment": {
+    "attachments": [
+     {
+      "bodyguard": "U_WARBIKERS_C",
+      "character": "U_DEFFKILLA_WARTRIKE_A"
+     },
+     {
+      "bodyguard": "U_WARBIKERS_D",
+      "character": "U_DEFFKILLA_WARTRIKE_B"
+     }
+    ],
+    "embarkations": [],
+    "order": [
+     "U_GRETCHIN_A",
+     "U_GRETCHIN_B",
+     "U_STORMBOYZ_A",
+     "U_STORMBOYZ_B",
+     "U_STOMPA_A",
+     "U_WAZDAKKA_GUTSMEK_A",
+     "U_WARBIKERS_C",
+     "U_WARBIKERS_D",
+     "U_WARBIKERS_A",
+     "U_WARBIKERS_B",
+     "U_MEK_A"
+    ],
+    "placements": [
+     {
+      "models_inches": [
+       [
+        18.6,
+        9.32
+       ],
+       [
+        19.96,
+        9.32
+       ],
+       [
+        21.32,
+        9.32
+       ],
+       [
+        22.68,
+        9.32
+       ],
+       [
+        24.04,
+        9.32
+       ],
+       [
+        25.4,
+        9.32
+       ],
+       [
+        18.6,
+        10.68
+       ],
+       [
+        19.96,
+        10.68
+       ],
+       [
+        21.32,
+        10.68
+       ],
+       [
+        22.68,
+        10.68
+       ]
+      ],
+      "unit": "U_GRETCHIN_A",
+      "unit_name": "Gretchin"
+     },
+     {
+      "models_inches": [
+       [
+        8.6,
+        5.32
+       ],
+       [
+        9.96,
+        5.32
+       ],
+       [
+        11.32,
+        5.32
+       ],
+       [
+        12.68,
+        5.32
+       ],
+       [
+        14.04,
+        5.32
+       ],
+       [
+        15.4,
+        5.32
+       ],
+       [
+        8.6,
+        6.68
+       ],
+       [
+        9.96,
+        6.68
+       ],
+       [
+        11.32,
+        6.68
+       ],
+       [
+        12.68,
+        6.68
+       ]
+      ],
+      "unit": "U_GRETCHIN_B",
+      "unit_name": "Gretchin"
+     },
+     {
+      "models_inches": [
+       [
+        13.28,
+        16.5
+       ],
+       [
+        14.64,
+        16.5
+       ],
+       [
+        16,
+        16.5
+       ],
+       [
+        17.36,
+        16.5
+       ],
+       [
+        18.72,
+        16.5
+       ]
+      ],
+      "unit": "U_STORMBOYZ_A",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "models_inches": [
+       [
+        25.28,
+        16.5
+       ],
+       [
+        26.64,
+        16.5
+       ],
+       [
+        28,
+        16.5
+       ],
+       [
+        29.36,
+        16.5
+       ],
+       [
+        30.72,
+        16.5
+       ]
+      ],
+      "unit": "U_STORMBOYZ_B",
+      "unit_name": "Stormboyz"
+     },
+     {
+      "models_inches": [
+       [
+        14.5,
+        12
+       ]
+      ],
+      "unit": "U_STOMPA_A",
+      "unit_name": "Stompa"
+     },
+     {
+      "models_inches": [
+       [
+        32.5,
+        14
+       ]
+      ],
+      "unit": "U_WAZDAKKA_GUTSMEK_A",
+      "unit_name": "Wazdakka Gutsmek"
+     },
+     {
+      "models_inches": [
+       [
+        35.25,
+        12.97
+       ],
+       [
+        37,
+        12.97
+       ],
+       [
+        38.75,
+        12.97
+       ],
+       [
+        35.25,
+        16.03
+       ],
+       [
+        37,
+        16.03
+       ],
+       [
+        38.75,
+        16.03
+       ]
+      ],
+      "unit": "U_WARBIKERS_C",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        2.62,
+        16
+       ],
+       [
+        4.37,
+        16
+       ],
+       [
+        6.12,
+        16
+       ],
+       [
+        7.88,
+        16
+       ],
+       [
+        9.63,
+        16
+       ],
+       [
+        11.38,
+        16
+       ]
+      ],
+      "unit": "U_WARBIKERS_D",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        40.5,
+        7.95
+       ],
+       [
+        40.5,
+        11
+       ],
+       [
+        40.5,
+        14.05
+       ]
+      ],
+      "unit": "U_WARBIKERS_A",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        1.75,
+        6
+       ],
+       [
+        3.5,
+        6
+       ],
+       [
+        5.25,
+        6
+       ]
+      ],
+      "unit": "U_WARBIKERS_B",
+      "unit_name": "Warbikers"
+     },
+     {
+      "models_inches": [
+       [
+        22,
+        5
+       ]
+      ],
+      "unit": "U_MEK_A",
+      "unit_name": "Mek"
+     }
+    ],
+    "reserves": [
+     {
+      "arrival_round": 2,
+      "unit": "U_STORMBOYZ_C"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_STORMBOYZ_D"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_DEFFKOPTAS_A"
+     },
+     {
+      "arrival_round": 2,
+      "unit": "U_DEFFKOPTAS_B"
+     }
+    ]
+   },
+   "description": "Gretchin hold the home objective with a second mob screening beside them. The Stompa leads Wazdakka and both Warbiker mobs — each led by a Deffkilla Wartrike — straight up the middle, with two Stormboyz mobs screening the approach. Two more Stormboyz mobs and both Deffkopta units stay in Reserves and arrive on round 2, the Deffkoptas dropping in on whichever character is worth hunting.",
+   "earmarks": [
+    {
+     "target": "obj_home_1",
+     "unit": "U_GRETCHIN_A",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "target": "obj_home_1",
+     "unit": "U_GRETCHIN_B",
+     "verb": "HOLD_OBJECTIVE"
+    },
+    {
+     "unit": "U_STORMBOYZ_A",
+     "verb": "SCREEN"
+    },
+    {
+     "unit": "U_STORMBOYZ_B",
+     "verb": "SCREEN"
+    },
+    {
+     "round": 2,
+     "unit": "U_STORMBOYZ_C",
+     "verb": "RESERVE_UNTIL"
+    },
+    {
+     "round": 2,
+     "unit": "U_STORMBOYZ_D",
+     "verb": "RESERVE_UNTIL"
+    },
+    {
+     "unit": "U_STOMPA_A",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_WAZDAKKA_GUTSMEK_A",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_WARBIKERS_C",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_WARBIKERS_D",
+     "verb": "PUSH_CENTER"
+    },
+    {
+     "unit": "U_DEFFKOPTAS_A",
+     "verb": "HUNT_CHARACTERS"
+    },
+    {
+     "unit": "U_DEFFKOPTAS_B",
+     "verb": "HUNT_CHARACTERS"
+    }
+   ],
+   "format": "wh40k_ai_plan",
+   "keys": {
+    "army_file": "recon_stomps",
+    "deployment_zone_id": "hammer_anvil",
+    "detachment_hint": "",
+    "mission_id": "",
+    "terrain_layout_id": ""
+   },
+   "name": "Orks — Recon Stomps on Hammer and Anvil",
+   "version": 1
+  }
+ }
+}

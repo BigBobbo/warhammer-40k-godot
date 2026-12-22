@@ -13,10 +13,7 @@ import { flagsOf, get, truthy } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
 import type { WeaponDeps } from './deps.ts';
 
-/** RNGService.roll_d6 (GodotRng satisfies it; so does session H's DiceService). */
-export interface D6Roller {
-  rollD6(count: number): number[];
-}
+import type { D6Roller } from './dice.ts';
 
 /** RulesEngine.HitModifier */
 export const HitModifier = Object.freeze({

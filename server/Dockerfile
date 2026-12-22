@@ -24,16 +24,17 @@ COPY server/public/ server/public/
 RUN cd web && npm ci && npm run build --if-present && mkdir -p dist && find dist -name '*.map' -delete
 
 # --- deps: the relay's production node_modules (better-sqlite3 builds natively here) -----------
-# node:20-alpine -> node:22-alpine in S4b (own commit).
-FROM node:20-alpine AS deps
+# Node 22 since Phase 0 S4b (Node 20 is EOL). Same major as the runtime stage, so the native
+# better-sqlite3 build matches the runtime's ABI.
+FROM node:22-alpine AS deps
 RUN apk add --no-cache python3 make g++
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 
 # --- runtime ----------------------------------------------------------------------------------
-# node:20-alpine -> node:22-alpine in S4b.
-FROM node:20-alpine
+# Node 22 since Phase 0 S4b; keep it the same major as the deps stage.
+FROM node:22-alpine
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/relay-server.js server/calc-advise.js server/package.json ./

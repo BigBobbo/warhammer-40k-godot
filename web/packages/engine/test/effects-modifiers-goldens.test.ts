@@ -19,7 +19,9 @@ import { evaluateHitRoll, evaluateWoundRoll, hitProbability, saveProbability, wo
 import { attackIdentityKey, gatherIdenticalAttacks, NON_RESOLUTION_ABILITIES } from '../src/attack/gather.ts';
 import * as T from '../src/rules/thresholds.ts';
 import * as K from '../src/rules/attack-keywords.ts';
-import * as W from '../src/rules/weapon-stats.ts';
+import * as W from '../src/weapons/parse.ts';
+import { parseConversionFromString } from '../src/weapons/keywords.ts';
+import { rollVariableCharacteristic } from '../src/rules/dice.ts';
 import { unitHasCover11e } from '../src/geometry/terrain.ts';
 
 type G = { [k: string]: Golden };
@@ -418,7 +420,7 @@ test('thresholds: get_critical_wound_threshold (ANTI-X, ANTI-non-X/Y, Attached-u
 
 test('thresholds: Conversion X+, _get_min_distance_to_target, get_critical_hit_threshold (BLITZA FIRE)', () => {
   const s = sec('crit_hit');
-  for (const [text, r] of s.parse as Golden[][]) assertGoldenEqual(T.parseConversionFromString(text as string), r, `parse ${text}`);
+  for (const [text, r] of s.parse as Golden[][]) assertGoldenEqual(parseConversionFromString(text as string), r, `parse ${text}`);
   for (const c of s.cases as G[]) {
     const board = P(c.board);
     const deps = P(c.deps);
@@ -470,7 +472,7 @@ test('weapon stats: parse_weapon_stats, get_unit_parsed_weapons, roll_variable_c
   for (const row of s.roll_variable as Golden[][]) {
     const [n, seed, , next] = row.map(P);
     const rng = new GodotRng(BigInt(seed));
-    assertGoldenEqual(W.rollVariableCharacteristic(n, rng), row[2], `roll ${JSON.stringify(n)}`);
+    assertGoldenEqual(rollVariableCharacteristic(n, rng), row[2], `roll ${JSON.stringify(n)}`);
     assert.equal(rng.randi(), next, `draws ${JSON.stringify(n)}`);
   }
   for (const [str, r] of s.validate as Golden[][]) assertGoldenEqual(W.validateWeaponSpecialRules(str as string), r, 'validate');

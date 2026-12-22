@@ -16,14 +16,15 @@ import {
   parseGodotJson,
   computeStateHash,
   computeExtendedStateHash,
-  applyStateChanges,
 } from '../src/state/index.ts';
+import { applyStateChanges } from '../src/core/index.ts';
 
 type Obj = { [key: string]: any };
 
 const DIR = new URL('./fixtures/replay/', import.meta.url);
 const FILES = readdirSync(DIR).filter((f) => f.endsWith('.json.gz')).sort();
-const NAME = /^g\d\d_(cvo|ovc|ovo|cvc)_(.+)_(\d+)\.json\.gz$/;
+// cf_ = the codex-free twin of a game (batch-matrix codex_free rows; factions are named "<name> (codex-free)").
+const NAME = /^(cf_)?g\d\d_(cvo|ovc|ovo|cvc)_(.+)_(\d+)\.json\.gz$/;
 const ARMY: { [k: string]: string } = { c: 'Adeptus Custodes', o: 'Orks' };
 
 function load(file: string): Obj {
@@ -41,15 +42,16 @@ for (const file of FILES) {
     const n = B.actions.length as number;
 
     await t.test('is the game its file name says', () => {
-      const [, pairing, layout, seed] = NAME.exec(file)!;
+      const [, cf, pairing, layout, seed] = NAME.exec(file)!;
+      const suffix = cf ? ' (codex-free)' : '';
       assert.equal(B.format, 'w40k-replay-bundle');
       assert.equal(B.version, 2);
       assert.ok(B.status === 'completed' || B.status === 'stopped', `status ${B.status}: ${B.note}`);
       assert.equal(B.seed.bench_seed, Number(seed));
       assert.equal(B.mission.terrain_layout, layout);
       assert.ok(B.bench_args.includes(`--bench-layout=${layout}`));
-      assert.equal(B.armies['1'].faction.name, ARMY[pairing[0]]);
-      assert.equal(B.armies['2'].faction.name, ARMY[pairing[2]]);
+      assert.equal(B.armies['1'].faction.name, ARMY[pairing[0]] + suffix);
+      assert.equal(B.armies['2'].faction.name, ARMY[pairing[2]] + suffix);
       assert.equal(B.initial_snapshot.board.terrain_layout, layout);
     });
 

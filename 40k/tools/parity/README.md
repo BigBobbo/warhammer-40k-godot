@@ -229,6 +229,21 @@ sha256 is in the manifest). Coverage and the per-game table:
 - Big Booms (fix b) never fires in this batch: no fixture fields a
   supa-kannon. It is covered by `tests/test_parity_oracle_fixes.gd` only.
 
+**Codex-free games (plan §10 decision 5).** The 4 `codex_free` rows of the
+matrix (`cf_g01`, `cf_g02`, `cf_g06`, `cf_g08`: one per pairing, the same seed,
+map and dispositions as their codex twin, on the `fixtures/codexfree_*`
+fixtures from `make_codex_free_fixture.py`) were recorded 2026-12-22 from
+`90691d7` (game code identical to `b6275de`; only tools/docs/web changed in
+between). All 4 completed (859 / 894 / 794 / 845 actions, 8–9 AI window
+decisions each, no diff self-check failure), and `check_codex_free.py` finds 0
+codex hits in actions, snapshots and the Godot log of each. They replay
+through the diff applier with both hashes matching, like the codex games. A
+`.rerun` of each (from `7231ef1`) is IDENTICAL under `compare_bundles.py`.
+They are always committed; to stay under 12 MB, `g02`, `g06` and `g08` (whose
+maps their cf twins cover) moved to manifest-only, so the replay fixture dir
+now holds 14 codex + 4 codex-free bundles (11.6 MB) and `MANIFEST.json` lists
+all 28.
+
 ### Non-JSON values in the state (inputs for the engine state schema)
 
 - `Vector2`: `board.objectives[].position`, `board.terrain[]/terrain_features[].position|size`,

@@ -117,7 +117,7 @@ def summarize(path, B):
 def main():
     a = args()
     files = sorted(glob.glob(os.path.join(a["dir"], "*.json.gz")))
-    firsts = [f for f in files if re.match(r"^g\d\d_[a-z]+_.+_\d+\.json\.gz$", os.path.basename(f))]
+    firsts = [f for f in files if re.match(r"^(cf_)?g\d\d_[a-z]+_.+_\d+\.json\.gz$", os.path.basename(f))]
     reruns = [f for f in files if f not in firsts]
     committed = set(os.listdir(a["committed"])) if os.path.isdir(a["committed"]) else set()
     manifest = {}
@@ -179,7 +179,7 @@ def main():
         if com == "yes":
             tot_committed += r["gz_bytes"]
         w("| %s | %s vs %s | %s | %s | %s / %s | %d | %s | %d | %d | %d | %s-%s | %d | %d (%d) | %d | %d | %s |" % (
-            r["id"][:3], r["p1"], r["p2"], r["layout"], r["deployment"],
+            r["id"][:6] if r["id"].startswith("cf_") else r["id"][:3], r["p1"], r["p2"], r["layout"], r["deployment"],
             r["primaries"].get("1", "?"), r["primaries"].get("2", "?"), r["seed"], r["status"], r["rounds"],
             r["actions"], len(r["types"]), r["vp"][0], r["vp"][1], r["rng_end"], r["windows"], r["windows_used"],
             r["unrecorded"], r["gz_bytes"] // 1024, com))
