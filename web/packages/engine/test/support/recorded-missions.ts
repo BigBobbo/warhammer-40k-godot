@@ -85,11 +85,14 @@ export interface RecordedMissions {
 }
 
 /**
- * scope 'primary' (default): stand in for MissionManager's 11e primary half only
- * (not ported yet); the secondary calls run Y1's real port (src/missions/secondary).
+ * scope 'none' (default): no 2.10 stand-in at all — the Command phase runs Y1's
+ * real ports (src/missions/secondary, src/missions/primary); only the AI's
+ * when-drawn answers (Phase 4) come from the recording (`responder`).
+ * scope 'primary': stand in for MissionManager's 11e primary half only
+ * (the diagnostic set-up used before the primary half shipped).
  * scope 'all': stand in for both (no 2.10 code at all).
  */
-export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' = 'primary'): RecordedMissions {
+export function recordedMissions(source: ReplaySource, scope: 'none' | 'primary' | 'all' = 'none'): RecordedMissions {
   const snaps = snapshots(source);
   let cursor = 0;
   const calls: string[] = [];
@@ -167,7 +170,7 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
     else if (id === 'marked_for_death') port.resolve_marked_for_death(ctx, state, tx, drawer, cloneValue((md.alpha_targets ?? []) as unknown[]), String(md.gamma_target ?? ''));
     else throw new Error(`recorded responder: unknown interaction card ${id}`);
   };
-  const port: Partial<CommandMissionsPort> = scope === 'all' ? { ...secondary, ...primary } : primary;
+  const port: Partial<CommandMissionsPort> = scope === 'all' ? { ...secondary, ...primary } : scope === 'primary' ? primary : {};
 
   return {
     port,
