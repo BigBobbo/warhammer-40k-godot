@@ -162,12 +162,15 @@ class DumpSnapshot {
   constructor(d: Dict) {
     this.assign(d);
   }
-  /** Object.assign(before, clone(d)): d's keys replaced (in place) or appended, the others kept. */
-  assign(d: Dict): void {
+  /**
+   * Object.assign(before, clone(d)): d's keys replaced (in place) or appended, the others kept.
+   * `j` is the JSON function (commit passes diffs()' memo so no string is built twice).
+   */
+  assign(d: Dict, j: (v: unknown) => string | undefined = json): void {
     for (const k of Object.keys(d)) {
       const v = d[k];
-      this.keys.set(k, json(v));
-      if (PER_PLAYER.has(k) && isDict(v)) this.sub.set(k, new Map(Object.keys(v).map((pk) => [pk, json(v[pk])])));
+      this.keys.set(k, j(v));
+      if (PER_PLAYER.has(k) && isDict(v)) this.sub.set(k, new Map(Object.keys(v).map((pk) => [pk, j(v[pk])])));
       else this.sub.delete(k);
     }
   }
@@ -271,22 +274,25 @@ export class SmmWork {
     this.ctx.logger.warn(`SecondaryMissionManager: ${message}`);
   }
 
-  /** The dump diffs: one `set` per changed key (per player under player_state / active_actions). */
-  diffs(): Change[] {
+  /**
+   * The dump diffs: one `set` per changed key (per player under player_state / active_actions).
+   * `j` is the JSON function (commit passes a memo it reuses for the rebase).
+   */
+  diffs(j: (v: unknown) => string | undefined = json): Change[] {
     if (this.rngTouched && this.rngLive !== null) this.d.rng = saveRng(this.rngLive);
     const out: Change[] = [];
     const stateHasDump = isDict(get(this.state, SM, null));
     if (!stateHasDump) {
-      if (this.before.whole() !== json(this.d)) out.push({ op: 'set', path: SM, value: owned(cloneForState(this.d)) });
+      if (this.before.whole() !== j(this.d)) out.push({ op: 'set', path: SM, value: owned(cloneForState(this.d)) });
       return out;
     }
     const live = dictOf(this.state[SM]);
     for (const key of Object.keys(this.d)) {
       const now = (this.d as Dict)[key];
-      if (json(now) === this.before.key(key) && Object.hasOwn(live, key)) continue;
+      if (j(now) === this.before.key(key) && Object.hasOwn(live, key)) continue;
       if (PER_PLAYER.has(key) && isDict(now) && isDict(live[key])) {
         for (const pk of Object.keys(now)) {
-          if (json(now[pk]) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
+          if (j(now[pk]) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
           out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value: owned(cloneForState(now[pk])) });
         }
         continue;
@@ -298,10 +304,20 @@ export class SmmWork {
 
   /** Apply the dump diffs (the end of the Godot call). Safe to call more than once. */
   commit(source = 'secondary_missions'): void {
-    const changes = this.diffs();
+    // The JSON strings diffs() builds are the ones the rebase needs: memoised per object for this
+    // commit (the working copy is not written between the two; the applier stores copies of it).
+    const memo = new WeakMap<object, string | undefined>();
+    const j = (v: unknown): string | undefined => {
+      if (v === null || typeof v !== 'object') return json(v);
+      if (memo.has(v)) return memo.get(v);
+      const s = json(v);
+      memo.set(v, s);
+      return s;
+    };
+    const changes = this.diffs(j);
     this.tx.apply(source, changes);
     // A second commit diffs against what is now in the state.
-    this.before.assign(this.d as unknown as Dict);
+    this.before.assign(this.d as unknown as Dict, j);
   }
 }
 
