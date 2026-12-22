@@ -1,0 +1,470 @@
+// Runs a Godot windowed scenario (40k/tests/scenarios/sp/*.json) against the
+// TS engine, mirroring 40k/autoloads/ScenarioRunner.gd for the portable part:
+//   fixture load (SaveLoadManager.load_game -> loadSave) + Main._ready's
+//   effects on the state (from_save marker, token loadout stamping, the saved
+//   phase entered with no outgoing phase), the edition (11e only), the RNG
+//   seed, disable_ai, the transition_to_phase, the ka'tah / ability-card
+//   policies, then the steps: dispatch_action, expect_state / expect_cp /
+//   expect_action_result / expect_phase / expect_phase_property, and the
+//   execute_script / wait_for_script snippets the GDScript subset interpreter
+//   (gdscript.ts) can run against GameState / PhaseManager / the phase.
+// UI steps never reach this file: the converter (convert.ts) cuts a scenario
+// at its first state-changing UI step.
+
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createContext, dispatch, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
+import type { EngineContext, State } from '../../../src/core/index.ts';
+import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
+import { SeedSource } from '../../../src/rng/seeds.ts';
+import { loadSave } from '../../../src/state/serializer.ts';
+import { nodeGzipCodec } from '../../../src/state/node-codec.ts';
+import { registerCodexModules } from '../../../src/codex/register.ts';
+import { nodeEngineData } from '../../../src/replay/node-data.ts';
+import { engineRegistry } from '../../../src/replay/registry.ts';
+import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
+import { liveStratagemRules } from '../../../src/stratagems/live-rules.ts';
+import { canUseStratagem } from '../../../src/stratagems/validate.ts';
+import { loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
+import { applyStateChanges } from '../../../src/core/index.ts';
+import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
+import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
+import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
+import { flushDeferred as movementFlushDeferred, movementAvailableActions } from '../../../src/phases/movement/index.ts';
+import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
+import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
+import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
+import { missionCoreHooks } from '../../../src/missions/index.ts';
+import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
+import { movementDefaults } from '../../../src/phases/movement/local.ts';
+import { Phase } from '../../../src/state/schema.ts';
+import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
+import type { HostObject } from './gdscript.ts';
+import type { CommandMissionsPort } from '../../../src/phases/command/index.ts';
+
+type Dict = { [k: string]: any };
+
+export interface ScenarioStep { act: string; [k: string]: any }
+/**
+ * MissionManager's 11e primary half (on_turn_start_11e, score_primary_objectives,
+ * Condemn / relic prompts) is item 2.10 (Y1), not ported. 'unported' (the
+ * default) lets the engine throw UnportedRuleError when a scenario reaches it;
+ * 'noop' is the PROVISIONAL stand-in test/command-phase.test.ts uses, so the
+ * rest of such a scenario can still be checked — its results are labelled
+ * provisional, never counted as passes.
+ */
+export type PrimaryMissionsMode = 'unported' | 'noop';
+
+export const PRIMARY_MISSIONS_NOOP: Partial<CommandMissionsPort> = {
+  on_turn_start_11e: () => {},
+  score_primary_objectives: () => {},
+  get_pending_condemn_choice_11e: () => ({}),
+  get_pending_relic_setup_11e: () => ({}),
+};
+
+export interface Scenario {
+  id: string;
+  fixture?: string;
+  rng_seed?: number;
+  transition_to_phase?: number;
+  edition?: number;
+  disable_ai?: boolean;
+  martial_katah?: boolean;
+  steps: ScenarioStep[];
+  [k: string]: any;
+}
+
+export interface StepOutcome {
+  /** pass / fail like the Godot runner; 'unsupported' = the snippet reached something the engine has no equivalent of (reported, not a pass). */
+  status: 'pass' | 'fail' | 'unsupported';
+  error?: string;
+}
+
+const REPO = fileURLToPath(new URL('../../../../../../', import.meta.url));
+const FIXTURE_DIRS = [REPO + '40k/tests/saves/', REPO + '40k/saves/'];
+
+export function fixturePath(name: string): string | null {
+  const file = name.endsWith('.w40ksave') ? name : name + '.w40ksave';
+  for (const d of FIXTURE_DIRS) if (existsSync(d + file)) return d + file;
+  return null;
+}
+
+/** Section of phase_state a phase keeps its Godot members in. */
+const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.CHARGE]: 'charge' };
+
+/** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
+function freshSeedSource(): () => number {
+  let s = 0x2545f491;
+  return () => {
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    return s;
+  };
+}
+
+export class ScenarioRun {
+  readonly ctx: EngineContext;
+  readonly state: State;
+  lastResult: Dict | null = null;
+  startCp: Dict = {};
+  private readonly interp: Interpreter;
+
+  readonly scenario: Scenario;
+
+  constructor(scenario: Scenario, primaryMissions: PrimaryMissionsMode = 'unported') {
+    this.scenario = scenario;
+    const fx = scenario.fixture ? fixturePath(scenario.fixture) : null;
+    if (scenario.fixture && fx === null) throw new Error(`fixture not found: ${scenario.fixture}`);
+    if (fx === null) throw new Error('scenario without a fixture (Main initialize_default_state) is not supported');
+    const loaded = loadSave(readFileSync(fx), { codec: nodeGzipCodec });
+    if (!loaded.ok) throw new Error(`fixture load failed: ${scenario.fixture}`);
+    const state = loaded.state as State;
+    // ScenarioRunner: tell Main._ready() to honour the loaded state.
+    state.meta.from_save = true;
+    // 3b) disable_ai: player types -> HUMAN in the loaded game_config.
+    if (scenario.disable_ai) {
+      const gc = (state.meta.game_config ?? {}) as Dict;
+      gc.player1_type = 'HUMAN';
+      gc.player2_type = 'HUMAN';
+      state.meta.game_config = gc;
+    }
+    // Main._recreate_unit_visuals: TokenVisual stamps the resolved loadout (port-inventory N17).
+    applyTokenLoadoutStamping(state);
+    this.state = state;
+
+    const optIn = ['custodes_abilities', 'sw_abilities', 'sm_abilities_a', 'sm_abilities_b', 'sm_abilities_c'].some((k) => scenario[k] === true);
+    const seed = typeof scenario.rng_seed === 'number' && scenario.rng_seed >= 0 ? scenario.rng_seed : null;
+    this.ctx = createContext({
+      registry: engineRegistry(),
+      seats: seatsFromState(state),
+      seeds: seed !== null ? new SeedSource({ testModeSeed: seed }) : new SeedSource({ freshSeed: freshSeedSource() }),
+      codex: registerCodexModules(),
+      data: nodeEngineData(),
+      hooks: missionCoreHooks(),
+      // ScenarioRunner HERMETIC_SETTINGS = fresh-install defaults; the ability-card offers are off unless opted in.
+      settings: { offersSuppressed: !optIn },
+      ...(primaryMissions === 'noop' ? { services: { CommandMissions: PRIMARY_MISSIONS_NOOP } } : {}),
+    });
+    this.ctx.stratagemRules = liveStratagemRules(this.ctx);
+
+    // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
+    this.applyKatah(startPhase(this.ctx, state).events);
+    // 5) transition_to_phase(N)
+    if (typeof scenario.transition_to_phase === 'number') this.transition(scenario.transition_to_phase);
+    // 6) starting CP
+    for (const p of Object.keys(state.players ?? {})) this.startCp[p] = (state.players as Dict)[p].cp ?? 0;
+    this.interp = new Interpreter(this.globals());
+  }
+
+  /** PhaseManager.transition_to_phase(n) with the current phase instance exiting. */
+  transition(n: number): void {
+    const tx = new Tx(this.state);
+    transitionToPhase(this.ctx, this.state, tx, n, { hasCurrent: true });
+    runDeferredCompletions(this.ctx, this.state, tx);
+    this.applyKatah(tx.events);
+    this.endOfFrame();
+  }
+
+  /** ScenarioRunner._katah_policy_on_phase_changed: clear flags.cus11e_readied on every COMMAND entry unless "martial_katah": true. */
+  private applyKatah(events: ReadonlyArray<{ type: string; phase?: number }>): void {
+    if (this.scenario.martial_katah) return;
+    if (!events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.COMMAND)) return;
+    for (const u of Object.values(this.state.units ?? {}) as Dict[]) if (u.flags && Object.prototype.hasOwnProperty.call(u.flags, 'cus11e_readied')) delete u.flags.cus11e_readied;
+  }
+
+  /**
+   * The end of the frame after an action: ScenarioRunner awaits a process_frame after every
+   * dispatch, so the call_deferred work the action queued has run before the next step reads the
+   * state (the engine otherwise runs it at the start of the next action, the replay hash point).
+   * Movement: the deferred objective recompute and the tactical-disembark move set-up.
+   */
+  endOfFrame(): void {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) return;
+    const tx = new Tx(this.state);
+    movementFlushDeferred(this.ctx, this.state, tx);
+  }
+
+  /** phase.execute_action(action) -> the Godot-shaped result dict. */
+  execute(action: Dict): Dict {
+    const r = dispatch(this.ctx, this.state, structuredClone(action));
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    const out: Dict = { ...(r.result ?? {}), success: r.success, changes: r.changes };
+    if (!r.success) {
+      if (r.failure === 'unported_action' || r.failure === 'no_handler') throw new UnsupportedScript(`engine: ${r.error}`);
+      out.error = r.error ?? '';
+      if (r.errors) out.errors = r.errors;
+    }
+    this.lastResult = out;
+    return out;
+  }
+
+  phaseProperty(name: string): unknown {
+    const phase = Number(this.state.meta.phase);
+    const ps = (this.state.phase_state ?? {}) as Dict;
+    const section = PHASE_SECTION[phase];
+    if (section && ps[section] && Object.prototype.hasOwnProperty.call(ps[section], name)) return ps[section][name];
+    if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
+    const b = windowBase(this.state) as Dict;
+    if (Object.prototype.hasOwnProperty.call(b, name)) return b[name];
+    throw new UnsupportedScript(`phase member '${name}' has no engine equivalent (phase ${phase})`);
+  }
+
+  private globals(): Record<string, unknown> {
+    const run = this;
+    const phaseObj: HostObject = {
+      __host: 'PhaseInstance',
+      // game_state_snapshot: Godot's phase copy of the state, refreshed per action; the engine
+      // phases read the live state, so it reads as the state and a refresh (`= create_snapshot()`)
+      // is a no-op.
+      getMember: (n) => (n === 'game_state_snapshot' ? run.state : run.phaseProperty(n)),
+      setMember: (n) => {
+        if (n === 'game_state_snapshot') return;
+        throw new UnsupportedScript(`phase.${n} = ... (Godot phase member)`);
+      },
+      callMethod: (n, a) => {
+        switch (n) {
+          case 'has_pending_stratagem_window': return hasPendingStratagemWindow(run.state);
+          case 'get_pending_stratagem_window': return hasPendingStratagemWindow(run.state) ? structuredClone(getPendingStratagemWindow(run.state)) : {};
+          case 'get_pending_stratagem_window_decider': return getPendingStratagemWindowDecider(run.state);
+          case 'execute_action': return run.execute(a[0] as Dict);
+          case 'validate_action': {
+            const h = run.ctx.registry.get(Number(run.state.meta.phase));
+            if (!h) throw new UnsupportedScript('no engine handler for the current phase');
+            return h.validate(run.ctx, run.state, a[0] as Dict);
+          }
+          case 'get_current_player': return Number(run.state.meta.active_player);
+          case 'get_available_actions': {
+            const ph = Number(run.state.meta.phase);
+            if (ph === Phase.MOVEMENT) return movementAvailableActions(run.ctx, run.state);
+            if (ph === Phase.COMMAND) return commandAvailableActions(run.ctx, run.state);
+            throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
+          }
+          case 'get_unit': return run.state.units[String(a[0])] ?? {};
+        }
+        throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
+      },
+    };
+    const gameState: HostObject = {
+      __host: 'GameState',
+      getMember: (n) => {
+        if (n === 'state') return run.state;
+        throw new UnsupportedScript(`GameState.${n}`);
+      },
+      callMethod: (n, a) => {
+        switch (n) {
+          case 'get_unit': return run.state.units[String(a[0])] ?? {};
+          case 'get_current_phase': return Number(run.state.meta.phase);
+          case 'get_active_player': return Number(run.state.meta.active_player);
+          case 'get_battle_round': return Number(run.state.meta.battle_round ?? 1);
+          case 'get_turn_number': return Number(run.state.meta.turn_number ?? 1);
+          case 'get_edition': return 11;
+          case 'set_edition':
+            if (Number(a[0]) !== 11) throw new UnsupportedScript('10e is out of scope (11e only)');
+            return 11; // GameState.set_edition returns GameConstants.edition
+          case 'set_active_player': run.state.meta.active_player = Number(a[0]); return null;
+          case 'get_first_turn_player': { const f = Math.trunc(Number(run.state.meta.first_turn_player ?? 0)); return f === 1 || f === 2 ? f : 1; }
+          case 'get_bonus_cp_gained_this_round': return (run.state.players as Dict)?.[String(a[0])]?.bonus_cp_gained_this_round ?? 0;
+          case 'unit_is_aircraft': return ((run.state.units[String(a[0])]?.meta?.keywords ?? []) as unknown[]).some((k) => String(k).toUpperCase() === 'AIRCRAFT');
+          case 'unit_has_scout': return unitHasScout(run.ctx, run.state, String(a[0]));
+          case 'unit_has_infiltrators': return unitHasInfiltrators(run.ctx, run.state, String(a[0]));
+          case 'is_at_half_strength_combined': return isAtHalfStrengthCombined(run.state, String(a[0]));
+          case 'create_snapshot': return structuredClone(run.state);
+          case 'is_below_half_strength_combined': return isBelowHalfStrengthCombined(run.state, String(a[0]));
+          case 'unit_must_start_in_reserves': return unitMustStartInReserves(run.state, String(a[0]));
+          case 'get_scout_reserve_units_for_player': return scoutReserveUnitsForPlayer(run.ctx, run.state, Number(a[0]));
+          case 'is_unit_destroyed': return ((run.state.units[String(a[0])]?.models ?? []) as Dict[]).every((m) => m.alive === false);
+        }
+        throw new UnsupportedScript(`GameState.${n}() has no engine equivalent here`);
+      },
+    };
+    const phaseManager: HostObject = {
+      __host: 'PhaseManager',
+      getMember: (n) => {
+        if (n === 'current_phase_instance') return phaseObj;
+        throw new UnsupportedScript(`PhaseManager.${n}`);
+      },
+      callMethod: (n, a) => {
+        switch (n) {
+          case 'get_current_phase_instance': return phaseObj;
+          case 'get_current_phase': return Number(run.state.meta.phase);
+          case 'transition_to_phase': run.transition(Number(a[0])); return null;
+          case 'apply_state_changes': applyStateChanges(run.state, structuredClone(a[0]) as never); return null;
+        }
+        throw new UnsupportedScript(`PhaseManager.${n}()`);
+      },
+    };
+    const constants: HostObject = {
+      __host: 'GameConstants',
+      getMember: (n) => {
+        if (n === 'edition') return 11;
+        throw new UnsupportedScript(`GameConstants.${n}`);
+      },
+      setMember: (n, v) => {
+        if (n === 'edition' && Number(v) === 11) return;
+        throw new UnsupportedScript(`GameConstants.${n} = ${gdStr(v)} (11e only)`);
+      },
+    };
+    const rules: HostObject = {
+      __host: 'RulesEngine',
+      getMember: (n) => { throw new UnsupportedScript(`RulesEngine.${n}`); },
+      callMethod: (n, a) => {
+        if (n === 'is_unit_engaged') return isUnitEngaged(String(a[0]), (a[1] ?? run.state) as Dict);
+        if (n === 'check_units_in_engagement_range') return checkUnitsInEngagementRange(a[0] as Dict, a[1] as Dict, (a[2] ?? run.state) as Dict);
+        if (n === 'count_alive_models') return countAliveModels(a[0] as Dict);
+        if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
+        if (n === 'set_test_seed') {
+          const s = Number(a[0]);
+          run.ctx.seeds.testModeSeed = s >= 0 ? BigInt(s) : null;
+          run.ctx.seeds.counter = 0;
+          return null;
+        }
+        throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
+      },
+    };
+    const settings: HostObject = {
+      __host: 'SettingsService',
+      getMember: (n) => { throw new UnsupportedScript(`SettingsService.${n}`); },
+      callMethod: (n, a) => {
+        if (n === 'set' && String(a[0]) === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[1]; return null; }
+        if (n === 'set_auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[0]; return null; }
+        if (n === 'get_auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
+        throw new UnsupportedScript(`SettingsService.${n}()`);
+      },
+    };
+    const strat: HostObject = {
+      __host: 'StratagemManager',
+      getMember: (n) => { throw new UnsupportedScript(`StratagemManager.${n}`); },
+      callMethod: (n, a) => {
+        if (n === 'load_faction_stratagems_for_player') {
+          const p = String(a[0]);
+          applyStateChanges(run.state, loadAllFactionStratagemsDiffs(run.ctx, run.state).filter((c) => !c.path.startsWith('stratagem_manager.player_faction_stratagems.') || c.path.endsWith(`.${p}`)) as never);
+          return null;
+        }
+        if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
+        throw new UnsupportedScript(`StratagemManager.${n}()`);
+      },
+    };
+    // NetworkIntegration.route_action, single-player path: fill `player` (active player, or the
+    // pending window's decider) and `timestamp`, then the phase's execute_action.
+    const network: HostObject = {
+      __host: 'NetworkIntegration',
+      getMember: (n) => { throw new UnsupportedScript(`NetworkIntegration.${n}`); },
+      callMethod: (n, a) => {
+        if (n !== 'route_action') throw new UnsupportedScript(`NetworkIntegration.${n}()`);
+        const action = { ...(a[0] as Dict) };
+        if (!Object.prototype.hasOwnProperty.call(action, 'type')) return { success: false, error: "Action missing 'type' field" };
+        if (!Object.prototype.hasOwnProperty.call(action, 'player')) {
+          const decider = getPendingStratagemWindowDecider(run.state);
+          action.player = decider > 0 ? decider : Number(run.state.meta.active_player);
+        }
+        if (!Object.prototype.hasOwnProperty.call(action, 'timestamp')) action.timestamp = 0;
+        return run.execute(action);
+      },
+    };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat };
+  }
+
+  /** Run one step. */
+  step(s: ScenarioStep): StepOutcome {
+    try {
+      switch (s.act) {
+        case 'wait_seconds': case 'wait_frames': case 'wait_for_tweens': case 'screenshot':
+          return { status: 'pass' };
+        case 'dispatch_action':
+          this.execute(s.action ?? {});
+          return { status: 'pass' };
+        case 'decline_pending_window': {
+          // click_if_visible StratagemDialog Decline: Main._on_window_stratagem_declined (the dialog shows only while a window waits).
+          if (!hasPendingStratagemWindow(this.state)) return { status: 'pass' };
+          const w = getPendingStratagemWindow(this.state);
+          const r = dispatch(this.ctx, this.state, { type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), dont_offer_again: false });
+          this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+          this.endOfFrame();
+          return r.success ? { status: 'pass' } : { status: 'fail', error: `StratagemDialog Decline: ${r.error}` };
+        }
+        case 'expect_state':
+          return compare(s, walk(this.state, String(s.path ?? '')), `state[${s.path}]`);
+        case 'expect_phase':
+          return compare(s, this.state.meta.phase ?? -1, 'meta.phase');
+        case 'expect_cp': {
+          const pid = String(Math.trunc(Number(s.player)));
+          const cp = (this.state.players as Dict)?.[pid]?.cp ?? null;
+          if (Object.prototype.hasOwnProperty.call(s, 'delta_from_start')) {
+            const d = Number(cp) - Number(this.startCp[pid]);
+            return d === Number(s.delta_from_start) ? { status: 'pass' } : { status: 'fail', error: `CP delta: expected ${s.delta_from_start}, got ${d} (start ${this.startCp[pid]}, now ${cp})` };
+          }
+          return compare(s, cp, `players.${pid}.cp`);
+        }
+        case 'expect_action_result':
+          if (this.lastResult === null) return { status: 'fail', error: 'no prior dispatch_action result' };
+          return compare(s, s.path ? walk(this.lastResult, String(s.path)) : this.lastResult, `last_result[${s.path ?? ''}]`);
+        case 'expect_phase_property':
+          return compare(s, this.phaseProperty(String(s.property)), `phase.${s.property}`);
+        case 'execute_script':
+        case 'wait_for_script': {
+          const multiline = s.act === 'wait_for_script' ? true : !!s.multiline;
+          const actual = this.interp.run(parseScript(String(s.script ?? ''), multiline));
+          const probe = s.act === 'wait_for_script' && !hasExpectation(s) ? { ...s, equals: true } : s;
+          if (!hasExpectation(probe)) return { status: 'pass' };
+          // wait_for_script polls; the engine has no frames: the state cannot change while waiting.
+          return compare(probe, actual, `script[${String(s.script).slice(0, 60)}]`);
+        }
+      }
+      return { status: 'unsupported', error: `act ${s.act} is UI-only` };
+    } catch (e) {
+      if (e instanceof UnsupportedScript) return { status: 'unsupported', error: e.message };
+      if (e instanceof ScriptRuntimeError) return { status: 'fail', error: `script error: ${e.message}` };
+      throw e;
+    }
+  }
+}
+
+export function hasExpectation(s: Dict): boolean {
+  return ['equals', 'not_equals', 'exists', 'expect_min', 'expect_max'].some((k) => Object.prototype.hasOwnProperty.call(s, k));
+}
+
+/** ScenarioRunner._walk_path. */
+export function walk(root: unknown, path: string): unknown {
+  if (path === '') return root;
+  let cur: any = root;
+  for (const seg of path.split('.')) {
+    if (cur === null || cur === undefined) return null;
+    if (Array.isArray(cur)) {
+      const i = Math.trunc(Number(seg)) || 0;
+      if (i < 0 || i >= cur.length) return null;
+      cur = cur[i];
+    } else if (typeof cur === 'object') {
+      if (!Object.prototype.hasOwnProperty.call(cur, seg)) return null;
+      cur = cur[seg];
+    } else return null;
+  }
+  return cur === undefined ? null : cur;
+}
+
+/** ScenarioRunner._values_equal (loose: int/float widen, "true"/"false" vs bool). */
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (typeof a === 'string' && typeof b === 'boolean') return a === String(b);
+  if (typeof a === 'boolean' && typeof b === 'string') return String(a) === b;
+  return gdEquals(a, b);
+}
+
+/** ScenarioRunner._compare + the execute_script numeric bounds. */
+export function compare(s: Dict, actual: unknown, label: string): StepOutcome {
+  if (Object.prototype.hasOwnProperty.call(s, 'expect_min') || Object.prototype.hasOwnProperty.call(s, 'expect_max')) {
+    if (typeof actual !== 'number') return { status: 'fail', error: `${label}: bounds need a number, got ${gdStr(actual)}` };
+    if (Object.prototype.hasOwnProperty.call(s, 'expect_min') && !(actual >= Number(s.expect_min))) return { status: 'fail', error: `${label}: expected >= ${s.expect_min}, got ${actual}` };
+    if (Object.prototype.hasOwnProperty.call(s, 'expect_max') && !(actual <= Number(s.expect_max))) return { status: 'fail', error: `${label}: expected <= ${s.expect_max}, got ${actual}` };
+    return { status: 'pass' };
+  }
+  if (Object.prototype.hasOwnProperty.call(s, 'equals')) {
+    return valuesEqual(actual, s.equals) ? { status: 'pass' } : { status: 'fail', error: `${label}: expected ${gdStr(s.equals)}, got ${gdStr(actual)}` };
+  }
+  if (Object.prototype.hasOwnProperty.call(s, 'not_equals')) {
+    return !valuesEqual(actual, s.not_equals) ? { status: 'pass' } : { status: 'fail', error: `${label}: expected NOT ${gdStr(s.not_equals)}, got ${gdStr(actual)}` };
+  }
+  if (Object.prototype.hasOwnProperty.call(s, 'exists')) {
+    const got = actual !== null && actual !== undefined;
+    return got === !!s.exists ? { status: 'pass' } : { status: 'fail', error: `${label}: expected exists=${s.exists}, got ${gdStr(actual)}` };
+  }
+  return { status: 'fail', error: `${label}: no expectation specified` };
+}

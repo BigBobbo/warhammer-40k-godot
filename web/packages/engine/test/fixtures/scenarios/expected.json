@@ -1,0 +1,1201 @@
+{
+ "strict": {
+  "382_cp_grant_both_players": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ai_suggestion_fire_overwatch": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "attached_char_untargetable_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "auto_save_phase_start": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "battleshock_roll_call_command_reroll": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "battleshock_roll_call_sequence": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "board_grass_texture_loads": {
+   "outcome": "unsupported",
+   "at": 1,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.board_style)"
+  },
+  "command_battleshock_ui_renders": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_ab_archeotech_teleport_shunter": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_ab_sword_of_the_throne": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_advanced_stabilisers": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_aquila_commander_cp": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_at_spears_length": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_det_auric_champions": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_det_null_maiden_vigil": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_det_solar_watch": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_enh_huntress_eye": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_enh_inspirational_exemplar": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_enh_pareldors_caducatrix": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_enh_sally_forth": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_gilded_champion": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_golden_light": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_honoured_interred": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_impenetrable_bastion": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_in_auramite_clad_emperors_chosen": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_in_auramite_clad_guardians": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_inevitable_annihilation": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_inexorable": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_katah_calistus_move": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_katah_kaptaris_fight_start": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_katah_readied_marker": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_manoeuvre_and_fire": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_no_escape": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_preternatural_rapidity": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_prime_target": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_psy_chaff_volley": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_purgation_sweep": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_rapid_reactions": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_superhuman_focus_emperors_chosen": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_superhuman_focus_guardians": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_swift_as_the_eagle_guardians": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_swift_as_the_eagle_honoured": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_tip_of_the_talon": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_unceasing_onslaught": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_unleash_the_lions": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_unlimited_endurance": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_unstoppable_momentum": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_victory_before_death": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "cus11e_vigil_unending": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "custodian_guard_dupe_labels": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "datasheet_equipped_weapons_only": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "datasheet_key_movement_phase": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "deep_strike_attached_character_placement": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.UnitStatus)"
+  },
+  "duplicate_leader_movement_list": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "fire_overwatch_ai_snap_toast_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "fire_overwatch_decline_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "fire_overwatch_end_of_movement_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "fire_overwatch_skip_toggle_auto_decline_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "first_turn_p2_no_reserves_turn_one": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "fullauto_load_stats_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "infantry_tall_ruin_traversal": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._position_intersects_terrain() has no engine equivalent)"
+  },
+  "iss063b_secondary_deck_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "iss064b_primary_disposition_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "iss065_at_half_battleshock_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "iss067_scout_only_reserve_no_skip": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.get_scout_units_for_player() has no engine equivalent here)"
+  },
+  "iss067_scout_reserve_skippable_handoff": {
+   "outcome": "unsupported",
+   "at": 11,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._should_complete_phase() has no engine equivalent)"
+  },
+  "iss067_scout_reserves_11e": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (get_available_actions for phase 4 is not ported)"
+  },
+  "iss068_infiltrators_8in_11e": {
+   "outcome": "unsupported",
+   "at": 11,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._validate_infiltrators_position() has no engine equivalent)"
+  },
+  "iss069_lone_operative_range_11e": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests))"
+  },
+  "iss073_shw_gamble_fallback_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "iss073_shw_mobile_gamble_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "iss074_aircraft_reserve_cycle_11e": {
+   "outcome": "fail",
+   "at": 18,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): PLACE_IN_RESERVES for the AIRCRAFT is refused by the Deployment phase, \"Exceeds 50% reserves points limit: 915 + 175 > 920 (of 1840 total)\" (the scenario frees only two units); it expects success"
+  },
+  "menu_scroll_speed_setting": {
+   "outcome": "unsupported",
+   "at": 2,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.set_menu_scroll_speed())"
+  },
+  "ork11e_ab_bomb_squig": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_bomb_squigs": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_catch_dat_red_bit": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_clever_know_wotz": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_crude_surgery": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_da_jump": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_drive_by_skorchin": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_fix_dat_armour_up": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_found_em": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_full_throttle": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_get_back_in_da_race": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_gut_hatch": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_intimidating_motivation": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_keep_huntin": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_makari": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_push_dat_bit_back_in": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_shokk_attack_engine": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_shokk_boosta": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_supreme_kunnin": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ab_thatll_learn_ya": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ai_attacker_reactive_dialog_shown": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ai_takeover_pending_followup": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ai_takeover_pending_window": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_autoselect_first_shooter": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_breakin_heads": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ctrl_a_select_all_no_pan": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_da_boss_cp": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_delicious_eating_squigs": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_delicious_eating_squigs_after_move": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_blitz_brigade": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_flyboyz": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_kult_of_speed": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_runt_swarm": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_shoota_boyz": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_taktikal_brigade": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_det_wurrband": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_dread_power": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_dubious_restraint": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_ai_morgogs_finkin_cap": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_ardboyz": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_blitzboss": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_da_boss_is_watchin": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_flyboss": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_follow_me_ladz": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_impulsive_recon": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_enh_morgogs_finkin_cap": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_ere_we_go": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_fungus_fuel_injection": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_mind_mostly_on_the_mission": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_mob_mentality": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_no_stale_boot_stratagems": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_readied_brawlers": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_scarper": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_scarper_after_disembark": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_scarper_drag_hint_cleared": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_shw_move_through_vehicle": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_stomping_juggernaut": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_unstable_energies_budget": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_waaagh_free_reroll_war_cry": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_waaagh_riled_up_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_where_dya_fink": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_while_their_backs_are_turned": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "ork11e_whirligig_evasion": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "pad_controller_settings": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.set_pad_swap_sticks())"
+  },
+  "pad_secondary_review_nav": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "reinforcement_no_overlap": {
+   "outcome": "fail",
+   "at": 18,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): the Battlewagon set-up at (120,500) is refused \"Model m1 cannot be set up overlapping a wall\" (MovementPhase._validate_place_reinforcement wall check, ported as-is); the scenario expects success"
+  },
+  "reserves_arrival_distances_11e": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameConstants.reinforcement_min_enemy_distance_inches() is not supported)"
+  },
+  "reserves_opponent_dz_ban_11e": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.get_deployment_zone_poly_px() has no engine equivalent here)"
+  },
+  "sm11e_ab_a_command_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_a_drop_pod": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_a_evade_and_survive": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_a_movement_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_a_round1_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_a_sentinel_protocols": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_a_wargear": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_b_command_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_b_movement_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_b_teleport_homer": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_c_command_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ab_c_movement_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_aggressive_disembarkation": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_annihilating_force_siege": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_ar_combat_doctrines": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_armour_of_contempt_devastator_brethren": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_armoured_impact": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_ancient_exhortation": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_assault_mastery": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_codex_discipline": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_gauntlet": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_ironstorm": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_shadow_masters": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_stormlance": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_vanguard_ambushers": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_det_wrath_of_the_chapter": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_domination_fire": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_enh_immovable_conquerors": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_enh_narthecis_gauntlet": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_enh_tempered_in_battle": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_for_the_emperor": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_for_the_emperor_opponent": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_hail_of_vengeance": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_headhunter_doctrine": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_hurtling_targets": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_layered_ceramite": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_masterful_tactics": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_merciless_veterans": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_mortis_snares": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_point_blank_brutality": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_purgation_push": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_relentless_assault": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_relentless_assault_tacticus_attack_force": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_responsive_tactics": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_stand_unyielding": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_storm_and_secure": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_storm_of_devastation": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_storm_of_fire": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_strike_from_the_shadows_shadow_force": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_strike_from_the_shadows_shock_force": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_sudden_onslaught": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_suppression_volleys": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_transhuman_reactions": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_umbral_evasion": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sm11e_upstoppable_advance": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ab_command_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ab_movement_cards": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ab_predatory_instinct": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ab_slayers_oath": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ab_wargear_shields": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ar_combat_doctrines": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ar_curse_of_the_wulfen": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_ar_transhuman_strategist": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_battle_instincts": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_birth_of_a_saga": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_det_master_of_wolves": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_eye_of_the_pack": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_fenrisian_ferocity": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_grimnars_command": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_impetuosity": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "sw11e_wolf_totems": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "terrain_scatter_toggle": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "unit_color_ring_display": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "vehicle_collision_toggle": {
+   "outcome": "unsupported",
+   "at": 2,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.disable_vehicle_collision)"
+  },
+  "waaagh_advance_then_charge": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  },
+  "window_examine_board_decline_no_softlock_11e": {
+   "outcome": "blocked",
+   "at": null,
+   "cause": "Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)"
+  }
+ },
+ "provisional_primary_noop": {
+  "command_battleshock_ui_renders": {
+   "outcome": "unsupported",
+   "at": 5,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._identify_units_needing_tests() has no engine equivalent)"
+  },
+  "first_turn_p2_no_reserves_turn_one": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.is_last_turn_of_round() has no engine equivalent here)"
+  },
+  "iss065_at_half_battleshock_11e": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._identify_units_needing_tests() has no engine equivalent)"
+  },
+  "ork11e_autoselect_first_shooter": {
+   "outcome": "blocked",
+   "at": 4,
+   "cause": "blocked: unported rule (3.2 Orks): OrkArmyRules11e (in-place FactionAbilityManager write) \u2014 call site passed no env.tx for faction_ability_manager.player_abilities.2"
+  },
+  "ork11e_dread_power": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.get_stratagem())"
+  },
+  "ork11e_mind_mostly_on_the_mission": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.get_stratagem())"
+  },
+  "ork11e_no_stale_boot_stratagems": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.stratagems)"
+  },
+  "sm11e_ab_a_drop_pod": {
+   "outcome": "unsupported",
+   "at": 7,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._cus11e_lightning_descent_reserves() has no engine equivalent)"
+  },
+  "sm11e_ab_a_movement_cards": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_a_round1_cards": {
+   "outcome": "fail",
+   "at": 6,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_a_wargear": {
+   "outcome": "unsupported",
+   "at": 10,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests))"
+  },
+  "sm11e_ab_b_command_cards": {
+   "outcome": "fail",
+   "at": 3,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_b_movement_cards": {
+   "outcome": "fail",
+   "at": 3,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_b_teleport_homer": {
+   "outcome": "fail",
+   "at": 3,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_c_command_cards": {
+   "outcome": "fail",
+   "at": 5,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_c_movement_cards": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_det_stormlance": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_unit_movement() has no engine equivalent)"
+  },
+  "sw11e_ab_command_cards": {
+   "outcome": "fail",
+   "at": 5,
+   "cause": "Z5: Space Wolves datasheet abilities (SWAbilities11e) have no TS codex module, so the phase_start card window never opens; the step reads .window_id of the empty pending window"
+  },
+  "sw11e_ab_movement_cards": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z5: Space Wolves datasheet abilities (SWAbilities11e) have no TS codex module, so the phase_start card window never opens; the step reads .window_id of the empty pending window"
+  },
+  "sw11e_ab_slayers_oath": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z5: Space Wolves datasheet abilities (SWAbilities11e) have no TS codex module, so the phase_start card window never opens; the step reads .window_id of the empty pending window"
+  },
+  "terrain_scatter_toggle": {
+   "outcome": "unsupported",
+   "at": 1,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.set_show_terrain_scatter())"
+  },
+  "waaagh_advance_then_charge": {
+   "outcome": "blocked",
+   "at": 4,
+   "cause": "blocked: unported rule (3 Codex: Orks (Z1) FactionAbilityManager Waaagh!): CommandPhase.validate_action CALL_WAAAGH"
+  }
+ }
+}
