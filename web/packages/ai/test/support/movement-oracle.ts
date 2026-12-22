@@ -38,6 +38,11 @@ import { createAiMemory, type AiMemory } from '../../src/memory.ts';
 import { loadConfigOverrides } from '../../src/params.ts';
 import { setAiSeed } from '../../src/rng.ts';
 import { decide, invalidatePhaseCaches } from '../../src/decide.ts';
+import { movementDiagnostics } from '../../src/phases/movement.ts';
+import { evaluateRapidIngress } from '../../src/phases/movement-reactive.ts';
+import type { Dict } from '../../src/gd.ts';
+import { vec } from '@w40k/engine/compat';
+import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
 import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bundles are untyped JSON
@@ -76,6 +81,9 @@ export interface MoveCheck {
   typeOk: boolean;
   destsOk: boolean;
   fullOk: boolean;
+  /** The driver (AIPlayer movement execution) reproduced the recorded follow-up actions (null = not a staged move). */
+  stagingOk: boolean | null;
+  stagingDetail: string;
   detail: string;
   error: string | null;
 }
@@ -86,8 +94,20 @@ export interface MovementOracleResult {
   stopped: string | null;
 }
 
+/** JSON with every object's keys sorted (the bundle exporter writes sorted keys). */
+function canon(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v !== null && typeof v === 'object') {
+    const o = v as Obj;
+    const out: Obj = {};
+    for (const k of Object.keys(o).sort()) out[k] = canon(o[k]);
+    return out;
+  }
+  return v;
+}
+
 function plain(v: unknown): Obj {
-  return JSON.parse(JSON.stringify(v)) as Obj;
+  return canon(JSON.parse(JSON.stringify(v))) as Obj;
 }
 
 function aiKeys(a: Obj): string[] {
@@ -190,6 +210,12 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
 }
 
 const DEPLOYED_STATUS = 2;
+const GEN = join(REPLAY_DIR, '..', '..', '..', 'src', 'data', 'generated');
+/** ctx.data.stratagems (StratagemManager's tables) for the engine context the AI queries. */
+const STRATAGEM_TABLES = {
+  faction: JSON.parse(readFileSync(join(GEN, 'stratagems-faction.json'), 'utf8')),
+  core: JSON.parse(readFileSync(join(GEN, 'stratagems-core.json'), 'utf8')),
+};
 const RESERVES_STATUS = 7;
 
 export interface MovementOracleOptions {
@@ -199,6 +225,8 @@ export interface MovementOracleOptions {
   stopAtFirstFailure?: boolean;
   /** Only check decisions of these rounds. */
   rounds?: readonly number[];
+  /** Diagnostic: feed the recorded `_ai_assignment`s in place of the battle-plan assignment (isolates per-unit execution). */
+  recordedAssignments?: boolean;
   /** Hook to adjust the AI context (ports) per decision. */
   ports?: (c: AiContext) => void;
 }
@@ -209,12 +237,47 @@ export function runMovementOracle(file: string, data: AiData = loadAiData(), opt
   const source = fromBundle(b, file);
   const { ctx: recCtx } = recordedContext(source);
   const state: State = cloneValue(source.initialState);
-  const engCtx: EngineContext = engineContextFor(source);
+  const engCtx: EngineContext = engineContextFor(source, { data: { stratagems: STRATAGEM_TABLES } });
   if (recCtx.registry.get(Number(state.meta.phase)) !== undefined) startPhase(recCtx, state);
   const mem: AiMemory = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
   setAiSeed(mem, Number(b.seed.ai_seed));
   const result: MovementOracleResult = { file, checks: [], stopped: null };
+  if (opts.recordedAssignments) movementDiagnostics.assign = recordedAssigner(b.actions as Obj[]);
+  try {
+    return walk(b, source, recCtx, state, engCtx, mem, data, opts, result);
+  } finally {
+    movementDiagnostics.assign = undefined;
+  }
+}
+
+/** round:player -> unit -> the first recorded `_ai_assignment` of that turn's movement phase. */
+function recordedAssigner(actions: Obj[]): (c: AiContext, snapshot: Dict, movable: Dict, player: number) => Dict {
+  const byTurn = new Map<string, Obj>();
+  for (const e of actions) {
+    if (e.phase !== Phase.MOVEMENT) continue;
+    const a = e.action as Obj;
+    if (!('_ai_assignment' in a)) continue;
+    const key = `${e.battle_round}:${e.active_player}`;
+    if (!byTurn.has(key)) byTurn.set(key, {});
+    const t = byTurn.get(key)!;
+    const uid = String(a.actor_unit_id);
+    if (!(uid in t)) {
+      const asg = structuredClone(a._ai_assignment) as Obj;
+      for (const k of Object.keys(asg)) {
+        const v = asg[k];
+        if (v !== null && typeof v === 'object' && !Array.isArray(v) && 'x' in v && 'y' in v && Object.keys(v).length === 2) asg[k] = vec(Number(v.x), Number(v.y));
+      }
+      t[uid] = asg;
+    }
+  }
+  return (_c, snapshot, _movable, player) => {
+    const round = Number((snapshot.meta as Obj).battle_round);
+    return structuredClone(byTurn.get(`${round}:${player}`) ?? {});
+  };
+}
+
+function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineContext, state: State, engCtx: EngineContext, mem: AiMemory, data: AiData, opts: MovementOracleOptions, result: MovementOracleResult): MovementOracleResult {
   let lastPhaseKey = '';
   for (const step of source.steps) {
     if (step.kind !== 'action') continue;
@@ -228,8 +291,11 @@ export function runMovementOracle(file: string, data: AiData = loadAiData(), opt
       lastPhaseKey = phaseKey;
       invalidatePhaseCaches(mem, phase, st, player);
     }
+    if (phase === Phase.MOVEMENT && recorded.type === 'USE_RAPID_INGRESS' && (opts.rounds === undefined || opts.rounds.includes(round))) {
+      result.checks.push(checkRapidIngress(mem, data, engCtx, state, round, step.actionIndex!, recorded, opts));
+    }
     if (phase === Phase.MOVEMENT && isMovementDecision(recorded) && (opts.rounds === undefined || opts.rounds.includes(round))) {
-      const check = checkOne(mem, data, engCtx, state, round, player, step.actionIndex!, recorded, opts);
+      const check = checkOne(mem, data, engCtx, state, round, player, step.actionIndex!, recorded, opts, followUps(b.actions as Obj[], step.actionIndex!));
       result.checks.push(check);
       if (opts.stopAtFirstFailure && !check.fullOk) return result;
     }
@@ -242,10 +308,10 @@ export function runMovementOracle(file: string, data: AiData = loadAiData(), opt
   return result;
 }
 
-function checkOne(mem: AiMemory, data: AiData, engCtx: EngineContext, state: State, round: number, player: number, index: number, recorded: Obj, opts: MovementOracleOptions): MoveCheck {
+function checkOne(mem: AiMemory, data: AiData, engCtx: EngineContext, state: State, round: number, player: number, index: number, recorded: Obj, opts: MovementOracleOptions, follow: Obj[]): MoveCheck {
   const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state, log: opts.log, debug: opts.debug });
   opts.ports?.(c);
-  const base: MoveCheck = { index, round, player, type: String(recorded.type), unit: String(recorded.actor_unit_id ?? recorded.unit_id ?? ''), typeOk: false, destsOk: false, fullOk: false, detail: '', error: null };
+  const base: MoveCheck = { index, round, player, type: String(recorded.type), unit: String(recorded.actor_unit_id ?? recorded.unit_id ?? ''), typeOk: false, destsOk: false, fullOk: false, stagingOk: null, stagingDetail: '', detail: '', error: null };
   let decision: Obj;
   try {
     const available = movementAvailableActions(engCtx, state);
@@ -267,10 +333,135 @@ function checkOne(mem: AiMemory, data: AiData, engCtx: EngineContext, state: Sta
   const full = diffKeys(decision, recorded);
   base.fullOk = base.destsOk && full === '';
   base.detail = dd || desc || full;
+  if (['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(base.type) && '_ai_model_destinations' in recorded) {
+    try {
+      const r = checkStaging(c, player, decision, state, follow);
+      base.stagingOk = r === '';
+      base.stagingDetail = r;
+    } catch (e) {
+      base.stagingOk = false;
+      base.stagingDetail = `${(e as Error).name}: ${(e as Error).message}`;
+    }
+  }
   return base;
 }
 
-export interface Agreement { decisions: number; errors: number; type: number; dests: number; full: number }
+/** MovementPhase._get_rapid_ingress_eligible_units (11e) — test shim. */
+function rapidIngressEligible(state: State, player: number): Obj[] {
+  const out: Obj[] = [];
+  const units = (state as Obj).units as Obj;
+  for (const uid of Object.keys(units)) {
+    const u = units[uid];
+    if (Number(u.owner) !== player || Number(u.status) !== RESERVES_STATUS) continue;
+    const att = u.attached_to;
+    if (att !== null && att !== undefined && att !== '') continue;
+    if (((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase()).includes('AIRCRAFT')) continue;
+    if (u.embarked_in !== null && u.embarked_in !== undefined) continue;
+    if (u.flags?.battle_shocked) continue;
+    out.push({ unit_id: uid, unit_name: String(u.meta?.name ?? uid), reserve_type: String(u.reserve_type ?? 'strategic_reserves') });
+  }
+  return out;
+}
+
+function checkRapidIngress(mem: AiMemory, data: AiData, engCtx: EngineContext, state: State, round: number, index: number, recorded: Obj, opts: MovementOracleOptions): MoveCheck {
+  const player = Number(recorded.player);
+  const base: MoveCheck = { index, round, player, type: 'USE_RAPID_INGRESS', unit: String(recorded.unit_id ?? ''), typeOk: false, destsOk: false, fullOk: false, stagingOk: null, stagingDetail: '', detail: '', error: null };
+  try {
+    const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state, log: opts.log, debug: opts.debug });
+    const d = evaluateRapidIngress(c, player, rapidIngressEligible(state, player), cloneValue(state) as Obj) as Obj;
+    base.typeOk = d.type === recorded.type && String(d.unit_id ?? '') === base.unit;
+    base.destsOk = base.typeOk && d._ai_description === recorded._ai_description;
+    base.fullOk = base.destsOk;
+    base.detail = base.fullOk ? '' : `ts ${d.type} ${d.unit_id ?? ''} ${d._ai_description} vs godot ${recorded._ai_description}`;
+  } catch (e) {
+    base.error = `${(e as Error).name}: ${(e as Error).message}`;
+    base.detail = base.error;
+  }
+  return base;
+}
+
+const REACTIVE_REROLL = (a: Obj): boolean =>
+  (a.type === 'USE_COMMAND_REROLL' || a.type === 'DECLINE_COMMAND_REROLL') && !String(a._ai_description ?? '').endsWith('(movement retry)');
+
+/** The recorded actions after a decision that AIPlayer produced for it (driver steps + the reactive Advance re-roll answer). */
+function followUps(actions: Obj[], index: number): Obj[] {
+  const out: Obj[] = [];
+  for (let i = index + 1; i < actions.length; i++) {
+    const e = actions[i];
+    if (e.phase !== Phase.MOVEMENT) break;
+    const a = e.action as Obj;
+    if (isMovementDecision(a)) break;
+    const t = String(a.type);
+    if (!['STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'RESET_UNIT_MOVE', 'BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK', 'REMAIN_STATIONARY', 'USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL'].includes(t)) break;
+    out.push(a);
+  }
+  return out;
+}
+
+function capFromDiffs(a: Obj, unitId: string): number | null {
+  for (const d of (a._replay_diffs ?? []) as Obj[]) if (d.op === 'set' && d.path === `units.${unitId}.flags.move_cap_inches`) return Number(d.value);
+  return null;
+}
+
+function sameAction(mine: Obj, rec: Obj): boolean {
+  if (mine.type !== rec.type || String(mine.actor_unit_id ?? '') !== String(rec.actor_unit_id ?? '')) return false;
+  if (mine.type === 'STAGE_MODEL_MOVE') {
+    const p = mine.payload as Obj;
+    const q = rec.payload as Obj;
+    return p.model_id === q.model_id && Math.fround(Number(p.dest[0])) === q.dest[0] && Math.fround(Number(p.dest[1])) === q.dest[1];
+  }
+  if ('_ai_description' in rec && mine._ai_description !== rec._ai_description) return false;
+  if (mine.type === 'BEGIN_FALL_BACK' && JSON.stringify(mine.payload ?? null) !== JSON.stringify(rec.payload ?? null)) return false;
+  return true;
+}
+
+/**
+ * Run the driver (driver/movement.ts) on the TS decision against the recorded
+ * follow-ups: a submitted action succeeds iff it is the next recorded one
+ * (Godot records only accepted actions, so a rejected STAGE is absent). The
+ * snapshot the driver re-reads is the decision-time state with the recorded
+ * move-cap flag (positions do not change until CONFIRM). '' = reproduced.
+ */
+function checkStaging(c: AiContext, player: number, decision: Obj, state: State, follow: Obj[]): string {
+  const block = follow.slice();
+  const unitId = String(decision.actor_unit_id);
+  let awaiting = false;
+  let cap: number | null = null;
+  if (block.length > 0 && REACTIVE_REROLL(block[0])) {
+    awaiting = true;
+    cap = capFromDiffs(block[0], unitId);
+    block.shift();
+  }
+  let cursor = 0;
+  let mismatch = '';
+  const snap = cloneValue(state) as Obj;
+  const io: MoveDriverIo = {
+    submit: (a) => {
+      const r = block[cursor];
+      if (r !== undefined && sameAction(a, r)) {
+        cursor++;
+        if (['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(String(r.type))) {
+          const nc = capFromDiffs(r, unitId);
+          if (nc !== null) snap.units[unitId].flags = { ...(snap.units[unitId].flags ?? {}), move_cap_inches: nc };
+          if (block[cursor] !== undefined && block[cursor].type === 'DECLINE_COMMAND_REROLL') return { success: true, awaiting_reroll: true };
+        }
+        return { success: true };
+      }
+      if (mismatch === '' && a.type !== 'STAGE_MODEL_MOVE') mismatch = `driver submitted ${JSON.stringify(a).slice(0, 300)} where godot recorded ${JSON.stringify(r ?? null).slice(0, 300)}`;
+      return { success: false, error: 'not in the recording' };
+    },
+    snapshot: () => snap,
+  };
+  const dec = structuredClone(decision) as Obj;
+  dec.player = player;
+  afterMovementBegin(c, player, dec, { success: true, awaiting_reroll: awaiting }, io, () => cap ?? 0);
+  if (awaiting) onUnitMoveBegun(c, unitId, io, () => cap ?? 0);
+  if (mismatch !== '') return mismatch;
+  if (cursor !== block.length) return `driver stopped after ${cursor}/${block.length} recorded follow-ups; next godot: ${JSON.stringify(block[cursor]).slice(0, 300)}`;
+  return '';
+}
+
+export interface Agreement { decisions: number; errors: number; type: number; dests: number; full: number; staged: number; staging: number }
 
 export function agreement(checks: readonly MoveCheck[]): Agreement {
   return {
@@ -279,6 +470,8 @@ export function agreement(checks: readonly MoveCheck[]): Agreement {
     type: checks.filter((c) => c.typeOk).length,
     dests: checks.filter((c) => c.destsOk).length,
     full: checks.filter((c) => c.fullOk).length,
+    staged: checks.filter((c) => c.stagingOk !== null).length,
+    staging: checks.filter((c) => c.stagingOk === true).length,
   };
 }
 
