@@ -573,12 +573,19 @@ func _generated() -> Dictionary:
 		{"name": "Hunter Gun", "type": "Ranged", "range": "24", "attacks": "1", "ballistic_skill": "3", "strength": "9", "ap": "-3", "damage": "D6", "special_rules": "hunter, devastating wounds"},
 		{"name": "Hunter Struct", "type": "Ranged", "range": "24", "attacks": "1", "ballistic_skill": "3", "strength": "9", "ap": "-3", "damage": "D6", "target_restrictions": {"required_keywords_any": ["fly", "MONSTER"]}, "abilities": [{"id": "hunter", "keywords": "aircraft"}]},
 		{"name": "Scoped Gun", "type": "Ranged", "range": "24", "attacks": "1", "ballistic_skill": "3", "strength": "9", "ap": "-3", "damage": "1", "special_rules": "lethal hits: vehicle, twin-linked: monster, conversion 4+"},
+		{"name": "Psy Gun", "type": "Ranged", "range": "24", "attacks": "D3", "ballistic_skill": "3", "strength": "5", "ap": "-1", "damage": "1", "special_rules": "anti-psyker 2+, anti-infantry 4+, blast"},
+		{"name": "Orb Gun", "type": "Ranged", "range": "24", "attacks": "1", "ballistic_skill": "2", "strength": "6", "ap": "-2", "damage": "2", "special_rules": "anti-non-monster/vehicle 2+, anti-fly 3+"},
+		{"name": "Scoped Struct", "type": "Ranged", "range": "24", "attacks": "2", "ballistic_skill": "3", "strength": "6", "ap": "-1", "damage": "1", "abilities": [{"id": "devastating_wounds", "scope": ["infantry"]}, {"id": "sustained_hits", "x": 2, "scope": ["MONSTER"]}, {"id": "twin_linked", "scope": []}]},
 	]}, "models": [{"id": "m0", "alive": true}]}}}
+	var sw_targets := _synthetic_targets()
+	for tid in sw_targets:
+		sw.units[tid] = sw_targets[tid]
 	var sw_ids: Array = []
 	for w in sw.units.U_SYN.meta.weapons:
 		sw_ids.append(re._generate_weapon_id(w.name, w.type))
 	sw_ids.append_array(["Plain Gun", "plain_gun", "kw_gun_ranged__fd3"])
 	var sw_input: Dictionary = sw.duplicate(true)
+	root.get_node("GameState").state["units"] = sw.units
 	var sw_out := {}
 	for wid in sw_ids:
 		var w := {"profile": re.get_weapon_profile(str(wid), sw)}
@@ -588,6 +595,18 @@ func _generated() -> Dictionary:
 		for tok in SCOPE_TOKENS:
 			scopes[tok] = re.get_weapon_ability_scope(str(wid), sw, tok)
 		w["scope"] = scopes
+		var vs := {}
+		for tid in sw_targets:
+			var t: Dictionary = sw.units[tid]
+			var r := {}
+			for p in TARGET_PREDICATES:
+				r[p] = re.call(p, str(wid), sw, t)
+			r["can_target"] = re.weapon_profile_can_target(str(wid), t, sw)
+			r["crit_wound"] = re.get_critical_wound_threshold(str(wid), t, sw)
+			r["blast_bonus"] = re.calculate_blast_bonus(str(wid), t, sw)
+			r["blast_minimum"] = [re.calculate_blast_minimum(str(wid), 1, t, sw), re.calculate_blast_minimum(str(wid), 4, t, sw)]
+			vs[tid] = r
+		w["vs"] = vs
 		sw_out[wid] = w
 	g["synthetic_weapons"] = {"board": sw_input, "ids": sw_ids, "results": sw_out, "board_after": sw}
 	return g
