@@ -1,0 +1,183 @@
+// RulesEngine.validate_shoot (RulesEngine.gd:6048-6262): the engine gate for a
+// SHOOT action (and the per-assignment check ShootingPhase's ASSIGN_TARGET
+// runs). 11th edition only (plan §10.1): FactionAbilityManager's 10e
+// Adrenaline Junkies / detachment-ASSAULT grants answer false at 11e and are
+// dropped; [CLOSE-QUARTERS] (incl. a codex grant, hook
+// weapon_gets_close_quarters) counts as [PISTOL] in engagement (10.06 / 24.27).
+//
+// GODOT DEFECT (copied as-is, plan §10.3): see D-TGT-2 / D-TGT-3 in
+// src/rules/targeting.ts — the Pistol / BGNT gates read flags.in_engagement and
+// the 10e friendly-engagement target gate still applies at 11e. Also:
+//   D-VS-1  The MA-25 per-model Pistol exclusivity (10e 24.27 wording: "either
+//           its Pistols or all of its other ranged weapons") is still enforced
+//           at 11e, where ShootingPhase's ASSIGN_TARGET check of the same rule is
+//           gated to edition < 11.
+
+import { gdFormat, str } from '../compat/format.ts';
+import { hasEffectAdvanceAndShoot, hasEffectFallBackAndShoot } from '../effects/query.ts';
+import { get, truthy } from '../effects/variant.ts';
+import type { Dict } from '../effects/variant.ts';
+import { hasFiredOneShot } from '../weapons/catalog.ts';
+import { hunterProfileTargetKeywords, isAssaultWeapon, isMonsterOrVehicle, isOneShotWeapon, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
+import { isTargetInFriendlyEngagement, isTargetWithinEngagementRange } from '../rules/engagement.ts';
+import {
+  checkTargetVisibility,
+  codexAny,
+  getLoneOperativeRange,
+  hasLoneOperative,
+  isCloseQuartersWeapon,
+  minDistanceToTargetRules,
+  validateBlastTargeting,
+} from '../rules/targeting.ts';
+import type { TargetingDeps } from '../rules/targeting.ts';
+
+export interface Validation {
+  valid: boolean;
+  errors: string[];
+}
+
+function isEmptyDict(d: unknown): boolean {
+  return d === null || typeof d !== 'object' || Object.keys(d as Dict).length === 0;
+}
+
+function isNull(v: unknown): boolean {
+  return v === null || v === undefined;
+}
+
+/** RulesEngine.validate_shoot(action, board). */
+export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): Validation {
+  const errors: string[] = [];
+  const actorUnitId = str(get(action, 'actor_unit_id', ''));
+  if (actorUnitId === '') return { valid: false, errors: ['Missing actor_unit_id'] };
+  const assignments = get(get(action, 'payload', {}), 'assignments', []) as Dict[];
+  if (assignments.length === 0) return { valid: false, errors: ['No weapon assignments provided'] };
+  const units = get(board, 'units', {}) as Dict;
+  const actor = get(units, actorUnitId, {}) as Dict;
+  if (isEmptyDict(actor)) return { valid: false, errors: ['Actor unit not found'] };
+
+  const flags = get(actor, 'flags', {}) as Dict;
+  const actorAdvanced = truthy(get(flags, 'advanced', false));
+  const fellBack = truthy(get(flags, 'fell_back', false));
+  if (fellBack && !hasEffectFallBackAndShoot(actor, deps.env)) return { valid: false, errors: ['Unit cannot shoot (fell back)'] };
+  if (truthy(get(flags, 'cannot_shoot', false)) && !actorAdvanced) {
+    if (!(fellBack && hasEffectFallBackAndShoot(actor, deps.env))) errors.push('Unit cannot shoot');
+  }
+  const inEng = truthy(get(flags, 'in_engagement', false));
+  const actorIsMV = isMonsterOrVehicle(actor);
+
+  for (const assignment of assignments) {
+    const weaponId = str(get(assignment, 'weapon_id', ''));
+    const targetUnitId = str(get(assignment, 'target_unit_id', ''));
+    if (weaponId === '') errors.push('Assignment missing weapon_id');
+    else {
+      const profile = deps.getWeaponProfile(weaponId, board);
+      if (isEmptyDict(profile)) errors.push('Unknown weapon: ' + weaponId);
+      else {
+        const wname = get(profile, 'name', weaponId);
+        const vsCq = isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', profile, actor);
+        if (inEng && !isPistolWeapon(weaponId, board, deps.tables) && !vsCq && !actorIsMV) {
+          errors.push(gdFormat("Non-Pistol weapon '%s' cannot be fired while in engagement range", [wname]));
+        }
+        if (actorAdvanced && !isAssaultWeapon(weaponId, board, deps.tables) && !hasEffectAdvanceAndShoot(actor, deps.env)) {
+          errors.push(gdFormat("Cannot fire non-Assault weapon '%s' after Advancing", [wname]));
+        }
+        // MA-26 weapon ownership: each model's model_profile must list the weapon.
+        const mps = get(get(actor, 'meta', {}), 'model_profiles', {}) as Dict;
+        if (!isEmptyDict(mps)) {
+          for (const checkModelId of get(assignment, 'model_ids', []) as unknown[]) {
+            let checkModel: Dict = {};
+            for (const m of get(actor, 'models', []) as Dict[]) {
+              if (get(m, 'id', '') === checkModelId) {
+                checkModel = m;
+                break;
+              }
+            }
+            if (isEmptyDict(checkModel)) continue;
+            const mtype = get(checkModel, 'model_type', '');
+            if (mtype === '' || !Object.hasOwn(mps, str(mtype))) continue;
+            const mp = mps[str(mtype)] as Dict;
+            const pw = get(mp, 'weapons', []) as unknown[];
+            if (!pw.includes(wname)) {
+              errors.push(gdFormat("Model '%s' (%s) does not have weapon '%s' in their profile", [checkModelId, get(mp, 'label', mtype), wname]));
+              deps.log?.(gdFormat("RulesEngine: MA-26 WEAPON OWNERSHIP — rejected: model '%s' (type '%s') assigned weapon '%s' not in profile weapons %s", [checkModelId, mtype, wname, str(pw)]));
+            }
+          }
+        }
+      }
+    }
+
+    if (targetUnitId === '') errors.push('Assignment missing target_unit_id');
+    else if (!Object.hasOwn(units, targetUnitId)) errors.push('Target unit not found: ' + targetUnitId);
+    else {
+      const target = units[targetUnitId] as Dict;
+      const tmeta = get(target, 'meta', {}) as Dict;
+      if (get(target, 'owner', 0) === get(actor, 'owner', 0)) errors.push('Cannot target friendly units');
+      if (weaponId !== '' && !weaponProfileCanTarget(weaponId, target, board, deps.tables)) {
+        const hpName = get(deps.getWeaponProfile(weaponId, board), 'name', weaponId);
+        errors.push(gdFormat("Hunter profile '%s' can only target %s units", [hpName, hunterProfileTargetKeywords(weaponId, board, deps.tables).join('/')]));
+      }
+      if (!isNull(get(target, 'attached_to', null))) {
+        const an = get(tmeta, 'display_name', get(tmeta, 'name', targetUnitId));
+        errors.push(gdFormat("Cannot target '%s' — attached character; shoot the bodyguard unit instead", [an]));
+      }
+      if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, get(actor, 'owner', 0), units, board)) {
+        errors.push(gdFormat("Cannot target '%s' — it is within engagement range of a friendly unit", [get(tmeta, 'name', targetUnitId)]));
+      }
+      if (hasLoneOperative(target, deps) && isNull(get(target, 'attached_to', null))) {
+        const chars = get(get(target, 'attachment_data', {}), 'attached_characters', []) as unknown[];
+        if (chars.length === 0) {
+          const minDist = minDistanceToTargetRules(actorUnitId, targetUnitId, board);
+          const lr = getLoneOperativeRange(target);
+          if (minDist > lr) {
+            errors.push(gdFormat("Cannot target '%s' — Lone Operative can only be targeted from within %d\" (closest model is %.1f\" away)", [get(tmeta, 'name', targetUnitId), Math.trunc(lr), minDist]));
+          }
+        }
+      }
+      if (inEng && !actorIsMV && !isTargetWithinEngagementRange(actorUnitId, targetUnitId, board)) {
+        errors.push(gdFormat("Pistol weapons can only target enemies in engagement range (target '%s' is not in engagement range)", [get(tmeta, 'name', targetUnitId)]));
+      }
+      if (weaponId !== '') {
+        const bv = validateBlastTargeting(actorUnitId, targetUnitId, weaponId, board, deps);
+        if (!bv.valid) errors.push(...bv.errors);
+      }
+      if (weaponId !== '' && !isEmptyDict(deps.getWeaponProfile(weaponId, board))) {
+        const vis = checkTargetVisibility(actorUnitId, targetUnitId, weaponId, board, deps);
+        if (!vis.visible) errors.push(vis.reason);
+      }
+    }
+
+    if (weaponId !== '' && isOneShotWeapon(weaponId, board, deps.tables)) {
+      for (const modelId of get(assignment, 'model_ids', []) as unknown[]) {
+        if (hasFiredOneShot(actor, str(modelId), weaponId)) {
+          errors.push(gdFormat("One Shot weapon '%s' has already been fired by model '%s' this battle", [get(deps.getWeaponProfile(weaponId, board), 'name', weaponId), modelId]));
+        }
+      }
+    }
+  }
+
+  // MA-25 per-model Pistol exclusivity (see D-VS-1).
+  if (!actorIsMV) {
+    const types = new Map<unknown, { pistol: boolean; non_pistol: boolean }>();
+    for (const a of assignments) {
+      const wid = str(get(a, 'weapon_id', ''));
+      if (wid === '') continue;
+      const pistol = isPistolWeapon(wid, board, deps.tables);
+      for (const mid of get(a, 'model_ids', []) as unknown[]) {
+        let t = types.get(mid);
+        if (t === undefined) {
+          t = { pistol: false, non_pistol: false };
+          types.set(mid, t);
+        }
+        if (pistol) t.pistol = true;
+        else t.non_pistol = true;
+      }
+    }
+    for (const [mid, t] of types) {
+      if (t.pistol && t.non_pistol) {
+        errors.push(gdFormat("Model '%s' cannot fire both Pistol and non-Pistol weapons — must choose one category (MONSTER/VEHICLE exempt)", [mid]));
+        deps.log?.(gdFormat("RulesEngine: PISTOL MUTUAL EXCLUSIVITY — rejected: model '%s' has both Pistol and non-Pistol weapon assignments", [mid]));
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}

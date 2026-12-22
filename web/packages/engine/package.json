@@ -29,7 +29,8 @@
     "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
     "./rules/reactive-move": "./src/rules/reactive-move.ts",
     "./rules/battleshock": "./src/rules/battleshock.ts",
-    "./rules/coherency": "./src/rules/coherency.ts"
+    "./rules/coherency": "./src/rules/coherency.ts",
+    "./targeting": "./src/rules/index-targeting.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
