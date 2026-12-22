@@ -59,10 +59,11 @@ const LEGACY_REPLAY_DIR = join(REPLAY_DIR, '..', 'replay-legacy-2.0');
  * replay-legacy-2.0/ wins when it exists (as the engine's oracleBundleUrl); else readBundle.
  */
 export function readOracleBundle(file: string): Obj {
-  return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(oracleBundlePath(file)))));
+  const legacy = join(LEGACY_REPLAY_DIR, file);
+  return existsSync(legacy) ? JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(legacy)))) : readBundle(file);
 }
 
-/** readOracleBundle's file: replay-legacy-2.0/<file> when it exists, else test/fixtures/replay/<file>. */
+/** readOracleBundle's file path: the 2.0.0 recording in replay-legacy-2.0/ when it exists, else test/fixtures/replay/. */
 export function oracleBundlePath(file: string): string {
   const legacy = join(LEGACY_REPLAY_DIR, file);
   return existsSync(legacy) ? legacy : join(REPLAY_DIR, file);
