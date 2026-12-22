@@ -14,10 +14,10 @@ index 606e17c23..c83ebd51f 100644
      "test": "node --test \"test/**/*.test.ts\"",
 diff --git a/web/packages/board/src/calc.ts b/web/packages/board/src/calc.ts
 new file mode 100644
-index 000000000..9b1cf47fc
+index 000000000..09dda6d88
 --- /dev/null
 +++ b/web/packages/board/src/calc.ts
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,279 @@
 +// The Combat Calc's live table -> an engine game state, and the board view of
 +// it (one board for the calc, the game and the what-if: .llm/one-board-plan.md
 +// S2). Moved from @w40k/whatif (calc-table.ts, which re-exports it): the calc's
@@ -180,6 +180,14 @@ index 000000000..9b1cf47fc
 +      unitIds[tk] = ids;
 +      if (out.has(tk)) {
 +        for (const id of ids) delete state.units[id];
++        // A leader the game army attaches to a unit left out stays (it is not in this token): it
++        // would point at a unit that is gone, so it is detached and stands alone.
++        for (const [lid, lu] of Object.entries(state.units as Record<string, { attached_to?: string | null }>)) {
++          if (lu.attached_to && ids.includes(lu.attached_to)) {
++            warnings.push(`${tk}: ${lid} was attached to ${lu.attached_to}, which is out: the leader stands alone`);
++            lu.attached_to = null;
++          }
++        }
 +        continue;
 +      }
 +      const bodyguard = members.find((m) => !m.leader) ?? members[0];
@@ -305,11 +313,63 @@ index 0e3590af0..cf570e444 100644
  export type { SvgOptions } from './svg.ts';
  export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
  export type { BundleLike } from './bundle.ts';
+diff --git a/web/packages/board/src/interact.ts b/web/packages/board/src/interact.ts
+index e34a441a9..9456bba47 100644
+--- a/web/packages/board/src/interact.ts
++++ b/web/packages/board/src/interact.ts
+@@ -26,6 +26,7 @@ import type { AvailableActions } from './actions.ts';
+ import * as F from './flows.ts';
+ import type { BoardSession, Verdict } from './session.ts';
+ import { baseShape, esc, renderBoardSvg } from './svg.ts';
++import type { BoardLayer } from './svg.ts';
+ import { baseView, boardView } from './view.ts';
+ import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
+ import { scoreHtml, scoreView } from './hud.ts';
+@@ -40,6 +41,8 @@ export interface BoardUIOptions {
+   session: BoardSession;
+   /** Extra HUD caption. */
+   caption?: () => string;
++  /** Host overlay layers drawn on every render (renderBoardSvg `layers`); change them with setLayers. */
++  layers?: readonly BoardLayer[];
+   /** Called after every state change (dispatch / undo). */
+   onChange?: () => void;
+   /** Board -> host: the selection changed (ui-kit panels follow it). */
+@@ -134,9 +137,11 @@ export class BoardUI {
+   /** History lengths before each user step (one Undo = one step). */
+   #steps: number[] = [];
+   #av: AvailableActions | null = null;
++  #layers: readonly BoardLayer[] = [];
+ 
+   constructor(opts: BoardUIOptions) {
+     this.opts = opts;
++    this.#layers = opts.layers ?? [];
+     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
+     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
+     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+@@ -688,11 +693,17 @@ export class BoardUI {
+ 
+   // ------------------------------------------------------------------ drawing
+ 
++  /** Replace the host overlay layers and redraw (a layer kept in the options would vanish on the next render otherwise). */
++  setLayers(layers: readonly BoardLayer[]): void {
++    this.#layers = layers;
++    this.render();
++  }
++
+   /** Redraw board + panel from the session state. */
+   render(): void {
+     const { board } = this.opts;
+     this.#av = null;
+-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.() });
++    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+     board.dataset.hash = String(this.session.hash);
+     board.dataset.phase = String(this.session.phase);
+     board.dataset.history = String(this.session.history.length);
 diff --git a/web/packages/board/src/svg.ts b/web/packages/board/src/svg.ts
-index 8ef825907..883432b91 100644
+index 8ef825907..df09294de 100644
 --- a/web/packages/board/src/svg.ts
 +++ b/web/packages/board/src/svg.ts
-@@ -3,7 +3,9 @@
+@@ -3,16 +3,39 @@
  // elements come in state order, so the output is snapshot-testable.
  //
  // Layers (bottom to top): battlefield, deployment zones, terrain, objective
@@ -320,7 +380,9 @@ index 8ef825907..883432b91 100644
  // interactive element carries data-* ids (data-unit, data-model, data-objective,
  // data-terrain) for the Phase 5 controllers and the e2e tests.
  
-@@ -12,7 +14,25 @@ import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
+-import { boardView } from './view.ts';
++import { boardView, PX_PER_INCH } from './view.ts';
+ import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
  
  type Dict = { [key: string]: any };
  
@@ -330,14 +392,17 @@ index 8ef825907..883432b91 100644
 +
 +/**
 + * A host overlay: SVG markup drawn in a slot, inside `<g class="layer" data-layer="id">`.
-+ * `scale`: the layer's own units per board px inverse — e.g. 40 for markup in inches (the calc's
-+ * overlays), wrapped in `transform="scale(40)"`; default 1 (board px).
++ * `units`: the layer's coordinates — 'px' (board px, the default) or 'in' (inches, as the calc's
++ * overlays draw them: wrapped in `transform="scale(PX_PER_INCH)"`).
++ * A layer does not take pointer events (`pointer-events="none"`), so a ruler drawn over a unit
++ * leaves its token clickable and draggable; `interactive: true` lets the layer take them.
 + */
 +export interface BoardLayer {
 +  id: string;
 +  slot: BoardLayerSlot;
 +  svg: string | ((v: BoardView) => string);
-+  scale?: number;
++  units?: 'px' | 'in';
++  interactive?: boolean;
 +}
 +
  export interface SvgOptions extends ViewOptions {
@@ -346,7 +411,7 @@ index 8ef825907..883432b91 100644
    /** Unit name labels at each unit's centre. Default true. */
    labels?: boolean;
    /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
-@@ -78,6 +98,15 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -78,6 +101,16 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
    const colors = opts.colors ?? DEFAULT_COLORS;
    const col = (p: number) => colors[p] ?? NEUTRAL;
    const out: string[] = [];
@@ -355,14 +420,15 @@ index 8ef825907..883432b91 100644
 +    for (const l of layers) {
 +      if (l.slot !== where) continue;
 +      const body = typeof l.svg === 'function' ? l.svg(v) : l.svg;
-+      const sc = l.scale !== undefined && l.scale !== 1 ? ` transform="scale(${n(l.scale)})"` : '';
-+      out.push(`<g class="layer" data-layer="${esc(l.id)}"${sc}>${body}</g>`);
++      const sc = l.units === 'in' ? ` transform="scale(${n(PX_PER_INCH)})"` : '';
++      const pe = l.interactive === true ? '' : ' pointer-events="none"';
++      out.push(`<g class="layer" data-layer="${esc(l.id)}"${pe}${sc}>${body}</g>`);
 +    }
 +  };
    const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
    out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
    out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
-@@ -89,6 +118,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -89,6 +122,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
    out.push('<g class="zones">');
    for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
    out.push('</g>');
@@ -370,7 +436,7 @@ index 8ef825907..883432b91 100644
    out.push('<g class="terrain">');
    for (const t of v.terrain) {
      const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
-@@ -96,6 +126,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -96,6 +130,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
    }
    out.push('</g>');
@@ -378,7 +444,7 @@ index 8ef825907..883432b91 100644
    out.push('<g class="objectives">');
    for (const o of v.objectives) {
      const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
-@@ -106,6 +137,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -106,6 +141,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
    }
    out.push('</g>');
@@ -386,7 +452,7 @@ index 8ef825907..883432b91 100644
    out.push('<g class="units">');
    for (const u of v.units) {
      out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
-@@ -113,6 +145,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -113,6 +149,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      out.push('</g>');
    }
    out.push('</g>');
@@ -394,7 +460,7 @@ index 8ef825907..883432b91 100644
    if (opts.labels !== false) {
      out.push('<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">');
      for (const u of v.units) {
-@@ -121,6 +154,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -121,6 +158,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      }
      out.push('</g>');
    }
@@ -403,15 +469,15 @@ index 8ef825907..883432b91 100644
      const phase = PHASES[v.meta.phase] ?? `phase ${v.meta.phase}`;
      const text = `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
 diff --git a/web/packages/board/test/board.test.ts b/web/packages/board/test/board.test.ts
-index d7059efc6..a1f2bcd4c 100644
+index d7059efc6..1ae6201af 100644
 --- a/web/packages/board/test/board.test.ts
 +++ b/web/packages/board/test/board.test.ts
-@@ -85,3 +85,29 @@ test('svg: data hooks + number format', () => {
+@@ -85,3 +85,31 @@ test('svg: data hooks + number format', () => {
    assert.match(svg, /data-model="m1"/);
    assert.match(svg, /class="objective" data-objective=/);
  });
 +
-+test('svg layers (one board, S1): none = the same markup; each slot between the board\'s own layers; scale wraps markup in inches', () => {
++test('svg layers (one board, S1): none = the same markup; each slot between the board\'s own layers; units \'in\' wraps markup in inches; layers let pointer events through unless interactive', () => {
 +  const state = stateAtAction(B, CASES[1].n());
 +  const plain = renderBoardSvg(state);
 +  assert.equal(renderBoardSvg(state, { layers: [] }), plain, 'no layers: byte-identical (snapshots unchanged)');
@@ -420,9 +486,9 @@ index d7059efc6..a1f2bcd4c 100644
 +    layers: [
 +      { id: 'ruler', slot: 'over-labels', svg: mark('ruler') },
 +      { id: 'rings', slot: 'under-units', svg: (v) => `<g data-units="${v.units.length}">${mark('rings')}</g>` },
-+      { id: 'sight', slot: 'under-terrain', svg: mark('sight'), scale: 40 },
++      { id: 'sight', slot: 'under-terrain', svg: mark('sight'), units: 'in' },
 +      { id: 'zones2', slot: 'under-objectives', svg: mark('zones2') },
-+      { id: 'trail', slot: 'over-units', svg: mark('trail') },
++      { id: 'trail', slot: 'over-units', svg: mark('trail'), interactive: true },
 +    ],
 +  });
 +  const at = (needle: string): number => {
@@ -433,20 +499,8 @@ index d7059efc6..a1f2bcd4c 100644
 +  // battlefield < zones < [under-terrain] < terrain < [under-objectives] < objectives < [under-units] < units < [over-units] < labels < [over-labels] < hud
 +  const order = [at('class="zones"'), at('data-layer="sight"'), at('class="terrain"'), at('data-layer="zones2"'), at('class="objectives"'), at('data-layer="rings"'), at('class="units"'), at('data-layer="trail"'), at('class="labels"'), at('data-layer="ruler"'), at('class="hud"')];
 +  assert.deepEqual([...order].sort((a, b) => a - b), order, 'slot order');
-+  assert.ok(svg.includes('<g class="layer" data-layer="sight" transform="scale(40)">'), 'a layer in inches is scaled to board px');
++  assert.ok(svg.includes('<g class="layer" data-layer="sight" pointer-events="none" transform="scale(40)">'), 'a layer in inches is scaled to board px');
++  assert.ok(svg.includes('<g class="layer" data-layer="ruler" pointer-events="none">'), 'an overlay over the units leaves the tokens clickable');
++  assert.ok(svg.includes('<g class="layer" data-layer="trail">'), 'an interactive layer takes pointer events');
 +  assert.ok(svg.includes(`data-units="${boardView(state).units.length}"`), 'a layer function gets the BoardView');
 +});
-diff --git a/web/packages/board/test/setup.test.ts b/web/packages/board/test/setup.test.ts
-index 1c56628a6..cf5b585fa 100644
---- a/web/packages/board/test/setup.test.ts
-+++ b/web/packages/board/test/setup.test.ts
-@@ -50,7 +50,8 @@ function drive(s: LiveSession): string[] {
-   for (let i = 0; i < 120 && s.phase !== 6; i++) {
-     const av = availableActionsFor(s.ctx, s.state).actions;
-     const dep = av.find((a) => a.type === 'DEPLOY_UNIT');
--    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_/.test(a.type));
-+    // SKIP_: SCOUT lists BEGIN_SCOUT_MOVE / SKIP_SCOUT_MOVE per Scout unit (Y3's ScoutPhase.get_available_actions): skip them.
-+    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_|SKIP_/.test(a.type));
-     if (act?.type === 'CONFIRM_FORMATIONS' && !s.trial([act]).valid) act = av.filter((a) => a.type === 'DESIGNATE_WARLORD').find((w) => s.trial([w, act!]).valid) ?? act;
-     assert.ok(act, `stuck in phase ${s.phase}: ${av.map((a) => a.type).join()}`);
-     const { description: _d, ...clean } = act!;

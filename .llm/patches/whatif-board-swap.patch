@@ -1379,3 +1379,25 @@ index 391f5379e..4c19f8f7e 100644
      assert.equal(computeStateHash(bundleStateAt(b, n + 1)), Number(want), `state before action ${n + 1}`);
      checked += 1;
    }
+diff --git a/web/packages/whatif/test/calc-table.test.ts b/web/packages/whatif/test/calc-table.test.ts
+index 929e31c67..0464a7613 100644
+--- a/web/packages/whatif/test/calc-table.test.ts
++++ b/web/packages/whatif/test/calc-table.test.ts
+@@ -143,3 +143,17 @@ test('calc live table: rotation degrees -> radians; a clashing unit id gets the
+   assert.equal(state.units.U_BOYZ_A_P2.status, UnitStatus.IN_RESERVES, 'no token: in reserves');
+   assert.ok(warnings.some((w) => w.includes('Mystery')));
+ });
++
++test('calc live table: a leader whose bodyguard is out (in another token) is detached and reported, not left pointing at a removed unit', () => {
++  const t = fixture('orks-vs-custodes');
++  const u1 = t.sides.A.units.find((u) => u.key === 'u1')!; // Warboss leading 20 Boyz
++  const boss = u1.members.find((m) => m.leader)!;
++  u1.members = u1.members.filter((m) => !m.leader);
++  t.sides.A.units.push({ key: 'u97', members: [boss] });
++  (t.sides.A as any).army.units.U_WARBOSS_A.attached_to = 'U_BOYZ_A'; // the game army attaches it
++  t.out = ['A:u1'];
++  const { state, warnings } = calcTableToState(t, deps);
++  assert.equal(state.units.U_BOYZ_A, undefined);
++  assert.equal(state.units.U_WARBOSS_A.attached_to, null);
++  assert.deepEqual(warnings, ['A:u1: U_WARBOSS_A was attached to U_BOYZ_A, which is out: the leader stands alone']);
++});

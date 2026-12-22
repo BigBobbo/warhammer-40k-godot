@@ -108,13 +108,20 @@ cd web && npm install && npx tsc -p packages/whatif/tsconfig.json --noEmit \
   state, warnings }`: the table's engine state as a BoardView, with the objectives the engine's
   MissionManager places when the phase starts (`buildObjectives` on a copy; the state and its
   hash — the what-if's seeds — unchanged).
-- Board's setup test: the driver skips `SKIP_SCOUT_MOVE` (Y3's ScoutPhase list).
+- Z2 review (2026-12-22), all taken: a layer is `pointer-events="none"` unless `interactive: true`
+  (a ruler over a token leaves it clickable / draggable); `units: 'px' | 'in'` instead of `scale`;
+  BoardUI `layers` option + `setLayers(layers)` (re-renders; layers survive every redraw);
+  calcTableToState detaches and reports a leader the army attaches to a unit left `out`; the
+  setup.test hunk is dropped (Z2 a6141daa does it).
 
 Validated on the Z2-merged scratch (Z2 384f3fd + the what-if swap): board 26/26 (+ layers test:
-no layers byte-identical, slot order, scale, layer function gets the view), whatif 26/26 (+
+no layers byte-identical, slot order, units 'in', pointer-events, layer function gets the view),
+whatif 27/27 (+ leader-of-an-out-unit test; +
 calcBoardView on both calc fixtures: same state hash as the what-if's calc start, zones / terrain /
 units = the engine path, objectives = the ones the engine places on entering the phase),
-whatif e2e 34/34, board / whatif / ui-kit typecheck clean.
+whatif e2e 34/34, board / whatif / ui-kit typecheck clean. setLayers in the browser (board demo
+?live=movement, scratch Playwright check): a layer over the tokens leaves the click to the token
+(selected), an interactive one takes it, both layers survive the click's re-render.
 
 Land after wave 8 (Z2 on epic-bell):
 ```
