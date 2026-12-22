@@ -9,13 +9,11 @@
 //     (session Y5's handler enters it).
 //   * entryFrom 'complete' (the harness default, with the 2.10 recorded-missions
 //     stand-in): the engine itself completes MOVEMENT (session Y3) and enters
-//     SHOOTING. 33 of 40 are exact end to end; the other 7 stop in that
-//     entry, before any SHOOTING action, when it starts from Godot's state
-//     right after the last RECORDED MOVEMENT action: END_MOVEMENT (g01#2/#4,
-//     g02#4/#5: a second END_MOVEMENT is inferred, MOVEMENT does not complete
-//     at that hash point) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
-//     unrecorded set-up is not made). The same transitions are
-//     exact when MOVEMENT is replayed whole (movement-phase-segments.test.ts).
+//     SHOOTING. 36 of 40 are exact end to end (exporter 2.1.0 bundles record
+//     the phase-completing END_MOVEMENT). The other 4 stop at that entry,
+//     before any SHOOTING action, in the end of MOVEMENT (session Y3): cf_g01#2
+//     and the round-4 Rapid Ingress set-ups (cf_g01#6, cf_g02#6, cf_g08#6).
+//     Y3 reports 40 of 40 with its 47da358 (not merged here yet).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -65,8 +63,8 @@ for (const file of CF) {
   });
 }
 
-test('with MOVEMENT completed by the engine, 33 of 40 SHOOTING segments are exact end to end', () => {
-  assert.equal(completeExact, 33);
+test('with MOVEMENT completed by the engine, 36 of 40 SHOOTING segments are exact end to end', () => {
+  assert.equal(completeExact, 36);
 });
 
 test('the registered SHOOTING handler exposes availableActions, and every offered action validates (cf games, every SHOOTING hash point)', () => {

@@ -482,6 +482,15 @@ export function drive(spec: DriveSpec): DriveResult {
     }
   }
 
+  // A 'start' entry after a phase transition (segment entryFrom 'after'): with exporter 2.1.0 the
+  // previous phase's recorded completing action follows the phase step(s), and its writes are in
+  // Godot's state already taken past them: it is applied from the recording, as on a 'complete' entry.
+  if (spec.entry === 'start' && mode === 'engine' && source.recordsPhaseCompletions === true) {
+    let j = cursor;
+    while (j <= end && j < steps.length && steps[j].kind === 'phase') j++;
+    const s = steps[j];
+    if (s !== undefined && j <= end && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase !== Number(state.meta.phase)) entryCompletionPending = true;
+  }
   while (cursor <= end && cursor < steps.length) {
     const step = steps[cursor];
     if (step.kind === 'tail') {
