@@ -15,12 +15,18 @@ import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
 import { engineContextFor } from '@w40k/engine/replay';
 import { pendingRequests } from '../src/prompt.ts';
+import { loadSource } from '../test/fixture.ts';
 
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
 const { scenarios: list } = scenarios();
 const out = [
   ...list.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log })),
+  // Declare Battle Formations (forms.ts formationsRequest): R1's g70 recorded start (Orks Blitz Brigade, 3 Battlewagons, P1 first).
+  ((): { id: string; title: string; step: number; viewer: number; selectedUnitId: null; state: unknown; log: unknown[]; game: string } => {
+    const src = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz', import.meta.url)));
+    return { id: 'formations', title: 'Declare Battle Formations — Orks Blitz Brigade (g70)', step: 0, viewer: 1, selectedUnitId: null, state: src.initialState, log: [], game: 'g70' };
+  })(),
   // Burden of Trust guards (missions.ts GuardDialog): the first recorded cf_g01 state whose first prompt it is.
   ((): { id: string; title: string; step: number; viewer: number; selectedUnitId: null; state: unknown; log: unknown[] } => {
     const { source, points } = recordedPoints();

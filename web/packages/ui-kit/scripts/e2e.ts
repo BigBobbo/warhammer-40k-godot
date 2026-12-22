@@ -88,6 +88,7 @@ const EXPECT: { [id: string]: string | null } = {
   shooting: 'WeaponOrderDialog',
   scoring: 'MissionDiscardDialog',
   guards: 'GuardDialog',
+  formations: 'FormationsDeclarationDialog',
 };
 
 try {
@@ -115,6 +116,26 @@ try {
     }
 
     let st: { ok: string | null; text: string };
+    // formations (g70 start): Godot's sections; every unit into reserves is refused in place; the default form confirms.
+    await page.goto(`${url}#formations`);
+    await page.waitForFunction('window.__ukReady === true');
+    const heads = await page.locator('.uk-hud-prompt .uk-assign-section th').evaluateAll((hs: Element[]) => hs.map((h) => h.textContent ?? ''));
+    check(['LEADER ATTACHMENTS', 'TRANSPORT EMBARKATION', 'STRATEGIC RESERVES / DEEP STRIKE'].every((h) => heads.includes(h)), `${vp.name} formations: sections ${heads.join(' | ')}`);
+    const fsel = page.locator('.uk-hud-prompt select[data-uk-assign^="reserve:"]');
+    const nres = await fsel.count();
+    for (let i = 0; i < nres; i++) {
+      const v = await fsel.nth(i).locator('option').evaluateAll((os: Element[]) => os.map((o) => (o as HTMLOptionElement).value).filter((x) => x !== ''));
+      await fsel.nth(i).selectOption(v[0]);
+    }
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    const why = (await page.locator('.uk-hud-prompt [data-uk-problem]').textContent()) ?? '';
+    check(why !== '', `${vp.name} formations: all ${nres} reserves refused in place (${why.slice(0, 80)})`);
+    await shot('formations-refused');
+    for (let i = 0; i < nres; i++) await fsel.nth(i).selectOption('');
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    st = await status();
+    check(st.ok === 'true' && /CONFIRM_FORMATIONS: ok/.test(st.text), `${vp.name} formations confirmed (${st.text})`);
+
     // guards (Burden of Trust): a unit on two objectives is refused in place; the pre-filled picks confirm.
     await page.goto(`${url}#guards`);
     await page.waitForFunction('window.__ukReady === true');
