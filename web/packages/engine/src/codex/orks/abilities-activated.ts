@@ -220,6 +220,22 @@ function ctxHolder(state: Dict, slug: string, player: number, ctx: Dict): string
 
 const byPointsDesc = (state: Dict) => (a: string, b: string): boolean => points(unit(state, a)) > points(unit(state, b));
 
+/**
+ * (a, b) => rileValue(state, a) > rileValue(state, b), each unit's value computed once per sort
+ * (perf, not in Godot): rileValue is a pure query (no state writes, no log lines), so the
+ * comparator gives the same answers and the sort the same order, without the per-comparison
+ * distance scans. (AI2, lever L3.)
+ */
+function byRileValue(state: Dict): (a: string, b: string) => boolean {
+  const memo = new Map<string, number>();
+  const rv = (id: string): number => {
+    let v = memo.get(id);
+    if (v === undefined) memo.set(id, (v = rileValue(state, id)));
+    return v;
+  };
+  return (a, b) => rv(a) > rv(b);
+}
+
 /** OrkAbilities11e._psychic_budget_ok. */
 function psychicBudgetOk(env: HookEnv, unitId: string, abilityName: string): boolean {
   return canUsePsychic(env, unitId, abilityName);
@@ -283,7 +299,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const kw = ({ intimidating_motivation: 'ORKS', get_back_in_da_race: 'SPEED FREEKS', keep_huntin: 'BEAST SNAGGA' } as Dict)[slug] as string;
       const cands = friendlyHeads(state, player, (fid) => groupHasKeyword(state, fid, kw) && (groupHeadId(state, fid) === groupHeadId(state, h) || within(state, h, fid, 6.0)));
       if (cands.length === 0) return [];
-      stableSort(cands, (a, b) => rileValue(state, a) > rileValue(state, b));
+      stableSort(cands, byRileValue(state));
       return [entry(state, h, { secondary: unitOptions(state, cands, `${display(slug).toUpperCase()}: select one friendly ${kw} unit within 6"`) })];
     }
     case 'clever_know_wotz': {
@@ -344,7 +360,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const already: unknown[] = continuing ? (used.picked ?? []) : [];
       const cands = friendlyHeads(state, player, (fid) => groupHasKeyword(state, fid, 'ORKS') && !already.includes(fid));
       if (cands.length === 0) return [];
-      stableSort(cands, (a, b) => rileValue(state, a) > rileValue(state, b));
+      stableSort(cands, byRileValue(state));
       const left = continuing ? battleRound(state) - picks : battleRound(state);
       return [
         entry(state, ghaz, {
