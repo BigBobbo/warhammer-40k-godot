@@ -12,6 +12,7 @@
     "./engine": "./src/engine/index.ts",
     "./codex": "./src/codex/index.ts",
     "./phases/state": "./src/phases/state.ts",
+    "./phases/setup": "./src/phases/setup/index.ts",
     "./replay": "./src/replay/index.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",

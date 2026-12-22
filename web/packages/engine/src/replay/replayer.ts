@@ -9,6 +9,10 @@
 //   hash_mismatch     the state hash differs from Godot's at that point
 //   phase_mismatch    a phase change Godot made did not happen (or vice versa)
 //   playback          recorded mode only: the recording could not be followed
+//   rng_counter_mismatch  engine mode: the test-seed RNG counter differs from the
+//                     one Godot recorded at that hash point (earliest dice divergence, §6 N1)
+//   unported_rule     a handler reached a rule of an unported checklist item
+//                     (UnportedRuleError: attachments/transports 2.5, windows 2.8, ...)
 //
 // Modes:
 //   engine    the caller's real registry (Phase 2+ handlers). Today, with no
@@ -27,8 +31,9 @@ import { phaseName } from '../state/schema.ts';
 import { recordedContext } from './recorded.ts';
 import type { RecordedPlayback } from './recorded.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
+import { UnportedRuleError } from '../phases/unported.ts';
 
-export type StopReason = 'no_handler' | 'unported_action' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch';
+export type StopReason = 'no_handler' | 'unported_action' | 'unported_rule' | 'rng_counter_mismatch' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch';
 
 export interface ReplayStop {
   /** Action index (-1 before the first action). */
@@ -66,6 +71,16 @@ export interface ReplayOptions {
   ctx?: EngineContext;
   /** Stop after this many actions (0 = all). */
   maxActions?: number;
+  /**
+   * Engine mode: writes Godot's UI makes into hashed state between actions
+   * (godot-ui-effects.ts), run before each action is dispatched.
+   */
+  beforeAction?: (state: State) => void;
+  /**
+   * Engine mode, diagnostics only: writes to make at a step's hash point
+   * before comparing (assist.ts: Godot's recorded hidden writes).
+   */
+  atHashPoint?: (state: State, step: ReplayStep) => void;
 }
 
 /** NetworkManager.compute_state_hash of an engine state. */
@@ -123,6 +138,10 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
   const h0 = stateHash(state);
   if (h0 !== source.initialHash) return stopAt(undefined, 'initial_hash_mismatch', 'initial state does not hash like Godot', { expectedHash: source.initialHash, actualHash: h0 });
 
+  // Godot's test-seed counter at a hash point (engine mode, test-seed recordings only).
+  const counterMismatch = (exp: ReplayStep): boolean =>
+    mode === 'engine' && source.rng !== undefined && ctx.seeds.testMode && exp.rngCounterAfter !== undefined && ctx.seeds.counter !== exp.rngCounterAfter;
+
   // Expected phase steps are consumed by the phaseChanged observer, in order.
   let cursor = 0;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
@@ -138,9 +157,14 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
         mismatch = { step: exp, reason: 'phase_mismatch', detail: `entered ${phaseName(phase)} (${phase}), Godot entered ${phaseName(exp.phase)} (${exp.phase})` };
         return;
       }
+      if (mode === 'engine') opts.atHashPoint?.(s, exp);
       const h = stateHash(s);
       if (h !== exp.hashAfter) {
         mismatch = { step: exp, reason: 'hash_mismatch', detail: `after entering ${phaseName(phase)}`, extra: { expectedHash: exp.hashAfter, actualHash: h } };
+        return;
+      }
+      if (counterMismatch(exp)) {
+        mismatch = { step: exp, reason: 'rng_counter_mismatch', detail: `after entering ${phaseName(phase)}: RNG counter ${ctx.seeds.counter}, Godot ${exp.rngCounterAfter}` };
         return;
       }
       report.phaseChangesMatched++;
@@ -149,9 +173,14 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     actionTaken: (s: State): void => {
       if (mismatch) return;
       const exp = steps[cursor];
+      if (mode === 'engine' && exp !== undefined) opts.atHashPoint?.(s, exp);
       const h = stateHash(s);
       if (exp === undefined || h !== exp.hashAfter) {
         mismatch = { step: exp, reason: 'hash_mismatch', detail: 'after the action (action_taken)', extra: { expectedHash: exp?.hashAfter, actualHash: h } };
+        return;
+      }
+      if (counterMismatch(exp)) {
+        mismatch = { step: exp, reason: 'rng_counter_mismatch', detail: `after the action: RNG counter ${ctx.seeds.counter}, Godot ${exp.rngCounterAfter}` };
         return;
       }
       cursor++;
@@ -174,7 +203,12 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
         cursor++;
       }
     } else {
-      startPhase(ctx, state, { observer });
+      try {
+        startPhase(ctx, state, { observer });
+      } catch (e) {
+        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', e.message);
+        throw e;
+      }
       if (playbackProblem() || mismatch) return stopAt(mismatch!.step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
     }
   }
@@ -190,7 +224,14 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     if (step.kind !== 'action') return stopAt(step, 'phase_mismatch', `Godot changed phase to ${phaseName(step.phase)} here, the engine did not`);
     if (opts.maxActions && report.actionsReplayed >= opts.maxActions) break;
     const action = cloneValue(step.action!);
-    const res: DispatchResult = dispatch(ctx, state, action, { observer });
+    if (mode === 'engine') opts.beforeAction?.(state);
+    let res: DispatchResult;
+    try {
+      res = dispatch(ctx, state, action, { observer });
+    } catch (e) {
+      if (e instanceof UnportedRuleError) return stopAt(step, 'unported_rule', e.message);
+      throw e;
+    }
     if (!res.success) {
       const reason: StopReason = res.failure === 'no_handler' ? 'no_handler' : res.failure === 'unported_action' ? 'unported_action' : playback?.problems.length ? 'playback' : 'rejected';
       return stopAt(step, reason, reason === 'playback' ? playback!.problems.join('; ') : res.error ?? String(res.failure));

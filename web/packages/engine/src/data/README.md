@@ -45,7 +45,7 @@ Shared: `godot-string.ts` (strip_edges, to_lower/to_upper, FileAccess.get_line),
 ## Parity sources for state (decision 8)
 
 - `terrain/LAYOUT_SOURCE` = `godot-terrain_layouts` → `board.layout_source`.
-- `missions/CARD_DATA_VERSION` = `40kdc-1.0.19` → `meta.card_data_version`.
+- `missions/CARD_DATA_VERSION` = `40kdc-1.0.19` → `board.card_data_version`.
 
 Adding these fields to the state schema belongs to the state owner.
 
