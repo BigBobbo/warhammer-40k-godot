@@ -1300,6 +1300,53 @@ function finish(r: Run, res: ProcessResult): ProcessResult {
   return res;
 }
 
+/**
+ * ChargePhase._cus11e_begin_selfless_service (ChargePhase.gd:1921-1960, Z4):
+ * SELFLESS SERVICE's charge through the Heroic Intervention machinery — 2D6
+ * (CustodesCodex11e.roll_charge_dice: one make_rng) + the unit's charge-roll
+ * modifier, capped at 6, the closest enemy unit within 6" as the target.
+ * Returns true when the charge move pauses the phase (the drag / the AI's
+ * APPLY_HEROIC_INTERVENTION_MOVE; its end continues via _cus11e_hi_result).
+ */
+function cus11eBeginSelflessService(r: Run, player: number, followup: Dict): boolean {
+  const unitId = str(followup.unit_id ?? '');
+  const unit = (r.state.units ?? {})[unitId] ?? {};
+  const name = str(unit.meta?.name ?? unitId);
+  const target = closestHiTarget11e(r.state, unitId, player, 6.0, false);
+  if (isEmpty(unit) || target === '') {
+    logPhase(r, `SELFLESS SERVICE: ${name} has no enemy unit within 6" — no charge`);
+    return false;
+  }
+  const e = env(r);
+  const rolls = (r.ctx.codex.concat('roll_charge_dice', e) as unknown[]).map((x) => Math.trunc(Number(x)));
+  const raw = rolls[0] + rolls[1];
+  let total = Math.max(0, raw + Math.trunc(r.ctx.codex.sum('charge_roll_modifier', e, unit, 0)));
+  if (total > 6) {
+    logPhase(r, `SELFLESS SERVICE: charge roll ${total} changed to 6`);
+    total = 6;
+  }
+  r.l.heroic_intervention_unit_id = unitId;
+  r.l.heroic_intervention_player = player;
+  r.l.heroic_intervention_charging_unit_id = '';
+  r.l.heroic_intervention_pending_charge = { targets: [target], mode: 'cus11e_selfless_service', declared_at: nextSeq(r), distance: total, dice_rolls: rolls };
+  const sufficient = isHeroicInterventionRollSufficient(e, unitId, total, [target]);
+  const targetName = str((r.state.units ?? {})[target]?.meta?.name ?? target);
+  logPhase(r, `SELFLESS SERVICE charge roll: 2D6 = ${raw} (${rolls[0]} + ${rolls[1]}) → ${total}" vs ${targetName} — ${sufficient ? 'SUCCESS' : 'FAILED'}`);
+  const dice: Dict = { context: 'charge_roll', unit_id: unitId, unit_name: name, rolls, total, targets: [target], charge_failed: !sufficient, source: 'SELFLESS SERVICE' };
+  r.l.dice_log.push(clone(dice));
+  r.tx.emit({ type: 'dice_rolled', phase: PHASE, dice: clone(dice) });
+  if (!sufficient) {
+    r.l.heroic_intervention_unit_id = '';
+    r.l.heroic_intervention_pending_charge = {};
+    r.l.heroic_intervention_player = 0;
+    r.tx.emit({ type: 'charge_resolved', unitId, success: false, result: { reason: 'charge roll too low', heroic_intervention: true } });
+    return false;
+  }
+  r.l._cus11e_selfless_pending = true;
+  r.tx.emit({ type: 'phase_signal', name: 'charge_path_tools_enabled', data: { unit_id: unitId, rolled_distance: total } });
+  return true;
+}
+
 export const CHARGE_WINDOW_SPEC: WindowPhaseSpec = {
   phaseType: PHASE,
   resume: {
@@ -1320,7 +1367,10 @@ export const CHARGE_WINDOW_SPEC: WindowPhaseSpec = {
   },
   executeFollowup(w, player, windowId, followup) {
     if (str(followup.type ?? '') === 'cus11e_selfless_service') {
-      unported('3 Codex: Adeptus Custodes (Z3/Z4)', 'ChargePhase._cus11e_begin_selfless_service (SELFLESS SERVICE charge: CustodesCodex11e.roll_charge_dice / charge_roll_modifier)', `P${player} ${str(followup.unit_id ?? '')}`);
+      const r = begin(w.ctx, w.state, w.tx, w);
+      const paused = cus11eBeginSelflessService(r, player, followup);
+      commit(r);
+      return paused;
     }
     windowError(w, `unsupported followup '${str(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${PHASE} — no executor; effect skipped`);
     return false;
