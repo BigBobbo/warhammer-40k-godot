@@ -1,0 +1,91 @@
+{
+	"created_at": 1787301535.87017,
+	"game_state": {
+		"active_player": 1,
+		"battle_round": 1,
+		"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+		"is_multiplayer": false,
+		"phase": 1,
+		"player1_difficulty": -1,
+		"player1_type": "HUMAN",
+		"player2_difficulty": -1,
+		"player2_type": "HUMAN",
+		"turn": 1,
+		"turn_number": 1
+	},
+	"preview": {
+		"battle_round": 1,
+		"players": {
+			"1": {
+				"alive_models": 77,
+				"alive_units": 17,
+				"cp": 4.0,
+				"detachment": "",
+				"faction": "Orks (codex-free)",
+				"points": 1975.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 77,
+				"total_units": 17,
+				"unit_names": [
+					"Deffkilla Wartrike",
+					"Deffkilla Wartrike",
+					"Mek",
+					"Wazdakka Gutsmek",
+					"Stormboyz",
+					"Stormboyz",
+					"Stormboyz",
+					"Stormboyz",
+					"Warbikers",
+					"Warbikers",
+					"Warbikers",
+					"Warbikers",
+					"Deffkoptas",
+					"Deffkoptas",
+					"Gretchin",
+					"Gretchin",
+					"Stompa"
+				],
+				"vp": 0.0
+			},
+			"2": {
+				"alive_models": 77,
+				"alive_units": 17,
+				"cp": 4.0,
+				"detachment": "",
+				"faction": "Orks (codex-free)",
+				"points": 1975.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 77,
+				"total_units": 17,
+				"unit_names": [
+					"Deffkilla Wartrike",
+					"Deffkilla Wartrike",
+					"Mek",
+					"Wazdakka Gutsmek",
+					"Stormboyz",
+					"Stormboyz",
+					"Stormboyz",
+					"Stormboyz",
+					"Warbikers",
+					"Warbikers",
+					"Warbikers",
+					"Warbikers",
+					"Deffkoptas",
+					"Deffkoptas",
+					"Gretchin",
+					"Gretchin",
+					"Stompa"
+				],
+				"vp": 0.0
+			}
+		}
+	},
+	"save_info": {
+		"description": "Parity: mirror_orks_2000_predeploy with every codex hook switched off (faction renamed, no detachment, Core abilities only, no enhancements); built by 40k/tools/parity/make_codex_free_fixture.py",
+		"save_type": "manual",
+		"tags": []
+	},
+	"version": "1.3.0"
+}
