@@ -88,6 +88,32 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
 
+## From Phase 4.1 AI shooting (session AI1)
+Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the oracle checks depend on them). Codes `AI1-<n>`.
+- **AI1-1** `RulesEngine.get_grenade_eligible_targets` (RulesEngine.gd:17537): docstring says "within 8\" and visible", body compares model CENTRES only (float32 `distance_to` <= 320 px): no LoS, no base sizes, engaged targets kept. Feeds only the AI grenade heuristic (the stratagem validates its own target list). `web/packages/engine/src/rules/grenade-targets.ts`.
+- **AI1-2** `_estimate_unit_ranged_strength` (grenade heuristic) reads `weapon["bs"]` (default "4+"), but weapons carry `ballistic_skill`, so every unit is scored as BS 4+. `src/eval/stratagems.ts`.
+- **AI1-3** `_estimate_unit_shooting_value` (secondary / burn / ritual / terraform trade-off) reads `bs` / `skill` (absent: BS 4) and ignores the model count; only upper-case "D" dice are averaged. `src/phases/shooting-actions.ts`.
+- **AI1-4** `_score_grenade_target` sums `model["wounds"]` (the profile value) as "remaining wounds", not `current_wounds`, so wounded models never raise a grenade target's score. `src/eval/stratagems.ts`.
+- **AI1-5** `_get_player_cp_from_snapshot` / FIRE OVERWATCH gates read `players[p].cp` from the AI snapshot while `decide_window_stratagem` reads `StratagemManager.get_player_cp` (live); same value in every traced call, noted because they could diverge mid-action. Traced, not run apart.
+
+## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
+- AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
+- AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
+- AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
+
+## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
+Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
+
+- **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
+- **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+
+## From Phase 4.1 movement AI (session AI3)
+Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/src`.
+- **AI3-1** `evaluate_rapid_ingress`: when the first candidate's formation is invalid, the alternate candidates are validated with the unit's own `reserve_type`, not the placement type being tried (P2-80 Deep Strike from Strategic Reserves). `phases/movement-reactive.ts`. Traced, not run (no recorded game reaches the alternate path).
+- **AI3-2** `_decide_reserves_arrival` / `evaluate_rapid_ingress`: the logged / recorded `centroid` (`spot_in`) is candidate 0 even when an alternate placement was used. Log and decision record only. `phases/reserves.ts`, `phases/movement-reactive.ts`.
+- **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
+- **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
+- Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
 Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` group scripts). Oracle: `40k/tools/parity/export_ork_stratagem_goldens.gd` -> `test/ork-stratagem-goldens.test.ts` (every stratagem's targets / validate / AI score / apply + RNG / clear, exact) and the Ork codex rows of S's offer goldens (`test/ork-stratagem-offers.test.ts`).
 - Copied defects: none beyond **U1** (`OrkCodexMovement._reactive_move_apply`, `OrkCodexMovement.gd:731`, falls back to the unseeded `randi_range` without a RulesEngine; not copyable, the engine always has `ctx.seeds`).
@@ -97,7 +123,6 @@ Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` gro
   - **2.2 targeting / visibility**: `mirror_orks_2000_postdeploy`: `RulesEngine._check_line_of_sight(U_STOMPA_A m1 -> U_DEFFKILLA_WARTRIKE_A_P2 m1)` is false in Godot, `unitSightLine(...).has_los` true in the TS port on the same 44 terrain features (no pokes needed: the plain fixture state already differs). GUN-CRAZY SHOW-OFFS then offers the Stompa (17 mismatching target lists).
   - (resolved: Z3 registered it; the FLYIN' HEADBUTT case now matches) **3.3 Custodes**: `CustodesKatah.fnp_vs` (5+ for a readied Contemptor-Achillus) is not registered yet, so FLYIN' HEADBUTT's mortal wounds on it lose Godot's FNP saves (same dice).
 - Framework note: the codex `apply` hook combined as `concat`, which drops a dispatcher's `{diffs, followup}` result (every Ork follow-up). Fixed on the coordinator branch by Z5 (hook kind `first`, owner-only answer); the Ork `apply` implementation answers `undefined` for rows that are not Ork codex rows.
-
 ## From item 2.14 (charge phase, session Y5)
 Codes are the ones in the TS source comments (`GODOT DEFECT Y5-<n>`) or the defect named.
 - **R2 (session R) confirmed for the live validator.** `ChargePhase._validate_charge_movement_constraints` calls `Measurement.distance_polyline_inches` on the payload paths unconverted; run in Godot 4.4.1 (2026-12-22): `distance_polyline_inches([[0,0],[400,0]]) == 0.0`, `([Vector2(0,0), Vector2(400,0)]) == 10.0`. Every AI / network / replay `APPLY_CHARGE_MOVE` sends `[x, y]` arrays, so the live charge distance cap is never applied to them. Copied in `src/rules/charge.ts` `validateChargeMovementConstraints` (the terrain penalty IS applied: `_calculate_path_terrain_penalty` converts arrays).
