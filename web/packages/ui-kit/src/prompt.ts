@@ -73,7 +73,7 @@ export interface DecisionRequest {
   };
   /** assign: rows each given one of `targets`; submit(map row -> target) builds the answer. */
   assign?: {
-    rows: Array<{ id: string; label: string }>;
+    rows: Array<{ id: string; label: string; /** a heading shown above the first row of each section */ section?: string }>;
     targets: Array<{ id: string; label: string }>;
     /** one action, or the sequence Godot sends (ASSIGN_ATTACKS per weapon, then CONFIRM) */ submit(map: { [row: string]: string }): Action | Action[];
     /** per-row targets (default: `targets` for every row) */ rowTargets?: { [row: string]: Array<{ id: string; label: string }> };
@@ -541,7 +541,16 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   } else if (req.variant === 'assign' && req.assign) {
     const a = req.assign;
     const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${(a.rowTargets?.[row] ?? a.targets).map((t) => `<option value="${esc(t.id)}"${a.selected?.[row] === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
-    body = `<table class="uk-table">${a.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`).join('')}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
+    let section: string | undefined;
+    const tr = a.rows
+      .map((r) => {
+        const head = r.section !== undefined && r.section !== section ? `<tr class="uk-assign-section"><th colspan="2">${esc(r.section)}</th></tr>` : '';
+        section = r.section ?? section;
+        return `${head}<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`;
+      })
+      .join('');
+    // Buttons that act at once (e.g. the formations form's codex rows) come above the form.
+    body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;

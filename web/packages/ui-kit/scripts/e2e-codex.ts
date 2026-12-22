@@ -201,7 +201,8 @@ try {
     check(st.ok === 'true' && /SW11E_SPLIT_UNIT: ok/.test(st.text), `${vp.name} Grey Hunters split (${st.text})`);
     p = await prompt();
     check(p.dialog === 'FormationsDeclarationDialog' && !/UNIT SPLITS/.test(p.text), `${vp.name} the form is rebuilt without the split section`);
-    check(p.buttons.filter((b) => /Grey Hunters/.test(b)).length >= 2, `${vp.name} both Grey Hunters halves are listed (${p.buttons.filter((b) => /Grey Hunters/.test(b)).join(' | ')})`);
+    // The core declarations are the form's rows now (forms.ts formationsRequest): both halves appear in it.
+    check((p.text.match(/Grey Hunters/g) ?? []).length >= 2, `${vp.name} both Grey Hunters halves are listed (${(p.text.match(/Grey Hunters[^)]*\)/g) ?? []).slice(0, 4).join(' | ')})`);
     await shot('sw_formations-answered');
 
     check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

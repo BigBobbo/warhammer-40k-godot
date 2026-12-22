@@ -22,6 +22,7 @@ import { getDeadlyDemiseValue, hasDeadlyDemise } from '../../abilities/unit.ts';
 import { base, hasPendingStratagemWindow, setBase } from './state.ts';
 import type { Dict, WindowCtx, WindowEntry } from './state.ts';
 import { consumeWindowDiffs, openStratagemWindows } from './queue.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const isDestroyed = (u: Dict): boolean => {
   const models = (u.models ?? []) as Dict[];
@@ -88,7 +89,7 @@ export function windowEventsDetect(w: WindowCtx): void {
   const deferred = [...(b._ev_deferred as WindowEntry[])];
   const destroyedOpen: Dict = { ...b._ev_destroyed_open };
   const ddHeld: Dict = { ...b._ev_dd_held };
-  const attacks: Dict = structuredClone(b._ev_attacks);
+  const attacks: Dict = cloneStructured(b._ev_attacks);
   const destroyedBy: Dict = b._ev_destroyed_by;
   for (const uid of Object.keys(w.run.evBaseline.alive)) {
     if (now.alive[uid] || !Object.prototype.hasOwnProperty.call(units, uid)) continue;
@@ -170,7 +171,7 @@ export function windowEventsFlush(w: WindowCtx, result: ProcessResult | null): v
     if (Array.isArray(result.changes)) result.changes.push(...sync);
     else if (result.success) result.changes = sync;
   }
-  if (hasPendingStratagemWindow(w.state)) result.stratagem_window_opened = structuredClone(base(w.state)._window_pending);
+  if (hasPendingStratagemWindow(w.state)) result.stratagem_window_opened = cloneStructured(base(w.state)._window_pending);
 }
 
 /** BasePhase._window_events_adopt: event windows handed over by the previous phase instance. */
@@ -239,7 +240,7 @@ export function resolveDeadlyDemiseIfApplicable(w: WindowCtx, unitId: string): v
   w.ctx.logger.info(`Deadly Demise ${ddValue} triggered for ${unitName}!`);
   // RulesEngine.resolve_deadly_demise(id, value, GameState.state): its CAREEN! re-positioning writes the
   // live board in place; here on a copy, those writes then go through the Tx ahead of the diffs.
-  const board = structuredClone(w.state) as Dict;
+  const board = cloneStructured(w.state) as Dict;
   const careen: Change[] = [];
   const res = resolveDeadlyDemise({ ctx: w.ctx, state: board }, unitId, ddValue, board, w.ctx.seeds.make(), careen);
   if (careen.length > 0) w.tx.apply('deadly_demise', careen);

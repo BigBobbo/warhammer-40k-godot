@@ -19,6 +19,7 @@ import type { AttackSummary } from '../src/attack/summary.ts';
 import { fromBundle } from '../src/replay/source.ts';
 import type { ReplayStep } from '../src/replay/source.ts';
 import { engineContextFor } from '../src/replay/engine-context.ts';
+import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { caseEnv } from './support/attack-goldens.ts';
 
 type O = { [k: string]: any };
@@ -36,7 +37,7 @@ const ledger = (l: unknown): unknown => Array.isArray(l) ? l.map((e: O) => ({ so
 const pick = (b: O | undefined, keys: string[]): O => Object.fromEntries(keys.filter((k) => b !== undefined && k in b).map((k) => [k, k === 'modifier_ledger' ? ledger(b![k]) : b![k]]));
 const block = (dice: O[], re: RegExp): O | undefined => dice.find((d) => re.test(String(d.context ?? '')));
 
-type Counts = { cases: number; hit: number; wound: number; save: number; none?: number };
+type Counts = { cases: number; hit: number; wound: number; save: number; none?: number; torrent?: number };
 
 /** The summary `s` against the dice blocks `gd` the pipeline wrote for the same attack (throws on the first difference). */
 function checkBlocks(s: AttackSummary, gd: O[], key: string, melee: boolean, n: Counts): void {
@@ -119,7 +120,10 @@ const BUNDLES = REPLAY_DIRS.flatMap((d) => {
   const dir = new URL(`./fixtures/${d}/`, import.meta.url);
   return readdirSync(dir).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, dir));
 });
-const unitsJson = (st: O): string => JSON.stringify(st.units);
+// Key order is not state (Godot's recorded dicts and the engine's literals order keys differently; the engine's
+// state hash ignores it), so the units are compared with their keys sorted.
+const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v as O).sort().map((k) => [k, canon((v as O)[k])])) : v);
+const unitsJson = (st: O): string => JSON.stringify(canon(st.units));
 
 test('attackSummaryFor equals the modifiers the engine applied for every recorded SHOOT (codex armies, recorded states)', () => {
   const failures: string[] = [];
@@ -138,6 +142,8 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
         const ctx = engineContextFor(source, {}, { windowDecisionCursor: prev?.aiWindowDecisionsAt ?? 0 });
         const key = `${name}#${s.actionIndex}`;
         const pre = cloneValue(state) as O;
+        // Godot's UI-side loadout stamping before the action, as the replays apply it (godot-ui-effects.ts).
+        applyTokenLoadoutStamping(pre as never);
         let r: ReturnType<typeof dispatch>;
         try {
           r = dispatch(ctx, cloneValue(pre) as never, cloneValue(a) as never);
@@ -171,7 +177,13 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
             // the first weapon's blocks: its to_hit (weapon_id), the to_wound after it, its save roll (weapon_name;
             // the AI path rolls saves after every weapon's hits and wounds)
             const hi = dice.findIndex((d) => d.context === 'to_hit' && d.weapon_id === g.weapon_id);
-            if (hi < 0) {
+            if (hi < 0 && sum.ok && sum.hit.torrent) {
+              // TORRENT (auto-hit, e.g. g68's flamers): the pipeline rolls no hit dice; the summary says torrent,
+              // shows no hit roll, and the engine did roll the wounds
+              assert.equal(block(sum.dice, /^(to_hit|hit_roll_melee)$/), undefined, `${key}: torrent, no hit roll in the summary`);
+              assert.ok(dice.some((d) => d.context === 'to_wound'), `${key}: torrent, the engine rolled wounds`);
+              n.torrent = (n.torrent ?? 0) + 1;
+            } else if (hi < 0) {
               // the pipeline resolved nothing for it (no eligible model); neither may the summary
               assert.ok(!sum.ok, `${key}: no hit block, no summary`);
               n.none = (n.none ?? 0) + 1;

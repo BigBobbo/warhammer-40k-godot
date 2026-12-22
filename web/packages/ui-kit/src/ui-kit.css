@@ -281,3 +281,4 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 
 /* Godot's status label under a pick / assign (missions.ts: Relic setup count, Guards duplicates). */
 [data-uk-problem] { color: var(--uk-warn); min-height: 1em; }
+.uk-assign-section th { text-align: left; color: var(--uk-accent, #d4a94f); font-size: 0.85em; letter-spacing: 0.04em; padding-top: 10px; }
