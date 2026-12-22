@@ -164,6 +164,11 @@ export class BoardUI {
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+      // MovementController toggle_take_to_skies (default J)
+      else if ((e.key === 'j' || e.key === 'J') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
+        const u = F.actingUnit(this.state, this.selected);
+        if (this.canFly(u) && !F.activeMove(this.state, u)?.mode_locked) this.setTakeToSkies(u, !this.takesToSkies(u));
+      }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
     this.render();
@@ -650,7 +655,47 @@ export class BoardUI {
     const st = this.state;
     if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
-    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only);
+    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
+  }
+
+  // ------------------------------------------------------------------ Take to the skies (21.03)
+
+  /** Ticks made before the unit's move began (MovementController folds them into the BEGIN_* payload). */
+  #skies = new Set<string>();
+
+  /** MovementController._unit_can_fly: a FLY unit at 11e. */
+  canFly(unitId: string): boolean {
+    const u = this.state.units?.[unitId];
+    if (!u || Number(this.state.meta?.edition ?? 11) < 11) return false;
+    const kw = (u.meta?.keywords ?? []) as string[];
+    return kw.includes('FLY') || kw.includes('FLYING');
+  }
+
+  /** The unit's declaration: the active move's took_to_skies, else the pending tick. */
+  takesToSkies(unitId: string): boolean {
+    const md = F.activeMove(this.state, unitId);
+    return md && !md.completed ? !!md.took_to_skies : this.#skies.has(unitId);
+  }
+
+  /** MovementController._on_take_to_skies_toggled: an active move gets SET_TAKE_TO_SKIES, else the tick rides the BEGIN_*. */
+  setTakeToSkies(unitId: string, on: boolean): void {
+    const md = F.activeMove(this.state, unitId);
+    if (md && !md.completed) {
+      if (!!md.took_to_skies !== on) this.run({ type: 'SET_TAKE_TO_SKIES', actor_unit_id: unitId, payload: { take_to_skies: on } });
+      return;
+    }
+    if (on) this.#skies.add(unitId);
+    else this.#skies.delete(unitId);
+    this.render();
+  }
+
+  /** A BEGIN_* (_on_confirm_mode_pressed / the drag's auto-begin) carries a pending tick: payload.take_to_skies. */
+  #withSkies(a: Dict): Dict {
+    const t = String(a.type);
+    if (!['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(t)) return a;
+    const u = String(a.actor_unit_id ?? a.unit_id ?? '');
+    if (!this.#skies.has(u) || !this.canFly(u)) return a;
+    return { ...a, payload: { ...(a.payload ?? {}), take_to_skies: true } };
   }
 
   #trial(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
@@ -798,6 +843,7 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'select') this.select(String(t.dataset.unit));
     else if (ui === 'room-decide') {
       const a = this.#buttons[Number(t.dataset.idx)];
@@ -818,8 +864,8 @@ export class BoardUI {
       const a = this.#buttons[Number(t.dataset.idx)];
       if (!a) return;
       // BEGIN_ADVANCE is MovementController's "Confirm Movement Mode" (Advance): the move begins, then its mode is locked
-      if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(a, 'ADVANCE');
-      else this.run(a);
+      if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(this.#withSkies(a), 'ADVANCE');
+      else this.run(this.#withSkies(a));
     } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
@@ -913,7 +959,7 @@ export class BoardUI {
     d.grab = { src, modelId: String(m.id), from: { x: Number(m.position.x), y: Number(m.position.y) } };
     if (F.activeMove(st, d.unitId)) d.moveState = { state: st, ctx: this.session.ctx };
     else {
-      const t = this.session.trialState?.([{ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: d.unitId }]);
+      const t = this.session.trialState?.([this.#withSkies({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: d.unitId })]);
       d.moveState = t && t.verdict.valid ? { state: t.state, ctx: t.ctx } : null;
     }
   }
@@ -1169,7 +1215,11 @@ export class BoardUI {
           const parts = mp.mode === null
             ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
             : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
-          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}"><b>Move</b> ${parts.join(' · ')}</div>`);
+          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}</div>`);
+          // FLY (21.03): the take-to-the-skies toggle while the mode is not locked (MovementController._update_take_to_skies_visibility)
+          if (this.canFly(mu) && !mp.mode_locked && !(F.activeMove(st, mu)?.completed)) {
+            out.push(`<label id="take-to-skies" data-unit="${esc(mu)}"><input type="checkbox" data-ui="skies" data-unit="${esc(mu)}"${this.takesToSkies(mu) ? ' checked' : ''}> Take to the skies (-2" move) [J]</label>`);
+          }
         }
       }
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)

@@ -29,6 +29,7 @@ const url = server.resolvedUrls.local[0];
 
 interface Loc {
   first(): Loc;
+  isChecked(): Promise<boolean>;
   setInputFiles(f: string): Promise<void>;
   selectOption(v: string): Promise<unknown>;
   count(): Promise<number>;
@@ -296,6 +297,24 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(unit ? `#panel button[data-action-type="${type}"][data-unit="${unit}"]` : `#panel button[data-action-type="${type}"]`).first().click();
   };
   const has = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+  // Phase 5: Take to the skies (21.03, FLY): R2 P2, Deffkoptas Alpha
+  {
+    await live('live=fall-back');
+    const FU = 'U_DEFFKOPTAS_A';
+    await clickUnit(FU);
+    const box = page.locator(`#take-to-skies input[data-unit="${FU}"]`);
+    check((await box.count()) === 1 && !(await box.isChecked()), 'FLY unit: the take-to-the-skies toggle, unticked');
+    await page.keyboard.press('j');
+    check(await page.locator(`#take-to-skies input[data-unit="${FU}"]`).isChecked(), 'J ticks it before the move begins (rides the BEGIN_*)');
+    await press('BEGIN_NORMAL_MOVE', FU);
+    const info = page.locator('#move-info');
+    check((await info.getAttribute('data-skies')) === 'true' && Number(await info.getAttribute('data-cap')) === 10, `BEGIN_NORMAL_MOVE with take_to_skies: cap ${await info.getAttribute('data-cap')}" (12" - 2")`);
+    await page.screenshot({ path: join(out, `board-p5-take-to-skies${SFX}.png`), fullPage: true });
+    await page.locator(`#take-to-skies input[data-unit="${FU}"]`).click();
+    const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(last.type === 'SET_TAKE_TO_SKIES' && last.payload?.take_to_skies === false && (await page.locator('#move-info').getAttribute('data-skies')) === 'false' && Number(await page.locator('#move-info').getAttribute('data-cap')) === 12, `unticked during the move: SET_TAKE_TO_SKIES false, cap back to ${await page.locator('#move-info').getAttribute('data-cap')}"`);
+  }
+
   // Phase 5: the unit's move readout + mode buttons (BEGIN_* / REMAIN_STATIONARY / RESET_UNIT_MOVE)
   {
     await live('live=movement');
