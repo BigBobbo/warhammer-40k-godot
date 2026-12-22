@@ -10,20 +10,12 @@ import { dispatch, startPhase } from '../../src/core/pipeline.ts';
 import type { DispatchResult } from '../../src/core/pipeline.ts';
 import { Tx } from '../../src/core/tx.ts';
 import { engineRegistry } from '../../src/replay/registry.ts';
-import { engineDataTables } from '../../src/replay/engine-data.ts';
-import { nodeLoadoutContext } from '../../src/replay/godot-ui-effects.ts';
+import { nodeEngineData } from '../../src/replay/node-data.ts';
 import { liveStratagemRules } from '../../src/stratagems/live-rules.ts';
 import { missionCoreHooks } from '../../src/missions/hooks.ts';
 import { SeedSource } from '../../src/rng/seeds.ts';
 import { Phase } from '../../src/state/schema.ts';
 import { FightRt, SPEC, fightAvailableActionsFor } from '../../src/phases/fight/index.ts';
-import { readFileSync } from 'node:fs';
-import { GENERATED_DIR } from '../../src/data/build.ts';
-import { DeploymentZones } from '../../src/data/zones/deployment-zones.ts';
-import type { DeploymentZoneFiles } from '../../src/data/zones/deployment-zones.ts';
-
-let zones: DeploymentZones | null = null;
-const deploymentZones = (): DeploymentZones => (zones ??= new DeploymentZones(JSON.parse(readFileSync(GENERATED_DIR + 'zones-deployment.json', 'utf8')) as DeploymentZoneFiles));
 import type { FightLocal } from '../../src/phases/state.generated.ts';
 
 export type Obj = { [key: string]: any };
@@ -79,7 +71,7 @@ export function fightGame(units: Obj, opts: FightGameOptions = {}): FightGame {
     registry: engineRegistry(),
     seats: { isAi: (p: number) => ai.has(p), networked: false },
     seeds: new SeedSource({ testModeSeed: opts.testSeed ?? 4242, counter: 0 }),
-    data: { ...engineDataTables(), loadout: nodeLoadoutContext(), deploymentZones: deploymentZones() },
+    data: { ...nodeEngineData() },
     hooks: missionCoreHooks(),
     settings: { autoAllocateWounds: opts.autoAllocateWounds ?? false },
   });
