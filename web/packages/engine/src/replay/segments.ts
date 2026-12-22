@@ -60,6 +60,7 @@ import { primeSecondaryRng } from '../missions/secondary/recover.ts';
 import { engineRegistry } from './registry.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
 import { startPhase } from '../core/pipeline.ts';
+import { ScriptedWindowDecider } from '../engine/windows/decider.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
 
@@ -341,6 +342,34 @@ export function segmentContext(source: ReplaySource, entry: SegmentEntry, parts:
 }
 
 /**
+ * The leaving-phase rebuild's re-entry: startPhase from Godot's state AFTER the
+ * entry step, which already holds what the entry's AI window answers did (e.g.
+ * a phase_start ability used: no longer offered). A window the re-entry does
+ * not reopen skips its recorded decision; one it reopens takes it as usual
+ * (same window and player). Afterwards the decisions continue from the entry
+ * step's hash point, as the recording does.
+ */
+function startWarm(ctx: EngineContext, state: State, source: ReplaySource, entryStep: number): void {
+  const upTo = source.steps[entryStep].aiWindowDecisionsAt;
+  const sd = ctx.windowDecider;
+  if (!(sd instanceof ScriptedWindowDecider) || upTo === undefined) {
+    startPhase(ctx, state);
+    return;
+  }
+  const strict = sd.decide;
+  sd.decide = (w, offers, st) => {
+    while (sd.next < upTo && !(sd.decisions[sd.next].window_id === w.window_id && Number(sd.decisions[sd.next].player) === w.player)) sd.next++;
+    return strict.call(sd, w, offers, st);
+  };
+  try {
+    startPhase(ctx, state);
+  } finally {
+    sd.decide = strict;
+  }
+  if (sd.next < upTo) sd.next = upTo;
+}
+
+/**
  * Replay every segment of `phase` (a GameStateData.Phase int) through the
  * engine, each from Godot's own state at its entry. One report per segment, in
  * game order.
@@ -477,7 +506,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
         const wrep = newReport(source, 'engine');
         let cutLocal: State['phase_state'] | null = null;
         try {
-          startPhase(wctx, warm);
+          startWarm(wctx, warm, source, L);
           opts.atHashPoint?.(warm, steps[L]);
           const counterOk = steps[L].rngCounterAfter === undefined || !wctx.seeds.testMode || wctx.seeds.counter === steps[L].rngCounterAfter;
           if (stateHash(warm) !== steps[L].hashAfter || !counterOk) {

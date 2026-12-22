@@ -23,7 +23,8 @@ import type { EngineContext, State } from '@w40k/engine/core';
 import { nodeLoadoutContext } from '@w40k/engine/replay';
 import type { ScenarioAi, ScenarioAiFactory } from '@w40k/engine/testing/scenarios';
 
-let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: any } | null = null;
+type AbilityEffects = ConstructorParameters<typeof AiWindowDecider>[0]['abilityEffects'];
+let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: AbilityEffects } | null = null;
 
 function tables(): NonNullable<typeof cache> {
   if (cache === null) {
@@ -31,13 +32,13 @@ function tables(): NonNullable<typeof cache> {
     const engineData = dirname(fileURLToPath(import.meta.resolve('@w40k/engine/data')));
     cache = {
       data: aiDataFrom(JSON.parse(readFileSync(join(aiDir, 'data', 'generated', 'ai-data.json'), 'utf8'))),
-      abilityEffects: JSON.parse(readFileSync(join(engineData, 'generated', 'abilities-tables.json'), 'utf8')).ABILITY_EFFECTS,
+      abilityEffects: (JSON.parse(readFileSync(join(engineData, 'generated', 'abilities-tables.json'), 'utf8')) as { ABILITY_EFFECTS: AbilityEffects }).ABILITY_EFFECTS,
     };
   }
   return cache;
 }
 
-export type SubmitTrace = (action: { [k: string]: any }, result: { success: boolean; error?: string }) => void;
+export type SubmitTrace = (action: { [k: string]: unknown }, result: { success: boolean; error?: string }) => void;
 
 /** An AIPlayer for the seats meta.game_config makes AI (ctx.seats), seeded with `seed`. */
 export function aiSeats(seed: number, trace?: SubmitTrace): ScenarioAiFactory {

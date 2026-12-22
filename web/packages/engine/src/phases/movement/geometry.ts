@@ -13,7 +13,7 @@
 import type { EngineContext, State } from '../../core/registry.ts';
 import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
-import { baseRadiusPx, makeShape, shapeBounds } from '../../geometry/bases.ts';
+import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
 import type { GeomModel } from '../../geometry/bases.ts';
 import { canMoveThrough11e, movementTerrainPenalty } from '../../geometry/terrain.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
@@ -279,6 +279,43 @@ function pathSamples(from: V, to: V): V[] {
   return out;
 }
 
+/**
+ * Perf (not in Godot): a pre-filter for the path-crossing scans below. They test the moving model at
+ * every path sample against other models with (prepped) modelsOverlapPx, which can only be true when the two
+ * centres are within both bounding radii (+ float32 slack). A model farther than both radii + 3 px
+ * from the whole segment from -> to (every sample lies on it, give or take the float32 lerp) can
+ * therefore never overlap at any sample and is skipped. Only for proper shapes and board-sized
+ * coordinates (|x|, |y| <= 1e5 px), where the float32 rounding of the exact tests stays far below that.
+ */
+interface PathCull { from: V; to: V; reach: number; ok: boolean }
+function pathCull(model: Dict, from: V, to: V): PathCull {
+  const s = makeShape(model as GeomModel);
+  const ok = properShapeOf(s) && boardSizedV(from) && boardSizedV(to);
+  return { from, to, reach: shapeBoundRadiusPx(s) + 3.0, ok };
+}
+function farFromPath(c: PathCull, other: Dict, otherPos: V): boolean {
+  if (!c.ok || !boardSizedV(otherPos)) return false;
+  const s = makeShape(other as GeomModel);
+  if (!properShapeOf(s)) return false;
+  const r = c.reach + shapeBoundRadiusPx(s);
+  return segmentPointDistance(otherPos, c.from, c.to) > r;
+}
+const boardSizedV = (p: V): boolean => Math.abs(p.x) <= 1e5 && Math.abs(p.y) <= 1e5;
+function properShapeOf(s: ReturnType<typeof makeShape>): boolean {
+  if (s.type === 'circular') return s.radius > 0;
+  if (s.type === 'oval') return s.a > 0 && s.b > 0;
+  return s.length > 0 && s.width > 0;
+}
+/** Distance (double) from p to the segment a-b. */
+function segmentPointDistance(p: V, a: V, b: V): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  let t = l2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 /** MovementPhase._path_crosses_enemy_bases. */
 export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V, to: V, unitId: string, model: Dict): boolean {
   if (cus11eMovesThroughAllModels(ctx, state, unitId)) return false;
@@ -289,13 +326,16 @@ export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V,
   // The enemy models the path is tested against, prepared once (Godot's loop order: sample, then
   // unit, then model; the filters do not depend on the sample, so the first hit is the same).
   const enemies: PxModel[] = [];
+  const cull = pathCull(model, from, to); // models too far from the whole path are left out (pathCull)
   for (const eid of Object.keys(units)) {
     const eu = units[eid] as Dict;
     if ((eu.owner ?? 0) == cp) continue;
     if (shwOnlyTitanic && !unitIsTitanic(eu)) continue;
     for (const em of (eu.models ?? []) as Dict[]) {
       if (!alive(em)) continue;
-      if (isZeroV(modelPos(em))) continue;
+      const ep = modelPos(em);
+      if (isZeroV(ep)) continue;
+      if (farFromPath(cull, em, ep)) continue;
       enemies.push(prepStateModelPx(em));
     }
   }
@@ -314,6 +354,7 @@ export function pathCrossesMonsterVehicleBases(ctx: EngineContext, state: State,
   const units = state.units ?? {};
   // The MONSTER / VEHICLE models, prepared once (same loop order and first hit as Godot's).
   const others: Array<{ cid: string; m: PxModel }> = [];
+  const cull = pathCull(model, from, to); // models too far from the whole path are left out (pathCull)
   for (const cid of Object.keys(units)) {
     if (cid === unitId) continue;
     const cu = units[cid] as Dict;
@@ -325,7 +366,9 @@ export function pathCrossesMonsterVehicleBases(ctx: EngineContext, state: State,
     if (!mv) continue;
     for (const cm of (cu.models ?? []) as Dict[]) {
       if (!alive(cm)) continue;
-      if (isZeroV(modelPos(cm))) continue;
+      const cp = modelPos(cm);
+      if (isZeroV(cp)) continue;
+      if (farFromPath(cull, cm, cp)) continue;
       others.push({ cid, m: prepStateModelPx(cm) });
     }
   }

@@ -87,7 +87,6 @@ test('the unrecorded phase-ending actions and the movement_phase_end AI decision
     if (source.recordsPhaseCompletions) assert.equal(r.inferredActions ?? 0, 0, formatSegment(r));
     else assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
   }
-  assert.equal(source.recordsPhaseCompletions, true, 'the cf bundles record phase completions (exporter 2.1.0)');
 });
 
 test('exporter 2.1.0: the recorded phase-ending actions and the movement_phase_end AI decisions are replayed, nothing inferred', () => {

@@ -30,6 +30,10 @@ const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 const FINGERPRINT = '549c0c90d93af716';
 const OFFERED = 37;
 const load = (f: string) => toReplaySource(readReplayFile(DIR + f) as O, basename(f));
+// The exporter 2.0.0 recordings of the cf games: the corpus FINGERPRINT was taken on (test/fixtures/replay
+// now holds their 2.1.0 re-recordings).
+const LEGACY = fileURLToPath(new URL('./fixtures/replay-legacy-2.0/', import.meta.url));
+const loadLegacy = (f: string) => toReplaySource(readReplayFile(LEGACY + f) as O, basename(f));
 
 /** Deterministic pseudo-random stream (xorshift32). */
 function rng(seed: number): () => number {
@@ -78,7 +82,7 @@ test('lineClear11ePx and modelTerrainPx equal the full kernels on every cf terra
 test('FIRE OVERWATCH offer lists at every Movement end of the cf games are the pre-fast-path lists', () => {
   const out: string[] = [];
   for (const f of CF) {
-    const src = load(f);
+    const src = loadLegacy(f);
     const ctx = engineContextFor(src, {});
     const g = cloneValue(src.initialState) as O;
     for (let i = 0; i < src.steps.length; i++) {

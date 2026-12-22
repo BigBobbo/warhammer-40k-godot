@@ -35,7 +35,6 @@ import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/atta
 import { getShootingType } from '../../rules/shootingtypes/index.ts';
 import { loadoutOf } from '../../stratagems/live-rules.ts';
 import { currentPlayer, getUnit, isEmpty, unitsForPlayer, isUnitDestroyedCheck } from '../base.ts';
-import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { unported } from '../unported.ts';
 import { result, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
