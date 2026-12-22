@@ -33,7 +33,7 @@ import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -323,8 +323,22 @@ export class AiDriver implements ScoutDriver {
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
     let acting = active;
+    // A driver for ONE seat (per-seat drivers: a networked room, a worker seat): an activation's
+    // attack steps are the active fighter's OWNER's (Y6 fightSeatGate), never the other seat's
+    // fighter. Godot's single AIPlayer plays every AI seat and answers them as
+    // current_selecting_player (GODOT DEFECT Y6-6): unchanged when this driver plays both seats,
+    // as in the recorded games.
+    let fighterStep = false;
+    if (!(this.isAi(1) && this.isAi(2))) {
+      const fighter = activeFighterOwner(this.state);
+      if (fighter > 0 && this.available().some((a) => ACTIVATION_STEPS.has(String(a.type ?? '')))) {
+        if (!this.isAi(fighter)) return 'idle';
+        acting = fighter;
+        fighterStep = true;
+      }
+    }
     const fp = fightSelectingPlayer(this.engine, this.state);
-    if (fp > 0 && fp !== active) {
+    if (!fighterStep && fp > 0 && fp !== active) {
       if (this.isAi(fp)) acting = fp;
       // Per-seat drivers (aiSeats): the selecting / consolidating seat is another AI's driver —
       // it acts; this one must not answer for the active player meanwhile (Godot's single

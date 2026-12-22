@@ -13,6 +13,7 @@ import { applyTokenLoadoutStamping, engineContextFor, engineRegistry, fromBundle
 import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { AiDriver } from '../src/driver/loop.ts';
+import { ACTIVATION_STEPS, activeFighterOwner } from '../src/driver/gates.ts';
 import { availableActions } from '../src/driver/available.ts';
 import { AiSeatHost, AiSeatWorker, LocalGame, humanPrompts, seededAiMemory } from '../src/seat/index.ts';
 import type { HostMessage, RngShare, SeatEnv, SeatInfo, WorkerMessage } from '../src/seat/index.ts';
@@ -85,9 +86,29 @@ test('AI vs AI: two worker seats play a local game in lockstep (floor: one AI st
     w.bind(host);
     return { seat, w, host };
   });
+  // Y6's fightSeatGate, checked at every seat submit: an activation's attack steps only by the
+  // active fighter's owner, SELECT_FIGHTER only for the seat's own unit.
+  const violations: string[] = [];
+  let fighterSteps = 0;
+  const submit = game.submit.bind(game);
+  game.submit = (a, origin = 'local') => {
+    const seat = origin.startsWith('seat:') ? Number(origin.slice(5)) : 0;
+    const type = String(a.type ?? '');
+    if (seat > 0 && ACTIVATION_STEPS.has(type)) {
+      const owner = activeFighterOwner(game.state);
+      fighterSteps += 1;
+      if (owner > 0 && owner !== seat) violations.push(`P${seat} ${type} for P${owner}'s fighter`);
+    }
+    if (seat > 0 && type === 'SELECT_FIGHTER') {
+      const owner = Number((game.state.units as { [k: string]: { owner?: number } })[String(a.unit_id ?? '')]?.owner ?? 0);
+      if (owner > 0 && owner !== seat) violations.push(`P${seat} SELECT_FIGHTER ${String(a.unit_id)} (P${owner}'s)`);
+    }
+    return submit(a, origin);
+  };
   await settle();
   game.start();
   await play(game, () => seats.some((s) => s.w.inflight.n > 0), () => {}, 840_000);
+  assert.deepEqual(violations.slice(0, 5), [], 'no seat acts for the other seat\'s fighter');
   const reasons = seats.flatMap((s) => s.host.resyncReasons);
   const errors = seats.map((s) => s.host.info.error).filter((e) => e !== null);
   const where = `round ${String(game.state.meta?.battle_round)}, phase ${String(game.state.meta?.phase)}, seq ${game.seq}`;
@@ -96,6 +117,7 @@ test('AI vs AI: two worker seats play a local game in lockstep (floor: one AI st
   if (FULL_GAMES) {
     assert.equal(game.state.meta?.game_ended, true, `game ended (${where}; errors: ${errors.join(' / ')})`);
     assert.ok(seats.every((s) => s.host.info.applied > 50), 'both seats acted');
+    assert.ok(fighterSteps > 0, 'fight activations were played');
   } else {
     assert.ok(errors.length > 0 && errors.every((e) => UNPORTED.test(String(e))), `stopped only by an unported phase (${where}): ${errors.join(' / ')}`);
     assert.ok(Number(game.state.meta?.phase) >= Phase.COMMAND, `setup played through (${where})`);

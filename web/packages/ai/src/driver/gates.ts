@@ -197,3 +197,17 @@ export function decisionOwner(engine: EngineContext, state: State, isAi: (p: num
   if (selecting > 0) return selecting;
   return Number(state.meta?.active_player ?? 0);
 }
+
+/**
+ * An activation's attack steps (Y6 fightSeatGate, engine phases/fight/preview.ts: only the active
+ * fighter's controller sends them — FightController's attack panel; Godot's rules layer accepts
+ * them from either seat, GODOT DEFECT Y6-6).
+ */
+export const ACTIVATION_STEPS: ReadonlySet<string> = new Set(['SELECT_MELEE_WEAPON', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION']);
+
+/** The owner of the Fight phase's fighter mid-activation (0 when none). */
+export function activeFighterOwner(state: State): number {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return 0;
+  const id = String(section(state, 'fight')?.active_fighter_id ?? '');
+  return id === '' ? 0 : (unitOwner(state, id) ?? 0);
+}
