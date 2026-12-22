@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readReplayFile } from '../src/replay/cli.ts';
@@ -25,11 +25,14 @@ import type { GeomModel } from '../src/geometry/bases.ts';
 
 type O = { [k: string]: any };
 const DIR = fileURLToPath(new URL('./fixtures/replay/', import.meta.url));
+const DIR_LEGACY = DIR.replace(/replay\/$/, 'replay-legacy-2.0/');
 const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 /** The lists the code before the fast paths built (sha256 of the lines, first 16 hex). */
 const FINGERPRINT = '549c0c90d93af716';
 const OFFERED = 37;
 const load = (f: string) => toReplaySource(readReplayFile(DIR + f) as O, basename(f));
+/** The recording the fingerprint was taken on: the exporter 2.0.0 one when test/fixtures/replay-legacy-2.0 keeps it (2.1.0 re-recordings insert phase-completing steps, which shifts the step indices in the lines). */
+const loadOracle = (f: string) => toReplaySource(readReplayFile((existsSync(DIR_LEGACY + f) ? DIR_LEGACY : DIR) + f) as O, basename(f));
 
 /** Deterministic pseudo-random stream (xorshift32). */
 function rng(seed: number): () => number {
@@ -78,7 +81,7 @@ test('lineClear11ePx and modelTerrainPx equal the full kernels on every cf terra
 test('FIRE OVERWATCH offer lists at every Movement end of the cf games are the pre-fast-path lists', () => {
   const out: string[] = [];
   for (const f of CF) {
-    const src = load(f);
+    const src = loadOracle(f);
     const ctx = engineContextFor(src, {});
     const g = cloneValue(src.initialState) as O;
     for (let i = 0; i < src.steps.length; i++) {

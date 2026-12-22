@@ -2,8 +2,8 @@
 // tests use. The workspace has no @types/node (src/ never touches Node), and
 // this keeps `tsc` strict without adding a dependency to the lock file.
 declare module 'node:fs' {
-  export function readFileSync(path: string): Uint8Array;
-  export function readFileSync(path: string, enc: 'utf8'): string;
+  export function readFileSync(path: string | URL): Uint8Array;
+  export function readFileSync(path: string | URL, enc: 'utf8'): string;
   export function writeFileSync(path: string, data: string | Uint8Array): void;
   export function readdirSync(path: string): string[];
   export function existsSync(path: string): boolean;
@@ -20,7 +20,8 @@ declare module 'node:url' {
   export function pathToFileURL(path: string): URL;
 }
 declare module 'node:zlib' {
-  export function gunzipSync(buf: Uint8Array): Uint8Array;
+  /** A Buffer: Uint8Array with Buffer#toString(encoding). */
+  export function gunzipSync(buf: Uint8Array): Uint8Array & { toString(encoding?: string): string };
   export function gzipSync(buf: Uint8Array | string, opts?: { level?: number }): Uint8Array;
 }
 declare module 'node:test' {
