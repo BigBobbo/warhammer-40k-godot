@@ -62,6 +62,11 @@ function checkBlocks(s: AttackSummary, gd: O[], key: string, melee: boolean, n: 
   // the structured fields are the block's
   assert.equal(s.hit.critical_threshold, gh.critical_hit_threshold ?? s.hit.critical_threshold, `${key}: hit.critical_threshold`);
   if ('modifiers_applied' in gh) assert.equal(s.hit.bits, gh.modifiers_applied, `${key}: hit.bits`);
+  checkWoundSave(s, gd, key, n);
+}
+
+/** The wound and save stages of `s` against the pipeline's blocks `gd` (after its hit stage, or with none for TORRENT). */
+function checkWoundSave(s: AttackSummary, gd: O[], key: string, n: Counts): void {
   const gw = block(gd, /^(to_wound|wound_roll_melee)$/);
   if (gw === undefined) return;
   const sw = block(s.dice, /^(to_wound|wound_roll_melee)$/);
@@ -177,6 +182,11 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
               assert.equal(block(sum.dice, /^(to_hit|hit_roll_melee)$/), undefined, `${key}: torrent, no hit roll in the summary`);
               assert.ok(dice.some((d) => d.context === 'to_wound'), `${key}: torrent, the engine rolled wounds`);
               n.torrent = (n.torrent ?? 0) + 1;
+              // and its wound / save stages are the ones the engine applied: the to_wound before any to_hit, its save roll
+              const firstHit = dice.findIndex((d) => d.context === 'to_hit');
+              const own = dice.slice(0, firstHit < 0 ? dice.length : firstHit).filter((d) => d.context !== 'save_roll');
+              const save = dice.find((d) => d.context === 'save_roll' && d.weapon_name === sum.weapon_name);
+              checkWoundSave(sum, save === undefined ? own : [...own, save], key, n);
             } else if (hi < 0) {
               // the pipeline resolved nothing for it (no eligible model); neither may the summary
               assert.ok(!sum.ok, `${key}: no hit block, no summary`);
