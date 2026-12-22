@@ -21,6 +21,7 @@ import { unported } from '../../phases/unported.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { base, setBase } from './state.ts';
 import type { Dict, WindowCtx, WindowEntry } from './state.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 /** Continuations for follow-ups / resolutions owned by phases not ported yet, by name. */
 export const UNPORTED_CONTINUATIONS: { readonly [name: string]: { item: string; site: string } } = Object.freeze({
@@ -57,7 +58,7 @@ export function executeGenericWindowFollowup(w: WindowCtx, player: number, windo
       return { handled: true, diffs };
     }
     case 'ork11e_reoffer':
-      setBase(w, '_window_queue', [{ player, window_id: windowId, ctx: structuredClone(followup.ctx ?? {}) }, ...(base(w.state)._window_queue as WindowEntry[])]);
+      setBase(w, '_window_queue', [{ player, window_id: windowId, ctx: cloneStructured(followup.ctx ?? {}) }, ...(base(w.state)._window_queue as WindowEntry[])]);
       return { handled: true, diffs: [] };
   }
   return { handled: false, diffs: [] };
@@ -81,7 +82,7 @@ export function followupNewReserveUnit(w: WindowCtx, player: number, followup: D
     n += 1;
     newId = `${srcId}_R${n}`;
   }
-  const unit: Dict = structuredClone(src);
+  const unit: Dict = cloneStructured(src);
   unit.id = newId;
   unit.owner = player;
   if (Object.prototype.hasOwnProperty.call(unit, 'squad_id')) unit.squad_id = newId;

@@ -78,6 +78,8 @@ export type HookImpl<N extends HookName> = (env: HookEnv, ...args: HookArgs[N]) 
 interface Registered {
   readonly impl: (env: HookEnv, ...args: any[]) => any;
   readonly source: string;
+  /** source's first segment (the Godot script name the *Of subsets match), computed once at registration. */
+  readonly script: string;
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -103,7 +105,7 @@ export class CodexHooks {
   register<N extends HookName>(name: N, impl: HookImpl<N>, source = ''): this {
     if (!(name in HOOK_SPECS)) throw new Error(`unknown codex hook "${String(name)}"`);
     const list = this.#impls.get(name) ?? [];
-    list.push({ impl: impl as Registered['impl'], source });
+    list.push({ impl: impl as Registered['impl'], source, script: source.split('.')[0] });
     this.#impls.set(name, list);
     return this;
   }
@@ -279,7 +281,7 @@ export class CodexHooks {
    */
   anyOf<N extends HooksOfKind<'any'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): boolean {
     for (const r of this.#list(name, 'any')) {
-      if (!scripts.includes(r.source.split('.')[0])) continue;
+      if (!scripts.includes(r.script)) continue;
       if (r.impl(env, ...(args as unknown[]))) return true;
     }
     return false;
@@ -293,7 +295,7 @@ export class CodexHooks {
   firstOf<N extends HooksOfKind<'first'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] | undefined {
     const neutral = HOOK_SPECS[name].neutral;
     for (const r of this.#list(name, 'first')) {
-      if (!scripts.includes(r.source.split('.')[0])) continue;
+      if (!scripts.includes(r.script)) continue;
       const v = r.impl(env, ...(args as unknown[]));
       if (v !== undefined && !deepEqual(v, neutral)) return v as HookResult[N];
     }
@@ -304,7 +306,7 @@ export class CodexHooks {
   concatOf<N extends HooksOfKind<'concat'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
     const out: unknown[] = [];
     for (const r of this.#list(name, 'concat')) {
-      if (!scripts.includes(r.source.split('.')[0])) continue;
+      if (!scripts.includes(r.script)) continue;
       const v = r.impl(env, ...(args as unknown[]));
       if (Array.isArray(v)) out.push(...v);
     }
@@ -321,7 +323,7 @@ export class CodexHooks {
     const list = this.#list(name, 'fold');
     const i = HOOK_SPECS[name].foldArg ?? 0;
     const a = (args as unknown as unknown[]).slice();
-    for (const r of list) if (scripts.includes(r.source.split('.')[0])) a[i] = r.impl(env, ...a);
+    for (const r of list) if (scripts.includes(r.script)) a[i] = r.impl(env, ...a);
     return a[i] as HookResult[N];
   }
 
