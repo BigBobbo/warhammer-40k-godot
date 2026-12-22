@@ -18,7 +18,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { beaconRequest, missionRequests } from './missions.ts';
+import { beaconRequest, cardActionRequest, missionRequests } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
@@ -423,6 +423,11 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
     if (codex !== null) return codex;
     const shot = shootingRequestFromResult(ctx, state, result);
     if (shot !== null) return shot;
+    // ScoringPhase.handle_end_turn holds the 11e primary card action open for a human (CardActionDialog).
+    if (result.trigger_card_action_prompt === true) {
+      const card = cardActionRequest(ctx, state);
+      if (card !== null) return card;
+    }
   }
   if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);
   const player = Number(action.player ?? state.meta?.active_player ?? 0);

@@ -11,7 +11,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
-import { mountPrompt, pendingRequests } from '../src/prompt.ts';
+import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { State } from '../src/model.ts';
 import { loadSource } from './fixture.ts';
@@ -165,4 +165,69 @@ test('BeaconDialog on cf_g02: replacing a card in the Command-phase review draws
   const after = accepted(ctx, state, got()[0]);
   assert.equal(after.units[String(got()[0].unit_id)].flags.beacon, true);
   assert.equal(pendingRequests(ctx, after).find((r) => r.dialog === 'BeaconDialog'), undefined, 'answered');
+});
+
+// ── The 11e primary card action at the end of the turn (CardActionDialog) ──
+// Godot holds it open only for a HUMAN seat (ScoringPhase: game_config.player<N>_type). The recorded
+// games are AI vs AI, so the active seat's type is set to HUMAN on the engine state before the turn
+// ends (a labelled edit; everything else is the engine's own SCORING segment-replay state).
+function cardActionAt(path: string, cardId: string): { ctx: EngineContext; state: State; req: DecisionRequest } {
+  const source = loadSource(path);
+  const ctx = humanCtx(source);
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.SCORING, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  for (const [k, s0] of [...caps].sort((x, y) => x[0] - y[0])) {
+    const end = source.steps[k + 1]?.action;
+    if (end === undefined || !['END_SCORING', 'END_TURN'].includes(String(end.type))) continue;
+    const st = cloneValue(s0) as State;
+    const p = Number(st.meta.active_player);
+    st.meta.game_config = { ...(st.meta.game_config ?? {}), [`player${p}_type`]: 'HUMAN' }; // labelled edit: a human seat
+    const r = dispatch(ctx, st, end);
+    const res = r.result as State | undefined;
+    if (!r.success || res?.trigger_card_action_prompt !== true || res.card_action_pending.card_id !== cardId) continue;
+    const req = requestFromResult(st, r.action ?? end, res, ctx);
+    assert.ok(req, 'the result raises the card action');
+    assert.deepEqual(pendingRequests(ctx, st).find((q) => q.dialog === 'CardActionDialog')?.key, req.key, 'the pending state raises it too');
+    return { ctx, state: st, req };
+  }
+  throw new Error(`${path}: no ${cardId} card action`);
+}
+
+test('CardActionDialog, single target (cf_g02 Extract Relic): one button per target sends RESOLVE_CARD_ACTION with it; Skip (no action this turn) is accepted; END_TURN waits for the answer', () => {
+  const { ctx, state, req } = cardActionAt(CF_G02, 'extract_relic');
+  const pending = state.phase_state.scoring._card_action_pending as State;
+  assert.equal(req.title, `${String(pending.card_name)} — ${String(pending.action_name)}`);
+  assert.equal(req.variant, 'choose');
+  assert.ok(req.body!.startsWith(String(pending.action_name).toUpperCase()));
+  assert.deepEqual(req.options.map((o) => o.label), (pending.targets as State[]).map((t) => String(t.label)));
+  assert.equal(dispatch(ctx, cloneValue(state) as State, { type: 'END_SCORING', player: req.player } as Action).success, false, 'the turn cannot end before the answer');
+  const { el, sent: got } = mount(ctx, state, req);
+  click(el.querySelector('[data-uk-action]'));
+  assert.deepEqual(got(), [{ type: 'RESOLVE_CARD_ACTION', targets: [req.options[0].id], player: req.player }]);
+  const after = accepted(ctx, state, got()[0]);
+  assert.equal(after.phase_state.scoring._awaiting_card_action, false);
+  assert.equal(req.decline!.label, 'Skip (no action this turn)');
+  accepted(ctx, state, req.decline!.action);
+});
+
+test('CardActionDialog, multi (g12 Booby Trap): the engine\'s default picks start ticked; ticking past max_picks shows Godot\'s notice and sends nothing; Confirm Selection is accepted', () => {
+  const { ctx, state, req } = cardActionAt(fx('replay/g12_ovo_take_and_hold_vs_disruption_1_4012.json.gz'), 'death_trap');
+  const pending = state.phase_state.scoring._card_action_pending as State;
+  assert.equal(req.variant, 'multi');
+  assert.match(req.body!, /Every area you can trap is outlined in orange on the board/);
+  const cap = Number(pending.max_picks);
+  const { el, sent: got } = mount(ctx, state, req);
+  const boxes = [...el.querySelectorAll('input[data-uk-pick]')] as unknown as HTMLInputElement[];
+  assert.deepEqual(boxes.filter((b) => b.checked).map((b) => b.value), (pending.default_selected as string[]).map(String));
+  assert.ok(boxes.length > cap, `${boxes.length} areas, ${cap} units`);
+  for (const b of boxes) b.checked = true;
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.deepEqual(got(), []);
+  assert.equal(el.querySelector('[data-uk-problem]')!.textContent, `You have ${cap} unit(s) able to do this — untick ${boxes.length - cap} area(s).`);
+  for (const b of boxes) b.checked = (pending.default_selected as string[]).includes(b.value);
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.equal(got().length, 1);
+  assert.equal(got()[0].type, 'RESOLVE_CARD_ACTION');
+  assert.match(el.querySelector('[data-uk-submit="pick"]')!.textContent ?? '', /Confirm Selection/);
+  accepted(ctx, state, got()[0]);
 });

@@ -1,6 +1,6 @@
-// Mission prompts of the Command phase (CommandController.gd:1795-2700): the 11e Punishment
-// Condemn choice, the Disruption relic-marker setup, the Beacon designation and the Burden of
-// Trust guards. Each reads the engine's own pending query (MissionManager / SecondaryMissionManager
+// Mission prompts (CommandController.gd:1795-2700, ScoringController.gd:1007-1185): the 11e Punishment
+// Condemn choice, the Disruption relic-marker setup, the Beacon designation, the Burden of
+// Trust guards and the primary card action at the end of the turn. Each reads the engine's own pending query (MissionManager / SecondaryMissionManager
 // ports in @w40k/engine/missions) and offers only answers the Command phase validates.
 //
 // Godot opens these for the ACTIVE player in their Command phase and skips them for an AI seat
@@ -150,9 +150,69 @@ export function guardsRequest(ctx: EngineContext, state: State, player: number):
   };
 }
 
-/** The mission prompts the active player's Command phase waits on (Condemn, relic setup, guards). */
+/**
+ * CardActionDialog (ScoringController.gd:1007-1185), the 11e primary card's end-of-turn action the
+ * Scoring phase holds open for a human (phase_state.scoring._awaiting_card_action /
+ * _card_action_pending, ScoringPhase.handle_end_turn): "<card> — <action>", the action name in
+ * capitals, the description and help; single mode: one button per target -> RESOLVE_CARD_ACTION
+ * {targets: [id]}; multi mode: a checkbox per target (default_selected, else all ticked), "Confirm
+ * Selection" -> RESOLVE_CARD_ACTION {targets}, refused while more than max_picks are ticked ("You have
+ * N unit(s) able to do this — untick K area(s)."). "Skip (no action this turn)" -> SKIP_CARD_ACTION.
+ */
+export function cardActionRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  const s = (state.phase_state?.scoring ?? {}) as Dict;
+  if (s._awaiting_card_action !== true) return null;
+  const pending = (s._card_action_pending ?? {}) as Dict;
+  const targets = (Array.isArray(pending.targets) ? pending.targets : []) as Dict[];
+  const player = Number(pending.player ?? state.meta?.active_player ?? 0);
+  const skip = { type: 'SKIP_CARD_ACTION', player } as unknown as Action;
+  if (!engineAccepts(ctx, state, skip)) return null;
+  const submit = (ids: readonly string[]): Action => ({ type: 'RESOLVE_CARD_ACTION', targets: [...ids], player }) as unknown as Action;
+  const body = [
+    String(pending.action_name ?? 'CARD ACTION').toUpperCase(),
+    String(pending.description ?? ''),
+    ...(String(pending.help ?? '') !== '' ? [String(pending.help)] : []),
+    ...(pending.highlight_kind === 'terrain_area' ? ['Every area you can trap is outlined in orange on the board. Point at a row below (or tab to it) and that area lights up brighter, so you can see exactly which footprint it is.'] : []),
+  ].join('\n');
+  const base = {
+    key: `mission:card_action:${player}`,
+    dialog: 'CardActionDialog',
+    player,
+    title: `${String(pending.card_name ?? 'Primary Mission')} — ${String(pending.action_name ?? 'Card Action')}`,
+    body,
+    decline: { id: 'skip', label: 'Skip (no action this turn)', tone: 'decline' as const, action: skip },
+  };
+  const ids = targets.map((t) => String(t.id ?? ''));
+  if (String(pending.mode ?? 'single') !== 'multi') {
+    return { ...base, variant: 'choose', options: targets.map((t) => ({ id: String(t.id), label: String(t.label ?? t.id), action: submit([String(t.id)]), tone: 'primary' as const })) };
+  }
+  const cap = Number(pending.max_picks ?? 0);
+  return {
+    ...base,
+    variant: 'multi',
+    options: targets.map((t) => ({ id: String(t.id), label: String(t.label ?? t.id), action: submit([String(t.id)]) })),
+    pick: {
+      min: 0,
+      max: ids.length,
+      submit,
+      selected: Array.isArray(pending.default_selected) ? (pending.default_selected as unknown[]).map(String) : ids,
+      submitLabel: 'Confirm Selection',
+      problem: (picked) => (cap > 0 && picked.length > cap ? `You have ${cap} unit(s) able to do this — untick ${picked.length - cap} area(s).` : null),
+    },
+  };
+}
+
+/**
+ * The mission prompts the active player's turn waits on: in the Command phase Condemn, relic setup
+ * and guards; in the Scoring phase the primary card action.
+ */
 export function missionRequests(ctx: EngineContext, state: State): DecisionRequest[] {
-  if (Number(state.meta?.phase) !== Phase.COMMAND) return [];
+  const phase = Number(state.meta?.phase);
+  if (phase === Phase.SCORING) {
+    const r = cardActionRequest(ctx, state);
+    return r === null ? [] : [r];
+  }
+  if (phase !== Phase.COMMAND) return [];
   const p = Number(state.meta?.active_player ?? 0);
   return [condemnRequest(ctx, state, p), relicSetupRequest(ctx, state, p), guardsRequest(ctx, state, p)].filter((r): r is DecisionRequest => r !== null);
 }
