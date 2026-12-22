@@ -1,10 +1,5 @@
 {
  "strict": {
-  "ai_reserves_half_army_cap": {
-   "outcome": "unsupported",
-   "at": 7,
-   "cause": "setup (Y2 / J): FormationsPhase._get_declared_reserves_points() is a private phase helper with no engine export — the snippet asserts on it directly"
-  },
   "ai_shooting_stall_defender_lock": {
    "outcome": "unsupported",
    "at": 12,

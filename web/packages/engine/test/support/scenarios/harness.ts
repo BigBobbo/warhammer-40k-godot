@@ -12,6 +12,7 @@
 // at its first state-changing UI step.
 
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
+import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
 import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
@@ -395,6 +396,9 @@ export class ScenarioRun {
         }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
+        // FormationsPhase._get_declared_reserves_points / _count (Y2, src/phases/setup/formations.ts)
+        if (Number(run.state.meta.phase) === Phase.FORMATIONS && n === '_get_declared_reserves_points') return declaredReservesPoints(run.ctx, run.state, Number(a[0]));
+        if (Number(run.state.meta.phase) === Phase.FORMATIONS && n === '_get_declared_reserves_count') return declaredReservesCount(run.state, Number(a[0]));
         // ChargePhase.get_eligible_charge_units (Y5, src/phases/charge/phase.ts)
         if (Number(run.state.meta.phase) === Phase.CHARGE && n === 'get_eligible_charge_units') return eligibleChargeUnits(run.ctx, run.state);
         // ScoringPhase._get_incoherent_human_units (Y1, src/phases/scoring/scoring.ts)
@@ -451,6 +455,11 @@ export class ScenarioRun {
           case 'unit_is_aircraft': return ((run.state.units[String(a[0])]?.meta?.keywords ?? []) as unknown[]).some((k) => String(k).toUpperCase() === 'AIRCRAFT');
           case 'unit_has_scout': return unitHasScout(run.ctx, run.state, String(a[0]));
           case 'unit_has_deep_strike': return unitHasDeepStrike(run.ctx, run.state, String(a[0]));
+          // GameState reserves / army totals (Y2, src/phases/setup/queries.ts)
+          case 'get_reserves_points': return setupQueries.reservesPoints(run.ctx, run.state, Number(a[0]));
+          case 'get_total_unit_count': return setupQueries.totalUnitCount(run.state, Number(a[0]));
+          case 'get_reserves_unit_count': return setupQueries.reservesUnitCount(run.state, Number(a[0]));
+          case 'get_total_army_points': return setupQueries.totalArmyPoints(run.state, Number(a[0]));
           case 'unit_has_infiltrators': return unitHasInfiltrators(run.ctx, run.state, String(a[0]));
           case 'is_at_half_strength_combined': return isAtHalfStrengthCombined(run.state, String(a[0]));
           case 'create_snapshot': return structuredClone(run.state);

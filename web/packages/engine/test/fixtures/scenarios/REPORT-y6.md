@@ -32,10 +32,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 0, 1, 2, 3, 8, 10, 11, 13): 271 run
 
-- pass: 244
+- pass: 245
 - fail: 9
 - blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 18
+- unsupported (reached a Godot member / call with no engine equivalent): 17
 - harness error: 0
 
 ### fail
@@ -56,7 +56,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 | scenario | step | detail |
 |---|---|---|
-| ai_reserves_half_army_cap | 7 execute_script | phase._get_declared_reserves_points() has no engine equivalent |
 | ai_shooting_stall_defender_lock | 12 execute_script | PhaseManager.get_available_actions() |
 | cus11e_captain_general_reroll_display | 3 execute_script | SettingsService.shooting_pause_policy = ... |
 | cus11e_katah_salvus_shoot | 4 execute_script | RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests) |
