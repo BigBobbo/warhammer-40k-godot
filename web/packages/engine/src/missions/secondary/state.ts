@@ -181,7 +181,9 @@ export class SmmWork {
   }
 
   /**
-   * The deck generator `_rng`. Saved stream when the state has one; else where
+   * The deck generator `_rng`. Saved stream when the state has one; else the
+   * stream a replay primed into ctx.memo (recover.ts: Godot's position in a
+   * recorded game, which Godot never saves); else where
    * Godot's would be before its first reseed: AIBenchmarkRunner's
    * set_test_seed(seed) (`_rng.seed = seed`, SMM:66-71) in test-seed games
    * (the bundle's secondary_deck_seed is the bench seed, as is
@@ -191,7 +193,9 @@ export class SmmWork {
   rng(): GodotRng {
     if (this.rngLive === null) {
       const saved = this.d.rng;
+      const primed = this.ctx.memo.get('secondary_missions.rng_at_entry');
       if (saved !== undefined && isDict(saved)) this.rngLive = loadRng(saved as RngState);
+      else if (primed !== undefined && isDict(primed)) this.rngLive = loadRng(primed as RngState);
       else if (this.ctx.seeds.testModeSeed !== null) this.rngLive = new GodotRng(this.ctx.seeds.testModeSeed);
       else this.rngLive = this.ctx.seeds.make('secondary_deck');
     }
