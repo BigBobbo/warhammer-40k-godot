@@ -71,6 +71,7 @@ export const MOVEMENT_ACTIONS: readonly string[] = [
   'USE_FIRE_OVERWATCH',
   'DECLINE_FIRE_OVERWATCH',
   'APPLY_SAVES',
+  'ALLOCATE_SAVES',
   'USE_RAPID_INGRESS',
   'DECLINE_RAPID_INGRESS',
   'PLACE_RAPID_INGRESS_REINFORCEMENT',
@@ -209,6 +210,7 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
   const snap = ml(state)._snap_saves ?? {};
   if (Object.keys(snap).length > 0) {
     if (type === 'APPLY_SAVES') return End.validateSnapApplySaves(m, action) as Validation;
+    if (type === 'ALLOCATE_SAVES') return End.validateSnapAllocateSaves(m, action) as Validation;
     if (!type.startsWith('DEBUG_')) return invalid(`Waiting for Player ${Math.trunc(Number(snap.defender ?? 0))} to allocate the FIRE OVERWATCH wounds (05.03)`);
   }
   const l = ml(state);
@@ -350,6 +352,8 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       return Adv.processDeclineCommandReroll(m, action);
     case 'APPLY_SAVES':
       return End.processSnapApplySaves(m, action);
+    case 'ALLOCATE_SAVES':
+      return End.processSnapAllocateSaves(m, action);
     case 'USE_RAPID_INGRESS':
       return End.processUseRapidIngress(m, action);
     case 'DECLINE_RAPID_INGRESS':
