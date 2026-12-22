@@ -1,0 +1,215 @@
+// The board as drawable primitives, read from an engine State (canonical px,
+// 40 px per inch, int enums — plan §10 decision 4). Pure: no DOM.
+//
+// Geometry comes from the engine itself, so a base is drawn exactly where the
+// rules measure it:
+//   * base shape: geometry/bases.ts makeShape (Measurement.create_base_shape):
+//     circular (radius from base_mm), oval (a = length / 2 along LOCAL x,
+//     b = width / 2), rectangular (length along local x);
+//   * orientation: model.rotation in radians, clockwise on screen (y down),
+//     applied after the local shape (BaseShape.to_world) — an SVG
+//     `rotate(deg)` has the same sense. No calc-token correction here: the
+//     calc ↔ engine "+90° when length < width" rule (@w40k/whatif calc-table)
+//     applies when calc tokens BECOME engine models, never when drawing them.
+//   * terrain polygons: board.terrain_features[].polygon (px);
+//   * deployment zones: board.deployment_zones[].poly (inches);
+//   * objectives: board.objectives[].position (px), marker radius_mm (a
+//     diameter), control range = the mission core's CONTROL_RADIUS_PX
+//     (3" + the 40 mm marker's radius) around the centre.
+
+import { makeShape, mmToPx } from '@w40k/engine/geometry';
+import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
+import { UnitStatus } from '@w40k/engine/state';
+
+type Dict = { [key: string]: any };
+
+export const PX_PER_INCH = 40;
+
+export type BaseView =
+  | { type: 'circular'; r: number }
+  | { type: 'oval'; rx: number; ry: number }
+  | { type: 'rectangular'; length: number; width: number };
+
+export interface ModelView {
+  unitId: string;
+  modelId: string;
+  owner: number;
+  x: number;
+  y: number;
+  /** Degrees, clockwise on screen. */
+  rotationDeg: number;
+  base: BaseView;
+  alive: boolean;
+  /** current_wounds < wounds */
+  wounded: boolean;
+}
+
+export interface UnitView {
+  id: string;
+  name: string;
+  owner: number;
+  keywords: string[];
+  /** Centre of the drawn (alive, placed) models. */
+  cx: number;
+  cy: number;
+  battleShocked: boolean;
+  models: ModelView[];
+}
+
+export interface TerrainView {
+  id: string;
+  type: string;
+  category: string;
+  heightCategory: string;
+  points: Array<{ x: number; y: number }>;
+}
+
+export interface ZoneView {
+  player: number;
+  points: Array<{ x: number; y: number }>;
+}
+
+export interface ObjectiveView {
+  id: string;
+  x: number;
+  y: number;
+  markerR: number;
+  controlR: number;
+  zone: string;
+  /** MissionManager.objective_control_state (0 = nobody), when the state carries it. */
+  controller: number;
+}
+
+export interface BoardView {
+  widthPx: number;
+  heightPx: number;
+  zones: ZoneView[];
+  terrain: TerrainView[];
+  objectives: ObjectiveView[];
+  units: UnitView[];
+  /** Units with no drawable model (reserves, embarked, destroyed, not deployed). */
+  offBoard: Array<{ id: string; name: string; owner: number; why: string }>;
+  meta: { round: number; activePlayer: number; phase: number };
+}
+
+export interface ViewOptions {
+  /** Draw destroyed models (greyed) where they died. Default false. */
+  includeDead?: boolean;
+}
+
+const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
+const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+/** Vector2 / {x, y} / GodotVector2 -> {x, y} or null. */
+function pt(p: unknown): { x: number; y: number } | null {
+  if (!isDict(p) && !(p !== null && typeof p === 'object')) return null;
+  const o = p as Dict;
+  if (o.x === undefined || o.y === undefined) return null;
+  return { x: num(o.x), y: num(o.y) };
+}
+/** A polygon as Godot holds it: [{x, y}], PackedVector2Array-like {data: [...]}, or [[x, y]]. */
+function polygon(v: unknown): Array<{ x: number; y: number }> {
+  const arr = Array.isArray(v) ? v : isDict(v) && Array.isArray(v.data) ? v.data : [];
+  const out: Array<{ x: number; y: number }> = [];
+  for (const p of arr) {
+    if (Array.isArray(p) && p.length >= 2) out.push({ x: num(p[0]), y: num(p[1]) });
+    else {
+      const q = pt(p);
+      if (q) out.push(q);
+    }
+  }
+  return out;
+}
+
+/** A model's base as drawn (engine makeShape). */
+export function baseView(model: Dict): BaseView {
+  const s = makeShape({
+    base_type: model.base_type,
+    base_mm: model.base_mm === undefined ? undefined : num(model.base_mm),
+    base_dimensions: isDict(model.base_dimensions) ? { length: model.base_dimensions.length === undefined ? undefined : num(model.base_dimensions.length), width: model.base_dimensions.width === undefined ? undefined : num(model.base_dimensions.width) } : undefined,
+  } as never);
+  if (s.type === 'oval') return { type: 'oval', rx: s.a, ry: s.b };
+  if (s.type === 'rectangular') return { type: 'rectangular', length: s.length, width: s.width };
+  return { type: 'circular', r: s.radius };
+}
+
+
+/** The drawable board of `state`. */
+export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
+  const board = isDict(state.board) ? state.board : {};
+  const size = isDict(board.size) ? board.size : {};
+  const widthPx = num(size.width, 44) * PX_PER_INCH;
+  const heightPx = num(size.height, 60) * PX_PER_INCH;
+
+  const zones: ZoneView[] = [];
+  for (const z of Array.isArray(board.deployment_zones) ? board.deployment_zones : []) {
+    if (!isDict(z)) continue;
+    zones.push({ player: num(z.player), points: polygon(z.poly ?? z.polygon).map((p) => ({ x: p.x * PX_PER_INCH, y: p.y * PX_PER_INCH })) });
+  }
+
+  const terrain: TerrainView[] = [];
+  for (const t of Array.isArray(board.terrain_features) ? board.terrain_features : []) {
+    if (!isDict(t)) continue;
+    const points = polygon(t.polygon);
+    if (points.length < 3) continue;
+    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points });
+  }
+
+  const control = isDict(state.mission_manager) && isDict(state.mission_manager.objective_control_state) ? state.mission_manager.objective_control_state : {};
+  const objectives: ObjectiveView[] = [];
+  for (const o of Array.isArray(board.objectives) ? board.objectives : []) {
+    if (!isDict(o)) continue;
+    const p = pt(o.position);
+    if (!p) continue;
+    const id = String(o.id ?? '');
+    objectives.push({ id, x: p.x, y: p.y, markerR: mmToPx(num(o.radius_mm, 40)) / 2, controlR: CONTROL_RADIUS_PX, zone: String(o.zone ?? ''), controller: num(control[id], 0) });
+  }
+
+  const units: UnitView[] = [];
+  const offBoard: BoardView['offBoard'] = [];
+  const all = isDict(state.units) ? state.units : {};
+  for (const id of Object.keys(all)) {
+    const u = all[id];
+    if (!isDict(u)) continue;
+    const meta = isDict(u.meta) ? u.meta : {};
+    const name = String(meta.display_name ?? meta.name ?? id);
+    const owner = num(u.owner);
+    const status = num(u.status, UnitStatus.DEPLOYED);
+    const embarked = u.embarked_in !== null && u.embarked_in !== undefined && String(u.embarked_in) !== '';
+    if (embarked || status === UnitStatus.IN_RESERVES || status === UnitStatus.UNDEPLOYED) {
+      offBoard.push({ id, name, owner, why: embarked ? `embarked in ${String(u.embarked_in)}` : status === UnitStatus.IN_RESERVES ? 'in reserves' : 'not deployed' });
+      continue;
+    }
+    const models: ModelView[] = [];
+    for (const m of Array.isArray(u.models) ? u.models : []) {
+      if (!isDict(m)) continue;
+      const alive = m.alive !== false;
+      if (!alive && !opts.includeDead) continue;
+      const p = pt(m.position);
+      if (!p) continue;
+      models.push({
+        unitId: id,
+        modelId: String(m.id ?? ''),
+        owner,
+        x: p.x,
+        y: p.y,
+        rotationDeg: (num(m.rotation) * 180) / Math.PI,
+        base: baseView(m),
+        alive,
+        wounded: alive && num(m.current_wounds, num(m.wounds, 1)) < num(m.wounds, 1),
+      });
+    }
+    const live = models.filter((m) => m.alive);
+    if (live.length === 0) {
+      offBoard.push({ id, name, owner, why: models.length > 0 || (Array.isArray(u.models) && u.models.some((m: unknown) => isDict(m) && m.alive === false)) ? 'destroyed' : 'no placed model' });
+      if (models.length === 0) continue;
+    }
+    const src = live.length > 0 ? live : models;
+    const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
+    const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
+    const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, models });
+  }
+
+  const m = isDict(state.meta) ? state.meta : {};
+  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1) } };
+}

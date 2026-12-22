@@ -95,8 +95,9 @@ export class FightRt {
   /** Re-read the members after the window framework ran code that may have written them (a resume). */
   reload(): void {
     const cur = this.state.phase_state?.[SECTION];
-    this.L = { ...structuredClone(FIGHT_DEFAULT), ...(cur && typeof cur === 'object' ? structuredClone(cur) : {}) } as FightLocal;
+    // One stringify gives both the snapshot flush() compares against and the working copy (phase_state is JSON data).
     this.#saved = JSON.stringify(cur ?? null);
+    this.L = { ...structuredClone(FIGHT_DEFAULT), ...(cur && typeof cur === 'object' ? JSON.parse(this.#saved) : {}) } as FightLocal;
   }
 
   /** The codex hook env: the working copy is flushed first, so hooks read current phase members (phase_state.fight). */

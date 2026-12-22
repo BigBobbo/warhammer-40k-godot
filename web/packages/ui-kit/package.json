@@ -1,0 +1,33 @@
+{
+  "name": "@w40k/ui-kit",
+  "private": true,
+  "type": "module",
+  "description": "Game UI panels (plan §4 Phase 5 item 3): unit card + datasheet, game log + dice log, stratagem list, secondaries, phase bar + army strip, and one reactive-decision prompt with variants for Godot's 33 dialogs. Framework-free TS rendering DOM from engine State through engine queries (no rules copied); consumed by @w40k/board's host.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model.ts",
+    "./unit-card": "./src/unit-card.ts",
+    "./log": "./src/log.ts",
+    "./stratagems": "./src/stratagems.ts",
+    "./secondaries": "./src/secondaries.ts",
+    "./phase-bar": "./src/phase-bar.ts",
+    "./prompt": "./src/prompt.ts",
+    "./dialogs": "./src/dialogs.ts",
+    "./hud": "./src/hud.ts",
+    "./forms": "./src/forms.ts",
+    "./ui-kit.css": "./src/ui-kit.css"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev": "vite --config demo/vite.config.ts",
+    "demo:states": "node scripts/make-demo-states.ts",
+    "test:e2e": "node scripts/e2e.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
+  }
+}
