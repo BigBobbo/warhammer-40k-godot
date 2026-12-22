@@ -1,0 +1,23 @@
+// The AI4 driver as a sim scenario. Until AI4 is merged the scenario factory
+// must reject with AiDriverMissingError (no half-working scenario); once it is,
+// the driver must play the cf_g01 setup reproducibly through the sim.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runPlayout } from '../src/index.ts';
+import { AiDriverMissingError, createAiGameScenario } from '../src/ai-game.ts';
+import { bundleInitialState } from './support/ai-setup-policy.ts';
+
+test('AI4 driver scenario: rejects clearly without AI4; with AI4, plays reproducibly by seed', async () => {
+  let sc;
+  try {
+    sc = await createAiGameScenario();
+  } catch (e) {
+    assert.ok(e instanceof AiDriverMissingError, String(e));
+    assert.match((e as Error).message, /AI4 not merged/);
+    return;
+  }
+  const root = bundleInitialState('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz');
+  const a = runPlayout(sc, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true, maxActions: 400 });
+  assert.ok(a.trace!.some((t) => t.action.type === 'CONFIRM_FIRST_TURN'), 'reached the battle');
+  assert.deepEqual(runPlayout(sc, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true, maxActions: 400 }), a);
+});

@@ -1,7 +1,7 @@
 // Phase 4 exit harness: the 40k scenario the play-outs run (Node workers, and
 // browser workers through the node-shims of browser/). Two policies:
 //   'legal'  random legal actions from the engine phases' own available-actions
-//            queries (a handler's availableActions, else the phase sessions'
+//            queries, both seats human (windows and interactions are actions too) (a handler's availableActions, else the phase sessions'
 //            exported functions); a phase without one ends the play-out with
 //            "no available-actions source for <PHASE>";
 //   'ai'     the AI4 AiDriver in driver mode (@w40k/sim/ai-game), once AI4 is
@@ -51,19 +51,16 @@ async function engineData(o: ExitScenarioOptions): Promise<EngineData> {
 export async function createScenario(options?: unknown): Promise<Scenario> {
   const o = (options ?? {}) as ExitScenarioOptions;
   if (o.policy === 'ai') {
-    const spec = '@w40k/sim/ai-game'; // present once AI4 is merged
-    let mod: { createAiGameScenario(): Scenario };
-    try {
-      mod = (await import(/* @vite-ignore */ spec)) as typeof mod;
-    } catch {
-      throw new Error('AI driver not merged (@w40k/sim/ai-game is missing): use policy "legal"');
-    }
+    const spec = '@w40k/sim/ai-game'; // Node only (reads the AI data from disk); rejects until AI4 is merged
+    const mod = (await import(/* @vite-ignore */ spec)) as { createAiGameScenario(): Promise<Scenario> };
     return mod.createAiGameScenario();
   }
   return createGameScenario({
     data: await engineData(o),
     id: 'exit-legal',
-    contextParts: () => ({ seats: { isAi: () => true, networked: false } }),
+    // Both seats human: stratagem windows and secondary-card interactions are answered by actions
+    // (the phases list them), which the random policy picks like any other.
+    contextParts: () => ({ seats: { isAi: () => false, networked: false } }),
     legalActions: (ctx, state) => legalActions(ctx, state),
     createPolicies: () => ({ 1: randomPolicy(), 2: randomPolicy() }),
   });

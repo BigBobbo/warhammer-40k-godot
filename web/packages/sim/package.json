@@ -12,6 +12,7 @@
     "./serialize": "./src/serialize.ts",
     "./game": "./src/game.ts",
     "./game-node": "./src/game-node.ts",
+    "./ai-game": "./src/ai-game.ts",
     "./godot": "./src/godot.ts",
     "./node": "./src/node.ts",
     "./browser": "./src/browser.ts",
