@@ -17,11 +17,9 @@
 //     window offers and the follow-up dicts are asserted instead;
 //   - SUPPRESSION VOLLEYS / ADAMANTINE TERROR battle-shock rolls read
 //     CommandPhase._get_effective_leadership / _has_battle_shock_immunity as
-//     ctx.services.CommandPhase (2.11, session Y2): without the service they
-//     raise UnportedRuleError naming it; with it the rolls are asserted. Until
-//     Y2's service is merged here the test injects COMMAND_PHASE_STANDIN
-//     (CommandPhase.gd:437 immunity; Ld = meta.stats.leadership through the
-//     codex leadership fold) — TEST SETUP, not the ported Command phase;
+//     ctx.services.CommandPhase (2.11, src/phases/command/services.ts):
+//     without the service they raise UnportedRuleError naming it; with
+//     commandPhaseService(ctx) injected the rolls are asserted;
 //   - the GameEventLog (UI) line counts: the logger lines are asserted;
 //   - section I (AIDecisionMaker.decide_window_stratagem, AIPlayer): Phase 4.
 
@@ -38,6 +36,7 @@ import { Tx } from '../src/core/tx.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { ork11eAbMods } from '../src/attack/faction.ts';
 import { forceBattleShockTest } from '../src/abilities/faction.ts';
+import { commandPhaseService } from '../src/phases/command/services.ts';
 import { createAttackEnv } from '../src/attack/env.ts';
 import { resolveMeleeAttacks } from '../src/attack/melee.ts';
 import { resolveShoot } from '../src/attack/ranged.ts';
@@ -196,28 +195,11 @@ const phaseEnd = (p: number): void => {
   onPhaseEnd(ctx, S, new Tx(S), p);
 };
 const mods = (actor: Obj, target: Obj, melee: boolean, weapon: Obj = {}): Obj => ork11eAbMods({ ctx, state: S }, actor, target, weapon, melee, S);
-/**
- * TEST SETUP standing in for ctx.services.CommandPhase (Y2's
- * src/phases/command/services.ts, not merged on this branch yet):
- * _has_battle_shock_immunity as CommandPhase.gd:437-457, the Leadership as
- * meta.stats.leadership through the codex leadership fold.
- */
-const COMMAND_PHASE_STANDIN = {
-  _get_effective_leadership: (state: Obj, unitId: string): number => {
-    const u = state.units?.[unitId] ?? {};
-    return Number(ctx.codex.fold('leadership', env(ctx, state), u, Number(u.meta?.stats?.leadership ?? 7)));
-  },
-  _has_battle_shock_immunity: (keywords: unknown[], abilities: unknown[]): boolean => {
-    const im = (n: string): boolean => n === 'FEARLESS' || n === 'AND THEY SHALL KNOW NO FEAR';
-    return keywords.some((k) => im(String(k).toUpperCase())) || abilities.some((a) => im(String(a !== null && typeof a === 'object' ? ((a as Obj).name ?? '') : a).toUpperCase()));
-  },
-};
-
 /** Run `fn` with ctx.services.CommandPhase injected (and the seed set: RE.set_test_seed). */
 function withCommandPhase<T>(seed: number, fn: () => T): T {
   const saved = ctx.services;
   const savedSeeds = ctx.seeds;
-  ctx.services = { ...saved, CommandPhase: COMMAND_PHASE_STANDIN } as typeof saved;
+  ctx.services = { ...saved, CommandPhase: commandPhaseService(ctx) };
   ctx.seeds = new SeedSource({ testModeSeed: seed });
   try {
     return fn();
@@ -690,7 +672,7 @@ test('F. PURGATION PUSH / SUPPRESSION VOLLEYS / DOMINATION FIRE (unit_has_shot) 
         const seeds = new SeedSource({ testModeSeed: sd });
         let g: ReturnType<typeof seeds.make> | null = null;
         const rng = { randi_range: (a: number, b: number): number => (g ??= seeds.make()).randiRange(a, b) };
-        const fr = forceBattleShockTest(ctx, S, new Tx(S), 'U_FLASH_GITZ_A', COMMAND_PHASE_STANDIN._get_effective_leadership(S, 'U_FLASH_GITZ_A'), rng, mod, 't');
+        const fr = forceBattleShockTest(ctx, S, new Tx(S), 'U_FLASH_GITZ_A', commandPhaseService(ctx)._get_effective_leadership(S, 'U_FLASH_GITZ_A'), rng, mod, 't');
         if (!fr.passed) mod === -1 ? failsMod++ : failsPlain++;
       }
     }
