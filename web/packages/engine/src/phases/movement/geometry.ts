@@ -413,12 +413,39 @@ export function isTouchingWithinTolerance(a: Dict, b: Dict): boolean {
 }
 
 /** MovementPhase._position_overlaps_other_models (staged destinations of every live move count). */
+/**
+ * Perf (not in Godot; from AI3): the staged destination per (source unit, model id) that
+ * positionOverlapsOtherModels' per-model search finds, built once per call at its first use:
+ * owners in key order; within an owner only the first matching staged move counts (the search
+ * breaks there); an owner whose match has a null dest lets the search go on to the next owner.
+ * Nested maps, so distinct id pairs can never share a key.
+ */
+function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
+  const staged = new Map<string, Map<string, unknown>>();
+  for (const owner of Object.keys(moves)) {
+    const seen = new Map<string, Set<string>>();
+    for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
+      const mid = String(sm.model_id ?? '');
+      const src = String(sm.model_source_unit_id ?? owner);
+      let seenSrc = seen.get(src);
+      if (seenSrc === undefined) seen.set(src, (seenSrc = new Set()));
+      if (seenSrc.has(mid)) continue;
+      seenSrc.add(mid);
+      let byModel = staged.get(src);
+      if (byModel === undefined) staged.set(src, (byModel = new Map()));
+      if (!byModel.has(mid) || byModel.get(mid) === null) byModel.set(mid, sm.dest);
+    }
+  }
+  return staged;
+}
+
 export function positionOverlapsOtherModels(ctx: EngineContext, state: State, unitId: string, modelId: string, pos: V, modelData: Dict = {}): boolean {
   const base = Object.keys(modelData).length > 0 ? modelData : getModelInUnit(state, unitId, modelId);
   const check = modelAt(base, pos);
   if (unitSkipsCollision(ctx, state, unitId)) return false;
   const units = state.units ?? {};
   const moves = activeMoves(state);
+  let staged: Map<string, Map<string, unknown>> | null = null;
   for (const cid of Object.keys(units)) {
     if (unitSkipsCollision(ctx, state, cid)) continue;
     const models = (units[cid].models ?? []) as Dict[];
@@ -427,16 +454,9 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
       const omId = String(om.id ?? `m${i + 1}`);
       if (cid === unitId && omId === modelId) continue;
       if (!alive(om)) continue;
-      let other: unknown = null;
-      for (const owner of Object.keys(moves)) {
-        for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
-          if (String(sm.model_id ?? '') !== omId) continue;
-          if (String(sm.model_source_unit_id ?? owner) !== cid) continue;
-          other = sm.dest;
-          break;
-        }
-        if (other !== null) break;
-      }
+      staged ??= stagedDestinations(moves);
+      const byModel = staged.get(cid);
+      let other: unknown = byModel !== undefined && byModel.has(omId) ? byModel.get(omId) : null;
       if (other === null) other = posDict(modelPos(om));
       const otherCheck = { ...om, position: other };
       if (modelsOverlapPx(check, otherCheck)) {
