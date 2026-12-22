@@ -111,6 +111,7 @@ Marked `GODOT DEFECT (copied, Y4-<n>)` in `web/packages/engine/src/phases/shooti
 
 
 
+
 ## From item 2.12 (Movement phase, session Y3)
 Marked `GODOT DEFECT Y3-<n>` in `web/packages/engine/src/phases/movement/`. Copied as-is (the MOVEMENT segment oracle is exact with them).
 
@@ -150,6 +151,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 
 
 
+
 ## From item 2.13 (Shooting phase, session Y4)
 Marked `GODOT DEFECT (copied, Y4-<n>)` in `web/packages/engine/src/phases/shooting/` (or listed here where the behaviour is simply ported as is). Y4-1 is reproduced by every codex-free bundle; the others are traced, not run.
 
@@ -166,8 +168,8 @@ Marked `GODOT DEFECT (copied, Y4-<n>)` in `web/packages/engine/src/phases/shooti
 - **Y4-11** `_clear_phase_flags` / `_clear_stratagem_phase_flags` / `_compute_engagement_flags` / `FactionAbilityManager.clear_try_dat_flags` write the live GameState without diffs (ISS-024 made `game_state_snapshot` live); the port emits the same writes as diffs at the same points.
 - **Y4-12** `ShootingController._show_range_indicators` / `_highlight_enemies_by_range` (preview `rangeBands`): a range-only verdict — no LoS, no codex Range bonus, no Lone Operative / Psychic Veil, no attached-unit grouping; the minimum distance is taken only over the shooter models scanned before the first one in range (`src/preview/shooting.ts`).
 - **Y4 note (Ork / Custodes / Space Wolves window follow-ups in SHOOTING)**: `_execute_window_followup` reactive_normal_move / surge_move / shoot, the `ORK11E_REACTIVE_MOVE_*` actions and their gate are ported (`phase.ts`, over Z1's `startReactiveMove` / `forcedShootAssignments` and `rules/reactive-move.ts`). ShootingPhase moves units with ReactiveMove11e (rigid solve, surge roll / riled-up re-roll), not MovementPhase's `_ork11e_auto_reactive_move` (Z4's `movement/reactive-normal.ts`), so the Movement executor is deliberately not reused. Goldens: `40k/tools/parity/export_shooting_followup_goldens.gd` -> `test/fixtures/godot-shooting-followups.json.gz` (134 cases, 336 human steps, exact). No copied defect.
-
 - **Y4-13** `get_available_actions` offers RESOLVE_SHOOTING whenever `confirmed_assignments` is non-empty, and `_validate_resolve_shooting` only checks that. Sequential resolution keeps `confirmed_assignments` through its pauses, including the final-weapon `sequential_pause` (`remaining_weapons: []`, awaiting CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT). So RESOLVE_SHOOTING is offered and accepted there, and re-rolls the whole confirmed attack (the same class as the APPLY_SAVES lock fixed in Godot on 2026-08-03). Copied as-is; pinned by `shooting-gut-ports.test.ts` ("GODOT DEFECT Y4-13"). An AI driver must take CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT in that state, as Godot's AIPlayer does on `next_weapon_confirmation_required`.
+- **Y4-14 (fixed, not copied)** Godot never sets `resolution_state.phase = "awaiting_confirmation"`; the only reader is `get_available_actions`' "safety net for AI" offer of COMPLETE_SHOOTING_FOR_UNIT (ShootingPhase.gd:6306), so it is dead code. At the single-weapon miss pause ("Single weapon missed - awaiting confirmation") nothing but RESOLVE_SHOOTING (Y4-13) is offered, and a driver without Godot's UI loops re-rolling. Godot's UI leaves the pause through the next_weapon_confirmation_required dialog's "Complete Shooting" (COMPLETE_SHOOTING_FOR_UNIT, ShootingController.gd:3999). The port sets the phase at that pause (`interactive.ts` processResolveShooting), so the engine offers exactly that action. phase_state only: not hashed, and Godot's recorded games never reach it (their AI uses the atomic SHOOT).
 - **Y4 note (not a defect — an engine fix outside 2.13, found by the SHOOTING entry hash)**: `StratagemManager.get_fire_overwatch_offer_targets_11e` and the FIRE OVERWATCH branch of `can_use_stratagem` run on `GameState.create_snapshot()` (a deep copy), so the queries' lazy `_ensure_loadout_resolved` stamping never reaches the live state. The engine ran them on the live state (`stratagems/core/overwatch.ts`, `stratagems/validate.ts`) and stamped the overwatch shooter's `_loadout_version` / `_loadout_checked`; both now run on a `structuredClone`, as Godot does.
 
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
@@ -250,6 +252,12 @@ Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packag
 
 
 
+
+## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
+No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:
+- `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).
+- Site finding (fixed at the TS site with the Godot evidence): MovementPhase._resolve_advance_roll calls each advance-roll-bonus module at its own site with its own dice-log type and phase line — Auric Eagle / Encircling Jaws / Fuel-mixa Grot (MovementPhase.gd:1503-1527); the TS site summed the `advance_roll_bonus` hook under one `advance_roll_bonus` dice-log entry. `phases/movement/advance.ts` now walks `codex.results` in Godot order with the Godot labels.
+- Exporter finding: `SWCommon.group_in_objective_range` -> `MissionManager.model_in_objective_range` reads the live `TerrainManager.terrain_features` (terrain-hosted objectives), not the state; a parity exporter that only sets `GameState.state` to a recorded snapshot must also load its terrain / mission state (`export_sw11e_hook_goldens.gd` `_setup`, as `export_ai_setup_goldens.gd`).
 ## From item 3.3 (Custodes codex stratagems, session Z4)
 Codes as in the TS source comments (`GODOT DEFECT Z4-<n>`), `web/packages/engine/src/codex/custodes/stratagems/`.
 - **Z4-1** PRIME TARGET's automatic re-roll (`CustodesCodexShooting.take_single_reroll`, used by `CustodesCodex11e.auto_single_reroll_hit/_wound/_damage`) marks the stage spent IN PLACE on the attacker dict and, when that dict is the live unit (`is_same`), on every component of the live Attached unit — no diff, so undo / the network peer / the action's recorded changes miss it. When the attack resolves on a board copy, the spend is lost after the action. Copied (`shooting.ts` `takeSingleReroll`).
@@ -259,6 +267,7 @@ Codes as in the TS source comments (`GODOT DEFECT Z4-<n>`), `web/packages/engine
 ## From the C1 cleanup session (codes `GODOT DEFECT C1-<n>` in the TS source)
 - **C1-1** `AssaultShooting._sw11e_assault` (AssaultShooting.gd:54) consults only `SWArmyRules11e.ranged_attacks_have_assault`, while `EffectPrimitives.has_effect_advance_and_shoot` (:855-859) ORs OrkDetachments11e, SWArmyRules11e, SWAbilities11e and SMAbilitiesC. A unit whose [ASSAULT] comes from Wind Walker (SWAbilities11e) or For the Khan! / Spear of Chogoris (SMAbilitiesC) is not eligible for 10.05 Assault Shooting unless its weapons carry [ASSAULT]. Suspected defect, copied (session O's hook-site finding above, now resolved): the hook kind stays `any`; `src/rules/shootingtypes/assault.ts` `sw11eAssault` uses `CodexHooks.anyOf('ranged_attacks_have_assault', ['SWArmyRules11e'], …)`; OVERRIDES note in `scripts/gen-codex-hooks.ts`; test in `test/codex-framework.test.ts`.
 - **N17 (port-inventory §6) not fixed in Godot: it would invalidate every recording.** Normalising loadouts at load (running `RulesEngine._ensure_loadout_resolved` on every unit when the army is applied / a save is loaded) writes `_loadout_version` / `_loadout_checked` (and narrowed `ranged_loadout` / `melee_loadout`) into `units`, which `NetworkManager.compute_state_hash` covers. The recorded bundles carry no stamps at the initial state (cf_g01: 0/28 units) and gain them lazily (17/28 at snapshot 25, 26/28 final). Run 2026-12-22 in Godot 4.4.1 on cf_g01's `initial_snapshot`: the probe reproduces the recorded `initial_state_hash` 2827520552, and after normalising every unit the hash is 2461094287. So every recorded hash from the initial state on would change and the TS replayer would have to keep `src/replay/godot-ui-effects.ts` for the old bundles anyway. Left for the freeze (plan §10 decision 9: re-export every oracle from one clean Godot commit): fix Godot then, re-record, and delete `godot-ui-effects.ts`.
+
 
 
 
