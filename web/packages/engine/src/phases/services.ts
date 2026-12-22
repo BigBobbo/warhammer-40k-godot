@@ -16,6 +16,7 @@ import type { EngineContext } from '../engine/context.ts';
 import type { Change } from '../core/diff.ts';
 import { attachmentRole, canAttach, enhancementCanLeadExtras } from '../rules/attachments.ts';
 import { getAttachedUnitGroup, hasRequiredKeywords, unitCapacityCost } from '../rules/transports.ts';
+import type { CommandMissionsPort, SecondaryInteractionResponder } from './command/missions-port.ts';
 
 type State = { [key: string]: any };
 
@@ -54,6 +55,10 @@ export interface RulesServices {
   CharacterAttachmentManager: CharacterAttachmentManagerPort;
   TransportManager: TransportManagerPort;
   FactionAbilityManager: FactionAbilityManagerPort;
+  /** Secondary / primary mission calls of the Command phase (item 2.10, src/phases/command/missions-port.ts); default: unported. */
+  CommandMissions?: Partial<CommandMissionsPort>;
+  /** AIPlayer's synchronous answer to a when-drawn secondary interaction (src/phases/command/missions-port.ts); default: unported for AI seats. */
+  SecondaryInteractionResponder?: SecondaryInteractionResponder;
 }
 
 
