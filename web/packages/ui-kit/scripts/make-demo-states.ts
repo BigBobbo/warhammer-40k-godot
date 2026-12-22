@@ -9,7 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
-import { codexScenarios, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
+import { codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
@@ -45,6 +45,11 @@ const out = [
   ...codexScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g28' })),
   // Space Marines (Z5): g25 windows and the sm11e_m4c_formations save, for scripts/e2e-astartes.ts.
   ...astartesScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: s.id === 'sm_formations' ? 'sm11e_m4c_formations' : 'g25' })),
+  // The Custodes phase_end window (g68): END_SHOOTING held for a human seat on SUPERHUMAN FOCUS.
+  ((): Record<string, unknown> => {
+    const s = phaseEndScenario().scenario;
+    return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
   // Sweeping Advance (Custodes vs Orks, R1's g68): the engine's FIGHT state at the offer point.
   ((): Record<string, unknown> => {
     const s = sweepingAdvanceScenario().scenario;

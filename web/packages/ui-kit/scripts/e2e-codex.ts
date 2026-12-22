@@ -168,6 +168,15 @@ try {
     check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} free Heroic Intervention used (${st.text})`);
     await shot('sw_hi_countercharge-answered');
 
+    // 5a. The Custodes phase_end window (BasePhase.cus11e_open_phase_end_window): END_SHOOTING held on SUPERHUMAN FOCUS (g68).
+    p = await open('cus_phase_end');
+    check(p.dialog === 'StratagemDialog' && /Phase End — Player 1/.test(p.text), `${vp.name} cus_phase_end: Phase End window (${p.dialog})`);
+    check(/SUPERHUMAN FOCUS/.test(p.text) && p.buttons.includes('No stratagem'), `${vp.name} cus_phase_end: SUPERHUMAN FOCUS card + No stratagem (${p.buttons.join(' | ')})`);
+    await shot('cus_phase_end');
+    st = await answer('No stratagem');
+    check(st.ok === 'true' && /DECLINE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} phase_end declined (${st.text})`);
+    await shot('cus_phase_end-answered');
+
     // 5b. Sweeping Advance (SweepingAdvanceDialog.gd) for the Shield-Captain on Dawneagle Jetbike (g68, engine FIGHT state).
     p = await open('cus_sweeping_advance');
     check(p.dialog === 'SweepingAdvanceDialog', `${vp.name} cus_sweeping_advance: prompt ${p.dialog}`);

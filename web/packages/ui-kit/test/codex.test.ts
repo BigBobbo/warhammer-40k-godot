@@ -10,13 +10,14 @@ import { Window } from 'happy-dom';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action } from '@w40k/engine/core';
 import { astartesDoctrines } from '@w40k/engine/codex';
+import { Phase } from '@w40k/engine/state';
 import { CODEX_PROMPTS, codexFormationOptions, custodesStepRoute } from '../src/codex/index.ts';
 import { SPLIT_GROUP } from '../src/codex/space-wolves.ts';
 import { formationsRequest } from '../src/forms.ts';
 import { mountPrompt, offerCostText, pendingRequests, windowRequest } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
-import { G28, G11, codexScenarios, fightStatesKatahAssist, humanContext, recordedStates, sweepingAdvanceScenario, withDetachments } from './codex-scenarios.ts';
+import { G28, G11, codexScenarios, fightStatesKatahAssist, humanContext, phaseEndScenario, recordedStates, sweepingAdvanceScenario, withDetachments } from './codex-scenarios.ts';
 import { stateHash } from '@w40k/engine/replay';
 import type { Scenario } from './scenarios.ts';
 
@@ -346,4 +347,38 @@ test("cus_sweeping_advance (g68, engine FIGHT state at Godot's hash point): Swee
   assert.equal(dispatch(human, declined, req.decline!.action).success, true);
   assert.deepEqual(declined.units.U_SHIELD_CAPTAIN_JETBIKE_A.models[0].position, sc.state.units.U_SHIELD_CAPTAIN_JETBIKE_A.models[0].position, 'declined: not moved');
   assert.ok(!pendingRequests(human, declined).some((x) => x.dialog === 'SweepingAdvanceDialog'));
+});
+
+test("cus_phase_end (g68): END_SHOOTING for a human seat holds on the Custodes phase_end window — StratagemDialog with SUPERHUMAN FOCUS; using it, then declining the rest, completes into Charge", () => {
+  const { human, scenario: sc } = phaseEndScenario();
+  assert.equal(sc.state.meta.phase, Phase.SHOOTING, 'the completion is held');
+  const req = windowRequest(sc.state)!;
+  assert.equal(req.dialog, 'StratagemDialog');
+  assert.equal(req.title, 'Phase End — Player 1');
+  assert.ok(req.options.length >= 1 && req.options.every((o) => String(o.action.stratagem_id ?? '').includes('superhuman_focus')), 'SUPERHUMAN FOCUS rows');
+  assert.equal(req.decline?.label, 'No stratagem');
+  const win = new Window({ width: 1440, height: 900 });
+  const host = win.document.createElement('div') as unknown as HTMLElement;
+  win.document.body.appendChild(host as never);
+  const sent: Action[] = [];
+  const p = mountPrompt(host, { ctx: human, state: sc.state, viewer: 1, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+  assert.match(p.el.textContent ?? '', /SUPERHUMAN FOCUS/);
+  buttons(p.el)[0].click();
+  assert.equal(sent[0]?.type, 'USE_WINDOW_STRATAGEM');
+  const st = cloneValue(sc.state) as State;
+  const cp = Number(st.players['1'].cp);
+  const r = dispatch(human, st, sent[0]);
+  assert.equal(r.success, true, r.error);
+  assert.ok(Number(st.players['1'].cp) < cp, 'CP spent');
+  let guard = 0;
+  while (windowRequest(st) !== null && guard++ < 4) {
+    const w = windowRequest(st)!;
+    assert.equal(dispatch(human, st, w.decline!.action).success, true);
+  }
+  assert.equal(st.meta.phase, Phase.CHARGE, 'the phase completed into Charge');
+  // declining at once completes too
+  const st2 = cloneValue(sc.state) as State;
+  guard = 0;
+  while (windowRequest(st2) !== null && guard++ < 4) assert.equal(dispatch(human, st2, windowRequest(st2)!.decline!.action).success, true);
+  assert.equal(st2.meta.phase, Phase.CHARGE);
 });

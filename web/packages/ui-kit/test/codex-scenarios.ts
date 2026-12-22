@@ -20,6 +20,7 @@
 //                   g28's Space Wolves list gains the Champions of Fenris detachment, whose Countercharge
 //                   makes Heroic Intervention on an ADEPTUS ASTARTES CHARACTER unit 1 CP cheaper; no
 //                   recorded SW list takes it, and no engine action changes an army list.
+//   cus_phase_end   g68: the end-of-Shooting phase_end window (SUPERHUMAN FOCUS) for a human seat (phaseEndScenario)
 //   cus_sweeping_advance  g68 (R1: Custodes vs Orks, the Shield-Captain on Dawneagle Jetbike): P1's
 //                   SWEEPING ADVANCE offer after the Jetbike's consolidation (FightPhase awaiting_sweeping_advance;
 //                   SweepingAdvanceDialog) — the ENGINE's state at the recorded hash point after action 521 (FIGHT
@@ -123,6 +124,33 @@ export function sweepingAdvanceScenario(): { source: ReplaySource; human: Engine
     return sweeping;
   }
   throw new Error('g68: no Sweeping Advance offer in the FIGHT segment states');
+}
+
+let phaseEnd: { source: ReplaySource; human: EngineContext; scenario: Scenario } | null = null;
+
+/**
+ * cus_phase_end (g68, Custodes Guardians of the Throne): the engine's SHOOTING state at the hash point before a recorded
+ * END_SHOOTING, dispatched for a HUMAN seat: the completion holds on the "end of any phase" window
+ * (BasePhase.cus11e_open_phase_end_window) offering SUPERHUMAN FOCUS — Godot's AI answered it there.
+ */
+export function phaseEndScenario(): { source: ReplaySource; human: EngineContext; scenario: Scenario } {
+  if (phaseEnd !== null) return phaseEnd;
+  const source = loadSource(G68);
+  const human = humanContext(source);
+  const states = new Map<number, State>();
+  replaySegments(source, Phase.SHOOTING, { atHashPoint: (s, step) => states.set(step.step, cloneValue(s) as State) });
+  for (const [k, base] of [...states].sort((x, y) => x[0] - y[0])) {
+    // exporter 2.1.0: the phase-completing END_SHOOTING is recorded after the phase step it caused
+    const next = source.steps[k + 1]?.kind === 'phase' ? source.steps[k + 2] : source.steps[k + 1];
+    if (next?.kind !== 'action' || next.action?.type !== 'END_SHOOTING') continue;
+    const st = cloneValue(base) as State;
+    if (!dispatch(human, st, cloneValue(next.action) as never).success) continue;
+    const w = windowRequest(st);
+    if (w === null || w.title.indexOf('Phase End') < 0) continue;
+    phaseEnd = { source, human, scenario: { id: 'cus_phase_end', title: 'Adeptus Custodes — end of the Shooting phase (SUPERHUMAN FOCUS)', step: k, viewer: w.player, selectedUnitId: null, state: st, log: [] } };
+    return phaseEnd;
+  }
+  throw new Error('g68: no phase_end window at a recorded END_SHOOTING');
 }
 
 /** The recording's own state after every step (initial state + recorded diffs), cached per file. */
