@@ -36,6 +36,7 @@ import { engineContextFor, fromBundle, replay } from '../src/replay/index.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import {
   deploymentPhase,
+  deploymentUndeployedUnitNames,
   firstTurnRollOffPhase,
   formationsPhase,
   redeploymentPhase,
@@ -370,4 +371,23 @@ test('formations: SW11E_SPLIT_UNIT / SM11E_FORMATION_GRANT stay UnportedRuleErro
   assert.throws(() => formationsPhase.validate(ctx, s, { type: 'SW11E_SPLIT_UNIT', unit_id: 'a', player: 1 }), UnportedRuleError);
   assert.throws(() => formationsPhase.validate(ctx, s, { type: 'SM11E_FORMATION_GRANT', holder_id: 'a', slug: 'x', unit_id: 'b', player: 1 }), UnportedRuleError);
   assert.ok(!formationsPhase.availableActions(ctx, s).some((a) => a.type === 'SW11E_SPLIT_UNIT' || a.type === 'SM11E_FORMATION_GRANT'), 'nothing offered');
+});
+
+test('deployment: get_undeployed_unit_names (player filter, same skip rules as _all_units_deployed)', () => {
+  const s = baseState(Phase.DEPLOYMENT);
+  const u = (id: string, owner: number, status: number, extra: Obj = {}): Obj => ({ id, owner, status, flags: {}, meta: { name: id, ...(extra.meta ?? {}) }, models: [], ...extra.unit });
+  s.units = {
+    A: u('A', 1, UnitStatus.UNDEPLOYED, { meta: { display_name: 'Alpha' } }),
+    B: u('B', 2, UnitStatus.UNDEPLOYED),
+    C: u('C', 1, UnitStatus.UNDEPLOYED, { unit: { embarked_in: 'T' } }),
+    D: u('D', 1, UnitStatus.UNDEPLOYED, { unit: { attached_to: 'A' } }),
+    E: u('E', 2, UnitStatus.IN_RESERVES),
+    F: u('F', 2, UnitStatus.DEPLOYED),
+  };
+  assert.deepEqual(deploymentUndeployedUnitNames(s), ['Alpha', 'B']);
+  assert.deepEqual(deploymentUndeployedUnitNames(s, 1), ['Alpha']);
+  assert.deepEqual(deploymentUndeployedUnitNames(s, 2), ['B']);
+  s.units.A.status = UnitStatus.DEPLOYED;
+  s.units.B.status = UnitStatus.DEPLOYED;
+  assert.deepEqual(deploymentUndeployedUnitNames(s), []);
 });

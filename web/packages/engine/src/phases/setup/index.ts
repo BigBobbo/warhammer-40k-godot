@@ -1,7 +1,7 @@
 // The setup phases (checklist 2.9): roll-off, deployment, redeployment,
 // first-turn roll-off, scout, formations.
 export { rollOffPhase, firstTurnRollOffPhase, rollOffAvailableActions, firstTurnAvailableActions } from './roll-off.ts';
-export { deploymentPhase, deploymentAvailableActions, allUnitsDeployed, deploymentUndeployedUnits, DEPLOYMENT_ACTIONS } from './deployment.ts';
+export { deploymentPhase, deploymentAvailableActions, allUnitsDeployed, deploymentUndeployedUnits, deploymentUndeployedUnitNames, DEPLOYMENT_ACTIONS } from './deployment.ts';
 export { redeploymentPhase, redeploymentAvailableActions, REDEPLOYMENT_ACTIONS } from './redeployment.ts';
 export { scoutPhase, scoutAvailableActions, SCOUT_ACTIONS } from './scout.ts';
 export { formationsPhase, formationsAvailableActions, FORMATIONS_ACTIONS } from './formations.ts';
