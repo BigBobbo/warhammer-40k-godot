@@ -1,0 +1,82 @@
+{
+	"created_at": 1797933465.4309,
+	"game_state": {
+		"active_player": 1,
+		"battle_round": 1,
+		"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+		"is_multiplayer": false,
+		"phase": 1,
+		"player1_type": "HUMAN",
+		"player2_type": "HUMAN",
+		"turn": 1,
+		"turn_number": 1
+	},
+	"preview": {
+		"battle_round": 1,
+		"players": {
+			"1": {
+				"alive_models": 22,
+				"alive_units": 9,
+				"cp": 4.0,
+				"detachment": "Lions of the Emperor",
+				"faction": "Adeptus Custodes",
+				"points": 2000.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 22,
+				"total_units": 9,
+				"unit_names": [
+					"Blade Champion",
+					"Custodian Guard Sodality",
+					"Blade Champion",
+					"Custodian Guard Sodality",
+					"Blade Champion",
+					"Custodian Guard Sodality",
+					"Custodian Guard Sodality",
+					"Allarus Custodians",
+					"Prosecutor Squad"
+				],
+				"vp": 0.0
+			},
+			"2": {
+				"alive_models": 52,
+				"alive_units": 18,
+				"cp": 4.0,
+				"detachment": "Gladius Task Force",
+				"faction": "Space Marines",
+				"points": 2000.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 52,
+				"total_units": 18,
+				"unit_names": [
+					"Captain",
+					"Lieutenant",
+					"Chaplain",
+					"Librarian",
+					"Intercessor Squad",
+					"Intercessor Squad",
+					"Assault Intercessor Squad",
+					"Assault Intercessor Squad",
+					"Hellblaster Squad",
+					"Terminator Squad",
+					"Bladeguard Veteran Squad",
+					"Infiltrator Squad",
+					"Eliminator Squad",
+					"Redemptor Dreadnought",
+					"Ballistus Dreadnought",
+					"Repulsor",
+					"Gladiator Lancer",
+					"Inceptor Squad"
+				],
+				"vp": 0.0
+			}
+		}
+	},
+	"save_info": {
+		"description": "",
+		"save_type": "manual",
+		"tags": []
+	},
+	"version": "1.3.0"
+}
