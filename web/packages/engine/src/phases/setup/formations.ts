@@ -578,7 +578,7 @@ export const formationsPhase = setupPhaseHandler({
   shouldComplete: (_ctx, state) => isConfirmed(state, 1) && isConfirmed(state, 2),
 });
 
-/** FormationsPhase.get_available_actions (codex split/grant options omitted: Phase 3). */
+/** FormationsPhase.get_available_actions (FormationsPhase.gd:1303-1497; the SM11E_FORMATION_GRANT picks, SMAbilitiesC, are the Space Marines session's). */
 export function formationsAvailableActions(ctx: EngineContext, state: State): Dict[] {
   const out: Dict[] = [];
   const cur = currentPlayer(state);
@@ -599,6 +599,15 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
       }
       out.push({ type: 'DECLARE_LEADER_ATTACHMENT', character_id: c, bodyguard_id: bg, player: cur, description: `Attach ${nameOf(state, c)} to ${nameOf(state, bg)}` });
     }
+  }
+  // WP-S4: Space Wolves unit splits (Old Greymanes / Let Loose the Wolves), FormationsPhase.gd:1367-1371.
+  const henv = { ctx, state };
+  for (const sp of ctx.codex.concatOf('splittable_units', ['SWAbilities11e'], henv, cur) as unknown[]) {
+    const spId = String(sp);
+    if (String(ctx.codex.firstOf('split_block_reason', ['SWAbilities11e'], henv, spId, cur, f.leader_attachments ?? {}) ?? '') !== '') continue;
+    const kind = String(ctx.codex.firstOf('split_kind', ['SWAbilities11e'], henv, spId) ?? '');
+    const label = String(ctx.codex.firstOf('display', ['SWAbilities11e'], henv, kind) ?? kind);
+    out.push({ type: 'SW11E_SPLIT_UNIT', unit_id: spId, player: cur, description: `Split ${nameOf(state, spId)} (${label})` });
   }
   for (const c of Object.keys(f.leader_attachments ?? {})) out.push({ type: 'UNDECLARE_LEADER_ATTACHMENT', character_id: c, player: cur, description: `Undo: ${nameOf(state, c)} attachment` });
   for (const tid of transportsForPlayer(state, cur)) {

@@ -32,9 +32,6 @@
 //   * 3b/16b the real MovementPhase BEGIN_ADVANCE, 24 AIDecisionMaker /
 //     AIPlayer: MovementPhase advance + Phase 4 AI; ai_score and the
 //     get_all_window_offers fold-in are asserted.
-//   * 8 FormationsPhase.get_available_actions split rows: the TS
-//     formationsAvailableActions omits the codex rows (Phase 3 note there);
-//     validate / process are asserted.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -69,7 +66,7 @@ import type { MissionCtx } from '../src/missions/oc.ts';
 import { useStratagem } from '../src/stratagems/use.ts';
 import { getAllWindowOffers } from '../src/stratagems/offers.ts';
 import { isOncePerBattleUsed } from '../src/abilities/unit.ts';
-import { formationsPhase } from '../src/phases/setup/formations.ts';
+import { formationsAvailableActions, formationsPhase } from '../src/phases/setup/formations.ts';
 import { DATA } from './support/stratagem-goldens.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
 
@@ -494,6 +491,9 @@ test('8. Old Greymanes / Let Loose the Wolves', () => {
   S.meta.formations_p2_confirmed = false;
   const v = formationsPhase.validate(ctx, S, { type: 'SW11E_SPLIT_UNIT', unit_id: 'U_GREY_HUNTERS_A', player: 1 });
   assert.ok(v.valid, `FormationsPhase validates SW11E_SPLIT_UNIT ${JSON.stringify(v)}`);
+  const acts = formationsAvailableActions(ctx, S).filter((a) => a.type === 'SW11E_SPLIT_UNIT');
+  assert.ok(acts.length >= 2, `FormationsPhase lists the split actions ${JSON.stringify(acts.map((a) => a.unit_id))}`);
+  assert.deepEqual(acts.map((a) => [a.unit_id, a.description]).filter(([id]) => id === 'U_GREY_HUNTERS_A'), [['U_GREY_HUNTERS_A', `Split ${U('U_GREY_HUNTERS_A').meta.name} (Old Greymanes)`]], 'row shape (FormationsPhase.gd:1370-1371)');
   const pr = formationsPhase.process(ctx, S, { type: 'SW11E_SPLIT_UNIT', unit_id: 'U_GREY_HUNTERS_A', player: 1 }, new Tx(S)) as Dict;
   assert.ok(pr.success, `FormationsPhase processes SW11E_SPLIT_UNIT ${JSON.stringify(pr.error ?? '')}`);
   applyChanges(S, (pr.changes ?? pr.diffs ?? []) as Change[]);
