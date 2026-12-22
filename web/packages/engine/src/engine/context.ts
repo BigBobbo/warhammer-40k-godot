@@ -24,6 +24,7 @@ import type { HookEnv } from '../codex/hooks.ts';
 import type { Change } from '../core/diff.ts';
 import type { CoreHooks, EngineOptions, PhaseRegistry, SeatConfig, State, TurnEndingHook } from '../core/registry.ts';
 import { SeedSource } from '../rng/seeds.ts';
+import type { RulesServices } from '../phases/services.ts';
 
 /** SettingsService values that change rules (port-inventory §1.1, §6 N15). Everything else in SettingsService is UI. */
 export interface EngineSettings {
@@ -87,6 +88,13 @@ export interface EngineContext {
   logger: Logger;
   decider: Decider | null;
   memo: Map<string, unknown>;
+  /**
+   * Not-yet-ported Godot managers the setup phases call (CharacterAttachmentManager,
+   * TransportManager, FactionAbilityManager: checklist 2.5 / 2.8). Partial: anything
+   * missing falls back to src/phases/services.ts defaults, which throw
+   * UnportedRuleError when a game actually needs them.
+   */
+  services: Partial<RulesServices>;
   /** GameConstants.edition. The JS engine is 11th edition only (plan §10.1). */
   readonly edition: 11;
 }
@@ -149,6 +157,7 @@ export function createContext(parts: ContextParts): EngineContext {
     logger: parts.logger ?? SILENT_LOGGER,
     decider: parts.decider ?? null,
     memo: parts.memo ?? new Map(),
+    services: parts.services ?? {},
     edition: 11,
   };
 }

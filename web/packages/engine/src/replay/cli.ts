@@ -1,23 +1,31 @@
 #!/usr/bin/env node
 // Replay recorded Godot games through the engine and print a progress line per file.
 //
-//   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] FILE...
+//   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects]
+//        [--assist-residuals=DIFF_GOLDENS] FILE...
+// --assist-residuals (engine mode, diagnostics): apply the hidden writes Godot
+// recorded in the diff goldens of the SAME game (codex hooks not ported yet) at
+// their hash points, and print each one (assist.ts). Not a parity result.
 //
 // FILE: a replay bundle (v1, or v2 when it lands) or a diff-goldens file, plain or .gz.
-// engine mode (default) uses the engine's phase registry: today no phase is
-// ported, so every game stops at its first action, by design. recorded mode
-// replays Godot's own writes inside the real core (needs recorded diffs).
+// engine mode (default) uses the engine's phase registry (the ported phases;
+// a game stops at the first step that needs an unported one). It also
+// reproduces Godot's UI writes into hashed state between actions
+// (godot-ui-effects.ts: token loadout stamping); --no-ui-effects turns that off.
+// recorded mode replays Godot's own writes inside the real core (needs recorded diffs).
 // Exit code: 0 when every file was read (stops are results, not errors), 2 on a bad file.
 
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { basename } from 'node:path';
 import { parseGodotJson } from '../state/canonical.ts';
-import { createContext, seatsFromState } from '../core/registry.ts';
+import { engineContextFor } from './engine-context.ts';
 import { toReplaySource } from './source.ts';
 import { formatReport, replay } from './replayer.ts';
 import type { ReplayReport } from './replayer.ts';
 import { engineRegistry } from './registry.ts';
+import { applyTokenLoadoutStamping } from './godot-ui-effects.ts';
+import { residualAssist } from './assist.ts';
 
 export function readReplayFile(path: string): unknown {
   let bytes: Buffer = readFileSync(path);
@@ -29,13 +37,17 @@ function main(argv: string[]): number {
   let mode: 'engine' | 'recorded' = 'engine';
   let json = false;
   let maxActions = 0;
+  let uiEffects = true;
+  let assistFile = '';
   const files: string[] = [];
   for (const a of argv) {
     if (a.startsWith('--mode=')) mode = a.slice(7) as 'engine' | 'recorded';
     else if (a === '--json') json = true;
+    else if (a === '--no-ui-effects') uiEffects = false;
+    else if (a.startsWith('--assist-residuals=')) assistFile = a.slice('--assist-residuals='.length);
     else if (a.startsWith('--max-actions=')) maxActions = Number(a.slice(14));
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] FILE...\n');
+      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] FILE...\n');
       return 0;
     } else files.push(a);
   }
@@ -48,8 +60,16 @@ function main(argv: string[]): number {
   for (const f of files) {
     try {
       const source = toReplaySource(readReplayFile(f) as { [key: string]: unknown }, basename(f));
-      const ctx = mode === 'engine' ? createContext({ registry: engineRegistry(), seats: seatsFromState(source.initialState) }) : undefined;
-      const r = replay(source, { mode, ctx, maxActions });
+      const ctx = mode === 'engine' ? engineContextFor(source) : undefined;
+      const beforeAction = uiEffects ? (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) : undefined;
+      const assist = assistFile !== '' && mode === 'engine' ? residualAssist(source, toReplaySource(readReplayFile(assistFile) as { [key: string]: unknown }, basename(assistFile))) : null;
+      const r = replay(source, { mode, ctx, maxActions, beforeAction, atHashPoint: assist ? (s, st) => assist.apply(s, st) : undefined });
+      if (assist && !json) {
+        for (const e of assist.log) {
+          const where = e.kind === 'action' ? `action ${e.actionIndex}` : `phase step ${e.step} (enter ${e.phase})`;
+          process.stdout.write(`  assist: ${where}: ${e.ops.length} recorded hidden write(s): ${e.ops.map((o) => o.segs.join('.')).join(', ')}\n`);
+        }
+      }
       reports.push(r);
       if (!json) process.stdout.write(formatReport(r) + '\n');
     } catch (e) {
