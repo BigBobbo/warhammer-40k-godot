@@ -10,13 +10,14 @@
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { Phase } from '../../state/schema.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import type { ConsolidationMove } from '../../rules/movetypes/fight-moves.ts';
 import { coercePos } from '../setup/placement.ts';
 import { FightRt, STEP_ACTIVE, get, isEmpty, modelsOf } from './runtime.ts';
 import type { Dict } from './runtime.ts';
 import { foldedBoard, modelIndexForKey, splitMoveKey, eligibleMeleeTargets, meleeTargetsForComponent, reachableMeleeTargetFor } from './helpers.ts';
-import { buildConsolidationStepData, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
+import { EPIC_PENDING, buildConsolidationStepData, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
 import { fightAvailableActions } from './actions.ts';
 import { SPEC } from './index.ts';
 
@@ -195,4 +196,55 @@ export function fightTimeoutAction(ctx: EngineContext, state: State): Dict | nul
 /** The movement / engagement environment the FightSequencer reducer runs with (tests, scenario harness). */
 export function fightMoveEnv(ctx: EngineContext, state: State) {
   return view(ctx, state).moveEnv;
+}
+
+/** The attack-step actions of an activation: only the active fighter's controller sends them (FightController). */
+const ACTIVATION_STEPS = new Set(['SELECT_MELEE_WEAPON', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION']);
+
+/**
+ * The seat / modality gate Godot's UI applies on top of FightPhase.validate_action, for a host
+ * that takes actions from seats (a room, a UI): null when `action` may be sent now, else why not.
+ *
+ * Godot's rules layer accepts these (GODOT DEFECT Y6-6, copied: validate_action is unchanged):
+ * NetworkManager exempts every fight action from its turn check (authority = claimed player is
+ * the sending peer, nothing more), _validate_select_fighter checks only the sequencer's next
+ * picker, and _validate_assign_attacks / _validate_roll_dice / the staged steps check no owner.
+ * What stops them in Godot is the client: CounterOffensiveDialog and the Epic Challenge prompt
+ * are modal, and only the active fighter's owner gets FightController's attack panel / dock.
+ * - an open COUNTER-OFFENSIVE offer (awaiting_counter_offensive): only USE / DECLINE_COUNTER_OFFENSIVE,
+ *   by counter_offensive_player;
+ * - an open EPIC CHALLENGE offer: only USE / DECLINE_EPIC_CHALLENGE, by the offered player;
+ * - an activation's attack steps: by the active fighter's owner;
+ * - SELECT_FIGHTER: by the owner of the unit selected.
+ * An action without a numeric `player` is not seat-checked (the host attributes it to its sender).
+ */
+export function fightSeatGate(ctx: EngineContext, state: State, action: Dict): string | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const rt = new FightRt(ctx, state, null as unknown as Tx, SPEC);
+  rt.dead = true;
+  const L = rt.L;
+  const type = String(action.type ?? '');
+  const p = Number(action.player);
+  const seat = Number.isFinite(p) && p > 0 ? p : null;
+  if (L.awaiting_counter_offensive) {
+    const who = Number(L.counter_offensive_player);
+    if (type !== 'USE_COUNTER_OFFENSIVE' && type !== 'DECLINE_COUNTER_OFFENSIVE') return `Waiting for Player ${who}'s COUNTER-OFFENSIVE decision`;
+    return seat !== null && seat !== who ? `The COUNTER-OFFENSIVE decision is Player ${who}'s` : null;
+  }
+  const epic = (L as unknown as Dict)[EPIC_PENDING] as Dict | undefined;
+  if (epic !== undefined) {
+    const who = Number(epic.player ?? 0);
+    if (type !== 'USE_EPIC_CHALLENGE' && type !== 'DECLINE_EPIC_CHALLENGE') return `Waiting for Player ${who}'s EPIC CHALLENGE decision`;
+    return seat !== null && seat !== who ? `The EPIC CHALLENGE decision is Player ${who}'s` : null;
+  }
+  if (seat === null) return null;
+  if (ACTIVATION_STEPS.has(type) && L.active_fighter_id !== '') {
+    const owner = Number(get(rt.unit(L.active_fighter_id), 'owner', 0));
+    if (owner > 0 && seat !== owner) return `${type}: the active fighter ${L.active_fighter_id} is Player ${owner}'s`;
+  }
+  if (type === 'SELECT_FIGHTER') {
+    const owner = Number(get(rt.unit(String(action.unit_id ?? '')), 'owner', 0));
+    if (owner > 0 && seat !== owner) return `SELECT_FIGHTER: ${String(action.unit_id)} is Player ${owner}'s`;
+  }
+  return null;
 }
