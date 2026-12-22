@@ -7,6 +7,7 @@ export { CUSTODES_DISPATCHER, ORK_DISPATCHER, codexDispatchers, registryDispatch
 export * from './ledgers.ts';
 export { CODEX_MODULES, registerCodexModules } from './register.ts';
 export { registerOrks } from './orks/index.ts';
+export * as orks from './orks/index.ts';
 export { registerCustodes } from './custodes/index.ts';
 export { registerAstartes } from './astartes/index.ts';
 export { registerSpaceMarines } from './space_marines/index.ts';

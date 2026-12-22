@@ -32,6 +32,7 @@ import {
   units,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
+import type { HookEnv } from '../hooks.ts';
 import { ABILITY_NAMES } from './names.ts';
 import { bossBoomerGrants, enhancementsOnPhaseTransition } from './enhancements.ts';
 
@@ -392,7 +393,7 @@ function clearEngineGrants(flags: Dict): void {
  * `work` (state with a private copy of units). Then _apply_permanent_states
  * and OrkEnhancements11e.on_phase_transition, as in Godot.
  */
-export function onPhaseTransitionInPlace(work: Dict, oldPhase: number, newPhase: number): void {
+export function onPhaseTransitionInPlace(work: Dict, oldPhase: number, newPhase: number, env?: HookEnv): void {
   const all = units(work);
   const active = activePlayer(work);
   const tk = turnKey(work);
@@ -439,7 +440,7 @@ export function onPhaseTransitionInPlace(work: Dict, oldPhase: number, newPhase:
     if (gbool(flags[F_DA_JUMP_DS] ?? false) && gint(u.status, 0) !== 7) delete flags[F_DA_JUMP_DS];
   }
   applyPermanentStatesInPlace(work, newPhase);
-  enhancementsOnPhaseTransition(work, oldPhase, newPhase);
+  enhancementsOnPhaseTransition(work, oldPhase, newPhase, env);
 }
 
 /**
