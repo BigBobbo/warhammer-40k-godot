@@ -83,7 +83,9 @@ test('new game -> FORMATIONS -> roll-off -> deployment (engine-validated) -> fir
   // an illegal deployment: outside the zone
   const seen = drive(s);
   assert.equal(s.phase, 6, 'reached the first COMMAND');
-  for (const t of ['CONFIRM_FORMATIONS', 'ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT', 'DEPLOY_UNIT', 'SKIP_SCOUT_MOVE', 'ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN']) assert.ok(seen.includes(t), `${t} in ${seen.join()}`);
+  for (const t of ['CONFIRM_FORMATIONS', 'ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT', 'DEPLOY_UNIT', 'ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN']) assert.ok(seen.includes(t), `${t} in ${seen.join()}`);
+  // the armies have Scouts units: their moves are offered, and declined, in SCOUT
+  assert.ok(seen.includes('SKIP_SCOUT_MOVE'), `SKIP_SCOUT_MOVE in ${seen.join()}`);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   assert.ok(Object.values(s.state.units).every((u: any) => [2, 7].includes(u.status)), 'deployed or in reserves');
 

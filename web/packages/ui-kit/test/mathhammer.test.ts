@@ -15,8 +15,8 @@ import type { Simulate } from '../src/mathhammer.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
 import { G28, humanContext, recordedStates } from './codex-scenarios.ts';
 
-// The Combat Calc moved to web/apps/calc (Phase 0 S7, 6526a09f); server/public/calc on a tree from before it.
-const CALC = [new URL('../../../apps/calc/src/engine.mjs', import.meta.url), new URL('../../../../server/public/calc/engine.mjs', import.meta.url)].map((u) => fileURLToPath(u)).find((p) => existsSync(p))!;
+// the calc's engine: web/apps/calc after the Phase 0 app move, server/public/calc before it
+const CALC = [new URL('../../../apps/calc/src/engine.mjs', import.meta.url), new URL('../../../../server/public/calc/engine.mjs', import.meta.url)].map((u) => fileURLToPath(u)).find((f) => existsSync(f))!;
 const calc = (await import(CALC)) as { simulate: Simulate };
 const UI = readFileSync(fileURLToPath(new URL('../../../../40k/scripts/MathhammerUI.gd', import.meta.url)), 'utf8');
 
