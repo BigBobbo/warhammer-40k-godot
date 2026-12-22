@@ -509,7 +509,8 @@ test('SW army rules B: Combat Doctrines selection', () => {
   assert.ok(String(r.message).includes('Assault Doctrine active'));
   assert.ok(!AR.selectionOpen(w.e, 1), 'no second selection this Command phase');
   assert.ok(!w.act({ type: 'SELECT_COMBAT_DOCTRINE', doctrine_key: 'devastator', player: 1 }).success);
-  assert.deepEqual(w.ctx.codex.concat('command_actions', w.e, 1), [], 'no doctrine actions left this phase');
+  // test_sw11e_army_rules.gd:294 asks SWArmyRules11e.command_actions only (SWDetachments11e adds Howling Onslaught).
+  assert.deepEqual(w.ctx.codex.concatOf('command_actions', ['SWArmyRules11e'], w.e, 1), [], 'no doctrine actions left this phase');
   w.enter(PHASE_COMMAND);
   assert.equal(AR.armyDoctrine(s, 1), 'assault', "re-entering P1's Command phase keeps the choice");
   s.meta.battle_round = 3;
