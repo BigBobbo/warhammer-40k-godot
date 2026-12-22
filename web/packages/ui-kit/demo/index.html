@@ -22,6 +22,7 @@
       .demo-board-note { position: absolute; left: 8px; top: 6px; font-size: 11px; color: #9097ab; }
       .demo-card h4 { margin: 0 0 6px; color: #d9a441; }
       .demo-dialogs { grid-column: span 2; }
+      .demo-mh-host { position: fixed; z-index: 1800; right: 8px; top: 48px; max-height: calc(100vh - 56px); overflow: auto; width: min(560px, calc(100vw - 16px)); }
       @media (max-width: 760px) { .demo-dialogs { grid-column: auto; overflow-x: auto; } }
     </style>
   </head>
@@ -33,6 +34,7 @@
       <a id="demo-gallery-link" href="#gallery">Prompt gallery</a>
       <a id="demo-shortcuts" href="#" role="button" title="Keyboard shortcuts (Shift+/)">Shortcuts</a>
       <a id="demo-settings" href="#" role="button">Settings</a>
+      <a id="demo-mathhammer" href="#" role="button">Mathhammer</a>
       <span id="demo-status" role="status"></span>
     </header>
     <div id="app"></div>

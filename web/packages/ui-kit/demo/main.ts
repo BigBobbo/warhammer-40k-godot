@@ -10,10 +10,10 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
-interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string }
+interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string }
 // Written by `npm run demo:states` into demo/public (fetched: the typecheck does not need the file).
 const SCENARIOS = (await (await fetch('./states.json')).json()) as DemoScenario[];
 
@@ -213,6 +213,31 @@ $('#demo-settings').onclick = (e) => {
     onSaveLoad: () => { status.textContent = 'Save / Load requested'; },
   });
 };
+
+// Mathhammer (mathhammer.ts): an adapter onto the web Combat Calc's attack math — the host injects the calc's
+// simulate (server/public/calc/engine.mjs; web/apps/calc after the app move). Attacker: the selected unit; defender:
+// the scenario's target, else the first enemy unit on the table.
+import('@w40k/calc-engine').then((calc) => {
+  let mh: { destroy(): void } | null = null;
+  $('#demo-mathhammer').onclick = (e) => {
+    e.preventDefault();
+    if (mh) {
+      mh.destroy();
+      mh = null;
+      return;
+    }
+    const sc = SCENARIOS.find((s) => s.id === pick.value);
+    const attackerId = model.selectedUnitId ?? Object.keys(model.state.units).find((id) => Number(model.state.units[id].owner) === model.viewer) ?? '';
+    const enemy = (id: string): boolean => Number(model.state.units[id].owner) !== Number(model.state.units[attackerId]?.owner) && Number(model.state.units[id].status ?? 0) !== 0;
+    const defenderId = sc?.target ?? Object.keys(model.state.units).find(enemy) ?? '';
+    const host = document.createElement('div');
+    host.className = 'demo-mh-host';
+    document.body.appendChild(host);
+    const panel = mountMathhammer(host, model, { attackerId, defenderId, phase: 'shooting', trials: 5000, seed: 1 }, { simulate: calc.simulate });
+    mh = { destroy: () => { panel.destroy(); host.remove(); } };
+  };
+  (window as unknown as { __ukCalc: boolean }).__ukCalc = true;
+});
 
 window.addEventListener('hashchange', route);
 route();

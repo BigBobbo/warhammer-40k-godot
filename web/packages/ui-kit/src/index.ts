@@ -17,3 +17,4 @@ export * from './codex/index.ts';
 export * from './hotkeys.ts';
 export * from './game-over.ts';
 export * from './settings.ts';
+export * from './mathhammer.ts';
