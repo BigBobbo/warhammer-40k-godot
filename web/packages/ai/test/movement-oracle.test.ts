@@ -32,3 +32,30 @@ test('movement decisions of the codex-free games: agreement floors (ratchet)', (
   assert.ok(a.full >= FLOOR.full, `full agreement ${a.full} < floor ${FLOOR.full}`);
   assert.ok(a.staging >= FLOOR.staging, `staging agreement ${a.staging} < floor ${FLOOR.staging}`);
 });
+
+/** Custodes-vs-Custodes codex games (Lions / Shield Host faction stratagems through the engine's registry): every decision exact. */
+const cvc = readdirSync(REPLAY_DIR).filter((f) => /_cvc_/.test(f) && !f.startsWith('cf_') && f.endsWith('.json.gz')).sort();
+
+test('movement decisions of the Custodes mirror codex games: all exact', () => {
+  assert.ok(cvc.length >= 5, `only ${cvc.length} cvc bundles`);
+  const all: MoveCheck[] = [];
+  for (const f of cvc) {
+    const r = runMovementOracle(f, data);
+    assert.equal(r.stopped, null, r.stopped ?? '');
+    all.push(...r.checks);
+  }
+  const a = agreement(all);
+  const bad = all.filter((c) => !c.fullOk || c.stagingOk === false).map((c) => `#${c.index} ${c.type} ${c.unit}: ${(c.error ?? c.detail ?? c.stagingDetail).slice(0, 200)}`);
+  assert.deepEqual(bad, []);
+  assert.ok(a.decisions >= 490, `decisions ${a.decisions}`);
+});
+
+test('negative control: an AI that ignores terrain disagrees with Godot', () => {
+  const r = runMovementOracle('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', data, {
+    ports: (c) => {
+      c.terrain = { ...c.terrain, terrainFeatures: () => [] };
+    },
+  });
+  const a = agreement(r.checks);
+  assert.ok(a.dests < a.decisions, 'destinations still all exact without terrain: the oracle is not sensitive to it');
+});
