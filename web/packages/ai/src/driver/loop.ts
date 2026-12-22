@@ -59,7 +59,10 @@ export interface DriverOptions {
   ports?: AiContextOptions['ports'];
   /** Called after every submitted action (accepted or not), in submission order. */
   onSubmit?: (action: Dict, result: SubmitResult) => void;
-  /** Called with the live state right before every submit (replay: Godot's UI token-loadout stamping, @w40k/engine/replay godot-ui-effects). */
+  /**
+   * Godot's UI refresh on the live state (replay: token-loadout stamping, @w40k/engine/replay
+   * godot-ui-effects): run before every evaluate and before every submit (idempotent).
+   */
   beforeSubmit?: (state: State) => void;
   /**
    * The dispatch every submitted action goes through (movement chains, fallbacks, reactive
@@ -311,6 +314,10 @@ export class AiDriver implements ScoutDriver {
   /** AIPlayer._evaluate_and_act */
   evaluateAndAct(): StepOutcome {
     if (this.gameOver()) return 'game_over';
+    // Godot's UI refresh (token loadout stamping, the Select-Shooter list) runs on the live state
+    // right after each action and on phase entry, so it has stamped before the AI's next evaluate
+    // reads the board (idempotent; also run before every submit).
+    this.o.beforeSubmit?.(this.state);
     if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return 'idle';
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).

@@ -12,20 +12,10 @@ import assert from 'node:assert/strict';
 import { cloneValue } from '@w40k/engine/core';
 import { Room, WsClientLink, stateHashes } from '../src/index.ts';
 import { CLOSE_BAD_HELLO, CLOSE_REPLACED, WsRoomHost } from '../src/ws-host.ts';
-import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
+import { GodotCursor, freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
 const opening = loadOpening();
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
-
-/** Godot's recording position after a room result (as room-cf-opening.test.ts: own step, then one per phase entered). */
-class GodotCursor {
-  at = -1;
-  advance(step: number | undefined, events: unknown[]): number {
-    if (step !== undefined) this.at = step;
-    for (const ev of events as Array<{ type: string }>) if (ev.type === 'phase_changed') this.at += 1;
-    return this.at;
-  }
-}
 
 test('real sockets: two players and a spectator play the cf_g01 opening; drops, reconnects and a replaced seat stay hash-exact', async () => {
   const room = Room.create({ room: 'cf_g01', ctx: freshContext(opening.source), state: cloneValue(opening.source.initialState), tokens: TOKENS, rngSeeds: 'none', localEffect, keepResults: 200, spectators: { token: 'w' } });
@@ -54,7 +44,7 @@ test('real sockets: two players and a spectator play the cf_g01 opening; drops, 
         assert.deepEqual(l.client.desyncs, [], where);
       }
     };
-    const cur = new GodotCursor();
+    const cur = new GodotCursor(opening.source);
     const godot = (where: string, last: boolean): void => {
       if (last && opening.lastEntersUnportedPhase) return;
       const st = opening.source.steps[cur.at];

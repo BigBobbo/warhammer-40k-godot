@@ -23,3 +23,26 @@ export function pxModelFromState(m: Dict): PxModel {
 export function modelDistancePxState(m1: Dict, m2: Dict): number {
   return modelDistancePxPrepared(pxModelFromState(m1), pxModelFromState(m2));
 }
+
+/** A state model -> prepared px model lookup (see pxModelCache). */
+export type PxOf = (m: Dict) => PxModel;
+
+/**
+ * Perf (not in Godot): one query's prepared models. pxModelFromState is a pure function of
+ * the model dict, which nothing writes during a read-only query, so a model met again in the
+ * same query reuses its first result; each model is still prepared at its first use (same
+ * order and same errors as preparing it per pair). Keep a cache to ONE call: never across writes.
+ */
+export function pxModelCache(): PxOf {
+  const memo = new Map<Dict, PxModel>();
+  return (m) => {
+    let r = memo.get(m);
+    if (r === undefined) memo.set(m, (r = pxModelFromState(m)));
+    return r;
+  };
+}
+
+/** modelDistancePxState(m1, m2) through a pxModelCache (bit-identical). */
+export function modelDistancePxCached(px: PxOf, m1: Dict, m2: Dict): number {
+  return modelDistancePxPrepared(px(m1), px(m2));
+}

@@ -272,7 +272,7 @@ export function drive(spec: DriveSpec): DriveResult {
   let entryCompletionPending = spec.entryCompletionPending === true && mode === 'engine' && source.recordsPhaseCompletions === true;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   /** The mismatch as set by the hash-point observer (a call, so control-flow narrowing of `mismatch` does not apply). */
-  const currentMismatch = () => mismatch;
+  const currentMismatch = (): typeof mismatch => mismatch;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
       if (mismatch || cursor > end) return;
@@ -421,8 +421,10 @@ export function drive(spec: DriveSpec): DriveResult {
       try {
         res = dispatch(ctx, state, unrecorded, { observer });
       } catch (e) {
-        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
-        if (e instanceof WindowDecisionDivergence) return stopAt(steps[cursor], 'window_decision', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
+        // Exporter 2.1.0 records the completion (comp.recorded): name it as such, not as an inference.
+        const what = comp?.recorded != null ? `in the recorded phase-completing ${unrecorded.type} (step ${comp.recorded.step})` : `in the unrecorded ${unrecorded.type} inferred ${after}`;
+        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', `${e.message} (${what})`);
+        if (e instanceof WindowDecisionDivergence) return stopAt(steps[cursor], 'window_decision', `${e.message} (${what})`);
         throw e;
       }
       if (!res.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} inferred ${after} was refused: ${res.error ?? res.failure}`);
@@ -579,7 +581,7 @@ export function drive(spec: DriveSpec): DriveResult {
       observer.unroutedActionTaken(state);
       const mm = currentMismatch();
       if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
-      continue;
+      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
     entryCompletionPending = false;
     if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {

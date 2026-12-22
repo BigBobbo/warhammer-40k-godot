@@ -28,6 +28,7 @@ import {
   transportEmbarkRequest,
 } from '../src/forms.ts';
 import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
+import { endPhaseRequest } from '../src/endphase.ts';
 import type { State } from '../src/model.ts';
 import { loadSource, recordedPoints } from './fixture.ts';
 
@@ -205,8 +206,12 @@ test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / 
 test('GameOverDialog: from the final recorded state (meta.game_ended, winner); nothing mid-game', () => {
   const last = points[points.length - 1].state;
   assert.equal(last.meta.game_ended, true);
-  assert.equal(gameOverRequest(last, last.meta.winner)?.title, 'Victory');
-  assert.equal(gameOverRequest(last, 3 - last.meta.winner)?.title, `Player ${last.meta.winner} wins`);
+  // GameOverDialog.gd's banner for the viewer's seat, then its reason / final score / rounds lines (game-over.ts)
+  const won = gameOverRequest(last, last.meta.winner);
+  assert.equal(won?.title, 'VICTORY!');
+  assert.equal(gameOverRequest(last, 3 - last.meta.winner)?.title, 'DEFEAT');
+  assert.match(won?.body ?? '', /^.+ · .+: \d+ VP {2}\(Primary \d+ \+ Secondary \d+\) · .+: \d+ VP {2}\(Primary \d+ \+ Secondary \d+\) · Battle Rounds: \d \/ 5$/);
+  assert.deepEqual(won?.options.map((o) => o.label), ['Return to Menu']);
   assert.equal(gameOverRequest(initial(), 1), null);
   assert.equal(formationsRequest(ctx, initial(), 1), null, 'formations only in the FORMATIONS phase');
 });
@@ -233,6 +238,9 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
   source.steps.forEach((st, i) => {
     const a = st.action;
     if (a === undefined || !(a.type in seen)) return;
+    // Exporter 2.1.0 phase-completing actions are recorded after the phase step they caused: the state
+    // before them is not a Fight hash point (the recorded-state test above covers them).
+    if (st.phaseCompleting === true) return;
     const s = caps.get(i - 1);
     if (s === undefined) return;
     const reqs = pendingRequests(ctx, s);
@@ -259,7 +267,7 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
     seen[a.type as keyof typeof seen]++;
   });
   // Every recorded fight move / attack the segment replay reached (all segments are exact: all of them).
-  const count = (t: string): number => source.steps.filter((st, k) => st.action?.type === t && caps.has(k - 1)).length;
+  const count = (t: string): number => source.steps.filter((st, k) => st.action?.type === t && st.phaseCompleting !== true && caps.has(k - 1)).length;
   assert.deepEqual(seen, { PILE_IN: count('PILE_IN'), ASSIGN_ATTACKS: count('ASSIGN_ATTACKS'), CONSOLIDATE: count('CONSOLIDATE') });
   assert.ok(seen.PILE_IN > 0 && seen.ASSIGN_ATTACKS > 0 && seen.CONSOLIDATE > 0);
 });
@@ -319,4 +327,123 @@ test('board moves: an Objective Consolidation option carries its objective into 
   const sent = opt.board!.action(a.movements);
   assert.equal(sent.chosen_objective, a.chosen_objective);
   ok(ctx, cloneValue(s) as State, { ...sent, player: a.player });
+});
+
+// ── scoring (end of turn): discard / end ────────────────────────────────
+
+test('Scoring: the end-of-turn discard prompt offers each active card the engine lets go; every answer dispatches; END_SCORING goes out without a question while cards are held', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.SCORING, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let seen = 0;
+  for (const s of caps.values()) {
+    if (Number(s.meta.phase) !== Phase.SCORING) continue;
+    const req = pendingRequests(human, s).find((r) => r.dialog === 'MissionDiscardDialog');
+    if (req === undefined) continue;
+    seen++;
+    assert.ok(req.options.length >= 1);
+    for (const o of req.options) ok(human, cloneValue(s) as State, o.action);
+    const end = { type: 'END_SCORING', player: s.meta.active_player };
+    assert.equal(endPhaseRequest(human, s, end), null, 'active cards: the discard prompt is the question');
+    ok(human, cloneValue(s) as State, end);
+  }
+  assert.ok(seen > 0, 'a Scoring state with cards to discard');
+});
+
+// ── Epic Challenge on a real SM/SW recording (g29, R1's corpus via Z3) ────
+
+test('EpicChallengeDialog on g29 (human seats): selecting a CHARACTER to fight raises it from the result and from the phase\'s offers; use and decline dispatch', () => {
+  const g29 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g29_mvm_disruption_vs_priority_assets_1_4029.json.gz', import.meta.url)));
+  const hum = engineContextFor(g29, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g29, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let found = 0;
+  for (const [k, s0] of caps) {
+    const a = g29.steps[k + 1]?.action;
+    if (a === undefined) continue;
+    const s = cloneValue(s0) as State;
+    const r = dispatch(hum, s, a);
+    if (!r.success || (r.result as State | undefined)?.trigger_epic_challenge !== true) continue;
+    found++;
+    const fromResult = requestFromResult(s, r.action ?? a, r.result as State, hum)!;
+    assert.equal(fromResult.dialog, 'EpicChallengeDialog');
+    const pending = pendingRequests(hum, s).find((q) => q.dialog === 'EpicChallengeDialog');
+    assert.ok(pending, 'the phase offers it too (USE/DECLINE_EPIC_CHALLENGE)');
+    for (const x of [fromResult.options[0].action, fromResult.decline!.action, pending.options[0].action]) ok(hum, cloneValue(s) as State, x);
+    break;
+  }
+  assert.ok(found > 0, 'g29 reaches an Epic Challenge');
+});
+
+// ── Tank Shock on a real recording (g39: the Stompa's charge; Godot's AI picks a target) ──
+
+test('TankShockDialog on g39 (human seats): the engine\'s USE_TANK_SHOCK template becomes one option per enemy unit it accepts, Godot\'s target among them; use and decline dispatch', () => {
+  const g39 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g39_ovw_priority_assets_vs_reconnaissance_3_4039.json.gz', import.meta.url)));
+  const hum = engineContextFor(g39, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g39, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const k = g39.steps.findIndex((st, i) => st.action?.type === 'USE_TANK_SHOCK' && caps.has(i - 1));
+  assert.ok(k > 0, 'a recorded USE_TANK_SHOCK with the engine state before it');
+  const rec = g39.steps[k].action as Action & { payload: { target_unit_id: string } };
+  const s = caps.get(k - 1)!;
+  const req = pendingRequests(hum, s).find((r) => r.dialog === 'TankShockDialog')!;
+  assert.ok(req, 'Tank Shock prompt');
+  const mine = req.options.find((o) => (o.action.payload as State)?.target_unit_id === rec.payload.target_unit_id);
+  assert.ok(mine, `Godot's target ${rec.payload.target_unit_id} offered (${req.options.map((o) => (o.action.payload as State).target_unit_id)})`);
+  ok(hum, cloneValue(s) as State, mine.action);
+  ok(hum, cloneValue(s) as State, req.decline!.action);
+});
+
+// ── Counter-Offensive on cf_g01 (Godot's AI used it twice; human seats here) ──
+
+test('CounterOffensiveDialog on cf_g01: the fought-attack result raises it with Godot\'s texts, Godot\'s unit is offered, Fight Next and Decline dispatch', () => {
+  const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let found = 0;
+  for (let k = 2; k < source.steps.length; k++) {
+    const rec = source.steps[k].action as (Action & { unit_id: string; player: number }) | undefined;
+    const trigger = source.steps[k - 1].action;
+    if (rec?.type !== 'USE_COUNTER_OFFENSIVE' || trigger === undefined || !caps.has(k - 2)) continue;
+    const s = cloneValue(caps.get(k - 2)!) as State;
+    // Godot's AI resolved the attack in one go; with human seats the fight pauses at each dice stage
+    // (FightController's dock): continue through it as the player does, then the saves open the offer.
+    let r = dispatch(hum, s, trigger);
+    assert.ok(r.success, `${trigger.type} re-dispatched: ${r.error}`);
+    const fight = hum.registry.get(Phase.FIGHT) as unknown as { availableActions(c: typeof hum, st: State): Action[] };
+    for (let g = 0; g < 10 && (s.phase_state!.fight as State).awaiting_counter_offensive !== true; g++) {
+      const next = fight.availableActions(hum, s).find((a) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES'].includes(String(a.type)));
+      assert.ok(next, 'a dice-stage step to continue with');
+      r = dispatch(hum, s, { ...next, player: Number(next.player ?? trigger.player) } as Action);
+      assert.ok(r.success, `${String(next.type)}: ${r.error}`);
+    }
+    const res = r.result as State;
+    assert.equal(res.trigger_counter_offensive, true, `the attack of step ${k - 1} opens the offer`);
+    const req = requestFromResult(s, r.action!, res, hum)!;
+    assert.equal(req.dialog, 'CounterOffensiveDialog');
+    assert.equal(req.player, rec.player);
+    assert.equal(req.title, `Counter-Offensive Available - Player ${rec.player}`);
+    assert.match(req.body!, new RegExp(`Cost: 2 CP \\(You have ${Number(s.players[String(rec.player)].cp)} CP\\)`));
+    assert.ok(req.options.every((o) => o.label === 'Fight Next (2 CP)'));
+    const mine = req.options.find((o) => o.action.unit_id === rec.unit_id);
+    assert.ok(mine, `Godot's ${rec.unit_id} offered (${req.options.map((o) => o.action.unit_id)})`);
+    assert.equal(mine.group, String((res.counter_offensive_eligible_units as State[]).find((u) => u.unit_id === rec.unit_id)!.unit_name));
+    const used = ok(hum, cloneValue(s) as State, mine.action);
+    assert.equal((used.phase_state!.fight as State).awaiting_counter_offensive, false);
+    assert.equal(Number(used.players[String(rec.player)].cp), Number(s.players[String(rec.player)].cp) - 2);
+    const declined = ok(hum, cloneValue(s) as State, req.decline!.action);
+    assert.equal(Number(declined.players[String(rec.player)].cp), Number(s.players[String(rec.player)].cp));
+    const host = docHost();
+    const sent: Action[] = [];
+    mountPrompt(host, { ctx: hum, state: s, viewer: rec.player }, { onAction: (a) => sent.push(a) }, req);
+    assert.match(host.textContent ?? '', /Fight Next \(2 CP\)/);
+    assert.match(host.textContent ?? '', /Select a unit to fight next:/);
+    // Each row names its unit (Godot's NameLabel beside the button); clicking Godot's unit's button sends its USE.
+    const legends = [...host.querySelectorAll('legend')].map((l) => l.textContent);
+    assert.deepEqual(legends, req.options.map((o) => o.group));
+    const row = [...host.querySelectorAll('fieldset')].find((f) => f.querySelector('legend')?.textContent === mine.group)!;
+    (row.querySelector('button') as unknown as HTMLElement).click();
+    assert.deepEqual(sent, [mine.action]);
+    found++;
+  }
+  assert.equal(found, 2, 'both of cf_g01\'s recorded Counter-Offensives');
 });

@@ -36,6 +36,7 @@ import { unported } from '../unported.ts';
 import { logPhase, mctx, result } from './context.ts';
 import type { MCtx } from './context.ts';
 import { alive, effectiveEr, inErShapeAware, isZeroV, modelPos } from './geometry.ts';
+import { pxModelCache } from '../../rules/state-geometry.ts';
 import { ml, movementDefaults, setMl, SECTION } from './local.ts';
 import type { Dict } from './local.ts';
 import * as Mv from './moves.ts';
@@ -72,6 +73,7 @@ export const MOVEMENT_ACTIONS: readonly string[] = [
   'USE_FIRE_OVERWATCH',
   'DECLINE_FIRE_OVERWATCH',
   'APPLY_SAVES',
+  'ALLOCATE_SAVES',
   'USE_RAPID_INGRESS',
   'DECLINE_RAPID_INGRESS',
   'PLACE_RAPID_INGRESS_REINFORCEMENT',
@@ -92,6 +94,7 @@ const invalid = (...errors: string[]): Validation => ({ valid: false, errors });
 export function computeEngagementSnapshot(state: State): Dict {
   const out: Dict = {};
   const units = (state.units ?? {}) as Dict;
+  const px = pxModelCache();
   for (const uid of Object.keys(units)) {
     const u = units[uid] as Dict;
     if (isUnitDestroyedCheck(u)) continue;
@@ -111,7 +114,7 @@ export function computeEngagementSnapshot(state: State): Dict {
         for (const em of (eu.models ?? []) as Dict[]) {
           if (!alive(em)) continue;
           if (isZeroV(modelPos(em))) continue;
-          if (inErShapeAware(mo, em, effectiveEr())) {
+          if (inErShapeAware(mo, em, effectiveEr(), px)) {
             engaged.push(eid);
             found = true;
             break;
@@ -210,6 +213,7 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
   const snap = ml(state)._snap_saves ?? {};
   if (Object.keys(snap).length > 0) {
     if (type === 'APPLY_SAVES') return End.validateSnapApplySaves(m, action) as Validation;
+    if (type === 'ALLOCATE_SAVES') return End.validateSnapAllocateSaves(m, action) as Validation;
     if (!type.startsWith('DEBUG_')) return invalid(`Waiting for Player ${Math.trunc(Number(snap.defender ?? 0))} to allocate the FIRE OVERWATCH wounds (05.03)`);
   }
   const l = ml(state);
@@ -356,6 +360,8 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       return Adv.processDeclineCommandReroll(m, action);
     case 'APPLY_SAVES':
       return End.processSnapApplySaves(m, action);
+    case 'ALLOCATE_SAVES':
+      return End.processSnapAllocateSaves(m, action);
     case 'USE_RAPID_INGRESS':
       return End.processUseRapidIngress(m, action);
     case 'DECLINE_RAPID_INGRESS':

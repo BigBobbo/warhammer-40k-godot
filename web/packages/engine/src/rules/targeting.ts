@@ -35,6 +35,7 @@
 //            (11e 17.03 forbids engaged non-M/V targets for everyone; the 10e
 //            gate only covers friendly engagement and lets other enemies pass.)
 
+import { withEpochCaches } from '../core/epoch.ts';
 import { gdFormat, str } from '../compat/format.ts';
 import { isZero } from '../compat/f32.ts';
 import { gdRound } from '../compat/math.ts';
@@ -211,19 +212,35 @@ interface RangeVerdicts {
   hiddenAt: number;
 }
 
-function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps, memo: RangeVerdicts): boolean {
+/**
+ * Perf (not in Godot): one weapon's target-independent inputs to visibleWithMemo, kept for one
+ * getEligibleTargets call (same actor, same board): the profile's emptiness and name, its range
+ * with the codex Range bonus (range_bonus_inches / range_bonus hooks: pure, they read the actor
+ * and the profile only) and the [INDIRECT FIRE] test.
+ */
+interface WeaponVisInputs { empty: boolean; name: unknown; rangeIn: number; indirect: boolean }
+
+function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps, memo: RangeVerdicts, weaponInputs?: Map<string, WeaponVisInputs>): boolean {
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
   const target = get(units, targetUnitId, {}) as Dict;
-  const profile = deps.getWeaponProfile(weaponId, board);
-  if (isEmptyDict(actor) || isEmptyDict(target) || isEmptyDict(profile)) return false;
-  const rangeIn = rangeOf(profile, 12, actor, deps.env);
-  const indirect = hasIndirectFire(weaponId, board, deps);
+  let wi = weaponInputs?.get(weaponId);
+  if (wi === undefined) {
+    const profile = deps.getWeaponProfile(weaponId, board);
+    const empty = isEmptyDict(profile);
+    wi = empty || isEmptyDict(actor)
+      ? { empty: true, name: '', rangeIn: 0, indirect: false }
+      : { empty: false, name: get(profile, 'name', weaponId), rangeIn: rangeOf(profile, 12, actor, deps.env), indirect: hasIndirectFire(weaponId, board, deps) };
+    if (!isEmptyDict(actor)) weaponInputs?.set(weaponId, wi);
+  }
+  if (isEmptyDict(actor) || isEmptyDict(target) || wi.empty) return false;
+  const rangeIn = wi.rangeIn;
+  const indirect = wi.indirect;
   if (!indirect && Number.isFinite(rangeIn)) {
     if (rangeIn >= memo.visibleAt) return true;
     if (rangeIn <= memo.hiddenAt) return false;
   }
-  const visible = checkTargetVisibilityCore(actor, target, rangeIn, indirect, get(profile, 'name', weaponId), board, deps).visible;
+  const visible = checkTargetVisibilityCore(actor, target, rangeIn, indirect, wi.name, board, deps).visible;
   if (!indirect && Number.isFinite(rangeIn)) {
     if (visible) memo.visibleAt = Math.min(memo.visibleAt, rangeIn);
     else memo.hiddenAt = Math.max(memo.hiddenAt, rangeIn);
@@ -253,13 +270,20 @@ function loneOperativeBlocks(actorUnitId: string, targetUnitId: string, target: 
   return { blocked: false, minDist: 0, range: 0 };
 }
 
+/** getEligibleTargets' TS-only options (the agreed shape; a bare boolean means { keysOnly }). */
 export interface EligibleTargetsOptions {
+  /**
+   * For callers that read only WHICH targets are eligible (e.g. snap shooting): a target's weapon
+   * scan stops at its first visible weapon, so weapons_in_range holds that one weapon; the keys
+   * are unchanged.
+   */
+  keysOnly?: boolean;
   /**
    * The board the per-weapon visibility checks (checkTargetVisibility) read, when `board` is a
    * derived copy that differs from it only in what visibility never reads. Snap shooting
    * (attack/overwatch.ts) passes Godot's _snap_board_unengaged copy as `board` (flags.in_engagement
    * of the shooter's components; the loadout stamps its weapon queries write) and the live state
-   * here, so the visibility scans hit the tracked state's epoch memo (rules/visibility.ts).
+   * here, so the visibility scans hit the tracked state's caches.
    */
   visibilityBoard?: Dict;
 }
@@ -267,13 +291,25 @@ export interface EligibleTargetsOptions {
 /**
  * RulesEngine.get_eligible_targets(actor_unit_id, board, first_match_only,
  * only_target_ids): target id -> {weapons_in_range, unit_name,
- * in_engagement_range, is_bgnt}, in board order.
- * keysOnly (TS-only, for callers that read only which targets are eligible,
- * e.g. snap shooting): a target's weapon scan stops at its first visible
- * weapon, so weapons_in_range holds that one weapon; the keys are unchanged.
+ * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions
+ * (or a boolean: keysOnly, for back-compat).
  */
-export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, keysOnly = false, opts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
-  const visBoard = opts.visibilityBoard ?? board;
+export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}, legacyOpts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+  // The agreed shape is opts: EligibleTargetsOptions; a boolean there means keysOnly, and then the
+  // older 7th-argument options object (keysOnly, opts) is still honoured.
+  const o: EligibleTargetsOptions = typeof opts === 'boolean' ? { ...legacyOpts, keysOnly: opts } : opts;
+  const keysOnly = o.keysOnly === true;
+  // Perf (not in Godot): a READ-ONLY query, so the epoch caches (weapon profiles, visibility) stay on
+  // inside it even while the pipeline runs (core/epoch.ts withEpochCaches: an epoch bump on entry and
+  // on exit, so nothing cached before or after is shared; the epoch audit checks the region writes
+  // nothing but the lazy loadout stamps). The visibility board too when it is another object (snap
+  // targets: an unengaged copy for targeting, the live board for visibility).
+  const visBoard = o.visibilityBoard ?? board;
+  const run = () => getEligibleTargetsImpl(actorUnitId, board, deps, firstMatchOnly, onlyTargetIds, keysOnly, visBoard);
+  return withEpochCaches(board, () => (visBoard === board ? run() : withEpochCaches(visBoard, run)));
+}
+
+function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
@@ -284,6 +320,7 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
   const actorIsMV = isMonsterOrVehicle(actor);
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   const only = onlyTargetIds !== null && onlyTargetIds.length > 0 ? new Set(onlyTargetIds) : null;
+  const weaponInputs = new Map<string, WeaponVisInputs>();
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -326,7 +363,7 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
             if (!targetInEr) continue;
           } else if (!actorIsMV) continue;
         }
-        if (visibleWithMemo(actorUnitId, targetUnitId, weaponId, visBoard, deps, rangeMemo)) {
+        if (visibleWithMemo(actorUnitId, targetUnitId, weaponId, visBoard, deps, rangeMemo, weaponInputs)) {
           weaponsInRange.push(weaponId);
           if (firstMatchOnly || keysOnly) break;
         }

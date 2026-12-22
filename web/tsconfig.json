@@ -4,8 +4,10 @@
   "references": [
     { "path": "./packages/version" },
     { "path": "./packages/ai" },
+    { "path": "./packages/ai/tsconfig.e2e.json" },
     { "path": "./packages/sim" },
     { "path": "./packages/net" },
+    { "path": "./apps/game" },
     { "path": "./packages/whatif" },
     { "path": "./packages/board" },
     { "path": "./packages/ui-kit" },

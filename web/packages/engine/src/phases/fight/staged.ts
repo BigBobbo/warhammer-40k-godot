@@ -32,6 +32,7 @@ import { FIGHT, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, tr
 import type { Result } from './flow.ts';
 import { createResult, fightAttackerIsAi, finishFightActivation } from './flow.ts';
 import { fodIntercept } from './kill.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 function emitDice(rt: FightRt, blocks: unknown[]): void {
   for (const db of blocks) rt.tx.emit({ type: 'dice_rolled', phase: FIGHT, dice: db as Dict });
@@ -39,7 +40,7 @@ function emitDice(rt: FightRt, blocks: unknown[]): void {
 
 function savesRequired(rt: FightRt, list: Dict[]): void {
   const defender = gdInt(get(rt.unit(String(get(list[0] ?? {}, 'target_unit_id', ''))), 'owner', 0));
-  rt.tx.emit({ type: 'decision_required', kind: 'saves', player: defender, data: { save_data_list: structuredClone(list), melee: true } });
+  rt.tx.emit({ type: 'decision_required', kind: 'saves', player: defender, data: { save_data_list: cloneStructured(list), melee: true } });
 }
 
 // ── interactive (one shot hits + wounds) ───────────────────────────────
@@ -54,7 +55,7 @@ export function processRollDiceInteractive(rt: FightRt, meleeAction: Dict): Resu
   if (sdl.length === 0) {
     rt.debug('[FightPhase] P0-58: No wounds caused in interactive melee — skipping saves');
     rt.L.confirmed_attacks = [];
-    rt.log(`Melee combat resolved for ${rt.L.active_fighter_id} (no wounds)`);
+    rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (no wounds)`);
     const final = createResult(true, (result.diffs ?? []) as Change[], '', { log_text: String(get(result, 'log_text', '')) });
     if (Object.prototype.hasOwnProperty.call(result, 'dice')) final.dice = result.dice;
     return finishFightActivation(rt, final);
@@ -62,7 +63,7 @@ export function processRollDiceInteractive(rt: FightRt, meleeAction: Dict): Resu
   rt.L.pending_melee_save_data = sdl;
   rt.L.pending_melee_hit_wound_result = result;
   rt.L.awaiting_melee_saves = true;
-  rt.debug(`[FightPhase] P0-58: MELEE SAVES_REQUIRED — ${sdl.length} save data entr${sdl.length === 1 ? 'y' : 'ies'}`);
+  rt.debug(() => `[FightPhase] P0-58: MELEE SAVES_REQUIRED — ${sdl.length} save data entr${sdl.length === 1 ? 'y' : 'ies'}`);
   savesRequired(rt, sdl);
   rt.log('Awaiting defender wound allocation for melee combat...');
   const pause = createResult(true, (result.diffs ?? []) as Change[], '', { awaiting_melee_saves: true, log_text: String(get(result, 'log_text', '')) });
@@ -76,7 +77,7 @@ export function processRollDiceInteractive(rt: FightRt, meleeAction: Dict): Resu
 /** _staged_fight_begin */
 export function stagedFightBegin(rt: FightRt, interactiveSaves: boolean): Result {
   rt.L.staged_fight_state = {
-    assignments: structuredClone(rt.L.confirmed_attacks),
+    assignments: cloneStructured(rt.L.confirmed_attacks),
     current_index: 0,
     stage: '',
     hit_context: {},
@@ -87,7 +88,7 @@ export function stagedFightBegin(rt: FightRt, interactiveSaves: boolean): Result
     total_casualties: 0,
     completed: [],
   };
-  rt.log(`Starting staged fight resolution (${(rt.L.staged_fight_state.assignments as unknown[]).length} weapon assignment(s))`);
+  rt.log(() => `Starting staged fight resolution (${(rt.L.staged_fight_state.assignments as unknown[]).length} weapon assignment(s))`);
   return stagedRollHits(rt, []);
 }
 
@@ -113,7 +114,7 @@ function stagedRollHits(rt: FightRt, carry: Change[]): Result {
     const tid = String(get(assignments[idx], 'target', ''));
     if (tid !== '' && !targetDestroyed(rt, tid)) break;
     const wn = String(get(profileOf(rt.attackEnv, String(get(assignments[idx], 'weapon', '')), rt.state), 'name', get(assignments[idx], 'weapon', '')));
-    rt.log(`Skipped ${wn} — target destroyed`);
+    rt.log(() => `Skipped ${wn} — target destroyed`);
     idx += 1;
     st.current_index = idx;
   }
@@ -143,7 +144,7 @@ function stagedRollHits(rt: FightRt, carry: Change[]): Result {
   st.wound_context = {};
   st.save_data_list = [];
   const canReroll = fightRerollAvailable(rt) && !truthy(get(hc, 'is_torrent', false)) && ((get(hc, 'hit_rolls', []) ?? []) as unknown[]).length > 0;
-  rt.log(`Weapon ${idx + 1} of ${assignments.length} hit roll complete — awaiting attacker to continue to wound roll`);
+  rt.log(() => `Weapon ${idx + 1} of ${assignments.length} hit roll complete — awaiting attacker to continue to wound roll`);
   return createResult(true, carry, '', {
     staged_pause: 'hits', current_weapon_index: idx, total_weapons: assignments.length, weapon_name: weaponName, target_name: targetName, unit_name: fighterName,
     reroll_available: canReroll, hit_rolls: get(hc, 'hit_rolls', []), hits: get(hc, 'hits', 0), dice: get(hres, 'dice', []),
@@ -172,7 +173,7 @@ export function stagedContinueToWounds(rt: FightRt): Result {
   const canReroll = fightRerollAvailable(rt) && ((get(wc, 'wound_evals', []) ?? []) as unknown[]).length > 0;
   const sdl = (get(wres, 'save_data_list', []) ?? []) as Dict[];
   const wounds = sdl.length > 0 ? gdInt(get(sdl[0], 'wounds_to_save', get(wres, 'wounds_caused', 0))) : gdInt(get(wres, 'wounds_caused', 0));
-  rt.log(`Weapon ${idx + 1} of ${assignments.length} wound roll complete — awaiting attacker to continue to saving throws`);
+  rt.log(() => `Weapon ${idx + 1} of ${assignments.length} wound roll complete — awaiting attacker to continue to saving throws`);
   return createResult(true, [], '', { staged_pause: 'wounds', current_weapon_index: idx, total_weapons: assignments.length, reroll_available: canReroll, wounds, dice: get(wres, 'dice', []) });
 }
 
@@ -232,7 +233,7 @@ function stagedFinish(rt: FightRt, changes: Change[]): Result {
   for (const a of (rt.L.staged_fight_state.assignments ?? []) as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, casualties: rt.L.staged_fight_state.total_casualties } });
   rt.L.staged_fight_state = {};
   rt.L.confirmed_attacks = [];
-  rt.log(`Melee combat resolved for ${rt.L.active_fighter_id} (staged)`);
+  rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (staged)`);
   return finishFightActivation(rt, createResult(true, changes, '', { log_text: `Melee combat resolved for ${fname}` }));
 }
 
@@ -317,7 +318,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
       allDiffs.push(...r.diffs);
       total += gdInt(get(r.batch ?? {}, 'casualties', 0));
       saveBlocks.push(...((get(r.batch ?? {}, 'dice', []) ?? []) as Dict[]));
-      rt.log(`Melee saves for ${String(get(sd, 'target_unit_name', 'Unknown'))}: ${gdInt(get(r.batch ?? {}, 'casualties', 0))} casualties (11e allocation)`);
+      rt.log(() => `Melee saves for ${String(get(sd, 'target_unit_name', 'Unknown'))}: ${gdInt(get(r.batch ?? {}, 'casualties', 0))} casualties (11e allocation)`);
     }
   }
   for (const b of saveBlocks) rt.L.dice_log.push(b);
@@ -329,14 +330,14 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
     rt.L.pending_melee_hit_wound_result = {};
     st.total_casualties = gdInt(st.total_casualties) + total;
     st.stage = '';
-    rt.log(`Staged melee saves applied (${total} casualties) — continuing sequence`);
+    rt.log(() => `Staged melee saves applied (${total} casualties) — continuing sequence`);
     return stagedAssignmentComplete(rt, allDiffs);
   }
   rt.L.awaiting_melee_saves = false;
   rt.L.pending_melee_save_data = [];
   rt.L.pending_melee_hit_wound_result = {};
   rt.L.confirmed_attacks = [];
-  rt.log(`Melee combat resolved for ${rt.L.active_fighter_id} (interactive saves)`);
+  rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (interactive saves)`);
   return finishFightActivation(rt, createResult(true, allDiffs, '', { log_text: `Melee saves applied — ${total} casualties`, dice: saveBlocks }));
 }
 
@@ -358,7 +359,7 @@ export function processBatchFightActions(rt: FightRt, action: Dict, validate: Su
     if (!v.valid) {
       const errs = v.errors ?? [];
       const text = errs.length > 0 ? errs.join(', ') : 'Action not allowed';
-      rt.log(`Fight batch rejected at step ${i} (${String(sub.type)}): ${text}`);
+      rt.log(() => `Fight batch rejected at step ${i} (${String(sub.type)}): ${text}`);
       return { success: false, error: text, errors: errs };
     }
     const r = process(rt, sub);
@@ -368,9 +369,9 @@ export function processBatchFightActions(rt: FightRt, action: Dict, validate: Su
     rt.flush();
     if (hasPendingStratagemWindow(rt.state)) {
       const wid = String(get(getPendingStratagemWindow(rt.state), 'window_id', ''));
-      rt.log(`Fight batch paused after step ${i} (${String(sub.type)}) — stratagem window ${wid} pending for Player ${getPendingStratagemWindowDecider(rt.state)}; ${subs.length - i - 1} sub-action(s) dropped`);
+      rt.log(() => `Fight batch paused after step ${i} (${String(sub.type)}) — stratagem window ${wid} pending for Player ${getPendingStratagemWindowDecider(rt.state)}; ${subs.length - i - 1} sub-action(s) dropped`);
       if (wid === 'enemy_targets_unit_fight' && i + 1 < subs.length) {
-        rt.L._window_deferred_batch = { window_id: wid, player: gdInt(get(action, 'player', 0)), actions: structuredClone(subs.slice(i + 1)) };
+        rt.L._window_deferred_batch = { window_id: wid, player: gdInt(get(action, 'player', 0)), actions: cloneStructured(subs.slice(i + 1)) };
       }
       break;
     }
@@ -385,7 +386,7 @@ export function resumeAfterEnemyTargetsFightWindow(rt: FightRt, validate: SubVal
   rt.L._window_deferred_batch = {};
   const actions = (get(deferred, 'actions', []) ?? []) as Dict[];
   if (String(get(deferred, 'window_id', '')) === 'enemy_targets_unit_fight' && actions.length > 0) {
-    rt.log(`enemy_targets_unit_fight answered — resuming the held fight batch (${actions.length} sub-action(s))`);
+    rt.log(() => `enemy_targets_unit_fight answered — resuming the held fight batch (${actions.length} sub-action(s))`);
     return processBatchFightActions(rt, { type: 'BATCH_FIGHT_ACTIONS', sub_actions: actions, player: gdInt(get(deferred, 'player', 0)) }, validate, process);
   }
   return createResult(true, []);

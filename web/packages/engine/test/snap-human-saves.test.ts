@@ -119,7 +119,7 @@ test('FIRE OVERWATCH with a human defender: the pause and every APPLY_SAVES batc
   assert.ok(tally.paused > 0 && tally.immediate > 0 && tally.rerolls > 0 && tally.multi > 0, 'every path reached');
 });
 
-test('a human-seat game allocates FIRE OVERWATCH wounds through dispatch (END_MOVEMENT pauses, APPLY_SAVES per batch, then SHOOTING)', () => {
+function humanSnapPause(): { ctx: ReturnType<typeof createContext>; s: Obj; active: number; endEvents: Obj[] } {
   // cus11e_c5_reactive: the active player's GRETCHIN are snap-shot by the reacting Caladius (an AI
   // seat) at the end of the Movement phase; the active player is human and allocates the wounds.
   const r = loadSave(readFileSync(new URL('tests/saves/cus11e_c5_reactive.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Obj;
@@ -146,6 +146,11 @@ test('a human-seat game allocates FIRE OVERWATCH wounds through dispatch (END_MO
   assert.ok(end.success, end.error);
   assert.equal(asked, 1, 'the AI used FIRE OVERWATCH');
   assert.equal(Number(s.meta.phase), Phase.MOVEMENT, 'the phase waits for the human defender');
+  return { ctx, s, active, endEvents: end.events as unknown as Obj[] };
+}
+
+test('a human-seat game allocates FIRE OVERWATCH wounds through dispatch (END_MOVEMENT pauses, APPLY_SAVES per batch, then SHOOTING)', () => {
+  const { ctx, s, active } = humanSnapPause();
   let batches = 0;
   const gretchinBefore = (s.units.U_GRETCHIN_C.models as Obj[]).filter((x) => x.alive !== false).length;
   // Other actions are refused while the defender owes the allocation.
@@ -168,4 +173,70 @@ test('a human-seat game allocates FIRE OVERWATCH wounds through dispatch (END_MO
   assert.deepEqual(ml(s)._snap_saves ?? {}, {});
   const gretchinAfter = (s.units.U_GRETCHIN_C.models as Obj[]).filter((x) => x.alive !== false).length;
   assert.ok(gretchinAfter <= gretchinBefore);
+});
+
+test('the human defender can answer each FIRE OVERWATCH save batch with ALLOCATE_SAVES (engine allocation), = APPLY_SAVES of the same allocation', () => {
+  const { ctx, s, active } = humanSnapPause();
+  const reactor = 3 - active;
+  // Only the defender, and only while a batch waits.
+  assert.equal(dispatch(ctx, cloneValue(s), { type: 'ALLOCATE_SAVES', player: reactor, payload: {} }).success, false, 'the reactor cannot allocate');
+  let batches = 0;
+  while (Number(s.meta.phase) === Phase.MOVEMENT) {
+    // Twin: the same allocation (the same seed stream) applied as the overlay's APPLY_SAVES.
+    const twin = cloneValue(s);
+    const action = { type: 'ALLOCATE_SAVES', player: active, payload: {} };
+    const counter = (ctx.seeds as SeedSource).counter;
+    const twinSeeds = new SeedSource({ testModeSeed: 515, counter });
+    const pending = (ml(twin).pending_save_data ?? []) as Obj[];
+    const al = resolveAllocateSaves({ ctx, state: cloneValue(twin) }, pending[0] as never, active, {}, cloneValue(twin), twinSeeds.forAction(action as never));
+    assert.ok(al.success, (al.errors ?? []).join('; '));
+    const summary = { ...cloneValue(al.batch as Obj), diffs: cloneValue(al.diffs) };
+    const res = dispatch(ctx, s, action as never);
+    assert.ok(res.success, res.error);
+    const twinCtx = { ...ctx, seeds: twinSeeds };
+    const tr = dispatch(twinCtx as never, twin, { type: 'APPLY_SAVES', player: active, payload: { save_results_list: [summary] } });
+    assert.ok(tr.success, tr.error);
+    // Identical but for the phase log's record of the action itself (the action as sent).
+    const strip = (x: Obj): Obj => ({ ...x, phase_log: (x.phase_log as Obj[]).map((e) => ({ ...e, type: undefined, payload: undefined })) });
+    assert.deepEqual(strip(s), strip(twin), `batch ${batches + 1}: ALLOCATE_SAVES = APPLY_SAVES of the same allocation`);
+    batches++;
+    assert.ok(batches <= 8);
+  }
+  assert.ok(batches >= 1);
+  assert.equal(Number(s.meta.phase), Phase.SHOOTING, 'the Movement phase completed after the allocation');
+  assert.deepEqual(ml(s)._snap_saves ?? {}, {});
+  // Outside a snap shot ALLOCATE_SAVES is not a Movement action.
+  const r = loadSave(readFileSync(new URL('tests/saves/cus11e_c5_reactive.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Obj;
+  const idle: Obj = cloneValue(r.state);
+  idle.meta.phase = Phase.MOVEMENT;
+  assert.ok(startPhase(ctx, idle).success);
+  assert.equal(dispatch(ctx, idle, { type: 'ALLOCATE_SAVES', player: active, payload: {} }).success, false);
+});
+
+test('the human defender\'s saves decision is surfaced as in Shooting: saves_required (decider) + pending_save_data, answered by ALLOCATE_SAVES (incl. the room\'s auto-timeout form)', () => {
+  const { ctx, s, active, endEvents } = humanSnapPause();
+  // MovementPhase.saves_required (Godot's signal): the room opens a `saves` decision for the decider from it.
+  const sr = endEvents.filter((e) => e.type === 'phase_signal' && e.name === 'saves_required');
+  assert.equal(sr.length, 1, JSON.stringify(endEvents.map((e) => e.name ?? e.type)));
+  assert.equal(Number(sr[0].data.decider), active, 'the decider is the human defender');
+  assert.equal((sr[0].data.save_data_list as Obj[]).length, 1);
+  let batches = 0;
+  while (Number(s.meta.phase) === Phase.MOVEMENT) {
+    // The decision stays open while a phase_state section holds pending_save_data.
+    assert.equal(((s.phase_state?.movement?.pending_save_data ?? []) as Obj[]).length, 1, 'phase_state.movement.pending_save_data holds the waiting batch');
+    // TS-only: MOVEMENT's availableActions offers only the defender's ALLOCATE_SAVES (mirror of Shooting's lock), and it validates.
+    const offered = (ctx.registry.get(Phase.MOVEMENT) as unknown as { availableActions: (c: unknown, st: Obj) => Obj[] }).availableActions(ctx, cloneValue(s));
+    assert.deepEqual(offered.map((a) => [a.type, a.player]), [['ALLOCATE_SAVES', active]]);
+    assert.equal(ctx.registry.get(Phase.MOVEMENT)!.validate(ctx, s, offered[0] as never).valid, true);
+    // The room's timeout answer: { type: ALLOCATE_SAVES, player, payload: {}, auto_timeout: true }.
+    const r = dispatch(ctx, s, { type: 'ALLOCATE_SAVES', player: active, payload: {}, auto_timeout: true } as never);
+    assert.ok(r.success, r.error);
+    batches++;
+    if (Number(s.meta.phase) === Phase.MOVEMENT) {
+      const next = (r.events as unknown as Obj[]).filter((e) => e.type === 'phase_signal' && e.name === 'saves_required');
+      assert.equal(next.length, 1, 'every further batch re-emits saves_required');
+    }
+    assert.ok(batches <= 8);
+  }
+  assert.equal(Number(s.meta.phase), Phase.SHOOTING);
 });
