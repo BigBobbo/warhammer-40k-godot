@@ -12,6 +12,8 @@
 //   rng_counter_mismatch  engine mode: the test-seed RNG counter differs from the
 //                     one Godot recorded at that hash point (earliest dice divergence, §6 N1)
 //   segment_setup     segment replay only: Godot's state before the segment could not be rebuilt
+//   window_decision   engine mode: the engine opened a different AI stratagem window
+//                     than the one Godot recorded next (ScriptedWindowDecider)
 //   unported_rule     a handler reached a rule of an unported checklist item
 //                     (UnportedRuleError: attachments/transports 2.5, windows 2.8, ...)
 //
@@ -37,8 +39,9 @@ import { recordedContext } from './recorded.ts';
 import type { RecordedPlayback } from './recorded.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
 import { UnportedRuleError } from '../phases/unported.ts';
+import { WindowDecisionDivergence } from '../engine/windows/decider.ts';
 
-export type StopReason = 'no_handler' | 'unported_action' | 'unported_rule' | 'rng_counter_mismatch' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch' | 'segment_setup';
+export type StopReason = 'no_handler' | 'unported_action' | 'unported_rule' | 'rng_counter_mismatch' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch' | 'segment_setup' | 'window_decision';
 
 export interface ReplayStop {
   /** Action index (-1 before the first action). */
@@ -310,6 +313,7 @@ export function drive(spec: DriveSpec): DriveResult {
         res = dispatch(ctx, state, unrecorded, { observer });
       } catch (e) {
         if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
+        if (e instanceof WindowDecisionDivergence) return stopAt(steps[cursor], 'window_decision', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
         throw e;
       }
       if (!res.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} inferred ${after} was refused: ${res.error ?? res.failure}`);
@@ -338,11 +342,21 @@ export function drive(spec: DriveSpec): DriveResult {
     } else {
       let entered: DispatchResult;
       const from = phaseName(Number(state.meta.phase));
+      // Entering by completing the phase in meta.phase: when Godot completed it with an
+      // action it never recorded (PhaseHandler.unrecordedCompletion), run that action.
+      const leaving = spec.entry === 'complete' && mode === 'engine' ? ctx.registry.get(Number(state.meta.phase)) : undefined;
+      const unrecorded = leaving?.unrecordedCompletion?.(ctx, state, (steps[cursor].batches ?? []).flatMap((b) => b.changes)) ?? null;
       try {
-        entered = spec.entry === 'start' ? startPhase(ctx, state, { observer }) : completeCurrentPhase(ctx, state, { observer });
+        if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
+        else if (unrecorded !== null) {
+          entered = dispatch(ctx, state, unrecorded, { observer });
+          if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
+          report.inferredActions = (report.inferredActions ?? 0) + 1;
+        } else entered = completeCurrentPhase(ctx, state, { observer });
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
         if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(steps[cursor], 'unported_rule', e.message);
+        if (e instanceof WindowDecisionDivergence) return cursor > end ? result : stopAt(steps[cursor], 'window_decision', e.message);
         throw e;
       }
       if (playbackProblem() || mismatch) return stopAt(mismatch!.step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
@@ -370,6 +384,7 @@ export function drive(spec: DriveSpec): DriveResult {
       res = dispatch(ctx, state, action, { observer });
     } catch (e) {
       if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(step, 'unported_rule', e.message);
+      if (e instanceof WindowDecisionDivergence) return cursor > end ? result : stopAt(step, 'window_decision', e.message);
       throw e;
     }
     if (!res.success) {

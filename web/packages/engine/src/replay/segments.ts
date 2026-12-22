@@ -47,6 +47,7 @@ import { sanitizeForJson } from '../state/serializer.ts';
 import { EXTENDED_HASH_KEYS, HASH_META_EXCLUDE, EXTENDED_HASH_TS_ONLY } from '../state/hash.ts';
 import { Phase, phaseName } from '../state/schema.ts';
 import { engineContextFor } from './engine-context.ts';
+import { engineRegistry } from './registry.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
@@ -237,9 +238,27 @@ function decisionCursor(source: ReplaySource, prevStep: number): number | undefi
   return prevStep < 0 ? 0 : source.steps[prevStep].aiWindowDecisionsAt;
 }
 
+/**
+ * The first AI window decision the engine answers when the phase being LEFT
+ * has no handler: the windows Godot answered in the transition for that phase
+ * (e.g. command_phase_main as COMMAND ended; next_action_index points past
+ * them) are skipped, since nothing will open them. With a handler the leaving
+ * phase's unrecorded completion runs and answers them (entry.aiWindowDecisionCursor).
+ */
+export function entryDecisionCursor(source: ReplaySource, entry: SegmentEntry, phase: number, leavingHasHandler: boolean): number | undefined {
+  const cur = entry.aiWindowDecisionCursor;
+  if (leavingHasHandler || cur === undefined || source.aiWindowDecisions === undefined) return cur;
+  const upTo = source.steps[entry.enterStep].aiWindowDecisionsAt ?? cur;
+  let c = cur;
+  while (c < upTo && Number(source.aiWindowDecisions[c]?.phase_type) !== phase) c++;
+  return c;
+}
+
 function defaultCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
-  return engineContextFor(source, { seeds }, { windowDecisionCursor: entry.aiWindowDecisionCursor ?? 0 });
+  const phase = Number(source.steps[entry.enterStep].phase);
+  const leaving = engineRegistry().get(entry.fromPhase) !== undefined;
+  return engineContextFor(source, { seeds }, { windowDecisionCursor: entryDecisionCursor(source, entry, phase, leaving) ?? 0 });
 }
 
 /**
