@@ -87,3 +87,48 @@ for (const section of ['until_wounds', 'staged_reroll', 'melee_interactive', 'me
     assert.deepEqual(failures.slice(0, 3), [], `${failures.length} of ${cases.length} ${section} cases differ`);
   });
 }
+
+test('mid-attack save: the staged programs give the same results when every pause payload goes through phase_state as JSON', () => {
+  const failures: string[] = [];
+  const cases = (G.cases as O[]).filter((c) => c.section === 'staged_reroll' || c.section === 'melee_staged');
+  for (const c of cases) {
+    try {
+      const board = cloneValue(c.input.board) as O;
+      const env = caseEnv(c, board);
+      const rec = recording(new GodotRng(BigInt(c.seed)));
+      const action = cloneValue(c.input.action) as O;
+      const melee = c.section === 'melee_staged';
+      let pending: O | null = null;
+      for (let i = 0; i < c.steps.length; i++) {
+        const s = c.steps[i];
+        let got: O;
+        switch (s.call) {
+          case 'resolve_shoot_hits':
+          case 'resolve_melee_hits':
+            got = melee ? A.resolveMeleeHits(env, action, board, rec.rng) : A.resolveShootHits(env, action, board, rec.rng);
+            pending = A.pauseAttack(A.pauseAfterHits(got, melee))[0].value as O;
+            break;
+          case 'reroll_hit_die':
+            got = A.rerollHitDie(pending!.hit_context, s.args[0], rec.rng);
+            if (got.success) pending = A.pauseAttack(A.pauseAfterHits(got, melee))[0].value as O; // a refused re-roll keeps the pause
+            break;
+          case 'resolve_shoot_wounds':
+          case 'resolve_melee_wounds':
+            got = melee ? A.resolveMeleeWounds(env, pending!.hit_context, board, rec.rng) : A.resolveShootWounds(env, pending!.hit_context, board, rec.rng);
+            pending = A.pauseAttack(A.pauseAfterWounds(got, melee))[0].value as O;
+            break;
+          case 'reroll_wound_die':
+            got = A.rerollWoundDie(env, pending!.wound_context, s.args[0], board, rec.rng);
+            break;
+          default:
+            throw new Error(s.call);
+        }
+        assert.deepEqual(plain(got), s.result, `${c.key}: step ${i} ${s.call}`);
+      }
+      assert.deepEqual(rec.calls, c.rng.calls, `${c.key}: draws`);
+    } catch (e) {
+      failures.push(String((e as Error).message).split('\n').slice(0, 20).join('\n'));
+    }
+  }
+  assert.deepEqual(failures.slice(0, 3), [], `${failures.length} of ${cases.length} cases differ after a JSON round trip`);
+});
