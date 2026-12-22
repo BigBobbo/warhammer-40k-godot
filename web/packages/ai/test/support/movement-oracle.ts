@@ -42,9 +42,11 @@ import { movementDiagnostics } from '../../src/phases/movement.ts';
 import { evaluateRapidIngress } from '../../src/phases/movement-reactive.ts';
 import { handleFailedReinforcement } from '../../src/driver/reinforcement-fallback.ts';
 import { buildPrimaryAwareness, buildSecondaryAwareness } from '../../src/eval/awareness.ts';
+import { movementPlugin } from '../../src/phases/movement-plugin.ts';
+import type { DriverHandle } from '../../src/driver/interfaces.ts';
 import type { Dict } from '../../src/gd.ts';
 import { vec } from '@w40k/engine/compat';
-import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
+import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
 import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bundles are untyped JSON
@@ -72,6 +74,11 @@ export function isMovementDecision(a: Obj): boolean {
   }
   if (t === 'DISEMBARK_UNIT' || t === 'CONFIRM_DISEMBARK' || t === 'CANCEL_KUNNIN_INFILTRATOR') return '_ai_description' in a;
   return false;
+}
+
+/** AIPlayer's failed-move fallback (movementPlugin.failures): a decided BEGIN_* Godot's phase rejected (so unrecorded) becomes this. */
+export function isFailedMoveFallback(a: Obj): boolean {
+  return a.type === 'REMAIN_STATIONARY' && String(a._ai_description ?? '').endsWith('remained stationary — movement failed');
 }
 
 export interface MoveCheck {
@@ -170,6 +177,7 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
   for (const uid of Object.keys(units)) {
     const u = units[uid];
     if (Number(u.owner) !== player) continue;
+    if (unitDestroyed(u)) continue; // BasePhase.get_units_for_player skips destroyed units
     const embarked = u.embarked_in !== null && u.embarked_in !== undefined;
     if (Number(u.status) !== DEPLOYED_STATUS && !embarked) continue;
     if (u.attached_to !== null && u.attached_to !== undefined) continue;
@@ -186,7 +194,7 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
   let incomplete = false;
   for (const uid of Object.keys(units)) {
     const u = units[uid];
-    if (Number(u.owner) !== player) continue;
+    if (Number(u.owner) !== player || unitDestroyed(u)) continue;
     if (u.flags?.movement_active && !u.flags?.moved) {
       incomplete = true;
       actions.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid }, { type: 'RESET_UNIT_MOVE', actor_unit_id: uid });
@@ -213,6 +221,13 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
   return filtered;
 }
 
+/** BasePhase._is_unit_destroyed_check: no models, or every model dead. */
+function unitDestroyed(u: Obj): boolean {
+  const models = (u.models ?? []) as Obj[];
+  if (models.length === 0) return true;
+  return !models.some((m) => m.alive ?? true);
+}
+
 const DEPLOYED_STATUS = 2;
 const GEN = join(REPLAY_DIR, '..', '..', '..', 'src', 'data', 'generated');
 /** ctx.data.stratagems (StratagemManager's tables) for the engine context the AI queries. */
@@ -231,6 +246,10 @@ export interface MovementOracleOptions {
   rounds?: readonly number[];
   /** Skip the command-phase awareness stand-in (awareness then comes from the movement fallback build). */
   noCommandAwareness?: boolean;
+  /** Diagnostics: called with the state the command-phase awareness was built from. */
+  onCommandAwareness?: (st: State, round: number, player: number) => void;
+  /** Diagnostics: called right before each movement decide(). */
+  beforeDecide?: (c: AiContext, index: number, player: number) => void;
   /** Diagnostics: called after each movement decide() with the context it used. */
   inspect?: (c: AiContext, check: MoveCheck, recorded: Obj) => void;
   /** Keep each TS decision on its check (diagnostics). */
@@ -297,13 +316,14 @@ const COMMAND_EARLY = new Set(['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL', '
  * the early returns — the decision that becomes the first non-early command
  * action, or END_COMMAND (a phase step in the bundle, hence the exit hook).
  */
-function commandAwareness(mem: AiMemory, data: AiData, engCtx: EngineContext, st: State, built: Set<string>): void {
+function commandAwareness(mem: AiMemory, data: AiData, engCtx: EngineContext, st: State, built: Set<string>, opts: MovementOracleOptions): void {
   const s = st as Obj;
   const player = Number(s.meta.active_player);
   const round = Number(s.meta.battle_round ?? 1);
   const key = `${round}:${player}`;
   if (built.has(key)) return;
   built.add(key);
+  opts.onCommandAwareness?.(st, round, player);
   invalidatePhaseCaches(mem, Phase.COMMAND, s, player);
   const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state: st });
   const snap = cloneValue(st) as Obj;
@@ -337,7 +357,7 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
     if (h !== undefined) {
       const origExit = h.exit;
       h.exit = (ctx: EngineContext, st: State, tx: unknown) => {
-        commandAwareness(mem, data, engCtx, st, built);
+        commandAwareness(mem, data, engCtx, st, built, opts);
         return origExit(ctx, st, tx);
       };
     }
@@ -353,13 +373,19 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
     const phaseKey = `${round}:${player}:${phase}`;
     if (phaseKey !== lastPhaseKey) {
       lastPhaseKey = phaseKey;
+      onPhaseChangedResets(mem);
       invalidatePhaseCaches(mem, phase, st, player);
     }
     if (!opts.noCommandAwareness && phase === Phase.COMMAND && !COMMAND_EARLY.has(String(recorded.type)) && !String(recorded.stratagem_id ?? '').startsWith('insane_bravery')) {
-      commandAwareness(mem, data, engCtx, state, built);
+      commandAwareness(mem, data, engCtx, state, built, opts);
     }
     if (phase === Phase.MOVEMENT && recorded.type === 'USE_RAPID_INGRESS' && (opts.rounds === undefined || opts.rounds.includes(round))) {
       result.checks.push(checkRapidIngress(mem, data, engCtx, state, round, step.actionIndex!, recorded, opts));
+    }
+    if (phase === Phase.MOVEMENT && isFailedMoveFallback(recorded) && (opts.rounds === undefined || opts.rounds.includes(round))) {
+      const check = checkFailedMove(mem, data, engCtx, state, round, player, step.actionIndex!, recorded, opts);
+      result.checks.push(check);
+      if (opts.stopAtFirstFailure && !check.fullOk) return result;
     }
     if (phase === Phase.MOVEMENT && isMovementDecision(recorded) && (opts.rounds === undefined || opts.rounds.includes(round))) {
       const check = checkOne(mem, data, engCtx, state, round, player, step.actionIndex!, recorded, opts, followUps(b.actions as Obj[], step.actionIndex!));
@@ -375,11 +401,76 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
   return result;
 }
 
+/**
+ * A recorded failed-move fallback: the decision Godot made there was rejected by
+ * its MovementPhase (unrecorded). decide() must pick a BEGIN_* for that unit,
+ * the engine's movement phase must reject it, and AIPlayer's failure branch
+ * (movementPlugin.failures: intent cleared, REMAIN_STATIONARY) must produce the
+ * recorded action.
+ */
+function checkFailedMove(mem: AiMemory, data: AiData, engCtx: EngineContext, state: State, round: number, player: number, index: number, recorded: Obj, opts: MovementOracleOptions): MoveCheck {
+  const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state, log: opts.log, debug: opts.debug });
+  opts.ports?.(c);
+  const unit = String(recorded.actor_unit_id ?? '');
+  const base: MoveCheck = { index, round, player, type: 'REMAIN_STATIONARY (movement failed)', unit, typeOk: false, destsOk: false, fullOk: false, stagingOk: null, stagingDetail: '', detail: '', error: null };
+  let decision: Obj;
+  opts.beforeDecide?.(c, index, player);
+  try {
+    decision = decideWithReinforcementFailures(c, engCtx, state, player, recorded);
+  } catch (e) {
+    base.error = `${(e as Error).name}: ${(e as Error).message}`;
+    base.detail = base.error;
+    return base;
+  }
+  if (opts.keepDecisions) base.decision = decision;
+  const mineUnit = String(decision.actor_unit_id ?? '');
+  base.typeOk = ['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(String(decision.type)) && mineUnit === unit;
+  if (!base.typeOk) {
+    base.detail = `ts ${decision.type} ${mineUnit} vs godot a rejected BEGIN_* of ${unit} — ts: ${String(decision._ai_description ?? '').slice(0, 200)}`;
+    return base;
+  }
+  // The engine's MovementPhase must refuse it (seed counter restored: a refusal draws nothing Godot kept).
+  const counter = engCtx.seeds.counter;
+  const sent = cloneValue(decision) as Obj;
+  sent.player = player;
+  const r = dispatch(engCtx, cloneValue(state), sent as Action);
+  engCtx.seeds.counter = counter;
+  if (r.success) {
+    base.detail = `engine accepted ${decision.type} ${unit}, Godot rejected it`;
+    return base;
+  }
+  base.destsOk = true;
+  // AIPlayer's failure branch, as the driver runs it (movementPlugin.failures).
+  const submitted: Obj[] = [];
+  const drv: DriverHandle = {
+    c, engine: engCtx, state,
+    submit: (a) => {
+      submitted.push(a as Obj);
+      return { success: true };
+    },
+    snapshot: () => cloneValue(state) as Obj,
+    available: () => movementAvailableActions(engCtx, state),
+    requestEvaluation: () => undefined,
+  };
+  const failure = movementPlugin.failures?.[String(decision.type)];
+  if (failure === undefined) {
+    base.detail = `movementPlugin has no failure handler for ${decision.type}`;
+    return base;
+  }
+  failure(drv, player, sent, { success: false, error: r.error });
+  const fb = submitted.length === 1 ? submitted[0] : null;
+  const diff = fb === null ? `failure handler submitted ${submitted.length} actions` : diffKeys(fb, recorded);
+  base.fullOk = diff === '';
+  base.detail = base.fullOk ? `rejected: ${r.error ?? ''}` : diff;
+  return base;
+}
+
 function checkOne(mem: AiMemory, data: AiData, engCtx: EngineContext, state: State, round: number, player: number, index: number, recorded: Obj, opts: MovementOracleOptions, follow: Obj[]): MoveCheck {
   const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state, log: opts.log, debug: opts.debug });
   opts.ports?.(c);
   const base: MoveCheck = { index, round, player, type: String(recorded.type), unit: String(recorded.actor_unit_id ?? recorded.unit_id ?? ''), typeOk: false, destsOk: false, fullOk: false, stagingOk: null, stagingDetail: '', detail: '', error: null };
   let decision: Obj;
+  opts.beforeDecide?.(c, index, player);
   try {
     decision = decideWithReinforcementFailures(c, engCtx, state, player, recorded);
   } catch (e) {
@@ -500,6 +591,7 @@ function followUps(actions: Obj[], index: number): Obj[] {
     if (e.phase !== Phase.MOVEMENT) break;
     const a = e.action as Obj;
     if (isMovementDecision(a)) break;
+    if (isFailedMoveFallback(a) && String(a.actor_unit_id ?? '') !== String((actions[index].action as Obj).actor_unit_id ?? '')) break;
     const t = String(a.type);
     if (!['STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'RESET_UNIT_MOVE', 'BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK', 'REMAIN_STATIONARY', 'USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL'].includes(t)) break;
     out.push(a);
@@ -542,7 +634,8 @@ function checkStaging(c: AiContext, player: number, decision: Obj, state: State,
     block.shift();
   }
   let cursor = 0;
-  let mismatch = '';
+  const mismatch = '';
+  const rejected: string[] = [];
   const snap = cloneValue(state) as Obj;
   const io: MoveDriverIo = {
     submit: (a) => {
@@ -556,7 +649,10 @@ function checkStaging(c: AiContext, player: number, decision: Obj, state: State,
         }
         return { success: true };
       }
-      if (mismatch === '' && a.type !== 'STAGE_MODEL_MOVE') mismatch = `driver submitted ${JSON.stringify(a).slice(0, 300)} where godot recorded ${JSON.stringify(r ?? null).slice(0, 300)}`;
+      // Not the next recorded action: Godot's phase rejected it (a rejected
+      // STAGE or CONFIRM is not recorded). A wrong driver path shows up as
+      // recorded follow-ups left unconsumed at the end.
+      rejected.push(`${a.type}${a.type === 'STAGE_MODEL_MOVE' ? ' ' + String((a.payload as Obj).model_id) : ''}`);
       return { success: false, error: 'not in the recording' };
     },
     snapshot: () => snap,
@@ -566,7 +662,11 @@ function checkStaging(c: AiContext, player: number, decision: Obj, state: State,
   afterMovementBegin(c, player, dec, { success: true, awaiting_reroll: awaiting }, io, () => cap ?? 0);
   if (awaiting) onUnitMoveBegun(c, unitId, io, () => cap ?? 0);
   if (mismatch !== '') return mismatch;
-  if (cursor !== block.length) return `driver stopped after ${cursor}/${block.length} recorded follow-ups; next godot: ${JSON.stringify(block[cursor]).slice(0, 300)}`;
+  if (cursor !== block.length) {
+    const next = { ...block[cursor] };
+    delete next._replay_diffs;
+    return `driver stopped after ${cursor}/${block.length} recorded follow-ups (rejected: ${rejected.join(', ')}); next godot: ${JSON.stringify(next).slice(0, 300)}`;
+  }
   return '';
 }
 

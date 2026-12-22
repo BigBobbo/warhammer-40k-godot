@@ -417,7 +417,7 @@ export function snapShootingTargets11e(env: AttackEnv, shooterUnitId: string, bo
   const b = snapBoardUnengaged(board, components);
   const candidates: string[] = [];
   for (const cid of components) {
-    for (const tid of Object.keys(getEligibleTargets(cid, b, env.targeting, false, [...near.keys()]))) if (!candidates.includes(tid)) candidates.push(tid);
+    for (const tid of Object.keys(getEligibleTargets(cid, b, env.targeting, false, [...near.keys()], true))) if (!candidates.includes(tid)) candidates.push(tid);
   }
   for (const tid of candidates) {
     const target = get(units, tid, {}) as Dict;
