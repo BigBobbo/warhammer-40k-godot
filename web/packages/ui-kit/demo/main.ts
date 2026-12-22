@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string }
@@ -183,6 +183,13 @@ function route(): void {
     load(id);
   }
 }
+// Keyboard shortcuts card (hotkeys.ts): Shift+/ or ? toggles, Esc closes; the header link for touch.
+const hotkeys = mountHotkeyHelp(document.body);
+$('#demo-shortcuts').onclick = (e) => {
+  e.preventDefault();
+  hotkeys.toggle();
+};
+
 window.addEventListener('hashchange', route);
 route();
 (window as unknown as { __ukReady: boolean }).__ukReady = true;

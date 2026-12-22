@@ -14,3 +14,4 @@ export * from './forms.ts';
 export * from './shooting.ts';
 export * from './endphase.ts';
 export * from './codex/index.ts';
+export * from './hotkeys.ts';
