@@ -13,7 +13,7 @@
 import { NotPortedError } from '../context.ts';
 import type { AiContext } from '../context.ts';
 import { get, type Dict } from '../gd.ts';
-import { CUSTODES_DISPATCHER, ORK_DISPATCHER, custodes, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, swAbilityCards } from '@w40k/engine/codex';
+import { custodes, CUSTODES_DISPATCHER, ORK_DISPATCHER, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, smDetachmentsA, smDetachmentsB, swAbilityCards, swDetachments } from '@w40k/engine/codex';
 
 /** The codex dispatcher a stratagem belongs to (by its marker effect), with its AI API. */
 export interface CodexStratAi {
@@ -178,6 +178,10 @@ export const KATAH_AI: { pick: ((c: AiContext, player: number, windowId: string,
 export const RULE_AI = new Map<string, (c: AiContext, player: number, windowId: string, offers: readonly Dict[], ctx: Dict) => Dict>([
   ['OrkDetachments11e', orkRuleAiDecide],
   ['CustodesDetachments', custodesRuleAiDecide],
+  // SWDetachments11e / SMDetachmentsA / SMDetachmentsB.ai_decide (AIDecisionMaker.gd:26969-26985): engine ports (Z3b / Z5).
+  ['SWDetachments11e', (c, _p, _w, offers) => swDetachments.aiDecide(c.gameState.state as Dict, [...offers])],
+  ['SMDetachmentsA', (c, p, w, offers, ctx) => smDetachmentsA.aiDecide({ ctx: c.engine, state: c.gameState.state as Dict }, p, w, [...offers], ctx)],
+  ['SMDetachmentsB', (_c, p, w, offers, ctx) => smDetachmentsB.aiDecide(p, w, [...offers], ctx)],
 ]);
 
 /** The default codex AI: ported modules where registered, guards elsewhere. */
