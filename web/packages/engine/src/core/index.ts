@@ -43,3 +43,4 @@ export {
 export { orderedTurnEndingHooks, runTurnEndingHooks } from './hooks.ts';
 export { dispatch, endOfFrame, startPhase, undo } from './pipeline.ts';
 export type { DispatchResult, DispatchFailure, DispatchObserver, DispatchOptions } from './pipeline.ts';
+export { jsonTextEqual } from './json-text-equal.ts';
