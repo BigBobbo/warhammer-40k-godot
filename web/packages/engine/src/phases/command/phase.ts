@@ -50,6 +50,7 @@ import {
 import { commandOnEnter } from './entry.ts';
 import { freshSection, L, SECTION, setL } from './local.ts';
 import { commandMissionsOf } from './missions-port.ts';
+import { withInteractionResponses } from './interactions.ts';
 import { battleRoundOf, unitOf } from './queries.ts';
 
 type Dict = { [key: string]: any };
@@ -327,7 +328,7 @@ function handleUseNewOrders(ctx: EngineContext, state: State, tx: Tx, action: Ac
   const idx = gdIntOf(action.mission_index ?? -1);
   const strat = useStratagem(ctx, state, tx, player, 'new_orders');
   if (!strat.success) return { success: false, error: gdStr(strat.error ?? 'Failed to use New Orders stratagem') };
-  const result = commandMissionsOf(ctx).use_new_orders(ctx, state, tx, player, idx);
+  const result = withInteractionResponses(ctx, state, tx, player, () => commandMissionsOf(ctx).use_new_orders(ctx, state, tx, player, idx));
   if (get(result, 'success', false)) {
     logPhase(ctx, state, `Player ${player} used NEW ORDERS (1 CP): discarded ${gdStr(get(result, 'discarded', '?'))}, drew ${gdStr(get(result, 'drawn', '?'))}`);
     addActionToPhaseLog(state, tx, { type: 'USE_NEW_ORDERS', player, discarded: get(result, 'discarded', ''), drawn: get(result, 'drawn', ''), turn: battleRoundOf(state) });
@@ -352,7 +353,7 @@ function handleReplaceSecondaryMission(ctx: EngineContext, state: State, tx: Tx,
   const cp = Number(get(dictOf(get(dictOf(get(state, 'players', {})), String(player), {})), 'cp', 0));
   tx.apply('mid_action', [{ op: 'set', path: `players.${player}.cp`, value: cp - 1 }]);
   ctx.logger.info(`CommandPhase: Player ${player} spent 1 CP to replace secondary mission (CP: ${cp} -> ${cp - 1})`);
-  const result = commandMissionsOf(ctx).replace_drawn_mission(ctx, state, tx, player, idx);
+  const result = withInteractionResponses(ctx, state, tx, player, () => commandMissionsOf(ctx).replace_drawn_mission(ctx, state, tx, player, idx));
   if (get(result, 'success', false)) {
     logPhase(ctx, state, `Player ${player} replaced secondary mission ${gdStr(get(result, 'replaced', '?'))} (back to deck), drew ${gdStr(get(result, 'drawn', '?'))} (1 CP)`);
     addActionToPhaseLog(state, tx, { type: 'REPLACE_SECONDARY_MISSION', player, replaced: get(result, 'replaced', ''), drawn: get(result, 'drawn', ''), turn: battleRoundOf(state) });

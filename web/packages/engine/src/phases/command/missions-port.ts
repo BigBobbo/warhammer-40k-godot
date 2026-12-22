@@ -1,9 +1,9 @@
 // The secondary / primary mission calls the Command phase makes
 // (SecondaryMissionManager, and MissionManager's 11e primary half), as an
 // injected port. Checklist 2.10 (session Y1, src/missions/{secondary,primary,
-// actions}*) owns the implementations; until they are wired here every method
-// throws UnportedRuleError naming that item, so a replay stops with a clear
-// reason at the first Command phase instead of guessing.
+// actions}*) owns the implementations; a method not wired here throws
+// UnportedRuleError naming that item, so a replay stops with a clear reason
+// instead of guessing.
 //
 // Method names and argument order are Godot's; every method takes the engine
 // context and the live state first (Godot read GameState globally), and the
@@ -17,12 +17,32 @@
 // count_destroyed_units_this_round; item 2.3) is NOT here: the phase calls
 // src/missions directly.
 //
-// Wiring: ctx.services.CommandMissions (a Partial: missing methods fall back
-// to the defaults below), see `commandMissionsOf`.
+// Wiring (`commandMissionsOf`): ctx.services.CommandMissions (a Partial), over
+// SECONDARY_COMMAND_MISSIONS (Y1's src/missions/secondary), over the unported
+// defaults (the 11e primary half until Y1 ships it).
 
 import type { Tx } from '../../core/tx.ts';
 import type { EngineContext } from '../../engine/context.ts';
 import { unported } from '../unported.ts';
+import {
+  beaconEligibleUnits,
+  dismissGuardPromptTx,
+  drawMissionsToHandTx,
+  getActiveMissions,
+  getDeckSize,
+  isFixedMode,
+  isInitialized,
+  missionById,
+  onTurnStartTx,
+  replaceDrawnMissionTx,
+  resolveBeaconUnitTx,
+  resolveBurdenGuardsTx,
+  resolveMarkedForDeathTx,
+  resolveTemptingTargetTx,
+  setupTacticalDeckTx,
+  useNewOrdersTx,
+} from '../../missions/secondary/index.ts';
+import { opponentUnitsOnBattlefield } from '../../missions/zones.ts';
 
 type Dict = { [key: string]: any };
 type State = { [key: string]: any };
@@ -121,8 +141,64 @@ export const UNPORTED_COMMAND_MISSIONS: CommandMissionsPort = Object.freeze({
   get_vp_summary: () => mm('get_vp_summary'),
 });
 
-/** The port the Command phase uses: ctx.services.CommandMissions over the defaults. */
+/**
+ * SecondaryMissionManager, wired to item 2.10's port (src/missions/secondary,
+ * session Y1). The 11e primary half (MissionManager.on_turn_start_11e,
+ * score_primary_objectives, Condemn / relic prompts, get_vp_summary) is not
+ * there yet: it stays UNPORTED_COMMAND_MISSIONS.
+ */
+export const SECONDARY_COMMAND_MISSIONS: Partial<CommandMissionsPort> = Object.freeze({
+  is_initialized: (_ctx: EngineContext, state: State, player: number) => isInitialized(state, player),
+  setup_tactical_deck: (ctx: EngineContext, state: State, tx: Tx, player: number) => setupTacticalDeckTx(ctx, state, tx, player),
+  is_fixed_mode: (_ctx: EngineContext, state: State, player: number) => isFixedMode(state, player),
+  on_turn_start: (ctx: EngineContext, state: State, tx: Tx, player: number) => onTurnStartTx(ctx, state, tx, player),
+  draw_missions_to_hand: (ctx: EngineContext, state: State, tx: Tx, player: number) => drawMissionsToHandTx(ctx, state, tx, player) as unknown as Dict[],
+  get_active_missions: (_ctx: EngineContext, state: State, player: number) => structuredClone(getActiveMissions(state, player)) as unknown as Dict[],
+  get_deck_size: (_ctx: EngineContext, state: State, player: number) => getDeckSize(state, player),
+  replace_drawn_mission: (ctx: EngineContext, state: State, tx: Tx, player: number, i: number) => replaceDrawnMissionTx(ctx, state, tx, player, i) as Dict,
+  use_new_orders: (ctx: EngineContext, state: State, tx: Tx, player: number, i: number) => useNewOrdersTx(ctx, state, tx, player, i) as Dict,
+  resolve_marked_for_death: (ctx: EngineContext, state: State, tx: Tx, player: number, alpha: unknown[], gamma: string) => resolveMarkedForDeathTx(ctx, state, tx, player, alpha, gamma),
+  resolve_tempting_target: (ctx: EngineContext, state: State, tx: Tx, player: number, objectiveId: string) => resolveTemptingTargetTx(ctx, state, tx, player, objectiveId),
+  _get_opponent_units_on_battlefield: (_ctx: EngineContext, state: State, player: number) => opponentUnitsOnBattlefield(state, player),
+  get_beacon_eligible_units: (_ctx: EngineContext, state: State, player: number) => beaconEligibleUnits(state, player) as Dict[],
+  resolve_beacon_unit: (ctx: EngineContext, state: State, tx: Tx, player: number, unitId: string) => resolveBeaconUnitTx(ctx, state, tx, player, unitId),
+  resolve_burden_guards: (ctx: EngineContext, state: State, tx: Tx, player: number, guards: Dict) => resolveBurdenGuardsTx(ctx, state, tx, player, guards) as Dict,
+  dismiss_guard_prompt: (ctx: EngineContext, state: State, tx: Tx, player: number) => dismissGuardPromptTx(ctx, state, tx, player),
+  get_mission_by_id: (_ctx: EngineContext, missionId: string) => missionById(missionId),
+});
+
+/**
+ * AIPlayer._on_secondary_requires_interaction (AIPlayer.gd:3434-3550): Godot's
+ * AI answers a when-drawn interaction synchronously, inside the draw (signal
+ * SecondaryMissionManager.when_drawn_requires_interaction), with no action
+ * recorded: it calls resolve_marked_for_death / resolve_tempting_target /
+ * resolve_beacon_unit itself. The engine calls the injected responder right
+ * after the call that drew the card (the Command entry's draw, the 1CP
+ * replace, New Orders) when the seat that must answer is an AI seat; the
+ * choice itself is AI code (Phase 4, session AI4). A human seat answers with
+ * the RESOLVE_* actions (dialog), as in Godot.
+ */
+export type SecondaryInteractionResponder = (ctx: EngineContext, state: State, tx: Tx, drawer: number, mission: Dict) => void;
+
+/** The seat that answers a when-drawn interaction first (AIPlayer.gd:3453-3545): the opponent picks objectives / alpha targets, the drawer picks a Beacon unit. */
+export function interactionResponder(interactionType: string, drawer: number): number {
+  const opponent = drawer === 1 ? 2 : 1;
+  return interactionType === 'drawer_selects_unit' ? drawer : opponent;
+}
+
+/** Default responder: an AI seat that must answer stops here (Phase 4); a human seat answers by action. */
+export const UNPORTED_INTERACTION_RESPONDER: SecondaryInteractionResponder = (ctx, _state, _tx, drawer, mission) => {
+  const type = String(mission.interaction_type ?? '');
+  if (ctx.seats.isAi(interactionResponder(type, drawer))) unported('4 AI (session AI4)', 'AIPlayer._on_secondary_requires_interaction', `${String(mission.id ?? '?')} (${type}) drawn by P${drawer}`);
+};
+
+/** ctx.services.SecondaryInteractionResponder, else the default. */
+export function interactionResponderOf(ctx: EngineContext): SecondaryInteractionResponder {
+  return ctx.services.SecondaryInteractionResponder ?? UNPORTED_INTERACTION_RESPONDER;
+}
+
+/** The port the Command phase uses: ctx.services.CommandMissions over the wired 2.10 functions over the defaults. */
 export function commandMissionsOf(ctx: EngineContext): CommandMissionsPort {
-  const given = (ctx.services as { CommandMissions?: Partial<CommandMissionsPort> }).CommandMissions;
-  return given === undefined ? UNPORTED_COMMAND_MISSIONS : { ...UNPORTED_COMMAND_MISSIONS, ...given };
+  const given = ctx.services.CommandMissions;
+  return { ...UNPORTED_COMMAND_MISSIONS, ...SECONDARY_COMMAND_MISSIONS, ...(given ?? {}) };
 }

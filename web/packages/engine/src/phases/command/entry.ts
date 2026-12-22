@@ -25,6 +25,7 @@ import { FLAG_PSYCHIC_VEIL } from '../../effects/vocabulary.ts';
 import { dictOf, get, gdStr } from '../../missions/util.ts';
 import { currentPlayer } from '../base.ts';
 import { identifyUnitsNeedingTests } from './battle-shock.ts';
+import { withInteractionResponses } from './interactions.ts';
 import { L, setL } from './local.ts';
 import { commandMissionsOf } from './missions-port.ts';
 import { battleRoundOf, COMMAND_START_RESOLVED_KEY, commandStartKey, firstTurnPlayer, flagOn } from './queries.ts';
@@ -106,7 +107,7 @@ export function commandOnEnter(ctx: EngineContext, state: State, tx: Tx): void {
   // Step 6: draw secondary cards (tactical mode).
   setL(tx, '_newly_drawn_missions', []);
   if (missions.is_initialized(ctx, state, player) && !missions.is_fixed_mode(ctx, state, player) && !resolved) {
-    const drawn = missions.draw_missions_to_hand(ctx, state, tx, player);
+    const drawn = withInteractionResponses(ctx, state, tx, player, () => missions.draw_missions_to_hand(ctx, state, tx, player));
     if (drawn.length > 0) {
       setL(tx, '_newly_drawn_missions', structuredClone(drawn));
       ctx.logger.info(`CommandPhase: Player ${player} drew ${drawn.length} secondary mission card(s)`);

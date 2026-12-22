@@ -19,10 +19,12 @@ import { applyStateChanges, applyStrictOps, cloneValue } from '../../src/core/di
 import type { Change } from '../../src/core/diff.ts';
 import type { EngineContext, State } from '../../src/core/registry.ts';
 import type { Tx } from '../../src/core/tx.ts';
-import type { CommandMissionsPort } from '../../src/phases/command/missions-port.ts';
+import type { CommandMissionsPort, SecondaryInteractionResponder } from '../../src/phases/command/missions-port.ts';
+import { commandMissionsOf } from '../../src/phases/command/missions-port.ts';
 import type { ReplaySource, ReplayStep, SegmentEntry, SegmentOptions } from '../../src/replay/index.ts';
 import { engineContextFor } from '../../src/replay/engine-context.ts';
 import { SeedSource } from '../../src/rng/seeds.ts';
+import { primeSecondaryRng } from '../../src/missions/secondary/recover.ts';
 
 type Dict = { [key: string]: any };
 
@@ -67,13 +69,24 @@ function snapshots(source: ReplaySource): Snap[] {
 
 export interface RecordedMissions {
   port: Partial<CommandMissionsPort>;
+  /**
+   * The AI's when-drawn answers (AIPlayer._on_secondary_requires_interaction,
+   * Phase 4) taken from Godot's recorded card at the target hash point, applied
+   * through the real resolve_* calls.
+   */
+  responder: SecondaryInteractionResponder;
   /** SegmentOptions with the cursor-moving atHashPoint and a ctxFor that wires the stand-in. */
   options(base?: SegmentOptions): SegmentOptions;
   /** Calls made, in order (diagnostics). */
   calls: string[];
 }
 
-export function recordedMissions(source: ReplaySource): RecordedMissions {
+/**
+ * scope 'primary' (default): stand in for MissionManager's 11e primary half only
+ * (not ported yet); the secondary calls run Y1's real port (src/missions/secondary).
+ * scope 'all': stand in for both (no 2.10 code at all).
+ */
+export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' = 'primary'): RecordedMissions {
   const snaps = snapshots(source);
   let cursor = 0;
   const calls: string[] = [];
@@ -84,12 +97,12 @@ export function recordedMissions(source: ReplaySource): RecordedMissions {
   const copy = (state: State, tx: Tx, withVp: boolean): void => {
     const t = target();
     const changes: Change[] = [];
-    if (JSON.stringify(state.secondary_missions ?? null) !== JSON.stringify(t.sm)) changes.push({ op: 'set', path: 'secondary_missions', value: cloneValue(t.sm) });
+    if (scope === 'all' && JSON.stringify(state.secondary_missions ?? null) !== JSON.stringify(t.sm)) changes.push({ op: 'set', path: 'secondary_missions', value: cloneValue(t.sm) });
     for (const k of Object.keys(t.mm)) {
       if (MISSION_CORE_KEYS.has(k)) continue;
       if (JSON.stringify(state.mission_manager?.[k] ?? null) !== JSON.stringify(t.mm[k])) changes.push({ op: 'set', path: `mission_manager.${k}`, value: cloneValue(t.mm[k]) });
     }
-    for (const uid of Object.keys(state.units ?? {})) {
+    for (const uid of scope === 'all' ? Object.keys(state.units ?? {}) : []) {
       const f = state.units[uid]?.flags;
       for (const k of SM_UNIT_FLAGS) {
         const want = t.unitFlags[uid]?.[k];
@@ -108,15 +121,22 @@ export function recordedMissions(source: ReplaySource): RecordedMissions {
     copy(state, tx, withVp);
   };
 
-  const port: Partial<CommandMissionsPort> = {
+  const primary: Partial<CommandMissionsPort> = {
+    on_turn_start_11e: mutator('on_turn_start_11e'),
+    score_primary_objectives: mutator('score_primary_objectives', true),
+    get_pending_condemn_choice_11e: (_c, state, p) => {
+      const st = state.mission_manager?.primary_state_11e?.[String(p)];
+      return isDict(st) && st.condemn_prompt_pending ? { pending: true } : {};
+    },
+    get_pending_relic_setup_11e: () => ({}),
+  };
+  const secondary: Partial<CommandMissionsPort> = {
     is_initialized: (_c, state, p) => !!ps(state, p).initialized,
     is_fixed_mode: (_c, state, p) => String(ps(state, p).mode ?? 'tactical') === 'fixed',
     get_active_missions: (_c, state, p) => cloneValue((ps(state, p).active ?? []) as Dict[]),
     get_deck_size: (_c, state, p) => ((ps(state, p).deck ?? []) as unknown[]).length,
     setup_tactical_deck: mutator('setup_tactical_deck'),
     on_turn_start: mutator('on_turn_start'),
-    on_turn_start_11e: mutator('on_turn_start_11e'),
-    score_primary_objectives: mutator('score_primary_objectives', true),
     draw_missions_to_hand: (ctx, state, tx, p) => {
       calls.push('draw_missions_to_hand');
       const before = new Set(((ps(state, p).active ?? []) as Dict[]).map((m) => String(m.id)));
@@ -131,15 +151,24 @@ export function recordedMissions(source: ReplaySource): RecordedMissions {
       const drawn = ((ps(state, p).active ?? []) as Dict[]).filter((m) => !before.has(String(m.id)));
       return { success: true, replaced: old?.name ?? '?', replaced_id: old?.id ?? '', drawn: drawn[0]?.name ?? 'none (deck depleted)', drawn_mission: drawn[0] ?? {} };
     },
-    get_pending_condemn_choice_11e: (_c, state, p) => {
-      const st = state.mission_manager?.primary_state_11e?.[String(p)];
-      return isDict(st) && st.condemn_prompt_pending ? { pending: true } : {};
-    },
-    get_pending_relic_setup_11e: () => ({}),
   };
+  const responder: SecondaryInteractionResponder = (ctx, state, tx, drawer, mission) => {
+    const id = String(mission.id ?? '');
+    calls.push(`respond:${id}`);
+    const rec = ((target().sm.player_state?.[String(drawer)]?.active ?? []) as Dict[]).find((m) => String(m.id) === id);
+    if (rec === undefined || rec.pending_interaction) return; // Godot left it pending (a human seat answers)
+    const md = isDict(rec.mission_data) ? rec.mission_data : {};
+    const port = commandMissionsOf(ctx);
+    if (id === 'beacon') port.resolve_beacon_unit(ctx, state, tx, drawer, String(md.beacon_unit_id ?? ''));
+    else if (id === 'a_tempting_target') port.resolve_tempting_target(ctx, state, tx, drawer, String(md.tempting_target_id ?? ''));
+    else if (id === 'marked_for_death') port.resolve_marked_for_death(ctx, state, tx, drawer, cloneValue((md.alpha_targets ?? []) as unknown[]), String(md.gamma_target ?? ''));
+    else throw new Error(`recorded responder: unknown interaction card ${id}`);
+  };
+  const port: Partial<CommandMissionsPort> = scope === 'all' ? { ...secondary, ...primary } : primary;
 
   return {
     port,
+    responder,
     calls,
     options(base: SegmentOptions = {}): SegmentOptions {
       return {
@@ -147,7 +176,10 @@ export function recordedMissions(source: ReplaySource): RecordedMissions {
         ctxFor: (src: ReplaySource, entry: SegmentEntry) => {
           cursor = entry.enterStep;
           const seeds = src.rng ? new SeedSource({ testModeSeed: src.rng.testModeSeed, counter: entry.rngCounter ?? src.rng.counter }) : new SeedSource();
-          return engineContextFor(src, { seeds, services: { CommandMissions: port } });
+          const ctx = engineContextFor(src, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
+          // As segments.ts defaultCtx: continue Godot's (unsaved) secondary deck stream.
+          if (src.rng && src.hasRecordedDiffs) primeSecondaryRng(ctx, src, entry.enterStep, src.rng.testModeSeed);
+          return ctx;
         },
         atHashPoint: (state: State, step: ReplayStep) => {
           base.atHashPoint?.(state, step);
