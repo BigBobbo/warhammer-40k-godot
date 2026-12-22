@@ -32,6 +32,7 @@
     "./rules/charge": "./src/rules/charge.ts",
     "./phases/charge": "./src/phases/charge/index.ts",
     "./preview/charge": "./src/preview/charge.ts",
+    "./preview/movement": "./src/preview/movement.ts",
     "./rules/fight": "./src/rules/fight.ts",
     "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
     "./rules/reactive-move": "./src/rules/reactive-move.ts",
