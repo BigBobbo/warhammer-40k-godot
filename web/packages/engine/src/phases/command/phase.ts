@@ -251,7 +251,7 @@ function finishEndCommand(w: WindowCtx, autoChanges: Change[], autoResolved: Dic
     missions.dismiss_condemn_prompt_11e(ctx, state, tx, player);
     ctx.logger.info('CommandPhase: Condemn prompt unresolved at END_COMMAND — keeping auto picks');
   }
-  if (Object.keys(missions.get_pending_relic_setup_11e(ctx, state, player)).length > 0) {
+  if (Object.keys(missions.get_pending_relic_setup_11e(ctx, state, player, tx)).length > 0) {
     missions.dismiss_relic_setup_11e(ctx, state, tx, player);
     ctx.logger.info('CommandPhase: relic-marker setup unresolved at END_COMMAND — keeping auto picks');
   }

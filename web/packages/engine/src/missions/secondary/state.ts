@@ -222,6 +222,11 @@ export class SmmWork {
     this.ctx.logger.debug(`SecondaryMissionManager: ${message}`, data);
   }
 
+  /** push_warning */
+  warn(message: string): void {
+    this.ctx.logger.warn(`SecondaryMissionManager: ${message}`);
+  }
+
   /** The dump diffs: one `set` per changed key (per player under player_state / active_actions). */
   diffs(): Change[] {
     if (this.rngTouched && this.rngLive !== null) this.d.rng = saveRng(this.rngLive);
@@ -267,6 +272,22 @@ export function loadDeckRng(s: Dict): GodotRng {
   rng.state = BigInt.asUintN(64, BigInt(String(s.state)));
   return rng;
 }
+
+/**
+ * SMM.initialize_for_game (SMM:89-99): both players back to the default state,
+ * the turn records cleared. The deck RNG (TS-only `rng`) is left as it is:
+ * Godot does not reseed `_rng` here.
+ */
+export function initializeForGame(w: SmmWork): void {
+  w.d.player_state = { '1': defaultPlayerState(), '2': defaultPlayerState() };
+  w.d.units_destroyed_this_turn = [];
+  w.d.objective_control_at_turn_start = {};
+  w.d.active_actions = { '1': [], '2': [] };
+  w.d.while_active_vp_this_window = {};
+  w.log('Reset for new game');
+}
+
+export const initializeForGameTx = (ctx: EngineContext, state: State, tx: Tx): void => withSmm(ctx, state, tx, (w) => initializeForGame(w));
 
 /** Run `fn` on a fresh working copy and commit it (one public SMM call). */
 export function withSmm<T>(ctx: EngineContext, state: State, tx: Tx, fn: (w: SmmWork) => T): T {

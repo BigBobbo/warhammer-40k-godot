@@ -100,4 +100,9 @@ test('summarize: points lost and per-unit destruction rates (valid play-outs onl
   assert.equal(v2.pointsLostAgainst, s.pointsLost[0]);
   const pm = paired([res(0, {}), res(1, {})], [res(0, { pointsLost: [0, 120] }), res(1, { pointsLost: [30, 0] })], 1, 'pointsMargin');
   close(pm.diff.mean, (120 - 30) / 2);
+  const pl = paired([res(0, {}), res(1, {})], [res(0, { pointsLost: [0, 120] }), res(1, { pointsLost: [30, 0] })], 1, 'pointsLost');
+  close(pl.diff.mean, 15);
+  close(pl.worse, 0.5); // losing 30 more points is worse
+  close(pl.same, 0.5);
+  close(paired([res(0, {})], [res(0, { pointsLost: [0, 120] })], 1, 'pointsKilled').diff.mean, 120);
 });

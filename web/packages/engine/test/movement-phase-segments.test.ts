@@ -8,11 +8,10 @@
 //
 // The entry: Godot enters MOVEMENT by completing COMMAND. The Command phase
 // (2.11, session Y2) is ported, so the engine runs that completion itself (the
-// unrecorded END_COMMAND, end-of-Command scoring, stratagem expiry); its
-// MissionManager primary half (2.10, session Y1) is not, so these tests wire
-// the diagnostic stand-in test/support/recorded-missions.ts (Godot's recorded
-// manager state, never units or RNG). No entry writes are taken from the
-// recording (assistUnportedEntry is not used).
+// unrecorded END_COMMAND, end-of-Command scoring with the real 11e primary half
+// (2.10, session Y1), stratagem expiry). No entry writes are taken from the
+// recording (assistUnportedEntry is not used); recorded-missions.ts only
+// supplies the Phase 4 AI when-drawn answers.
 //
 // The exit: SHOOTING (2.13, session Y4) has a handler, so the engine enters it
 // and the segment's exit step (the SHOOTING entry, with its own writes such as
@@ -64,14 +63,12 @@ for (const file of CF) {
   });
 }
 
-test('without the 2.10 stand-in, every MOVEMENT entry stops in the COMMAND completion, naming item 2.10', () => {
+test('with no stand-in at all (real 2.10 missions, no ctx.services), every MOVEMENT segment is exact up to SHOOTING', () => {
   for (const file of CF) {
-    for (const r of replaySegments(load(file), Phase.MOVEMENT, { ...UI, assistUnportedEntry: true })) {
-      // COMMAND has a handler, so the entry assist does not apply: the engine completes COMMAND itself.
-      assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
-      assert.match(r.stop!.detail, /2\.10 secondary \/ primary missions \(session Y1\)\): MissionManager\./, formatSegment(r));
-      assert.equal(r.actionsReplayed, 0);
-    }
+    const reps = replaySegments(load(file), Phase.MOVEMENT, { ...UI, assistUnportedEntry: true });
+    assert.equal(reps.length, 10);
+    // COMMAND has a handler, so the entry assist does not apply: the engine completes COMMAND itself.
+    for (const r of reps) assertExactToExit(r);
   }
 });
 

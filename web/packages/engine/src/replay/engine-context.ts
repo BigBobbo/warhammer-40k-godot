@@ -12,6 +12,7 @@ import { registerCodexModules } from '../codex/register.ts';
 import { createContext, seatsFromState } from '../core/registry.ts';
 import type { EngineContext } from '../core/registry.ts';
 import { missionCoreHooks } from '../missions/hooks.ts';
+import { CORE_TURN_ENDING_HOOKS } from '../phases/scoring/turn-end.ts';
 import { SeedSource } from '../rng/seeds.ts';
 import { ScriptedWindowDecider } from '../engine/windows/decider.ts';
 import type { RecordedWindowDecision } from '../engine/windows/decider.ts';
@@ -42,6 +43,7 @@ export function engineContextFor(source: ReplaySource, parts: Partial<Parameters
     seats: seatsFromState(source.initialState),
     seeds,
     codex: registerCodexModules(),
+    turnEndingHooks: CORE_TURN_ENDING_HOOKS,
     data: { ...nodeEngineData(), ...(data ?? {}) },
     windowDecider: scriptedWindowDecider(source, opts.windowDecisionCursor ?? 0),
     hooks: { ...missionCoreHooks(), ...(hooks ?? {}) },

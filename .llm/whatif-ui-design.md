@@ -1,6 +1,6 @@
 # What-if UI (plan §4 Phase 4.3): design
 
-Status: design. Owner of the engine-side pieces: SIM (`web/packages/sim`). Owner of the UI: the
+Status: first cut built as `web/packages/whatif` (`@w40k/whatif`, see its README for what is and is not done); e2e on the mini scenario. Owner of the engine-side pieces: SIM (`web/packages/sim`). Owner of the UI: the
 calc app (today `server/public/calc/`, moving to `web/apps/calc/` in the Phase 0 app move; this
 document was written read-only against `server/public/calc` at 40471772..f081cf74).
 
