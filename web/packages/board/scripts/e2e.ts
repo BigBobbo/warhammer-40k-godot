@@ -586,6 +586,68 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
 
+  // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
+  {
+    await page.goto(`${url}?live=reserves`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const RU = 'U_DEFFKOPTAS_B';
+    const arrive = await page.locator('#reserves button[data-can-arrive="true"]').count();
+    check(arrive >= 1, `reserves tray: ${arrive} unit(s) may arrive (R2 P2 MOVEMENT)`);
+    check((await page.locator(`#reserves button[data-unit="${RU}"]`).getAttribute('data-reserve')) === 'strategic_reserves', `${RU} listed with its reserve type`);
+    await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+    check(await has('#reinforce #place-reserve'), 'arrive-from-reserves offered for the selected unit');
+    await page.locator('#reinforce #place-reserve').click();
+    const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+      page.evaluate(([bx, by]: [number, number]) => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+        return { x: q.x, y: q.y };
+      }, [x, y]);
+    // inside an enemy model's exclusion disc: refused with MovementPhase's own reason (overlap / wall / edge / >8")
+    const close = await page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      for (const u of Object.values(session.state.units) as any[]) if (u.owner === 1) for (const m of u.models) {
+        if (m.alive === false || !m.position) continue;
+        const v = ui.placementVerdict(m.position.x + 120, m.position.y);
+        if (!v.valid) return { x: m.position.x + 120, y: m.position.y };
+      }
+      return null;
+    });
+    check(close !== null, `a refused spot next to an enemy (${JSON.stringify(close)})`);
+    if (close) {
+      const e = await toScreen(close.x, close.y);
+      await page.mouse.move(e.x, e.y);
+      await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost.placement'); return !!g && g.getAttribute('data-valid') === 'false'; }, undefined, { timeout: 10000 });
+      const why = (await page.locator('#board svg g.ghost.placement text.ghost-reason').getAttribute('data-reason')) ?? '';
+      check(/^(Model|.*Model \d+:)/.test(why), `arrival refused with the phase's per-model reason: "${why.slice(0, 90)}"`);
+      check((await page.locator('#board svg g.ghost.placement circle.exclusion[data-kind="enemy"]').count()) > 0, 'exclusion discs (8" around enemy models) drawn');
+      await page.screenshot({ path: join(out, `board-p5-reserves-illegal${SFX}.png`), fullPage: true });
+    }
+    const spot = await page.evaluate(() => {
+      const { ui } = (window as any).__board;
+      for (let y = 60; y < 2400; y += 40) for (const x of [50, 1710]) if (ui.placementVerdict(x, y).valid) return { x, y };
+      return null;
+    });
+    check(spot !== null, `a legal arrival spot exists (${JSON.stringify(spot)})`);
+    if (spot) {
+      const h0 = await page.locator('#board').getAttribute('data-hash');
+      const sp = await toScreen(spot.x, spot.y);
+      await page.mouse.move(sp.x, sp.y);
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      check(true, 'legal arrival: green formation along the edge');
+      await page.screenshot({ path: join(out, `board-p5-reserves-legal${SFX}.png`), fullPage: true });
+      await page.mouse.down();
+      await page.mouse.up();
+      const st = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].status), RU);
+      check(st !== 7, `${RU} arrived (status ${st})`);
+      check((await page.locator('#board').getAttribute('data-hash')) !== h0, 'state changed by PLACE_REINFORCEMENT');
+      const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+      check(last === 'PLACE_REINFORCEMENT', `dispatched ${last}`);
+      check((await page.locator(`#reserves button[data-unit="${RU}"]`).count()) === 0, 'no longer in the reserves tray');
+    }
+  }
+
   // ================= the board as one networked seat (NetBoardSession: no dispatch results; Y1's human-seat findings) =================
   {
     await page.goto(`${url}?live=fight&seat=1`);

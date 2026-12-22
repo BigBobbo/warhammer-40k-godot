@@ -40,6 +40,7 @@ test('a short drag: green ruler, cost = straight inches on open ground, left = c
   assert.equal(p!.clamped, false);
   assert.ok(Math.abs(p!.costInches - 2) < 0.01, `cost ${p!.costInches}`);
   assert.ok(Math.abs(p!.leftAfterInches! - (p!.capInches! - 2)) < 0.01);
+  assert.equal(p!.rulerLabel, '2.0"', 'Godot\'s ruler label within the move');
   assert.ok(p!.runs.length >= 1 && p!.runs.every((r) => r.color_slot === 'CONFIRMED_GREEN'), JSON.stringify(p!.runs.map((r) => r.color_slot)));
   const svg = movePreviewSvg(p!);
   assert.match(svg, /class="range-circle"/);
@@ -55,6 +56,7 @@ test('an over-range drag is clamped to the move; the ruler shows the red run bey
   assert.ok(p.costInches <= p.capInches! + 0.05, `cost ${p.costInches} within cap ${p.capInches}`);
   assert.ok(p.leftAfterInches! >= -0.05 && p.leftAfterInches! < 0.1, `left ${p.leftAfterInches}`);
   assert.ok(p.runs.some((r) => r.color_slot === 'INVALID_RED'), 'red beyond the budget');
+  assert.match(p.rulerLabel, /out of reach$/, `the ruler label at the cursor: ${p.rulerLabel}`);
   assert.match(movePreviewSvg(p), /data-clamped="true"/);
   // unclamped: Godot's rejection names the cap
   const q = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: p.cursor, clamp: false });

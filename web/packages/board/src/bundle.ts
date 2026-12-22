@@ -88,6 +88,8 @@ export const ANCHORS: { [name: string]: (b: BundleLike) => number } = {
   /** cf_g01: Allarus Custodians shoot the Gretchin (Godot: 7 slain). */
   'shooting-kill': (b) => segmentStart(b, findAction(b, (a) => a.type === 'SHOOT' && a.actor_unit_id === 'U_ALLARUS_CUSTODIANS_A' && (a.payload?.assignments ?? []).some((x: Dict) => x.target_unit_id === 'U_GRETCHIN_A'))),
   charge: (b) => segmentStart(b, findAction(b, (a) => a.type === 'DECLARE_CHARGE')),
+  /** The first MOVEMENT with a reserves arrival (cf_g01: R2 P2, three Strategic Reserves units may arrive). */
+  reserves: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PLACE_REINFORCEMENT')),
   fight: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PILE_IN')),
   /** The second FIGHT phase with pile-ins. */
   'fight-2': (b) => {

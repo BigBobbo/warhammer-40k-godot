@@ -14,12 +14,11 @@ import type { EngineContext } from '@w40k/engine/core';
 import {
   clampMoveToBudget,
   coherencyPreview,
-  dragBudgetForUnit,
+  dragRuler,
   effectiveMoveCap,
   legCostInches,
   modelMoveSpent,
   moveRejection,
-  splitPathByBudget,
 } from '@w40k/engine/preview/movement';
 import type { CoherencyLine, DragRun } from '@w40k/engine/preview/movement';
 import { esc, n } from './svg.ts';
@@ -41,7 +40,11 @@ export interface MovePreviewInput {
   /** The measured model: the one grabbed (its own unit: the bodyguard or an attached character). */
   sourceUnitId: string;
   modelId: string;
-  /** Where the model was picked up (board px). */
+  /**
+   * Where THIS drag picked the model up (board px; Godot drag_start_pos): its last staged
+   * destination of the move, else its position. The board stages and confirms a drag in one
+   * dispatch, so it is the model's position; earlier moves count through the move's model_distances.
+   */
   from: P;
   /** The pointer, as a model position (from + drag delta). */
   cursor: P;
@@ -60,8 +63,10 @@ export interface MovePreview {
   /** The measured model's destination: the cursor, or the clamped point. */
   dest: P;
   clamped: boolean;
-  /** Budget-coloured runs from the pickup to the cursor (green ≤ M, yellow ≤ M + advance, red beyond). */
+  /** Budget-coloured runs from the pickup to the cursor (green ≤ M, yellow ≤ M + advance, red beyond): MovementController._refresh_drag_ruler. */
   runs: DragRun[];
+  /** The ruler's label (_format_drag_ruler_label: '4.0"', '7.3" Advance', '13.0" out of reach'). */
+  rulerLabel: string;
   /** The move's cap (inches; after a pivot), null when the unit has no move. */
   capInches: number | null;
   /** Spent by the model before this drag (inches). */
@@ -89,8 +94,7 @@ export function movePreview(i: MovePreviewInput): MovePreview {
   const dest = i.clamp === false || cap === null ? i.cursor : clampMoveToBudget(ctx, state as never, unitId, modelId, drag, i.cursor, src);
   const clamped = Math.hypot(dest.x - i.cursor.x, dest.y - i.cursor.y) > 0.01;
   const spent = modelMoveSpent(state as never, unitId, modelId, src);
-  const budget = dragBudgetForUnit(ctx, state as never, unitId);
-  const runs = budget === null ? [] : splitPathByBudget([i.from, i.cursor], spent, budget, (a, b) => legCostInches(ctx, state as never, unitId, a, b));
+  const ruler = dragRuler(ctx, state as never, unitId, modelId, drag, i.cursor, src);
   const cost = legCostInches(ctx, state as never, unitId, i.from, dest);
   const straight = Math.hypot(dest.x - i.from.x, dest.y - i.from.y) / PX_PER_INCH;
   const rejection = cap === null ? '' : moveRejection(ctx, state as never, unitId, modelId, drag, dest, src);
@@ -103,7 +107,8 @@ export function movePreview(i: MovePreviewInput): MovePreview {
     cursor: i.cursor,
     dest,
     clamped,
-    runs,
+    runs: ruler.runs,
+    rulerLabel: ruler.label,
     capInches: cap,
     spentInches: spent,
     costInches: cost,
@@ -120,7 +125,7 @@ const f1 = (x: number): string => x.toFixed(1);
 
 /** The overlay markup (board px): range circle, ruler runs, coherency lines, readout label. Drawn without pointer events. */
 export function movePreviewSvg(p: MovePreview): string {
-  const out: string[] = [`<g class="move-preview" data-unit="${esc(p.unitId)}" data-model="${esc(p.modelId)}" data-clamped="${p.clamped}" data-cost="${f1(p.costInches)}" data-left="${p.leftAfterInches === null ? '' : f1(p.leftAfterInches)}" data-penalty="${f1(p.terrainPenaltyInches)}" data-rejection="${esc(p.rejection)}" pointer-events="none">`];
+  const out: string[] = [`<g class="move-preview" data-unit="${esc(p.unitId)}" data-model="${esc(p.modelId)}" data-clamped="${p.clamped}" data-cost="${f1(p.costInches)}" data-left="${p.leftAfterInches === null ? '' : f1(p.leftAfterInches)}" data-penalty="${f1(p.terrainPenaltyInches)}" data-rejection="${esc(p.rejection)}" data-ruler="${esc(p.rulerLabel)}" pointer-events="none">`];
   if (p.leftBeforeInches !== null && p.leftBeforeInches > 0) {
     out.push(`<circle class="range-circle" data-inches="${f1(p.leftBeforeInches)}" cx="${n(p.from.x)}" cy="${n(p.from.y)}" r="${n(p.leftBeforeInches * PX_PER_INCH)}" fill="#1ea84a" fill-opacity="0.06" stroke="#1ea84a" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="10 8"/>`);
   }
@@ -136,7 +141,8 @@ export function movePreviewSvg(p: MovePreview): string {
     out.push('</g>');
   }
   const lines: string[] = [];
-  lines.push(p.leftAfterInches === null ? `${f1(p.costInches)}"` : `${f1(p.costInches)}" · ${f1(Math.max(0, p.leftAfterInches))}" left`);
+  lines.push(p.rulerLabel || `${f1(p.costInches)}"`);
+  if (p.leftAfterInches !== null) lines.push(`${f1(Math.max(0, p.leftAfterInches))}" left`);
   if (p.terrainPenaltyInches > 0.05) lines.push(`+${f1(p.terrainPenaltyInches)}" terrain`);
   if (p.clamped) lines.push('clamped to the move');
   if (p.coherency) lines.push(p.coherency.status);
@@ -145,7 +151,7 @@ export function movePreviewSvg(p: MovePreview): string {
   let y = p.dest.y + 56;
   out.push(`<g class="move-readout" font-family="sans-serif" font-size="24" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="5">`);
   for (const t of lines) {
-    const fill = t === 'Out of coherency' ? '#e01e1e' : t.startsWith('+') ? '#8a5a00' : '#1a1a1a';
+    const fill = t === 'Out of coherency' || t.endsWith('out of reach') ? '#e01e1e' : t.startsWith('+') ? '#8a5a00' : '#1a1a1a';
     out.push(`<text x="${n(x)}" y="${n(y)}" fill="${fill}">${esc(t)}</text>`);
     y += 28;
   }

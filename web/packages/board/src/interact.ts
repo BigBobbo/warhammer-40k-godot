@@ -27,10 +27,11 @@ import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, esc, renderBoardSvg } from './svg.ts';
 import { baseView, boardView } from './view.ts';
-import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
+import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { movePreview, movePreviewSvg } from './move-preview.ts';
+import { reinforcementExclusionBubbles, reinforcementPlacementPreview } from '@w40k/engine/preview/movement';
 import type { MovePreview } from './move-preview.ts';
 
 type Dict = { [key: string]: any };
@@ -82,7 +83,10 @@ export interface BoardMoveSpec {
 }
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT']);
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+/** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
+const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+const IN_RESERVES = 7;
 const DEPLOYMENT = 1;
 
 interface Drag {
@@ -280,9 +284,27 @@ export class BoardUI {
     this.render();
   }
 
-  /** The verdict for deploying the placed unit's formation centred at (x, y) board px. */
+  /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
+  placingReinforcement(): boolean {
+    return this.placing !== '' && this.#unitActions(this.placing).some((a) => REINFORCE.has(String(a.type)));
+  }
+
+  /** The action that sets the placed unit up with its formation centred at (x, y): DEPLOY_UNIT, or the reserves arrival (Y3's reinforcementPlacementPreview builds it). */
+  #placeAction(x: number, y: number): Dict {
+    if (!this.placingReinforcement()) return deployAction(this.state, this.placing, x, y);
+    const pos = arrivalPositions(this.state, this.placing, x, y);
+    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) }).action;
+  }
+
+  /** The verdict for setting the placed unit up centred at (x, y) board px (a reserves arrival: the phase validator's own per-model errors). */
   placementVerdict(x: number, y: number): Verdict {
-    return this.placing ? this.session.trial([deployAction(this.state, this.placing, x, y)]) : { valid: false, reason: 'no unit being placed', failedAt: -1 };
+    if (!this.placing) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
+    if (this.placingReinforcement()) {
+      const pos = arrivalPositions(this.state, this.placing, x, y);
+      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) });
+      return { valid: p.valid, reason: p.errors.join('; '), failedAt: p.valid ? -1 : 0 };
+    }
+    return this.session.trial([deployAction(this.state, this.placing, x, y)]);
   }
 
   /** Deploy the placed unit at (x, y) board px (a click on the board; also the e2e path). */
@@ -296,9 +318,10 @@ export class BoardUI {
       this.render();
       return v;
     }
+    const action = this.#placeAction(x, y);
     this.placing = '';
     this.#placeAt = null;
-    const out = this.runAll([deployAction(this.state, unit, x, y)]);
+    const out = this.runAll([action]);
     this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
     this.selected = '';
     this.render();
@@ -884,8 +907,14 @@ export class BoardUI {
     const v = at.verdict;
     const st = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
     const colour = st === 'illegal' ? '#e01e1e' : st === 'legal' ? '#1ea84a' : '#888';
-    const pos = deployAction(this.state, this.placing, at.x, at.y).model_positions as Array<{ x: number; y: number }>;
+    const pos = this.placingReinforcement() ? arrivalPositions(this.state, this.placing, at.x, at.y) : formationPositions(this.state, this.placing, at.x, at.y);
     const parts: string[] = [];
+    if (this.placingReinforcement()) {
+      // the no-go discs: 8" (edge to edge) around every enemy model, 12" around Omni-scramblers (Godot's reserves overlay)
+      for (const b of reinforcementExclusionBubbles(this.state as never, this.placing)) {
+        parts.push(`<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`);
+      }
+    }
     (unit.models as Dict[]).forEach((m, i) => {
       if (m.alive === false || !pos[i]) return;
       parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
@@ -989,6 +1018,11 @@ export class BoardUI {
         const extras = deploymentExtras(s, st, this.selected);
         out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
+      // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
+      if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {
+        const ri = this.#unitActions(this.selected).some((a) => a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT');
+        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : ''}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`}</div>`);
+      }
       // the unit's own actions
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
@@ -998,7 +1032,21 @@ export class BoardUI {
     // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
     const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
     const off = boardView(st).offBoard.filter((o) => offActors.has(o.id));
-    if (off.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${off.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
+    // reserves tray (Godot ReservesPanel): the seat's units in reserves, which may arrive now
+    const seatP = s.seat || Number(st.meta?.active_player ?? 0);
+    const reserves = Object.entries((st.units ?? {}) as Dict).filter(([, u]) => Number(u.status) === IN_RESERVES && Number(u.owner) === seatP);
+    const tray = reserves.length > 0 && av.phase === F.Phase.MOVEMENT;
+    if (tray) {
+      out.push(`<div id="reserves"><b>Reserves</b> ${reserves
+        .map(([id, u]) => {
+          const now = av.actions.some((a) => REINFORCE.has(String(a.type)) && actionUnit(a) === id);
+          const kind = String(u.reserve_type ?? '').replace(/_/g, ' ') || 'reserves';
+          return `<button data-ui="select" data-unit="${esc(id)}" data-reserve="${esc(String(u.reserve_type ?? ''))}" data-can-arrive="${now}" class="p${u.owner}${id === this.selected ? ' on' : ''}"${now ? '' : ' disabled'}>${esc(this.#name(id))} <small>(${esc(kind)}${now ? '' : ', not now'})</small></button>`;
+        })
+        .join(' ')}</div>`);
+    }
+    const offShown = tray ? off.filter((o) => !reserves.some(([id]) => id === o.id)) : off;
+    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
