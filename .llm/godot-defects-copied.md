@@ -183,3 +183,15 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
+
+## From item 3.8 (Space Wolves codex stratagems, session Y5b)
+
+- No Godot defect copied: SWCodex11e / SWCodexCombat / SWCodexMovement / SWCodexCommand
+  match the goldens (`test/sw11e-stratagem-goldens.test.ts`) and the recorded windows
+  of the replay-astartes bundles with no deviation kept on purpose.
+- TS-port note (not a Godot defect): `SWCodexMovement._mobile_helps` (FENRISIAN FEROCITY AI)
+  must read `TerrainManager.terrain_features` with their 13.06 fields; the mission-geometry
+  conversion (`missions/util.ts stateTerrainPieces`: id / class / polygon only) makes every
+  dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
+  as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
+  `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
