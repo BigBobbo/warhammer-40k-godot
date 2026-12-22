@@ -6,12 +6,12 @@
 // in a saved game plan. Then the phone: the card under the map.
 //
 // Run: cd server && npm run test:e2e:calc:score   (screenshots to $CALC_SHOTS, default tests/screenshots/)
-import { spawn } from 'child_process';
-import { mkdtempSync, existsSync, readFileSync, mkdirSync } from 'fs';
+import { mkdtempSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { startRelay, launchOptions, shotDir } from '../../web/tools/e2e/harness.mjs';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -19,11 +19,8 @@ try { pw = await import('playwright'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.E2E_PORT) || 19900 + Math.floor(Math.random() * 90);
-const BASE = `http://localhost:${PORT}`;
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-score-'));
-const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
-mkdirSync(SHOTS, { recursive: true });
+const SHOTS = shotDir('CALC_SHOTS');
 const CUST = readFileSync(join(here, 'fixtures', 'gw-custodes-nbhyphen.txt'), 'utf8');
 
 let failures = 0;
@@ -32,19 +29,9 @@ function check(label, cond, detail = '') {
   else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
 }
 
-const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], { env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e2e.db') }, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '';
-server.stdout.on('data', (d) => { serverLog += d; });
-server.stderr.on('data', (d) => { serverLog += d; });
-async function waitForServer() {
-  for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(`${BASE}/api/health`)).ok) return; } catch { /* not up */ }
-    await new Promise(r => setTimeout(r, 200));
-  }
-  throw new Error('relay server did not come up:\n' + serverLog);
-}
+const server = await startRelay({ dbPath: join(dbDir, 'e2e.db') });
+const BASE = server.base;
 
-const PREINSTALLED = '/opt/pw-browsers/chromium';
 async function run(browser, dev, tag) {
   const ctx = await browser.newContext({ ...devices[dev] });
   const page = await ctx.newPage();
@@ -162,8 +149,7 @@ async function run(browser, dev, tag) {
 }
 
 try {
-  await waitForServer();
-  const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  const browser = await chromium.launch(launchOptions());
   await run(browser, 'iPad Pro 11 landscape', 'tablet');
   await run(browser, 'Pixel 7', 'phone');
   await browser.close();

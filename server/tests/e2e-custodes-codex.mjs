@@ -21,20 +21,15 @@
 // Or against a server you started yourself (the scenario driver does this):
 //   E2E_BASE=http://localhost:PORT E2E_SHOT_DIR=/some/dir node tests/e2e-custodes-codex.mjs
 
-import { spawn } from 'child_process';
-import { mkdtempSync, existsSync, rmSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright';
+import { startRelay, launchOptions } from '../../web/tools/e2e/harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const EXTERNAL = process.env.E2E_BASE || '';
-const PORT = 19600 + Math.floor(Math.random() * 300);
-const BASE = EXTERNAL || `http://localhost:${PORT}`;
 const ARMY_NAME = process.env.E2E_ARMY_NAME || 'WPC46_E2E_Custodes';
 const SHOT_DIR = process.env.E2E_SHOT_DIR || '';
-const dbDir = EXTERNAL ? '' : mkdtempSync(join(tmpdir(), 'w40k-e2e-cus-'));
 
 let failures = 0;
 function check(label, cond, detail = '') {
@@ -46,27 +41,9 @@ function check(label, cond, detail = '') {
   }
 }
 
-let server = null;
-let serverLog = '';
-if (!EXTERNAL) {
-  server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], {
-    env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e2e.db') },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  server.stdout.on('data', (d) => { serverLog += d; });
-  server.stderr.on('data', (d) => { serverLog += d; });
-}
-
-async function waitForServer() {
-  for (let i = 0; i < 50; i++) {
-    try {
-      const res = await fetch(`${BASE}/api/health`);
-      if (res.ok) return;
-    } catch (e) { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 200));
-  }
-  throw new Error('relay server did not come up:\n' + serverLog);
-}
+// (E2E_BASE set: the server already running there; otherwise a relay of its own, with E2E_PORT if set)
+const server = await startRelay();
+const BASE = server.base;
 
 async function shot(page, name) {
   if (!SHOT_DIR) return;
@@ -76,14 +53,10 @@ async function shot(page, name) {
   console.log(`  shot ${p}`);
 }
 
-const PREINSTALLED = '/opt/pw-browsers/chromium';
-
 try {
-  await waitForServer();
   console.log(`server up at ${BASE}`);
 
-  const browser = await chromium.launch(
-    existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  const browser = await chromium.launch(launchOptions());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -165,8 +138,7 @@ try {
   failures++;
   console.error('E2E crashed:', err);
 } finally {
-  if (server) server.kill();
-  if (dbDir) rmSync(dbDir, { recursive: true, force: true });
+  server.kill();
 }
 
 console.log(failures === 0 ? '\nE2E (Custodes codex): all checks passed' : `\nE2E (Custodes codex): ${failures} check(s) FAILED`);

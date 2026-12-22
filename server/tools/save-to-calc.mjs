@@ -12,10 +12,8 @@
 // What it does not: wounds on a damaged model, which model of a unit died (the plain ones are taken off first),
 // units the calc's data does not have (they are listed under "unresolved" and left off the board).
 // The report's "fidelity" compares every living model's position with the calc's board.
-import { spawn } from 'child_process';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { gunzipSync } from 'zlib';
-import { tmpdir } from 'os';
 import { join } from 'path';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -23,6 +21,7 @@ let pw; try { pw = await import('playwright'); } catch { pw = require('playwrigh
 const { chromium, devices } = pw.chromium ? pw : pw.default;
 import { dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { startRelay, launchOptions } from '../../web/tools/e2e/harness.mjs';
 const SRV = join(dirname(fileURLToPath(import.meta.url)), '..');
 const G = await import(`${SRV}/public/calc/gamelists.mjs`);
 const [, , SAVE, OUT, NAME] = process.argv;
@@ -37,11 +36,8 @@ const text = (pl) => G.gameArmyText({ faction: { ...save.factions[pl], force_dis
 const PHASES = ['formations', 'deployment', 'redeployment', 'roll_off', 'scout', 'scout_moves', 'command', 'movement', 'shooting', 'charge', 'fight', 'scoring', 'morale'];
 log(`save: round ${save.meta.battle_round}, player ${P}'s turn (${save.factions[P].name}), phase ${PHASES[save.meta.phase] ?? save.meta.phase}, layout ${save.board.terrain_layout}, first turn player ${save.meta.first_turn_player}`);
 
-const PORT = 19960 + Math.floor(Math.random() * 30), BASE = `http://localhost:${PORT}`;
-const server = spawn(process.execPath, [join(SRV, 'relay-server.js')], { env: { ...process.env, PORT: String(PORT), DB_PATH: join(mkdtempSync(join(tmpdir(), 'sv-')), 'x.db') }, stdio: 'ignore' });
-for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await new Promise(r => setTimeout(r, 200)); }
-const PREINSTALLED = '/opt/pw-browsers/chromium';   // (as tests/e2e-calc.mjs: the browser of a managed environment)
-const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+const server = await startRelay(), BASE = server.base;   // (web/tools/e2e/harness.mjs: a relay with a temp DB, or E2E_BASE)
+const browser = await chromium.launch(launchOptions());
 const errs = [], report = { save: SAVE, issues: [] };
 try {
   const ctx = await browser.newContext({ ...devices['Galaxy Tab S4 landscape'] });

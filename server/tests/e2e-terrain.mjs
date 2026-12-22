@@ -23,12 +23,12 @@
 // Run: cd server && npm run test:e2e:terrain                  (every section)
 //      node tests/e2e-terrain.mjs phone,print                  (some sections: phone tablet desktop deeplink print ar arlive
 //                                                               landscape offline)
-import { spawn } from 'child_process';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync } from 'fs';
+import { mkdtempSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { startRelay, launchOptions, shotDir } from '../../web/tools/e2e/harness.mjs';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -36,12 +36,8 @@ try { pw = await import('playwright'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.E2E_PORT) || 19300 + Math.floor(Math.random() * 200);
-const BASE = `http://localhost:${PORT}`;
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-terrain-e2e-'));
-const SHOTS = process.env.TERRAIN_SHOTS ?? join(here, 'screenshots');
-mkdirSync(SHOTS, { recursive: true });
-const PREINSTALLED = '/opt/pw-browsers/chromium';
+const SHOTS = shotDir('TERRAIN_SHOTS');
 const ALL = ['phone', 'tablet', 'desktop', 'deeplink', 'print', 'ar', 'arlive', 'landscape', 'offline'];
 const want = new Set((process.argv[2] ?? process.env.TERRAIN_SECTIONS ?? ALL.join(',')).split(',').map(s => s.trim()).filter(Boolean));
 for (const s of want) if (!ALL.includes(s)) { console.error(`unknown section "${s}" (sections: ${ALL.join(' ')})`); process.exit(2); }
@@ -57,19 +53,8 @@ function check(label, cond, detail = '') {
   else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
 }
 
-const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], {
-  env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e2e.db') }, stdio: ['ignore', 'pipe', 'pipe'],
-});
-let serverLog = '';
-server.stdout.on('data', (d) => { serverLog += d; });
-server.stderr.on('data', (d) => { serverLog += d; });
-async function waitForServer() {
-  for (let i = 0; i < 75; i++) {
-    try { if ((await fetch(`${BASE}/api/health`)).ok) return; } catch { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 200));
-  }
-  throw new Error('relay server did not come up:\n' + serverLog);
-}
+const server = await startRelay({ dbPath: join(dbDir, 'e2e.db') });
+const BASE = server.base;
 
 // ---------------------------------------------------------------------------------------------------------------
 // helpers
@@ -198,8 +183,7 @@ async function pickLayout(page, { tag, a, b, letter, press, shots }) {
 
 // ---------------------------------------------------------------------------------------------------------------
 try {
-  await waitForServer();
-  console.log(`server up on :${PORT}; sections: ${[...want].join(' ')}`);
+  console.log(`server up on :${server.port}; sections: ${[...want].join(' ')}`);
 
   // the address and the way in
   const r301 = await fetch(`${BASE}/terrain`, { redirect: 'manual' });
@@ -209,7 +193,7 @@ try {
   const sw = await fetch(`${BASE}/terrain/sw.js`);
   check('the service worker is served', sw.ok && (await sw.text()).includes(`w40k-terrain-${TERRAIN_VERSION}`));
 
-  const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  const browser = await chromium.launch(launchOptions());
 
   // ===== phone (portrait): the whole player path
   if (want.has('phone')) {

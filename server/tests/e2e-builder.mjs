@@ -8,16 +8,14 @@
 // Run: cd server && npm run test:e2e
 // (uses the preinstalled browser at /opt/pw-browsers/chromium when present)
 
-import { spawn } from 'child_process';
-import { mkdtempSync, existsSync, rmSync } from 'fs';
+import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright';
+import { startRelay, launchOptions } from '../../web/tools/e2e/harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PORT = 19080 + Math.floor(Math.random() * 500);
-const BASE = `http://localhost:${PORT}`;
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-e2e-'));
 
 let failures = 0;
@@ -31,33 +29,13 @@ function check(label, cond, detail = '') {
 }
 
 // --- boot server ------------------------------------------------------------
-const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], {
-  env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e2e.db') },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-let serverLog = '';
-server.stdout.on('data', (d) => { serverLog += d; });
-server.stderr.on('data', (d) => { serverLog += d; });
-
-async function waitForServer() {
-  for (let i = 0; i < 50; i++) {
-    try {
-      const res = await fetch(`${BASE}/api/health`);
-      if (res.ok) return;
-    } catch (e) { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 200));
-  }
-  throw new Error('relay server did not come up:\n' + serverLog);
-}
-
-const PREINSTALLED = '/opt/pw-browsers/chromium';
+const server = await startRelay({ dbPath: join(dbDir, 'e2e.db') });
+const BASE = server.base;
 
 try {
-  await waitForServer();
-  console.log(`server up on :${PORT}`);
+  console.log(`server up on :${server.port}`);
 
-  const browser = await chromium.launch(
-    existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  const browser = await chromium.launch(launchOptions());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));

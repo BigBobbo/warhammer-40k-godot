@@ -3,15 +3,16 @@
 // tests/screenshots/e2e-shard-<k>.log and its failures are listed at the end.
 // Run: npm run test:e2e:calc:fast   (E2E_SHARDS=4 by default; a part more than cores makes the timing checks flaky)
 import { spawn } from 'child_process';
-import { createWriteStream, mkdirSync } from 'fs';
+import { createWriteStream } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { shotDir } from '../../web/tools/e2e/harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const N = Math.max(1, Number(process.env.E2E_SHARDS) || 4);
-const logDir = process.env.CALC_SHOTS ?? join(here, 'screenshots');
-mkdirSync(logDir, { recursive: true });
-const base = 19600 + Math.floor(Math.random() * 200);
+const logDir = shotDir('CALC_SHOTS');
+// each part's relay listens on base + 3k (E2E_PORT, else a random base)
+const base = Number(process.env.E2E_PORT) || 19600 + Math.floor(Math.random() * 200);
 const t0 = Date.now();
 
 const runs = Array.from({ length: N }, (_, k) => new Promise((resolve) => {

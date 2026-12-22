@@ -9,12 +9,12 @@
 // $CALC_SHOTS (default: server/tests/screenshots/).
 //
 // Run: cd server && npm run test:e2e:calc
-import { spawn } from 'child_process';
-import { mkdtempSync, existsSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { startRelay, launchOptions, shotDir } from '../../web/tools/e2e/harness.mjs';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -22,8 +22,6 @@ try { pw = await import('playwright'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.E2E_PORT) || 19600 + Math.floor(Math.random() * 300);
-const BASE = `http://localhost:${PORT}`;
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-e2e-'));
 const overDir = join(dbDir, 'override');
 // Shards: `E2E_SHARD=k/n` runs one of n parts of the suite (tests/e2e-calc-parallel.mjs runs them side by side,
@@ -50,8 +48,7 @@ function sec(weight) {
 }
 const FOLDS_KEY = 'w40k_calc_board_folds_v1';
 const FOLDS_OPEN = JSON.stringify({ rings: true, pos: true, pair: true, threats: true, transport: true, scout: true, hull: true });
-const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
-mkdirSync(SHOTS, { recursive: true });
+const SHOTS = shotDir('CALC_SHOTS');
 
 let failures = 0;
 // Scroll a card into view. The cards of the live table are drawn again as their odds, forecasts and the Coach's plan come
@@ -67,24 +64,14 @@ function check(label, cond, detail = '') {
   else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
 }
 
-const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], {
+// (always a relay of its own, even with E2E_BASE set: the release checks publish files through its STATIC_OVERRIDE_DIR)
+const server = await startRelay({
+  dbPath: join(dbDir, 'e2e.db'), external: false,
   // (CALC_ADVISE_MOCK: "Ask for a plan" answers with a fixed text, no API call)
-  env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e2e.db'), CALC_ADVISE_MOCK: '1', STATIC_OVERRIDE_DIR: overDir },
-  stdio: ['ignore', 'pipe', 'pipe'],
+  env: { CALC_ADVISE_MOCK: '1', STATIC_OVERRIDE_DIR: overDir },
 });
-let serverLog = '';
-server.stdout.on('data', (d) => { serverLog += d; });
-server.stderr.on('data', (d) => { serverLog += d; });
+const BASE = server.base;
 
-async function waitForServer() {
-  for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(`${BASE}/api/health`)).ok) return; } catch { /* not up */ }
-    await new Promise(r => setTimeout(r, 200));
-  }
-  throw new Error('relay server did not come up:\n' + serverLog);
-}
-
-const PREINSTALLED = '/opt/pw-browsers/chromium';
 const SW_LIST = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
 const ORK_LIST = readFileSync(join(here, 'fixtures', 'gw-orks-1000.txt'), 'utf8');
 const BCP_LIST = readFileSync(join(here, 'fixtures', 'bcp-iron-hands-2000.txt'), 'utf8');
@@ -141,9 +128,8 @@ async function settle(page) {
 const kpi = async (page) => page.$$eval('.resultbar .kpi b', els => els.map(e => e.textContent.trim()));
 
 try {
-  await waitForServer();
-  console.log(`server up on :${PORT}`);
-  const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  console.log(`server up on :${server.port}`);
+  const browser = await chromium.launch(launchOptions());
   // 1.157.0: the selected unit's sections on the Board start folded; the tests that use them start with them open
   // (as a player who opened them before), the fold check itself clears this first
   const newContext = browser.newContext.bind(browser);

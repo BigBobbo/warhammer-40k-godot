@@ -2,26 +2,22 @@
 // Munitorum Field Manual v1.7 points) as army A;
 // a device that already has its own attacker list keeps it, and a cleared one stays cleared;
 // "↺ Default list" on army A brings the default back over another list. Run: cd server && node tests/e2e-calc-default-list.mjs
-import { spawn } from 'child_process';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { startRelay, launchOptions, shotDir } from '../../web/tools/e2e/harness.mjs';
 const require = createRequire(import.meta.url);
 let pw; try { pw = await import('playwright'); } catch { pw = require('playwright'); }
 const here = dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.E2E_PORT) || 19950 + Math.floor(Math.random() * 40);
-const BASE = `http://localhost:${PORT}`;
-const SHOTS = process.env.CALC_SHOTS || join(here, 'screenshots');
-mkdirSync(SHOTS, { recursive: true });
+const SHOTS = shotDir('CALC_SHOTS');
 const dbDir = mkdtempSync(join(tmpdir(), 'calc-default-'));
-const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], { env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e.db') }, stdio: 'ignore' });
+const server = await startRelay({ dbPath: join(dbDir, 'e.db') });
+const BASE = server.base;
 const fail = (m) => { console.error(`FAIL ${m}`); process.exitCode = 1; };
 try {
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch { /* not up */ } await new Promise(r => setTimeout(r, 200)); }
-  const PRE = '/opt/pw-browsers/chromium';
-  const browser = await pw.chromium.launch(existsSync(PRE) ? { executablePath: PRE } : {});
+  const browser = await pw.chromium.launch(launchOptions());
   // 1) fresh device
   const ctx = await browser.newContext({ ...pw.devices['Pixel 7'], serviceWorkers: 'block' });
   const pg = await ctx.newPage();
