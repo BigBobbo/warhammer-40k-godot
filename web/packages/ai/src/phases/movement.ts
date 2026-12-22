@@ -6,7 +6,7 @@
 //   _move_order_reason      :7729  moveOrderReason
 // plus the ROLLOUT helpers it calls (_take_rollout_override :402,
 // _objective_pos_by_id :415), evaluate_proactive_faction_stratagems' gate
-// (:26321, src/eval/stratagems.ts)
+// (:26321; the scoring body is another session's — see proactiveFactionStratagems)
 // and _get_alive_models_with_positions (:24462).
 //
 // The per-unit work is in sibling modules: eval/assignment (the battle plan),

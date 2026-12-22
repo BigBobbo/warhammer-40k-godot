@@ -50,6 +50,8 @@ export function examSpec(path: string): Obj {
 export const examId = (path: string): string => path.split('/').pop()!;
 
 export interface ExamRun {
+  /** AI decide calls made (the stop point is Godot's count). */
+  decides?: number;
   /** What the exam's assertions see: the state after the phase, the AI's decision records, the accepted actions. */
   state: State;
   records: Obj[];
@@ -169,6 +171,9 @@ export function grade(id: string, run: ExamRun): Graded[] {
 }
 
 /** Play the exam's phase with the TS AI from Godot's position (see the header). */
+/** Godot's exam results and stop points (test/fixtures/godot-exam-results.json). */
+const GODOT_RESULTS: { [id: string]: Obj } = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'godot-exam-results.json'), 'utf8')).results;
+
 export function runExam(path: string, data: AiData = loadAiData()): ExamRun {
   const id = examId(path);
   const spec = examSpec(path);
@@ -195,26 +200,32 @@ export function runExam(path: string, data: AiData = loadAiData()): ExamRun {
   engine.windowDecider = new AiWindowDecider({ mem, data, abilityEffects: ABILITY_EFFECTS, loadout, engine });
   const records: Obj[] = [];
   const actions: Obj[] = [];
+  let decides = 0;
   const drv = new AiDriver({ engine, state, mem, data, abilityEffects: ABILITY_EFFECTS, loadout,
-    onDecision: (_p, d) => records.push(...((d._ai_decision_records ?? []) as Obj[])),
+    onDecision: (_p, d) => { decides += 1; records.push(...((d._ai_decision_records ?? []) as Obj[])); },
     onSubmit: (a, res) => { if (res.success) actions.push(a); } });
+  // Godot grades past the exam phase (godot-exam-results.json note_godot_stop): play on until
+  // the TS AI has made as many decide calls as Godot's AI had made when it graded, let that
+  // decision's dispatch finish, and grade. Without a recorded stop: the exam phase only.
+  const stopAt = Number(GODOT_RESULTS[id]?.godot_stop?.graded_after_decides ?? 0);
   const round = Number(state.meta?.battle_round ?? 1);
+  const inExamPhase = (): boolean => Number(state.meta?.phase) === phase && Number(state.meta?.battle_round ?? 1) === round;
   let steps = 0;
   let stopped = '';
   try {
     drv.start();
     let idle = 0;
     const cap = Number(spec.max_actions ?? 400);
-    while (Number(state.meta?.phase) === phase && Number(state.meta?.battle_round ?? 1) === round) {
+    while (stopAt > 0 ? decides < stopAt : inExamPhase()) {
       if (drv.gameOver()) break;
-      if (drv.mem.driver.currentPhaseActions >= cap) { stopped = `action cap ${cap}`; break; }
+      if (inExamPhase() && drv.mem.driver.currentPhaseActions >= cap) { stopped = `action cap ${cap}`; break; }
       const out = drv.step();
       steps += 1;
       if (out === 'idle') { if (++idle >= 2) { stopped = 'idle (no AI seat can act)'; break; } } else idle = 0;
-      if (steps > 5000) { stopped = 'step cap'; break; }
+      if (steps > 20000) { stopped = 'step cap'; break; }
     }
   } catch (e) {
     stopped = `${(e as Error).name}: ${(e as Error).message}`;
   }
-  return { state, records, actions, steps, stopped };
+  return { state, records, actions, steps, stopped, decides };
 }

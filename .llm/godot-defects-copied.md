@@ -104,17 +104,24 @@ Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the orac
 - **AI1-3** `_estimate_unit_shooting_value` (secondary / burn / ritual / terraform trade-off) reads `bs` / `skill` (absent: BS 4) and ignores the model count; only upper-case "D" dice are averaged. `src/phases/shooting-actions.ts`.
 - **AI1-4** `_score_grenade_target` sums `model["wounds"]` (the profile value) as "remaining wounds", not `current_wounds`, so wounded models never raise a grenade target's score. `src/eval/stratagems.ts`.
 - **AI1-5** `_get_player_cp_from_snapshot` / FIRE OVERWATCH gates read `players[p].cp` from the AI snapshot while `decide_window_stratagem` reads `StratagemManager.get_player_cp` (live); same value in every traced call, noted because they could diverge mid-action. Traced, not run apart.
+- **AI1-6** (test harness, not game logic) `AIBenchmarkRunner._exam_watch_loop` notices the end of the exam phase on a 0.25 s wall-clock poll, then waits 20 frames before grading, while the AI keeps playing at time scale 6: every exam is graded on a state past its phase (e.g. ch01 "no hopeless charge" FAILs on player 2's charge in the next turn), and how far past depends on timing. The TS exam harness reproduces Godot's grading point from the trace (`godot-exam-results.json` `godot_stop.graded_after_decides`) instead of stopping at the phase end. `web/packages/ai/test/support/exam-harness.ts`.
 
 ## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
 - AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
 - AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
 - AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
 
+
+- AI2-2 `AIDecisionMaker.reset_caches()` (run on game load) does not clear `_fight_order_scores` / `_target_value_terms` / `_last_unit_order`: a second game in the same Godot process starts with the previous game's fight-order scores and unit-order card (decision records / UI only, no decision reads them). Seen in the AI2 goldens exporter (all bundles in one process). The TS memory is per game (not copied); `test/support/cf-decision-oracle.ts` carry mode seeds them from the golden.
+
 ## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
 Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
 
 - **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
 - **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+
+
+
 
 ## From Phase 4.1 movement AI (session AI3)
 Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/src`.
@@ -175,7 +182,6 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
 - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
-
 
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
 Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` group scripts). Oracle: `40k/tools/parity/export_ork_stratagem_goldens.gd` -> `test/ork-stratagem-goldens.test.ts` (every stratagem's targets / validate / AI score / apply + RNG / clear, exact) and the Ork codex rows of S's offer goldens (`test/ork-stratagem-offers.test.ts`).
@@ -317,3 +323,4 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
+
