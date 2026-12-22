@@ -1,9 +1,11 @@
-// Codex: Orks (11e): the hook implementations ported so far, registered on a
-// CodexHooks registry (ctx.codex) in Godot's call order (HOOK_SPECS[*].impls).
-// Coverage: everything the game runs from its start through the first Command
-// phase entry (setup phases, their transitions), plus the setup-phase queries.
-// Not yet: the Command phase itself (Waaagh! / Da Boss / Adrenaline Junkies
-// BATTLELINE grants, FactionAbilityManager), attack / movement / window hooks.
+// Codex: Orks (11e) (checklist 3.2, non-stratagem): every hook implementation
+// of OrkEnhancements11e (enhancements.ts), OrkArmyRules11e + the Ork 11e parts
+// of FactionAbilityManager (army-rules.ts), OrkAbilities11e (abilities*.ts),
+// OrkDetachments11e (detachments.ts), registered on a CodexHooks registry
+// (ctx.codex) — registerCodexModules puts them in Godot's per-hook call order.
+// The Ork code that lives inside Godot's phases is in phases/ (functions the
+// phase ports call). The Ork stratagems (OrkCodex*) are src/codex/orks/stratagems
+// (session Z2); this file registers only the OrkCodexMovement helper U ported.
 
 import type { Change } from '../../core/diff.ts';
 import type { CodexHooks } from '../hooks.ts';
