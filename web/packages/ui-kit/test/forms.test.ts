@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { fileURLToPath } from 'node:url';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase, UnitStatus } from '@w40k/engine/state';
@@ -17,6 +18,7 @@ import {
   engineAccepts,
   characterAttachRequest,
   consolidateRequest,
+  disembarkPlacementRequest,
   disembarkRequest,
   firingDeckRequest,
   formationsRequest,
@@ -117,35 +119,42 @@ test('WeaponOrderDialog: the Wartrike\'s two weapons after CONFIRM_TARGETS; the 
 
 // ── movement (engine movement handler) ──────────────────────────────────
 
-test('DisembarkDialog: an embarked unit the engine lets disembark (state edited: cf_g01 never embarks)', () => {
-  const caps = new Map<number, State>();
-  replaySegments(source, Phase.MOVEMENT, { atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
-  // EDITED STATE (flagged): a unit of the Stompa's owner put inside it, as EMBARK would leave it; the first
-  // Movement state / unit the engine then lets disembark (it decides: not moved yet, transport not advanced...).
-  let found: { s: State; id: string } | null = null;
-  for (const st of caps.values()) {
-    const t = st.units.U_STOMPA_A;
-    if (st.meta.active_player !== t.owner || !t.models.some((m: State) => m.alive !== false && m.position)) continue;
-    for (const [id, u] of Object.entries(st.units as { [k: string]: State })) {
-      if (u.owner !== t.owner || id === 'U_STOMPA_A' || (u.meta?.keywords ?? []).includes('CHARACTER') || !u.models.some((m: State) => m.alive !== false && m.position)) continue;
-      const s = cloneValue(st) as State;
-      s.units[id].embarked_in = 'U_STOMPA_A';
-      for (const m of s.units[id].models) m.position = null;
-      s.units.U_STOMPA_A.transport_data.embarked_units = [id];
-      if (disembarkRequest(ctx, s, id) !== null) {
-        found = { s, id };
-        break;
-      }
-    }
-    if (found) break;
+test('DisembarkDialog on a real recording (g25, R1 SM/SW 2.1.0): the Captain leaves the Repulsor; the board move is judged by the engine', () => {
+  // g25: the Captain is embarked (reactively, inside the opponent's charge) and Godot's AI disembarks it at
+  // step 767 (CONFIRM_DISEMBARK). Godot's recorded state just before it; the engine's MovementPhase judges.
+  const g25 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
+  assert.ok(k > 0);
+  const rec = g25.steps[k].action as Action & { payload: { positions: Array<{ x: number; y: number }> } };
+  const s = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s as never, g25.steps[i].residual!);
   }
-  assert.ok(found, 'some unit the engine lets disembark from the Stompa');
-  const { s } = found;
-  const req = disembarkRequest(ctx, s, found.id)!;
-  assert.equal(req.dialog, 'DisembarkDialog');
-  ok(ctx, cloneValue(s) as State, req.options[0].action);
-  const outside = Object.keys(s.units).find((id) => id !== found!.id && s.units[id].owner === s.units.U_STOMPA_A.owner && !s.units[id].embarked_in)!;
-  assert.equal(disembarkRequest(ctx, s, outside), null, 'not embarked: no dialog');
+  const c = engineContextFor(g25);
+  const unit = String(rec.actor_unit_id);
+  assert.ok(s.units[unit].embarked_in);
+  // The dialog: DISEMBARK_UNIT is accepted.
+  const ask = disembarkRequest(c, s, unit)!;
+  assert.equal(ask.dialog, 'DisembarkDialog');
+  ok(c, cloneValue(s) as State, ask.options[0].action);
+  // The placement, through the prompt as a host drives it: one board move, active at once.
+  const placement = disembarkPlacementRequest(c, s, unit)!;
+  const sent: Action[] = [];
+  const moves: unknown[] = [];
+  const p = mountPrompt(docHost(), { ctx: c, state: s, viewer: Number(rec.player) }, { onAction: (a) => sent.push(a), onBoardMove: (m) => moves.push(m) }, placement);
+  assert.equal((moves[0] as { kind: string }).kind, 'disembark');
+  const far = p.setDraft({ '0': { x: rec.payload.positions[0].x + 600, y: rec.payload.positions[0].y } })!;
+  assert.equal(far.valid, false);
+  assert.match(far.errors.join(), /wholly within 3"/);
+  const draft = Object.fromEntries(rec.payload.positions.map((pos, i) => [String(i), pos]));
+  assert.equal(p.setDraft(draft)?.valid, true);
+  (p.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement).click();
+  assert.equal(sent.length, 1);
+  assert.deepEqual({ type: sent[0].type, actor_unit_id: sent[0].actor_unit_id, payload: sent[0].payload }, { type: rec.type, actor_unit_id: rec.actor_unit_id, payload: rec.payload });
+  const after = ok(c, cloneValue(s) as State, sent[0]);
+  assert.equal(after.units[unit].embarked_in ?? null, null);
+  assert.equal(disembarkRequest(c, after, unit), null, 'not embarked any more: no dialog');
 });
 
 // ── fight from Godot's recorded states (the request offers the recorded action) ──
