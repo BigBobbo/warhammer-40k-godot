@@ -1673,6 +1673,7 @@ export function chargeUnrecordedCompletion(ctx: EngineContext, state: State, ste
 const BASE_HANDLER: PhaseHandler = setupPhaseHandler({
   phase: PHASE,
   section: S,
+  availableActions: chargeAvailableActions,
   defaults: () => ({ ...clone(CHARGE_DEFAULT), _declaration_seq: 0, _deferred_objective_check: false }),
   actionTypes: CHARGE_ACTIONS,
   onEnter,

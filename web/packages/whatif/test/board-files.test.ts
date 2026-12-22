@@ -99,8 +99,8 @@ test('replay bundle as a start: Godot\'s recorded state before action N (state h
   // Before action N+1 = after action N and the phase events that followed it: the hash Godot recorded last at that point.
   let checked = 0;
   for (const n of [0, 37, 105, 212, 400, 640]) {
-    const evs = b.phase_events.filter((e) => Number(e.after_action_index) === n);
-    const want = evs.length ? evs[evs.length - 1].state_hash : b.actions[n].state_hash_after;
+    const evs: Array<{ [k: string]: unknown }> = (b.phase_events as Array<{ [k: string]: unknown }>).filter((e) => Number(e.after_action_index) === n);
+    const want: unknown = evs.length ? evs[evs.length - 1].state_hash : (b.actions as Array<{ [k: string]: unknown }>)[n].state_hash_after;
     assert.equal(computeStateHash(bundleStateAt(b, n + 1)), Number(want), `state before action ${n + 1}`);
     checked += 1;
   }

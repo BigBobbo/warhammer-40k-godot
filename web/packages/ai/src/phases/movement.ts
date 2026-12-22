@@ -96,7 +96,7 @@ export function objectivePosById(_c: AiContext, snapshot: Dict, objectiveId: str
   return null;
 }
 
-/** evaluate_proactive_faction_stratagems (:26321), eval/stratagems.ts. */
+/** evaluate_proactive_faction_stratagems (:26321): the one port in src/eval/stratagems.ts (AI4). */
 export function proactiveFactionStratagems(c: AiContext, snapshot: Dict, player: number, phaseName: string): Dict {
   return evaluateProactiveFactionStratagems(c, snapshot, player, phaseName);
 }

@@ -578,6 +578,9 @@ export const custodesCodexShooting: CodexStratagemGroup = {
   name: 'CustodesCodexShooting',
   ids: IDS,
   implemented: IMPLEMENTED,
+  // Every row this group's rule functions answer (all of Godot's IMPLEMENTED; the stratagem goldens cover each).
+  // Written out, not IDS: a row added to IDS later is unported until it is listed here (dispatcher guard).
+  ported: ["psy-chaff-volley-null-maiden-vigil", "purgation-sweep-null-maiden-vigil", "prime-target-guardians-of-the-throne", "tip-of-the-talon-aquilan-shield", "advanced-stabilisers-grav-assault-force", "inevitable-annihilation-grav-assault-force", "vigil-unending-lions-of-the-emperor", "in-auramite-clad-guardians-of-the-throne", "in-auramite-clad-emperors-chosen"],
   aiKind: AI_KIND,
   eligibleTargets,
   validate,

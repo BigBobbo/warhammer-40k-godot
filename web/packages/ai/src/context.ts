@@ -42,6 +42,7 @@ import { orks } from '@w40k/engine/codex';
 import { createTargetingMemo, detectionRangeBaseInches, isModelHidden, terrainOf } from '@w40k/engine/targeting';
 import type { LoadoutContext } from '@w40k/engine/weapons';
 import { engineHiddenTerrain, engineRules, engineStratagems as engineStratagemsPorts } from './ports/engine-ports.ts';
+import * as secondaryQ from '@w40k/engine/missions/secondary';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
@@ -422,7 +423,26 @@ function stubCodex(): CodexPort {
   };
 }
 
-function stubSecondaries(): SecondaryPort {
+/** SecondaryMissionManager read queries over the engine's secondary deck state (src/missions/secondary). */
+export function engineSecondaries(state: State): SecondaryPort {
+  return {
+    getActiveMissions: (player) => secondaryQ.getActiveMissions(state, player),
+    getDeckSize: (player) => secondaryQ.getDeckSize(state, player),
+    isInitialized: (player = 1) => secondaryQ.isInitialized(state, player),
+    isFixedMode: (player) => secondaryQ.isFixedMode(state, player),
+    // get_pending_secondary_scores (SecondaryMissionManager.gd:784): active cards with pending_score_vp > 0.
+    getPendingSecondaryScores: (player) => {
+      const out: Dict[] = [];
+      for (const m of secondaryQ.playerSecondaryState(state, player).active as Dict[]) {
+        const vp = Math.trunc(Number(m.pending_score_vp ?? 0));
+        if (vp > 0) out.push({ mission_id: m.id, mission_name: m.name, vp, held: Boolean(m.score_held ?? false) });
+      }
+      return out;
+    },
+  };
+}
+
+export function stubSecondaries(): SecondaryPort {
   const m = 'missions (secondary deck)' as const;
   return {
     getActiveMissions: () => notPorted(m, 'SecondaryMissionManager.get_active_missions'),
@@ -474,7 +494,7 @@ export function createAiContext(o: AiContextOptions): AiContext {
     terrain,
     stratagems,
     codex: p.codex ?? stubCodex(),
-    secondaries: p.secondaries ?? stubSecondaries(),
+    secondaries: p.secondaries ?? engineSecondaries(o.state),
   };
 }
 

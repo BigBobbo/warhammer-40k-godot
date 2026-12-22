@@ -5,7 +5,8 @@
 // validates through the same handler. Godot offers three as templates its AI completes
 // (AIDecisionMaker): APPLY_CHARGE_MOVE / APPLY_HEROIC_INTERVENTION_MOVE without the
 // per_model_paths (the AI plans the move: the template must fail on nothing else), and
-// USE_HEROIC_INTERVENTION without the unit (the AI picks one: some eligible unit must validate).
+// USE_HEROIC_INTERVENTION without the unit (the AI picks one: some eligible unit must validate),
+// and USE_TANK_SHOCK without the target (some enemy unit must validate; first reached in g39).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -25,7 +26,7 @@ const DIR = new URL('./fixtures/replay-astartes/', import.meta.url);
 const FILES = readdirSync(fileURLToPath(DIR)).filter((f) => f.endsWith('.json.gz')).sort();
 
 const totals = { points: 0, offered: 0, exact: 0, segments: 0 };
-const templates = { move: 0, hi: 0 };
+const templates = { move: 0, hi: 0, tankShock: 0 };
 
 for (const file of FILES) {
   test(`every CHARGE availableActions offer validates at every CHARGE hash point: ${file}`, () => {
@@ -53,6 +54,15 @@ for (const file of FILES) {
             const units = heroicInterventionEligibleUnits11e(ctx, s, Number(a.player)).map((e: Obj) => String(e.unit_id ?? e.id ?? ''));
             if (units.some((u) => CHARGE_PHASE_HANDLER.validate(ctx!, s, { ...a, unit_id: u } as Obj).valid)) continue;
             bad.push(`step ${st.step}: no eligible unit validates USE_HEROIC_INTERVENTION (${units.join(', ')})`);
+            continue;
+          } else if (a.type === 'USE_TANK_SHOCK' && ((a.payload as Obj | undefined)?.target_unit_id ?? '') === '') {
+            // Godot offers Tank Shock as a template too (ChargePhase.gd get_available_actions);
+            // its AI picks the target (AIDecisionMaker _decide_tank_shock): some enemy unit must validate.
+            templates.tankShock++;
+            const owner = Number(s.units?.[String(a.actor_unit_id)]?.owner ?? 0);
+            const enemies = Object.keys(s.units ?? {}).filter((u) => Number(s.units[u]?.owner ?? 0) !== owner);
+            if (enemies.some((u) => CHARGE_PHASE_HANDLER.validate(ctx!, s, { ...a, payload: { ...((a.payload as Obj | undefined) ?? {}), target_unit_id: u } } as Obj).valid)) continue;
+            bad.push(`step ${st.step}: no enemy target validates USE_TANK_SHOCK (${String(a.actor_unit_id)})`);
             continue;
           }
           if (!v.valid) bad.push(`step ${st.step}: ${JSON.stringify(a).slice(0, 160)} -> ${(v.errors ?? [v.reason]).join('; ')}`);

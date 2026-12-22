@@ -3,6 +3,7 @@
 // hash (src/driver/replay-oracle.ts).
 //   node scripts/ai-replay.ts [--json] [--verbose] [--missions] [FILE|PATH ...]   (default: every committed bundle)
 //   --snapshot=view|clone|check: the driver's snapshot mode (src/driver/snapshot.ts).
+//   --write-check: AI decisions must not write the live state (LiveStateWrite names the path).
 //   --missions: recorded-missions stand-in for 2.10's primary half (see replayOne).
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -66,7 +67,7 @@ function recordedMissionsFn(): (source: ReplaySource) => any {
   return standIn.recordedMissions;
 }
 
-export function replayOne(path: string, verbose = false, missions = false, snapshotMode?: SnapshotMode): AiReplayReport {
+export function replayOne(path: string, verbose = false, missions = false, snapshotMode?: SnapshotMode, writeCheck = false): AiReplayReport {
   const data = aiDataFrom(readJson(join(here, '..', 'src', 'data', 'generated', 'ai-data.json')));
   const abilityEffects = readJson(join(GEN, 'abilities-tables.json')).ABILITY_EFFECTS;
   const tables = engineData();
@@ -102,6 +103,7 @@ export function replayOne(path: string, verbose = false, missions = false, snaps
     },
     onActionMatched: (s, i) => onActionMatched?.(s, i),
     snapshotMode,
+    writeCheck,
     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
     log: verbose ? (m) => console.log(m) : undefined,
   });
@@ -119,7 +121,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const files = bundlePaths(args.filter((a) => !a.startsWith('--')));
   const reports: AiReplayReport[] = [];
   for (const f of files) {
-    const r = replayOne(f, verbose, missions, snapshotMode);
+    const r = replayOne(f, verbose, missions, snapshotMode, args.includes('--write-check'));
     reports.push(r);
     if (!json) {
       const s = r.stop;

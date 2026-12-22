@@ -191,3 +191,8 @@ export function fightTimeoutAction(ctx: EngineContext, state: State): Dict | nul
   }
   return action;
 }
+
+/** The movement / engagement environment the FightSequencer reducer runs with (tests, scenario harness). */
+export function fightMoveEnv(ctx: EngineContext, state: State) {
+  return view(ctx, state).moveEnv;
+}
