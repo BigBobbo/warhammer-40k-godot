@@ -763,7 +763,7 @@ export class ShootingPhase {
       case 'PERFORM_TERRAFORM_ACTION': return this.validatePerformTerraformAction(action);
       case 'USE_SWIFT_AS_THE_EAGLE':
       case 'DECLINE_SWIFT_AS_THE_EAGLE':
-        return L.awaiting_swift_as_eagle ? { valid: true, errors: [] } : { valid: false, errors: ['Not awaiting Swift as the Eagle decision'] };
+        return I.validateSwiftAsTheEagle(this);
       case 'END_MOVEMENT': return { valid: true };
       // The FiringDeckDialog's choice as an action (unreachable in Godot: the plan is always 'auto').
       case 'FIRING_DECK_SELECT': return FD.validateFiringDeckSelect(this, action);
@@ -909,9 +909,8 @@ export class ShootingPhase {
       case 'BURN_OBJECTIVE': return this.processBurnObjective(action);
       case 'PERFORM_RITUAL_ACTION': return this.processPerformRitualAction(action);
       case 'PERFORM_TERRAFORM_ACTION': return this.processPerformTerraformAction(action);
-      case 'USE_SWIFT_AS_THE_EAGLE':
-      case 'DECLINE_SWIFT_AS_THE_EAGLE':
-        return unported(CODEX + ' Custodes / Orks', `ShootingPhase._process_${type.toLowerCase()} (Swift as the Eagle / Go Get 'Em!)`);
+      case 'USE_SWIFT_AS_THE_EAGLE': return I.processUseSwiftAsTheEagle(this);
+      case 'DECLINE_SWIFT_AS_THE_EAGLE': return I.processDeclineSwiftAsTheEagle(this);
       case 'END_MOVEMENT':
         return createResult(true, [], '');
       case 'FIRING_DECK_SELECT':

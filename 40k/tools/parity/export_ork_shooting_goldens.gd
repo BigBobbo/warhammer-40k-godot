@@ -8,6 +8,16 @@ extends SceneTree
 #   Big Booms       _process_assign_target (supa-kannon: rng_for_action +
 #                   UnitAbilityManager.roll_big_booms_concussive_wave) and
 #                   _process_complete_shooting_for_unit (D3 mortal wounds)
+#   Swift as the Eagle  _check_swift_as_the_eagle at the end of the shooter's
+#                   activation (_process_complete_shooting_for_unit), then
+#                   _validate_ / _process_use_ / _process_decline_swift_as_the_eagle.
+#                   At 11e the prompt is unreachable: the Custodes rows are window
+#                   stratagems, not implemented, and their codex validate needs a
+#                   target, while the check asks can_use_stratagem with no window
+#                   and no target; GO GET 'EM! has no 11e row. "as_shipped" records
+#                   that (nothing offered, no draw); "forced_pending" sets the
+#                   prompt's members as the activation's end would and drives
+#                   USE / DECLINE (use_stratagem's outcome on CP / usage included).
 #   Hop Splat       _process_confirm_targets with Unpredictable Genius rolling
 #                   2/3 and several candidates (the Hop Splat window opens), then
 #                   _ork11e_resume_after_hop_splat (declined / used)
@@ -79,10 +89,11 @@ func _run() -> int:
 		"throat_slittas": _ts_cases(ts_base),
 		"big_booms": _bb_cases(ts_base),
 		"hop_splat": _hs_cases(hs_base),
+		"swift": _swift_cases(hs_base),
 	}
 	_end_phase()
 	RulesEngineScript.set_test_seed(-1)
-	print("[OrkShootingGoldens] throat_slittas=%d big_booms=%d hop_splat=%d" % [out.throat_slittas.cases.size(), out.big_booms.cases.size(), out.hop_splat.cases.size()])
+	print("[OrkShootingGoldens] throat_slittas=%d big_booms=%d hop_splat=%d swift=%d" % [out.throat_slittas.cases.size(), out.big_booms.cases.size(), out.hop_splat.cases.size(), out.swift.cases.size()])
 	if not Lib.write_text(_out_path, Lib.to_json(out)):
 		return 2
 	print("[OrkShootingGoldens] wrote %s" % _out_path)
@@ -398,3 +409,70 @@ func _hs_case(st: Dictionary, shooter: String, active: int, target: String, assi
 	rec["rng_counter"] = _counter()
 	rec["units"] = _units_view()
 	return rec
+
+# ── Swift as the Eagle / GO GET 'EM! ─────────────────────────────────────
+
+const SWIFT_IDS := ["faction_ac_guardians_of_the_throne_swift_as_the_eagle", "faction_ac_honoured_companions_swift_as_the_eagle"]
+
+func _swift_cases(base: Dictionary) -> Dictionary:
+	var cases: Array = []
+	var keys: Array = base.units.keys()
+	keys.sort()
+	var shooter := "U_BOYZ_C"
+	var active := int(base.units[shooter].owner)
+	var targets: Array = []
+	for uid in keys:
+		var u: Dictionary = base.units[uid]
+		if int(u.get("owner", 0)) != active and _alive_positioned(u):
+			targets.append(str(uid))
+	for gate in ["as_shipped", "forced_pending"]:
+		for variant in ["plain", "battle_shocked"]:
+			for burn in range(3):
+				for answer in ["use", "decline"]:
+					var st: Dictionary = base.duplicate(true)
+					if variant == "battle_shocked":
+						for t in targets:
+							st.units[t].flags["battle_shocked"] = true
+					cases.append(_swift_case(st, shooter, active, targets, gate, variant, burn, answer))
+	return {"save": HS_SAVE.get_file(), "stratagem_ids": SWIFT_IDS, "cases": cases}
+
+func _swift_case(st: Dictionary, shooter: String, active: int, targets: Array, gate: String, variant: String, burn: int, answer: String) -> Dictionary:
+	var rec := {"shooter": shooter, "player": active, "targets": targets, "gate": gate, "variant": variant, "burn": burn, "answer": answer}
+	var phase = _new_phase(st, active, 0, burn)
+	var smx = root.get_node("StratagemManager")
+	rec["can_use"] = []
+	for sid in SWIFT_IDS:
+		rec.can_use.append({"id": sid, "found": smx.find_faction_stratagem_by_name(3 - active, "SWIFT AS THE EAGLE"), "can_use": smx.can_use_stratagem(3 - active, sid)})
+	phase.active_shooter_id = shooter
+	var assignments: Array = []
+	for t in targets:
+		assignments.append({"weapon_id": "big_shoota", "target_unit_id": t, "model_ids": ["m1"]})
+	phase.confirmed_assignments = assignments
+	var done: Dictionary = phase._process_complete_shooting_for_unit({"type": "COMPLETE_SHOOTING_FOR_UNIT", "actor_unit_id": shooter})
+	rec["complete"] = _result(done)
+	rec["counter_after_complete"] = _counter()
+	if done.get("success", false):
+		_gs.apply_state_changes(done.get("changes", []))
+	if gate == "forced_pending":
+		# The prompt as _process_complete_shooting_for_unit would leave it (members only).
+		phase.awaiting_swift_as_eagle = true
+		phase.swift_as_eagle_pending_unit = str(targets[0])
+		phase.swift_as_eagle_move_inches = 1 + burn
+		phase.swift_as_eagle_pending_strat = "SWIFT AS THE EAGLE"
+	rec["members"] = _swift_members(phase)
+	rec["validations"] = [phase._validate_use_swift_as_the_eagle({"type": "USE_SWIFT_AS_THE_EAGLE"}), phase._validate_decline_swift_as_the_eagle({"type": "DECLINE_SWIFT_AS_THE_EAGLE"})]
+	if phase.awaiting_swift_as_eagle:
+		var res: Dictionary = phase._process_use_swift_as_the_eagle({"type": "USE_SWIFT_AS_THE_EAGLE"}) if answer == "use" else phase._process_decline_swift_as_the_eagle({"type": "DECLINE_SWIFT_AS_THE_EAGLE"})
+		rec["decision"] = _result(res)
+		if res.get("success", false):
+			_gs.apply_state_changes(res.get("changes", []))
+		rec["members_after"] = _swift_members(phase)
+	rec["rng_counter"] = _counter()
+	rec["players"] = _gs.state.players.duplicate(true)
+	rec["usage"] = root.get_node("StratagemManager")._usage_history.duplicate(true)
+	rec["units"] = _units_view()
+	return rec
+
+func _swift_members(phase) -> Dictionary:
+	return {"awaiting_swift_as_eagle": phase.awaiting_swift_as_eagle, "swift_as_eagle_pending_unit": phase.swift_as_eagle_pending_unit,
+		"swift_as_eagle_move_inches": phase.swift_as_eagle_move_inches, "swift_as_eagle_pending_strat": phase.swift_as_eagle_pending_strat}

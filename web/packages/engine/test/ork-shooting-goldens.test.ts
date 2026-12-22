@@ -28,6 +28,7 @@ import { base as winBase, getPendingStratagemWindow, hasPendingStratagemWindow }
 import { SHOOTING_WINDOW_SPEC, shootingFor } from '../src/phases/shooting/phase.ts';
 import type { ShootingPhase } from '../src/phases/shooting/phase.ts';
 import * as I from '../src/phases/shooting/interactive.ts';
+import { usageCount } from '../src/stratagems/registry.ts';
 import { defaultLocals } from '../src/phases/shooting/locals.ts';
 import { saveRng } from '../src/phases/base.ts';
 import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
@@ -231,4 +232,55 @@ test('Hop Splat window matches Godot (CONFIRM_TARGETS pause, resume declined / u
   }
   console.log(`hop splat: ${JSON.stringify(tally)}`);
   assert.ok(tally.paused > 0 && tally.declined_hits > 0 && tally.not_paused > 0, 'every path reached');
+});
+
+test("SWIFT AS THE EAGLE / GO GET 'EM! post-shooting prompt matches Godot (unreachable at 11e as shipped; USE / DECLINE when pending)", { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = (golden as Obj).swift;
+  const seed = Number((golden as Obj).header.test_seed);
+  const tally: Obj = { cases: 0, offered: 0, used: 0, declined: 0 };
+  const swiftMembers = (L: Obj): Obj => ({
+    awaiting_swift_as_eagle: L.awaiting_swift_as_eagle,
+    swift_as_eagle_pending_unit: L.swift_as_eagle_pending_unit,
+    swift_as_eagle_move_inches: L.swift_as_eagle_move_inches,
+    swift_as_eagle_pending_strat: L.swift_as_eagle_pending_strat,
+  });
+  for (const c of g.cases as Obj[]) {
+    const label = `${c.gate} ${c.variant} burn ${c.burn} ${c.answer}`;
+    const s = save(g.save);
+    if (c.variant === 'battle_shocked') for (const t of c.targets) s.units[t].flags.battle_shocked = true;
+    const r = rig(s, c.player, 0, c.burn, seed);
+    r.sp.L.active_shooter_id = c.shooter;
+    r.sp.L.confirmed_assignments = (c.targets as string[]).map((t) => ({ weapon_id: 'big_shoota', target_unit_id: t, model_ids: ['m1'] }));
+    const done = r.sp.processCompleteShootingForUnit({ type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: c.shooter }) as Obj;
+    sameResult(done, c.complete, `${label}: COMPLETE_SHOOTING_FOR_UNIT`);
+    assert.equal(r.seeds.counter, c.counter_after_complete, `${label}: RNG counter after the activation`);
+    apply(r, done);
+    if (c.gate === 'forced_pending') {
+      Object.assign(r.sp.L, { awaiting_swift_as_eagle: true, swift_as_eagle_pending_unit: String(c.targets[0]), swift_as_eagle_move_inches: 1 + Number(c.burn), swift_as_eagle_pending_strat: 'SWIFT AS THE EAGLE' });
+    }
+    same(swiftMembers(r.sp.L), c.members, `${label}: members`);
+    if (done.swift_as_eagle_available) tally.offered += 1;
+    same([I.validateSwiftAsTheEagle(r.sp), I.validateSwiftAsTheEagle(r.sp)], c.validations, `${label}: validations`);
+    if (c.decision !== undefined) {
+      const res = (c.answer === 'use' ? I.processUseSwiftAsTheEagle(r.sp) : I.processDeclineSwiftAsTheEagle(r.sp)) as Obj;
+      sameResult(res, c.decision, `${label}: ${c.answer}`);
+      apply(r, res);
+      same(swiftMembers(r.sp.L), c.members_after, `${label}: members after`);
+      tally[c.answer === 'use' ? 'used' : 'declined'] += 1;
+    }
+    assert.equal(r.seeds.counter, c.rng_counter, `${label}: RNG counter`);
+    same({ 1: r.s.players['1'].cp, 2: r.s.players['2'].cp }, { 1: c.players['1'].cp, 2: c.players['2'].cp }, `${label}: CP`);
+    for (const p of [1, 2]) assert.equal(usageCount(r.s, p), (c.usage[String(p)] ?? []).length, `${label}: P${p} stratagem usage`);
+    same(unitsView(r.s), c.units, `${label}: units after`);
+    tally.cases += 1;
+  }
+  console.log(`swift as the eagle: ${JSON.stringify(tally)}`);
+  assert.ok(tally.offered === 0 && tally.used > 0 && tally.declined > 0, 'never offered at 11e; USE and DECLINE reached');
+});
+
+test("FactionAbilityManager.unit_counts_as_10 (GO GET 'EM! best of two D6): the counts-as-10 flag or 10+ alive models", () => {
+  const m = (alive: boolean): Obj => ({ alive });
+  assert.equal(I.unitCountsAs10({ models: Array.from({ length: 10 }, () => m(true)) }), true);
+  assert.equal(I.unitCountsAs10({ models: [...Array.from({ length: 9 }, () => m(true)), m(false)] }), false);
+  assert.equal(I.unitCountsAs10({ flags: { effect_counts_as_10: true }, models: [m(true)] }), true);
 });
