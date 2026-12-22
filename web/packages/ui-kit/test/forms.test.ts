@@ -388,3 +388,58 @@ test('TankShockDialog on g39 (human seats): the engine\'s USE_TANK_SHOCK templat
   ok(hum, cloneValue(s) as State, mine.action);
   ok(hum, cloneValue(s) as State, req.decline!.action);
 });
+
+// ── Counter-Offensive on cf_g01 (Godot's AI used it twice; human seats here) ──
+
+test('CounterOffensiveDialog on cf_g01: the fought-attack result raises it with Godot\'s texts, Godot\'s unit is offered, Fight Next and Decline dispatch', () => {
+  const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let found = 0;
+  for (let k = 2; k < source.steps.length; k++) {
+    const rec = source.steps[k].action as (Action & { unit_id: string; player: number }) | undefined;
+    const trigger = source.steps[k - 1].action;
+    if (rec?.type !== 'USE_COUNTER_OFFENSIVE' || trigger === undefined || !caps.has(k - 2)) continue;
+    const s = cloneValue(caps.get(k - 2)!) as State;
+    // Godot's AI resolved the attack in one go; with human seats the fight pauses at each dice stage
+    // (FightController's dock): continue through it as the player does, then the saves open the offer.
+    let r = dispatch(hum, s, trigger);
+    assert.ok(r.success, `${trigger.type} re-dispatched: ${r.error}`);
+    const fight = hum.registry.get(Phase.FIGHT) as unknown as { availableActions(c: typeof hum, st: State): Action[] };
+    for (let g = 0; g < 10 && (s.phase_state!.fight as State).awaiting_counter_offensive !== true; g++) {
+      const next = fight.availableActions(hum, s).find((a) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES'].includes(String(a.type)));
+      assert.ok(next, 'a dice-stage step to continue with');
+      r = dispatch(hum, s, { ...next, player: Number(next.player ?? trigger.player) } as Action);
+      assert.ok(r.success, `${String(next.type)}: ${r.error}`);
+    }
+    const res = r.result as State;
+    assert.equal(res.trigger_counter_offensive, true, `the attack of step ${k - 1} opens the offer`);
+    const req = requestFromResult(s, r.action!, res, hum)!;
+    assert.equal(req.dialog, 'CounterOffensiveDialog');
+    assert.equal(req.player, rec.player);
+    assert.equal(req.title, `Counter-Offensive Available - Player ${rec.player}`);
+    assert.match(req.body!, new RegExp(`Cost: 2 CP \\(You have ${Number(s.players[String(rec.player)].cp)} CP\\)`));
+    assert.ok(req.options.every((o) => o.label === 'Fight Next (2 CP)'));
+    const mine = req.options.find((o) => o.action.unit_id === rec.unit_id);
+    assert.ok(mine, `Godot's ${rec.unit_id} offered (${req.options.map((o) => o.action.unit_id)})`);
+    assert.equal(mine.group, String((res.counter_offensive_eligible_units as State[]).find((u) => u.unit_id === rec.unit_id)!.unit_name));
+    const used = ok(hum, cloneValue(s) as State, mine.action);
+    assert.equal((used.phase_state!.fight as State).awaiting_counter_offensive, false);
+    assert.equal(Number(used.players[String(rec.player)].cp), Number(s.players[String(rec.player)].cp) - 2);
+    const declined = ok(hum, cloneValue(s) as State, req.decline!.action);
+    assert.equal(Number(declined.players[String(rec.player)].cp), Number(s.players[String(rec.player)].cp));
+    const host = docHost();
+    const sent: Action[] = [];
+    mountPrompt(host, { ctx: hum, state: s, viewer: rec.player }, { onAction: (a) => sent.push(a) }, req);
+    assert.match(host.textContent ?? '', /Fight Next \(2 CP\)/);
+    assert.match(host.textContent ?? '', /Select a unit to fight next:/);
+    // Each row names its unit (Godot's NameLabel beside the button); clicking Godot's unit's button sends its USE.
+    const legends = [...host.querySelectorAll('legend')].map((l) => l.textContent);
+    assert.deepEqual(legends, req.options.map((o) => o.group));
+    const row = [...host.querySelectorAll('fieldset')].find((f) => f.querySelector('legend')?.textContent === mine.group)!;
+    (row.querySelector('button') as unknown as HTMLElement).click();
+    assert.deepEqual(sent, [mine.action]);
+    found++;
+  }
+  assert.equal(found, 2, 'both of cf_g01\'s recorded Counter-Offensives');
+});
