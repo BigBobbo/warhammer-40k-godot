@@ -515,6 +515,7 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
     }
     case 'SW11E_SPLIT_UNIT': {
       // FormationsPhase._process_sw11e_split_unit (FormationsPhase.gd:578-587): SWAbilities11e.split_diffs.
+      if (!ctx.codex.has('split_diffs')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._process_sw11e_split_unit (SWAbilities11e.split_diffs)');
       const res = (ctx.codex.firstOf('split_diffs', ['SWAbilities11e'], { ctx, state }, String(action.unit_id ?? '')) ?? {}) as Dict;
       if (Object.prototype.hasOwnProperty.call(res, 'error')) return createResult(false, [], String(res.error));
       ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${String(res.log ?? '')}`); // log_phase_message
@@ -522,6 +523,7 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
     }
     case 'SM11E_FORMATION_GRANT': {
       // FormationsPhase._process_sm11e_formation_grant (FormationsPhase.gd:603-610): SMAbilitiesC.formation_diffs.
+      if (!ctx.codex.has('formation_diffs')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._process_sm11e_formation_grant (SMAbilitiesC.formation_diffs)');
       const res = (ctx.codex.firstOf('formation_diffs', ['SMAbilitiesC'], { ctx, state }, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? {}) as Dict;
       ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${String(res.log ?? '')}`); // log_phase_message
       return createResult(true, (res.diffs ?? []) as Change[]);
@@ -603,6 +605,7 @@ export const formationsPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => isConfirmed(state, 1) && isConfirmed(state, 2),
+  availableActions: (ctx, state) => formationsAvailableActions(ctx, state),
 });
 
 /** FormationsPhase.get_available_actions (FormationsPhase.gd:1303-1497). */
@@ -673,6 +676,8 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
   }
   for (const e of f.reserves ?? []) out.push({ type: 'UNDECLARE_RESERVES', unit_id: e.unit_id, player: cur, attached_character_ids: [...(e.attached_character_ids ?? [])], description: `Undo: ${nameOf(state, e.unit_id)} reserves` });
   const chars = warlordEligible(ctx, state, allCharacters(state, cur), cur);
+  // GODOT DEFECT Y2-5 (copied): offered for every non-Warlord CHARACTER even when a Supreme Commander
+  // must be the Warlord (_validate_designate_warlord then refuses them).
   if (chars.length > 1) for (const c of chars) if (!getUnit(state, c).meta?.is_warlord) out.push({ type: 'DESIGNATE_WARLORD', unit_id: c, player: cur, description: `Designate ${nameOf(state, c)} as Warlord` });
   out.push({ type: 'CONFIRM_FORMATIONS', player: cur, description: 'Confirm Battle Formations' });
   return out;
