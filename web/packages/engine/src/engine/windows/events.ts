@@ -58,7 +58,10 @@ export function windowActionAttackerId(w: WindowCtx, action: Action): string {
 export function windowEventsBegin(w: WindowCtx, action: Action): void {
   w.run.evDepth += 1;
   if (w.run.evDepth !== 1) return;
-  w.ctx.codex.each('on_action_begin', { ctx: w.ctx, state: w.state }, gdStr(action.type ?? ''));
+  // SMCodex11e.on_action_begin (MORTIS SNARES baseline) wrote Godot statics in place; its
+  // writes come back as diffs (phase_state.codex) and are applied here (session Z5-E).
+  const beginDiffs = w.ctx.codex.each('on_action_begin', { ctx: w.ctx, state: w.state }, gdStr(action.type ?? ''));
+  if (beginDiffs.length > 0) w.tx.apply('window', beginDiffs);
   let attacker = windowActionAttackerId(w, action);
   if (attacker === '') attacker = attackingUnit(w);
   if (attacker !== base(w.state)._ev_action_attacker) setBase(w, '_ev_action_attacker', attacker);

@@ -569,6 +569,19 @@ export function pathCrossesMonsterVehicle(c: AiContext, fromPos: V, toPos: V, ba
   mvModels: readonly MoveObstacle[], rotation = 0.0): boolean {
   prof(c, 'mv');
   if (mvModels.length === 0) return false;
+  // Speed (decision-neutral): the answer is a boolean OR over (sample, MV)
+  // shape tests, so an MV whose bounding circle cannot reach the swept mover is
+  // dropped, and a (sample, MV) pair farther apart than the two bounding radii
+  // (+2 px slack over float32 rounding) is skipped. Bounding radius = half the
+  // base diagonal, an upper bound of every engine base shape.
+  const moverR = modelBoundingRadiusPx(gdInt(baseMm), baseType, baseDimensions);
+  const near: { mv: MoveObstacle; pos: V; reach: number }[] = [];
+  for (const mv of mvModels) {
+    const p = obPos(mv) ?? vec(0, 0);
+    const reach = moverR + mvBoundingRadius(mv) + 2.0;
+    if (pointSegmentDistance(p, fromPos, toPos) <= reach) near.push({ mv, pos: p, reach });
+  }
+  if (near.length === 0) return false;
   const pathLength = dist(fromPos, toPos);
   const numSamples = maxi(2, gdInt(maxf(pathLength, 1.0) / 10.0));
   const mover: Dict = { position: vec(0, 0), base_mm: gdInt(baseMm), base_type: baseType, base_dimensions: baseDimensions, rotation };
@@ -576,11 +589,36 @@ export function pathCrossesMonsterVehicle(c: AiContext, fromPos: V, toPos: V, ba
     const t = i / numSamples;
     const samplePos = lerp(fromPos, toPos, t);
     mover.position = samplePos;
-    for (const mv of mvModels) {
-      if (modelsOverlap(c, mover, mv as unknown as Dict)) return true;
+    for (const e of near) {
+      const dx = samplePos.x - e.pos.x;
+      const dy = samplePos.y - e.pos.y;
+      if (dx * dx + dy * dy > e.reach * e.reach) continue;
+      if (modelsOverlap(c, mover, e.mv as unknown as Dict)) return true;
     }
   }
   return false;
+}
+
+const mvRadiusCache = new WeakMap<object, number>();
+function mvBoundingRadius(mv: MoveObstacle): number {
+  let r = mvRadiusCache.get(mv);
+  if (r === undefined) {
+    r = modelBoundingRadiusPx(gdFloat(get(mv, 'base_mm', 32)), get(mv, 'base_type', 'circular'), get(mv, 'base_dimensions', {}));
+    mvRadiusCache.set(mv, r);
+  }
+  return r;
+}
+
+/** Euclidean distance (double) from p to the segment a-b. */
+function pointSegmentDistance(p: V, a: V, b: V): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const len2 = abx * abx + aby * aby;
+  let t = len2 > 0 ? ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const qx = a.x + abx * t - p.x;
+  const qy = a.y + aby * t - p.y;
+  return Math.sqrt(qx * qx + qy * qy);
 }
 
 // ---------------------------------------------------------------- obstacle grid

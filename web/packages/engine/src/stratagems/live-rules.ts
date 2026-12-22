@@ -54,7 +54,8 @@ export function liveStratagemRules(ctx: EngineContext): StratagemRules {
     is_unit_engaged: (unitId: string, board: Dict): boolean => isUnitEngaged(unitId, board),
     check_units_in_engagement_range: (u1: Dict, u2: Dict, board: Dict): boolean => checkUnitsInEngagementRange(u1, u2, board),
     is_target_within_range_inches: (a: Dict, t: Dict, inches: number): boolean => isTargetWithinRangeInches(a, t, inches),
-    snap_shooting_targets_11e: (shooterUnitId: string, board: Dict): SnapTarget[] => snapShootingTargets11e(attackEnv(board), shooterUnitId, board) as SnapTarget[],
+    snap_shooting_targets_11e: (shooterUnitId: string, board: Dict, ptsCache?: Map<string, unknown>): SnapTarget[] =>
+      snapShootingTargets11e(attackEnv(board), shooterUnitId, board, ptsCache as Parameters<typeof snapShootingTargets11e>[3]) as SnapTarget[],
     unit_has_ranged_weapon_11e(unitId: string, board: Dict): boolean {
       // StratagemManager.fire_overwatch_shooter_reason_11e's weapon loop.
       const loadout = loadoutOf(ctx);

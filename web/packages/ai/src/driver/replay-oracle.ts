@@ -17,6 +17,7 @@ import { setAiSeed } from '../rng.ts';
 import type { Dict } from '../gd.ts';
 import { AiWindowDecider } from '../reactive/window-decider.ts';
 import { AiDriver, type GameResult } from './loop.ts';
+import type { SnapshotMode } from './snapshot.ts';
 
 /** Keys Godot adds to an action after the AI hands it over, and AI payloads AIPlayer consumes. */
 const NOT_AI_KEYS = new Set(['timestamp', '_log_text', '_replay_diffs', '_ai_thinking_steps', '_ai_decision_records', '_ai_thinking_context']);
@@ -84,6 +85,8 @@ export interface AiReplayOptions {
   seedDelta?: number;
   /** Called after recorded action `actionIndex` matched (action + hash): e.g. the engine's recorded-missions stand-in cursor. */
   onActionMatched?: (state: State, actionIndex: number) => void;
+  /** Driver snapshot mode (src/driver/snapshot.ts); default the driver's ('view'). */
+  snapshotMode?: SnapshotMode;
 }
 
 class Stop extends Error {
@@ -106,26 +109,34 @@ export function runAiReplay(bundle: Dict, label: string, o: AiReplayOptions): Ai
   const report: AiReplayReport = { label, totalActions: recorded.length, matched: 0, submitted: 0, stop: null, finalHashMatch: null, result: null };
   let next = 0;
   const driver = new AiDriver({
-    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit,
+    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit, snapshotMode: o.snapshotMode,
     observer: {
       // Godot's bundles hash right after action_taken, before the completion cascade.
-      actionTaken: (st, action) => {
-        const rec = recorded[next];
-        const phase = Number(st.meta?.phase ?? -1);
-        if (rec === undefined) throw new Stop({ index: next, phase, reason: 'extra_action', detail: `TS recorded an action past Godot's ${recorded.length}: ${String(action.type)}` });
-        const diff = diffRecordedAction(action as Dict, rec.action as Dict);
-        if (diff !== '') throw new Stop({ index: next, phase, reason: 'action_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: ${diff}` });
-        const h = stateHash(st);
-        if (h !== Number(rec.state_hash_after)) {
-          report.stateAtStop = cloneValue(st);
-          throw new Stop({ index: next, phase, reason: 'hash_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: state hash ${h} vs Godot ${String(rec.state_hash_after)}` });
-        }
-        o.onActionMatched?.(st, next);
-        next += 1;
-        report.matched = next;
+      actionTaken: (st, action) => matchRecorded(st, action),
+      // Exporter 2.1.0 (records_phase_completions): an action that completed its phase inside
+      // process_action is recorded too (phase_completing), hashed at BasePhase's unrouted
+      // action_taken. Older bundles recorded nothing there.
+      unroutedActionTaken: (st, action) => {
+        if ((recorded[next] as Dict | undefined)?.phase_completing !== true) return;
+        matchRecorded(st, action);
       },
     },
   });
+  function matchRecorded(st: State, action: { type: string; [key: string]: unknown }): void {
+    const rec = recorded[next];
+    const phase = Number(st.meta?.phase ?? -1);
+    if (rec === undefined) throw new Stop({ index: next, phase, reason: 'extra_action', detail: `TS recorded an action past Godot's ${recorded.length}: ${String(action.type)}` });
+    const diff = diffRecordedAction(action as Dict, rec.action as Dict);
+    if (diff !== '') throw new Stop({ index: next, phase, reason: 'action_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: ${diff}` });
+    const h = stateHash(st);
+    if (h !== Number(rec.state_hash_after)) {
+      report.stateAtStop = cloneValue(st);
+      throw new Stop({ index: next, phase, reason: 'hash_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: state hash ${h} vs Godot ${String(rec.state_hash_after)}` });
+    }
+    o.onActionMatched?.(st, next);
+    next += 1;
+    report.matched = next;
+  }
   try {
     driver.start();
     report.result = driver.runGame();

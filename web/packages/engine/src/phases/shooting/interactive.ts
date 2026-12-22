@@ -39,9 +39,13 @@ import type { AllocateSavesPayload } from '../../damage/allocate-saves.ts';
 import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
 import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
 import { canUseStratagem } from '../../stratagems/validate.ts';
+import { useStratagem } from '../../stratagems/use.ts';
+import { FLAG_COUNTS_AS_10 } from '../../effects/vocabulary.ts';
 import { findFactionStratagemByName, usageCount } from '../../stratagems/registry.ts';
 import { loadRng, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
+import { bigBoomsMortalWounds, bigBoomsOnAssignment } from '../../codex/orks/phases/shooting.ts';
+import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/index.ts';
 import { applySetDiffsToBoard, createResult, unitsWorkBoard } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
 
@@ -164,9 +168,10 @@ export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessR
   }
   sp.log(`Assigned ${weaponId} × ${filtered.length} to target ${targetUnitId}`);
   // Issue #386 Big Booms (Ork supa-kannon): Ork one-off.
-  if (weaponId.toLowerCase().includes('supa-kannon') && L.active_shooter_id !== '') {
-    if (sp.ctx.codex.has('after_unit_shot')) unported('3 codex Orks', 'UnitAbilityManager.roll_big_booms_concussive_wave (Big Booms)', L.active_shooter_id);
-  }
+  // UnitAbilityManager.roll_big_booms_concussive_wave (ShootingPhase.gd:1553-1574): codex/orks/phases/shooting.ts.
+  const bb = bigBoomsOnAssignment({ ctx: sp.ctx, state: sp.state }, action as Dict, L.active_shooter_id, weaponId, targetUnitId);
+  for (const l of bb.log) sp.log(l);
+  if (bb.pending !== null) L._big_booms_pending.push(bb.pending);
   return createResult(true, []);
 }
 
@@ -216,8 +221,15 @@ export function processConfirmTargets(sp: ShootingPhase, action: Action): Proces
   // Codex: Orks (11e) Unpredictable Genius (WP-O34): hook; Hop Splat pauses for a pick.
   const ug = sp.ork11eUgOnTargetsConfirmed(L.active_shooter_id, gdInt(payloadOf(action).rng_seed ?? -1), false);
   if (ug.applied) L._wo_lock_reason = 'Unpredictable Genius has already been rolled against these targets';
-  if (arrOf(ug.hop_splat_options).length > 0) unported('3 codex Orks', 'ShootingPhase._process_confirm_targets Hop Splat window (OrkDetachments11e.hop_splat_window_entry)');
-  return sp.mergeFront(ug.diffs as Change[], confirmTargetsTail(sp));
+  const ugDiffs = [...(ug.diffs as Change[])];
+  if (arrOf(ug.hop_splat_options).length > 0) {
+    // OrkDetachments11e.hop_splat_window_entry (ShootingPhase.gd:1665-1669): pause for the pick; resume _ork11e_resume_after_hop_splat.
+    const entry = sp.ctx.codex.first('hop_splat_window_entry', { ctx: sp.ctx, state: sp.state }, L.active_shooter_id, gdStr(ug.target ?? ''), arrOf(ug.hop_splat_options)) as Dict;
+    const w = sp.w;
+    if (openStratagemWindows(w, [entry as never], '_ork11e_resume_after_hop_splat', (entry.ctx ?? {}) as Dict)) return createResult(true, [...ugDiffs, ...consumeWindowDiffs(w)]);
+    ugDiffs.push(...consumeWindowDiffs(w));
+  }
+  return sp.mergeFront(ugDiffs, confirmTargetsTail(sp));
 }
 
 /** _confirm_targets_tail (ShootingPhase.gd:1690). */
@@ -1308,7 +1320,13 @@ export function processCompleteShootingForUnit(sp: ShootingPhase, action: Action
   const unitId = gdStr(action.actor_unit_id ?? '');
   sp.clearFiringDeckLoan(unitId);
   const changes: Change[] = [{ op: 'set', path: `units.${unitId}.flags.has_shot`, value: true }, sp.hiddenShotStamp(unitId)];
-  if (L._big_booms_pending.length > 0) unported('3 codex Orks', 'ShootingPhase._process_complete_shooting_for_unit Big Booms mortal wounds');
+  // Issue #386 Big Booms (ShootingPhase.gd:6747-6759): D3 mortal wounds per struck unit.
+  if (L._big_booms_pending.length > 0) {
+    const bb = bigBoomsMortalWounds({ ctx: sp.ctx, state: sp.state }, action as Dict, L._big_booms_pending as Dict[]);
+    changes.push(...bb.diffs);
+    for (const l of bb.log) sp.log(l);
+    L._big_booms_pending = [];
+  }
   L.units_that_shot.push(unitId);
   const targeted: string[] = [];
   for (const ca of L.confirmed_assignments as Dict[]) {
@@ -1368,10 +1386,71 @@ export function checkSwiftAsTheEagle(sp: ShootingPhase, shooterId: string, targe
       const eligible = stratName === 'SWIFT AS THE EAGLE' ? kws.includes('ADEPTUS CUSTODES') && !kws.includes('VEHICLE') : kws.includes('BOYZ');
       if (!eligible) continue;
       if (!arrOf(unit.models).some((m: Dict) => truthy(m.alive ?? true))) continue;
-      return unported('3 codex Custodes / Orks', `ShootingPhase._check_swift_as_the_eagle ${stratName} (legacy post-shooting move prompt)`, tid);
+      // The phase's persistent _rng (`_rng.randi_range`).
+      const rng = sp.L._rng === null ? sp.ctx.seeds.make() : loadRng(sp.L._rng);
+      let d6 = rng.randiRange(1, 6);
+      if (stratName === "GO GET 'EM!" && unitCountsAs10(unit)) {
+        const d6b = rng.randiRange(1, 6);
+        sp.log(`GO GET 'EM!: 10+ models — rolled ${d6} and ${d6b}, using ${Math.max(d6, d6b)}`);
+        d6 = Math.max(d6, d6b);
+      }
+      sp.L._rng = saveRng(rng);
+      result.available = true;
+      result.unit_id = tid;
+      result.unit_name = dictOf(unit.meta).name ?? tid;
+      result.move_inches = d6;
+      result.strat_name = stratName;
+      return result;
     }
   }
-  void loadRng;
-  void saveRng;
   return result;
+}
+
+/** FactionAbilityManager.unit_counts_as_10 (Green Tide): flags.effect_counts_as_10, or 10+ alive models. */
+export function unitCountsAs10(unit: Dict): boolean {
+  if (truthy(dictOf(unit.flags)[FLAG_COUNTS_AS_10] ?? false)) return true;
+  return arrOf(unit.models).filter((m: Dict) => truthy(m.alive ?? true)).length >= 10;
+}
+
+/** _validate_use_swift_as_the_eagle / _validate_decline_swift_as_the_eagle (ShootingPhase.gd:8261, 8266). */
+export function validateSwiftAsTheEagle(sp: ShootingPhase): Validation {
+  if (!truthy(sp.L.awaiting_swift_as_eagle) || sp.L.swift_as_eagle_pending_unit === '') return { valid: false, errors: ['No Swift as the Eagle pending'] };
+  return { valid: true, errors: [] };
+}
+
+/**
+ * _process_use_swift_as_the_eagle (ShootingPhase.gd:8271): the owner's
+ * StratagemManager.use_stratagem (CP + usage, applied in place by the
+ * stratagem layer; its result is ignored, as Godot), then the move flags.
+ */
+export function processUseSwiftAsTheEagle(sp: ShootingPhase): ProcessResult {
+  const L = sp.L;
+  const unitId = L.swift_as_eagle_pending_unit;
+  const moveInches = L.swift_as_eagle_move_inches;
+  const unit = sp.getUnit(unitId);
+  const unitName = gdStr(dictOf(unit.meta).name ?? unitId);
+  const owner = gdInt(unit.owner ?? 0);
+  let sid = findFactionStratagemByName(sp.ctx, sp.state, owner, L.swift_as_eagle_pending_strat);
+  if (sid === '') sid = findFactionStratagemByName(sp.ctx, sp.state, owner, L.swift_as_eagle_pending_strat.replace("'", '\u2019'));
+  if (sid !== '') useStratagem(sp.ctx, sp.state, sp.tx, owner, sid, unitId);
+  const changes: Change[] = [
+    { op: 'set', path: `units.${unitId}.flags.effect_swift_as_the_eagle`, value: true },
+    { op: 'set', path: `units.${unitId}.flags.swift_eagle_move_remaining`, value: moveInches },
+  ];
+  sp.log(`SWIFT AS THE EAGLE: ${unitName} can make a Normal move of up to ${moveInches}" (D6 rolled ${moveInches})`);
+  L.awaiting_swift_as_eagle = false;
+  L.swift_as_eagle_pending_unit = '';
+  L.swift_as_eagle_move_inches = 0;
+  return createResult(true, changes, `Swift as the Eagle activated — ${moveInches}" move`);
+}
+
+/** _process_decline_swift_as_the_eagle (ShootingPhase.gd:8302). */
+export function processDeclineSwiftAsTheEagle(sp: ShootingPhase): ProcessResult {
+  const L = sp.L;
+  const unitName = gdStr(dictOf(sp.getUnit(L.swift_as_eagle_pending_unit).meta).name ?? L.swift_as_eagle_pending_unit);
+  sp.log(`SWIFT AS THE EAGLE: ${unitName} declines reactive move`);
+  L.awaiting_swift_as_eagle = false;
+  L.swift_as_eagle_pending_unit = '';
+  L.swift_as_eagle_move_inches = 0;
+  return createResult(true, [], 'Swift as the Eagle declined');
 }

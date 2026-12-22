@@ -232,7 +232,7 @@ export interface EligibleTargetsOptions {
    * derived copy that differs from it only in what visibility never reads. Snap shooting
    * (attack/overwatch.ts) passes Godot's _snap_board_unengaged copy as `board` (flags.in_engagement
    * of the shooter's components; the loadout stamps its weapon queries write) and the live state
-   * here, so the visibility scans hit the tracked state's caches.
+   * here, so the visibility scans hit the tracked state's epoch memo (rules/visibility.ts).
    */
   visibilityBoard?: Dict;
 }
@@ -240,11 +240,11 @@ export interface EligibleTargetsOptions {
 /**
  * RulesEngine.get_eligible_targets(actor_unit_id, board, first_match_only,
  * only_target_ids): target id -> {weapons_in_range, unit_name,
- * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions
- * (or a boolean: keysOnly, for back-compat).
+ * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions,
+ * or a boolean keysOnly followed by the options (both call shapes are in use).
  */
-export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}): { [targetId: string]: EligibleTarget } {
-  const o: EligibleTargetsOptions = typeof opts === 'boolean' ? { keysOnly: opts } : opts;
+export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}, moreOpts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+  const o: EligibleTargetsOptions = typeof opts === 'boolean' ? { ...moreOpts, keysOnly: opts } : opts;
   const keysOnly = o.keysOnly === true;
   const visBoard = o.visibilityBoard ?? board;
   const eligible: { [targetId: string]: EligibleTarget } = {};
