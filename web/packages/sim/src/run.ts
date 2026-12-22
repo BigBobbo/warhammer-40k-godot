@@ -21,6 +21,14 @@ export interface Choice {
   label?: string;
   /** Dispatched in order, as the active player(s) recorded in each action (or the active player). */
   actions: Action[];
+  /**
+   * Dice seed for THIS option's own actions (default: the play-out seed).
+   * Dice are keyed by game position, so the seed a recorded game was played
+   * with reproduces that game's exact rolls for these actions ("as played,
+   * actual dice"); the continuation still uses each play-out's seed. Used by
+   * luck vs decisions.
+   */
+  diceSeed?: number;
 }
 
 export interface PlayoutOptions {
@@ -199,6 +207,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     if (opts.startPhase && !driverStarts) startPhase(ctx, state);
 
     if (choice) {
+      if (choice.diceSeed !== undefined) seeds.setBase(choice.diceSeed);
       for (const a of choice.actions) {
         const action = structuredClone(a) as Action;
         if (!step(action, true, null)) {
@@ -207,6 +216,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
           break;
         }
       }
+      seeds.setBase(seed);
     }
 
     if (stop === 'game_end' && scenario.drive) {

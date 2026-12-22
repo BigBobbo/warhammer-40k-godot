@@ -83,13 +83,27 @@ export type StreamKey = readonly number[];
  * (testMode true: forAction never writes payload.rng_seed).
  */
 export class KeyedSeedSource extends SeedSource {
-  readonly base: number;
+  #base: number;
   #key: number[] = [0, 0, 0, ENTRY_ORDINAL];
   #draw = 0;
 
   constructor(base: number) {
     super({ testModeSeed: base });
-    this.base = base;
+    this.#base = base;
+  }
+
+  /** The seed the dice streams derive from. */
+  get base(): number {
+    return this.#base;
+  }
+
+  /**
+   * Switch the dice seed (keys unchanged). The runner uses it for an option
+   * whose own actions replay a recorded game's dice (Choice.diceSeed), then
+   * switches back to the play-out seed.
+   */
+  setBase(base: number): void {
+    this.#base = base;
   }
 
   /** Position for the next draws: [round, player, phase, ordinal]. Resets the per-position draw count. */
@@ -104,13 +118,13 @@ export class KeyedSeedSource extends SeedSource {
 
   /** Seed the next generator would get, without consuming it. */
   override peekTestSeed(): number {
-    return toSeed(godotHash([this.base, STREAM_DICE, ...this.#key, this.#draw + 1]));
+    return toSeed(godotHash([this.#base, STREAM_DICE, ...this.#key, this.#draw + 1]));
   }
 
   #nextSeed(): number {
     this.#draw += 1;
     this.counter += 1;
-    return toSeed(godotHash([this.base, STREAM_DICE, ...this.#key, this.#draw]));
+    return toSeed(godotHash([this.#base, STREAM_DICE, ...this.#key, this.#draw]));
   }
 
   override newRng(seed: number | bigint = -1): GodotRng {
