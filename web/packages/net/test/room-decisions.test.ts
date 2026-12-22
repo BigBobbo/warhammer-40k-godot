@@ -21,7 +21,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'DECLINE_REACTIVE_STRATAGEM']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -60,6 +60,11 @@ const toy: PhaseHandler = {
         return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { awaiting_counter_offensive: true } }] };
       case 'FIGHT_ON': // the engine moves on and drops the offer without an answer
         return { success: true, changes: [{ op: 'set', path: 'phase_state.fight.awaiting_counter_offensive', value: false }] };
+      case 'AI_SHOOT': // P1's shot offers the defender P2 a reactive stratagem (shooting announces it as a phase signal)
+        tx.emit({ type: 'phase_signal', name: 'reactive_stratagem_opportunity', data: { defending_player: 2, available_stratagems: [{ stratagem: { id: 'smokescreen_11e' }, eligible_units: ['U2'] }], target_unit_ids: ['U2'] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting', value: { awaiting_reactive_stratagem: true } }] };
+      case 'DECLINE_REACTIVE_STRATAGEM':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting.awaiting_reactive_stratagem', value: false }, { op: 'set', path: 'meta.declined', value: p }] };
       case 'FIGHTER_UP': // P2's unit is the active fighter: assign its attacks (fight prompt, no fixed response type)
         tx.emit({ type: 'decision_required', kind: 'attack_assignment', player: 2, data: { unit_id: 'U2', targets: { U1: {} } } });
         return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { active_fighter_id: 'U2' } }] };
@@ -236,6 +241,21 @@ test('an AI seat\'s open offer does not hold the other seat (Godot\'s single AIP
   assert.deepEqual(a.client.rejections, [], 'P1 acts while the AI seat\'s offer is open');
   a.client.submit({ type: 'ANSWER' });
   assert.deepEqual(a.client.rejections, []);
+});
+
+test('reactive stratagem: shooting\'s reactive_stratagem_opportunity signal opens the defender\'s decision; the room waits on it; the defender declines', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'AI_SHOOT' });
+  const [d] = room.openDecisions();
+  assert.deepEqual([d.kind, d.player, d.actingPlayer, d.responses], ['reactive_stratagem', 2, 2, ['USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM']]);
+  assert.equal(room.waitingOn(), 2);
+  a.client.submit({ type: 'ADD' });
+  assert.match(String(a.client.rejections.at(-1)?.reason), /waiting for P2 \(reactive_stratagem\)/);
+  b.client.decide(d.id, { type: 'DECLINE_REACTIVE_STRATAGEM' });
+  assert.equal(room.state.meta.declined, 2);
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.waitingOn(), 1);
 });
 
 test('a fight prompt closes on its seat\'s answer although the fight locals still describe it; that answer may come out of turn', () => {
