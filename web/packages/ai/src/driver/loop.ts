@@ -301,7 +301,13 @@ export class AiDriver implements ScoutDriver {
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
     let acting = active;
     const fp = fightSelectingPlayer(this.engine, this.state);
-    if (fp > 0 && fp !== active && this.isAi(fp)) acting = fp;
+    if (fp > 0 && fp !== active) {
+      if (this.isAi(fp)) acting = fp;
+      // Per-seat drivers (aiSeats): the selecting / consolidating seat is another AI's driver —
+      // it acts; this one must not answer for the active player meanwhile (Godot's single
+      // AIPlayer never meets this case: it plays both seats).
+      else if (this.o.aiSeats !== undefined && this.o.aiSeats(fp)) return 'idle';
+    }
     const rp = pendingReactiveWindowPlayer(this.state);
     if (rp > 0) {
       if (!this.isAi(rp)) return 'idle';
