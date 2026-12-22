@@ -36,6 +36,13 @@ export interface TxObserver {
   actionTaken?(state: { [key: string]: any }, action: { type: string; [key: string]: unknown }): void;
   /** Right after phase_changed and its TurnManager listener (Godot's bundle phase_events hash point). */
   phaseChanged?(state: { [key: string]: any }, phase: number): void;
+  /**
+   * Where BasePhase emits action_taken but nothing in PhaseManager hears it: the action
+   * completed its phase inside process_action (the outgoing instance's action_taken was
+   * disconnected), or the game had ended. Bundles from exporter 2.1.0
+   * (records_phase_completions) record state_hash_after here (phase_completing actions).
+   */
+  unroutedActionTaken?(state: { [key: string]: any }, action: { type: string; [key: string]: unknown }): void;
 }
 
 export class Tx {

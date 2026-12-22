@@ -26,7 +26,10 @@ import { CHARGE_PHASE_HANDLER } from '../src/phases/charge/index.ts';
 type Obj = { [key: string]: any };
 
 const FILE = 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz';
-const source: ReplaySource = fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/replay/${FILE}`, import.meta.url))) as Obj, FILE);
+// The exporter 2.0.0 recording (test/fixtures/replay-legacy-2.0/, byte-identical to the bundle this
+// was written against): the 2.1.0 re-recording in test/fixtures/replay/ records the completing
+// END_CHARGE / END_SHOOTING (phaseCompleting), so nothing is inferred there.
+const source: ReplaySource = fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/replay-legacy-2.0/${FILE}`, import.meta.url))) as Obj, FILE);
 
 // FightPhase builds one RNGService on entry (one test-seed counter tick, 11 -> 12 in the bundle); nothing else is hashed here.
 const FIGHT_STUB: PhaseHandler = { phase: Phase.FIGHT, actionTypes: new Set(), validate: () => ({ valid: false }), process: () => ({ success: false }), enter: (ctx) => void ctx.seeds.newRng() };
