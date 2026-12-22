@@ -113,13 +113,15 @@ export class NetBoardSession implements BoardSession {
   trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
     const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+    let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);
       if (!v.valid) return { verdict: { ...v, failedAt: i }, state, ctx };
       const r = dispatch(ctx, state as never, actions[i] as never);
       if (!r.success) return { verdict: { valid: false, reason: r.error ?? 'failed', failedAt: i }, state, ctx };
+      result = (r as Dict).result as Dict | undefined;
     }
-    return { verdict: { valid: true, reason: '', failedAt: -1 }, state, ctx };
+    return { verdict: { valid: true, reason: '', failedAt: -1 }, state, ctx, result };
   }
 
   dispatch(action: Dict): DispatchOutcome {

@@ -71,6 +71,8 @@ export interface TrialState {
   verdict: Verdict;
   state: Dict;
   ctx: EngineContext;
+  /** The last dispatched action's own result (e.g. ork11e_reactive_move: the move panel's info), when the trial ran. */
+  result?: Dict;
 }
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -209,13 +211,15 @@ export class LiveSession implements BoardSession {
   trialState(actions: Dict[]): TrialState {
     const state = clone(this.state);
     const ctx = this.#make({ counter: this.ctx.seeds.counter, cursor: cursorOf(this.ctx), prime: false });
+    let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = verdict(ctx, state, actions[i]);
       if (!v.valid) return { verdict: { ...v, failedAt: i }, state, ctx };
       const r = dispatch(ctx, state as never, actions[i] as never);
       if (!r.success) return { verdict: { valid: false, reason: r.error ?? 'failed', failedAt: i }, state, ctx };
+      result = (r as Dict).result as Dict | undefined;
     }
-    return { verdict: { valid: true, reason: '', failedAt: -1 }, state, ctx };
+    return { verdict: { valid: true, reason: '', failedAt: -1 }, state, ctx, result };
   }
 
   /** Undo the last `n` actions: rebuild from the entry state and the rest of the history. */

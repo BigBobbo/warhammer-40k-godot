@@ -11,6 +11,10 @@
 //     &seats=recorded  AI seats answer windows with the recorded decisions instead
 //     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
+//   ?save=NAME         live engine on a Godot test save (40k/tests/saves/NAME.w40ksave: codex
+//                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*), human seats
+//     &phase=N         ... entered at phase N (the windowed scenarios' transition_to_phase)
+//     &seed=S          ... RNG test seed S (the scenarios' rng_seed; default 1)
 //   ?setup             new game: armies (40k/armies), Force Dispositions, terrain layout, deployment,
 //                      seed -> FORMATIONS ... first COMMAND on the live engine; save / load (JSON file,
 //                      browser storage)
@@ -22,7 +26,8 @@ import { BoardUI } from '../src/interact.ts';
 import { mountKit } from './kit.ts';
 import '@w40k/ui-kit/ui-kit.css';
 import { attachForScenario } from '../src/scenario.ts';
-import { loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
+import { liveSessionFromRecipe, loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
+import { loadSave } from '@w40k/engine/state';
 import type { SaveFile, SetupTables } from '../src/setup.ts';
 import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/storage.ts';
 import type { LiveSession } from '../src/session.ts';
@@ -42,6 +47,8 @@ const DATA_URLS: { [file: string]: URL } = {
 };
 
 const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
+// Godot test saves (codex fixtures) for ?save=NAME
+const SAVE_URLS = import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 const ARMY_TABLES_URL = new URL('../../engine/src/data/generated/army-40kdc.json', import.meta.url);
 
 declare const DecompressionStream: { new (format: string): unknown };
@@ -73,8 +80,38 @@ async function setupTables(): Promise<SetupTables> {
 
 if (params.has('setup')) {
   await runSetup();
+} else if (params.has('save')) {
+  await runSave(params.get('save') ?? '');
 } else await runBundle();
 document.body.setAttribute('data-ready', '1');
+
+/** A Godot .w40ksave's text (a save over 50 KB is base64 gzip): StateSerializer's JSON. */
+async function saveText(url: string): Promise<string> {
+  const text = (await (await fetch(url)).text()).trim();
+  if (text.startsWith('{')) return text;
+  const bin = atob(text);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip') as never);
+  return new Response(stream).text();
+}
+
+async function runSave(name: string): Promise<void> {
+  document.body.classList.add('live');
+  $('replay-controls').hidden = true;
+  const url = Object.entries(SAVE_URLS).find(([p]) => p.endsWith(`/${name}.w40ksave`))?.[1];
+  if (!url) throw new Error(`no test save ${name}`);
+  const r = loadSave(await saveText(url)) as { ok: boolean; error?: string; state?: { [k: string]: any } };
+  if (!r.ok || !r.state) throw new Error(`load ${name}: ${r.error}`);
+  const entry = r.state;
+  const phase = params.has('phase') ? Number(params.get('phase')) : null;
+  if (phase !== null) entry.meta.phase = phase;
+  const session = liveSessionFromRecipe(await loadTables(), { entry, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human', prologue: phase !== null ? 'start' : 'reenter' });
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}`;
+  $('label').textContent = label;
+  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
+  (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
+}
 
 async function runSetup(): Promise<void> {
   document.body.classList.add('live');

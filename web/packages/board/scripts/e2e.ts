@@ -30,6 +30,7 @@ const url = server.resolvedUrls.local[0];
 interface Loc {
   first(): Loc;
   isChecked(): Promise<boolean>;
+  isDisabled(): Promise<boolean>;
   setInputFiles(f: string): Promise<void>;
   selectOption(v: string): Promise<unknown>;
   count(): Promise<number>;
@@ -482,6 +483,76 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       check(JSON.stringify(went) === JSON.stringify([...part.good].sort()), `partial drop: only the placeable models moved (${went.join(' ')})`);
       check((await n()) === ms0.length - pl && ((await page.locator('#group-select .group-note').textContent()) ?? '').startsWith(`Placed ${pl} of ${ms0.length} models`), `partial drop: the ${ms0.length - pl} blocked stay selected + "${await page.locator('#group-select .group-note').textContent()}"`);
     }
+  }
+
+  // Phase 5: a window follow-up's reactive move (Ork11eReactiveMovePanel) — Custodes Mobile Hunter on the Godot fixture
+  // cus11e_c7_shoot (as sp/cus11e_ab_mobile_hunter: the Pallas shoots the Boyz, the unit_has_shot card, drag, Confirm)
+  {
+    await page.goto(`${url}?save=cus11e_c7_shoot&phase=8&seed=7&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // setup, not under test (the scenario's dispatch_action steps): the Pallas shoots the Boyz; other windows declined
+    const shot = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const go = (a: any): boolean => ui.run(a);
+      const declineAll = (stop: string) => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes(stop)) return; go(F.declineWindowAction(w)); } };
+      const ok = [
+        go({ type: 'SELECT_SHOOTER', actor_unit_id: 'U_PALLAS_A' }),
+        (declineAll('~'), go({ type: 'CLEAR_ALL_ASSIGNMENTS', player: 1 })),
+        go({ type: 'ASSIGN_TARGET', actor_unit_id: 'U_PALLAS_A', payload: { weapon_id: 'twin_iliastus_accelerator_fusil_ranged', target_unit_id: 'U_BOYZ_B', model_ids: ['m1'] } }),
+        go({ type: 'CONFIRM_TARGETS' }),
+        (declineAll('~'), go({ type: 'RESOLVE_SHOOTING' })),
+        (declineAll('~'), go({ type: 'ALLOCATE_SAVES', payload: {} })),
+        (declineAll('~'), go({ type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: 'U_PALLAS_A' })),
+      ];
+      declineAll('cus11e_ab_mobile_hunter');
+      return { ok, window: F.pendingWindow(s.state)?.windowId ?? '', error: ui.error };
+    });
+    check(shot.ok.every(Boolean) && shot.window === 'unit_has_shot', `setup: the Pallas has shot, unit_has_shot window open (${JSON.stringify(shot)})`);
+    const use = page.locator('#window button[data-ui="use-window"][data-stratagem="cus11e_ab_mobile_hunter"]');
+    check((await use.count()) === 1, 'the unit_has_shot window offers Mobile Hunter on the Pallas');
+    await use.click();
+    const rmp = page.locator('#reactive-move');
+    check((await rmp.count()) === 1 && (await rmp.getAttribute('data-source')) === 'Mobile Hunter' && (await rmp.getAttribute('data-mine')) === 'true', 'Mobile Hunter used: the reactive-move panel (Ork11eReactiveMovePanel) is up');
+    const max = Number(await rmp.getAttribute('data-max'));
+    // the panel's status follows the phase's verdict at the origin (Ork11eReactiveMovePanel.refresh): a 0" move can already be legal
+    const v0 = (await rmp.getAttribute('data-valid')) === 'true';
+    const st0 = (await rmp.locator('.rm-status').textContent()) ?? '';
+    check(((await rmp.locator('.rm-rule').textContent()) ?? '').startsWith(`Normal move of up to ${max.toFixed(0)}"`) && Number(await rmp.getAttribute('data-moved')) === 0 && (v0 ? st0.startsWith('Moved 0.0" of') : st0.startsWith('Not moved yet')), `panel: rule (D6 = ${max}") + status "${st0}"`);
+    check((await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').isDisabled()) === !v0, `Confirm move ${v0 ? 'enabled' : 'disabled'} as the phase judges the origin`);
+    check((await page.locator('#board svg g.reactive-move circle.reactive-reach').count()) === 1 && (await page.locator('#board svg g.reactive-move .reactive-origin').count()) >= 1, 'board: the reach circle + the origin markers');
+    const other = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => a.type));
+    check(!other.includes('SELECT_SHOOTER'), `the move owns the phase: no other actions offered (${other.join(',') || 'none'})`);
+    // Auto-move, then Reset
+    await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_AUTO"]').click();
+    const autoMoved = Number(await page.locator('#reactive-move').getAttribute('data-moved'));
+    const autoLast = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+    const autoErr = (await page.locator('#error').count()) ? ((await page.locator('#error').textContent()) ?? '') : '';
+    check(autoLast === 'ORK11E_REACTIVE_MOVE_AUTO' ? autoMoved > 0 : autoErr.includes('no legal placement'), `Auto-move: ${autoLast === 'ORK11E_REACTIVE_MOVE_AUTO' ? `placed (${autoMoved}")` : `the phase's refusal shown: "${autoErr}"`}`);
+    await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_RESET"]').click();
+    check(Number(await page.locator('#reactive-move').getAttribute('data-moved')) === 0, 'Reset: back at the origin');
+    // drag the Pallas (40, 40) px
+    const p0 = await page.evaluate(() => (window as any).__board.session.state.units.U_PALLAS_A.models[0].position);
+    const sa = await screenOf('U_PALLAS_A');
+    const sb = await screenOf('U_PALLAS_A', 40, 40);
+    await page.mouse.move(sa.x, sa.y);
+    await page.mouse.down();
+    await page.mouse.move(sb.x, sb.y, { steps: 10 });
+    await page.waitForFunction(() => document.querySelector('#board svg g.reactive-ghost')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 }).catch(() => undefined);
+    check((await page.locator('#board svg g.reactive-ghost').getAttribute('data-valid')) === 'true', `dragging: green ghost at the staged spot (${await page.locator('#board svg g.reactive-ghost').getAttribute('data-moved')}")`);
+    await page.screenshot({ path: join(out, `board-p5-reactive-drag${SFX}.png`), fullPage: true });
+    await page.mouse.up();
+    const staged = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(staged.type === 'ORK11E_REACTIVE_MOVE_STAGE' && Math.abs(staged.payload.translation.x - 40) < 1.5 && Math.abs(staged.payload.translation.y - 40) < 1.5, `drop: ORK11E_REACTIVE_MOVE_STAGE translation ${JSON.stringify(staged.payload?.translation)}`);
+    check((await page.locator('#reactive-move').getAttribute('data-valid')) === 'true' && ((await page.locator('#reactive-move .rm-status').textContent()) ?? '').includes('legal: Confirm to finish the move'), `panel: "${await page.locator('#reactive-move .rm-status').textContent()}"`);
+    check(!(await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').isDisabled()), 'Confirm move enabled');
+    await page.screenshot({ path: join(out, `board-p5-reactive-staged${SFX}.png`), fullPage: true });
+    await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').click();
+    const end = await page.evaluate(() => { const s = (window as any).__board.session; return { p: s.state.units.U_PALLAS_A.models[0].position, fu: s.state.phase_state.shooting._ork11e_followup ?? {}, noCharge: s.state.units.U_PALLAS_A.flags?.cus11e_ab_no_charge }; });
+    check((await page.locator('#reactive-move').count()) === 0 && Object.keys(end.fu).length === 0, 'Confirm move: the move is over, the panel closes');
+    check(Math.abs(end.p.x / 40 - 16.0) < 0.3 && Math.abs(end.p.y / 40 - 47.07) < 0.3 && Math.abs(end.p.x - p0.x - 40) < 1.5, `the Pallas ends at (${(end.p.x / 40).toFixed(2)}, ${(end.p.y / 40).toFixed(2)})" — Godot's scenario: (16, 47.07)"`);
+    check(end.noCharge === true, 'Mobile Hunter: not eligible to charge (flag)');
+    check((await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => a.type))).includes('SELECT_SHOOTER'), 'the phase is free again (SELECT_SHOOTER offered)');
   }
 
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */

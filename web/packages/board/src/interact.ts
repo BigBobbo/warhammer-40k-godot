@@ -163,6 +163,8 @@ export class BoardUI {
   /** The last group drop's note ("Placed 3 of 5 models — ..."), '' when none. */
   groupNote = '';
   #box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  /** A reactive move's press on the board (ShootingController._ork11e_handle_move_input): from one of its models = drag, elsewhere = click. */
+  #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
   #drag: Drag | null = null;
   #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string } } | null = null;
   #raf = 0;
@@ -182,6 +184,10 @@ export class BoardUI {
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
+      else if (e.key === 'Escape' && this.#rdrag) {
+        this.#rdrag = null;
+        this.render();
+      }
       // MovementController: Escape clears the multi-selection, select_all (Ctrl+A) selects the whole unit
       else if (e.key === 'Escape' && this.group.size > 0) this.clearGroup();
       else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey) && !this.#drag && this.#groupable() !== '' && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
@@ -398,7 +404,10 @@ export class BoardUI {
   available(): AvailableActions {
     if (this.#av) return this.#av;
     const av = availableActionsFor(this.session.ctx, this.state);
-    return (this.#av = { ...av, actions: F.seatActions(this.state, av.actions, this.session.seat) });
+    let actions = F.seatActions(this.state, av.actions, this.session.seat);
+    // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
+    if (F.reactiveMove(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
+    return (this.#av = { ...av, actions });
   }
 
   // ------------------------------------------------------------------ steps
@@ -710,6 +719,127 @@ export class BoardUI {
     return out;
   }
 
+  // ------------------------------------------------------------------ reactive move (Ork11eReactiveMovePanel)
+
+  /** The reactive move this seat makes now (a window follow-up: GRAB IT, Mobile Hunter, ...), or null (none, or the other seat's / an AI's). */
+  reactiveMove(): F.ReactiveMove | null {
+    const rm = F.reactiveMove(this.state);
+    if (!rm) return null;
+    const s = this.session;
+    if (s.seat) return rm.player === s.seat ? rm : null;
+    return s.ctx.seats?.isAi?.(rm.player) ? null : rm;
+  }
+
+  /**
+   * The phase's move info (ShootingPhase.ork11e_reactive_move_info / SMCodexAMovement.fight_move_info) for the
+   * models where they are now, or for a translation from the origin: the result of a trial STAGE.
+   */
+  reactiveInfo(t?: { x: number; y: number }): Dict | null {
+    const rm = F.reactiveMove(this.state);
+    if (!rm) return null;
+    const tr = this.session.trialState?.([t ? F.reactiveStageAction(rm, t) : F.reactiveStageCurrent(this.state, rm)]);
+    return (tr?.result?.ork11e_reactive_move as Dict | undefined) ?? null;
+  }
+
+  /** Stage the move at a translation from its origin (a drag: current translation + the drag; a click: the point - the origin's centre). */
+  reactiveStage(t: { x: number; y: number }): boolean {
+    const rm = this.reactiveMove();
+    return rm ? this.run(F.reactiveStageAction(rm, t)) : false;
+  }
+
+  /** A press on one of the moving unit's models (its base + 4px, as ShootingController tests it). */
+  #onReactiveUnit(rm: F.ReactiveMove, p: { x: number; y: number }): boolean {
+    for (const key of Object.keys(rm.origin)) {
+      const i = key.lastIndexOf(':');
+      const m = (this.state.units?.[key.slice(0, i)]?.models ?? [])[Number(key.slice(i + 1))];
+      if (!m?.position) continue;
+      const r = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4) + 4;
+      if (Math.hypot(Number(m.position.x) - p.x, Number(m.position.y) - p.y) <= r) return true;
+    }
+    return false;
+  }
+
+  /** The origin (dashed), the reach around its centre and, while dragging, the models at origin + translation (green / red + the phase's reason). */
+  #reactiveOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const rm = F.reactiveMove(this.state);
+    if (!svg || !rm) return;
+    svg.querySelector('g.reactive-move')?.remove();
+    const c = F.reactiveOriginCentre(rm);
+    const out: string[] = [`<g class="reactive-move" data-unit="${esc(rm.unitId)}" data-player="${rm.player}" data-max="${rm.maxInches}" pointer-events="none">`];
+    out.push(`<circle class="reactive-reach" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${(rm.maxInches * 40).toFixed(1)}" fill="#ffd400" fill-opacity="0.06" stroke="#ffd400" stroke-width="4" stroke-dasharray="14 8"/>`);
+    const base = (key: string): number => {
+      const i = key.lastIndexOf(':');
+      const m = (this.state.units?.[key.slice(0, i)]?.models ?? [])[Number(key.slice(i + 1))];
+      return (Number(m?.base_mm ?? 32) / 2) * (40 / 25.4);
+    };
+    // where each model started (its token's outline, dashed)
+    const token = (k: string): { tok: Element | null; at: { x: number; y: number } | null } => {
+      const i = k.lastIndexOf(':');
+      const uid = k.slice(0, i);
+      const m = (this.state.units?.[uid]?.models ?? [])[Number(k.slice(i + 1))];
+      return { tok: m ? svg.querySelector(`g.unit[data-unit="${cssEsc(uid)}"] g.model[data-model="${cssEsc(String(m.id))}"]`) : null, at: m?.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null };
+    };
+    for (const [k, o] of Object.entries(rm.origin)) {
+      const { tok, at } = token(k);
+      const shape = tok?.querySelector('circle,ellipse,rect');
+      if (!shape || !at) {
+        out.push(`<circle class="reactive-origin" data-key="${esc(k)}" cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${base(k).toFixed(1)}" fill="none" stroke="#ffd400" stroke-width="3" stroke-dasharray="6 5"/>`);
+        continue;
+      }
+      const c = shape.cloneNode(true) as Element;
+      c.setAttribute('class', 'reactive-origin');
+      c.setAttribute('data-key', k);
+      c.setAttribute('fill', 'none');
+      c.setAttribute('stroke', '#ffd400');
+      c.setAttribute('stroke-width', '3');
+      c.setAttribute('stroke-dasharray', '6 5');
+      out.push(`<g transform="translate(${(o.x - at.x).toFixed(2)} ${(o.y - at.y).toFixed(2)})"><g transform="${tok!.getAttribute('transform') ?? ''}">${c.outerHTML}</g></g>`);
+    }
+    const d = this.#rdrag;
+    if (d && d.onUnit && d.moved) {
+      const t = F.clampTranslation(rm, { x: rm.translation.x + d.dx, y: rm.translation.y + d.dy });
+      const ok = d.info ? !!d.info.valid : null;
+      const col = ok === null ? '#888' : ok ? '#1ea84a' : '#e01e1e';
+      out.push(`<g class="ghost reactive-ghost ${ok === null ? 'pending' : ok ? 'legal' : 'illegal'}" data-valid="${ok === null ? '' : String(ok)}" data-moved="${d.info ? Number(d.info.moved_inches ?? 0).toFixed(2) : ''}">`);
+      // each model's own token (oval / rectangular bases too), shifted to origin + translation
+      for (const [k, o] of Object.entries(rm.origin)) {
+        const i = k.lastIndexOf(':');
+        const uid = k.slice(0, i);
+        const m = (this.state.units?.[uid]?.models ?? [])[Number(k.slice(i + 1))];
+        const tok = m ? svg.querySelector(`g.unit[data-unit="${cssEsc(uid)}"] g.model[data-model="${cssEsc(String(m.id))}"]`) : null;
+        const dx = o.x + t.x - Number(m?.position?.x ?? o.x);
+        const dy = o.y + t.y - Number(m?.position?.y ?? o.y);
+        if (!tok) {
+          out.push(`<circle class="ghost-model" data-key="${esc(k)}" cx="${(o.x + t.x).toFixed(1)}" cy="${(o.y + t.y).toFixed(1)}" r="${base(k).toFixed(1)}" fill="${col}" fill-opacity="0.45" stroke="${col}" stroke-width="3"/>`);
+          continue;
+        }
+        const c = tok.cloneNode(true) as SVGGElement;
+        c.removeAttribute('data-model');
+        c.setAttribute('class', 'ghost-model');
+        c.setAttribute('data-key', k);
+        for (const sh of Array.from(c.querySelectorAll('circle,ellipse,rect'))) {
+          sh.setAttribute('fill', col);
+          sh.setAttribute('fill-opacity', '0.45');
+          sh.setAttribute('stroke', col);
+          sh.setAttribute('stroke-width', '3');
+          sh.removeAttribute('stroke-dasharray');
+        }
+        for (const tx of Array.from(c.querySelectorAll('text'))) tx.remove();
+        out.push(`<g transform="translate(${dx.toFixed(2)} ${dy.toFixed(2)})">${c.outerHTML}</g>`);
+      }
+      if (d.info) {
+        const txt = d.info.valid ? `${Number(d.info.moved_inches ?? 0).toFixed(1)}" of ${Number(rm.maxInches).toFixed(0)}"` : ((d.info.violations ?? []) as string[]).join('; ');
+        out.push(`<text class="ghost-reason" x="${(c.x + t.x + 30).toFixed(1)}" y="${(c.y + t.y - 50).toFixed(1)}" font-family="sans-serif" font-size="24" font-weight="700" fill="${col}" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(txt.length > 90 ? `${txt.slice(0, 88)}…` : txt)}</text>`);
+      }
+      out.push('</g>');
+    }
+    out.push('</g>');
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = out.join('');
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
   /** Back-compat (5.2): a MOVEMENT drag. */
   moveUnit(unitId: string, dx: number, dy: number): Verdict {
     return this.dragUnit(unitId, dx, dy);
@@ -833,6 +963,15 @@ export class BoardUI {
     const p = this.#point(e);
     if (!p) return;
     const clicked = g?.getAttribute('data-unit') ?? '';
+    // a reactive move owns the board (ShootingController._ork11e_handle_move_input): drag its unit, or click where its centre goes
+    const rm = this.reactiveMove();
+    if (rm) {
+      this.#rdrag = { x0: p.x, y0: p.y, onUnit: this.#onReactiveUnit(rm, p), dx: 0, dy: 0, moved: false, info: null };
+      this.#down = null;
+      this.opts.board.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     this.#down = { unitId: clicked, x: p.x, y: p.y };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
@@ -863,6 +1002,28 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    const rd = this.#rdrag;
+    if (rd) {
+      const p = this.#point(e);
+      if (!p) return;
+      rd.dx = p.x - rd.x0;
+      rd.dy = p.y - rd.y0;
+      if (!rd.moved && Math.hypot(rd.dx, rd.dy) < 4) return;
+      rd.moved = true;
+      if (!rd.onUnit) return;
+      this.#reactiveOverlay();
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const cur = this.#rdrag;
+          const rm = F.reactiveMove(this.state);
+          if (!cur || !rm) return;
+          cur.info = this.reactiveInfo({ x: rm.translation.x + cur.dx, y: rm.translation.y + cur.dy });
+          this.#reactiveOverlay();
+        });
+      }
+      return;
+    }
     if (this.#box) {
       const p = this.#point(e);
       if (!p) return;
@@ -941,6 +1102,19 @@ export class BoardUI {
     }
     this.opts.board.releasePointerCapture?.(e.pointerId);
     const p = this.#point(e);
+    const rd = this.#rdrag;
+    if (rd) {
+      this.#rdrag = null;
+      const rm = this.reactiveMove();
+      if (rm && p) {
+        if (rd.onUnit && rd.moved) this.reactiveStage({ x: rm.translation.x + (p.x - rd.x0), y: rm.translation.y + (p.y - rd.y0) });
+        else if (!rd.onUnit && !rd.moved) {
+          const c = F.reactiveOriginCentre(rm);
+          this.reactiveStage({ x: p.x - c.x, y: p.y - c.y });
+        } else this.render();
+      } else this.render();
+      return;
+    }
     if (this.#box) {
       const b = this.#box;
       if (p) {
@@ -1004,6 +1178,10 @@ export class BoardUI {
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
+    else if (ui === 'rm') {
+      const rm = this.reactiveMove();
+      if (rm) this.run(F.reactiveMoveAction(rm, String(t.dataset.type)));
+    }
     else if (ui === 'group-all') this.selectAllModels();
     else if (ui === 'group-clear') this.clearGroup();
     else if (ui === 'select') this.select(String(t.dataset.unit));
@@ -1069,6 +1247,7 @@ export class BoardUI {
       for (const k of [...this.group]) if (!alive.has(k)) this.group.delete(k);
     }
     this.#groupRings();
+    this.#reactiveOverlay();
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -1385,6 +1564,34 @@ export class BoardUI {
         out.push('</div>');
       }
       out.push(`<button data-ui="decline-window" id="decline-window">Decline</button></div>`);
+    }
+
+    // a reactive move in progress (Ork11eReactiveMovePanel): Auto-move / Re-roll D6 / Reset / Don't move / Confirm move
+    const anyRm = F.reactiveMove(st);
+    if (anyRm) {
+      const rm = this.reactiveMove();
+      if (!rm) out.push(`<div id="reactive-move" data-unit="${esc(anyRm.unitId)}" data-player="${anyRm.player}" data-mine="false"><b>${esc(anyRm.source)} — Player ${anyRm.player}</b> <span class="na">Waiting for Player ${anyRm.player} to finish the ${esc(anyRm.kind)} move.</span></div>`);
+      else {
+        const info = this.reactiveInfo() ?? {};
+        const max = Number(info.max_inches ?? rm.maxInches);
+        const moved = Number(info.moved_inches ?? 0);
+        const violations = (info.violations ?? []) as string[];
+        const valid = !!info.valid;
+        const unitName = String(info.unit_name ?? this.#name(rm.unitId));
+        const rule = rm.kind === 'surge'
+          ? `Surge move of up to ${Math.trunc(max)}" (D6 = ${Math.trunc(Number(info.roll ?? rm.roll))}) toward the closest enemy unit, ${String(info.surge_target_name ?? '?')}: each model must end engaged with it if possible, otherwise as close as possible, and the unit cannot end engaged with any other enemy unit. Auto-move places the models; you can drag the unit to adjust, then Confirm.`
+          : `Normal move of up to ${max.toFixed(0)}"${rm.endCondition === 'within_objective_range' ? ' — it must end within range of an objective' : ''}, ending unengaged and in coherency. Drag the unit on the board (or click where its centre should go), or use Auto-move, then Confirm.`;
+        const status = valid
+          ? `Moved ${moved.toFixed(1)}" of ${max.toFixed(0)}" — legal: Confirm to finish the move.`
+          : moved < 0.05 && !violations.includes('the unit would not be in coherency')
+            ? `Not moved yet — use Auto-move or drag the unit, then Confirm (up to ${max.toFixed(0)}").`
+            : `Moved ${moved.toFixed(1)}" of ${max.toFixed(0)}" — ${violations.length ? violations.join('; ') : 'not legal yet'}`;
+        const tone = valid ? 'good' : moved < 0.05 ? '' : 'bad';
+        const btn = (type: string, label: string, disabled = false): string => `<button data-ui="rm" data-type="${type}" data-action-type="${type}"${disabled ? ' disabled' : ''}>${label}</button>`;
+        out.push(`<div id="reactive-move" data-unit="${esc(rm.unitId)}" data-player="${rm.player}" data-kind="${esc(rm.kind)}" data-source="${esc(rm.source)}" data-valid="${valid}" data-moved="${moved.toFixed(2)}" data-max="${max}" data-mine="true">`);
+        out.push(`<b>${esc(rm.source)} — Player ${rm.player}</b><div class="rm-header">${esc(rm.source)} — ${esc(unitName)}</div><div class="rm-rule hint">${esc(rule)}</div><div class="rm-status ${tone}">${esc(status)}</div>`);
+        out.push(`<div class="rm-buttons">${btn('ORK11E_REACTIVE_MOVE_AUTO', 'Auto-move')} ${rm.kind === 'surge' ? `${btn('ORK11E_REACTIVE_MOVE_REROLL', 'Re-roll D6', !info.reroll_available)} ` : ''}${btn('ORK11E_REACTIVE_MOVE_RESET', 'Reset')} ${btn('ORK11E_REACTIVE_MOVE_SKIP', "Don't move")} ${btn('ORK11E_REACTIVE_MOVE_CONFIRM', 'Confirm move', !valid)}</div></div>`);
+      }
     }
 
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide

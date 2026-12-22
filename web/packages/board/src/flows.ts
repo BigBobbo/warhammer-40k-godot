@@ -20,6 +20,7 @@ import { shootingFor } from '@w40k/engine/phases/shooting';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
+import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
 type Dict = { [key: string]: any };
@@ -101,6 +102,95 @@ export function modelsInBox(state: Dict, unitId: string, a: { x: number; y: numb
       if (x >= x0 && x <= x1 && y >= y0 && y <= y1) out.push(groupKey(id, String(m.id)));
     }
   return out;
+}
+
+// ------------------------------------------------------------------ reactive moves (Ork11eReactiveMovePanel)
+
+type Pt = { x: number; y: number };
+
+/**
+ * A window follow-up's reactive move in progress, made by `player` (often NOT the active player):
+ * ShootingPhase._ork11e_followup (GRAB IT, GOADED INTO ACTION, Mobile Hunter, Vengeful Surge, Predatory
+ * Instinct, ...) or FightPhase sm11e_fight_move (WIND-SWIFT EVASION). Its actions are ORK11E_REACTIVE_MOVE_*.
+ */
+export interface ReactiveMove {
+  phase: number;
+  player: number;
+  /** 'normal' | 'surge' */
+  kind: string;
+  unitId: string;
+  source: string;
+  maxInches: number;
+  roll: number;
+  rerollAllowed: boolean;
+  rerolled: boolean;
+  endCondition: string;
+  surgeTarget: string;
+  /** `${unit}:${model index}` -> where the model started the move. */
+  origin: { [key: string]: Pt };
+  /** The staged translation from the origin (STAGE {translation}). */
+  translation: Pt;
+}
+
+export function reactiveMove(state: Dict): ReactiveMove | null {
+  const phase = Number(state.meta?.phase ?? -1);
+  const ps = state.phase_state ?? {};
+  const fu: Dict | null = phase === Phase.SHOOTING ? ps.shooting?._ork11e_followup ?? null : phase === Phase.FIGHT ? ps.fight?.sm11e_fight_move ?? null : null;
+  if (!fu || typeof fu !== 'object' || Object.keys(fu).length === 0 || !fu.unit_id) return null;
+  const origin: { [key: string]: Pt } = {};
+  for (const [k, p] of Object.entries((fu.origin ?? {}) as Dict)) origin[k] = { x: Number((p as Dict).x ?? 0), y: Number((p as Dict).y ?? 0) };
+  const tr = (fu.translation ?? {}) as Dict;
+  return {
+    phase,
+    player: Number(fu.player ?? 0),
+    kind: String(fu.kind ?? 'normal'),
+    unitId: String(fu.unit_id),
+    source: String(fu.source ?? ''),
+    maxInches: Number(fu.max_inches ?? 0),
+    roll: Number(fu.roll ?? 0),
+    rerollAllowed: !!fu.reroll_allowed,
+    rerolled: !!fu.rerolled,
+    endCondition: String(fu.end_condition ?? ''),
+    surgeTarget: String(fu.surge_target ?? ''),
+    origin,
+    translation: { x: Number(tr.x ?? 0), y: Number(tr.y ?? 0) },
+  };
+}
+
+/** A move panel action (Ork11eReactiveMovePanel buttons): AUTO / REROLL / RESET / SKIP / CONFIRM. */
+export function reactiveMoveAction(rm: ReactiveMove, type: string): Dict {
+  return { type, player: rm.player };
+}
+
+/** ORK11E_REACTIVE_MOVE_STAGE for a translation from the origin (the phase clamps it to the maximum). */
+export function reactiveStageAction(rm: ReactiveMove, t: Pt): Dict {
+  return { type: 'ORK11E_REACTIVE_MOVE_STAGE', player: rm.player, payload: { translation: { x: Math.round(t.x * 100) / 100, y: Math.round(t.y * 100) / 100 } } };
+}
+
+/** STAGE of the models where they are now (the panel's status after an Auto-move: per-model positions). */
+export function reactiveStageCurrent(state: Dict, rm: ReactiveMove): Dict {
+  const model_positions: Dict = {};
+  for (const [k, p] of Object.entries(currentPositions(rm.unitId, state))) model_positions[k] = { x: p.x, y: p.y };
+  return { type: 'ORK11E_REACTIVE_MOVE_STAGE', player: rm.player, payload: { model_positions } };
+}
+
+/** The origin's centre (ShootingController._ork11e_handle_move_input: a click puts the unit's centre there). */
+export function reactiveOriginCentre(rm: ReactiveMove): Pt {
+  const ps = Object.values(rm.origin);
+  if (ps.length === 0) return { x: 0, y: 0 };
+  return { x: ps.reduce((a, p) => a + p.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.y, 0) / ps.length };
+}
+
+/** The translation clamped to the move's maximum (as the phase does), board px. */
+export function clampTranslation(rm: ReactiveMove, t: Pt): Pt {
+  const max = rm.maxInches * 40;
+  const len = Math.hypot(t.x, t.y);
+  return len > max && len > 0 ? { x: (t.x * max) / len, y: (t.y * max) / len } : t;
+}
+
+/** The moving unit's models (its group: bodyguard + attached characters) as `${unit}:${index}` keys of the origin. */
+export function reactiveGroupUnits(rm: ReactiveMove): string[] {
+  return [...new Set(Object.keys(rm.origin).map((k) => k.slice(0, k.lastIndexOf(':'))))];
 }
 
 // ------------------------------------------------------------------ SHOOTING
