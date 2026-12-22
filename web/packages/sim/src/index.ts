@@ -4,7 +4,7 @@ export type { RunOptions, PlayOutOptions, BranchOptions, PlayOutReport, BranchRe
 export { runPlayout, runPlayoutState, VALID_STOPS } from './run.ts';
 export type { Choice, PlayoutOptions, PlayoutResult, StopReason, TraceEntry } from './run.ts';
 export { inProcessExecutor, planShards, defaultChunk, runShard } from './executor.ts';
-export type { Executor, RunSpec, Shard, Progress } from './executor.ts';
+export type { Executor, RunSpec, RunStats, Shard, Progress } from './executor.ts';
 export { createPool } from './pool.ts';
 export type { Endpoint, PoolOptions } from './pool.ts';
 export type { WorkerRequest, WorkerReply } from './protocol.ts';
