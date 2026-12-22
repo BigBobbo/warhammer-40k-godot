@@ -972,17 +972,19 @@ export function resumeAfterEnemyHasFought(rt: FightRt, ctx: Dict): Result {
   return afterEnemyHasFoughtWindow(rt, String(get(ctx, 'enemy_unit_id', '')), createResult(true, []));
 }
 
+/** The units the Counter-Offensive offer (15.12) lists for `player` (StratagemManager.get_counter_offensive_eligible_units over the live FightSequencer). */
+export function counterOffensiveOfferUnits(rt: FightRt, player: number): Dict[] {
+  const seq = seqOf(rt);
+  const fe = seq !== null ? eligibleUnits(rt.moveEnv, seq, rt.state, player, false) : null;
+  return counterOffensiveEligibleUnits(rt.ctx, rt.state, player, rt.L.units_that_fought, fe);
+}
+
 /** _after_enemy_has_fought_window: the Counter-Offensive offer (15.12), then the next selection. */
 function afterEnemyHasFoughtWindow(rt: FightRt, unitId: string, final: Result): Result {
   const opp = other(gdInt(get(rt.unit(unitId), 'owner', 0)));
   let available = isCounterOffensiveAvailable(rt.ctx, rt.state, opp).available;
   if (opp === rt.activePlayer()) available = false;
-  let coEligible: Dict[] = [];
-  if (available) {
-    const seq = seqOf(rt);
-    const fe = seq !== null ? eligibleUnits(rt.moveEnv, seq, rt.state, opp, false) : null;
-    coEligible = counterOffensiveEligibleUnits(rt.ctx, rt.state, opp, rt.L.units_that_fought, fe);
-  }
+  const coEligible: Dict[] = available ? counterOffensiveOfferUnits(rt, opp) : [];
   if (coEligible.length > 0) {
     rt.L.awaiting_counter_offensive = true;
     rt.L.counter_offensive_player = opp;
