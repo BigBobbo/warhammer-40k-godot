@@ -96,6 +96,10 @@ test('g71 / g72: the plain refresh stamps the disembarked Burna Boyz ahead of Go
 // unported Orks rule MovementPhase._ork11e_begin_assault_disembark (action 94); g72 replays
 // 106/753 and stops at AI4's AIPlayer._on_secondary_requires_interaction (action 106), both past
 // their lazy stamps (g71 action 65, g72 the CHARGE entry after action 93). Update EXPECTED then.
+// With the AI installed on the context (AI4 web/packages/ai/scripts/replay-with-ai.ts, 687889fbd:
+// installAi, recorded window decisions, this stamper) g72 reaches 365/753 and stops at the same
+// Orks rule (action 365, Z1/Z2): the engine cannot import the AI, so that pin belongs in the ai
+// package once Y3 and AI4 land.
 const EXPECTED: { [id: string]: { actions: number; reason: string } } = {
   g71: { actions: 56, reason: 'rejected' },
   g72: { actions: 59, reason: 'rejected' },
