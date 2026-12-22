@@ -29,3 +29,8 @@ Marked by id (`D-…`) in the TS source; `web/packages/engine/src/weapons/README
 19. D-ENV-1 = #7 (`get_critical_wound_threshold` attached-unit union only when the CharacterAttachmentManager node exists; the port always uses it, i.e. live-game behaviour).
 
 Port note (item 2.1 unify, not a Godot defect): session I's copies of `roll_variable_characteristic` / `get_critical_wound_threshold` / `_parse_conversion_from_string` used JS `toUpperCase` / `toLowerCase` / JS `\s`; Godot's `String.to_upper` maps per character and its PCRE2 `\s` (no UCP) is ASCII-only. They differed only on non-ASCII input ("conversion\u00a04+" → I: 4, Godot: 0); the kept copies use Godot's semantics (`data/godot-string.ts`, `WS`).
+
+## From item 3.1 / 3.2-3.3 setup hooks (codex foundations, session U)
+20. Codex dice helpers fall back to the unseeded global `randi_range` when `RulesEngine.make_rng()` is unavailable (`OrkAbilities11e.gd:354-356`, `CustodesCommon.gd:364`, `SWCommon.gd:368`; port-inventory §6 N3). **Not copyable**: the engine always injects an RNG and a missing one throws (`codex/common.ts` `needRng`).
+21. `OrkCodexCommon.is_on_battlefield` does not require a model with a position; `CustodesCommon` / `SWCommon.is_on_battlefield` do. A deployed unit always has positions, so latent. Copied per codex (`codex/common.ts` `isOnBattlefield` / `isOnBattlefieldPlaced`, `ORK_COMMON` / `CUSTODES_COMMON`).
+22. The two ability-name folds differ: `OrkAbilities11e.fold` also drops backticks and turns `…` into a space; `CustodesAbilities.fold` does not. Latent (no shipped ability name has either). Copied per codex (`codex/orks/abilities.ts` `fold`, `codex/custodes/index.ts` `fold`).
