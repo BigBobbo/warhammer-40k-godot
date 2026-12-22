@@ -26,13 +26,13 @@ import {
   useNewOrders,
   voluntaryDiscard,
 } from '../src/missions/secondary/index.ts';
-import { bundleUrl } from './support/bundle-path.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 
 const FIX = new URL('./fixtures/', import.meta.url);
 const goldens = JSON.parse(gunzipSync(readFileSync(new URL('godot-secondary-deck-goldens.json.gz', FIX))).toString());
 
 function bundleSnapshot(label: string, key: string): any {
-  const u = label === 'replay-bundle-asym-1001' ? new URL('replay-bundle-asym-1001.json.gz', FIX) : bundleUrl(label);
+  const u = label === 'replay-bundle-asym-1001' ? new URL('replay-bundle-asym-1001.json.gz', FIX) : oracleBundleUrl(label);
   assert.ok(u, label);
   return JSON.parse(gunzipSync(readFileSync(u!)).toString()).snapshots[key];
 }

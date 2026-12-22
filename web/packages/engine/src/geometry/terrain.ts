@@ -240,6 +240,40 @@ export function piecesModelWithin(m: GeomModel, features: readonly TerrainPiece[
   return piecesModelWithinPx(m, prepPieces(features)).map((p) => p.src);
 }
 
+/**
+ * One model's terrain footprint over px pieces: the pieces its base_mm circle
+ * overlaps (piecesModelWithinPx, in piece order) and the ids of those holding
+ * its centre (visibilityExclusionsPx's featureIds). TS-only, for callers that
+ * cache it per model (both functions read nothing else of the model).
+ */
+export interface ModelTerrainPx {
+  overlap: PxPiece[];
+  centerIn: string[];
+}
+
+export function modelTerrainPx(m: GeomModel, pieces: readonly PxPiece[]): ModelTerrainPx | null {
+  const c = modelVecPx(m);
+  if (c === null) return null;
+  const r = circleRadiusPx(m);
+  const overlap: PxPiece[] = [];
+  const centerIn: string[] = [];
+  for (const p of pieces) {
+    if (p.poly.length < 3) continue;
+    const isIn = isPointInPolygonPx(c, p.poly);
+    if (isIn || circleOverlapsPolygonPx(c, r, p.poly)) {
+      overlap.push(p);
+      if (isIn) centerIn.push(p.id);
+    }
+  }
+  return { overlap, centerIn };
+}
+
+/** The cache key of modelTerrainPx's inputs: the px centre and base_mm. */
+export function modelTerrainKey(m: GeomModel): string | null {
+  const c = modelVecPx(m);
+  return c === null ? null : `${c.x},${c.y},${gdInt(m.base_mm ?? 32)}`;
+}
+
 export interface VisibilityExclusions {
   /** area-group keys either model is within (any part of the base_mm circle) */
   groups: Set<string>;

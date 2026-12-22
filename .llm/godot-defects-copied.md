@@ -88,6 +88,14 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
 
+## From item 2.12 (Movement phase, session Y3)
+Marked `GODOT DEFECT Y3-<n>` in `web/packages/engine/src/phases/movement/`. Copied as-is (the MOVEMENT segment oracle is exact with them).
+
+- **Y3-1** `if pos:` / `if model_pos:` on a `Vector2` is false for `(0, 0)` (MovementPhase engagement-at-position, `_is_unit_engaged`, `_path_crosses_enemy_bases`, `_path_crosses_monster_vehicle_bases`, the OA-8 phase-start engagement snapshot): a model standing exactly on the board origin is skipped, as if it had no position. `geometry.ts` / `index.ts` (`isZeroV` callers). Traced, not run (no recorded game has a model at (0, 0)).
+- **Y3-2** `_process_undo_last_model_move` (MovementPhase.gd:3229-3238): with staged moves left to undo, the rotation-restore diff it builds is returned only when `if original_pos:` is false; whenever the model has an original position (the normal case) it returns `create_result(true, [])`, so a rotation already written to the game state for that model is not restored by the undo (staged positions / rotations themselves live in `active_moves` until CONFIRM, so the common case has no visible effect). `moves.ts` processUndoLastModelMove. Traced, not run.
+- **Y3-3** `get_available_actions` (MovementPhase.gd:7943-7965) offers `CONFIRM_UNIT_MOVE` (and RESET) for every active move whose unit is not `flags.moved`, without the checks `_validate_confirm_unit_move` (:1003-1040) makes: a staged move with broken coherency, or a Fall Back whose models end in engagement range, is offered and then refused. A policy that picks offers at random (SIM legal policy) can pick it repeatedly; `RESET_UNIT_MOVE` is always offered beside it. `available.ts`; run in `movement-phase-gut-ports.test.ts` (GODOT DEFECT Y3-3).
+
+
 ## From Phase 4.1 AI shooting (session AI1)
 Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the oracle checks depend on them). Codes `AI1-<n>`.
 - **AI1-1** `RulesEngine.get_grenade_eligible_targets` (RulesEngine.gd:17537): docstring says "within 8\" and visible", body compares model CENTRES only (float32 `distance_to` <= 320 px): no LoS, no base sizes, engaged targets kept. Feeds only the AI grenade heuristic (the stratagem validates its own target list). `web/packages/engine/src/rules/grenade-targets.ts`.
@@ -181,6 +189,7 @@ Codes as in the TS source comments (`GODOT DEFECT Z1-<letter><n>`: E enhancement
 - **Z1-E1** `_wimp_kickaz_units` takes its unit list from the passed `board`, but `OrkAbilities11e._units_engaged` reads live GameState positions (`OrkEnhancements11e.gd:947`, `OrkAbilities11e.gd:906`): a hypothetical FallBackMove board is not what the engagement test sees. Copied (`codex/orks/enhancements.ts`).
 - **Z1-E2** `OrkEnhancements11e._apply_use` calls `Ab._rng()` (RulesEngine.make_rng) for every slug (`:1301`), so the shared test-seed counter ticks even for the three activated enhancements that roll no dice. Copied (the counter scheme is the parity contract).
 - **Z1-A1** `OrkAbilities11e._madcap_effect` resolves the unit's loadout in place on the live unit (lazy loadout stamping into hashed state, port-inventory §6 N17). Not copyable as a write: resolved on a copy, which reads the same weapon ids (`codex/orks/abilities-helpers.ts`).
+- **Z1-P1** Big Booms (`UnitAbilityManager.roll_big_booms_concussive_wave`, UnitAbilityManager.gd:3765) checks the actor's TOP-LEVEL `abilities` array; army units keep abilities in `meta.abilities`, so the check always fails and no concussive wave is ever rolled. The ShootingPhase call site still builds `RulesEngine.rng_for_action(action)` first (ShootingPhase.gd:1560), ticking the test-seed counter on every supa-kannon assignment. Both copied (`codex/orks/phases/shooting.ts`).
 - **Z1-D1** `OrkDetachments11e._rng(rng_seed)` ignores the action's seed and calls `RulesEngine.make_rng()` (shared test-seed counter). Copied (`codex/orks/detachments.ts`).
 - **Z1-D2** Supa-glowy Fing's `OrkEnhancements11e.on_targets_confirmed` writes state in place and returns nothing (called from `OrkDetachments11e.ug_on_targets_confirmed`); the port returns that write at the head of `ug_on_targets_confirmed`'s diffs (same final state).
 - **Z1-D3** `OrkDetachments11e.mortal_wounds_to_unit` hands the FNP RNG only to the first component of an Attached unit, so FNP is rolled only for it. Copied.
@@ -190,11 +199,13 @@ Codes as in the TS source comments (`GODOT DEFECT Z1-<letter><n>`: E enhancement
 - Hook-registry findings above (session X) resolved in `scripts/gen-codex-hooks.ts` OVERRIDES with Godot evidence: `anti_threshold` first/neutral 6; `apply_hit_bits` / `apply_wound_bits` SM/SW parameter order with Custodes' extra arguments trailing, and every attack site folds over its own Godot subset (`CodexHooks.foldOf`: ranged hit Custodes+SM, ranged wound SW+SM, melee all three — the single fold over every registered impl would have run Custodes' wound bits on the ranged path and SW's hit bits on the ranged path); `magna_pick_index` first/neutral -1. Also `apply_list_build` gains Ork's `detachment` argument; `validate_army` / `rapid_fire_grant` notes (per-script sites, `maxi` at the site).
 
 ## From item 2.11 (Command phase, session Y2)
-Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/`.
+Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/` (Y2-4/5: `src/phases/setup/`).
 
 35. **Y2-1** A failed battle-shock test paused for a Command Re-roll decision (`_awaiting_reroll_decision`) does not block other actions: `validate_action` accepts END_COMMAND (and other tests) meanwhile. END_COMMAND's auto-resolve then rolls the paused unit's test AGAIN (it is not in `_units_tested` yet) — a free re-roll — and leaves the pause flags set on a dead phase. The AI always answers the pause first, so no recording reaches it. `src/phases/command/phase.ts` (`validateCommand`).
 36. **Y2-2** `_apply_insane_bravery` appends to `_units_tested` / `_units_auto_passed` without the duplicate check the other paths use, and reports the raw `meta.stats.leadership` instead of the effective Leadership (`_get_effective_leadership`) in its phase-log entry and result. Display only. `src/phases/command/battle-shock.ts`.
 37. **Y2-3** At 11e the Command phase still dispatches USE_NEW_ORDERS (and offers it in `get_available_actions`) through the 10e `new_orders` stratagem, which StratagemManager refuses at 11e ("NEW ORDERS was retired"): the action is dead at 11e; the 11e 1CP swap is REPLACE_SECONDARY_MISSION. Behaviour copied (refused the same way).
+38. **Y2-4** `RedeploymentPhase.get_available_actions` offers BEGIN_REDEPLOY for a Razgit's Magik Map / Encircling Hunter unit (pending without a redeploy ability), but `_validate_begin_redeploy` (:132-134) refuses every unit without one, so for such a unit only SEND_TO_STRATEGIC_RESERVES / SKIP_REDEPLOY are playable (and the Razgit slot-marking in `_process_confirm_redeploy` is unreachable). Copied (`phases/setup/redeployment.ts` `redeploymentAvailableActions`).
+39. **Y2-5** `FormationsPhase.get_available_actions` offers DESIGNATE_WARLORD for every non-Warlord CHARACTER (only Anathema Psykana filtered) even when the army has a Supreme Commander, which `_validate_designate_warlord` (:539-547) then requires as the Warlord and refuses every other one. Copied (`phases/setup/formations.ts` `formationsAvailableActions`).
 
 ## From item 3.3 (Custodes non-stratagem codex, session Z3)
 Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packages/engine/src/codex/custodes/`).
@@ -212,6 +223,29 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
+
+## From item 3.8 (Space Wolves codex stratagems, session Y5b)
+
+- No Godot defect copied: SWCodex11e / SWCodexCombat / SWCodexMovement / SWCodexCommand
+  match the goldens (`test/sw11e-stratagem-goldens.test.ts`) and the recorded windows
+  of the replay-astartes bundles with no deviation kept on purpose.
+- TS-port note (not a Godot defect): `SWCodexMovement._mobile_helps` (FENRISIAN FEROCITY AI)
+  must read `TerrainManager.terrain_features` with their 13.06 fields; the mission-geometry
+  conversion (`missions/util.ts stateTerrainPieces`: id / class / polygon only) makes every
+  dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
+  as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
+  `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
+
+## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
+Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
+- **Z5-A1** Thunderhawk Assault Gunship mortal wounds (`SMAbilitiesA`): only the bodyguard component gets a dice roller, so attached characters get no Feel No Pain; the overflow to the characters is wounds applied minus the bodyguard's remaining wounds, not the wounds actually left over (`abilities-a-cards.ts`).
+- **Z5-A2** `SMAbilitiesA` records the psychic powers used this phase by slug (`thunderous_force`), `SWCommon` Librarius by power key (`thunderous force`): neither sees the other's "already used this phase"; the per-round psyker-level budget is shared correctly (`abilities-a-core.ts`).
+- **Z5-B1** (not copyable) Telepathic Assault applied its psychic-roll diffs to GameState itself but returned only the mortal-wound diffs; `use()` returns both, same final state (`abilities-b-cards.ts`).
+- **Z5-B2** SPECIAL-ISSUE OPTICS "until this unit has shot": `ShootingPhase._ork11e_run_post_shot_windows` (ShootingPhase.gd:5417-5450) applies the action's changes early, then `SMAbilitiesB.on_unit_has_shot` erases `sm11e_ab_optics_cover` in place (not in the result); BasePhase re-applies the result, so when the card was used in the same action's deferred `unit_selected_to_shoot` window the flag is set again and survives the shot (recorded: g27 action 230). Copied at the Shooting site (the SMAbilitiesB erase is applied in place only, not merged; patch handed to Y4).
+- **Z5-C1** `SMAbilitiesC._aquilon_project` writes flags in place (attacker dict and live unit) from inside the `ork11e_ab_mods` query, outside the diff pipeline. Copied (`abilities-c.ts`).
+- **Z5-C2** `SMAbilitiesC.seeker_active` calls `_model_in_objective_range(m, obj, [])` with no host areas: open-ground distance even for a terrain-hosted objective (`abilities-c.ts`).
+
+Hook-registry corrections (session Z5, not Godot defects; `scripts/gen-codex-hooks.ts`): `apply` is `first` (one owning dispatcher, Array | {diffs, followup}); `fight_move_gate` neutral `{}`; `doctrine_extra_source` neutral `''`; SPLITS give `SWArmyRules11e.oc_bonus` its own `oc_bonus_ungated` (MissionManager.gd:685, outside the OC > 0 gate) and every module's `stratagem_cp_discount` / `record_cp_discount` its own hook (StratagemManager.gd calls each at its own site); INTERNAL_SITES add the codex-internal `doctrine_extra_selections` / `doctrine_extra_source` pair. (`magna_pick_index`: a `first` hook, neutral -1, implemented by CustodesDetachments; the SM single-die re-rolls rely on it for every game since the Custodes module is always registered.)
 
 ## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
 No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:

@@ -1,7 +1,7 @@
 {
  "format": "w40k-parity-batch-matrix",
  "version": 1,
- "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh. Plus 4 codex_free rows (one per pairing, same seed/map/dispositions as their codex_twin) on the codex-free fixtures, for the Phase 2 full-game oracle (plan section 10 decision 5).",
+ "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh. Plus 4 codex_free rows (one per pairing, same seed/map/dispositions as their codex_twin) on the codex-free fixtures, for the Phase 2 full-game oracle (plan section 10 decision 5). Session R1 (2026-12-22) adds 21 Space Marines / Space Wolves rows g25-g45 (8 pairings: SM vs SW both seats, SM vs Orks, SW vs Custodes, Orks vs SW, Custodes vs SM, SM mirror, SW mirror; fixtures *_2000_predeploy in 40k/tools/parity/fixtures/ built by build_sm_sw_fixtures.sh), one on each of the 21 layout variants the first 28 games did not use, so the 49 games cover all 45 layouts (15 matchups x 3 variants) and the SM/SW games alone cover all 15 matchups. milestone sm_sw_1 = the first 8 (one per pairing).",
  "common_bench_args": [
   "--bench-11e",
   "--bench-time-scale=3",
@@ -10,7 +10,8 @@
  "per_game_args": "--bench-fixture=<fixture> --bench-seed=<seed> --bench-dispositions=<p1>,<p2> --bench-layout=<layout>  (deployment = the layout's first recommended deployment)",
  "fixtures": {
   "asym_orks_custodes_2000_predeploy": "40k/tools/parity/fixtures/ (built by make_swapped_fixture.py); the others are in 40k/tests/saves/",
-  "codexfree_*": "40k/tools/parity/fixtures/ (built by make_codex_free_fixture.py): the same armies with every codex hook off (rows marked codex_free: true; codex_twin = the codex game with the same seed, map and dispositions)"
+  "codexfree_*": "40k/tools/parity/fixtures/ (built by make_codex_free_fixture.py): the same armies with every codex hook off (rows marked codex_free: true; codex_twin = the codex game with the same seed, map and dispositions)",
+  "sm_sw_2000_predeploy etc.": "40k/tools/parity/fixtures/ (built by build_sm_sw_fixtures.sh from 40k/armies/sw11e_gw_import_2000, recon_stomps, custodes_lions and fixtures/armies/sm11e_gladius_2000 = make_sm_army_list.py)"
  },
  "rerun_for_determinism": [
   "g01_cvo_disruption_vs_disruption_1_4001",
@@ -474,6 +475,364 @@
    ],
    "codex_free": true,
    "codex_twin": "g02_ovo_disruption_vs_priority_assets_3_4002"
+  },
+  {
+   "id": "g25_mvw_take_and_hold_vs_purge_the_foe_3_4025",
+   "pairing": "sm_vs_sw",
+   "fixture": "sm_sw_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "space_wolves",
+   "seed": 4025,
+   "layout": "take_and_hold_vs_purge_the_foe_3",
+   "matchup": "take-and-hold-vs-purge-the-foe",
+   "variant": 3,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "take_and_hold",
+    "purge_the_foe"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g26_wvm_purge_the_foe_vs_reconnaissance_2_4026",
+   "pairing": "sw_vs_sm",
+   "fixture": "sw_sm_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "space_marines",
+   "seed": 4026,
+   "layout": "purge_the_foe_vs_reconnaissance_2",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "reconnaissance",
+    "purge_the_foe"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g27_mvo_reconnaissance_vs_reconnaissance_2_4027",
+   "pairing": "sm_vs_orks",
+   "fixture": "sm_orks_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "orks",
+   "seed": 4027,
+   "layout": "reconnaissance_vs_reconnaissance_2",
+   "matchup": "reconnaissance-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "reconnaissance",
+    "reconnaissance"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g28_wvc_disruption_vs_purge_the_foe_1_4028",
+   "pairing": "sw_vs_custodes",
+   "fixture": "sw_custodes_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "custodes",
+   "seed": 4028,
+   "layout": "disruption_vs_purge_the_foe_1",
+   "matchup": "disruption-vs-purge-the-foe",
+   "variant": 1,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "purge_the_foe",
+    "disruption"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g29_mvm_disruption_vs_priority_assets_1_4029",
+   "pairing": "sm_vs_sm",
+   "fixture": "mirror_sm_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "space_marines",
+   "seed": 4029,
+   "layout": "disruption_vs_priority_assets_1",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "disruption",
+    "priority_assets"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g30_wvw_disruption_vs_disruption_2_4030",
+   "pairing": "sw_vs_sw",
+   "fixture": "mirror_sw_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "space_wolves",
+   "seed": 4030,
+   "layout": "disruption_vs_disruption_2",
+   "matchup": "disruption-vs-disruption",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "disruption",
+    "disruption"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g31_ovw_take_and_hold_vs_priority_assets_1_4031",
+   "pairing": "orks_vs_sw",
+   "fixture": "orks_sw_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "space_wolves",
+   "seed": 4031,
+   "layout": "take_and_hold_vs_priority_assets_1",
+   "matchup": "take-and-hold-vs-priority-assets",
+   "variant": 1,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "take_and_hold",
+    "priority_assets"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g32_cvm_take_and_hold_mirror_3_4032",
+   "pairing": "custodes_vs_sm",
+   "fixture": "custodes_sm_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "space_marines",
+   "seed": 4032,
+   "layout": "take_and_hold_mirror_3",
+   "matchup": "take-and-hold-vs-take-and-hold",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "take_and_hold",
+    "take_and_hold"
+   ],
+   "milestone": "sm_sw_1"
+  },
+  {
+   "id": "g33_mvw_priority_assets_vs_priority_assets_3_4033",
+   "pairing": "sm_vs_sw",
+   "fixture": "sm_sw_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "space_wolves",
+   "seed": 4033,
+   "layout": "priority_assets_vs_priority_assets_3",
+   "matchup": "priority-assets-vs-priority-assets",
+   "variant": 3,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "priority_assets",
+    "priority_assets"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g34_wvm_take_and_hold_vs_disruption_2_4034",
+   "pairing": "sw_vs_sm",
+   "fixture": "sw_sm_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "space_marines",
+   "seed": 4034,
+   "layout": "take_and_hold_vs_disruption_2",
+   "matchup": "take-and-hold-vs-disruption",
+   "variant": 2,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "disruption",
+    "take_and_hold"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g35_mvo_purge_the_foe_vs_priority_assets_2_4035",
+   "pairing": "sm_vs_orks",
+   "fixture": "sm_orks_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "orks",
+   "seed": 4035,
+   "layout": "purge_the_foe_vs_priority_assets_2",
+   "matchup": "purge-the-foe-vs-priority-assets",
+   "variant": 2,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "purge_the_foe",
+    "priority_assets"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g36_wvc_take_and_hold_vs_reconnaissance_2_4036",
+   "pairing": "sw_vs_custodes",
+   "fixture": "sw_custodes_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "custodes",
+   "seed": 4036,
+   "layout": "take_and_hold_vs_reconnaissance_2",
+   "matchup": "take-and-hold-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "reconnaissance",
+    "take_and_hold"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g37_mvm_purge_the_foe_vs_purge_the_foe_3_4037",
+   "pairing": "sm_vs_sm",
+   "fixture": "mirror_sm_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "space_marines",
+   "seed": 4037,
+   "layout": "purge_the_foe_vs_purge_the_foe_3",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g38_wvw_disruption_vs_reconnaissance_1_4038",
+   "pairing": "sw_vs_sw",
+   "fixture": "mirror_sw_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "space_wolves",
+   "seed": 4038,
+   "layout": "disruption_vs_reconnaissance_1",
+   "matchup": "disruption-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "reconnaissance",
+    "disruption"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g39_ovw_priority_assets_vs_reconnaissance_3_4039",
+   "pairing": "orks_vs_sw",
+   "fixture": "orks_sw_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "space_wolves",
+   "seed": 4039,
+   "layout": "priority_assets_vs_reconnaissance_3",
+   "matchup": "priority-assets-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "priority_assets",
+    "reconnaissance"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g40_cvm_take_and_hold_vs_reconnaissance_3_4040",
+   "pairing": "custodes_vs_sm",
+   "fixture": "custodes_sm_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "space_marines",
+   "seed": 4040,
+   "layout": "take_and_hold_vs_reconnaissance_3",
+   "matchup": "take-and-hold-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "reconnaissance",
+    "take_and_hold"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g41_mvw_disruption_vs_purge_the_foe_3_4041",
+   "pairing": "sm_vs_sw",
+   "fixture": "sm_sw_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "space_wolves",
+   "seed": 4041,
+   "layout": "disruption_vs_purge_the_foe_3",
+   "matchup": "disruption-vs-purge-the-foe",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "disruption",
+    "purge_the_foe"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g42_wvm_disruption_vs_priority_assets_2_4042",
+   "pairing": "sw_vs_sm",
+   "fixture": "sw_sm_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "space_marines",
+   "seed": 4042,
+   "layout": "disruption_vs_priority_assets_2",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "priority_assets",
+    "disruption"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g43_mvo_take_and_hold_vs_purge_the_foe_1_4043",
+   "pairing": "sm_vs_orks",
+   "fixture": "sm_orks_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "orks",
+   "seed": 4043,
+   "layout": "take_and_hold_vs_purge_the_foe_1",
+   "matchup": "take-and-hold-vs-purge-the-foe",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "take_and_hold",
+    "purge_the_foe"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g44_wvc_priority_assets_vs_reconnaissance_2_4044",
+   "pairing": "sw_vs_custodes",
+   "fixture": "sw_custodes_2000_predeploy",
+   "p1_army": "space_wolves",
+   "p2_army": "custodes",
+   "seed": 4044,
+   "layout": "priority_assets_vs_reconnaissance_2",
+   "matchup": "priority-assets-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "reconnaissance",
+    "priority_assets"
+   ],
+   "milestone": "sm_sw_2"
+  },
+  {
+   "id": "g45_mvm_purge_the_foe_vs_purge_the_foe_2_4045",
+   "pairing": "sm_vs_sm",
+   "fixture": "mirror_sm_2000_predeploy",
+   "p1_army": "space_marines",
+   "p2_army": "space_marines",
+   "seed": 4045,
+   "layout": "purge_the_foe_vs_purge_the_foe_2",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "milestone": "sm_sw_2"
   }
- ]
+ ],
+ "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
 }
