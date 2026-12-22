@@ -11,8 +11,8 @@
 # image or a wrong static root. See .llm/phase0-workspace-design.md §5.6.
 #
 # Prints one "ok"/"FAIL" line per check and exits 1 if any check failed.
-# Later Phase 0 steps add checks here (S3: HEAD and the 404 for missing assets; S6/S7: the
-# generated service worker).
+# Later Phase 0 steps add checks here (S6/S7: the generated service worker). S3 added the
+# checks for HEAD, the 404 for a missing asset and the builder fallback for a missing route.
 set -u
 
 BASE="${1:?usage: smoke.sh BASE_URL   (EXPECT_VERSION=x.y.z optional)}"
@@ -37,6 +37,16 @@ fetch() {
 }
 
 body_has() { grep -qF -- "$1" "$tmp/body"; }
+
+# head_req PATH -> HEAD request (curl -I); sets CODE and CTYPE. That no body follows the headers is
+# asserted on the raw socket by server/tests/static.test.mjs.
+head_req() {
+  : > "$tmp/body"; : > "$tmp/head"
+  CODE="$(curl -sS -I --max-time 20 --retry 3 --retry-delay 3 --retry-connrefused \
+    -o "$tmp/body" -D "$tmp/head" -w '%{http_code}' "$BASE$1" 2>"$tmp/err")" || CODE="000"
+  CTYPE="$(grep -i '^content-type:' "$tmp/head" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//')"
+  if [ "$CODE" = "000" ]; then echo "     curl: $(head -c 300 "$tmp/err")"; fi
+}
 
 echo "smoke: $BASE${EXPECT_VERSION:+ (expect version $EXPECT_VERSION)}"
 
@@ -88,6 +98,26 @@ for p in /calc/manifest.webmanifest /js/parser.js; do
   if [ "$CODE" = 200 ] && [ -s "$tmp/body" ]; then pass "$p 200"
   else fail "$p: HTTP $CODE"; fi
 done
+
+# 6. Misses and HEAD (Phase 0 S3): a missing asset-like URL is a 404 (not the builder HTML, which a
+#    service worker could cache under a .js URL); a missing route still gets the builder page; HEAD
+#    answers like GET without a body (it was 405).
+for p in /js/nope.mjs /calc/assets/nope-12345678.js; do
+  fetch "$p"
+  if [ "$CODE" = 404 ]; then pass "$p 404 ($CTYPE)"
+  else fail "$p: HTTP $CODE, content-type '$CTYPE' (want 404 for a missing asset)"; fi
+done
+fetch /nope
+if [ "$CODE" = 200 ] && [[ "$CTYPE" == text/html* ]] && body_has 'Army Builder'; then pass "/nope 200 builder page (route fallback)"
+else fail "/nope: HTTP $CODE, content-type '$CTYPE' (want 200 with the Army Builder page)"; fi
+for p in / /calc/sw.js; do
+  head_req "$p"
+  if [ "$CODE" = 200 ] && [ -n "$CTYPE" ]; then pass "HEAD $p 200 $CTYPE"
+  else fail "HEAD $p: HTTP $CODE, content-type '$CTYPE' (want 200, as GET)"; fi
+done
+head_req /js/nope.mjs
+if [ "$CODE" = 404 ]; then pass "HEAD /js/nope.mjs 404"
+else fail "HEAD /js/nope.mjs: HTTP $CODE (want 404)"; fi
 
 if [ "$fails" -gt 0 ]; then echo "smoke: $fails check(s) FAILED against $BASE"; exit 1; fi
 echo "smoke: all checks passed against $BASE"
