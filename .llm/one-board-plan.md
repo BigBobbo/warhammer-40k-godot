@@ -147,6 +147,7 @@ units 'in', pointer-events none):
 | `startOutlineLayer` (+ `calcShapeSvg`) | the `data-start` group (bases where the unit started the turn, dashed) + `shapeSvg` | identical — S4b |
 | `measureLayer` (+ `fmtIn`) | `measureSvg` (table set-up: each area's corner nearest an edge, each objective) | identical (44 pieces, 5 objectives) — S4b |
 | `seeLayer` | `seeSvg` (👁 what the selected unit can see; sight.visibleCells in the page) | identical (882 squares) — S4b |
+| `sightLinesLayer` | `sightLinesSvg` (👁 Sight: lines to the enemy models a picked model sees, rings on the rest) | identical (3 picks, 2 lines of sight) — S4b |
 | `heatLayer` | `heatSvg` (danger's 🔥 heat map: threatsAt recomputed in the page from sight / engine) | identical (1773 squares, 122k chars) — S4b |
 | `dangerLayer` (+ `cellRects`) | `dangerSvg` (shooting squares, Advance hatching, charge reach) | identical from B (Orks, 50 charge circles) and A; the geometry computed in the page from the calc's own sight.mjs (shotReachCells over the layout pieces, advanceMax, chargeReach 0.8 / 0.4), as the calc's e2e does — S4b |
 
@@ -199,5 +200,8 @@ sight.modelSees are draw-only and next), the table photo (photo transform), the 
 oracle (unit-tested).
 
 Z2 applied the S1–S4 patch as b7170f7c (claude/w40k-z2-ork-stratagems), the version before measure /
-see / heat. Those come as an increment: `.llm/patches/board-s4b-measure-see-heat-on-z2-b7170f7c.patch`
-(4 files, +163/-4; on b7170f7c: board 44/44, oracle 31/31 identical).
+see / heat. Those come as an increment, `.llm/patches/board-s4b-on-z2-b7170f7c.patch` (layers.ts, layers.test.ts,
+the oracle, the index export line; +256/-4), with `sightLinesLayer` too (the 👁 Sight tool's lines:
+sight.modelSees recomputed in the page; three picks, one with lines of sight after the unit is moved
+into the open middle as the calc's own Sight e2e does). On b7170f7c: board 45/45, oracle 34/34
+identical. The S1–S4 patch itself is applied (b7170f7c) and removed from .llm/patches.
