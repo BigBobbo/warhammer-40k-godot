@@ -1,16 +1,18 @@
 // The layouts the Event Companion v1.4 (9 Dec 2026) redrew, against their committed fixture
 // (server/tools/data/terrain-11e-v14-layouts.json, written by scripts/40kdc/ec14/rebuild-v14-layouts.py from the cards'
-// raster images; gen-calc-terrain.mjs applies it over the v1.2 layouts to build public/calc/terrain-11e.mjs).
+// raster images; gen-calc-terrain.mjs applies it over the v1.2 layouts to build the calc's terrain-11e.mjs, @w40k/data/terrain-11e).
 // Checks: the bundle IS the fixture; every card carries the standard kit (16 areas of 5 templates, the same 28 walls
 // and features); every area is its template's exact shape; nothing overlaps; every feature stands on its area;
 // objectives on their hosts, in the right zones; the deployment is the card's; and facts read off particular cards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REPO_ROOT } from '../../../tools/e2e/harness.mjs';
 
-const { LAYOUTS, DEPLOYMENTS } = await import(new URL('../public/calc/terrain-11e.mjs', import.meta.url).href);
-const { SHAPES } = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const FIX = JSON.parse(readFileSync(new URL('../tools/data/terrain-11e-v14-layouts.json', import.meta.url), 'utf8'));
+const { LAYOUTS, DEPLOYMENTS } = await import('@w40k/data/terrain-11e');
+const { SHAPES } = await import(new URL('../src/layout.mjs', import.meta.url).href);
+const FIX = JSON.parse(readFileSync(join(REPO_ROOT, 'server', 'tools', 'data', 'terrain-11e-v14-layouts.json'), 'utf8'));
 const V14 = FIX.layouts;
 const IDS = Object.keys(V14);
 const W = 44, H = 60;

@@ -31,11 +31,11 @@
 // matrix, so a piece is drawn where the card puts it and moves with the corners. Labels are sprites kept the same
 // size on screen at any distance (sized from the camera's projection each frame, so the same on every phone).
 
-import { WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshStandardMaterial, Color, DoubleSide, HemisphereLight, DirectionalLight, Vector3, Sprite, SpriteMaterial, CanvasTexture, SRGBColorSpace, LineLoop, LineBasicMaterial } from '/js/vendor/three-calc.mjs';
+import { WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshStandardMaterial, Color, DoubleSide, HemisphereLight, DirectionalLight, Vector3, Sprite, SpriteMaterial, CanvasTexture, SRGBColorSpace, LineLoop, LineBasicMaterial } from '@w40k/three-calc';
 import { tableFromTaps } from './armap.mjs';
-import { triangulate, ribbon, ellipsePts, discTris, M_PER_IN } from '../calc/armath.mjs';
+import { triangulate, ribbon, ellipsePts, discTris, M_PER_IN } from '@w40k/geometry/armath';
 import { whereOnTable, anchorPoint, MARKER_R, UNITS } from './layout.mjs';
-import { OBJECTIVE_RANGE } from '../calc/board.mjs';
+import { OBJECTIVE_RANGE } from '@w40k/geometry/board';
 import { isTerrainObjective, insetPoly } from './mapview.mjs';
 import { LABEL_PX, tableLine, cornerPrompt, cornerDiagram, focusOrder, stepFocus, nextUnplaced, footprintAt, focusWords, pinnedPrompt, prismTris, dims, numberSpot, CARD_CORNERS, labelWorldHeight } from './arscene.mjs';
 

@@ -36,10 +36,15 @@ export const LEGACY_PUBLIC = join(SERVER_DIR, 'public');
 /** The Vite build output (from S5; not served before S3's STATIC_DIRS). */
 export const DIST = join(REPO_ROOT, 'web', 'dist');
 /**
- * Default screenshot folder while the e2e scripts still live in server/tests (gitignored there).
- * The app moves (S6-S8) switch this to web/test-results/.
+ * Default screenshot folder of the e2e scripts that still live in server/tests (gitignored there).
+ * Goes away with the last move (S8).
  */
 export const DEFAULT_SHOT_DIR = join(SERVER_DIR, 'tests', 'screenshots');
+/**
+ * Default screenshot folder of the e2e scripts that moved into web/apps/<app>/e2e (gitignored:
+ * web/.gitignore test-results/). Pass it as shotDir()'s fallback: shotDir('TERRAIN_SHOTS', { fallback: WEB_SHOT_DIR }).
+ */
+export const WEB_SHOT_DIR = join(REPO_ROOT, 'web', 'test-results', 'screenshots');
 
 const PREINSTALLED = '/opt/pw-browsers/chromium';
 /** Chromium binary to launch, or undefined for Playwright's default. */
@@ -52,10 +57,12 @@ export function launchOptions(extra = {}) {
 
 /**
  * The screenshot folder (created): the first of `envNames` that is set, then E2E_SHOT_DIR, then
- * DEFAULT_SHOT_DIR. E.g. shotDir('CALC_SHOTS').
+ * the fallback (an optional last argument { fallback: dir }; default DEFAULT_SHOT_DIR).
+ * E.g. shotDir('CALC_SHOTS'), shotDir('TERRAIN_SHOTS', { fallback: WEB_SHOT_DIR }).
  */
 export function shotDir(...envNames) {
-  const dir = [...envNames, 'E2E_SHOT_DIR'].map(n => process.env[n]).find(Boolean) || DEFAULT_SHOT_DIR;
+  const opts = typeof envNames.at(-1) === 'object' ? envNames.pop() : {};
+  const dir = [...envNames, 'E2E_SHOT_DIR'].map(n => process.env[n]).find(Boolean) || opts.fallback || DEFAULT_SHOT_DIR;
   mkdirSync(dir, { recursive: true });
   return dir;
 }

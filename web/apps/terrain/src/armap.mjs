@@ -29,7 +29,7 @@
 // FIT. Like armath.registerBoard (which this builds on): the card is stretched along both table axes onto the tapped
 // corners (fit: true), which cancels most of ARCore's 1-4% scale error over the table; heights stay at true scale.
 
-import { registerBoard, M_PER_IN } from '../calc/armath.mjs';
+import { registerBoard, M_PER_IN } from '@w40k/geometry/armath';
 
 /** The card (layout.mjs CARD): the Event Companion page, portrait, inches. */
 const CARD = { w: 44, h: 60 };

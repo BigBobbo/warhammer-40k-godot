@@ -14,7 +14,7 @@
     "test:e2e:codex": "node tests/e2e-codex-datasheets.mjs",
     "test:e2e:multidet": "node tests/e2e-multi-detachment.mjs",
     "test:e2e:gw-import": "node tests/e2e-gw-import-space-wolves.mjs",
-    "test:calc": "node --test \"tests/calc-*.test.mjs\" tests/terrain-version.test.mjs",
+    "test:calc": "node --test \"tests/calc-*.test.mjs\"",
     "gen:calc-stratagems": "node tools/gen-calc-stratagems.mjs",
     "gen:calc-abilities": "node tools/gen-calc-abilities.mjs",
     "test:e2e:calc": "node tests/e2e-calc.mjs",
@@ -38,8 +38,8 @@
     "test:e2e:calc:branches": "node tests/e2e-calc-branches.mjs",
     "test:e2e:calc:review": "node tests/e2e-calc-review.mjs",
     "test:e2e:calc:default-list": "node tests/e2e-calc-default-list.mjs",
-    "test:terrain": "node --test \"tests/terrain-*.test.mjs\"",
-    "test:e2e:terrain": "node tests/e2e-terrain.mjs"
+    "test:terrain": "npm --prefix ../web run test:terrain",
+    "test:e2e:terrain": "npm --prefix ../web run test:e2e:terrain"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

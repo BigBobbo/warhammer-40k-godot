@@ -1,11 +1,11 @@
-// Terrain Setup (public/terrain/layout.mjs): the layout card (the Event Companion page: portrait, 44" x 60") in card
+// Terrain Setup (src/layout.mjs): the layout card (the Event Companion page: portrait, 44" x 60") in card
 // inches, the footprints, and the measurement model — proved by re-placing every footprint of all 45 layouts from its
 // anchors alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const T = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const { LAYOUTS, DEPLOYMENTS, MATCHUPS } = await import(new URL('../public/calc/terrain-11e.mjs', import.meta.url).href);
-const { inPoly } = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
+const T = await import(new URL('../src/layout.mjs', import.meta.url).href);
+const { LAYOUTS, DEPLOYMENTS, MATCHUPS } = await import('@w40k/data/terrain-11e');
+const { inPoly } = await import('@w40k/geometry/board');
 
 const ALL = LAYOUTS.map(l => T.cardLayout(l.id));
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

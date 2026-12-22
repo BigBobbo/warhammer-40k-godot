@@ -1,13 +1,13 @@
-// Terrain Setup, live AR guide (public/terrain/arscene.mjs): the words of the overlay (edges named from where the
+// Terrain Setup, live AR guide (src/arscene.mjs): the words of the overlay (edges named from where the
 // person stands, checked against a simulated table for every way to tap the corners), the focus steps, the walls'
 // solids (every face outward), the measurements on the table and the label size on screen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const R = await import(new URL('../public/terrain/arscene.mjs', import.meta.url).href);
-const T = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const A = await import(new URL('../public/terrain/armap.mjs', import.meta.url).href);
-const V = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
-const { LAYOUTS } = await import(new URL('../public/calc/terrain-11e.mjs', import.meta.url).href);
+const R = await import(new URL('../src/arscene.mjs', import.meta.url).href);
+const T = await import(new URL('../src/layout.mjs', import.meta.url).href);
+const A = await import(new URL('../src/armap.mjs', import.meta.url).href);
+const V = await import(new URL('../src/mapview.mjs', import.meta.url).href);
+const { LAYOUTS } = await import('@w40k/data/terrain-11e');
 const M = 0.0254;
 
 const LAYOUT = T.cardLayout('take_and_hold_vs_disruption_2'); // Layout B, Crucible of Battle

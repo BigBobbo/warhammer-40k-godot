@@ -1,6 +1,6 @@
 // The web apps' 45 official 11e layouts against the committed PDF-derived fixture
 // (server/tools/data/terrain-11e-pdf-layouts.json, written by scripts/40kdc/rebuild-layouts-from-pdf.py from the
-// Event Companion's layout cards; gen-calc-terrain.mjs applies it to build public/calc/terrain-11e.mjs).
+// Event Companion's layout cards; gen-calc-terrain.mjs applies it to build the calc's terrain-11e.mjs, @w40k/data/terrain-11e).
 // Checks: the bundled data IS the fixture's geometry; every layout is exactly 180-degree symmetric (areas, walls,
 // objectives); every area is where the card draws it, to 0.3" plus what its provenance documents (a printed label
 // that moves it, the twin it was averaged with, a turn to make it square, a contact kept); every wall / feature stands
@@ -9,14 +9,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REPO_ROOT } from '../../../tools/e2e/harness.mjs';
 
-const { LAYOUTS } = await import(new URL('../public/calc/terrain-11e.mjs', import.meta.url).href);
-const { SHAPES } = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
+const { LAYOUTS } = await import('@w40k/data/terrain-11e');
+const { SHAPES } = await import(new URL('../src/layout.mjs', import.meta.url).href);
 const SHAPE_AREA = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, Math.abs(v.poly.reduce((t, a, i) => { const b = v.poly[(i + 1) % v.poly.length]; return t + a[0] * b[1] - a[1] * b[0]; }, 0)) / 2]));
-const FIX = JSON.parse(readFileSync(new URL('../tools/data/terrain-11e-pdf-layouts.json', import.meta.url), 'utf8'));
+const FIX = JSON.parse(readFileSync(join(REPO_ROOT, 'server', 'tools', 'data', 'terrain-11e-pdf-layouts.json'), 'utf8'));
 // the cards the Event Companion v1.4 redrew (whole layouts, terrain-11e-v14-layouts.json, tested by
 // terrain-v14-layouts.test.mjs) replace their v1.2 geometry: the v1.2 fixture's checks apply to the rest
-const V14 = JSON.parse(readFileSync(new URL('../tools/data/terrain-11e-v14-layouts.json', import.meta.url), 'utf8')).layouts;
+const V14 = JSON.parse(readFileSync(join(REPO_ROOT, 'server', 'tools', 'data', 'terrain-11e-v14-layouts.json'), 'utf8')).layouts;
 const V12_LAYOUTS = LAYOUTS.filter(l => !V14[l.id]);
 const W = 44, H = 60;
 const r180 = ([x, y]) => [W - x, H - y];

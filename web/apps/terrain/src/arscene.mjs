@@ -13,8 +13,8 @@
 
 import { CARD, fmtLen, anchorPoint } from './layout.mjs';
 import { tapes, badgeSpot } from './mapview.mjs';
-import { triangulate } from '../calc/armath.mjs';
-import { inPoly } from '../calc/board.mjs';
+import { triangulate } from '@w40k/geometry/armath';
+import { inPoly } from '@w40k/geometry/board';
 
 /** On-screen sizes of the labels on the table (CSS px, the label's height). `pill`: every piece's tapes at once (smaller, there are
  *  dozens); `pillFocus`: the focused piece's. */

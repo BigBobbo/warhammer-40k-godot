@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.2",
+      "date": "2026-12-22",
+      "summary": "Terrain Setup: faster updates; same app",
+      "changes": [
+        "Terrain Setup is now built into a handful of files instead of loading each of its source files separately; the layouts, the map, the measurements, Print and AR work exactly as before",
+        "An installed Terrain Setup (home screen app) takes this version over as usual: it reloads by itself, or shows \"A new version of Terrain Setup is ready.\" if you were using it, and still works offline afterwards",
+        "If a page left open across an update needs a file the new version replaced (AR), it now offers to reload instead of failing"
+      ]
+    },
+    {
       "version": "1.227.1",
       "date": "2026-12-21",
       "summary": "Army Builder and Combat Calc: the Wardens of Ultramar carry their printed weapons instead of every weapon on every model",

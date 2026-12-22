@@ -17,18 +17,19 @@
 // (the hidden 2D page drawn again only when AR ends), taps on the AR bars kept from the table; a phone held sideways;
 // offline (the service worker's cache) and a new version taking over (AR reloads into it first). No console or page
 // errors anywhere.
-// Screenshots go to $TERRAIN_SHOTS (default: server/tests/screenshots/) as terrain_*.png (the printed sheet also as
-// terrain_print_sheet.pdf).
+// Screenshots go to $TERRAIN_SHOTS (default: $E2E_SHOT_DIR, else web/test-results/screenshots/) as terrain_*.png (the
+// printed sheet also as terrain_print_sheet.pdf).
+// The app is served from the build (web/dist/terrain): `npm run test:e2e:terrain` builds it first when it is stale.
 //
-// Run: cd server && npm run test:e2e:terrain                  (every section)
-//      node tests/e2e-terrain.mjs phone,print                  (some sections: phone tablet desktop deeplink print ar arlive
+// Run: cd web && npm run test:e2e:terrain                     (every section; `cd server && npm run test:e2e:terrain` forwards)
+//      node apps/terrain/e2e/e2e-terrain.mjs phone,print       (some sections, on the current build: phone tablet desktop deeplink print ar arlive
 //                                                               landscape offline)
 import { mkdtempSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
-import { startRelay, launchOptions, shotDir } from '../../web/tools/e2e/harness.mjs';
+import { startRelay, launchOptions, shotDir, DIST, WEB_SHOT_DIR } from '../../../tools/e2e/harness.mjs';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -37,15 +38,15 @@ const { chromium, devices } = pw;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-terrain-e2e-'));
-const SHOTS = shotDir('TERRAIN_SHOTS');
+const SHOTS = shotDir('TERRAIN_SHOTS', { fallback: WEB_SHOT_DIR });
 const ALL = ['phone', 'tablet', 'desktop', 'deeplink', 'print', 'ar', 'arlive', 'landscape', 'offline'];
 const want = new Set((process.argv[2] ?? process.env.TERRAIN_SECTIONS ?? ALL.join(',')).split(',').map(s => s.trim()).filter(Boolean));
 for (const s of want) if (!ALL.includes(s)) { console.error(`unknown section "${s}" (sections: ${ALL.join(' ')})`); process.exit(2); }
 
 // the expectations come from the app's own pure modules
-const LAY = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const VIEW = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
-const { TERRAIN_VERSION } = await import(new URL('../public/terrain/version.mjs', import.meta.url).href);
+const LAY = await import(new URL('../src/layout.mjs', import.meta.url).href);
+const VIEW = await import(new URL('../src/mapview.mjs', import.meta.url).href);
+const { TERRAIN_VERSION } = await import(new URL('../src/version.mjs', import.meta.url).href);
 
 let failures = 0;
 function check(label, cond, detail = '') {
@@ -717,7 +718,7 @@ try {
   // piece and wall compared with armap.mjs's table and with the table laid out in the world here), never mirrored.
   if (want.has('arlive')) {
     console.log('arlive');
-    const ARM = await import(new URL('../public/terrain/armap.mjs', import.meta.url).href);
+    const ARM = await import(new URL('../src/armap.mjs', import.meta.url).href);
     const L = LAY.cardLayout(LAY.layoutOptions('take-and-hold', 'disruption').find(o => o.letter === 'B').id);
     const N = L.footprints.length, order = L.footprints.map(f => f.no);
     const M = 0.0254;
@@ -1230,7 +1231,8 @@ try {
   // ===== offline: the service worker keeps the whole app; with the network off it still opens
   if (want.has('offline')) {
     console.log('offline');
-    const swSrc = readFileSync(join(here, '..', 'public', 'terrain', 'sw.js'), 'utf8');
+    // (the service worker the build generated: web/dist/terrain/sw.js, SHELL = every built file of the app)
+    const swSrc = readFileSync(join(DIST, 'terrain', 'sw.js'), 'utf8');
     const shell = [...swSrc.slice(swSrc.indexOf('const SHELL = ['), swSrc.indexOf('];', swSrc.indexOf('const SHELL = ['))).matchAll(/'([^']+)'/g)]
       .map(m => (m[1].startsWith('/') ? m[1] : `/terrain/${m[1].slice(2)}`));
     const cacheName = `w40k-terrain-${TERRAIN_VERSION}`;

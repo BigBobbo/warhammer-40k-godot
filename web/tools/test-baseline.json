@@ -23,13 +23,14 @@
     "calc": {
       "cmd": "cd server && npm run test:calc",
       "runner": "node --test",
-      "tests": 620, "pass": 620, "fail": 0, "skipped": 0, "todo": 0
+      "tests": 613, "pass": 613, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Lowered from 620 in Phase 0 S6 (2026-12-22): the 7 tests of terrain-version.test.mjs, which the calc suite also ran, left with Terrain Setup (web/apps/terrain); no calc test was removed."
     },
     "terrain": {
-      "cmd": "cd server && npm run test:terrain",
+      "cmd": "cd web && npm run test:terrain",
       "runner": "node --test",
-      "tests": 79, "pass": 79, "fail": 0, "skipped": 0, "todo": 0,
-      "note": "terrain-version.test.mjs is counted here and in calc too."
+      "tests": 78, "pass": 78, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S6 (2026-12-22): moved to web/apps/terrain/tests (cd server && npm run test:terrain forwards). 79 -> 78: terrain-version.test.mjs (7 tests) became dist-contract.test.mjs (6 source-level tests); its built-output checks are web/tools/check-dist.mjs assertions that run on every build (map in the S6 commit)."
     },
     "static": {
       "cmd": "cd server && npm run test:static",
@@ -49,7 +50,7 @@
       "e2e-gw-import-space-wolves.mjs": { "cmd": "npm run test:e2e:gw-import", "ok": 22, "fail": 0 }
     },
     "terrain": {
-      "e2e-terrain.mjs": { "cmd": "npm run test:e2e:terrain", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
+      "e2e-terrain.mjs": { "cmd": "cd web && npm run test:e2e:terrain (since S6: web/apps/terrain/e2e, served from web/dist)", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
     },
     "calc": {
       "e2e-calc.mjs": { "cmd": "npm run test:e2e:calc:fast", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4)", "ok": 956, "fail": 0, "shards": { "0/4": 244, "1/4": 254, "2/4": 237, "3/4": 221 } },

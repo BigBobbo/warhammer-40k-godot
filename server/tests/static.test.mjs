@@ -12,9 +12,13 @@
 // Everything else (301s, gzip, the override dir, the API) is pinned unchanged.
 //
 // One relay is started for the whole file (through web/tools/e2e/harness.mjs, never E2E_BASE) with
-// STATIC_DIRS = <tmp>/first (created by the tests, missing at boot) then server/public, and a
-// STATIC_OVERRIDE_DIR of fixture files: one per extension for the MIME / Cache-Control table, and
-// sized ones for the gzip threshold. Requests are made with node:http so the exact path (traversal),
+// STATIC_DIRS = <tmp>/first (created by the tests, missing at boot), then <tmp>/dist, then
+// server/public, and a STATIC_OVERRIDE_DIR of fixture files: one per extension for the MIME /
+// Cache-Control table, and sized ones for the gzip threshold. <tmp>/dist stands in for web/dist as
+// production has it since Phase 0 S6 (web/dist first, server/public for the apps not moved yet):
+// Terrain Setup only there, its public files copied byte for byte from web/apps/terrain/public (as
+// the build copies them: check-dist asserts it), its page the source index.html and its sw.js
+// rendered by the build's own service-worker generator. The unit tests do not need a Vite build. Requests are made with node:http so the exact path (traversal),
 // method and Accept-Encoding are under the test's control. The default root list is tested on a copy
 // of the relay in a temp tree (so web/dist can be missing at boot and created afterwards).
 //
@@ -30,21 +34,31 @@ import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startRelay } from '../../web/tools/e2e/harness.mjs';
+import { renderServiceWorker } from '../../web/tools/vite/sw-plugin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(here, '..', 'public');
 const BUILDER_INDEX = readFileSync(join(PUBLIC, 'index.html'));
+const TERRAIN_APP = join(here, '..', '..', 'web', 'apps', 'terrain');
 
-let relay, tmp, over, first;
+let relay, tmp, over, first, dist;
+/** The static root a real app file is served from: <tmp>/dist for the moved apps (terrain), else server/public. */
+const rootOf = (path) => (/^\/?terrain\//.test(path) ? dist : PUBLIC);
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'w40k-static-test-'));
   over = join(tmp, 'override');
   first = join(tmp, 'first'); // the first static root: missing at boot, created and removed by the tests
   mkdirSync(join(over, 'fx'), { recursive: true });
+  // the web/dist stand-in: Terrain Setup as the build lays it out (see the header)
+  dist = join(tmp, 'dist');
+  mkdirSync(join(dist, 'terrain'), { recursive: true });
+  for (const f of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png']) copyFileSync(join(TERRAIN_APP, 'public', f), join(dist, 'terrain', f));
+  copyFileSync(join(TERRAIN_APP, 'src', 'index.html'), join(dist, 'terrain', 'index.html'));
+  writeFileSync(join(dist, 'terrain', 'sw.js'), renderServiceWorker({ app: 'terrain', version: '0.0.0-static-test', shell: ['./', './index.html', './manifest.webmanifest'] }));
   relay = await startRelay({
     dbPath: join(tmp, 'static.db'),
-    env: { STATIC_OVERRIDE_DIR: over, STATIC_DIRS: [first, PUBLIC].join(delimiter) },
+    env: { STATIC_OVERRIDE_DIR: over, STATIC_DIRS: [first, dist, PUBLIC].join(delimiter) },
     external: false,
   });
 });
@@ -89,7 +103,7 @@ test('/calc/ and /terrain/ serve their own index.html', async () => {
     const r = await req(`/${app}/`);
     assert.equal(r.status, 200, app);
     assert.equal(r.headers['content-type'], 'text/html', app);
-    assert.ok(r.body.equals(readFileSync(join(PUBLIC, app, 'index.html'))), `${app}/index.html byte for byte`);
+    assert.ok(r.body.equals(readFileSync(join(rootOf(`${app}/`), app, 'index.html'))), `${app}/index.html byte for byte (${app === 'terrain' ? 'from the web/dist stand-in' : 'from server/public'})`);
   }
 });
 
@@ -313,7 +327,7 @@ test('the real app files: service workers, manifests, icons, parser.js, the even
     assert.equal(r.status, 200, path);
     assert.equal(r.headers['content-type'], type, path);
     assert.equal(r.headers['cache-control'], cache, path);
-    assert.ok(r.body.equals(readFileSync(join(PUBLIC, path))), `${path} byte for byte (no Accept-Encoding)`);
+    assert.ok(r.body.equals(readFileSync(join(rootOf(path), path))), `${path} byte for byte (no Accept-Encoding)`);
   }
 });
 
@@ -412,8 +426,9 @@ test('boot log: each root in order, a missing one flagged, with the mtime of eac
   const log = relay.log();
   assert.match(log, /\[static\] roots \(first match wins, from STATIC_DIRS\):/);
   const i1 = log.indexOf(`1. ${first}  [MISSING (checked again on every request)]`);
-  const i2 = log.indexOf(`2. ${PUBLIC}  [index.html mtime `);
-  assert.ok(i1 >= 0 && i2 > i1, `roots listed in order:\n${log}`);
+  const i2 = log.indexOf(`2. ${dist}  [no index.html]`);
+  const i3 = log.indexOf(`3. ${PUBLIC}  [index.html mtime `);
+  assert.ok(i1 >= 0 && i2 > i1 && i3 > i2, `roots listed in order:\n${log}`);
   assert.ok(log.includes(`[static] WARNING: static root ${first} does not exist`), 'missing root warned');
   assert.ok(log.includes(`[static] override dir (first priority, tests only): ${over}`), 'override dir logged');
 });

@@ -1,13 +1,13 @@
 // Terrain Setup (/terrain/): the map drawing (mapview.mjs), pure SVG markup built from layout.mjs. Every layout is
 // drawn and read back with a strict little XML reader: the pieces, their numbers and walls, the layers, and the
 // measurement labels, whose numbers must be layout.mjs's own (never typed in here).
-// Run: node --test server/tests/terrain-mapview.test.mjs
+// Run: cd web && node --test apps/terrain/tests/terrain-mapview.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { DISPOSITIONS, layoutOptions, cardLayout, fmtLen, anchorPoint, CARD, MARKER_R } = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const { mapSvg, tapes, closeUpView, mapHeightPx, mapWidthPx, badgeSpot, ownerOf, PAD_PX, isTerrainObjective, insetPoly } = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
-const { OBJECTIVE_RANGE, inPoly } = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
+const { DISPOSITIONS, layoutOptions, cardLayout, fmtLen, anchorPoint, CARD, MARKER_R } = await import(new URL('../src/layout.mjs', import.meta.url).href);
+const { mapSvg, tapes, closeUpView, mapHeightPx, mapWidthPx, badgeSpot, ownerOf, PAD_PX, isTerrainObjective, insetPoly } = await import(new URL('../src/mapview.mjs', import.meta.url).href);
+const { OBJECTIVE_RANGE, inPoly } = await import('@w40k/geometry/board');
 
 /** Every layout of every pairing (each official layout once). */
 const IDS = [...new Set(DISPOSITIONS.flatMap(a => DISPOSITIONS.flatMap(b => layoutOptions(a.id, b.id).map(o => o.id))))];

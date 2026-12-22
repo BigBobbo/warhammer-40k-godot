@@ -1,10 +1,12 @@
 // Builds /js/vendor/three-calc.mjs: the parts of Three.js the Combat Calc's 3D Board (public/calc/view3d.mjs) and
-// live AR (arview.mjs) use, as one minified ES module (tree-shaken: ~590 KB, ~150 KB gzipped), so the app stays offline-able
-// and loads no CDN. Three.js is MIT licensed (public/js/vendor/three-LICENSE.txt).
+// live AR (arview.mjs) and Terrain Setup's live AR guide (web/apps/terrain/src/arguide.mjs, through @w40k/three-calc)
+// use, as one minified ES module (tree-shaken: ~590 KB, ~150 KB gzipped), so the apps stay offline-able and load no
+// CDN. Three.js is MIT licensed (public/js/vendor/three-LICENSE.txt).
 //
 // Run (needs network for npx): cd server && node tools/build-three-calc.mjs
-// The exports are the names view3d.mjs, arview.mjs and terrain/arguide.mjs import from it: add one there, then run this
-// again.
+// The exports are the names view3d.mjs, arview.mjs and arguide.mjs import from it (as '/js/vendor/three-calc.mjs' or
+// as '@w40k/three-calc'): add one there, then run this again. (Phase 0 S7 moves this script to
+// web/packages/three-calc/build.mjs.)
 import { execFileSync } from 'child_process';
 import { mkdtempSync, writeFileSync, copyFileSync, statSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -16,8 +18,11 @@ const ESBUILD_VERSION = '0.25.10';
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'public', 'js', 'vendor', 'three-calc.mjs');
 
-// the names view3d.mjs, arview.mjs and the Terrain Setup's live AR guide (terrain/arguide.mjs) import
-const names = [...new Set(['calc/view3d.mjs', 'calc/arview.mjs', 'terrain/arguide.mjs'].flatMap(f => (readFileSync(join(here, '..', 'public', f), 'utf8').match(/import \{([^}]+)\} from '\/js\/vendor\/three-calc\.mjs'/)?.[1] ?? '')
+// the names view3d.mjs, arview.mjs and the Terrain Setup's live AR guide (arguide.mjs, moved to web/apps/terrain in
+// Phase 0 S6) import
+const importers = [join(here, '..', 'public', 'calc', 'view3d.mjs'), join(here, '..', 'public', 'calc', 'arview.mjs'),
+  join(here, '..', '..', 'web', 'apps', 'terrain', 'src', 'arguide.mjs')];
+const names = [...new Set(importers.flatMap(f => (readFileSync(f, 'utf8').match(/import \{([^}]+)\} from '(?:\/js\/vendor\/three-calc\.mjs|@w40k\/three-calc)'/)?.[1] ?? '')
   .split(',').map(s => s.trim()).filter(Boolean)))];
 const core = names.filter(n => n !== 'OrbitControls');
 

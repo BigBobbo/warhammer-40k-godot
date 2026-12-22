@@ -24,7 +24,7 @@
 import { DISPOSITIONS, dispositionName, layoutOptions, cardLayout, fmtLen, UNITS, anchorPoint, readingOrder } from './layout.mjs';
 import { mapSvg, mapWidthPx, closeUpView, PAD_PX, isTerrainObjective } from './mapview.mjs';
 import { TERRAIN_VERSION } from './version.mjs';
-import { LAYOUTS_SOURCE } from '../calc/rulesnote.mjs';
+import { LAYOUTS_SOURCE } from '@w40k/data/rulesnote';
 
 const log = (...a) => console.log('[terrain]', ...a);
 const LS_KEY = 'w40k_terrain_v1';
@@ -975,13 +975,16 @@ $('#sheet').addEventListener('close', () => {
 // ---------------------------------------------------------------------------------------------------------------
 // AR (arguide.mjs, loaded when AR is tapped)
 const AR_NEEDS = 'Live AR needs Chrome on an Android phone or tablet with Google Play Services for AR. The map and measurements work everywhere – use them with a tape measure.';
+function arUpdateSheet() {
+  sheet({ kind: 'ar-update', title: 'Terrain Setup has been updated', paras: ['Reload to start AR on the new version. Your set-up and the placed marks stay as they are.'], ok: 'Not now', actions: [{ id: 'sheet-reload', label: 'Reload', primary: true, run: () => location.reload() }] });
+}
 async function openAR() {
   if (S.ar || S.arBusy) return;
   // a newer version has taken over this page (sw.js): its AR module would not match the modules already running, so
   // reload into it first (the set-up is in the address, the placed marks are saved)
   if (S.stale) {
     log('AR: a new version is installed: reload first');
-    sheet({ kind: 'ar-update', title: 'Terrain Setup has been updated', paras: ['Reload to start AR on the new version. Your set-up and the placed marks stay as they are.'], ok: 'Not now', actions: [{ id: 'sheet-reload', label: 'Reload', primary: true, run: () => location.reload() }] });
+    arUpdateSheet();
     return;
   }
   S.arBusy = true;
@@ -990,6 +993,13 @@ async function openAR() {
   let ended = false; // (a session can end before startARGuide resolves)
   try {
     const mod = await import('./arguide.mjs');
+    // (no module: this version's AR file is gone from the server, a newer release replaced it - vite:preloadError
+    // below has already marked the page stale; reload into the new version first, as above)
+    if (!mod) {
+      log('AR: its module could not load (a newer version replaced it): reload first');
+      arUpdateSheet();
+      return;
+    }
     if (!(await mod.arSupported())) {
       log('AR: not available on this browser');
       sheet({ kind: 'ar-unsupported', title: 'Live AR is not available here', paras: [AR_NEEDS] });
@@ -1056,27 +1066,38 @@ log(`Terrain Setup ${TERRAIN_VERSION} ready`);
 
 // Offline (sw.js): each version's files are one cache, installed whole. A new version takes over: an untouched page
 // reloads into it at once, else a bar offers to (the placed marks are saved either way).
+let touched = false;
+for (const t of ['pointerdown', 'keydown', 'input']) window.addEventListener(t, () => { touched = true; }, { once: true, capture: true });
+function newVersion(why) {
+  if (document.getElementById('update-banner')) return;
+  if (!touched) { log(`new version (${why}): reloading into it`); location.reload(); return; }
+  // (this page keeps running the version it loaded; the new worker serves only the new files from now on, so a
+  // module loaded later - AR - would not match: openAR reloads first)
+  S.stale = true;
+  const bar = document.createElement('div');
+  bar.id = 'update-banner';
+  bar.className = 'update-banner';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = '<span class="grow">A new version of Terrain Setup is ready.</span><button class="btn primary" id="update-reload">Reload</button>';
+  document.body.appendChild(bar);
+  bar.querySelector('#update-reload').addEventListener('click', () => location.reload());
+  log(`new version available (${why})`);
+}
+// A file this page loads later (AR's module) is gone from the server: a new release replaced this page's build (its
+// files are content-hashed). Vite reports it here; the page then does what a new version taking over does (above).
+window.addEventListener('vite:preloadError', (ev) => {
+  ev.preventDefault();
+  console.warn('[terrain] a module of this version could not load (a newer release replaced it)', ev.payload);
+  newVersion('a module of this version is gone');
+});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   }).catch(err => console.warn('[terrain] service worker not registered', err));
-  let touched = false;
-  for (const t of ['pointerdown', 'keydown', 'input']) window.addEventListener(t, () => { touched = true; }, { once: true, capture: true });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || document.getElementById('update-banner')) return;
-    if (!touched) { log('new version: reloading into it'); location.reload(); return; }
-    // (this page keeps running the version it loaded; the new worker serves only the new files from now on, so a
-    // module loaded later - AR - would not match: openAR reloads first)
-    S.stale = true;
-    const bar = document.createElement('div');
-    bar.id = 'update-banner';
-    bar.className = 'update-banner';
-    bar.setAttribute('role', 'status');
-    bar.innerHTML = '<span class="grow">A new version of Terrain Setup is ready.</span><button class="btn primary" id="update-reload">Reload</button>';
-    document.body.appendChild(bar);
-    bar.querySelector('#update-reload').addEventListener('click', () => location.reload());
-    log('new version available');
+    if (!hadController) return;
+    newVersion('a new service worker took over');
   });
 }
 

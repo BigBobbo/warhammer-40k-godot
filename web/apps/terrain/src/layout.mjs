@@ -5,7 +5,7 @@
 // CARD COORDINATES. Everything returned here is in the frame of the official layout page (Warhammer Event Companion
 // v1.2, pages 9-53; v1.3 changed no layout): PORTRAIT, inches, origin at the board's top-left corner, X to the right
 // along the 44" (short) edge, Y downwards along the 60" (long) edge. Every layout page draws its board as a 340 x 462
-// pt rectangle: 44" wide, 60" tall. The bundled data (../calc/terrain-11e.mjs, the game's board: 44" across, 60"
+// pt rectangle: 44" wide, 60" tall. The bundled data (@w40k/data/terrain-11e, the game's board: 44" across, 60"
 // down) is in exactly that frame, so toCard() is the identity: nothing is turned or mirrored. For example
 // area-large-14 of take_and_hold_mirror_1 is x 14..21, y 6..17.5 in the data, and its outline on page 9 measures
 // x 13.97..21.02, y 5.88..17.52. The map a person sees is therefore the same way up as the page in their hand:
@@ -77,8 +77,8 @@
 // slanted sides, and take_and_hold_vs_reconnaissance_2, where two turned short lines meet two medium areas corner to
 // corner 0.26" deep. The guide still draws the data; the warning tells people to place those pieces edge to edge.
 
-import { BOARD, LAYOUTS, DEPLOYMENTS, DISPOSITIONS } from '../calc/terrain-11e.mjs';
-import { layoutsFor, missionsFor, layoutLetter, dispositionName, inPoly } from '../calc/board.mjs';
+import { BOARD, LAYOUTS, DEPLOYMENTS, DISPOSITIONS } from '@w40k/data/terrain-11e';
+import { layoutsFor, missionsFor, layoutLetter, dispositionName, inPoly } from '@w40k/geometry/board';
 
 export { DISPOSITIONS, dispositionName, layoutLetter };
 

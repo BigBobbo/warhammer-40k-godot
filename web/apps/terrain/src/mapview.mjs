@@ -32,7 +32,7 @@
 // then the selected piece's labels and its points on top.
 
 import { CARD, MARKER_R, anchorPoint, fmtLen } from './layout.mjs';
-import { OBJECTIVE_RANGE, inPoly } from '../calc/board.mjs';
+import { OBJECTIVE_RANGE, inPoly } from '@w40k/geometry/board';
 
 /** Margin around the drawn view, CSS px: room for the edge lengths and for labels past a table edge. */
 export const PAD_PX = 28;

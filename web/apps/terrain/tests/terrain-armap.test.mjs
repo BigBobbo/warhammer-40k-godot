@@ -1,10 +1,10 @@
-// Terrain Setup, live AR (public/terrain/armap.mjs): the card (portrait, 44" x 60") pinned to a real table from three
+// Terrain Setup, live AR (src/armap.mjs): the card (portrait, 44" x 60") pinned to a real table from three
 // tapped corners — every way of tapping, never mirrored, fitted through ARCore's scale error, the same placements on
 // the table as a landscape card, and the warnings for bad taps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const A = await import(new URL('../public/terrain/armap.mjs', import.meta.url).href);
-const T = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
+const A = await import(new URL('../src/armap.mjs', import.meta.url).href);
+const T = await import(new URL('../src/layout.mjs', import.meta.url).href);
 const M = 0.0254;
 
 // A seeded random source, so a failure can be replayed.
