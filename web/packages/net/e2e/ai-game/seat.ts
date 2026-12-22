@@ -19,6 +19,7 @@ import type { NetClient } from '../../src/client.ts';
 import { Replica } from '../../src/replica.ts';
 import type { RngShare, ServerMessage } from '../../src/protocol.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 export type EngineTables = Parameters<typeof createEngineContext>[0];
 

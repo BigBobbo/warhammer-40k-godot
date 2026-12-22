@@ -17,13 +17,14 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { aiDataFrom, configLayers } from '@w40k/ai/data';
 import { createAiMemory } from '@w40k/ai/memory';
+import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
 import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { nodeLoadoutContext } from '@w40k/engine/replay';
 import type { ScenarioAi, ScenarioAiFactory } from '@w40k/engine/testing/scenarios';
 
-let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: any } | null = null; // eslint-disable-line @typescript-eslint/no-explicit-any -- generated JSON table
+let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: AbilityEffectsTable } | null = null;
 
 function tables(): NonNullable<typeof cache> {
   if (cache === null) {
@@ -37,7 +38,7 @@ function tables(): NonNullable<typeof cache> {
   return cache;
 }
 
-export type SubmitTrace = (action: { [k: string]: any }, result: { success: boolean; error?: string }) => void; // eslint-disable-line @typescript-eslint/no-explicit-any -- an action dict
+export type SubmitTrace = (action: { [k: string]: unknown }, result: { success: boolean; error?: string }) => void;
 
 /** An AIPlayer for the seats meta.game_config makes AI (ctx.seats), seeded with `seed`. */
 export function aiSeats(seed: number, trace?: SubmitTrace): ScenarioAiFactory {

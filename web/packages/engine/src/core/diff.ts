@@ -106,6 +106,95 @@ export function cloneValue<T>(value: T): T {
   return value;
 }
 
+// ------------------------------------------------------------------ owned values (perf, M3)
+//
+// setValue / addToArray / applyStrictOps copy every value they store
+// (cloneValue): that copy is what keeps a recorded change (Tx.batches, the
+// dispatch result, network sync, replay recordings) from being altered by a
+// later write into the state. A producer that builds a fresh value and drops
+// it can mark it `owned(v)`: the next store keeps it uncopied (one use; any
+// later store of the same value copies as before).
+//
+// A value stored uncopied is the change record's own object, so it must never
+// be written in place afterwards:
+// - appliers: every walk (set / add / remove / strict ops / undo) replaces a
+//   stored-uncopied ("shared") container by a one-level copy before writing
+//   below it (copy on write), so applier writes never reach a record;
+// - anything else (a direct `obj.k = v` on state): not allowed. Under
+//   W40K_OWNED_FREEZE=1 owned values are deep-frozen when stored, so such a
+//   writer throws at the write (the gate: full suites + bench roots in that mode).
+// The owned value must be what cloneValue would store: plain dicts with
+// Object.prototype, arrays, primitives, Godot value classes (checked in the
+// freeze mode). Stored state is identical either way (values and key order).
+
+const OWNED = new WeakSet<object>();
+const SHARED = new WeakSet<object>();
+const FREEZE = (globalThis as { process?: { env?: { [k: string]: string | undefined } } }).process?.env?.W40K_OWNED_FREEZE === '1';
+
+/** Mark a freshly built value its producer drops: the next applier store keeps it uncopied (see above). */
+export function owned<T>(value: T): T {
+  if (value !== null && typeof value === 'object') OWNED.add(value);
+  return value;
+}
+
+/** Whether the test-mode freeze gate is on (W40K_OWNED_FREEZE=1). */
+export function ownedFreezeEnabled(): boolean {
+  return FREEZE;
+}
+
+/** The value an applier stores: the owned value itself (once), else cloneValue(value). */
+function storedValue(value: unknown): unknown {
+  if (value !== null && typeof value === 'object' && OWNED.delete(value)) {
+    if (FREEZE) freezeOwned(value, '');
+    SHARED.add(value);
+    return value;
+  }
+  return cloneValue(value);
+}
+
+function freezeOwned(v: unknown, at: string): void {
+  if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
+  if (v instanceof GodotVector2 || v instanceof GodotVector3) return void Object.freeze(v);
+  if (v instanceof GodotPackedVector2Array) {
+    Object.freeze(v.data);
+    return void Object.freeze(v);
+  }
+  if (Array.isArray(v)) {
+    if (Object.getPrototypeOf(v) !== Array.prototype) throw new TypeError(`owned value at '${at}': an Array subclass (cloneValue would not store it as is)`);
+    v.forEach((x, i) => freezeOwned(x, `${at}.${i}`));
+    return void Object.freeze(v);
+  }
+  if (Object.getPrototypeOf(v) !== Object.prototype) throw new TypeError(`owned value at '${at}': not a plain dict with Object.prototype (cloneValue would store a copy of another shape)`);
+  for (const k of Object.keys(v)) freezeOwned((v as Dict)[k], `${at}.${k}`);
+  Object.freeze(v);
+}
+
+/** One level of a shared container, its own children marked shared in turn (copy on write). */
+function unshare(v: Dict | unknown[]): Dict | unknown[] {
+  if (Array.isArray(v)) {
+    const out = v.slice();
+    for (const x of out) if (x !== null && typeof x === 'object') SHARED.add(x);
+    return out;
+  }
+  const out: Dict = {};
+  for (const k of Object.keys(v)) {
+    const x = v[k];
+    if (x !== null && typeof x === 'object') SHARED.add(x);
+    setOwn(out, k, x);
+  }
+  return out;
+}
+
+/** container[key] for a write below it: a shared dict / array is replaced by its one-level copy first. */
+function writableChild(container: Dict | unknown[], key: string | number): unknown {
+  const v = (container as Dict)[key as string];
+  if (v === null || typeof v !== 'object' || !SHARED.has(v) || !(Array.isArray(v) || isDict(v))) return v;
+  const c = unshare(v as Dict | unknown[]);
+  if (Array.isArray(container)) container[key as number] = c;
+  else setOwn(container, key as string, c);
+  return c;
+}
+
 /** Apply a batch in order, mutating `state` (GameState.apply_state_changes). */
 export function applyChanges(state: Dict, changes: ReadonlyArray<unknown>): ApplyResult {
   if (changes.length > 0) bumpStateEpoch(state);
@@ -176,12 +265,12 @@ function setValue(state: Dict, path: string, value: unknown): ReverseOp | string
         setOwn(current, part, {});
       }
       segs.push(part);
-      current = current[part];
+      current = writableChild(current, part);
     } else if (godotIsValidInt(part)) {
       const index = godotToInt(part);
       if (Array.isArray(current) && index >= 0 && index < current.length) {
         segs.push(index);
-        current = current[index];
+        current = writableChild(current, index);
       } else {
         return `diff path '${path}' has out-of-range array index '${part}' at segment ${i} — change DROPPED`;
       }
@@ -196,12 +285,12 @@ function setValue(state: Dict, path: string, value: unknown): ReverseOp | string
     rev = existed
       ? { kind: 'restore', segs: [...segs, finalKey], existed: true, value: current[finalKey], pos: Object.keys(current).indexOf(finalKey) }
       : { kind: 'restore', segs: [...segs, finalKey], existed: false };
-    setOwn(current, finalKey, cloneValue(value));
+    setOwn(current, finalKey, storedValue(value));
   } else if (godotIsValidInt(finalKey)) {
     const index = godotToInt(finalKey);
     if (Array.isArray(current) && index >= 0 && index < current.length) {
       rev = { kind: 'restore', segs: [...segs, index], existed: true, value: current[index], pos: index };
-      current[index] = cloneValue(value);
+      current[index] = storedValue(value);
     } else {
       // Godot leaves the dictionaries it created on the way.
       return `diff path '${path}' final array index out of range — change DROPPED`;
@@ -221,11 +310,11 @@ function walkArrayFirst(state: Dict, parts: string[], segs: Segment[]): { ok: tr
       const index = godotToInt(part);
       if (Array.isArray(current) && index >= 0 && index < current.length) {
         segs.push(index);
-        current = current[index];
+        current = writableChild(current, index);
       } else return { ok: false };
     } else if (isDict(current) && hasOwn(current, part)) {
       segs.push(part);
-      current = current[part];
+      current = writableChild(current, part);
     } else return { ok: false };
   }
   return { ok: true, value: current };
@@ -235,7 +324,7 @@ function addToArray(state: Dict, path: string, value: unknown): ReverseOp | null
   const segs: Segment[] = [];
   const w = walkArrayFirst(state, splitPath(path), segs);
   if (!w.ok || !Array.isArray(w.value)) return null;
-  w.value.push(cloneValue(value));
+  w.value.push(storedValue(value));
   return { kind: 'pop', segs };
 }
 
@@ -285,10 +374,10 @@ function resolveStrict(state: Dict, segs: ReadonlyArray<Segment>): unknown {
   for (const s of segs) {
     if (typeof s === 'number') {
       if (!Array.isArray(cur) || s < 0 || s >= cur.length) throw new Error(`undo: index ${s} not found`);
-      cur = cur[s];
+      cur = writableChild(cur, s);
     } else {
       if (!isDict(cur) || !hasOwn(cur, s)) throw new Error(`undo: key '${s}' not found`);
-      cur = cur[s];
+      cur = writableChild(cur, s);
     }
   }
   return cur;
@@ -356,7 +445,7 @@ export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): Rever
       if (!Array.isArray(parent) || last < 0 || last >= parent.length) throw new Error(`strict op: index ${last} out of range`);
       if (op.op === 'unset') throw new Error('strict op: unset of an array element');
       out.push({ kind: 'restore', segs: segs.slice(), existed: true, value: parent[last], pos: last });
-      parent[last] = cloneValue(op.value);
+      parent[last] = storedValue(op.value);
       continue;
     }
     if (!isDict(parent)) throw new Error(`strict op: '${last}' on a non-dictionary`);
@@ -364,7 +453,7 @@ export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): Rever
     if (existed) out.push({ kind: 'restore', segs: segs.slice(), existed: true, value: parent[last], pos: Object.keys(parent).indexOf(last) });
     else out.push({ kind: 'restore', segs: segs.slice(), existed: false });
     if (op.op === 'unset') delete parent[last];
-    else setOwn(parent, last, cloneValue(op.value));
+    else setOwn(parent, last, storedValue(op.value));
   }
   return out;
 }
