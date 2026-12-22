@@ -1,19 +1,39 @@
 {
-  "//": "npm run typecheck (tsc -b). One reference per project that has a tsconfig.json: each app (apps/<id>/tsconfig.json: include src/**/*.ts and *.config.*) as it moves in, and the packages that ship one. packages/engine has no tsconfig yet, so it is not referenced (its owners opt in by adding one).",
+  "//": "npm run typecheck (tsc -b). One reference per project that has a tsconfig.json: each app (apps/<id>/tsconfig.json: include src/**/*.ts and *.config.*) as it moves in, and the packages that ship one. packages/engine has no tsconfig yet, so it is not referenced (its owners opt in by adding one). The browser e2e projects (packages/*/tsconfig.e2e.json) are in tsconfig.e2e.json, not here: everything referenced from this file is an input of the production image build (tools/test/deploy-paths.test.mjs), and the e2e is not.",
   "files": [],
   "references": [
-    { "path": "./packages/version" },
-    { "path": "./packages/ai" },
-    { "path": "./packages/ai/tsconfig.e2e.json" },
-    { "path": "./packages/sim" },
-    { "path": "./packages/net" },
-    { "path": "./packages/net/tsconfig.e2e.json" },
-    { "path": "./apps/game" },
-    { "path": "./packages/whatif" },
-    { "path": "./packages/board" },
-    { "path": "./packages/ui-kit" },
-    { "path": "./apps/builder" },
-    { "path": "./apps/calc" },
-    { "path": "./apps/terrain" }
+    {
+      "path": "./packages/version"
+    },
+    {
+      "path": "./packages/ai"
+    },
+    {
+      "path": "./packages/sim"
+    },
+    {
+      "path": "./packages/net"
+    },
+    {
+      "path": "./apps/game"
+    },
+    {
+      "path": "./packages/whatif"
+    },
+    {
+      "path": "./packages/board"
+    },
+    {
+      "path": "./packages/ui-kit"
+    },
+    {
+      "path": "./apps/builder"
+    },
+    {
+      "path": "./apps/calc"
+    },
+    {
+      "path": "./apps/terrain"
+    }
   ]
 }

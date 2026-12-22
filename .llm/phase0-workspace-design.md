@@ -350,6 +350,7 @@ Two more checks on the image:
   3. Run `server/tests/smoke.sh https://warhammer-40k-godot.fly.dev` with retries for cold start.
   4. On smoke failure, run `flyctl deploy --image <recorded> --config server/fly.toml` and fail the job.
 - The existing volume-ensure step is unchanged.
+- **The game app (`/game/`, `web/apps/game`) is not deployed.** Shipping it needs the user's go-ahead. Then: let its sources into the image (`.dockerignore` keeps only `web/apps/game/package.json` today, so build-all skips it), move its `@w40k/engine` / `@w40k/net` from devDependencies to dependencies, and add engine, net and ai (their sources and tsconfigs) to the image inputs and to `deploy-server.yml`'s paths (tools/test/deploy-paths.test.mjs #34/#36 will name them). `npm run build` locally builds and checks all four apps.
 
 ---
 
