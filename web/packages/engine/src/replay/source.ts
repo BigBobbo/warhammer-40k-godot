@@ -124,6 +124,17 @@ function bundleRng(b: Obj): { testModeSeed: number; counter: number } | undefine
   return { testModeSeed: Number(sd.rules_engine_test_mode_seed), counter: Number(sd.initial_rng_test_counter ?? 0) };
 }
 
+/**
+ * The phase a step belongs to when walking a bundle phase by phase: for an action, the phase
+ * it RAN in. An exporter 2.1.0 phase-completing action is recorded after the phase step(s) its
+ * completion entered (its `phase` is the new one), but it belongs to the phase it completed
+ * (`processedInPhase`): a walker that collects "the actions of phase X" after X's entry step
+ * must apply such a step as part of X's entry state, not as an action of X.
+ */
+export function actionPhase(step: ReplayStep): number {
+  return step.kind === 'action' && step.phaseCompleting === true && step.processedInPhase !== undefined ? step.processedInPhase : step.phase;
+}
+
 /** initial_snapshot without secondary_missions.rng (exporter 2.1.0 adds it; see ReplaySource.initialSecondaryRng). */
 function withoutSecondaryRng(s: State): State {
   const sm = s.secondary_missions;
