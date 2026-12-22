@@ -16,25 +16,15 @@
 // Fix on the Godot side (plan §10.2 / N17): normalise loadouts at load in
 // both engines, then regenerate the bundles; this module goes away then.
 
-import { readFileSync } from 'node:fs';
-import { GENERATED_DIR } from '../data/build.ts';
-import { getSpecialWeaponModelIds, LoadoutResolver } from '../data/loadout/index.ts';
-import type { LegacyWeaponTables, LoadoutContext, LoadoutIndex } from '../data/loadout/index.ts';
+import { getSpecialWeaponModelIds } from '../data/loadout/index.ts';
+import type { LoadoutContext } from '../data/loadout/index.ts';
+import { nodeEngineData } from './node-data.ts';
 import { UnitStatus } from '../state/schema.ts';
 import type { State } from '../core/registry.ts';
 
-let cached: LoadoutContext | null = null;
-
-/** The loadout resolver over src/data/generated (Node only). */
+/** The loadout resolver over src/data/generated (Node only): ctx.data.loadout of nodeEngineData(). */
 export function nodeLoadoutContext(): LoadoutContext {
-  if (cached === null) {
-    const read = (n: string): unknown => JSON.parse(readFileSync(GENERATED_DIR + n, 'utf8'));
-    cached = {
-      resolver: new LoadoutResolver(read('loadout-index.json') as LoadoutIndex, { edition: 11 }),
-      legacy: read('loadout-legacy-weapons.json') as LegacyWeaponTables,
-    };
-  }
-  return cached;
+  return nodeEngineData().loadout;
 }
 
 /** Units whose board tokens exist: set up on the battlefield (not undeployed/in reserves, not embarked). */

@@ -29,7 +29,7 @@ const bundles = new Map<string, any>();
 function snapshot(file: string, key: string): Dict {
   if (!bundles.has(file)) {
     const u = bundleUrl(file);
-    assert.ok(u, file);
+    if (u === null) throw new Error(`bundle not found: ${file}`);
     bundles.set(file, gz(u));
   }
   const b = bundles.get(file);
