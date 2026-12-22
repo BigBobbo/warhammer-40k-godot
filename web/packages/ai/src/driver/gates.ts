@@ -72,9 +72,29 @@ export function suppressedForRollOff(state: State, isAi: (p: number) => boolean)
   return !isAi(1) || !isAi(2);
 }
 
-/** BasePhase.get_pending_stratagem_window_decider (0 = none): engine windows API. */
+/**
+ * phase.get_pending_stratagem_window_decider() (0 = none): BasePhase's (the engine windows API),
+ * then the phase overrides AIPlayer sees through the same call:
+ *   MovementPhase.gd:5910  _ork11e_reactive_move.player, _ork11e_assault_disembark.player
+ *                          (READIED BRAWLERS), _snap_saves.defender
+ *   ShootingPhase.gd:5492  _ork11e_followup.player
+ * Read from the phase members' state sections (phase_state.movement / .shooting).
+ */
 export function pendingWindowDecider(state: State): number {
-  return state.phase_state?.base === undefined ? 0 : getPendingStratagemWindowDecider(state);
+  const decider = state.phase_state?.base === undefined ? 0 : getPendingStratagemWindowDecider(state);
+  if (decider > 0) return decider;
+  const phase = Number(state.meta?.phase);
+  const nonEmpty = (v: unknown): v is { [k: string]: unknown } => v !== null && typeof v === 'object' && Object.keys(v).length > 0;
+  if (phase === Phase.MOVEMENT) {
+    const mv = (state.phase_state?.movement ?? {}) as { [k: string]: unknown };
+    if (nonEmpty(mv._ork11e_reactive_move)) return Math.trunc(Number(mv._ork11e_reactive_move.player ?? 0));
+    if (nonEmpty(mv._ork11e_assault_disembark)) return Math.trunc(Number(mv._ork11e_assault_disembark.player ?? 0));
+    if (nonEmpty(mv._snap_saves)) return Math.trunc(Number(mv._snap_saves.defender ?? 0));
+  } else if (phase === Phase.SHOOTING) {
+    const sh = (state.phase_state?.shooting ?? {}) as { [k: string]: unknown };
+    if (nonEmpty(sh._ork11e_followup)) return Math.trunc(Number(sh._ork11e_followup.player ?? 0));
+  }
+  return 0;
 }
 
 // ---- human seats (local / online human-vs-AI): the gates AIPlayer._evaluate_and_act

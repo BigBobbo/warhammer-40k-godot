@@ -20,6 +20,9 @@ declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
   export function pathToFileURL(path: string): URL;
 }
+declare module 'node:crypto' {
+  export function createHash(algorithm: string): { update(data: Uint8Array | string): { digest(encoding: 'hex'): string } };
+}
 declare module 'node:zlib' {
   export function gunzipSync(buf: Uint8Array): Uint8Array;
   export function gzipSync(buf: Uint8Array | string, opts?: { level?: number }): Uint8Array;
