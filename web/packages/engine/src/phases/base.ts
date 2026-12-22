@@ -192,15 +192,17 @@ export interface SetupPhaseSpec {
   process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult;
   shouldComplete?(ctx: EngineContext, state: State): boolean;
   /** The phase's get_available_actions (Godot parity; the AI driver / board duck-type `handler.availableActions`). */
-  availableActions(ctx: EngineContext, state: State): Dict[];
+  availableActions?(ctx: EngineContext, state: State): Dict[];
 }
 
 /** A setup PhaseHandler: carries the phase's get_available_actions. */
 export type SetupPhaseHandler = PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] };
 
-/** A PhaseHandler with BasePhase's enter/exit/validate around the phase's own. */
-export function setupPhaseHandler(spec: SetupPhaseSpec): SetupPhaseHandler {
-  return {
+/** A PhaseHandler with BasePhase's enter/exit/validate around the phase's own (availableActions carried when the spec has it). */
+export function setupPhaseHandler(spec: SetupPhaseSpec & { availableActions(ctx: EngineContext, state: State): Dict[] }): SetupPhaseHandler;
+export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler;
+export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
+  const handler: PhaseHandler = {
     phase: spec.phase,
     actionTypes: new Set(spec.actionTypes),
     enter(ctx, state, tx) {
@@ -218,8 +220,9 @@ export function setupPhaseHandler(spec: SetupPhaseSpec): SetupPhaseHandler {
     },
     process: spec.process,
     shouldComplete: spec.shouldComplete,
-    availableActions: spec.availableActions,
   };
+  if (spec.availableActions !== undefined) (handler as SetupPhaseHandler).availableActions = spec.availableActions;
+  return handler;
 }
 
 /** A handler-local `emit_signal("phase_completed")` inside process_action: complete now (nested), like Godot. */
