@@ -78,10 +78,52 @@ function erModels(unit: Dict): ErModel[] {
   for (const m of get(unit, 'models', []) as Dict[]) {
     if (!truthy(get(m, 'alive', true))) continue;
     if (isZero(modelPosPx(m))) continue;
-    const pm = pxModelFromState(m);
-    out.push({ pm, ext: baseExtentPx(pm.shape), elev: Number(get(m, 'elevation', 0.0)) });
+    out.push(erModelOf(m));
   }
   return out;
+}
+
+/** A unit's ER models and the box holding every base (position +/- circumscribed radius), in double. */
+interface ErSet { ms: ErModel[]; minX: number; maxX: number; minY: number; maxY: number }
+function erSet(unit: Dict): ErSet {
+  const ms = erModels(unit);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const m of ms) {
+    minX = Math.min(minX, m.pm.pos.x - m.ext);
+    maxX = Math.max(maxX, m.pm.pos.x + m.ext);
+    minY = Math.min(minY, m.pm.pos.y - m.ext);
+    maxY = Math.max(maxY, m.pm.pos.y + m.ext);
+  }
+  return { ms, minX, maxX, minY, maxY };
+}
+
+/**
+ * Perf (not in Godot): a model's prepared ErModel, kept per model dict and re-made whenever any
+ * field it is built from differs (position x / y, rotation, base type / size / dimensions,
+ * elevation; compared with Object.is). ErModels never leave this module and are never written.
+ */
+interface ErModelMemo {
+  pNull: boolean; px: unknown; py: unknown; hasRot: boolean; rot: unknown;
+  bt: unknown; bmm: unknown; dNull: boolean; dl: unknown; dw: unknown; elev: unknown; em: ErModel;
+}
+const erModelMemo = new WeakMap<object, ErModelMemo>();
+function erModelOf(m: Dict): ErModel {
+  const p = Object.hasOwn(m, 'position') ? m.position : null;
+  const pNull = p === null || p === undefined;
+  const d = m.base_dimensions;
+  const dNull = d === null || d === undefined;
+  const hasRot = Object.hasOwn(m, 'rotation');
+  const elev = get(m, 'elevation', 0.0);
+  const h = erModelMemo.get(m);
+  if (
+    h !== undefined && h.pNull === pNull && Object.is(h.px, p?.x) && Object.is(h.py, p?.y) && h.hasRot === hasRot
+    && Object.is(h.rot, m.rotation) && Object.is(h.bt, m.base_type) && Object.is(h.bmm, m.base_mm) && h.dNull === dNull
+    && Object.is(h.dl, d?.length) && Object.is(h.dw, d?.width) && Object.is(h.elev, elev)
+  ) return h.em;
+  const pm = pxModelFromState(m);
+  const em = { pm, ext: baseExtentPx(pm.shape), elev: Number(elev) };
+  erModelMemo.set(m, { pNull, px: p?.x, py: p?.y, hasRot, rot: m.rotation, bt: m.base_type, bmm: m.base_mm, dNull, dl: d?.length, dw: d?.width, elev, em });
+  return em;
 }
 
 /** Measurement.is_in_engagement_range_shape_aware on prepared models (er in inches). */
@@ -101,7 +143,12 @@ export function checkUnitsInEngagementRange(unit1: Dict, unit2: Dict, board: Dic
   if (as.length === 0) return false;
   const bs = erModels(unit2);
   if (bs.length === 0) return false;
-  const maxErPx = Math.max(ER_INCHES, BARRICADE_ENGAGEMENT_RANGE_INCHES) * 40;
+  return erModelsInRange(as, bs, board, log);
+}
+
+/** checkUnitsInEngagementRange's pair loop on prepared models (both lists non-empty). */
+function erModelsInRange(as: ErModel[], bs: ErModel[], board: Dict, log?: RulesLog): boolean {
+  const maxErPx = MAX_ER_PX;
   for (const a of as) {
     for (const b of bs) {
       // exact-safe bound (see header): cannot be within any engagement range
@@ -111,6 +158,23 @@ export function checkUnitsInEngagementRange(unit1: Dict, unit2: Dict, board: Dic
     }
   }
   return false;
+}
+
+const MAX_ER_PX = Math.max(ER_INCHES, BARRICADE_ENGAGEMENT_RANGE_INCHES) * 40;
+
+/** Box within +/-1e6 px: there the float32 rounding of a pair distance stays far below 1 px. */
+const boardSized = (e: ErSet): boolean => Math.abs(e.minX) <= 1e6 && Math.abs(e.maxX) <= 1e6 && Math.abs(e.minY) <= 1e6 && Math.abs(e.maxY) <= 1e6;
+
+/**
+ * checkUnitsInEngagementRange for two prepared sets (perf, not in Godot). When the sets' boxes are
+ * farther apart on an axis than the largest ER + 1 px (+ 1 px for the float32 rounding of the
+ * per-pair distance), every pair fails the per-pair bound above, so the pair loop is skipped.
+ */
+function erSetsInRange(a: ErSet, b: ErSet, board: Dict): boolean {
+  if (a.ms.length === 0 || b.ms.length === 0) return false;
+  const reach = MAX_ER_PX + 2;
+  if (boardSized(a) && boardSized(b) && (b.minX - a.maxX > reach || a.minX - b.maxX > reach || b.minY - a.maxY > reach || a.minY - b.maxY > reach)) return false;
+  return erModelsInRange(a.ms, b.ms, board);
 }
 
 /** The same predicate with Godot's statement order and no pre-filter (reference for tests and benchmarks). */
@@ -162,12 +226,14 @@ function hasAlive(unit: Dict): boolean {
 export function isTargetInFriendlyEngagement(targetUnitId: string, actorUnitId: string, actorOwner: unknown, units: Dict, board: Dict): boolean {
   const target = get(units, targetUnitId, {}) as Dict;
   if (isEmptyDict(target)) return false;
+  let targetSet: ErSet | null = null;
   for (const uid of Object.keys(units)) {
     const u = units[uid] as Dict;
     if (get(u, 'owner', 0) !== actorOwner) continue;
     if (uid === actorUnitId) continue;
     if (!hasAlive(u)) continue;
-    if (checkUnitsInEngagementRange(u, target, board)) return true;
+    targetSet ??= erSet(target); // the target's prepared models once, not per friendly unit
+    if (erSetsInRange(erSet(u), targetSet, board)) return true;
   }
   return false;
 }
@@ -178,11 +244,13 @@ export function isUnitEngaged(unitId: string, board: Dict): boolean {
   const unit = get(units, unitId, {}) as Dict;
   if (isEmptyDict(unit)) return false;
   const owner = vInt(get(unit, 'owner', 0));
+  const mine = erSet(unit); // the unit's prepared models once, not per enemy unit
+  if (mine.ms.length === 0) return false;
   for (const otherId of Object.keys(units)) {
     if (otherId === unitId) continue;
     const other = units[otherId] as Dict;
     if (vInt(get(other, 'owner', 0)) === owner) continue;
-    if (checkUnitsInEngagementRange(unit, other, board)) return true;
+    if (erSetsInRange(mine, erSet(other), board)) return true;
   }
   return false;
 }

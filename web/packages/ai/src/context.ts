@@ -36,8 +36,10 @@ import {
 } from '@w40k/engine/missions';
 import type { V } from '@w40k/engine/compat';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
-import { canUseStratagem, getImplementedFactionStratagemsForPlayer, getStratagem, playerCp } from '@w40k/engine/stratagems';
-import { createTargetingMemo, detectionRangeBaseInches, isModelHidden } from '@w40k/engine/targeting';
+import { findFactionStratagemByName } from '@w40k/engine/stratagems';
+import { createTargetingMemo, detectionRangeBaseInches, isModelHidden, terrainOf } from '@w40k/engine/targeting';
+import type { LoadoutContext } from '@w40k/engine/weapons';
+import { engineHiddenTerrain, engineRules, engineStratagems as engineStratagemsPorts } from './ports/engine-ports.ts';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
@@ -108,14 +110,38 @@ export interface MissionPort {
   getObjectiveIdsByDesignation(designation: string): unknown[];
 }
 
-/** RulesEngine (targeting, weapon profiles, LoS) — session O. */
+/**
+ * RulesEngine (targeting, weapon profiles, LoS, snap shooting). Godot calls
+ * these on the AI's snapshot (`board`); src/ports/engine-ports.ts backs them
+ * with the engine's query API (src/rules/targeting.ts, src/weapons,
+ * src/attack/overwatch.ts).
+ */
 export interface RulesPort {
-  getEligibleTargets(unitId: string, state: State): Dict;
-  checkTargetVisibility(shooterId: string, targetId: string, state: State): Dict;
-  getUnitWeapons(unitId: string, state?: State): Dict;
-  getWeaponProfile(weaponId: string, state?: State): Dict;
-  validateBlastTargeting(...args: unknown[]): Dict;
-  buildSnapAssignments11e(...args: unknown[]): unknown[];
+  /** RulesEngine.get_eligible_targets(unit_id, board): target id -> {weapons_in_range, ...}, board order. */
+  getEligibleTargets(unitId: string, board: Dict): Dict;
+  /** RulesEngine._check_target_visibility(shooter, target, weapon_id, board) -> {visible, reason}. */
+  checkTargetVisibility(shooterId: string, targetId: string, weaponId: string, board: Dict): Dict;
+  /** RulesEngine.get_unit_weapons(unit_id, board): model id -> weapon ids. */
+  getUnitWeapons(unitId: string, board: Dict): { [modelId: string]: string[] };
+  /** RulesEngine.get_weapon_profile(weapon_id, board) ({} when unknown). */
+  getWeaponProfile(weaponId: string, board: Dict): Dict;
+  /** RulesEngine.validate_blast_targeting(unit_id, target_id, weapon_id, board) -> {valid, errors}. */
+  validateBlastTargeting(unitId: string, targetId: string, weaponId: string, board: Dict): Dict;
+  /** RulesEngine.build_snap_assignments_11e(shooter_id, target_id, board). */
+  buildSnapAssignments11e(shooterId: string, targetId: string, board: Dict): Dict[];
+  /** RulesEngine.weapon_profile_can_target(weapon_id, target_unit, board) (Hunter profiles, 04.01.03). */
+  weaponProfileCanTarget(weaponId: string, targetUnit: Dict, board: Dict): boolean;
+  /** RulesEngine.is_one_shot_weapon / has_fired_one_shot. */
+  isOneShotWeapon(weaponId: string, board: Dict): boolean;
+  hasFiredOneShot(unit: Dict, modelId: string, weaponId: string): boolean;
+  /** RulesEngine.is_pistol_weapon / is_torrent_weapon / is_monster_or_vehicle. */
+  isPistolWeapon(weaponId: string, board: Dict): boolean;
+  isTorrentWeapon(weaponId: string, board: Dict): boolean;
+  isMonsterOrVehicle(unit: Dict): boolean;
+  /** AbilityRegistry.has_ability(AbilityRegistry.from_weapon(get_weapon_profile(weapon_id, board)), ability_id). */
+  weaponHasAbility(weaponId: string, board: Dict, abilityId: string): boolean;
+  /** RulesEngine.get_grenade_eligible_targets(actor_unit_id, board) -> [{unit_id, unit_name, model_count}]. */
+  getGrenadeEligibleTargets(actorUnitId: string, board: Dict): Dict[];
 }
 
 /** TerrainManager movement/charge/hidden queries (positions are Godot px, float32). */
@@ -133,18 +159,24 @@ export interface TerrainPort {
   /** TerrainManager.terrain_features (the board's pieces). */
   terrainFeatures(): TerrainPiece[];
   canMoveThrough11e(...args: unknown[]): boolean;
-  /** TerrainManager.is_model_hidden(model, unit) (13.09, live state). */
+  /** TerrainManager.is_model_hidden(model, unit) (13.09; reads the live battle round / active player). */
   isModelHidden(model: Dict, unit: Dict): boolean;
-  /** TerrainManager.detection_range_base_inches(unit) */
+  /** TerrainManager.detection_range_base_inches(unit). */
   detectionRangeBaseInches(unit: Dict): number;
 }
 
-/** StratagemManager — session S. */
+/** StratagemManager — session S (src/stratagems). */
 export interface StratagemPort {
   getPlayerCp(player: number): number;
   canUseStratagem(player: number, stratagemId: string, unitId?: string): Dict;
   getStratagem(stratagemId: string): Dict;
   getImplementedFactionStratagemsForPlayer(player: number): unknown[];
+  /** StratagemManager.find_faction_stratagem_by_name(player, name) -> id or "" */
+  findFactionStratagemByName?(player: number, name: string): string;
+  /** StratagemManager.get_grenade_eligible_units(player) -> [{unit_id, unit_name, ...}]. */
+  getGrenadeEligibleUnits(player: number): Dict[];
+  /** StratagemManager.stratagems.has(id) ? stratagems[id].cp_cost : default (AIDecisionMaker._get_stratagem_cp_cost). */
+  stratagemCpCost(stratagemId: string, defaultCp: number): number;
 }
 
 /** FactionAbilityManager / UnitAbilityManager / codex modules — session U. */
@@ -155,13 +187,36 @@ export interface CodexPort {
   getUsedOncePerBattleAbilities(): Dict;
   /** FormationsPhase / detachment helpers the formations decider reaches through `load()` (Custodes / SM). */
   formationsHint(kind: string, ...args: unknown[]): unknown;
+  /**
+   * decide_window_stratagem's free codex picks, in Godot's order: CustodesKatah.ai_pick,
+   * OrkDetachments11e / CustodesDetachments / SWDetachments11e / SMDetachmentsA / B .ai_decide.
+   * {} (or {use: false}) = no pick.
+   */
+  windowRulePick(player: number, windowId: string, offers: readonly Dict[], ctx: Dict): Dict;
+  /** CustodesKatah.strip_katah_offers + `not OrkDetachments11e.is_rule_offer(o)`. */
+  stripRuleOffers(offers: readonly Dict[]): Dict[];
+  /** AIDecisionMaker._codex_for_strat(strat): the codex handler of a stratagem row, or null for a core one. */
+  codexForStrat(strat: Dict): CodexStratHandler | null;
+  /** Datasheet ability offers (is_ability): CustodesAbilities / OrkAbilities11e / SW / SM ai_score. */
+  abilityAiScore(player: number, stratagemId: string, targetUnitId: string, windowId: string, ctx: Dict): number;
+}
+
+/** A codex stratagem handler (OrkCodex11e, CustodesCodex11e, SWCodex11e, SMCodex11e). */
+export interface CodexStratHandler {
+  aiKind(strat: Dict): string;
+  aiScore(strat: Dict, player: number, targetUnitId: string, windowId: string, ctx: Dict): number;
 }
 
 /** SecondaryMissionManager (deck state lives in state.secondary_missions). */
 export interface SecondaryPort {
   getActiveMissions(player: number): unknown[];
   getDeckSize(player: number): number;
-  isInitialized(): boolean;
+  /** SecondaryMissionManager.is_initialized(player) (Godot takes the player; the arg is optional for old callers). */
+  isInitialized(player?: number): boolean;
+  /** SecondaryMissionManager.is_fixed_mode(player) */
+  isFixedMode?(player: number): boolean;
+  /** SecondaryMissionManager.get_pending_secondary_scores(player): [{mission_id, mission_name, vp, held}] */
+  getPendingSecondaryScores?(player: number): Dict[];
 }
 
 export interface AiContext {
@@ -233,6 +288,14 @@ function stubRules(): RulesPort {
     getWeaponProfile: () => notPorted(o, 'RulesEngine.get_weapon_profile'),
     validateBlastTargeting: () => notPorted(o, 'RulesEngine.validate_blast_targeting'),
     buildSnapAssignments11e: () => notPorted(o, 'RulesEngine.build_snap_assignments_11e'),
+    weaponProfileCanTarget: () => notPorted(o, 'RulesEngine.weapon_profile_can_target'),
+    isOneShotWeapon: () => notPorted(o, 'RulesEngine.is_one_shot_weapon'),
+    hasFiredOneShot: () => notPorted(o, 'RulesEngine.has_fired_one_shot'),
+    isPistolWeapon: () => notPorted(o, 'RulesEngine.is_pistol_weapon'),
+    isTorrentWeapon: () => notPorted(o, 'RulesEngine.is_torrent_weapon'),
+    isMonsterOrVehicle: () => notPorted(o, 'RulesEngine.is_monster_or_vehicle'),
+    weaponHasAbility: () => notPorted(o, 'AbilityRegistry.has_ability(from_weapon(...))'),
+    getGrenadeEligibleTargets: () => notPorted(o, 'RulesEngine.get_grenade_eligible_targets'),
   };
 }
 
@@ -240,7 +303,10 @@ const pxToIn = (v: Vec): { x: number; y: number } => ({ x: v.x / 40, y: v.y / 40
 
 /** TerrainManager over the engine's terrain geometry and 13.09 visibility (bit-exact ports). */
 export function engineTerrain(engine: EngineContext, state: State): TerrainPort {
-  const features = () => stateTerrainPieces(state);
+  // TerrainManager.terrain_features with every field (category, heights, traits,
+  // can_move_through): the rules' converter, not missions' objective-area one.
+  const memo = createTargetingMemo();
+  const features = () => terrainOf(state, memo);
   const r = 'R (movement / terrain movement / engagement)' as const;
   return {
     calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
@@ -259,7 +325,7 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
     getHeightInches: (piece) => legacyHeightInches(piece),
     terrainFeatures: () => features(),
     canMoveThrough11e: () => notPorted(r, 'TerrainManager.can_move_through_11e'),
-    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo: createTargetingMemo(), env: { ctx: engine, state } }),
+    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo, env: { ctx: engine, state } }),
     detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
 }
@@ -267,11 +333,16 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
 /** StratagemManager over the engine's stratagem registry / validation. */
 export function engineStratagems(engine: EngineContext, state: State): StratagemPort {
   return {
-    getPlayerCp: (player) => playerCp(state, player),
-    canUseStratagem: (player, stratagemId, unitId = '') => canUseStratagem(engine, state, player, stratagemId, unitId) as unknown as Dict,
-    getStratagem: (stratagemId) => getStratagem(engine, state, stratagemId),
-    getImplementedFactionStratagemsForPlayer: (player) => getImplementedFactionStratagemsForPlayer(engine, state, player),
+    ...engineStratagemsPorts(engine, state),
+    findFactionStratagemByName: (player, name) => findFactionStratagemByName(engine, state, player, name),
   };
+}
+
+/** A window offer only codex code answers: ka'tah, a free rule choice, a datasheet ability, a codex-prefixed id. */
+export function isCodexWindowOffer(o: Dict): boolean {
+  const sid = String(o.stratagem_id ?? o.id ?? '');
+  if (o.katah_id !== undefined || o.rule === true || o.is_ability === true) return true;
+  return /^(cus11e_|ork11e_|sw11e_|sm11e_|faction_)/.test(sid);
 }
 
 function stubCodex(): CodexPort {
@@ -282,6 +353,15 @@ function stubCodex(): CodexPort {
     unitHasDetachmentChargeReroll: () => notPorted(u, 'FactionAbilityManager.unit_has_detachment_charge_reroll'),
     getUsedOncePerBattleAbilities: () => notPorted(u, 'UnitAbilityManager.get_used_once_per_battle_abilities'),
     formationsHint: (kind) => notPorted(u, `formations codex hook ${kind}`),
+    // Window hooks: a codex-free window carries only core offers, for which every
+    // Godot codex hook answers "no pick" / keeps the offer; a codex offer stops here.
+    windowRulePick: (_p, windowId, offers) => {
+      for (const o of offers) if (isCodexWindowOffer(o)) notPorted(u, `decide_window_stratagem codex rule / ka'tah pick (${windowId}: ${String(o.stratagem_id ?? '')})`);
+      return {};
+    },
+    stripRuleOffers: (offers) => offers.slice(),
+    codexForStrat: (strat) => (String(strat.id ?? '').startsWith('faction_') || isCodexWindowOffer(strat) ? notPorted(u, `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')})`) : null),
+    abilityAiScore: (_p, sid) => notPorted(u, `codex ability offer ai_score (${sid})`),
   };
 }
 
@@ -303,12 +383,26 @@ export interface AiContextOptions {
   state: State;
   log?: AiLogger;
   debug?: AiLogger;
+  /**
+   * The loadout resolver (RulesEngine.get_unit_weapons). Given, the RulesEngine,
+   * StratagemManager and 13.09 Hidden ports are the engine's (src/ports/engine-ports.ts);
+   * without it they stay NotPortedError stubs.
+   */
+  loadout?: LoadoutContext;
   /** Replace any port (how sessions O/R/S/U plug their queries in). */
   ports?: Partial<Pick<AiContext, 'measurement' | 'gameState' | 'missions' | 'rules' | 'terrain' | 'stratagems' | 'codex' | 'secondaries'>>;
 }
 
 export function createAiContext(o: AiContextOptions): AiContext {
   const p = o.ports ?? {};
+  let rules: RulesPort = p.rules ?? stubRules();
+  let terrain: TerrainPort = p.terrain ?? engineTerrain(o.engine, o.state);
+  const stratagems: StratagemPort = p.stratagems ?? engineStratagems(o.engine, o.state);
+  if (o.loadout !== undefined) {
+    const er = engineRules(o.engine, o.state, o.loadout);
+    if (p.rules === undefined) rules = er;
+    if (p.terrain === undefined) terrain = engineHiddenTerrain(terrain, er, o.state);
+  }
   return {
     mem: o.mem,
     log: o.log ?? noLog,
@@ -319,9 +413,9 @@ export function createAiContext(o: AiContextOptions): AiContext {
     measurement: p.measurement ?? engineMeasurement(o.engine, o.state),
     gameState: p.gameState ?? engineGameState(o.engine, o.state),
     missions: p.missions ?? engineMissions(o.engine, o.state),
-    rules: p.rules ?? stubRules(),
-    terrain: p.terrain ?? engineTerrain(o.engine, o.state),
-    stratagems: p.stratagems ?? engineStratagems(o.engine, o.state),
+    rules,
+    terrain,
+    stratagems,
     codex: p.codex ?? stubCodex(),
     secondaries: p.secondaries ?? stubSecondaries(),
   };
