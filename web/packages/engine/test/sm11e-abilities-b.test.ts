@@ -644,3 +644,330 @@ test('9. Telepathic Assault / Haywire Mine', () => {
   assert.ok(lost >= 2 && lost <= 6, `Haywire Mine: 2+ vs a VEHICLE -> 2D3 mortal wounds (2-6): ${lost}`);
   assert.ok(isOncePerBattleUsed(W.s, 'U_INCURSOR_SQUAD_A', 'Haywire Mine') && isEmpty(W.offer(1, 'phase_start', { phase: 'shooting' }, 'haywire_mine')), 'Haywire Mine: once per battle (ledger)');
 });
+
+// 10. Divinator-class Auspexes
+test('10. Divinator-class Auspexes', () => {
+  W.fresh(P_SHOOT);
+  W.place('U_INCURSOR_SQUAD_A', 10, 45);
+  W.place('U_INTERCESSOR_SQUAD_A', 30, 45);
+  W.place('U_BOYZ_B', 10, 32);
+  W.place('U_GRETCHIN_C', 40, 5);
+  const ctx = { phase: 'shooting', unit_id: 'U_INTERCESSOR_SQUAD_A' };
+  const o = W.offer(1, 'unit_selected_to_shoot', ctx, 'divinator_class_auspexes');
+  assert.ok(offerUnits(o).includes('U_INTERCESSOR_SQUAD_A'), 'Divinator: offered when ANY friendly ADEPTUS ASTARTES unit is selected to shoot');
+  const sec = secondaryIds(o, 'U_INTERCESSOR_SQUAD_A');
+  assert.ok(sec.includes('U_BOYZ_B') && !sec.includes('U_GRETCHIN_C'), `Divinator: visible enemies within 18" of the Incursors ${JSON.stringify(sec)}`);
+  assert.ok(isEmpty(W.offer(1, 'phase_start', { phase: 'shooting' }, 'divinator_class_auspexes')), 'Divinator: not at phase start');
+  assert.equal(W.mods('U_INTERCESSOR_SQUAD_A', 'U_BOYZ_B', false).hit_reroll, '', 'Divinator: before — no re-roll vs the Boyz');
+  const r = W.use(1, 'divinator_class_auspexes', 'U_INTERCESSOR_SQUAD_A', 'unit_selected_to_shoot', ctx, 'U_BOYZ_B');
+  assert.ok(r.success && Object.hasOwn(W.flags('U_BOYZ_B'), B.F_SCANNED), 'Divinator: the Boyz are scanned');
+  assert.equal(W.mods('U_INTERCESSOR_SQUAD_A', 'U_BOYZ_B', false).hit_reroll, 'ones', 'Divinator: ranged attacks vs the scanned unit re-roll hit rolls of 1');
+  assert.equal(W.mods('U_INTERCESSOR_SQUAD_A', 'U_BOYZ_B', true).hit_reroll, '', 'Divinator: not melee');
+  assert.ok(isEmpty(W.offer(1, 'unit_selected_to_shoot', { phase: 'shooting', unit_id: 'U_INCURSOR_SQUAD_A' }, 'divinator_class_auspexes')), 'Divinator: once per phase');
+  W.phaseTransition(P_SHOOT, P_CHG);
+  assert.ok(!Object.hasOwn(W.flags('U_BOYZ_B'), B.F_SCANNED), 'Divinator: scanned ends with the phase');
+});
+
+// 11. Special-issue Optics and Ammunition, Signum Array
+test('11. Special-issue Optics / Signum Array', () => {
+  W.fresh(P_SHOOT);
+  W.place('U_ELIMINATOR_SQUAD_A', 10, 45);
+  W.place('U_BOYZ_B', 10, 30);
+  const ctx = { phase: 'shooting', unit_id: 'U_ELIMINATOR_SQUAD_A' };
+  const o = W.offer(1, 'unit_selected_to_shoot', ctx, 'special_issue_optics');
+  const vids: string[] = [];
+  for (const t of o.targets ?? []) for (const v of t.variants ?? []) vids.push(String(v.id ?? ''));
+  assert.deepEqual(vids, ['cover', 'detection'], 'Optics: offered when the Eliminators are selected to shoot, two options');
+  assert.equal((o.targets ?? []).filter((t: Obj) => Object.hasOwn(t, 'secondary')).length, 1, 'Optics: only the detection option asks for an enemy unit');
+  assert.ok(!W.mods('U_ELIMINATOR_SQUAD_A', 'U_BOYZ_B', false).ignores_cover, 'Optics: before — no [IGNORES COVER] on the bolt pistols');
+  const r = W.use(1, 'special_issue_optics', 'U_ELIMINATOR_SQUAD_A', 'unit_selected_to_shoot', ctx, '', 'cover');
+  assert.ok(r.success && Boolean(W.mods('U_ELIMINATOR_SQUAD_A', 'U_BOYZ_B', false).ignores_cover), 'Optics [IGNORES COVER]: ranged attacks ignore cover');
+  W.apply(B.onUnitHasShot(W.env, 'U_ELIMINATOR_SQUAD_A'));
+  assert.ok(!W.mods('U_ELIMINATOR_SQUAD_A', 'U_BOYZ_B', false).ignores_cover, 'Optics: ends when this unit has shot');
+  W.fresh(P_SHOOT);
+  W.place('U_ELIMINATOR_SQUAD_A', 10, 45);
+  W.place('U_BOYZ_B', 10, 30);
+  const r2 = W.use(1, 'special_issue_optics', 'U_ELIMINATOR_SQUAD_A', 'unit_selected_to_shoot', ctx, 'U_BOYZ_B', 'detection');
+  assert.ok(r2.success && B.detectionRangeBonus(W.env, W.u('U_BOYZ_B')) === 6.0, 'Optics detection: the Boyz have +6" detection range');
+  W.apply(B.onUnitHasShot(W.env, 'U_INTERCESSOR_SQUAD_A'));
+  assert.equal(B.detectionRangeBonus(W.env, W.u('U_BOYZ_B')), 6.0, 'Optics detection: another unit shooting does not end it');
+  W.apply(B.onUnitHasShot(W.env, 'U_ELIMINATOR_SQUAD_A'));
+  assert.equal(B.detectionRangeBonus(W.env, W.u('U_BOYZ_B')), 0.0, 'Optics detection: ends when the Eliminators have shot');
+  // Signum Array.
+  W.fresh(P_SHOOT);
+  W.place('U_TOR_GARADON_A', 10, 45);
+  W.place('U_INTERCESSOR_SQUAD_A', 30, 45);
+  W.place('U_BOYZ_B', 10, 30);
+  assert.ok(offerUnits(W.offer(1, 'phase_start', { phase: 'shooting' }, 'signum_array')).includes('U_TOR_GARADON_A'), 'Signum Array offered at the start of your Shooting phase');
+  W.use(1, 'signum_array', 'U_TOR_GARADON_A', 'phase_start', { phase: 'shooting' }, 'U_BOYZ_B');
+  assert.ok(Boolean(W.mods('U_INTERCESSOR_SQUAD_A', 'U_BOYZ_B', false).ignores_cover), 'Signum Array: any friendly ranged attack vs the Boyz ignores their cover');
+  assert.ok(isEmpty(W.offer(1, 'phase_start', { phase: 'shooting' }, 'signum_array')), 'Signum Array: once per phase');
+  W.phaseTransition(P_SHOOT, P_CHG);
+  assert.ok(!W.mods('U_INTERCESSOR_SQUAD_A', 'U_BOYZ_B', false).ignores_cover, 'Signum Array: ends with the phase');
+});
+
+// 12. Shattered Defences, Suppression Fire
+test('12. Shattered Defences / Suppression Fire', () => {
+  W.fresh(P_SHOOT);
+  W.place('U_STORM_SPEEDER_THUNDERSTRIKE_A', 10, 45);
+  W.place('U_INTERCESSOR_SQUAD_A', 30, 45);
+  W.place('U_DEFF_DREAD_A', 10, 30);
+  W.place('U_BOYZ_B', 30, 30);
+  const ctx = { phase: 'shooting', unit_id: 'U_STORM_SPEEDER_THUNDERSTRIKE_A', hit_unit_ids: ['U_DEFF_DREAD_A', 'U_BOYZ_B'] };
+  const o = W.offer(1, 'unit_has_shot', ctx, 'shattered_defences');
+  assert.deepEqual(secondaryIds(o, 'U_STORM_SPEEDER_THUNDERSTRIKE_A'), ['U_DEFF_DREAD_A'], 'Shattered Defences: only MONSTER/VEHICLE units hit');
+  assert.ok(isEmpty(W.offer(1, 'unit_has_shot', { phase: 'shooting', unit_id: 'U_STORM_SPEEDER_THUNDERSTRIKE_A', hit_unit_ids: ['U_BOYZ_B'] }, 'shattered_defences')), 'Shattered Defences: no M/V hit -> not offered');
+  W.use(1, 'shattered_defences', 'U_STORM_SPEEDER_THUNDERSTRIKE_A', 'unit_has_shot', ctx, 'U_DEFF_DREAD_A');
+  assert.ok(Number(W.mods('U_INTERCESSOR_SQUAD_A', 'U_DEFF_DREAD_A', false).ap) >= 1, 'Shattered Defences: friendly ADEPTUS ASTARTES ranged attacks vs the Dread +1 AP');
+  assert.equal(Number(W.mods('U_INTERCESSOR_SQUAD_A', 'U_DEFF_DREAD_A', true).ap), 0, 'Shattered Defences: not melee');
+  W.phaseTransition(P_SHOOT, P_CHG);
+  assert.equal(Number(W.mods('U_INTERCESSOR_SQUAD_A', 'U_DEFF_DREAD_A', false).ap), 0, 'Shattered Defences: ends with the phase');
+  // Suppression Fire (Astraeus).
+  W.fresh(P_SHOOT);
+  W.place('U_ASTRAEUS_A', 10, 45);
+  W.place('U_BOYZ_B', 10, 25);
+  W.place('U_NOBZ_A', 30, 25);
+  const sctx = { phase: 'shooting', unit_id: 'U_ASTRAEUS_A', hit_unit_ids: ['U_BOYZ_B', 'U_NOBZ_A'], hit_by_weapon: { twin_macro_accelerator_cannon_ranged: ['U_NOBZ_A'], storm_bolter_ranged: ['U_BOYZ_B'] } };
+  const so = W.offer(1, 'unit_has_shot', sctx, 'suppression_fire');
+  assert.deepEqual(secondaryIds(so, 'U_ASTRAEUS_A'), ['U_NOBZ_A'], 'Suppression Fire: only units hit by the Twin Macro-accelerator Cannon');
+  W.use(1, 'suppression_fire', 'U_ASTRAEUS_A', 'unit_has_shot', sctx, 'U_NOBZ_A');
+  assert.ok(W.mods('U_NOBZ_A', 'U_ASTRAEUS_A', true).hit_minus, "Suppression Fire: the Nobz' attacks have -1 to hit");
+  W.phase(P_CMD, 2);
+  W.phaseTransition(P_FIGHT, P_CMD);
+  assert.ok(W.mods('U_NOBZ_A', 'U_ASTRAEUS_A', true).hit_minus, "Suppression Fire: still suppressed in the opponent's turn");
+  W.s.meta.battle_round = 3;
+  W.phase(P_CMD, 1);
+  W.phaseTransition(P_FIGHT, P_CMD);
+  assert.ok(!W.mods('U_NOBZ_A', 'U_ASTRAEUS_A', true).hit_minus, 'Suppression Fire: ends at the start of your next turn');
+});
+
+// 13. Tactical Fluidity
+test('13. Tactical Fluidity', () => {
+  W.fresh(P_SHOOT);
+  W.place('U_CAPTAIN_IN_PHOBOS_ARMOUR_A', 10, 45);
+  W.place('U_BOYZ_B', 10, 30);
+  const ctx = { phase: 'shooting', unit_id: 'U_CAPTAIN_IN_PHOBOS_ARMOUR_A', hit_unit_ids: ['U_BOYZ_B'] };
+  assert.ok(offerUnits(W.offer(1, 'unit_has_shot', ctx, 'tactical_fluidity')).includes('U_CAPTAIN_IN_PHOBOS_ARMOUR_A'), 'Tactical Fluidity: offered when the unengaged Captain has shot');
+  const r = W.use(1, 'tactical_fluidity', 'U_CAPTAIN_IN_PHOBOS_ARMOUR_A', 'unit_has_shot', ctx);
+  const fu = r.followup ?? {};
+  assert.ok(fu.type === 'reactive_normal_move' && Number(fu.max_inches) >= 1 && Number(fu.max_inches) <= 6, `Tactical Fluidity: a reactive normal move of up to D6" ${JSON.stringify(fu)}`);
+  assert.ok(isEmpty(W.offer(1, 'unit_has_shot', ctx, 'tactical_fluidity')), 'Tactical Fluidity: once per battle round');
+  W.fresh(P_FIGHT, 2);
+  W.place('U_CAPTAIN_IN_PHOBOS_ARMOUR_A', 20, 30.0);
+  W.place('U_BOYZ_B', 18, 28.8);
+  assert.ok(SWC.isEngaged(W.s, 'U_CAPTAIN_IN_PHOBOS_ARMOUR_A'), 'precondition: the Captain is engaged');
+  assert.ok(offerUnits(W.offer(1, 'fight_phase_end', { phase: 'fight' }, 'tactical_fluidity')).includes('U_CAPTAIN_IN_PHOBOS_ARMOUR_A'), "Tactical Fluidity: offered at the end of the opponent's Fight phase while engaged");
+  W.phase(P_FIGHT, 1);
+  assert.ok(isEmpty(W.offer(1, 'fight_phase_end', { phase: 'fight' }, 'tactical_fluidity')), 'Tactical Fluidity: not at the end of your own Fight phase');
+  W.phase(P_FIGHT, 2);
+  const y0 = Number(W.u('U_CAPTAIN_IN_PHOBOS_ARMOUR_A').models[0].position.y);
+  const fr = W.use(1, 'tactical_fluidity', 'U_CAPTAIN_IN_PHOBOS_ARMOUR_A', 'fight_phase_end', { phase: 'fight' });
+  const moved = Math.abs(Number(W.u('U_CAPTAIN_IN_PHOBOS_ARMOUR_A').models[0].position.y) - y0) / PX;
+  assert.ok(fr.success && !SWC.isEngaged(W.s, 'U_CAPTAIN_IN_PHOBOS_ARMOUR_A') && moved > 0.0 && moved <= 6.01, `Tactical Fluidity: fall-back move (<= 6") ends unengaged: moved ${moved.toFixed(2)}"`);
+});
+
+// 14. Veil of Time
+test('14. Veil of Time', () => {
+  W.fresh(P_MOV);
+  W.place('U_INTERCESSOR_SQUAD_A', 10, 46);
+  W.place('U_LIBRARIAN_A', 10, 50);
+  W.attach('U_LIBRARIAN_A', 'U_INTERCESSOR_SQUAD_A');
+  W.place('U_BOYZ_B', 20, 15);
+  const ctx = { phase: 'movement', unit_id: 'U_INTERCESSOR_SQUAD_A', move_type: 'advance' };
+  assert.ok(isEmpty(W.offer(1, 'unit_selected_to_move', { phase: 'movement', unit_id: 'U_INTERCESSOR_SQUAD_A', move_type: 'normal' }, 'veil_of_time')), 'Veil of Time: not for a normal move');
+  assert.ok(offerUnits(W.offer(1, 'unit_selected_to_move', ctx, 'veil_of_time')).includes('U_INTERCESSOR_SQUAD_A'), "Veil of Time: offered when the Librarian's unit is selected to advance");
+  W.use(1, 'veil_of_time', 'U_INTERCESSOR_SQUAD_A', 'unit_selected_to_move', ctx);
+  assert.ok(B.veilOfTimeActive(W.env, 'U_INTERCESSOR_SQUAD_A'), 'Veil of Time: the advance roll this phase is a 6');
+  W.phaseTransition(P_MOV, P_SHOOT);
+  assert.ok(!B.veilOfTimeActive(W.env, 'U_INTERCESSOR_SQUAD_A'), 'Veil of Time: gone after the phase');
+});
+
+// 15. Raise the Banner
+test('15. Raise the Banner', () => {
+  W.fresh(P_MOV);
+  W.placeOnObj('U_BLADEGUARD_ANCIENT_A', 0);
+  W.place('U_BOYZ_B', 20, 10);
+  W.checkObjectives();
+  assert.equal(SWC.objectiveController(W.s, W.objId(0)), 1, `precondition: P1 controls objective ${W.objId(0)}`);
+  assert.equal(SWC.objectiveSecuredBy(W.s, W.objId(0)), 0, 'not secured before the end of the Movement phase');
+  W.apply(B.onMovementPhaseEnd(W.env, 1));
+  assert.equal(SWC.objectiveSecuredBy(W.s, W.objId(0)), 1, 'Raise the Banner: secured at the end of your Movement phase');
+  W.fresh(P_MOV);
+  W.placeOnObj('U_BLADEGUARD_ANCIENT_A', 0);
+  W.flags('U_BLADEGUARD_ANCIENT_A').battle_shocked = true;
+  W.checkObjectives();
+  W.apply(B.onMovementPhaseEnd(W.env, 1));
+  assert.equal(SWC.objectiveSecuredBy(W.s, W.objId(0)), 0, 'Raise the Banner: a battle-shocked unit does not secure');
+});
+
+// 16. Tactical Mainstay / Flexible Asset — the hooks ActionsManager calls
+test('16. Tactical Mainstay / Flexible Asset (hooks)', () => {
+  W.fresh(P_SHOOT);
+  W.place('U_INTERCESSOR_SQUAD_A', 10, 30.0);
+  W.place('U_HEAVY_INTERCESSOR_SQUAD_A', 30, 30.0);
+  assert.ok(W.ctx.codex.any('action_ignores_engaged_and_shocked', W.env, W.u('U_INTERCESSOR_SQUAD_A')), 'Tactical Mainstay: engaged / battle-shocked does not prevent starting an action');
+  assert.ok(!W.ctx.codex.any('action_ignores_engaged_and_shocked', W.env, W.u('U_HEAVY_INTERCESSOR_SQUAD_A')), 'control: Heavy Intercessors have no Tactical Mainstay');
+  assert.ok(W.ctx.codex.any('action_keeps_shooting', W.env, W.u('U_INTERCESSOR_SQUAD_A')), 'Tactical Mainstay: starting an action keeps the unit eligible to shoot');
+  W.fresh(P_MOV);
+  assert.ok(B.moveKeepsActionEligibility(W.env, W.u('U_SCOUT_SQUAD_A')) && !B.moveKeepsActionEligibility(W.env, W.u('U_TERMINATOR_SQUAD_A')), 'Flexible Asset: MovementPhase keeps the action eligibility (hook)');
+});
+
+// 17. Assault Ramp / Rapid Disembarkation
+test('17. Assault Ramp / Rapid Disembarkation', () => {
+  const embark = (unitId: string, transportId: string): void => {
+    const u = W.u(unitId);
+    u.embarked_in = transportId;
+    u.status = 2;
+    for (const m of u.models) m.position = null;
+    const t = W.u(transportId);
+    if (!t.transport_data) t.transport_data = {};
+    t.transport_data.embarked_units = [unitId];
+  };
+  W.fresh(P_MOV);
+  W.place('U_LAND_RAIDER_REDEEMER_A', 20, 40);
+  embark('U_TERMINATOR_SQUAD_A', 'U_LAND_RAIDER_REDEEMER_A');
+  W.place('U_BOYZ_B', 20, 15);
+  assert.equal(disembarkSelectMode(W.env, 'U_TERMINATOR_SQUAD_A', {}).mode, 'tactical', 'before the Redeemer moved: tactical disembark');
+  W.flags('U_LAND_RAIDER_REDEEMER_A').moved_this_phase = true;
+  const sel = disembarkSelectMode(W.env, 'U_TERMINATOR_SQUAD_A', {});
+  assert.equal(sel.mode, 'assault', "Assault Ramp: after the Redeemer's normal move -> assault disembark (not rapid)");
+  const fx = disembarkAfterMovingEffects('U_TERMINATOR_SQUAD_A', { mode: 'assault' });
+  assert.ok(!fx.some((c) => String((c as Obj).path ?? '').endsWith('.cannot_charge')), 'Assault Ramp: the assault disembark does not bar a charge');
+  W.flags('U_LAND_RAIDER_REDEEMER_A').advanced = true;
+  assert.ok(!disembarkEligible(W.env, 'U_TERMINATOR_SQUAD_A').eligible, 'Assault Ramp: an advance still bars disembarking');
+  W.fresh(P_MOV);
+  W.place('U_IMPULSOR_A', 20, 40);
+  embark('U_INTERCESSOR_SQUAD_A', 'U_IMPULSOR_A');
+  W.place('U_BOYZ_B', 20, 15);
+  W.flags('U_IMPULSOR_A').moved_this_phase = true;
+  W.flags('U_IMPULSOR_A').advanced = true;
+  assert.ok(disembarkEligible(W.env, 'U_INTERCESSOR_SQUAD_A').eligible, "Rapid Disembarkation: after the Impulsor's advance the unit can disembark");
+  const sm = disembarkSelectMode(W.env, 'U_INTERCESSOR_SQUAD_A', {});
+  assert.ok(sm.mode === 'rapid' && disembarkSetupDistanceInches({ mode: 'rapid' }) === 3.0, 'Rapid Disembarkation: shock disembark = 3" set-up, cannot charge (rapid mode)');
+  W.phase(P_MOV, 2);
+  assert.ok(!disembarkEligible(W.env, 'U_INTERCESSOR_SQUAD_A').eligible, 'Rapid Disembarkation: only in your Movement phase');
+});
+
+// 18. Teleport Homer
+test('18. Teleport Homer', () => {
+  W.fresh(P_CMD, 1, 1);
+  const u = W.u('U_TERMINATOR_SQUAD_A');
+  u.status = 7;
+  u.reserve_type = 'deep_strike';
+  W.place('U_BOYZ_B', 20, 5);
+  const o = W.offer(1, 'phase_start', { phase: 'command' }, 'teleport_homer');
+  assert.ok(offerUnits(o).includes('U_TERMINATOR_SQUAD_A'), 'Teleport Homer: offered at the start of the battle (round 1), Terminators in reserves');
+  const spots = secondaryIds(o, 'U_TERMINATOR_SQUAD_A');
+  assert.ok(spots.length === W.s.board.objectives.length && spots.length > 0, 'Teleport Homer: the token spots are the objective markers');
+  const r = W.use(1, 'teleport_homer', 'U_TERMINATOR_SQUAD_A', 'phase_start', { phase: 'command' }, `obj:${W.objId(0)}`);
+  const tok = B.homerToken(W.env, 'U_TERMINATOR_SQUAD_A');
+  assert.ok(r.success && !isEmpty(tok) && Math.abs(Number(tok.x) / PX - W.objPos(0).x) < 0.01, `Teleport Homer: the token is set up on objective ${W.objId(0)}`);
+  assert.ok(isEmpty(W.offer(1, 'phase_start', { phase: 'command' }, 'teleport_homer')), 'Teleport Homer: set up once');
+  W.s.meta.battle_round = 2;
+  assert.ok(isEmpty(W.offer(1, 'phase_start', { phase: 'command' }, 'teleport_homer')), 'Teleport Homer: not offered after the first battle round');
+  // Set-up within 3" of the token uses it (Godot builds Vector2 positions: float32).
+  const tp = { x: Math.fround(Number(tok.x)), y: Math.fround(Number(tok.y)) };
+  const ring = [[0, 0], [1.7, 0], [-1.7, 0], [0, 1.7], [0, -1.7]];
+  const near: Obj[] = [];
+  const far: Obj[] = [];
+  for (let i = 0; i < u.models.length; i++) {
+    const [rx, ry] = ring[i % 5];
+    near.push({ x: Math.fround(tp.x + Math.fround(Math.fround(rx) * PX)), y: Math.fround(tp.y + Math.fround(Math.fround(ry) * PX)) });
+    far.push({ x: Math.fround(tp.x + Math.fround(Math.fround(rx) * PX)), y: Math.fround(tp.y + Math.fround(Math.fround(ry + 6.0) * PX)) });
+  }
+  assert.ok(B.homerSetupOk(W.env, 'U_TERMINATOR_SQUAD_A', near), 'Teleport Homer: a set-up wholly within 3" of the token uses it');
+  assert.ok(!B.homerSetupOk(W.env, 'U_TERMINATOR_SQUAD_A', far), 'Teleport Homer: a set-up 6" away does not');
+  W.s.players['1'].cp = 5;
+  const diffs = B.onRapidIngressSetup(W.env, 'U_TERMINATOR_SQUAD_A', near);
+  W.apply(diffs);
+  assert.ok(Number(W.s.players['1'].cp) === 6 && isEmpty(B.homerToken(W.env, 'U_TERMINATOR_SQUAD_A')) && isOncePerBattleUsed(W.s, 'U_TERMINATOR_SQUAD_A', 'Teleport Homer'), 'Teleport Homer: RAPID INGRESS -1 CP (1 CP refunded) and the token is removed');
+  // Enemy within 1" removes it.
+  W.fresh(P_MOV, 2, 2);
+  W.flags('U_TERMINATOR_SQUAD_A')[B.F_HOMER] = { x: W.objPos(1).x * PX, y: W.objPos(1).y * PX, label: 'x' };
+  W.place('U_BOYZ_B', 2, 5);
+  W.phaseTransition(P_MOV, P_SHOOT);
+  assert.ok(!isEmpty(B.homerToken(W.env, 'U_TERMINATOR_SQUAD_A')), 'Teleport Homer: an enemy far away leaves the token');
+  W.place('U_BOYZ_B', W.objPos(1).x - 0.6, W.objPos(1).y);
+  W.phaseTransition(P_SHOOT, P_CHG);
+  assert.ok(isEmpty(B.homerToken(W.env, 'U_TERMINATOR_SQUAD_A')), 'Teleport Homer: an enemy unit within 1" removes the token');
+});
+
+// 19. Rites of Thermal Appeasement
+test('19. Rites of Thermal Appeasement', () => {
+  W.fresh(P_SHOOT);
+  W.place('U_HELLBLASTER_SQUAD_A', 10, 40);
+  const hb = W.u('U_HELLBLASTER_SQUAD_A');
+  assert.equal(B.hazardRollModifier(W.env, hb, 'Plasma Incinerator – Supercharge'), 1, 'Rites: +1 to hazard rolls for Plasma Incinerator');
+  assert.equal(B.hazardRollModifier(W.env, hb, 'Bolt Pistol'), 0, 'Rites: not for other weapons');
+  const wid = W.weapon('U_HELLBLASTER_SQUAD_A', 'plasma_incinerator___supercharge');
+  assert.notEqual(wid, '');
+  let seedF = -1;
+  for (let s = 1; s < 600; s++) {
+    const rr = new GodotRng(s).rollD6(5);
+    if (rr.includes(2) && !rr.includes(1)) {
+      seedF = s;
+      break;
+    }
+  }
+  const on = resolveHazardousCheck(W.env, 'U_HELLBLASTER_SQUAD_A', wid, 5, W.s, new GodotRng(seedF), { legacy: LOADOUT.legacy }) as unknown as Obj;
+  hb.meta.name = 'Hellblaster Squad X';
+  const off = resolveHazardousCheck(W.env, 'U_HELLBLASTER_SQUAD_A', wid, 5, W.s, new GodotRng(seedF), { legacy: LOADOUT.legacy }) as unknown as Obj;
+  hb.meta.name = 'Hellblaster Squad';
+  assert.ok(Number(on.ones_rolled ?? -1) === 0 && Number(off.ones_rolled ?? 0) >= 1, `Rites A/B (seed ${seedF}, a 2 and no 1): on ${on.ones_rolled} off ${off.ones_rolled} (${JSON.stringify(on.rolls)})`);
+});
+
+// 20. wargear at army load
+test('20. list build', () => {
+  const lt = cloneValue(SM_ARMY.units.U_LIEUTENANT_A);
+  lt.meta.wargear = ['1x Neo-volkite Pistol', '1x Master-crafted Power Weapon', '1x Storm Shield'];
+  B.applyListBuild(null, 'U_LIEUTENANT_A', lt);
+  assert.equal(Number(lt.models[0].invuln ?? 0), 4, 'Storm Shield: the Lieutenant has a 4+ invulnerable save');
+  const lt0 = cloneValue(SM_ARMY.units.U_LIEUTENANT_A);
+  B.applyListBuild(null, 'U_LIEUTENANT_A', lt0);
+  assert.equal(Number(lt0.models[0].invuln ?? 0), 0, 'Storm Shield: none without the wargear');
+  const imp = cloneValue(SM_ARMY.units.U_IMPULSOR_A);
+  imp.meta.wargear = ['1x Shield Dome'];
+  B.applyListBuild(null, 'U_IMPULSOR_A', imp);
+  assert.equal(Number(imp.models[0].invuln ?? 0), 5, 'Shield Dome: the Impulsor has a 5+ invulnerable save');
+  B.applyListBuild(null, 'U_IMPULSOR_A', imp);
+  assert.equal(Number(imp.models[0].invuln ?? 0), 5, 'list build is idempotent');
+  const imp2 = cloneValue(SM_ARMY.units.U_IMPULSOR_A);
+  imp2.meta.wargear = ['1x Orbital Comms Array'];
+  // through the hook (ArmyListManager.load_army_list -> SMAbilitiesB.apply_list_build)
+  W.ctx.codex.each('apply_list_build', W.env, 'U_IMPULSOR_A', imp2);
+  assert.ok((imp2.meta.abilities as Obj[]).some((a) => typeof a === 'object' && a.name === 'Scouts 6"' && a.sm11e_granted_by === 'Orbital Comms Array'), 'Orbital Comms Array: the Impulsor has Scouts 6"');
+});
+
+// 21. retired 10e names (11e half)
+test('21. retired: Objective Secured on an 11e Space Marine army', () => {
+  W.fresh();
+  (W.u('U_INTERCESSOR_SQUAD_A').meta.abilities as Obj[]).push({ name: 'Objective Secured' });
+  assert.ok(!hasStickyObjectivesAbility(W.s, W.ctx, 'U_INTERCESSOR_SQUAD_A'), 'Objective Secured: no sticky objectives for an 11e Space Marine army');
+});
+
+// 22. AI (the scores and the offer list)
+test('22. AI scores and get_all_window_offers', () => {
+  W.fresh(P_CMD);
+  W.place('U_CAPTAIN_IN_GRAVIS_ARMOUR_A', 10, 50);
+  W.place('U_BOYZ_B', 10, 35);
+  const ctx = { phase: 'command', window_id: 'phase_start' };
+  const offers = getAllWindowOffers(W.ctx, W.s, 1, 'phase_start', ctx) as Obj[];
+  const sa = offers.find((o) => o.stratagem_id === B.sidOf('strategic_acumen'));
+  assert.ok(sa !== undefined, `get_all_window_offers carries the M4b cards: ${JSON.stringify(offers.map((o) => o.name))}`);
+  assert.ok(['assault', 'devastator', 'tactical'].includes(String(sa!.targets[0].ai_variant)), 'Strategic Acumen carries an AI doctrine variant');
+  for (const slug of ['teleport_homer', 'tactical_fluidity']) assert.equal(B.aiScore(W.env, 1, B.sidOf(slug), 'x', '', {}), 0.0, `AI never spends ${slug} (plan-level)`);
+  for (const slug of ['spiritual_leader', 'haywire_mine', 'telepathic_assault', 'shattered_defences', 'suppression_fire', 'divinator_class_auspexes', 'special_issue_optics', 'signum_array']) {
+    assert.ok(B.aiScore(W.env, 1, B.sidOf(slug), 'x', '', {}) >= 1.0, `AI uses ${slug} (score >= 1)`);
+  }
+});
+
+// Hook plumbing: neutral answers for other modules' ids / non-SM armies.
+test('hooks: neutral for other ids and armies', () => {
+  W.fresh(P_CMD);
+  assert.equal(W.ctx.codex.first('use', W.env, 1, 'ork11e_ab_something', 'U_X', {}), undefined, 'use(): not this module');
+  assert.ok(!W.ctx.codex.any('handles_id', W.env, 'cus11e_x'), 'handles_id: not this module');
+  assert.deepEqual(B.phaseStartEntries(W.env, P_CMD, [{ player: 1, window_id: 'phase_start' }, { player: 2, window_id: 'phase_start' }]), [], 'phase_start_entries: a player already queued is not queued again');
+  W.place('U_CAPTAIN_IN_GRAVIS_ARMOUR_A', 10, 50);
+  assert.deepEqual(B.phaseStartEntries(W.env, P_CMD).map((e) => e.player), [1], 'phase_start_entries: P1 (Strategic Acumen)');
+  assert.deepEqual(B.windowOffers(W.env, 2, 'phase_start', { phase: 'command', window_id: 'phase_start' }), [], 'window_offers: the Ork player gets none');
+});
