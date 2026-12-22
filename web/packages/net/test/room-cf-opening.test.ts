@@ -21,8 +21,6 @@ import type { RoomRecord, RoomStore } from '../src/index.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
 import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
-type Dict = { [key: string]: any };
-
 const opening = loadOpening();
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 

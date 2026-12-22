@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generate server/public/js/lib/codex-11e-datasheets.mjs (WP-W3): the codex
+// Generate web/packages/data/src/codex/codex-11e-datasheets.mjs (WP-W3): the codex
 // DATASHEET overlay the browser army builder applies on top of its vendored
 // @alpaca-software/40kdc-data bundle.
 //
@@ -7,7 +7,7 @@
 // (extract.mjs) + local-patches.mjs + the Wahapedia 11e codex splice
 // (wahapedia-import.mjs: Codex: Adeptus Custodes full replacement, Codex: Orks
 // overlay). The builder runs on the vendored bundle
-// (server/public/js/vendor/40kdc-data.mjs, bundle-browser.mjs), which is the
+// (web/packages/data/src/40kdc/40kdc-data.mjs, bundle-browser.mjs), which is the
 // same 40kdc release WITHOUT the local patches and the codex splice. This
 // script diffs the two and writes every record the game has differently — the
 // codex datasheets (profiles, points tiers, wargear points, model counts,
@@ -44,8 +44,8 @@ import { fileURLToPath, pathToFileURL } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(here, '..', '..');
 const DATA_DIR = join(ROOT, '40k', 'data', '40kdc');
-const VENDOR = join(ROOT, 'server', 'public', 'js', 'vendor', '40kdc-data.mjs');
-export const OUT = join(ROOT, 'server', 'public', 'js', 'lib', 'codex-11e-datasheets.mjs');
+const VENDOR = join(ROOT, 'web', 'packages', 'data', 'src', '40kdc', '40kdc-data.mjs');
+export const OUT = join(ROOT, 'web', 'packages', 'data', 'src', 'codex', 'codex-11e-datasheets.mjs');
 
 // Factions the Wahapedia import splices (wahapedia-import.mjs FACTIONS) and
 // the codex each one follows. `full`: the codex replaced the faction's
@@ -169,8 +169,8 @@ export async function buildCodexBuilderPatch() {
   // Pre-codex datasheets of a fully replaced faction (D1): not written by the
   // import. superseded_by = the codex datasheet a pre-codex roster moves to
   // (gameformat.mjs UNIT_ALIASES — the same renames generate-armies applies).
-  const { UNIT_ALIASES } = await import(pathToFileURL(join(ROOT, 'server', 'public', 'js', 'lib', 'gameformat.mjs')).href);
-  const { normName } = await import(pathToFileURL(join(ROOT, 'server', 'public', 'js', 'lib', 'dckit.mjs')).href);
+  const { UNIT_ALIASES } = await import(pathToFileURL(join(ROOT, 'web', 'packages', 'builder-core', 'src', 'gameformat.mjs')).href);
+  const { normName } = await import(pathToFileURL(join(ROOT, 'web', 'packages', 'builder-core', 'src', 'dckit.mjs')).href);
   const superseded = [];
   for (const [fid, cfg] of Object.entries(CODEX_FACTIONS)) {
     if (!cfg.full) continue;

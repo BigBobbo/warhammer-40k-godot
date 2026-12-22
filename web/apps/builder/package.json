@@ -1,0 +1,13 @@
+{
+  "name": "@w40k/app-builder",
+  "private": true,
+  "type": "module",
+  "description": "Army Builder (/): build, import and export 11th edition army lists and save them to the relay for the game. Vite root src/ (index.html, js/builder, css), public files public/ (the classic js/parser.js, js/vendor/three-LICENSE.txt), built into web/dist (Phase 0 S8).",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@w40k/builder-core": "*",
+    "@w40k/data": "*"
+  }
+}

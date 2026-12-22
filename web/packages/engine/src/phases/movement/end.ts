@@ -29,7 +29,10 @@ import { resolveShoot, resolveShootUntilWounds } from '../../attack/ranged.ts';
 import { hazardGameLogLine, resolveHazardousCheck } from '../../damage/hazardous.ts';
 import { normalizeAllocation11eDice } from '../../damage/allocation-11e.ts';
 import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
-import { executeCommandReroll } from '../../stratagems/core/shooting-command.ts';
+import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
+import { resolveAllocateSaves } from '../../damage/allocate-saves.ts';
+import type { AllocateSavesPayload } from '../../damage/allocate-saves.ts';
+import { applySetDiffsToBoard } from '../shooting/phase.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/attached.ts';
 import { getShootingType } from '../../rules/shootingtypes/index.ts';
@@ -469,6 +472,39 @@ export function validateSnapApplySaves(m: MCtx, action: Action): Dict {
   if (list[0] === null || typeof list[0] !== 'object' || !truthy(list[0].is_allocation_11e ?? false)) return { valid: false, errors: ['FIRE OVERWATCH saves use the 11e allocation-group summary (05.03)'] };
   if (gdInt(snap.index) >= ((snap.batches ?? []) as unknown[]).length) return { valid: false, errors: ['No FIRE OVERWATCH save batch is waiting'] };
   return { valid: true, errors: [] };
+}
+
+/**
+ * ALLOCATE_SAVES while a snap shot waits for the defender (port-only: the engine action Shooting
+ * and Fight accept in place of the WoundAllocationOverlay's dice; Godot's MovementPhase takes only
+ * the overlay's APPLY_SAVES). The waiting batch is allocated by damage/allocate-saves.ts on a copy
+ * of the units, then applied exactly as that batch's APPLY_SAVES summary (processSnapApplySaves).
+ * Payload: an AllocateSavesPayload, or { batches: [payload] } (only the waiting batch is used).
+ */
+export function validateSnapAllocateSaves(m: MCtx, action: Action): Dict {
+  const snap = ml(m.state)._snap_saves ?? {};
+  const defender = gdInt(snap.defender);
+  if (Object.prototype.hasOwnProperty.call(action, 'player') && gdInt(action.player) !== defender) return { valid: false, errors: [`Player ${defender} allocates the FIRE OVERWATCH wounds, not Player ${gdInt(action.player)}`] };
+  if (gdInt(snap.index) >= ((snap.batches ?? []) as unknown[]).length) return { valid: false, errors: ['No FIRE OVERWATCH save batch is waiting'] };
+  return { valid: true, errors: [] };
+}
+
+export function processSnapAllocateSaves(m: MCtx, action: Action): ProcessResult {
+  const snap = mlGet(m.state, '_snap_saves');
+  const saveData = ((snap.batches ?? []) as Dict[])[gdInt(snap.index)];
+  const defender = gdInt(snap.defender);
+  const p = (action.payload ?? {}) as Dict;
+  const payload = (Array.isArray(p.batches) ? (p.batches[0] ?? {}) : p) as AllocateSavesPayload;
+  const work = { ...m.state, units: structuredClone(m.state.units ?? {}) };
+  const targetId = gdStr(saveData.target_unit_id ?? snap.target_id ?? '');
+  const r = resolveAllocateSaves({ ctx: m.ctx, state: work }, saveData as never, defender, payload, work, m.ctx.seeds.forAction(action), {
+    commandRerollAvailable: isCommandRerollAvailable(m.ctx, m.state, defender, targetId).available,
+  });
+  if (!r.success || r.batch === null) return result(false, [], (r.errors ?? []).join(', '));
+  applySetDiffsToBoard(work, r.diffs);
+  const summary: Dict = { ...structuredClone(r.batch), diffs: structuredClone(r.diffs) };
+  if (r.session?.command_reroll) summary.command_reroll = structuredClone(r.session.command_reroll);
+  return processSnapApplySaves(m, { type: 'APPLY_SAVES', player: defender, payload: { save_results_list: [summary] } });
 }
 
 /**
