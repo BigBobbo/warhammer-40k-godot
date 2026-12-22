@@ -17,6 +17,14 @@ const data = loadAiData();
 const traced = readdirSync(TRACE_DIR).filter((f) => f.endsWith('.json.gz') && f.startsWith('cf_')).sort();
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- decision records are untyped JSON
 
+// One run per (file, memory mode) for the whole file (each replays a game).
+const runs = new Map<string, TraceOracleResult>();
+function run(file: string, memory: 'row' | 'segment' = 'row'): TraceOracleResult {
+  const k = `${file}|${memory}`;
+  if (!runs.has(k)) runs.set(k, runTraceOracle(file, data, { memory }));
+  return runs.get(k)!;
+}
+
 const fmt = (r: TraceOracleResult) => r.checks.filter((c) => !c.ok).map((c) => `#${c.seq} ${c.kind} a${c.actionIndex} ${c.type}: ${c.detail}`);
 
 test('the codex-free games all have a Godot AI trace', () => {
@@ -25,7 +33,7 @@ test('the codex-free games all have a Godot AI trace', () => {
 
 for (const file of traced) {
   test(`shooting decisions + stratagem windows match Godot (memory restored per call): ${file}`, () => {
-    const r = runTraceOracle(file, data, { memory: 'row' });
+    const r = run(file, 'row');
     assert.equal(r.stopped, null, r.stopped ?? '');
     assert.deepEqual(r.skipped, []);
     assert.deepEqual(fmt(r), []);
@@ -38,7 +46,7 @@ for (const file of traced) {
   });
 
   test(`shooting phase segments carry the TS memory exactly (plan, grenade flag, AI RNG state): ${file}`, () => {
-    const r = runTraceOracle(file, data, { memory: 'segment' });
+    const r = run(file, 'segment');
     assert.equal(r.stopped, null, r.stopped ?? '');
     assert.deepEqual(fmt(r), []);
     assert.deepEqual(r.checks.filter((c) => c.memDrift !== '').map((c) => `#${c.seq}: ${c.memDrift}`), []);
@@ -47,7 +55,7 @@ for (const file of traced) {
 
 test('the oracle covers the shooting decision kinds of the codex-free games', () => {
   const kinds = new Set<string>();
-  for (const file of traced) for (const c of runTraceOracle(file, data).checks) kinds.add(c.type);
+  for (const file of traced) for (const c of run(file).checks) kinds.add(c.type);
   for (const k of ['SHOOT', 'SKIP_UNIT', 'END_SHOOTING', 'USE_GRENADE_STRATAGEM', 'PERFORM_SECONDARY_ACTION', 'fire_overwatch_11e', 'decline']) assert.ok(kinds.has(k), `no ${k} decision in the traces`);
 });
 
@@ -90,20 +98,22 @@ test('exam sh01_finish_the_wounded_target (aspirational): decisions match Godot;
   assert.ok(n >= 1, `got ${n}`);
 });
 
-// Codex games (Orks / Custodes): the same traces. Every SHOOTING decision must
-// match; a stratagem window either matches or stops at a codex AI scorer not
-// ported yet (NotPortedError naming it — ka'tah, the Ork shooting stratagems
-// and the Custodes abilities ARE ported) — never a different answer.
+// Codex games (Orks / Custodes): the same traces, slimmed with --windows=phase
+// (the stratagem windows opened in the Shooting phase and FIRE OVERWATCH at
+// movement_phase_end; the other phases' windows are their sessions' slices).
+// Every SHOOTING decision and every kept window answer must match: ka'tah
+// (CustodesKatah.ai_pick), the Ork shooting stratagems (OrkCodexShooting.ai_score)
+// and the Custodes ability cards (CustodesAbilities.ai_score) are ported.
 const codexTraced = readdirSync(TRACE_DIR).filter((f) => /^g\d/.test(f)).sort();
 for (const file of codexTraced) {
-  test(`codex game: shooting decisions match Godot, windows match or stop NOT-PORTED: ${file}`, () => {
+  test(`codex game: shooting decisions and shooting / overwatch windows match Godot: ${file}`, () => {
     const r = runTraceOracle(file, data, { memory: 'row' });
     assert.equal(r.stopped, null, r.stopped ?? '');
     assert.deepEqual(r.skipped, []);
     const dec = r.checks.filter((c) => c.kind === 'decide');
     assert.ok(dec.length >= 30, `only ${dec.length} shooting decisions`);
     assert.deepEqual(dec.filter((c) => !c.ok).map((c) => `#${c.seq} ${c.type}: ${c.detail}`), []);
-    assert.deepEqual(r.checks.filter((c) => !c.ok && !c.detail.startsWith('threw: NOT-PORTED')).map((c) => `#${c.seq} ${c.window}: ${c.detail}`), []);
-    assert.deepEqual(r.checks.filter((c) => !c.ok && c.window === 'unit_selected_to_shoot').map((c) => `#${c.seq}: ${c.detail}`), []);
+    assert.deepEqual(r.checks.filter((c) => !c.ok).map((c) => `#${c.seq} ${c.window}: ${c.detail}`), []);
+    assert.deepEqual(dec.filter((c) => c.vsBundle !== '-' && c.vsBundle !== '').map((c) => `#${c.seq} a${c.actionIndex}: ${c.vsBundle}`), []);
   });
 }
