@@ -13,6 +13,7 @@ import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
 import { Phase } from '@w40k/engine/state';
 import type { AiContext } from './context.ts';
 import type { AiMemory } from './memory.ts';
+import { logf } from './memory.ts';
 import { evaluateRules, type RuleContext } from './params.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from './gd.ts';
 import { getRoundStrategyModifiers, getArmyStrategyModifiers } from './eval/strategy.ts';
@@ -236,8 +237,8 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
   const currentRound = get(get(snapshot, 'meta', {}), 'battle_round', get(snapshot, 'battle_round', 1)) as number;
   const strategy = getRoundStrategyModifiers(c, currentRound);
   const army = getArmyStrategyModifiers(c, snapshot, player);
-  c.log(gdFormat('AIDecisionMaker: Deciding for phase %d, player %d, %d available actions (round=%d, strategy=%s, archetype=%s)', [phase, player, available.length, currentRound, strategy.label, army.label]));
-  for (const a of available) c.log(`  Available: ${str(get(a, 'type', '?'))}`);
+  logf(c.log, () => gdFormat('AIDecisionMaker: Deciding for phase %d, player %d, %d available actions (round=%d, strategy=%s, archetype=%s)', [phase, player, available.length, currentRound, strategy.label, army.label]));
+  for (const a of available) logf(c.log, () => `  Available: ${str(get(a, 'type', '?'))}`);
 
   invalidatePhaseCaches(m, phase, snapshot, player);
 
