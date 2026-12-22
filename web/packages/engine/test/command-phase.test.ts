@@ -104,9 +104,11 @@ test('engine-mode full replay goes past every phase: all four codex-free games c
     // round has a handler: FORMATIONS..SCOUT, then five battle rounds of COMMAND (unrecorded
     // END_COMMAND), MOVEMENT (unrecorded END_MOVEMENT), SHOOTING, CHARGE (unrecorded END_CHARGE),
     // FIGHT and SCORING, every action and phase change hash-exact (both hashes) to the game end.
-    // All four, cf_g08 included. (Was: cf_g08 stopped at P1's END_SCORING of round 3, action 639, on
-    // the extended hash — mission_manager.kills_per_round._3_counted in another order; it replays to
-    // the end since Y4 met Y6 / AI2 d5eea32.)
+    // cf_g08 (Orks P1 vs Custodes P2) used to stop at P1's END_SCORING of round 3 (action 608):
+    // mission_manager.kills_per_round._3_counted held the same 7 units in another order, because
+    // MissionManager.count_destroyed_units_this_round walks GameState.state.units in the save's
+    // insertion order and the bundle's state had sorted keys. C1 1f44982f7 (the replay's initial
+    // units in Godot's insertion order) closes it: 845/845, 64 phase changes, like the other three.
     assert.equal(r.status, 'complete', formatReport(r));
     assert.equal(r.actionsReplayed, r.totalActions, formatReport(r));
     assert.equal(r.phaseChangesMatched, 64, formatReport(r));

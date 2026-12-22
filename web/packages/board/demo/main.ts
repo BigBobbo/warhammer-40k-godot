@@ -1,0 +1,228 @@
+// Demo. Two modes:
+//   ?action=N          replay viewer: cf_g01 rebuilt from its recorded diffs at action N (slider)
+//   ?live=K|movement   live engine (createEngineContext, browser-safe): continue cf_g01 just
+//                      before action K (or its first MOVEMENT action), human seats (stratagem
+//                      windows prompt); click a unit for its available actions, drag to move /
+//                      charge / pile in / consolidate (validated live), Undo.
+//     &upto=N          ... then play the recorded actions K..N-1 through the engine (undoable)
+//     &attach=C:B      scenario: attach character C to bodyguard B first (cf_g01 has none)
+//     &seats=recorded  AI seats answer windows with the recorded decisions instead
+//     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
+//                      missions, log, dice, prompts); the board's controls in its "Controls" tab
+//   ?setup             new game: armies (40k/armies), Force Dispositions, terrain layout, deployment,
+//                      seed -> FORMATIONS ... first COMMAND on the live engine; save / load (JSON file,
+//                      browser storage)
+import { engineDataFromJson } from '@w40k/engine/engine-context';
+import { parseGodotJson } from '@w40k/engine/state';
+import { actionCount, actionLabel, boardView, firstActionInPhase, flows, liveSessionFromBundle, renderBoardSvg, stateAtAction, unitMoveActions } from '../src/index.ts';
+import type { BundleLike } from '../src/index.ts';
+import { BoardUI } from '../src/interact.ts';
+import { mountKit } from './kit.ts';
+import '@w40k/ui-kit/ui-kit.css';
+import { attachForScenario } from '../src/scenario.ts';
+import { loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
+import type { SaveFile, SetupTables } from '../src/setup.ts';
+import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/storage.ts';
+import type { LiveSession } from '../src/session.ts';
+
+const BUNDLE_URL = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+// ctx.data tables (ENGINE_DATA_FILES), as Vite assets.
+const DATA_URLS: { [file: string]: URL } = {
+  'leaders-pairings.json': new URL('../../engine/src/data/generated/leaders-pairings.json', import.meta.url),
+  'terrain-layouts.json': new URL('../../engine/src/data/generated/terrain-layouts.json', import.meta.url),
+  'zones-deployment.json': new URL('../../engine/src/data/generated/zones-deployment.json', import.meta.url),
+  'stratagems-faction.json': new URL('../../engine/src/data/generated/stratagems-faction.json', import.meta.url),
+  'stratagems-core.json': new URL('../../engine/src/data/generated/stratagems-core.json', import.meta.url),
+  'abilities-tables.json': new URL('../../engine/src/data/generated/abilities-tables.json', import.meta.url),
+  'missions-cards.json': new URL('../../engine/src/data/generated/missions-cards.json', import.meta.url),
+  'loadout-index.json': new URL('../../engine/src/data/generated/loadout-index.json', import.meta.url),
+  'loadout-legacy-weapons.json': new URL('../../engine/src/data/generated/loadout-legacy-weapons.json', import.meta.url),
+};
+
+const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
+const ARMY_TABLES_URL = new URL('../../engine/src/data/generated/army-40kdc.json', import.meta.url);
+
+declare const DecompressionStream: { new (format: string): unknown };
+
+async function loadBundle(): Promise<BundleLike> {
+  const res = await fetch(BUNDLE_URL);
+  if (!res.ok) throw new Error(`fetch ${BUNDLE_URL}: ${res.status}`);
+  // A dev server may already have decoded the gzip (Content-Encoding); sniff the magic bytes.
+  const buf = new Uint8Array(await res.arrayBuffer());
+  let text: string;
+  if (buf[0] === 0x1f && buf[1] === 0x8b) {
+    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip') as never);
+    text = await new Response(stream).text();
+  } else text = new TextDecoder().decode(buf);
+  return parseGodotJson(text) as BundleLike;
+}
+
+async function loadTables(): Promise<ReturnType<typeof engineDataFromJson>> {
+  const entries = await Promise.all(Object.entries(DATA_URLS).map(async ([f, u]) => [f, await (await fetch(u)).json()] as const));
+  return engineDataFromJson(Object.fromEntries(entries) as never);
+}
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const params = new URLSearchParams(location.search);
+async function setupTables(): Promise<SetupTables> {
+  const [t, army] = await Promise.all([loadTables(), fetch(ARMY_TABLES_URL).then((r) => r.json())]);
+  return { ...t, armyTables: army };
+}
+
+if (params.has('setup')) {
+  await runSetup();
+} else await runBundle();
+document.body.setAttribute('data-ready', '1');
+
+async function runSetup(): Promise<void> {
+  document.body.classList.add('live');
+  $('replay-controls').hidden = true;
+  const tables = await setupTables();
+  const opts = setupOptions(tables);
+  const armies = Object.keys(ARMY_URLS).map((p) => ({ name: p.split('/').pop()!.replace(/\.json$/, ''), url: ARMY_URLS[p] })).sort((a, b) => a.name.localeCompare(b.name));
+  const sel = (id: string, items: Array<{ id: string; name: string }>, v: string) => `<select id="${id}">${items.map((x) => `<option value="${x.id}"${x.id === v ? ' selected' : ''}>${x.name}</option>`).join('')}</select>`;
+  const armyItems = armies.map((a) => ({ id: a.name, name: a.name }));
+  $('label').textContent = 'New game (live engine, both seats human)';
+  $('setup').innerHTML = `<div id="setup-form">
+    <label>P1 army ${sel('p1-army', armyItems, 'adeptus_custodes')}</label>
+    <label>P2 army ${sel('p2-army', armyItems, 'orks')}</label>
+    <label>P1 disposition ${sel('p1-disp', opts.dispositions, 'take_and_hold')}</label>
+    <label>P2 disposition ${sel('p2-disp', opts.dispositions, 'disruption')}</label>
+    <label>Terrain layout <select id="layout"></select></label>
+    <label>Deployment ${sel('deployment', opts.deployments, 'hammer_anvil')}</label>
+    <label>Seed <input id="seed" type="number" value="4242"></label>
+    <button id="start">Start game</button> <span id="setup-problems" class="na"></span></div>`;
+  const fillLayouts = (): void => {
+    const ls = opts.layoutsFor(($('p1-disp') as HTMLSelectElement).value, ($('p2-disp') as HTMLSelectElement).value);
+    $('layout').innerHTML = ls.map((l) => `<option value="${l.id}" data-deployments="${l.deployments.join(',')}">${l.name}</option>`).join('');
+    syncDeployment();
+  };
+  const syncDeployment = (): void => {
+    const o = ($('layout') as HTMLSelectElement).selectedOptions[0];
+    const rec = (o?.dataset.deployments ?? '').split(',').filter(Boolean);
+    if (rec.length) ($('deployment') as HTMLSelectElement).value = rec[0];
+  };
+  $('p1-disp').addEventListener('change', fillLayouts);
+  $('p2-disp').addEventListener('change', fillLayouts);
+  $('layout').addEventListener('change', syncDeployment);
+  fillLayouts();
+
+  let ui: BoardUI | null = null;
+  const v = (id: string) => ($(id) as HTMLSelectElement | HTMLInputElement).value;
+  const show = (session: LiveSession, label: string): void => {
+    $('setup').hidden = true;
+    $('label').textContent = label;
+    if (ui) ui.setSession(session);
+    else ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label });
+    (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
+    renderSaves(session);
+  };
+  $('start').addEventListener('click', async () => {
+    const text = async (name: string) => fetch(armies.find((a) => a.name === name)!.url).then((r) => r.text());
+    const [t1, t2] = await Promise.all([text(v('p1-army')), text(v('p2-army'))]);
+    const { session, problems } = newGameSession(tables, {
+      armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } },
+      dispositions: { 1: v('p1-disp'), 2: v('p2-disp') },
+      terrain: v('layout'),
+      deployment: v('deployment'),
+      seed: Number(v('seed')),
+    });
+    $('setup-problems').textContent = problems.join('; ');
+    show(session, `New game: ${v('p1-army')} vs ${v('p2-army')} · ${v('layout')} · ${v('deployment')} · seed ${v('seed')}`);
+    document.body.setAttribute('data-game', '1');
+  });
+
+  // save / load
+  const renderSaves = async (session: LiveSession | null): Promise<void> => {
+    const list = await idbList().catch(() => []);
+    $('saves').innerHTML = `<b>Save / load</b> ${session ? '<button id="save-file">Download save</button> <button id="save-idb">Save in browser</button>' : ''}
+      <label>Load file <input id="load-file" type="file" accept=".json,application/json"></label>
+      <select id="idb-list">${list.map((x) => `<option value="${x.key}">${x.label} — ${x.actions} actions, ${x.savedAt.slice(0, 19)}</option>`).join('')}</select> <button id="load-idb"${list.length ? '' : ' disabled'}>Load from browser</button> <span id="save-status"></span>`;
+    const status = (t: string) => ($('save-status').textContent = t);
+    const current = (): LiveSession => (window as unknown as { __board: { session: LiveSession } }).__board.session;
+    $('save-file')?.addEventListener('click', () => {
+      const s = saveGame(current(), $('label').textContent ?? '');
+      downloadSave(s, `w40k-${s.recipe.entry.meta?.game_id ?? 'game'}-${s.history.length}.json`);
+      status(`downloaded (${s.history.length} actions, hash ${s.hash})`);
+    });
+    $('save-idb')?.addEventListener('click', async () => {
+      const s = saveGame(current(), `${$('label').textContent ?? ''} @ ${current().history.length}`);
+      await idbSave(`save-${Date.now()}`, s);
+      await renderSaves(current());
+      status(`saved in the browser (${s.history.length} actions, hash ${s.hash})`);
+    });
+    const load = (save: SaveFile, from: string): void => {
+      try {
+        const s = loadGame(tables, save);
+        show(s, `Loaded ${from}: ${save.label}`);
+        document.body.setAttribute('data-game', '1');
+        status(`loaded ${save.history.length} actions — hash ${s.hash} (matches the save)`);
+      } catch (e) {
+        status(`load failed: ${String(e)}`);
+      }
+    };
+    $('load-file').addEventListener('change', async (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (f) load(await readSaveFile(f), 'file');
+    });
+    $('load-idb').addEventListener('click', async () => {
+      const s = await idbLoad(($('idb-list') as HTMLSelectElement).value);
+      if (s) load(s, 'browser');
+    });
+  };
+  await renderSaves(null);
+}
+
+async function runBundle(): Promise<void> {
+const bundle = await loadBundle();
+const N = actionCount(bundle);
+
+if (params.has('live')) {
+  const p = params.get('live') ?? '';
+  const k = p === 'movement' || p === '' ? firstActionInPhase(bundle, 7) : Math.max(1, Math.min(N, Number(p)));
+  document.body.classList.add('live');
+  $('replay-controls').hidden = true;
+  $('label').textContent = `Live engine from before ${actionLabel(bundle, k)}${params.has('upto') ? ` (recorded play to #${params.get('upto')})` : ''}${params.has('attach') ? ` · scenario: ${params.get('attach')} attached` : ''}`;
+  const attach = (params.get('attach') ?? '').split(':');
+  const session = liveSessionFromBundle(bundle as never, await loadTables(), k, {
+    seats: params.get('seats') === 'recorded' ? 'recorded' : 'human',
+    replayTo: params.has('upto') ? Number(params.get('upto')) : undefined,
+    editEntry: attach.length === 2 ? (st) => attachForScenario(st, attach[0], attach[1]) : undefined,
+  });
+  if (params.has('kit')) {
+    const host = document.createElement('div');
+    host.id = 'kit';
+    document.body.appendChild(host);
+    (document.querySelector('.wrap') as HTMLElement).hidden = true;
+    const kit = mountKit(host, session, () => `live from #${k}`);
+    (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, unitMoveActions, k, F: flows };
+  } else {
+    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
+    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
+  }
+} else {
+  const slider = $<HTMLInputElement>('action');
+  slider.max = String(N);
+  const q = Number(params.get('action'));
+  let current = Number.isFinite(q) && q >= 0 ? Math.min(q, N) : 0;
+  const show = (n: number): void => {
+    current = Math.max(0, Math.min(N, n));
+    slider.value = String(current);
+    const state = stateAtAction(bundle, current);
+    const label = actionLabel(bundle, current);
+    $('board').innerHTML = renderBoardSvg(state, { caption: label.split(' — ')[0] });
+    $('board').setAttribute('data-action', String(current));
+    $('n').textContent = `${current} / ${N}`;
+    $('label').innerHTML = `${label.replace(/[<&]/g, '')} <a id="go-live" href="?live=${Math.min(N, current + 1)}">play on from here (live engine)</a>`;
+    const off = boardView(state).offBoard;
+    $('panel').innerHTML = `<b>Off the board</b><ul id="offboard">${off.length ? off.map((o) => `<li class="p${o.owner}">${o.name.replace(/[<&]/g, '')} — ${o.why}</li>`).join('') : '<li>none</li>'}</ul>`;
+    const url = new URL(location.href);
+    url.searchParams.set('action', String(current));
+    history.replaceState(null, '', url);
+  };
+  slider.addEventListener('input', () => show(Number(slider.value)));
+  $('prev').addEventListener('click', () => show(current - 1));
+  $('next').addEventListener('click', () => show(current + 1));
+  show(current);
+}
+}

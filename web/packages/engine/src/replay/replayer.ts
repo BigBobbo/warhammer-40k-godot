@@ -47,7 +47,7 @@ import { UNRECORDED_END_ACTIONS } from './registry.ts';
  * unrecordedCompletion when it has one, else UNRECORDED_END_ACTIONS' plain
  * ending action. Null: nothing to infer.
  */
-function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep, following?: ReplayStep): Action | null {
+export function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep, following?: ReplayStep): Action | null {
   const phase = Number(state.meta.phase);
   const handler = ctx.registry.get(phase);
   if (handler === undefined || phase === next.phase) return null;
@@ -94,6 +94,13 @@ export interface ReplayReport {
 
 export interface ReplayOptions {
   mode?: 'engine' | 'recorded';
+  /**
+   * Exporter 2.1.0 bundles, engine mode: a recorded phase-completing action that ran in a phase
+   * the engine has no handler for is replayed from the recording (Godot's writes), its hash
+   * point checked, instead of stopping. Segment replay sets it with assistUnportedEntry: the
+   * unported previous phase's completing action is part of the assisted entry.
+   */
+  assistUnportedCompletion?: boolean;
   /** Engine mode: the context with the real registry. */
   ctx?: EngineContext;
   /** Stop after this many actions (0 = all). */
@@ -575,6 +582,15 @@ export function drive(spec: DriveSpec): DriveResult {
       continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
     entryCompletionPending = false;
+    if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {
+      // The unported previous phase's completing action: Godot's writes, then its hash point.
+      for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
+      if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
+      observer.unroutedActionTaken(state);
+      const mm = currentMismatch();
+      if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
+      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
+    }
     if (mode === 'engine' && step.phaseCompleting === true) {
       // Exporter 2.1.0: this action completed its phase inside process_action, after which Godot
       // had already entered the next phase. Reaching it here means the engine completed that
