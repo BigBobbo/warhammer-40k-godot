@@ -9,7 +9,6 @@ import { readFileSync } from 'node:fs';
 import { CodexHooks } from '../../src/codex/hooks.ts';
 import type { HookEnv } from '../../src/codex/hooks.ts';
 import { CODEX_MODULES, registerCodexModules } from '../../src/codex/register.ts';
-import { registerSpaceMarines } from '../../src/codex/space_marines/index.ts';
 import { applyStateChanges } from '../../src/core/index.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
 import { createContext } from '../../src/engine/context.ts';
@@ -23,7 +22,7 @@ export type Obj = { [key: string]: any };
 
 /** Every ported codex module, Space Marines included (registerCodexModules order = Godot's per hook). */
 export function smCodex(): CodexHooks {
-  return registerCodexModules(new CodexHooks(), [...CODEX_MODULES, registerSpaceMarines]);
+  return registerCodexModules(new CodexHooks(), [...CODEX_MODULES]);
 }
 
 /** A logger that records its lines (Godot's prints are kept as logger calls). */

@@ -77,13 +77,20 @@ function hasEnhancementNamed(state: State, player: number, name: string): boolea
 
 /**
  * FactionAbilityManager.get_redeploy_enhancement(player) as far as it can be
- * decided without the manager: no codex redeploy hook registered and no
+ * decided without the manager: no codex redeploy entry for the player and no
  * REDEPLOY_ENHANCEMENTS bearer in the army -> {} (the codex-free answer);
  * anything else needs the unported manager.
  */
 function redeployEnhancementOrUnported(ctx: EngineContext, state: State, player: number): null {
+  // FactionAbilityManager.gd:2012-2027: the codex entries in Godot's order (Ork Kaptin's Hat, SW,
+  // SM Cyber-familiar = redeploy_enhancement; SM Strategium Command = redeploy_entry). Only an
+  // entry that applies needs the unported manager; a codex that answers {} leaves the default.
   for (const hook of ['redeploy_enhancement', 'redeploy_entry'] as const) {
-    if (ctx.codex.has(hook)) unported(FAM, `FactionAbilityManager.get_redeploy_enhancement(${player})`, `codex hook ${hook} registered`);
+    if (!ctx.codex.has(hook)) continue;
+    const entry = ctx.codex.first(hook, { ctx, state }, player) as unknown;
+    if (entry !== null && typeof entry === 'object' && Object.keys(entry as object).length > 0) {
+      unported(FAM, `FactionAbilityManager.get_redeploy_enhancement(${player})`, `codex hook ${hook}: ${JSON.stringify(entry)}`);
+    }
   }
   for (const n of REDEPLOY_ENHANCEMENT_NAMES) {
     if (hasEnhancementNamed(state, player, n)) unported(FAM, `FactionAbilityManager.get_redeploy_enhancement(${player})`, `army has ${n}`);

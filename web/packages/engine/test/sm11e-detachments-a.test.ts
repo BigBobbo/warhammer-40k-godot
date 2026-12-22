@@ -102,22 +102,9 @@ const logger = recordingLogger();
 let diceSeed = 11;
 const ctx: EngineContext = smCtx({
   logger,
-  codex: registerCodexModules(new CodexHooks(), [...CODEX_MODULES, D.registerSmDetachmentsA, registerSmDetachmentsB]).register(
-    'magna_pick_index',
-    // INJECTED: CustodesDetachments.magna_pick_index (CustodesDetachments.gd:597-605), owned by the
-    // Custodes port (session Z3) and not registered yet; RulesEngine.sm11e_reroll_one_hit / _wound
-    // use it to pick the die the SM single-die re-roll re-rolls.
-    (_env, evals, key) => {
-      for (let i = 0; i < evals.length; i++) {
-        const ev = evals[i] as Obj;
-        if (ev === null || typeof ev !== 'object' || Array.isArray(ev)) continue;
-        if (Boolean(ev[key] ?? false) || Boolean(ev.rerolled ?? false) || Boolean(ev.auto_fail_locked ?? false)) continue;
-        return i;
-      }
-      return -1;
-    },
-    'CustodesDetachments.magna_pick_index',
-  ),
+  // Every ported codex module (CODEX_MODULES includes Space Marines); the SM single-die re-roll
+  // picks its die with attack/faction.ts's port of CustodesDetachments.magna_pick_index.
+  codex: registerCodexModules(new CodexHooks()),
   stratagemRules: {
     make_rng: () => {
       const r = new GodotRng(BigInt(diceSeed));

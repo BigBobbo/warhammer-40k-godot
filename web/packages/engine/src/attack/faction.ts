@@ -556,10 +556,22 @@ export type DieEval = Dict;
 const NO_HIT_RR = HitModifier.REROLL_ONES | HitModifier.REROLL_FAILED | HitModifier.REROLL_NON_CRIT;
 const NO_WOUND_RR = WoundModifier.REROLL_ONES | WoundModifier.REROLL_FAILED | WoundModifier.REROLL_ONES_TWOS;
 
-/** magna_pick_index: the codex picks the die; with no implementation the call site never gets here. */
-function magnaPickIndex(env: HookEnv, evals: DieEval[], key: string): number {
-  if (!env.ctx.codex.has('magna_pick_index')) return unported('3 codex', 'CustodesDetachments.magna_pick_index', 'a single-die re-roll source is active but no pick implementation is registered');
-  return gdIntOf(env.ctx.codex.sum('magna_pick_index', env, evals, key));
+/**
+ * CustodesDetachments.magna_pick_index (CustodesDetachments.gd:597-605): the
+ * first die that is not a success, not re-rolled and not auto-fail-locked (-1
+ * none). RulesEngine calls this Custodes helper for every single-die re-roll
+ * source, the Space Marine ones included (RulesEngine.gd:10380 / :10410), with
+ * no faction gate: it is a pure helper, ported here rather than reached through
+ * a hook (which an SM-only game would not have registered). Session Z5.
+ */
+function magnaPickIndex(_env: HookEnv, evals: DieEval[], key: string): number {
+  for (let i = 0; i < evals.length; i++) {
+    const ev = evals[i] as unknown;
+    if (!isDict(ev)) continue;
+    if (truthy(get(ev, key, false)) || truthy(get(ev, 'rerolled', false)) || truthy(get(ev, 'auto_fail_locked', false))) continue;
+    return i;
+  }
+  return -1;
 }
 
 /**

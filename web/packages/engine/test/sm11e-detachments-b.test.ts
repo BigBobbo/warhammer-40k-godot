@@ -99,14 +99,13 @@ const ctx = smCtx({
 });
 const LOADOUT = nodeLoadoutContext();
 /**
- * The detachment modules without the SM stratagem dispatcher (its groups are
- * ported by other work packages; a window walk would reach them). The
- * custom:sm11e rows then answer neutrally (no targets), which leaves the core
- * FIRE OVERWATCH row this module discounts.
+ * Every ported codex module (CODEX_MODULES, Space Marines included) with the
+ * FIRE OVERWATCH rules queries wired to their ports (the name predates the SM
+ * stratagem groups' port, when the dispatcher was left out).
  */
 const ctxNoDispatcher: EngineContext = smCtx({
   logger,
-  codex: registerCodexModules(new CodexHooks(), [...CODEX_MODULES, B.registerSmDetachmentsB]),
+  codex: registerCodexModules(new CodexHooks()),
   // The rules queries of the FIRE OVERWATCH offer, wired to their ports (2.2 / 2.6 / 2.1).
   stratagemRules: {
     is_unit_engaged: (id: string, board: Obj) => isUnitEngaged(id, board),

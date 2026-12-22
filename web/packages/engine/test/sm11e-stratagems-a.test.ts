@@ -573,7 +573,7 @@ test('D. ARMOUR OF CONTEMPT / A WORTHY DEATH / HURTLING TARGETS / UMBRAL EVASION
   u = use(1, wd, 'U_ASSAULT_INTERCESSOR_SQUAD_A', { ...c, window_id: w });
   assert.ok(u.success, `USE A WORTHY DEATH succeeds: ${u.error ?? ''}`);
   assert.equal(flags('U_ASSAULT_INTERCESSOR_SQUAD_A').ork11e_fod_mode, 'sm11e_worthy_death', 'Fight On Death mode sm11e_worthy_death');
-  const fod = hook<Obj>('fod_roll', 'x', 0);
+  const fod = hook<Obj>('fod_roll', 'U_ASSAULT_INTERCESSOR_SQUAD_A', 0); // FightPhase.gd:3132 rolls for a unit in this mode
   assert.ok(hook<boolean>('is_fod_mode', 'sm11e_worthy_death') && Number(fod.pass) === 4 && Number(fod.mod) === 0, 'FOD roll: 4+, no modifier');
   phaseEnd(PHASE_FIGHT);
   assert.ok(!('ork11e_fod_mode' in flags('U_ASSAULT_INTERCESSOR_SQUAD_A')), 'expiry: the FOD mode is cleared');
