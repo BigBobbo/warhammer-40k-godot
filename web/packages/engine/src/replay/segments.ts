@@ -47,6 +47,7 @@ import { sanitizeForJson } from '../state/serializer.ts';
 import { EXTENDED_HASH_KEYS, HASH_META_EXCLUDE, EXTENDED_HASH_TS_ONLY } from '../state/hash.ts';
 import { Phase, phaseName } from '../state/schema.ts';
 import { engineContextFor } from './engine-context.ts';
+import { primeSecondaryRng } from '../missions/secondary/recover.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
@@ -210,7 +211,10 @@ function decisionCursor(source: ReplaySource, prevStep: number): number | undefi
 
 function defaultCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
-  return engineContextFor(source, { seeds });
+  const ctx = engineContextFor(source, { seeds });
+  // Godot never saves the secondary deck RNG: continue its stream from where the recording had it (bench: deck seed = test seed).
+  if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
+  return ctx;
 }
 
 /**
