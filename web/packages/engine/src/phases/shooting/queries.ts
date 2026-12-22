@@ -17,6 +17,7 @@
 import { str as gdStr } from '../../compat/format.ts';
 import { burnObjectiveOptions, ritualActionOptions, secondaryActionOptions, terraformActionOptions } from './actions-11e.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -256,7 +257,7 @@ export function phaseShootingSummary(sp: ShootingPhase): ShootingSummary {
     shooters_count: Object.keys(shooterSet).length,
     targets_count: Object.keys(byTarget).length,
     weapon_entries: log.length,
-    raw_entries: structuredClone(log),
+    raw_entries: cloneStructured(log),
   };
 }
 

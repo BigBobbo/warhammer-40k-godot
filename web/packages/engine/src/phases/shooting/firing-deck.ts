@@ -30,6 +30,7 @@ import { getWeaponProfile } from '../../weapons/catalog.ts';
 import { isHazardousWeapon, isOneShotWeapon, isPistolWeapon } from '../../weapons/keywords.ts';
 import { createResult } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -174,7 +175,7 @@ export function applyFiringDeckLoan(sp: ShootingPhase, transportId: string, loan
       changes.push({ op: 'set', path: `units.${embId}.flags.has_shot`, value: true });
     }
   }
-  changes.push({ op: 'set', path: `units.${transportId}.flags.firing_deck_weapons`, value: structuredClone(loans) as unknown[] });
+  changes.push({ op: 'set', path: `units.${transportId}.flags.firing_deck_weapons`, value: cloneStructured(loans) as unknown[] });
   // get_parent().apply_state_changes(changes)
   sp.applyNow(changes);
   // game_state_snapshot = GameState.state.duplicate(true): sp.state is the live state.
@@ -313,7 +314,7 @@ export function firingDeckModelsSelected(sp: ShootingPhase, transportId: string,
   const L = sp.L;
   // Store the selected weapons as part of transport's temporary shooting state
   if (!hasKey(L.resolution_state, 'firing_deck_weapons')) L.resolution_state.firing_deck_weapons = {};
-  L.resolution_state.firing_deck_weapons[transportId] = structuredClone(selectedWeapons) as unknown[];
+  L.resolution_state.firing_deck_weapons[transportId] = cloneStructured(selectedWeapons) as unknown[];
   // 24.14: the selected weapons are treated as being equipped by the TRANSPORT
   // model for this activation (synthetic hull bearers in get_unit_weapons).
   const loans: FiringDeckLoan[] = [];
