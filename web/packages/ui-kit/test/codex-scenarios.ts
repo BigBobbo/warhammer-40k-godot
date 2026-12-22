@@ -33,6 +33,32 @@ export interface CodexScenarios {
 }
 
 let cache: CodexScenarios | null = null;
+const recorded = new Map<string, { source: ReplaySource; states: State[] }>();
+
+/** Custodes mirror (both seats Custodes, cf corpus): Custodes reserves arriving. */
+export const G11 = fileURLToPath(new URL('../../engine/test/fixtures/replay/g11_cvc_take_and_hold_mirror_2_4011.json.gz', import.meta.url));
+
+/** The recording's own state after every step (initial state + recorded diffs), cached per file. */
+export function recordedStates(path: string): { source: ReplaySource; states: State[] } {
+  const hit = recorded.get(path);
+  if (hit) return hit;
+  const source = loadSource(path);
+  const states: State[] = [];
+  const state = cloneValue(source.initialState) as State;
+  for (const s of source.steps) {
+    for (const b of s.batches ?? []) applyStateChanges(state as never, b.changes);
+    if (s.residual && s.residual.length > 0) applyStrictOps(state as never, s.residual);
+    states.push(cloneValue(state) as State);
+  }
+  const r = { source, states };
+  recorded.set(path, r);
+  return r;
+}
+
+/** The engine with both seats human (no window decider). */
+export function humanContext(source: ReplaySource): EngineContext {
+  return engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+}
 
 function offered(st: State, pattern: RegExp): boolean {
   const w = windowRequest(st);
@@ -41,15 +67,8 @@ function offered(st: State, pattern: RegExp): boolean {
 
 export function codexScenarios(): CodexScenarios {
   if (cache !== null) return cache;
-  const source = loadSource(G28);
-  const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
-  const states: State[] = [];
-  const state = cloneValue(source.initialState) as State;
-  for (const s of source.steps) {
-    for (const b of s.batches ?? []) applyStateChanges(state as never, b.changes);
-    if (s.residual && s.residual.length > 0) applyStrictOps(state as never, s.residual);
-    states.push(cloneValue(state) as State);
-  }
+  const { source, states } = recordedStates(G28);
+  const human = humanContext(source);
   const at = (i: number): State => cloneValue(states[i]) as State;
   const phaseOf = (i: number): number => Number(states[i].meta?.phase);
   const apOf = (i: number): number => Number(states[i].meta?.active_player);
