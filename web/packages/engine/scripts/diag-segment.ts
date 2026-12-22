@@ -10,8 +10,10 @@ import { replaySegments, parsePhase, formatSegment } from '../src/replay/segment
 import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
 import { sanitizeForJson } from '../src/state/serializer.ts';
 import type { ReplayStep } from '../src/replay/source.ts';
+import { fightSegmentCtx } from '../test/support/fight-segments.ts';
+const EXT = process.argv.includes('--ext');
 
-const [phaseArg, file, segArg] = process.argv.slice(2);
+const [phaseArg, file, segArg] = process.argv.slice(2).filter((a) => a !== '--ext');
 const phase = parsePhase(phaseArg);
 const src = toReplaySource(parseGodotJson(gunzipSync(readFileSync(file)).toString('utf8')) as any, file.split('/').pop()!);
 const wantSeg = segArg !== undefined && segArg !== '--all' ? Number(segArg) : -1;
@@ -43,6 +45,8 @@ function diff(a: any, b: any, path: string, out: string[]): void {
 }
 let reported = false;
 const reps = replaySegments(src, phase, {
+  ctxFor: fightSegmentCtx,
+  checkExtendedHash: EXT,
   atHashPoint: (s, exp) => {
     if (reported) return;
     const g = godotAt.get(exp.step);
@@ -64,14 +68,16 @@ if (target) {
   // re-run that one segment alone to capture its first divergence
   let first: any = null;
   replaySegments(src, phase, {
+    ctxFor: fightSegmentCtx,
+    checkExtendedHash: EXT,
     atHashPoint: (s, exp) => {
       if (first) return;
       if (exp.step < target.entry.enterStep || (target.exitStep !== null && exp.step > target.exitStep)) return;
       const g = godotAt.get(exp.step);
       const e = JSON.parse(JSON.stringify(sanitizeForJson(s)));
       const out: string[] = [];
-      for (const k of ['units', 'players', 'factions', 'meta', 'board', 'mission_manager', 'secondary_missions', 'stratagem_manager', 'faction_ability_manager', 'unit_ability_manager']) diff(e[k], g[k], k, out);
-      const f = out.filter((l) => !/^meta\.(created_at|game_id|version)/.test(l));
+      for (const k of EXT ? ['units', 'players', 'factions', 'meta', 'board', 'mission_manager', 'secondary_missions', 'stratagem_manager', 'faction_ability_manager', 'unit_ability_manager'] : ['units', 'players', 'factions', 'meta']) diff(e[k], g[k], k, out);
+      const f = out.filter((l) => !/^meta\.(created_at|game_id|version)/.test(l) && !l.startsWith('mission_manager.objective_contested_state'));
       if (f.length > 0) first = { step: exp.step, kind: exp.kind, type: exp.action?.type, diffs: f };
     },
   });
