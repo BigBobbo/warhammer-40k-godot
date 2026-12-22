@@ -297,7 +297,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         legal: () => (legal ??= scenario.legalActions ? scenario.legalActions(ctx, state, player) : []),
       };
       const action = policy.decide(view);
-      if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}`; break; }
+      if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}${streak > 0 ? ` (every legal action rejected; last: ${lastRejection})` : ''}`; break; }
       if (step(action, false, policy)) { streak = 0; attempt = 0; }
       else {
         streak += 1;

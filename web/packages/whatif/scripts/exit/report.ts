@@ -53,16 +53,22 @@ export function markdown(runs: readonly RootRun[], title: string): string {
     const f = furthest(all);
     const n = all.length;
     lines.push(`### ${run.root} — ${run.report.options.length} options × ${run.report.meta.seeds.length} play-outs`, '');
-    lines.push(`Turn start: ${run.where}. Furthest point reached: **${f.label}** (${f.actions} actions). ${n} play-outs in ${run.seconds.toFixed(2)} s with ${run.workers} worker(s): ${(n / run.seconds).toFixed(0)} play-outs/s, ${(n / run.seconds / run.workers).toFixed(0)} per worker.`, '');
-    lines.push(`Player ${run.report.meta.perspective}'s side. Figures over finished games only (stop "game_end"; no horizon was set, so no "horizon" stops): play-outs that stopped on an error or got stuck are excluded and listed below.`, '');
-    lines.push('| option | finished / run | win (95% CI) | VP margin mean [95% CI] (p10–p90) | pts lost / killed, mean [95% CI] | vs baseline, VP margin (paired) |', '|---|---|---|---|---|---|');
+    lines.push(`Turn start: ${run.where}. Furthest point reached: **${f.label}** (${f.actions} actions). ${n} play-outs in ${run.seconds.toFixed(2)} s with ${run.workers} worker(s): ${(n / run.seconds).toFixed(2)} play-outs/s, ${(n / run.seconds / run.workers).toFixed(2)} per worker.`, '');
+    const horizon = run.report.options.some((o) => (o.summary.stops.horizon ?? 0) > 0);
+    lines.push(
+      horizon
+        ? `Player ${run.report.meta.perspective}'s side. Figures over valid play-outs: stop "game_end", or "horizon" (stopped after the horizon round: VP, points and the VP leader at that point). Play-outs that stopped on an error or got stuck are excluded and listed below.`
+        : `Player ${run.report.meta.perspective}'s side. Figures over finished games only (stop "game_end"; no horizon was set, so no "horizon" stops): play-outs that stopped on an error or got stuck are excluded and listed below.`,
+      '',
+    );
+    lines.push('| option | valid / run (game end or horizon) | win (95% CI; at a horizon: VP leader) | VP margin mean [95% CI] (p10–p90) | pts lost / killed, mean [95% CI] | vs baseline, VP margin (paired) |', '|---|---|---|---|---|---|');
     for (const o of run.report.options) {
       const v = o.view;
       const ok = o.summary.valid > 0;
       const ci = (d: { mean: number; ci95: [number, number] }, k = 1) => `${d.mean.toFixed(k)} [${d.ci95[0].toFixed(k)}…${d.ci95[1].toFixed(k)}]`;
       const vs = o.vsBaseline?.vpMargin;
       lines.push(
-        `| ${o.label ?? o.id} | ${o.summary.stops.game_end ?? 0}/${o.summary.n} | ${ok ? `${pct(v.win.p)} [${pct(v.win.ci95[0])}–${pct(v.win.ci95[1])}]` : '—'} | ${ok ? `${ci(v.vpMargin)} (${v.vpMargin.p10.toFixed(0)}–${v.vpMargin.p90.toFixed(0)})` : '—'} | ${ok ? `${ci(v.pointsLostFor, 0)} / ${ci(v.pointsLostAgainst, 0)}` : '—'} | ${vs && vs.n > 1 ? `${ci(vs.diff)} over ${vs.n} seeds both finished` : 'baseline'} |`,
+        `| ${o.label ?? o.id} | ${o.summary.valid}/${o.summary.n} | ${ok ? `${pct(v.win.p)} [${pct(v.win.ci95[0])}–${pct(v.win.ci95[1])}]` : '—'} | ${ok ? `${ci(v.vpMargin)} (${v.vpMargin.p10.toFixed(0)}–${v.vpMargin.p90.toFixed(0)})` : '—'} | ${ok ? `${ci(v.pointsLostFor, 0)} / ${ci(v.pointsLostAgainst, 0)}` : '—'} | ${vs && vs.n > 1 ? `${ci(vs.diff)} over ${vs.n} seeds both finished` : 'baseline'} |`,
       );
     }
     lines.push('', '| where play-outs stopped | stop | count | reason | seeds (first 5) |', '|---|---|---|---|---|');

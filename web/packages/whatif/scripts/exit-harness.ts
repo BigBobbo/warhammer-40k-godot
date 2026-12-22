@@ -48,11 +48,22 @@ const gen = (f: string) => JSON.parse(readFileSync(join(generated, f), 'utf8'));
 const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
 const fixture = (name: string): CalcLiveTable => JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${name}.json.gz`)))));
 
+// The random legal policy never repeats a rejected action (randomPolicy): allow it to work
+// through a phase list's refusals; 'stuck' then means every listed action was rejected.
+const MAX_REJECTIONS = 50;
 const scenario = await createScenario({ policy });
-const roots: ExitRoot[] = EXIT_FIXTURES.map((f) => exitRoot(f, fixture(f), deps, scenario));
+// --until-round N: horizon — stop each play-out once battle round N is over (stop "horizon":
+// VP and the VP leader at that point count as its outcome). Default: play to the game end.
+const untilRound = has('until-round') ? Number(arg('until-round', '')) : undefined;
+if (untilRound !== undefined && !(Number.isInteger(untilRound) && untilRound >= 1)) throw new Error('--until-round must be a round number >= 1');
+// --root <id>: run one root only (default: every EXIT_FIXTURES root).
+const only = has('root') ? arg('root', '') : '';
+if (only !== '' && !(EXIT_FIXTURES as readonly string[]).includes(only)) throw new Error(`--root must be one of ${EXIT_FIXTURES.join(', ')}`);
+const roots: ExitRoot[] = EXIT_FIXTURES.filter((f) => only === '' || f === only).map((f) => exitRoot(f, fixture(f), deps, scenario));
 const scenarioRef = { module: new URL('./exit/scenario.ts', import.meta.url).href, options: { policy } };
 const sections: string[] = [];
-const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism() };
+const horizonNote = untilRound !== undefined ? `, horizon: after round ${untilRound}` : '';
+const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism(), untilRound: untilRound ?? null };
 
 if (runNode) {
   const runs: RootRun[] = [];
@@ -60,13 +71,13 @@ if (runNode) {
   try {
     for (const root of roots) {
       const t0 = performance.now();
-      const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: true, executor: pool });
+      const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: true, executor: pool, maxRejections: MAX_REJECTIONS, untilRound });
       runs.push({ root: root.id, where: root.where, report, seconds: (performance.now() - t0) / 1000, workers });
     }
   } finally {
     await pool.close();
   }
-  sections.push(markdown(runs, `Node, ${workers} worker_threads, policy ${policy}`));
+  sections.push(markdown(runs, `Node, ${workers} worker_threads, policy ${policy}${horizonNote}`));
   summary.node = runs.map((r) => ({ root: r.root, seconds: r.seconds, furthest: furthest(r.report.options.flatMap((o) => o.results ?? [])) }));
 }
 
@@ -119,8 +130,10 @@ if (runBrowser) {
       workers,
       policy,
       dataUrl: '/engine-data/',
+      maxRejections: MAX_REJECTIONS,
+      untilRound,
     });
-    sections.push(markdown(runs, `Chromium, ${workers} Web Workers, policy ${policy}`));
+    sections.push(markdown(runs, `Chromium, ${workers} Web Workers, policy ${policy}${horizonNote}`));
     summary.browser = runs.map((r) => ({ root: r.root, seconds: r.seconds, furthest: furthest(r.report.options.flatMap((o) => o.results ?? [])) }));
   } finally {
     await browser.close();

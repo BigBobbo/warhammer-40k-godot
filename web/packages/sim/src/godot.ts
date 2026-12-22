@@ -168,8 +168,9 @@ export function godotRecordingScenario(source: ReplaySource, root: GodotRoot, o:
         }
         return;
       }
-      // As the replayer: the step after the entry too (Y6: a CHARGE completed by an AI Heroic
-      // Intervention is inferred from the writes recorded after it).
+      // The step after the entry too, as the replayer passes it: some completions are shaped by
+      // writes Godot made after the phase step (laterChanges, e.g. Charge's unrecorded AI Heroic
+      // Intervention before FIGHT).
       const unrecorded = inferUnrecordedCompletion(ctx, state, source.steps[root.point.enterStep], source.steps[root.point.enterStep + 1]);
       if (unrecorded === null) {
         completeCurrentPhase(ctx, state, o);
