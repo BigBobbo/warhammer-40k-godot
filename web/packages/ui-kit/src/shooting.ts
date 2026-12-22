@@ -100,6 +100,38 @@ function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null 
   };
 }
 
+/**
+ * The defender's reactive stratagem while being shot (Godot ShootingController.gd:3682-3765,
+ * StratagemDialog in reactive mode): the opportunity the engine reports after CONFIRM_TARGETS /
+ * the AI's SHOOT against a human defender (reactive_stratagem_opportunity, available_stratagems
+ * [{stratagem, eligible_units}]). USE_REACTIVE_STRATAGEM {stratagem_id, target_unit_id} per eligible
+ * unit, or DECLINE_REACTIVE_STRATAGEM.
+ */
+function reactiveRequest(state: State, result: Dict): DecisionRequest | null {
+  const player = Number(result.defending_player ?? 0);
+  const rows = (result.available_stratagems ?? []) as Dict[];
+  const options: PromptOption[] = [];
+  for (const row of rows) {
+    const st = (row.stratagem ?? {}) as Dict;
+    const id = String(st.id ?? '');
+    const group = `${String(st.name ?? id)} · ${Number(st.cp_cost ?? 0)} CP`;
+    for (const uid of (row.eligible_units ?? []) as string[]) {
+      options.push({ id: `${id}|${uid}`, label: unitLabel(state, uid), group, detail: String(st.description ?? ''), highlight: [uid], action: { type: 'USE_REACTIVE_STRATAGEM', player, stratagem_id: id, target_unit_id: uid } });
+    }
+  }
+  if (options.length === 0) return null;
+  return {
+    key: `reactive:${player}`,
+    dialog: 'StratagemDialog',
+    variant: 'stratagem',
+    player,
+    title: `Your units are targeted — Player ${player}`,
+    body: `Targets: ${((result.target_unit_ids ?? []) as string[]).map((u) => unitLabel(state, u)).join(', ')}`,
+    options,
+    decline: { id: 'decline', label: 'No stratagem', tone: 'decline', action: { type: 'DECLINE_REACTIVE_STRATAGEM', player } },
+  };
+}
+
 /** Shooting prompts readable from the state alone (after a reload / on the other seat). */
 export function shootingRequests(ctx: EngineContext, state: State): DecisionRequest[] {
   if (Number(state.meta?.phase) !== Phase.SHOOTING) return [];
@@ -141,6 +173,7 @@ export function shootingRequestFromResult(ctx: EngineContext, state: State, resu
     return stageRequest(ctx, state, result.staged_pause, info, result.reroll_available === true);
   }
   if (result.sequential_pause === true) return nextWeaponRequest(ctx, state, result);
+  if (result.reactive_stratagem_opportunity === true) return reactiveRequest(state, result);
   if (Array.isArray(result.save_data_list) && result.save_data_list.length > 0) return savesRequest(ctx, state);
   return null;
 }

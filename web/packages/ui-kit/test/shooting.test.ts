@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
@@ -128,4 +129,24 @@ test('no decline-only prompt: in Shooting, the phase\'s SKIP_UNIT never raises t
       assert.ok(r.options.length > 0 || r.pick || r.assign, `${r.dialog} has something to choose`);
     }
   }
+});
+
+test('defender reactive stratagem: the AI\'s SHOOT at Wazdakka (SMOKE) with P2 human offers SMOKESCREEN on it (Y4\'s recipe, Godot ShootingPhase.gd:3018-3020)', () => {
+  const k = source.steps.findIndex((s) => s.action?.type === 'SHOOT' && s.action.actor_unit_id === 'U_CUSTODIAN_GUARD_A' && JSON.stringify(s.action.payload).includes('U_WAZDAKKA_GUTSMEK_A'));
+  assert.ok(k > 0);
+  const g = cloneValue(source.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of source.steps[i].batches ?? []) applyStateChanges(g as never, b.changes);
+    if (source.steps[i].residual?.length) applyStrictOps(g as never, source.steps[i].residual!);
+  }
+  const ctx = engineContextFor(source, { seats: { isAi: (p: number) => p !== 2, networked: false }, seeds: new SeedSource({ testModeSeed: source.rng?.testModeSeed, counter: source.steps[k - 1].rngCounterAfter ?? 0 }) });
+  const a = source.steps[k].action!;
+  const r = dispatch(ctx, g, a);
+  assert.equal(r.success, true);
+  const req = requestFromResult(g, a, r.result as State, ctx)!;
+  assert.equal(req.dialog, 'StratagemDialog');
+  assert.equal(req.player, 2);
+  assert.deepEqual(req.options.map((o) => o.action), [{ type: 'USE_REACTIVE_STRATAGEM', player: 2, stratagem_id: 'smokescreen_11e', target_unit_id: 'U_WAZDAKKA_GUTSMEK_A' }]);
+  assert.deepEqual(req.decline?.action, { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 });
+  assert.match(req.options[0].group ?? '', /SMOKESCREEN · 1 CP/);
 });
