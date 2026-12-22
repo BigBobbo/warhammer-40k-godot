@@ -45,13 +45,13 @@ import { buildPrimaryAwareness, buildSecondaryAwareness } from '../../src/eval/a
 import type { Dict } from '../../src/gd.ts';
 import { vec } from '@w40k/engine/compat';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
-import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './setup-oracle.ts';
+import { ABILITY_EFFECTS, REPLAY_DIR, bundlePath, loadAiData } from './setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bundles are untyped JSON
 type Obj = { [k: string]: any };
 
 export function readBundleAny(file: string): Obj {
-  return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(REPLAY_DIR, file)))));
+  return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(bundlePath(file)))));
 }
 
 /** Keys Godot adds after the AI hands the action over. */

@@ -25,10 +25,7 @@ const godot = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url
 
 /** Decision rows that diverge for a known, named reason outside the AI (the owner fixes it). */
 const KNOWN_DIVERGENCE: { [id: string]: { seqs: number[]; why: string } } = {
-  // The engine's canUseStratagem refuses Custodes UNLEASH THE LIONS ("cannot be used now"):
-  // the Custodes codex stratagem rows are not dispatched yet (Z4), so AI4's command decider
-  // falls through to the secondary-card replacement.
-  sec02_command_phase_scores_held_objectives: { seqs: [0], why: 'Z4 Custodes stratagem validation (UNLEASH THE LIONS) not ported in the engine' },
+  // (sec02 #0, UNLEASH THE LIONS: matches since Z4 dispatches the Custodes stratagem rows.)
 };
 
 /**
@@ -37,9 +34,7 @@ const KNOWN_DIVERGENCE: { [id: string]: { seqs: number[]; why: string } } = {
  * When the owner ports it the rows must match outright: remove the entry then.
  */
 const KNOWN_NOT_PORTED: { [id: string]: RegExp } = {
-  // Movement decisions run the proactive faction stratagem pass, which scores the Ork
-  // Kult of Speed movement group (OrkCodexMovement.ai_score): owner U.
-  sc02_screen_covers_the_gap: /threw: NOT-PORTED \(U \(codex \/ faction & unit abilities\)\): OrkCodex11e group AI for delicious-eating-squigs-kult-of-speed/,
+  // (sc02: the Ork Kult of Speed movement group AI (OrkCodexMovement.ai_score) is ported now (Z2); the rows match.)
 };
 
 for (const path of EXAM_IDS) {

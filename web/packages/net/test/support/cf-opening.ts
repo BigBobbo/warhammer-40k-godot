@@ -14,7 +14,8 @@ import { applyTokenLoadoutStamping } from '@w40k/engine/replay';
 
 type Dict = { [key: string]: any };
 
-export const BUNDLE_FILE = new URL('../../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+// The 2.0.0 recording the opening script indexes (R1's exporter-2.1.0 re-recording adds the phase-completing actions).
+export const BUNDLE_FILE = new URL('../../../engine/test/fixtures/replay-legacy-2.0/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
 
 export interface ScriptEntry {
   action: Dict;
