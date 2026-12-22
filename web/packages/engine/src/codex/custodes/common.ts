@@ -92,6 +92,23 @@ export function nearestEnemyInches(state: Dict, u: Dict): number {
   return best;
 }
 
+/**
+ * `nearestEnemyInches(state, u) <= inches` with an early exit: true at the first enemy unit on the
+ * battlefield whose unitDistanceInches is <= inches (the same per-unit distances, so the same answer).
+ */
+export function anyEnemyWithinInches(state: Dict, u: Dict, inches: number): boolean {
+  const owner = gint(u.owner, 0);
+  const all = units(state);
+  for (const eid of Object.keys(all)) {
+    const eu = dictOr(all[eid]);
+    if (gint(eu.owner, 0) === owner || !isOnBattlefieldPlaced(eu)) continue;
+    const d = unitDistanceInches(u, eu);
+    // NaN: Math.min would make the nearest distance NaN, and `NaN > inches` is false — in range.
+    if (d <= inches || Number.isNaN(d)) return true;
+  }
+  return false;
+}
+
 /** CustodesCommon.group_has_keyword. */
 export function groupHasKeyword(state: Dict, unitId: string, keyword: string): boolean {
   for (const gid of attachedGroupIds(state, unitId)) {

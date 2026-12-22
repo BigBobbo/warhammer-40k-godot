@@ -155,3 +155,42 @@ test('AI reactive move search (MovementPhase.gd:6444-6537)', () => {
   assert.equal(rec.move_cap_inches, 3);
   assert.deepEqual(Object.keys(rec.original_positions), ['A:m1', 'A:m2', 'A:m3']);
 });
+
+test('Big Booms (UnitAbilityManager.gd:3746-3851, ShootingPhase.gd:1553-1575): wave rolls, counter tick, Z1-P1', async () => {
+  const { SeedSource } = await import('../src/rng/seeds.ts');
+  const { GodotRng } = await import('../src/rng/index.ts');
+  const m = (id: string, x: number) => ({ id, alive: true, base_mm: 32, position: { x: x * 40, y: 400 } });
+  const s: Dict = {
+    meta: { active_player: 1 },
+    units: {
+      STOMPA: { id: 'STOMPA', owner: 1, meta: { abilities: [{ name: 'Big Booms' }], weapons: [{ name: 'Supa-kannon' }] }, models: [m('s1', 0)] },
+      T: { id: 'T', owner: 2, meta: {}, models: [m('t1', 30)] },
+      NEAR: { id: 'NEAR', owner: 2, meta: {}, models: [m('n1', 32)] },
+      FAR: { id: 'FAR', owner: 2, meta: {}, models: [m('f1', 50)] },
+    },
+  };
+  // Z1-P1: the ability lives in meta.abilities, Godot reads the top-level `abilities`: no wave, no draw.
+  const rng = new GodotRng(5n);
+  const before = rng.randiRange(1, 6);
+  const rng2 = new GodotRng(5n);
+  assert.deepEqual(SHOOT.rollBigBoomsConcussiveWave(s, 'STOMPA', 'T', rng2), []);
+  assert.equal(rng2.randiRange(1, 6), before, 'no die drawn');
+  // With the top-level list Godot checks: the target and every unit within 3" of it, 5+ struck.
+  s.units.STOMPA.abilities = ['Big Booms'];
+  const r = SHOOT.rollBigBoomsConcussiveWave(s, 'STOMPA', 'T', new GodotRng(7n));
+  assert.deepEqual(r.map((x) => x.unit_id), ['T', 'NEAR']);
+  const ref = new GodotRng(7n);
+  assert.deepEqual(r.map((x) => x.roll), [ref.randiRange(1, 6), ref.randiRange(1, 6)]);
+  for (const x of r) assert.equal(x.struck, x.roll >= 5);
+  // The assignment step makes the action's RNG for any supa-kannon (test-seed counter tick), none otherwise.
+  delete s.units.STOMPA.abilities;
+  const seeds = new SeedSource({ testModeSeed: 1001, counter: 3 });
+  const c2 = createContext({ registry: new PhaseRegistry([]), seeds });
+  SHOOT.bigBoomsOnAssignment({ ctx: c2, state: s }, { type: 'ASSIGN_TARGET' }, 'STOMPA', 'stompa_lascannon', 'T');
+  assert.equal(seeds.counter, 3, 'another weapon: no RNG');
+  const res = SHOOT.bigBoomsOnAssignment({ ctx: c2, state: s }, { type: 'ASSIGN_TARGET' }, 'STOMPA', 'stompa_supa-kannon', 'T');
+  assert.equal(seeds.counter, 4, 'supa-kannon: rng_for_action ticks the counter');
+  assert.equal(res.pending, null);
+  assert.deepEqual(SHOOT.bigBoomsMortalWounds({ ctx: c2, state: s }, {}, []).diffs, [], 'nothing pending: no RNG');
+  assert.equal(seeds.counter, 4);
+});

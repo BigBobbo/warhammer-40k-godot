@@ -10,7 +10,7 @@
 // record_stratagem_override, ...) answer only for SMAbilitiesA's own ids /
 // arguments, and return undefined (a `first` hook's "not mine") otherwise.
 
-import { inPlaceDiffs } from '../common.ts';
+import { ADEPTUS_ASTARTES, forFaction, inPlaceDiffs } from '../common.ts';
 import type { Dict } from '../common.ts';
 import type { CodexHooks } from '../hooks.ts';
 import { applyListBuild } from '../../data/army/listbuild/sm-abilities-a.ts';
@@ -76,7 +76,7 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
     C.mergeAttackMods(env, m, actor, target, wp, melee, board ?? {}, bearers ?? []);
   }, `${S}.merge_attack_mods`);
   codex.register('omni_scramblers_denial_retired', (env, u) => C.omniScramblersDenialRetired(env.state, u), `${S}.omni_scramblers_denial_retired`);
-  codex.register('on_phase_transition', (env, oldPhase, newPhase) => inPlaceDiffs(env.state, (w) => C.onPhaseTransitionInPlace(env, w, oldPhase, newPhase)), `${S}.on_phase_transition`);
+  codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, oldPhase: number, newPhase: number) => inPlaceDiffs(env.state, (w) => C.onPhaseTransitionInPlace(env, w, oldPhase, newPhase))), `${S}.on_phase_transition`);
   codex.register('on_reinforcement_set_up', (env, unitId) => C.onReinforcementSetUp(env, unitId), `${S}.on_reinforcement_set_up`);
   codex.register('phase_start_entries', (env, phase) => K.phaseStartEntries(env, phase), `${S}.phase_start_entries`);
   codex.register('range_bonus_inches', (env, actor, wp) => C.rangeBonusInches(env.state, actor, wp ?? {}), `${S}.range_bonus_inches`);

@@ -15,7 +15,7 @@
 
 import { add, dist, gdFormat, gdMin, mulS, normalized, snapped, str, sub, vec, veq, type V } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
-import { NotPortedError } from '../context.ts';
+import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -96,17 +96,9 @@ export function objectivePosById(_c: AiContext, snapshot: Dict, objectiveId: str
   return null;
 }
 
-/**
- * evaluate_proactive_faction_stratagems (:26321). The early return (no
- * implemented faction stratagem for the player: every codex-free game) is
- * ported; the scoring body (_score_faction_stratagem_use :26415, 339 lines,
- * shared by command / shooting / fight) belongs to the session porting the
- * proactive stratagem evaluator and throws until it lands.
- */
-export function proactiveFactionStratagems(c: AiContext, _snapshot: Dict, player: number, phaseName: string): Dict {
-  const strats = c.stratagems.getImplementedFactionStratagemsForPlayer(player);
-  if (strats.length === 0) return {};
-  throw new NotPortedError('S (stratagems)', `evaluate_proactive_faction_stratagems body (_score_faction_stratagem_use), phase ${phaseName}: AI4/AI1 port`);
+/** evaluate_proactive_faction_stratagems (:26321), eval/stratagems.ts. */
+export function proactiveFactionStratagems(c: AiContext, snapshot: Dict, player: number, phaseName: string): Dict {
+  return evaluateProactiveFactionStratagems(c, snapshot, player, phaseName);
 }
 
 /** _decide_movement */
@@ -821,6 +813,7 @@ export function buildMoveOrder(c: AiContext, snapshot: Dict, engaged: readonly s
 
 /** _move_order_reason */
 export function moveOrderReason(_c: AiContext, a: Dict, b: Dict, snapshot: Dict, _player: number): string {
+  void _player;
   if (a.engaged) return 'it is locked in combat — engaged units are decided first (fall back or stay)';
   const ta = gdInt(a.tier);
   const tb = gdInt(b.tier);

@@ -48,10 +48,11 @@ Show any of them with `mountPrompt` / `hud.prompt`.
 
 ## Codex prompts
 
-Faction sessions add `src/codex/<faction>.ts` and one import line in
-`src/codex/all.ts`. A module is registered with
-`registerCodexPrompts({ id, requests?(ctx, state), fromResult?(ctx, state, action, result) })`
-and can provide:
+Faction sessions add `src/codex/<faction>.ts` and list it in `CODEX_PROMPTS`
+(`src/codex/index.ts`, Z3's `CodexPrompts`: `offerOptions`, `consumes` +
+`phaseRequests`, `formationOption`). A module can also be registered at run time with
+`registerCodexPrompts({ id, requests?(ctx, state), fromResult?(ctx, state, action, result) })`,
+which can provide:
 
 - `requests`: its pending prompts, shown after the stratagem window and the
   secondary interactions, before the phase's own prompts.

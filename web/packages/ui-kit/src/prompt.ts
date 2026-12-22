@@ -28,6 +28,7 @@ import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
 import type { DiceBlockView } from './log.ts';
 import { phaseActions } from './phase-bar.ts';
+import { codexOfferOptions, codexPhaseRequests } from './codex/index.ts';
 import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
 
@@ -66,6 +67,15 @@ type AvailableFn = (ctx: EngineContext, state: State) => Dict[];
 
 const titleCase = (s: string): string => s.toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
+/** StratagemDialog cost label (StratagemDialog.gd:549-557): KA'TAH for a ka'tah card, FREE for a rule choice, the ability's cost_text, else N CP. */
+export function offerCostText(offer: Dict): string {
+  if (String(offer.kind ?? '') === 'katah') return "KA'TAH";
+  if (offer.is_ability === true) return String(offer.cost_text ?? 'Ability');
+  if (offer.rule === true) return 'FREE';
+  return `${Number(offer.cp_cost ?? 1)} CP`;
+}
+
+
 // ── sources ──────────────────────────────────────────────────────────────
 
 /** The open stratagem / event window as a StratagemDialog request (BasePhase._window_pending). */
@@ -78,22 +88,32 @@ export function windowRequest(state: State): DecisionRequest | null {
   for (const offer of (pend.offers ?? []) as Dict[]) {
     const sid = String(offer.stratagem_id ?? '');
     const name = String(offer.name ?? sid);
-    const cp = Number(offer.cp_cost ?? 0);
-    const group = `${name} · ${cp} CP`;
+    const group = `${name} · ${offerCostText(offer)}`;
     const all = ((offer.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
     for (const t of (offer.targets ?? []) as Dict[]) {
       const uid = String(t.unit_id ?? '');
       const variants = (t.variants ?? []) as Dict[];
-      const mk = (variant: string, label: string): PromptOption => ({
-        id: `${sid}|${uid}|${variant}`,
-        label,
-        detail: String(offer.effect_text ?? ''),
-        group,
-        highlight: uid ? [uid] : all,
-        action: { type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(variant ? { context: { variant_id: variant } } : {}) },
-      });
-      if (variants.length > 0) for (const v of variants) options.push(mk(String(v.id ?? ''), String(v.label ?? v.id ?? '')));
-      else options.push(mk('', String(t.label ?? (uid ? unitLabel(state, uid) : name))));
+      // mk(…, sec): a secondary choice (Main._on_window_stratagem_selected, Main.gd:16420-16446) goes in
+      // context.secondary_id; the codex prompt files (./codex/) expand their cards' secondary picks.
+      const mk = (variant: string, label: string, sec?: Dict): PromptOption => {
+        const context: Dict = {};
+        if (variant) context.variant_id = variant;
+        if (sec !== undefined) context.secondary_id = String(sec.id ?? '');
+        const secUid = sec !== undefined && state.units?.[String(sec.id ?? '')] !== undefined ? [String(sec.id)] : [];
+        return {
+          id: `${sid}|${uid}|${variant}${sec !== undefined ? `|${String(sec.id ?? '')}` : ''}`,
+          label,
+          detail: sec !== undefined && t.secondary?.prompt ? String(t.secondary.prompt) : String(offer.effect_text ?? ''),
+          group,
+          highlight: [...(uid ? [uid] : all), ...secUid],
+          action: { type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(Object.keys(context).length > 0 ? { context } : {}) },
+        };
+      };
+      const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
+      const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
+      if (codex !== null) options.push(...codex);
+      else if (variants.length > 0) for (const v of variants) options.push(mk(String(v.id ?? ''), String(v.label ?? v.id ?? '')));
+      else options.push(mk('', base));
     }
   }
   const spec = dialogById('StratagemDialog')!;
@@ -111,7 +131,10 @@ export function windowRequest(state: State): DecisionRequest | null {
 
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
-  const offers = phaseActions(ctx, state, available);
+  const all = phaseActions(ctx, state, available);
+  // Codex-only phase actions (Combat Doctrines, Howling Onslaught, unit splits, …): the per-faction prompt files (./codex/).
+  const codex = codexPhaseRequests(ctx, state, all);
+  const offers = all.filter((a) => !codex.consumed.has(String(a.type ?? '')));
   const byDialog = new Map<string, { spec: DialogSpec; use: Dict[]; decline: Dict[] }>();
   const hasBattleShock = offers.some((a) => a.type === 'BATTLE_SHOCK_TEST');
   for (const a of offers) {
@@ -123,7 +146,7 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     (spec.decline.includes(t) ? g.decline : g.use).push(a);
     byDialog.set(spec.id, g);
   }
-  const out: DecisionRequest[] = [];
+  const out: DecisionRequest[] = [...codex.requests];
   // FightPhase offers the attack assignment as a template (ASSIGN_ATTACKS_UI {unit_id}): the
   // AttackAssignmentDialog's rows x targets, with CANCEL_FIGHTER_SELECTION as its way back.
   const ui = offers.find((a) => a.type === 'ASSIGN_ATTACKS_UI');
@@ -321,8 +344,9 @@ export function requestFromEvent(ctx: EngineContext, state: State, ev: Dict, ava
 function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]: readonly string[] }): string {
   let groups = new Map<string, PromptOption[]>();
   for (const o of req.options) groups.set(o.group ?? '', [...(groups.get(o.group ?? '') ?? []), o]);
-  // One option per group (one unit per answer): a flat list labelled by the option itself.
-  if ([...groups.values()].every((g) => g.length === 1)) groups = new Map([['', req.options]]);
+  // One option per group (one unit per answer): a flat list labelled by the option itself. Not for a
+  // stratagem window: StratagemDialog always shows each card's name and cost (StratagemDialog.gd:540-557).
+  if (req.variant !== 'stratagem' && [...groups.values()].every((g) => g.length === 1)) groups = new Map([['', req.options]]);
   return [...groups.entries()]
     .map(([g, opts]) => {
       const btns = opts

@@ -15,8 +15,9 @@
 // Vector2.distance_to, the shape-aware edge/overlap tests, and the
 // is_equal_approx tie-breaks of the candidate sort (godotSortCustom).
 // Terrain (Measurement.model_overlaps_any_wall: TerrainManager walls and
-// solid_terrain_endpoint_blocker_11e) is injected: `terrainBlocks`; with
-// terrain on the board and no check given the call throws (UnportedRuleError).
+// solid_terrain_endpoint_blocker_11e) is `terrainBlocks`; by default the
+// engine's port (phases/setup/placement.ts modelOverlapsAnyWall) on the live
+// state's terrain, as Godot's TerrainManager.
 
 import { arrOf, dictOf, gdIntOf, get, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
@@ -34,7 +35,7 @@ import type { V } from '../compat/f32.ts';
 import { isEqualApprox } from '../compat/math.ts';
 import { godotSortCustom } from '../compat/sort.ts';
 import { UNIT_STATUS_NAMES } from '../state/schema.ts';
-import { UnportedRuleError } from '../phases/unported.ts';
+import { modelOverlapsAnyWall } from '../phases/setup/placement.ts';
 import { applyMortalWounds } from './mortal-wounds.ts';
 
 export const EMERGENCY_DISEMBARK_GRID_INCHES = 0.5;
@@ -264,8 +265,9 @@ export function resolveTransportDestruction(env: HookEnv, transportUnitId: strin
   const transport = dictOf(get(units, transportUnitId, {}));
   const embarkedIds = [...(arrOf(get(dictOf(get(transport, 'transport_data', {})), 'embarked_units', [])) as string[])];
   if (embarkedIds.length === 0) return { embarked_unit_ids: [], per_unit: [], total_mortal_wounds: 0, total_models_destroyed: 0, all_diffs: [] };
-  if (opts.terrainBlocks === undefined && arrOf(get(dictOf(get(board, 'board', {})), 'terrain_features', [])).length > 0) {
-    throw new UnportedRuleError('2.2 terrain', 'Measurement.model_overlaps_any_wall', 'resolveTransportDestruction needs opts.terrainBlocks on a board with terrain');
+  if (opts.terrainBlocks === undefined) {
+    // Measurement.model_overlaps_any_wall(test_model, unit_keywords) on TerrainManager's (the live state's) terrain.
+    opts = { ...opts, terrainBlocks: (m, kws) => { const p = dictOf(m.position); return modelOverlapsAnyWall(env.ctx, env.state as never, m, vec(Number(p.x), Number(p.y)), Number(get(m, 'rotation', 0.0)), kws); } };
   }
   const allDiffs: Change[] = [];
   const perUnit: Dict[] = [];
