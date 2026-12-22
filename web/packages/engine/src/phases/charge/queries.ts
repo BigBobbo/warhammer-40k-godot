@@ -20,9 +20,10 @@ import { getEffectPlusCharge, hasEffectAdvanceAndCharge, hasEffectFallBackAndCha
 import { uamState } from '../../abilities/unit.ts';
 import { engagementDeps } from '../../rules/targeting-deps.ts';
 import { createTargetingMemo } from '../../rules/visibility.ts';
-import { chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, targetWithinChargeRange, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
+import { boundedPx, chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, inEngagementRangeBounded, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
+import type { BoundedPx } from '../../rules/charge.ts';
+import { SILENT_LOGGER } from '../../engine/context.ts';
 import { alive, distIn, distPx, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, positioned, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from '../../rules/movetypes/common.ts';
-import { pxModelCache } from '../../rules/state-geometry.ts';
 import type { Dict, MoveEnv } from '../../rules/movetypes/common.ts';
 import { UnitStatus } from '../../state/schema.ts';
 
@@ -52,17 +53,17 @@ function destroyed(unit: Dict): boolean {
 /** ChargePhase._is_unit_in_engagement_range: an alive model within 2" of an alive model of a unit not owned by the CURRENT player. */
 export function unitInEngagementRange(state: State, unit: Dict, currentPlayer: number): boolean {
   const all = unitsOf(state);
-  const px = pxModelCache();
+  // The enemy models prepared once (px geometry + circumradius), far pairs skipped exactly (rules/charge.ts).
+  const enemies: Array<[Dict, BoundedPx]> = [];
+  for (const enemyId of Object.keys(all)) {
+    const enemy = all[enemyId];
+    if (get(enemy, 'owner', 0) == currentPlayer) continue;
+    for (const em of modelsOf(enemy)) if (alive(em)) enemies.push([em, boundedPx(em)]);
+  }
   for (const model of modelsOf(unit)) {
     if (!alive(model)) continue;
-    for (const enemyId of Object.keys(all)) {
-      const enemy = all[enemyId];
-      if (get(enemy, 'owner', 0) == currentPlayer) continue;
-      for (const em of modelsOf(enemy)) {
-        if (!alive(em)) continue;
-        if (inEngagementRange(model, em, ENGAGEMENT_RANGE_INCHES, px)) return true;
-      }
-    }
+    const a = boundedPx(model);
+    for (const [em, b] of enemies) if (inEngagementRangeBounded(model, a, em, b, ENGAGEMENT_RANGE_INCHES)) return true;
   }
   return false;
 }
@@ -115,10 +116,21 @@ export function canUnitCharge(env: MoveEnv, unit: Dict, currentPlayer: number): 
 
 /** ChargePhase._is_target_within_charge_range (11e: from every model of the Attached unit). */
 export function isTargetWithinChargeRange(env: MoveEnv, unitId: string, targetId: string): boolean {
-  const ok = targetWithinChargeRange(unitId, targetId, env.state);
+  return chargeRangeCheck(env, unitId, targetId).ok;
+}
+
+/**
+ * isTargetWithinChargeRange with the distance it logged. Godot measures the min distance twice
+ * (_is_target_within_charge_range_rules, then the log) and _get_eligible_targets_for_unit a third
+ * time; chargeMinDistanceToTarget is a pure read, so measure once:
+ * ok = targetWithinChargeRange = both units non-empty && d <= 12".
+ */
+function chargeRangeCheck(env: MoveEnv, unitId: string, targetId: string): { ok: boolean; d: number } {
   const d = chargeMinDistanceToTarget(unitId, targetId, env.state);
-  env.ctx.logger.info(gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
-  return ok;
+  const ok = !isEmpty(unitAt(env.state, unitId)) && !isEmpty(unitAt(env.state, targetId)) && d <= CHARGE_RANGE_INCHES;
+  // The line is formatted only for a logger that keeps it (SILENT_LOGGER drops every line: the sim's default).
+  if (env.ctx.logger !== SILENT_LOGGER) env.ctx.logger.info(gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
+  return { ok, d };
 }
 
 /** ChargePhase._get_eligible_targets_for_unit: enemy units on the board within 12" (AIRCRAFT for FLY chargers only). */
@@ -131,8 +143,9 @@ export function eligibleTargetsForUnit(env: MoveEnv, unitId: string, currentPlay
     if (get(t, 'owner', 0) == currentPlayer) continue;
     if (!unitOnBoard(t)) continue;
     if (keywordsOf(t).includes('AIRCRAFT') && !chargerFly) continue;
-    if (isTargetWithinChargeRange(env, unitId, targetId)) {
-      out[targetId] = { name: get(get(t, 'meta', {}), 'name', targetId), distance: chargeMinDistanceToTarget(unitId, targetId, env.state) };
+    const range = chargeRangeCheck(env, unitId, targetId);
+    if (range.ok) {
+      out[targetId] = { name: get(get(t, 'meta', {}), 'name', targetId), distance: range.d };
     }
   }
   return out;
