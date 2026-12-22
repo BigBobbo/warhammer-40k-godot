@@ -15,6 +15,10 @@ extends SceneTree
 #              eligible target (the window path), and ai_score(strat, p, unit,
 #              "", {"phase": <the state's phase>}) of every row x every own unit
 #              (the S-panel path: every registered row, eligible or not)
+#   abilities  SMAbilitiesA / B / C.window_offers(p, window, ctx + window_id) for
+#              every generated window ctx (+ phase_start per phase) and each
+#              offer target's ai_score(p, sid, target, window, ctx) (the
+#              datasheet ability cards decide_window_stratagem scores, :27040-27048)
 #
 # Samples: the SM test fixtures (tests/saves/sm11e_*.w40ksave, every Space
 # Marine player given all SMDetachmentsA + B detachments) and phase events of
@@ -54,6 +58,7 @@ var _frames := 0
 var _done := false
 
 var CX  # SMCodex11e.gd, loaded at run time (its dependencies name autoloads)
+var AB := {}  # "A" / "B" / "C" -> SMAbilitiesA / B / C.gd (loaded at run time)
 var _gs
 var _sm
 var _re
@@ -97,6 +102,8 @@ func _run() -> int:
 	if ai:
 		ai.enabled = false
 	CX = load("res://scripts/codex/space_marines/SMCodex11e.gd")
+	AB = {"A": load("res://scripts/codex/space_marines/SMAbilitiesA.gd"), "B": load("res://scripts/codex/space_marines/SMAbilitiesB.gd"),
+		"C": load("res://scripts/codex/space_marines/SMAbilitiesC.gd")}
 	GameConstants.edition = 11
 	_re.RNGService.test_mode_seed = TEST_SEED
 	_re.RNGService._test_seed_counter = 0
@@ -128,13 +135,19 @@ func _run() -> int:
 		var n := _bundle(b, path.get_file(), out.samples)
 		print("[SmAiScoreGoldens] %s: %d samples (%d ms)" % [path.get_file(), n, Time.get_ticks_msec() - t0])
 	out["strats"] = _strats
-	var totals := {"samples": out.samples.size(), "eligible": 0, "window_ai": 0, "panel_ai": 0, "nonzero": 0}
+	var totals := {"samples": out.samples.size(), "eligible": 0, "window_ai": 0, "panel_ai": 0, "nonzero": 0, "ability_offers": 0, "ability_ai": 0, "ability_nonzero": 0}
 	for s in out.samples:
 		for pk in s.players:
 			var pr: Dictionary = s.players[pk]
 			totals.eligible += pr.eligible.size()
 			totals.window_ai += pr.ai.size()
 			totals.panel_ai += pr.panel.size()
+			totals.ability_offers += pr.abilities.size()
+			for ab in pr.abilities:
+				totals.ability_ai += ab.scores.size()
+				for sc in ab.scores:
+					if float(sc) != 0.0:
+						totals.ability_nonzero += 1
 			for a in pr.ai:
 				if float(a.score) != 0.0:
 					totals.nonzero += 1
@@ -302,7 +315,8 @@ func _ctxs(p: int) -> Array:
 		out.append({"w": "enemy_has_shot", "ctx": {"attacker_unit_id": ne, "hit_unit_ids": [u]}})
 		out.append({"w": "enemy_has_fought", "ctx": {"attacker_unit_id": ne, "target_unit_ids": [u]}})
 		out.append({"w": "enemy_ended_move", "ctx": {"enemy_unit_id": ne, "unit_id": ne}})
-	for pw in [["fight_phase_start", "fight"], ["fight_phase_end", "fight"], ["movement_phase_end", "movement"], ["command_phase_main", "command"], ["command_phase_opponent", "command"]]:
+	for pw in [["fight_phase_start", "fight"], ["fight_phase_end", "fight"], ["movement_phase_end", "movement"], ["command_phase_main", "command"], ["command_phase_opponent", "command"],
+			["phase_start", "command"], ["phase_start", "movement"], ["phase_start", "shooting"], ["phase_start", "charge"], ["phase_start", "fight"]]:
 		out.append({"w": pw[0], "ctx": {"phase": pw[1]}})
 	return out
 
@@ -351,7 +365,23 @@ func _player(p: int) -> Dictionary:
 		for t in own:
 			scores.append(CX.ai_score(st, p, t, "", {"phase": phase}))
 		panel.append({"s": si, "kind": CX.ai_kind(st), "scores": scores})
-	return {"own": own, "phase": phase, "ctxs": ctxs, "eligible": eligible, "ai": ai, "panel": panel}
+	# Datasheet ability cards: each module's offers in each window ctx, every offer target scored.
+	var abilities: Array = []
+	for ci in ctxs.size():
+		var c: Dictionary = ctxs[ci]
+		var wctx: Dictionary = c.ctx.duplicate(true)
+		wctx["window_id"] = c.w
+		for m in ["A", "B", "C"]:
+			for o in AB[m].window_offers(p, str(c.w), wctx.duplicate(true)):
+				var sid := str(o.get("stratagem_id", ""))
+				var tids: Array = []
+				var scores: Array = []
+				for t in o.get("targets", []):
+					var tid := str(t.get("unit_id", ""))
+					tids.append(tid)
+					scores.append(AB[m].ai_score(p, sid, tid, str(c.w), wctx.duplicate(true)))
+				abilities.append({"m": m, "ctx": ci, "sid": sid, "offer": o, "targets": tids, "scores": scores})
+	return {"own": own, "phase": phase, "ctxs": ctxs, "eligible": eligible, "ai": ai, "panel": panel, "abilities": abilities}
 
 ## The S-panel heuristic's phase_name: the state's phase (AIDecisionMaker passes the current one).
 func _phase_name() -> String:
