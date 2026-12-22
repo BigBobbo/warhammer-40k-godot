@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { cloneValue, startPhase } from '@w40k/engine/core';
 import type { State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
-import { InProcessLink, Replica, Room, stateHashes } from '../src/index.ts';
+import { diffPaths, InProcessLink, Replica, Room, stateHashes } from '../src/index.ts';
 import type { RngShare } from '../src/index.ts';
 import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
@@ -75,4 +75,8 @@ test('a replica resyncs on a hash mismatch, on a refused action, and keeps follo
   assert.equal(reps[2].hash, stateHashes(room.state).state);
   for (let i = 6; i < s.length; i++) reps[Number(s[i].action.player ?? room.state.meta.active_player)].act(structuredClone(s[i].action));
   for (const p of [1, 2]) assert.equal(reps[p].hash, stateHashes(room.state).state, `P${p} at the end: ${JSON.stringify(reps[p].mismatches)} resyncs ${reps[p].resyncs} inflight ${reps[p].inFlight}`);
+});
+
+test('diffPaths lists the differing paths (replica debug)', () => {
+  assert.deepEqual(diffPaths({ a: 1, b: { c: [1, 2], d: 'x' } }, { a: 1, b: { c: [1, 3], e: true } }), ['b.c.1: 2 vs 3', 'b.d: "x" vs undefined', 'b.e: undefined vs true']);
 });

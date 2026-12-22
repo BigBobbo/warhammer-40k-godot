@@ -28,6 +28,8 @@ export interface ReplicaOptions {
   ctxFor: (state: State, rng: RngShare | null) => EngineContext;
   /** The same peer-local effect the room runs before each action. */
   localEffect?: (state: State) => void;
+  /** Keep a copy of the state after each own action and report the differing paths on a mismatch (diagnostics). */
+  debug?: boolean;
 }
 
 export interface ReplicaHooks {
@@ -42,6 +44,8 @@ export interface ReplicaHooks {
 interface Sent {
   type: string;
   hash: number;
+  /** debug: the replica's state after it */
+  state?: Dict;
 }
 
 export class Replica {
@@ -98,7 +102,7 @@ export class Replica {
     const sentCopy = structuredClone(action);
     const r = this.#local(action);
     if (r.success) {
-      this.sent.push({ type: String(action.type ?? ''), hash: this.hash });
+      this.sent.push(this.o.debug ? { type: String(action.type ?? ''), hash: this.hash, state: structuredClone(this.state) } : { type: String(action.type ?? ''), hash: this.hash });
       this.client.submit(sentCopy);
     } else {
       // A refused dispatch can keep mid-action writes (as Godot) and the local effect ran:
@@ -170,7 +174,10 @@ export class Replica {
       }
       const s = this.sent.shift()!;
       this.confirmed += 1;
-      if (!this.#needResync && (s.type !== String(r.action?.type ?? '') || s.hash !== r.hashes.state)) this.#mismatch(`our ${s.type} -> room's ${String(r.action?.type)} at ${r.seq}: hash ${s.hash} vs ${r.hashes.state}`);
+      if (!this.#needResync && (s.type !== String(r.action?.type ?? '') || s.hash !== r.hashes.state)) {
+        const where = s.state !== undefined && this.client.seq === r.seq && this.client.state !== null ? ` [${diffPaths(s.state, this.client.state).slice(0, 8).join(', ')}]` : '';
+        this.#mismatch(`our ${s.type} -> room's ${String(r.action?.type)} at ${r.seq}: hash ${s.hash} vs ${r.hashes.state}${where}`);
+      }
       return;
     }
     if (this.#needResync) return; // the resync will take the client's state
@@ -200,4 +207,15 @@ export class Replica {
     this.mismatches.push(why);
     this.#needResync = true;
   }
+}
+
+/** Paths where two JSON-like values differ (diagnostics). */
+export function diffPaths(a: unknown, b: unknown, path = ''): string[] {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const keys = new Set([...Object.keys(a as Dict), ...Object.keys(b as Dict)]);
+    return [...keys].flatMap((k) => diffPaths((a as Dict)[k], (b as Dict)[k], path === '' ? k : `${path}.${k}`));
+  }
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.flatMap((x, i) => diffPaths(x, b[i], `${path}.${i}`));
+  return [`${path}: ${JSON.stringify(a)?.slice(0, 80)} vs ${JSON.stringify(b)?.slice(0, 80)}`];
 }

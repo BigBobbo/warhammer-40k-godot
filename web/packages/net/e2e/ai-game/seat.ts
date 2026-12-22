@@ -1,0 +1,196 @@
+// One seat of an online game played by AI4's AiDriver (browser-safe; the
+// page and the Node run share it). The driver runs over a lockstep Replica
+// (src/replica.ts): its own actions are dispatched locally (the driver needs
+// synchronous results for its move chains) and sent to the room; the other
+// seat's actions arrive as room results and are replayed through the driver
+// (so its listeners — re-roll / window prompts for this seat — run as in a
+// local game). The room is the authority (human seats there: every choice
+// is an action), the NetClient keeps checking the room's hashes.
+import { startPhase } from '@w40k/engine/core';
+import type { EngineContext, State } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
+import { Phase } from '@w40k/engine/state';
+import { createEngineContext } from '@w40k/engine/engine-context';
+import type { AiData } from '@w40k/ai';
+import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
+import { AiDriver } from '@w40k/ai/driver/loop';
+import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
+import { AiDecider } from '@w40k/ai/reactive/decider';
+import type { NetClient } from '../../src/client.ts';
+import { Replica } from '../../src/replica.ts';
+import type { RngShare, ServerMessage } from '../../src/protocol.ts';
+
+type Dict = { [key: string]: any };
+export type EngineTables = Parameters<typeof createEngineContext>[0];
+
+/** AI seats: the engine asks its deciders inside actions (stratagem windows, when-drawn cards, saves). */
+export const AI_SEATS = { isAi: (): boolean => true, networked: false };
+
+export function seedsOf(rng: RngShare | null): SeedSource {
+  return rng === null ? new SeedSource() : new SeedSource({ testModeSeed: rng.testModeSeed === null ? null : BigInt(rng.testModeSeed), counter: rng.counter });
+}
+
+export interface InActionAi {
+  aiData: AiData;
+  /** Seed of the in-action deciders' AI memory: the same in the room and every replica. */
+  seed: number;
+}
+
+/**
+ * The engine context the room AND every replica run: the tables, AI seats, the
+ * room's seed source, and the in-action AI deciders (AiWindowDecider /
+ * AiDecider) over their own AI memory with the same seed everywhere. Fed the
+ * same actions in the same order (lockstep), they decide the same; after a
+ * page reload or a room restart their memory restarts and the room's answer
+ * wins (the replica resyncs).
+ */
+export function lockstepContext(tables: EngineTables, state: State, rng: RngShare | null, ai: InActionAi): EngineContext {
+  const ctx = createEngineContext(tables, { initialState: state }, { seeds: seedsOf(rng), seats: AI_SEATS, windowDecider: null });
+  const mem = createAiMemory();
+  loadConfigOverrides(mem, configLayers(ai.aiData));
+  setAiSeed(mem, ai.seed);
+  const t = tables as Dict;
+  const deps = { mem, data: ai.aiData, abilityEffects: t.abilityTables.ABILITY_EFFECTS, loadout: t.loadout, engine: ctx };
+  ctx.windowDecider = new AiWindowDecider(deps);
+  ctx.decider = new AiDecider(deps);
+  return ctx;
+}
+
+export interface AiSeatOptions {
+  seat: number;
+  client: NetClient;
+  tables: EngineTables;
+  aiData: AiData;
+  aiSeed: number;
+  /** The room's in-action deciders' seed (lockstepContext). */
+  inActionSeed: number;
+  localEffect: (s: State) => void;
+  log?: (line: string) => void;
+  debug?: boolean;
+}
+
+export class AiSeat {
+  readonly o: AiSeatOptions;
+  readonly replica: Replica;
+  readonly driver: AiDriver;
+  #waiters: Array<() => void> = [];
+  stopped = false;
+  steps = 0;
+  lastOutcome = '';
+  readonly ring: string[] = [];
+
+  constructor(o: AiSeatOptions) {
+    this.o = o;
+    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed }), localEffect: o.localEffect, debug: o.debug });
+    const mem = createAiMemory();
+    loadConfigOverrides(mem, configLayers(o.aiData));
+    setAiSeed(mem, o.aiSeed);
+    const tables = o.tables as Dict;
+    this.driver = new AiDriver({
+      engine: this.replica.ctx,
+      state: this.replica.state,
+      mem,
+      data: o.aiData,
+      abilityEffects: tables.abilityTables.ABILITY_EFFECTS,
+      loadout: tables.loadout,
+      isAi: (p) => p === o.seat,
+      dispatch: (a) => this.replica.dispatch(a as Dict),
+      installDecider: false,
+      // GameState.create_snapshot(): the AI reads a copy (its queries resolve loadout memos in place)
+      snapshotMode: 'clone',
+      log: (line: string) => {
+        this.ring.push(line);
+        if (this.ring.length > 40) this.ring.shift();
+        o.log?.(line);
+      },
+    });
+    this.replica.hooks.replay = (a) => void this.driver.submit(a);
+    this.replica.hooks.start = () => this.driver.start();
+    this.replica.hooks.resynced = () => {
+      // queued reactive submits were computed on the speculative state: drop them, and the
+      // AI-01 "answer in flight" marker that waits for one of them
+      this.driver.deferred.length = 0;
+      this.driver.mem.driver.ai01Answer = {};
+    };
+  }
+
+  /** Feed from NetClient.onMessage. */
+  onMessage(msg: ServerMessage): void {
+    this.replica.onMessage(msg);
+    const w = this.#waiters;
+    this.#waiters = [];
+    for (const f of w) f();
+  }
+
+  gameEnded(): boolean {
+    const s = this.o.client.state;
+    return this.o.client.gameOver !== null || s?.meta?.game_ended === true;
+  }
+
+  #next(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const t = setTimeout(resolve, ms);
+      this.#waiters.push(() => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+  }
+
+  /** Play this seat until the game ends (or stop()). */
+  async run(): Promise<void> {
+    // the room starts the game (START_GAME result): nothing to decide before it
+    while (!this.stopped && this.o.client.seq < 1) await this.#next(500);
+    while (!this.stopped && !this.gameEnded()) {
+      if (this.replica.inFlight > 0) {
+        await this.#next(1000);
+        continue;
+      }
+      let acted = false;
+      try {
+        if (this.driver.deferred.length > 0) {
+          this.driver.drainDeferred();
+          acted = true;
+        } else if (this.#rollOff()) {
+          acted = true;
+        } else {
+          const out = this.driver.evaluateAndAct();
+          this.lastOutcome = out;
+          acted = out === 'acted' || out === 'deferred';
+        }
+      } catch (e) {
+        const line = `AiSeat P${this.o.seat}: driver threw ${e instanceof Error ? (e.stack ?? e.message).split('\n').slice(0, 4).join(' | ') : String(e)} — resync`;
+        this.ring.push(line);
+        this.o.log?.(line);
+        this.replica.resync();
+      }
+      this.steps += 1;
+      if (acted) await new Promise((r) => setTimeout(r, 0));
+      else await this.#next(500);
+    }
+  }
+
+  /**
+   * Roll-offs: Godot's AI stands aside when a human is seated (AIPlayer._ai_suppressed_for_roll_off)
+   * and the human presses the roll-off button. Each page's driver knows only its own seat, so the
+   * page presses the button for its seat (the engine's offered action) when its seat is active.
+   */
+  #rollOff(): boolean {
+    const st = this.replica.state;
+    const phase = Number(st.meta?.phase);
+    if (phase !== Phase.ROLL_OFF && phase !== Phase.FIRST_TURN_ROLLOFF) return false;
+    if (Number(st.meta?.active_player) !== this.o.seat) return false;
+    const a = this.driver.available()[0];
+    if (a === undefined) return false;
+    this.o.log?.(`AiSeat P${this.o.seat}: roll-off button: ${String(a.type)}`);
+    this.driver.submit({ ...a, player: this.o.seat });
+    return true;
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const f of this.#waiters) f();
+  }
+}
+
+export { startPhase };
