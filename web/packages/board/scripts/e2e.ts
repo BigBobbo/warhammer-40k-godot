@@ -714,6 +714,22 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(last === 'CLEAR_ALL_ASSIGNMENTS' && (await pending()).length === 0, 'Clear: CLEAR_ALL_ASSIGNMENTS, nothing aimed');
   }
 
+  // Phase 5: the shooter's "instead of shooting" actions (ShootingController Perform Action) — cf_g01 R3 P1, Plunder
+  {
+    await live('live=smokescreen&auto=0');
+    const PU = 'U_CUSTODIAN_GUARD_D';
+    await clickUnit(PU);
+    await press('SELECT_SHOOTER', PU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const pa = page.locator('#perform-action');
+    check((await pa.count()) === 1 && ((await pa.textContent()) ?? '').startsWith('Plunder ') && (await pa.getAttribute('title')) === 'Give up shooting to perform a secondary mission action', `Perform Action: "${await pa.textContent()}"`);
+    check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'true', 'Start Action: shown as not available while the engine\'s ActionsManager is unported');
+    await page.screenshot({ path: join(out, `board-p5-perform-action${SFX}.png`), fullPage: true });
+    await pa.click();
+    const r = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; }, PU);
+    check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(

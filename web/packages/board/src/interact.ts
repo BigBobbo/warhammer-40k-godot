@@ -1728,6 +1728,24 @@ export class BoardUI {
     return out.join('');
   }
 
+  /** The active shooter gives up shooting for an action: Perform Action (secondary mission), Start Action (11e, 16.01), Burn Objective. */
+  #shootingActionsHtml(shooter: string): string {
+    let b: F.ShootingActionButtons;
+    try {
+      b = F.shootingActionButtons(this.session.ctx, this.state, shooter);
+    } catch (err) {
+      console.warn('[board] shooting action options failed', err);
+      return '';
+    }
+    const btn = (a: Dict, label: string, title: string, id: string): string => `<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}" data-unit="${esc(shooter)}" id="${id}" title="${esc(title)}">${esc(label)}</button>`;
+    const parts: string[] = [];
+    if (b.perform) parts.push(btn(b.perform.action, b.perform.label, 'Give up shooting to perform a secondary mission action', 'perform-action'));
+    b.start.forEach((s, i) => parts.push(btn(s.action, s.label, s.description || '11e Action (16.01): give up shooting to start an action. The unit cannot charge this turn; the action completes at the end of your turn.', `start-action-${i}`)));
+    if (b.burn) parts.push(btn(b.burn.action, b.burn.label, 'Give up shooting and charging to burn a controlled objective', 'burn-objective'));
+    if (parts.length === 0 && !b.blocked) return '';
+    return `<div id="shoot-actions" data-unit="${esc(shooter)}" data-blocked="${b.blocked ? 'true' : 'false'}"><b>Instead of shooting</b> ${parts.join(' ')}${b.blocked ? ` <span class="na" title="${esc(b.blocked)}">Start Action: not available yet (the engine's ActionsManager is not ported)</span>` : ''}</div>`;
+  }
+
   /** The units the Ork player can plant the Waaagh! Banner with now: ringed (click one for its panel). */
   #bannerRings(): void {
     const svg = this.opts.board.querySelector('svg');
@@ -1845,6 +1863,7 @@ export class BoardUI {
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
+        out.push(this.#shootingActionsHtml(this.selected));
       }
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {

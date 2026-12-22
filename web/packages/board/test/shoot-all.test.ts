@@ -38,3 +38,15 @@ test('autoShootPlan: a unit that has shot is no longer in the plan', () => {
   const after = F.autoShootPlan(s.ctx, s.state, availableActionsFor(s.ctx, s.state).actions);
   assert.ok(!after.some((e) => e.unitId === first.unitId), JSON.stringify(after.map((e) => e.unitId)));
 });
+
+test('shootingActionButtons: Perform Action (the best secondary-mission action) for the shooter; unported queries reported, not thrown', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'smokescreen'), { seats: 'human' });
+  const b = F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_D');
+  assert.ok(b.perform, 'Plunder offered');
+  assert.equal(b.perform!.action.type, 'PERFORM_SECONDARY_ACTION');
+  assert.equal(b.perform!.action.payload.mission_id, 'plunder');
+  assert.match(b.perform!.label, /^Plunder .*\(5 VP\)$/);
+  assert.match(b.blocked, /ActionsManager\.get_startable_actions/, 'the 11e Start Action query is not ported yet');
+  assert.equal(b.burn, null, 'not a Scorched Earth mission');
+  assert.equal(F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_A').perform, null);
+});

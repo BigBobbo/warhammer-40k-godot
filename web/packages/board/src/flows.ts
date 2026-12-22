@@ -240,6 +240,46 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
   return { action: { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } }, message: '', tone: '' };
 }
 
+/** The active shooter's non-shooting options (ShootingController's Perform Action / Start Action / Burn Objective buttons). */
+export interface ShootingActionButtons {
+  /** the best secondary-mission action (highest VP): PERFORM_SECONDARY_ACTION */
+  perform: { action: Dict; label: string } | null;
+  /** 11e actions it can start instead of shooting (16.01): START_ACTION each */
+  start: Array<{ action: Dict; label: string; description: string }>;
+  /** an engine query that is not ported yet (UnportedRuleError), '' = none */
+  blocked: string;
+  /** Scorched Earth: the best burnable objective: BURN_OBJECTIVE */
+  burn: { action: Dict; label: string } | null;
+}
+
+/**
+ * _update_perform_action_button / _update_start_action_button / _update_burn_objective_button for `shooterId`
+ * (the phase's _get_secondary_action_options, get_startable_11e_actions, _get_burn_objective_options), on a copy.
+ */
+export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId: string): ShootingActionButtons {
+  const out: ShootingActionButtons = { perform: null, start: [], blocked: '', burn: null };
+  if (shooterId === '') return out;
+  const sp = shootingFor(ctx, structuredClone(state) as never, null) as unknown as { [k: string]: (id: string) => Dict[] };
+  const query = (name: string): Dict[] => {
+    try {
+      return sp[name](shooterId) ?? [];
+    } catch (err) {
+      if ((err as { name?: string }).name !== 'UnportedRuleError') throw err;
+      out.blocked = out.blocked || String((err as Error).message);
+      return [];
+    }
+  };
+  const best = (opts: Dict[], key: string): Dict | null => opts.reduce<Dict | null>((b, o) => (b === null || Number(o[key] ?? 0) > Number(b[key] ?? 0) ? o : b), null);
+  const perform = best(query('secondaryActionOptions'), 'vp_value');
+  if (perform) out.perform = { label: String(perform.description ?? 'Perform Action'), action: { type: 'PERFORM_SECONDARY_ACTION', actor_unit_id: shooterId, payload: { action_name: perform.action_name ?? '', location: perform.location ?? '', mission_id: perform.mission_id ?? '' } } };
+  if (Number(state.meta?.edition ?? 11) >= 11) {
+    out.start = query('startable11eActions').map((a) => ({ label: `Start Action: ${String(a.name ?? 'Action')}`, description: String(a.description ?? ''), action: { type: 'START_ACTION', actor_unit_id: shooterId, payload: { action_id: String(a.id ?? '') } } }));
+  }
+  const burn = best(query('burnObjectiveOptions'), 'burn_vp');
+  if (burn) out.burn = { label: `BURN ${String(burn.objective_id)} (${burn.zone === 'no_mans_land' ? 'NML' : 'Enemy DZ'}, +${Number(burn.burn_vp ?? 0)} VP)`, action: { type: 'BURN_OBJECTIVE', actor_unit_id: shooterId, objective_id: burn.objective_id, burn_vp: burn.burn_vp ?? 0 } };
+  return out;
+}
+
 /** One unit of "Shoot All Remaining": every ranged weapon in range at its nearest eligible target. */
 export interface AutoShootEntry {
   unitId: string;
