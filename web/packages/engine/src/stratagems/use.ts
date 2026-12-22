@@ -28,7 +28,7 @@ import {
   resolveCoreId,
 } from './registry.ts';
 import type { Dict, State, UsageRecord } from './registry.ts';
-import { baseCpCost, canUseStratagem, codexHandles, codexStratagemOverride, lordOfDeceitCpIncrease, swCpDiscount } from './validate.ts';
+import { baseCpCost, canUseStratagem, codexHandles, codexStratagemOverride, lordOfDeceitCpIncrease, orkCpDiscount, smHonourOrDeathDiscount, smLaurelsDiscount, smTeleportHomerDiscount, swAbilityCpDiscount, swCpDiscount } from './validate.ts';
 
 export interface UseResult {
   success: boolean;
@@ -55,20 +55,30 @@ export function expiryFor(strat: Dict): string {
   return expires;
 }
 
-function codexResult(r: unknown): UseResult {
+/**
+ * A codex use() / use_rule_offer() answer. The Godot codex modules write
+ * their effects in place (OrkDetachments11e._apply -> PhaseManager
+ * .apply_state_changes, …) and also return them as `diffs` for the action
+ * result; here the returned diffs are applied as that in-place write
+ * ('mid_action') so a follow-up or re-offer reads them, and returned for the
+ * result as before (set ops: idempotent).
+ */
+function codexResult(tx: Tx, r: unknown): UseResult {
   const d = isDict(r) ? r : {};
-  return { ...d, success: !!get(d, 'success', false), diffs: get<Change[]>(d, 'diffs', []) } as UseResult;
+  const res = { ...d, success: !!get(d, 'success', false), diffs: get<Change[]>(d, 'diffs', []) } as UseResult;
+  if (res.success && res.diffs.length > 0) tx.apply('mid_action', res.diffs);
+  return res;
 }
 
 /** StratagemManager.use_stratagem(player, id, target, context). */
 export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: number, stratagemIdIn: string, targetUnitId = '', context: Dict = {}): UseResult {
-  const e = env(ctx, state);
+  const e = { ...env(ctx, state), tx };
   // Datasheet-ability cards (Ork / Custodes / SW / SM B / SM C / SM A) — 0 CP, the module's own use().
-  if (ctx.codex.any('handles_id', e, stratagemIdIn)) return codexResult(ctx.codex.first('use', e, player, stratagemIdIn, targetUnitId, context));
+  if (ctx.codex.any('handles_id', e, stratagemIdIn)) return codexResult(tx, ctx.codex.first('use', e, player, stratagemIdIn, targetUnitId, context));
   const stratagemId = resolveCoreId(ctx, state, stratagemIdIn);
   // Detachment-rule / enhancement offers (Ork, Custodes, SW, SM B; SM A by prefix) — free.
   if (ctx.codex.any('is_rule_offer_id', e, stratagemId) || stratagemId.startsWith('sm11e_rule_')) {
-    return codexResult(ctx.codex.first('use_rule_offer', e, player, stratagemId, targetUnitId, context));
+    return codexResult(tx, ctx.codex.first('use_rule_offer', e, player, stratagemId, targetUnitId, context));
   }
   const v = canUseStratagem(ctx, state, player, stratagemId, targetUnitId, context);
   if (!v.can_use) return { success: false, error: v.reason, diffs: [] };
@@ -82,23 +92,20 @@ export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: n
     cost = Math.max(cost - 1, 0);
     tx.apply('mid_action', ctx.codex.each('swift_ruin_record', e, player));
   }
-  const discount = (...args: [number, string, string]): number => {
-    const r = ctx.codex.first('stratagem_cp_discount', e, ...args) as unknown;
-    return typeof r === 'number' ? r : isDict(r) ? Number(get(r, 'discount', 0)) : 0;
-  };
+  // The per-target codex discounts, each module at its own Godot site (StratagemManager.gd:1364-1410).
   if (targetUnitId !== '' && cost > 0) {
-    const d = discount(player, gdStr(get(strat, 'name', '')), targetUnitId); // Ork TRAMPLASQUIG CHARGE
+    const d = orkCpDiscount(ctx, state, gdStr(get(strat, 'name', '')), targetUnitId); // Ork TRAMPLASQUIG CHARGE :1366
     if (d > 0) cost = Math.max(cost - d, 0);
   }
-  if (targetUnitId !== '' && cost > 0 && discount(player, '', targetUnitId) > 0) {
-    // SW ANCIENT TACTICIAN
+  if (targetUnitId !== '' && cost > 0 && swAbilityCpDiscount(ctx, state, player, targetUnitId) > 0) {
+    // SW ANCIENT TACTICIAN :1371-1373
     cost = Math.max(cost - 1, 0);
-    tx.apply('mid_action', ctx.codex.each('record_cp_discount', e, player, targetUnitId, gdStr(get(strat, 'name', stratagemId))));
+    tx.apply('mid_action', ctx.codex.each('sw_ability_record_cp_discount', e, player, targetUnitId, gdStr(get(strat, 'name', stratagemId))));
   }
-  if (targetUnitId !== '' && cost > 0 && discount(player, stratagemId, targetUnitId) > 0) {
-    // SM TELEPORT HOMER
+  if (targetUnitId !== '' && cost > 0 && smTeleportHomerDiscount(ctx, state, player, stratagemId, targetUnitId) > 0) {
+    // SM TELEPORT HOMER :1375-1377 (Godot applied the record itself)
     cost = Math.max(cost - 1, 0);
-    tx.apply('mid_action', ctx.codex.each('record_cp_discount', e, player, targetUnitId, ''));
+    tx.apply('mid_action', ctx.codex.each('sm_ability_a_record_cp_discount', e, player, targetUnitId));
   }
   if (targetUnitId !== '') cost += lordOfDeceitCpIncrease(state, player, targetUnitId);
   const ov = codexStratagemOverride(ctx, state, player, stratagemId, targetUnitId);
@@ -108,16 +115,17 @@ export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: n
   }
   const sw = swCpDiscount(ctx, state, player, stratagemId, targetUnitId);
   if (Object.keys(sw).length > 0 && cost > 0) {
+    // SW Countercharge :1396-1399
     cost = Math.max(0, cost - Number(get(sw, 'discount', 0)));
-    diffs.push(...ctx.codex.each('record_cp_discount', e, player, targetUnitId, '')); // SWDetachments11e.record_cp_discount -> diffs
+    diffs.push(...(ctx.codex.concat('sw_detachment_record_cp_discount', e, sw) as Change[]));
   }
-  const smB = discount(player, stratagemId, targetUnitId);
-  if (smB > 0 && cost > 0) {
-    // SM Laurels of Vigilance
-    cost = Math.max(0, cost - smB);
-    diffs.push(...ctx.codex.each('record_cp_discount', e, player, targetUnitId, '')); // SMDetachmentsB.record_cp_discount -> diffs
+  const smB = smLaurelsDiscount(ctx, state, player, stratagemId, targetUnitId);
+  if (Object.keys(smB).length > 0 && cost > 0) {
+    // SM Laurels of Vigilance :1401-1405
+    cost = Math.max(0, cost - Number(get(smB, 'discount', 0)));
+    diffs.push(...(ctx.codex.concat('sm_detachment_record_cp_discount', e, smB) as Change[]));
   }
-  if (cost > 0 && discount(player, stratagemId, targetUnitId) > 0) cost = Math.max(0, cost - 1); // SM Honour or Death
+  if (cost > 0 && smHonourOrDeathDiscount(ctx, state, player, stratagemId, targetUnitId) > 0) cost = Math.max(0, cost - 1); // SM Honour or Death :1407-1409
 
   const current = playerCp(state, player);
   const newCp = current - cost;

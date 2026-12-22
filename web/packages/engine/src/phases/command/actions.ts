@@ -1,0 +1,76 @@
+// CommandPhase.get_available_actions (CommandPhase.gd:460-725): what the
+// active player may do now (the AI reads it). Non-codex rows are ported; the
+// Space Marines rows come from the codex hook `command_actions`
+// (SWArmyRules11e / SWDetachments11e). The FactionAbilityManager rows (Waaagh!,
+// Da Boss Is Watchin', Waaagh! Banner, Loot, Taktiks, Da Kaptin, Grab and
+// Bash), UNLEASH THE LIONS and Psychic Veil are Phase 3 (Z1 / Z2 / Z4): they
+// are not offered until their bodies are ported.
+
+import type { EngineContext, State } from '../../core/registry.ts';
+import { canUseStratagem } from '../../stratagems/validate.ts';
+import { dictOf, get, gdStr } from '../../missions/util.ts';
+import { currentPlayer } from '../base.ts';
+import { L } from './local.ts';
+import { commandMissionsOf } from './missions-port.ts';
+import { unitOf } from './queries.ts';
+
+type Dict = { [key: string]: any };
+
+export function commandAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  const actions: Dict[] = [];
+  const player = currentPlayer(state);
+  const loc = L(state);
+
+  if (loc._awaiting_reroll_decision) {
+    const pend = dictOf(loc._reroll_pending_roll);
+    const name = gdStr(get(pend, 'unit_name', loc._reroll_pending_unit_id));
+    actions.push({
+      type: 'USE_COMMAND_REROLL',
+      unit_id: loc._reroll_pending_unit_id,
+      description: `Command Re-roll battle-shock for ${name} (rolled ${gdStr(get(pend, 'roll_total', 0))} vs Ld ${gdStr(get(pend, 'leadership', 0))})`,
+      player,
+    });
+    actions.push({ type: 'DECLINE_COMMAND_REROLL', unit_id: loc._reroll_pending_unit_id, description: `Decline re-roll for ${name}`, player });
+    return actions;
+  }
+
+  for (const raw of loc._units_needing_test) {
+    const unitId = gdStr(raw);
+    if (loc._units_tested.includes(unitId)) continue;
+    const unit = unitOf(state, unitId);
+    const meta = dictOf(get(unit, 'meta', {}));
+    const name = gdStr(get(meta, 'name', unitId));
+    const ld = get(dictOf(get(meta, 'stats', {})), 'leadership', 7);
+    actions.push({ type: 'BATTLE_SHOCK_TEST', unit_id: unitId, description: `Battle-shock test for ${name} (Ld ${gdStr(ld)})`, player });
+    if (canUseStratagem(ctx, state, player, 'insane_bravery', unitId).can_use) {
+      actions.push({ type: 'USE_STRATAGEM', stratagem_id: 'insane_bravery', target_unit_id: unitId, description: `INSANE BRAVERY on ${name} (1 CP - auto-pass battle-shock)`, player });
+    }
+  }
+
+  const missions = commandMissionsOf(ctx);
+  if (missions.is_initialized(ctx, state, player) && !missions.is_fixed_mode(ctx, state, player)) {
+    const active = missions.get_active_missions(ctx, state, player);
+    if (loc._newly_drawn_missions.length > 0 && missions.get_deck_size(ctx, state, player) > 0) {
+      const cp = Number(get(dictOf(get(dictOf(get(state, 'players', {})), String(player), {})), 'cp', 0));
+      if (cp >= 1) {
+        active.forEach((mission, i) => {
+          const id = gdStr(get(mission, 'id', ''));
+          if ((loc._newly_drawn_missions as unknown[]).some((d) => gdStr(get(d, 'id', '')) === id)) {
+            actions.push({ type: 'REPLACE_SECONDARY_MISSION', mission_index: i, description: `Replace ${gdStr(get(mission, 'name', '?'))} (back to deck, draw new — 1 CP)`, player });
+          }
+        });
+      }
+    }
+    if (active.length > 0 && canUseStratagem(ctx, state, player, 'new_orders').can_use && missions.get_deck_size(ctx, state, player) > 0) {
+      active.forEach((mission, i) => {
+        actions.push({ type: 'USE_NEW_ORDERS', mission_index: i, description: `New Orders: discard ${gdStr(get(mission, 'name', '?'))} and draw new (1 CP)`, player });
+      });
+    }
+  }
+
+  // Codex: Space Marines (11e) COMBAT DOCTRINES + Howling Onslaught.
+  actions.push(...(ctx.codex.concat('command_actions', { ctx, state }, player) as Dict[]));
+
+  actions.push({ type: 'END_COMMAND', description: 'End Command Phase', player });
+  return actions;
+}

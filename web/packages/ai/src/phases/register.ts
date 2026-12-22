@@ -13,6 +13,7 @@ import { commandPlugin } from './command.ts';
 import { scoringPlugin } from './scoring.ts';
 
 // --- AI3 (movement) import slot
+import { movementPlugin } from './movement-plugin.ts';
 
 // --- AI1 (shooting) import slot
 
@@ -30,6 +31,7 @@ export function registerAll(): void {
   registerPhasePlugin(scoringPlugin);
 
   // --- AI3 (movement) call slot
+  registerPhasePlugin(movementPlugin);
 
   // --- AI1 (shooting) call slot
 
