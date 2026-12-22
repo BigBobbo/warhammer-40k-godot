@@ -9,20 +9,10 @@
   "at": 5,
   "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
  },
- "charge_congestion": {
-  "outcome": "blocked",
-  "at": 3,
-  "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for FIGHT: Y6 (FightPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
- },
  "custodian_charge_congested_ovals": {
   "outcome": "blocked",
-  "at": 4,
-  "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for FIGHT: Y6 (FightPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
- },
- "fight_self_targeting": {
-  "outcome": "blocked",
-  "at": 2,
-  "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for FIGHT: Y6 (FightPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
+  "at": 6,
+  "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for SCORING: Y1 (ScoringPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
  },
  "horde_movement": {
   "outcome": "blocked",
