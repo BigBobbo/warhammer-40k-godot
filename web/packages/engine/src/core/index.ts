@@ -17,6 +17,7 @@ export type {
   Validation,
 } from './registry.ts';
 export { Tx } from './tx.ts';
+export { stateEpoch, bumpStateEpoch, trackState, isTrackedState } from './epoch.ts';
 export type { AppliedBatch, BatchSource, TxObserver } from './tx.ts';
 export * as queries from './queries.ts';
 export { addActionToPhaseLog, commitPhaseLogToHistory } from './history.ts';
@@ -40,5 +41,5 @@ export {
   PHASE_SCOPED_UNIT_FLAGS,
 } from './phase-machine.ts';
 export { orderedTurnEndingHooks, runTurnEndingHooks } from './hooks.ts';
-export { dispatch, startPhase, undo } from './pipeline.ts';
+export { dispatch, endOfFrame, startPhase, undo } from './pipeline.ts';
 export type { DispatchResult, DispatchFailure, DispatchObserver, DispatchOptions } from './pipeline.ts';

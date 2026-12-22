@@ -468,7 +468,11 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       rep.leavingLocal = 'unavailable';
       if (postL) {
         const warm = cloneValue(postL);
-        const lEntry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
+        // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
+        // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
+        // segment entered from a phase with no handler (entryDecisionCursor).
+        const lEntry0: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
+        const lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
         const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
         const wrep = newReport(source, 'engine');
         let cutLocal: State['phase_state'] | null = null;

@@ -20,6 +20,7 @@
 //     src/data/army/listbuild/sm-detachments-a.ts (the army loader calls it);
 //     the hook delegates to it.
 
+import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { playerDetachmentKeys, playerDetachments } from '../../data/army/army-detachments.ts';
 import { applyListBuild as listBuildA } from '../../data/army/listbuild/sm-detachments-a.ts';
@@ -1067,8 +1068,8 @@ export function registerSmDetachmentsA(codex: CodexHooks): CodexHooks {
   codex.register('on_command_phase_end', (env, player) => onCommandPhaseEnd(env, player), `${S}.on_command_phase_end`);
   codex.register('on_movement_phase_end', (env, player) => onMovementPhaseEnd(env, player), `${S}.on_movement_phase_end`);
   codex.register('window_offers', (env, player, windowId, ctx) => windowOffers(env, player, windowId, ctx), `${S}.window_offers`);
-  codex.register('phase_start_entries', (env, phase) => phaseStartEntries(env, phase), `${S}.phase_start_entries`);
+  codex.register('phase_start_entries', (env, phase, existing) => phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
   // StratagemManager.gd:1347: every remaining sm11e_rule_ id comes here (Narthecis is SMDetachmentsB's, called first).
-  codex.register('use_rule_offer', (env, player, sid, target, ctx) => (sid.startsWith(RULE_PREFIX) ? useRuleOffer(env, player, sid, target, ctx) : undefined), `${S}.use_rule_offer`);
+  codex.register('use_rule_offer', (env, player, sid, target, ctx) => (sid.startsWith(RULE_PREFIX) ? selfApplied(useRuleOffer(env, player, sid, target, ctx)) : undefined), `${S}.use_rule_offer`);
   return codex;
 }

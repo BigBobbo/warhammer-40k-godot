@@ -39,6 +39,8 @@ import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDri
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
+import { AiDecider } from '../reactive/decider.ts';
+import { guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -70,6 +72,19 @@ export interface DriverOptions {
   observer?: DispatchObserver;
   /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
   maxSteps?: number;
+  /**
+   * Install the AI's in-action Decider (src/reactive/decider.ts, e.g. the
+   * SecondaryMissionManager when-drawn interaction that drawMissionsToHand asks
+   * inside the draw) as engine.decider when the engine has none. Default true;
+   * false leaves engine.decider untouched.
+   */
+  installDecider?: boolean;
+  /**
+   * GameState.create_snapshot() (src/driver/snapshot.ts): 'view' (default) hands deciders the
+   * live state, 'clone' a structuredClone as Godot does, 'check' a guard view that throws on any
+   * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
+   */
+  snapshotMode?: SnapshotMode;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -101,6 +116,11 @@ export class AiDriver implements ScoutDriver {
     this.engine = o.engine;
     this.state = o.state;
     this.isAi = o.isAi ?? ((p) => this.engine.seats.isAi(p));
+    // AIPlayer._on_secondary_requires_interaction & co.: Godot's AI answers these inside the
+    // action; the engine asks ctx.decider (one per engine context, sharing this driver's memory).
+    if (o.installDecider !== false && (this.engine.decider === null || this.engine.decider === undefined)) {
+      this.engine.decider = new AiDecider({ mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine: this.engine, isAi: this.isAi, log: o.log });
+    }
     registerAll();
   }
 
@@ -115,8 +135,15 @@ export class AiDriver implements ScoutDriver {
     return this.o.mem;
   }
 
+  /** Bumped whenever the live state may change (every dispatch, phase start): snapshot staleness. */
+  #epoch = 0;
+
   snapshot(): Dict {
-    return structuredClone(this.state) as Dict;
+    const mode = this.o.snapshotMode ?? 'view';
+    if (mode === 'view') return this.state as Dict;
+    if (mode === 'clone') return structuredClone(this.state) as Dict;
+    patchStructuredCloneForGuards();
+    return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
   }
 
   available(): Dict[] {
@@ -158,6 +185,7 @@ export class AiDriver implements ScoutDriver {
 
   /** Start play in meta.phase (new game / loaded state): PhaseManager enters it. */
   start(): void {
+    this.#epoch += 1;
     this.#handleEvents(startPhase(this.engine, this.state, { observer: this.o.observer }));
   }
 
@@ -167,6 +195,8 @@ export class AiDriver implements ScoutDriver {
     this.o.beforeSubmit?.(this.state);
     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
     this.submitted += 1;
+    // The state may have changed unless the action was refused before the phase processed it.
+    if (r.success || !(r.failure === 'invalid' || r.failure === 'no_handler' || r.failure === 'unported_action')) this.#epoch += 1;
     const out: SubmitResult = { success: r.success, error: r.error, errors: r.errors, result: (r.result ?? {}) as Dict, dispatch: r };
     if (r.success) this.accepted += 1;
     this.o.onSubmit?.(action, out);
@@ -186,7 +216,9 @@ export class AiDriver implements ScoutDriver {
         onPhaseChangedResets(this.mem);
       } else if (ev.type === 'decision_required') {
         const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
-        if (h !== null) h(this, ev.player, ev.data as Dict);
+        // Godot's signals pass the player as an argument; most engine events carry it only on the
+        // event (data has no `player`), so the handlers read it from data with the event's as default.
+        if (h !== null) h(this, ev.player, { player: ev.player, ...(ev.data as Dict) });
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
       }
@@ -353,6 +385,9 @@ export class AiDriver implements ScoutDriver {
     }
     decision.player = player;
     if (Object.hasOwn(decision, '_ai_player_override')) decision.player = gdInt(decision._ai_player_override);
+    // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
+    // export / the M1 game record's `decisions`) and the action-log entry, before routing.
+    this.#recordDecision(player, phase, snapshot, decision);
     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
     delete decision._ai_thinking_steps;
     delete decision._ai_decision_records;
@@ -363,6 +398,30 @@ export class AiDriver implements ScoutDriver {
     if (!result.success) this.#onFailure(player, decision, result, snapshot);
     else this.#onSuccess(player, decision, result);
     return 'acted';
+  }
+
+  /** AIPlayer.gd:2349-2380: the decision batch (ring of maxDecisionRecordBatches) and _append_action_log. */
+  #recordDecision(player: number, phase: number, snapshot: Dict, decision: Dict): void {
+    const d = this.mem.driver;
+    const records = get(decision, '_ai_decision_records', []);
+    if (Array.isArray(records) && records.length > 0) {
+      const meta = get(snapshot, 'meta', {}) as Dict;
+      d.allDecisionRecords.push({
+        round: get(meta, 'battle_round', get(snapshot, 'battle_round', 1)),
+        phase_name: (PHASE_DISPLAY_NAMES[phase] ?? 'unknown').toLowerCase(),
+        player,
+        records,
+        thinking_steps: get(decision, '_ai_thinking_steps', []),
+        actions: [{ type: get(decision, 'type', ''), description: get(decision, '_ai_description', '') }],
+      });
+      d.decisionBatchesTotal += 1;
+      // MEM-4: bound retained batches (oldest drop first)
+      while (d.allDecisionRecords.length > d.maxDecisionRecordBatches) {
+        d.allDecisionRecords.shift();
+        d.decisionRecordsDropped += 1;
+      }
+    }
+    appendActionLog(d, { phase, action_type: get(decision, 'type', ''), description: get(decision, '_ai_description', String(get(decision, 'type', 'unknown'))), player });
   }
 
   #onSuccess(player: number, decision: Dict, result: SubmitResult): void {
@@ -548,6 +607,22 @@ export class AiDriver implements ScoutDriver {
     const over = this.gameOver();
     const winner = over ? Number(this.state.meta?.winner ?? this.state.meta?.game_winner ?? 0) : null;
     return { stopped: over ? 'game_over' : 'max_steps', steps, submitted: this.submitted, accepted: this.accepted, winner };
+  }
+}
+
+/** AIPlayer.PHASE_DISPLAY_NAMES (:3793). */
+const PHASE_DISPLAY_NAMES: Readonly<Record<number, string>> = {
+  [Phase.FORMATIONS]: 'Formations', [Phase.DEPLOYMENT]: 'Deployment', [Phase.SCOUT]: 'Scout Moves', [Phase.ROLL_OFF]: 'Roll-Off',
+  [Phase.FIRST_TURN_ROLLOFF]: 'First-Turn Roll-Off', [Phase.COMMAND]: 'Command', [Phase.MOVEMENT]: 'Movement', [Phase.SHOOTING]: 'Shooting',
+  [Phase.CHARGE]: 'Charge', [Phase.FIGHT]: 'Fight', [Phase.SCORING]: 'Scoring', [Phase.MORALE]: 'Morale',
+};
+
+/** AIPlayer._append_action_log(entry): push, then drop the oldest beyond _max_action_log_entries. */
+export function appendActionLog(d: AiMemory['driver'], entry: Dict): void {
+  d.actionLog.push(entry);
+  while (d.actionLog.length > d.maxActionLogEntries) {
+    d.actionLog.shift();
+    d.turnStartLogIndex = Math.max(0, d.turnStartLogIndex - 1);
   }
 }
 

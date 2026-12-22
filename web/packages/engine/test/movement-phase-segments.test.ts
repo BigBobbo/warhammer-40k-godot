@@ -31,7 +31,7 @@ import { recordedMissions } from './support/recorded-missions.ts';
 type Obj = { [key: string]: any };
 
 const DIR = new URL('./fixtures/replay/', import.meta.url);
-const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
+const CF = readdirSync(fileURLToPath(DIR)).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 const load = (f: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(f, DIR))) as Obj, f);
 const UI: SegmentOptions = { beforeAction: (s) => void applyTokenLoadoutStamping(s) };
 
@@ -100,3 +100,18 @@ test('exporter 2.1.0: the recorded phase-ending actions and the movement_phase_e
     assert.ok(source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 2).some((st) => st.phaseCompleting === true && st.processedInPhase === Phase.MOVEMENT), formatSegment(r));
   }
 });
+
+// g16 SHOOTING#2 / g24 SHOOTING#3: a recorded END_MOVEMENT whose movement_phase_end FIRE OVERWATCH
+// Godot answered after its hash point. The Movement members must be rebuilt (re-entering MOVEMENT
+// from Godot's state after its entry step, with the COMMAND-exit window decisions skipped: they
+// were answered before the members' stretch, by a COMMAND exit startPhase does not run), so the
+// entry resumes the open window instead of sending END_MOVEMENT again.
+for (const [file, seg] of [['g16_ovc_disruption_vs_disruption_3_4016.json.gz', 2], ['g24_ovc_take_and_hold_vs_priority_assets_3_4024.json.gz', 3]] as const) {
+  test(`${file} SHOOTING#${seg}: the Movement members are rebuilt for the entry (movement_phase_end overwatch after a recorded END_MOVEMENT)`, () => {
+    const r = replaySegments(load(file), Phase.SHOOTING, UI)[seg];
+    assert.equal(r.entry.fromPhase, Phase.MOVEMENT, formatSegment(r));
+    assert.equal(r.leavingLocal, 'rebuilt', `${formatSegment(r)}: ${JSON.stringify(r.leavingLocalStop)}`);
+    // Without a SHOOTING handler on this branch the entry stops there, not in MOVEMENT.
+    if (r.stop !== null) assert.equal(r.stop.reason, 'no_handler', formatSegment(r));
+  });
+}
