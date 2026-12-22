@@ -16,17 +16,15 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
-import type { LoadoutContext } from '@w40k/engine/data';
-import { aiDataFrom, configLayers } from '@w40k/ai/data';
+import type { State } from '@w40k/engine/core';
+import { aiDataFrom } from '@w40k/ai/data';
 import type { AiData } from '@w40k/ai/data';
-import { createAiMemory } from '@w40k/ai/memory';
-import type { AiMemory } from '@w40k/ai/memory';
-import { loadConfigOverrides } from '@w40k/ai/params';
-import { setAiSeed } from '@w40k/ai/rng';
-import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
-import { createNodeGameScenario } from './game-node.ts';
+import { createAiGameScenarioFrom } from './ai-game-core.ts';
+import type { AiGameOptions, DriverModules } from './ai-game-core.ts';
+import { nodeGameData } from './game-node.ts';
 import type { Scenario } from './scenario.ts';
+
+export type { AiGameOptions, DriverModules } from './ai-game-core.ts';
 
 /** AI4's driver is not in this tree yet. */
 export class AiDriverMissingError extends Error {
@@ -37,21 +35,9 @@ export class AiDriverMissingError extends Error {
 }
 
 type Dict = { [k: string]: unknown };
-interface DeciderOptions {
-  mem: AiMemory;
-  data: AiData;
-  abilityEffects: AbilityEffectsTable;
-  loadout: LoadoutContext;
-  engine: EngineContext;
-}
-interface DriverModules {
-  AiDriver: new (o: DeciderOptions & { state: State; dispatch: (a: Action) => DispatchResult; maxSteps?: number; beforeSubmit?: (s: State) => void }) => { start(): void; runGame(): { stopped: string } };
-  AiWindowDecider: new (o: DeciderOptions) => NonNullable<EngineContext['windowDecider']>;
-  AiDecider: new (o: DeciderOptions) => NonNullable<EngineContext['decider']>;
-}
 
 async function loadDriver(): Promise<DriverModules> {
-  // Variable specifiers: these subpaths exist only once AI4 is merged (typed by DriverModules above).
+  // Variable specifiers: these subpaths exist only once AI4 is merged (typed by DriverModules).
   const spec = (s: string): string => s;
   try {
     const [loop, wd, d] = await Promise.all([import(spec('@w40k/ai/driver/loop')), import(spec('@w40k/ai/reactive/window-decider')), import(spec('@w40k/ai/reactive/decider'))]);
@@ -68,45 +54,11 @@ function loadAiData(): AiData {
   return aiData;
 }
 
-export interface AiGameOptions {
-  id?: string;
-  /** Godot's UI token-loadout stamping before every submit (only for parity with recorded Godot games). Default false. */
-  stampLoadout?: boolean;
-  /** Safety bound on driver steps per play-out. */
-  maxSteps?: number;
-}
-
+/** Node host: tables and AI data from disk, the driver loaded at run time (browser host: ai-game-browser.ts). */
 export async function createAiGameScenario(o: AiGameOptions = {}): Promise<Scenario> {
-  const mods = await loadDriver();
-  const data = loadAiData();
-  const stamp = o.stampLoadout
-    ? ((await import('@w40k/engine/replay')) as { applyTokenLoadoutStamping(s: State): unknown }).applyTokenLoadoutStamping
-    : null;
-  return createNodeGameScenario({
-    id: o.id ?? 'w40k-ai',
-    contextParts: () => ({ seats: { isAi: () => true, networked: false } }),
-    drive(env) {
-      const engine = env.ctx;
-      const abilityEffects = (engine.data.abilityTables as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS;
-      const loadout = engine.data.loadout as LoadoutContext;
-      const mem = createAiMemory();
-      loadConfigOverrides(mem, configLayers(data));
-      setAiSeed(mem, env.aiSeed(0));
-      const opts = { mem, data, abilityEffects, loadout, engine };
-      engine.windowDecider = new mods.AiWindowDecider(opts);
-      engine.decider = new mods.AiDecider(opts);
-      const drv = new mods.AiDriver({
-        ...opts,
-        state: env.state,
-        dispatch: env.dispatch,
-        beforeSubmit: stamp ? (s) => void stamp(s) : undefined,
-        maxSteps: o.maxSteps,
-      });
-      if (env.startPhase) drv.start();
-      const r = drv.runGame();
-      return r.stopped === 'game_over' ? undefined : r.stopped;
-    },
-  });
+  const driver = await loadDriver();
+  const stamp = o.stampLoadout ? ((await import('@w40k/engine/replay')) as { applyTokenLoadoutStamping(s: State): unknown }).applyTokenLoadoutStamping : null;
+  return createAiGameScenarioFrom({ ...o, data: nodeGameData(), aiData: loadAiData(), driver, stamp });
 }
 
 /** ScenarioRef target: {module: '<url of this file>'} (options: AiGameOptions). */
