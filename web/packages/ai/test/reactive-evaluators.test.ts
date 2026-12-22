@@ -1,5 +1,5 @@
 // Reactive evaluators (src/reactive/evaluators.ts) and battle-shock denial
-// (src/eval/battleshock.ts) on a real recorded state: the final snapshot of
+// (src/eval/stratagems.ts) on a real recorded state: the final snapshot of
 // cf_g01 (Custodes P1 vs Orks P2, battle round 5, P1 2 CP / P2 1 CP).
 // Expected values are hand-computed from the GDScript (AIDecisionMaker.gd
 // line numbers in the evaluators' header) and the units' datasheets.
@@ -14,14 +14,15 @@ import { configLayers } from '../src/data.ts';
 import { createAiMemory, type AiMemory } from '../src/memory.ts';
 import { loadConfigOverrides } from '../src/params.ts';
 import { enginePorts } from '../src/ports/engine.ts';
-import { chargeSuccessProbability, getEngagingEnemyUnits } from '../src/eval/stratagems.ts';
+import { chargeSuccessProbability } from '../src/eval/stratagems.ts';
+import { getEngagingEnemyUnits } from '../src/phases/engaged.ts';
 import { getEnemyUnits } from '../src/util.ts';
 import {
   aiTakeFreeAdvanceReroll, chargeRollNeeded, countUnitRangedShots, evaluateCommandRerollAdvance, evaluateCommandRerollBattleshock,
   evaluateCommandRerollCharge, evaluateCounterOffensive, evaluateEpicChallenge, evaluateFireOverwatch, evaluateHeroicIntervention,
   evaluateRapidIngress, evaluateReactiveStratagem, evaluateTankShock,
 } from '../src/reactive/evaluators.ts';
-import { battleShockFlipValue, bestBattleShockTarget, effectiveLeadershipFor, getEffectiveLeadership } from '../src/eval/battleshock.ts';
+import { battleShockFlipValue, bestBattleShockTarget, effectiveLeadershipFor, getEffectiveLeadership } from '../src/eval/stratagems.ts';
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
 import { engineDataTables } from './support/engine-data.ts';
 
@@ -228,7 +229,8 @@ test('battle-shock denial: shocking the Custodian Guard on obj_nml_2 flips it to
   const best = bestBattleShockTarget(r.c, r.snap, 2, 0, () => true);
   assert.equal(best?.enemy_id, 'U_CUSTODIAN_GUARD_D');
   assert.equal(best?.enemy_name, 'Custodian Guard Delta');
-  assert.equal(bestBattleShockTarget(r.c, r.snap, 2, 0, (id) => id !== 'U_CUSTODIAN_GUARD_D'), null);
+  // Godot _best_battle_shock_target returns {} (AIDecisionMaker.gd:26226) when no target scores.
+  assert.deepEqual(bestBattleShockTarget(r.c, r.snap, 2, 0, (id) => id !== 'U_CUSTODIAN_GUARD_D'), {});
   const shocked = cloneValue(cg) as Obj;
   shocked.flags.battle_shocked = true;
   assert.equal(battleShockFlipValue(r.c, shocked, 'U_CUSTODIAN_GUARD_D', r.snap, 2).score, 0);
@@ -254,7 +256,7 @@ test('tank shock / overwatch / counteroffensive / heroic intervention / epic cha
     { type: 'DECLINE_COUNTER_OFFENSIVE', player: 1, _ai_description: 'AI declines Counter-Offensive (saving CP, score: 4.9)' });
   assert.equal(evaluateHeroicIntervention(r.c, 1, '', r.snap)._ai_description, 'AI declines Heroic Intervention (no eligible units)');
   // GODOT DEFECT (copied): the {enemy_id, enemy_unit} wrapper never equals a unit dict, so no candidate.
-  assert.equal(getEngagingEnemyUnits(r.snap.units.U_CUSTODIAN_GUARD_D, 'U_CUSTODIAN_GUARD_D', getEnemyUnits(r.snap, 1)).length, 1);
+  assert.equal(getEngagingEnemyUnits(r.c, r.snap.units.U_CUSTODIAN_GUARD_D, 'U_CUSTODIAN_GUARD_D', getEnemyUnits(r.snap, 1)).length, 1);
   r.steps();
   assert.deepEqual(evaluateEpicChallenge(r.c, 1, 'U_CUSTODIAN_GUARD_D', r.snap), {});
   assert.deepEqual(r.steps(), []);

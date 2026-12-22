@@ -15,7 +15,7 @@
 
 import { add, dist, gdFormat, gdMin, mulS, normalized, snapped, str, sub, vec, veq, type V } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
-import { evaluateProactiveFactionStratagems } from '../eval/faction-stratagems.ts';
+import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -96,7 +96,7 @@ export function objectivePosById(_c: AiContext, snapshot: Dict, objectiveId: str
   return null;
 }
 
-/** evaluate_proactive_faction_stratagems (:26321), eval/faction-stratagems.ts. */
+/** evaluate_proactive_faction_stratagems (:26321), eval/stratagems.ts. */
 export function proactiveFactionStratagems(c: AiContext, snapshot: Dict, player: number, phaseName: string): Dict {
   return evaluateProactiveFactionStratagems(c, snapshot, player, phaseName);
 }
