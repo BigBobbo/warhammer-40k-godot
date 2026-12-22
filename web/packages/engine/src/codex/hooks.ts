@@ -274,6 +274,20 @@ export class CodexHooks {
     return out as HookResult[N];
   }
 
+  /**
+   * `fold` over the implementations from the named Godot scripts only, in
+   * registration (Godot) order: a site that threads a value through a subset
+   * of the codex functions (RulesEngine.gd:2822-2824 apply_hit_bits: Custodes
+   * then SM; :3328-3330 apply_wound_bits: SW then SM).
+   */
+  foldOf<N extends HooksOfKind<'fold'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const list = this.#list(name, 'fold');
+    const i = HOOK_SPECS[name].foldArg ?? 0;
+    const a = (args as unknown as unknown[]).slice();
+    for (const r of list) if (scripts.includes(r.source.split('.')[0])) a[i] = r.impl(env, ...a);
+    return a[i] as HookResult[N];
+  }
+
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
   call<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): unknown {
     const kind = HOOK_SPECS[name].kind as HookKind;
