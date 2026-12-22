@@ -260,7 +260,8 @@ export function drive(spec: DriveSpec): DriveResult {
 
   // Expected phase steps are consumed by the phaseChanged observer, in order.
   let cursor = start;
-  let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
+  type Mismatch = { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> };
+  let mismatch: Mismatch | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
       if (mismatch || cursor > end) return;
@@ -431,13 +432,25 @@ export function drive(spec: DriveSpec): DriveResult {
       const comp = leaving !== undefined ? completionFor(steps[cursor]) : null;
       const unrecorded = comp?.action ?? null;
       try {
+        // The rest of the previous recorded action's dispatch after its action_taken hash point
+        // (PhaseHandler.afterRecordedAction): before the unrecorded action that completes the
+        // phase, or — when that action completed the phase itself — after the completion, as
+        // the pipeline runs afterAction after an in-dispatch completion.
+        const prev = cursor > 0 ? steps[cursor - 1] : undefined;
+        const remainder = leaving?.afterRecordedAction && prev?.kind === 'action' && prev.action && Number(prev.phase) === Number(state.meta.phase)
+          ? (): void => leaving.afterRecordedAction!(ctx, state, { action: cloneValue(prev.action!), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer))
+          : null;
+        if (remainder !== null && unrecorded !== null) remainder();
         if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
         else if (unrecorded !== null) {
           opts.beforeAction?.(state);
           entered = dispatch(ctx, state, unrecorded, { observer });
           if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
           if (comp?.recorded == null) report.inferredActions = (report.inferredActions ?? 0) + 1;
-        } else entered = completeCurrentPhase(ctx, state, { observer });
+        } else {
+          entered = completeCurrentPhase(ctx, state, { observer });
+          if (remainder !== null) remainder();
+        }
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
         if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(steps[cursor], 'unported_rule', e.message);
@@ -493,7 +506,9 @@ export function drive(spec: DriveSpec): DriveResult {
       for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
       if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
       observer.unroutedActionTaken(state);
-      if (mismatch) return stopAt(mismatch!.step ?? step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+      // (set by the observer callbacks: TS cannot see those writes, so read it through its declared type)
+      const mm = mismatch as Mismatch | null;
+      if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
       continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
     if (mode === 'engine' && step.phaseCompleting === true) {

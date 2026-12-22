@@ -1,0 +1,101 @@
+// Checklist 2.13 exit oracle: per-phase SEGMENT replay of SHOOTING in the four
+// codex-free games (src/replay/segments.ts), every hash point (state hash,
+// extended hash, test-seed RNG counter) of every action checked.
+//
+//   * entryFrom 'after': each segment starts from Godot's own state AFTER the
+//     MOVEMENT -> SHOOTING transition and re-enters SHOOTING on it (its one
+//     construction draw, `var _rng = RulesEngine.make_rng()`, put back): all
+//     40 segments are exact through every action AND the exit into CHARGE
+//     (session Y5's handler enters it).
+//   * entryFrom 'complete' (the harness default, with the 2.10 recorded-missions
+//     stand-in): the engine itself completes MOVEMENT (session Y3) and enters
+//     SHOOTING. 33 of 40 are exact end to end; the other 7 stop in that
+//     entry, before any SHOOTING action, when it starts from Godot's state
+//     right after the last RECORDED MOVEMENT action: END_MOVEMENT (g01#2/#4,
+//     g02#4/#5: a second END_MOVEMENT is inferred, MOVEMENT does not complete
+//     at that hash point) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
+//     unrecorded set-up is not made). The same transitions are
+//     exact when MOVEMENT is replayed whole (movement-phase-segments.test.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Phase } from '../src/state/schema.ts';
+import { formatSegment, fromBundle, replaySegments } from '../src/replay/index.ts';
+import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
+import { readReplayFile } from '../src/replay/cli.ts';
+import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
+import { recordedMissions } from './support/recorded-missions.ts';
+import { cloneValue } from '../src/core/diff.ts';
+import type { EngineContext, PhaseHandler } from '../src/core/registry.ts';
+import { shootingFor } from '../src/phases/shooting/phase.ts';
+import { availableActions } from '../src/phases/shooting/queries.ts';
+
+type Obj = { [key: string]: any };
+
+const DIR = new URL('./fixtures/replay/', import.meta.url);
+const CF = readdirSync(fileURLToPath(DIR)).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
+const load = (f: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(f, DIR))) as Obj, f);
+const UI: SegmentOptions = { beforeAction: (s) => void applyTokenLoadoutStamping(s) };
+
+test('four codex-free games', () => assert.equal(CF.length, 4));
+
+let completeExact = 0;
+for (const file of CF) {
+  test(`SHOOTING segments of ${file}: every action exact, through the CHARGE entry`, () => {
+    const source = load(file);
+    const after = replaySegments(source, Phase.SHOOTING, { ...UI, entryFrom: 'after', entryDraws: 1 });
+    assert.equal(after.length, 10);
+    for (const r of after) {
+      assert.equal(r.status, 'exact', formatSegment(r));
+      assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
+      assert.equal(r.exitPhase, Phase.CHARGE, formatSegment(r));
+    }
+    const complete = replaySegments(source, Phase.SHOOTING, recordedMissions(source).options(UI));
+    for (const r of complete) {
+      if (r.status === 'exact') {
+        completeExact++;
+        assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
+        continue;
+      }
+      // Only the MOVEMENT -> SHOOTING transition (session Y3's exit) may stop a segment, before any SHOOTING action.
+      assert.equal(r.actionsReplayed, 0, formatSegment(r));
+      assert.ok(r.stop?.phase === Phase.MOVEMENT || /after entering SHOOTING/.test(r.stop?.detail ?? ''), formatSegment(r));
+    }
+  });
+}
+
+test('with MOVEMENT completed by the engine, 33 of 40 SHOOTING segments are exact end to end', () => {
+  assert.equal(completeExact, 33);
+});
+
+test('the registered SHOOTING handler exposes availableActions, and every offered action validates (cf games, every SHOOTING hash point)', () => {
+  type Avail = { availableActions?: (c: EngineContext, s: Obj) => Obj[] };
+  let points = 0;
+  const types = new Map<string, number>();
+  for (const file of CF) {
+    const source = load(file);
+    let ctx: EngineContext | null = null;
+    const opts = recordedMissions(source).options({
+      ...UI,
+      atHashPoint: (s: Obj) => {
+        if (ctx === null || Number(s.meta?.phase) !== Phase.SHOOTING) return;
+        const h = ctx.registry.get(Phase.SHOOTING) as unknown as PhaseHandler & Avail;
+        assert.equal(typeof h.availableActions, 'function');
+        const st = cloneValue(s);
+        const offered = h.availableActions!(ctx, st);
+        assert.deepEqual(offered, availableActions(shootingFor(ctx, st, null)), `${file}: handler = ShootingPhase.get_available_actions`);
+        for (const a of offered) {
+          const v = h.validate(ctx, st, a as never);
+          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${(v.errors ?? []).join('; ')}`);
+          types.set(String(a.type), (types.get(String(a.type)) ?? 0) + 1);
+        }
+        points++;
+      },
+    });
+    const ctxFor = opts.ctxFor!;
+    replaySegments(source, Phase.SHOOTING, { ...opts, ctxFor: (src, entry) => (ctx = ctxFor(src, entry)) });
+  }
+  assert.ok(points > 100, `${points} hash points`);
+  for (const t of ['SELECT_SHOOTER', 'SKIP_UNIT', 'END_SHOOTING']) assert.ok((types.get(t) ?? 0) > 0, `${t} offered: ${JSON.stringify([...types])}`);
+});

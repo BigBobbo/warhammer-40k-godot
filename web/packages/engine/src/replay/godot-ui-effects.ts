@@ -19,6 +19,15 @@
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { nodeEngineData } from './node-data.ts';
 import { stampTokenLoadouts } from './token-stamping.ts';
+import { readFileSync } from 'node:fs';
+import { GENERATED_DIR } from '../data/build.ts';
+import { getSpecialWeaponModelIds, LoadoutResolver } from '../data/loadout/index.ts';
+import { Phase, UnitStatus } from '../state/schema.ts';
+import { createContext, PhaseRegistry } from '../core/registry.ts';
+import type { EngineContext } from '../core/registry.ts';
+import { registerCodexModules } from '../codex/register.ts';
+import { shootingFor } from '../phases/shooting/phase.ts';
+import type { LegacyWeaponTables, LoadoutIndex } from '../data/loadout/index.ts';
 import type { State } from '../core/registry.ts';
 
 /** The loadout resolver over src/data/generated (Node only): ctx.data.loadout of nodeEngineData(). */
@@ -32,5 +41,48 @@ export function nodeLoadoutContext(): LoadoutContext {
  * Returns the ids it stamped for the first time.
  */
 export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = nodeLoadoutContext()): string[] {
-  return stampTokenLoadouts(state, ctx);
+  const out: string[] = [];
+  if (Number(state.meta?.phase) === Phase.SHOOTING) out.push(...applyShootingPanelStamping(state));
+  out.push(...stampTokenLoadouts(state, ctx));
+  return out;
+}
+
+let panelCtx: EngineContext | null = null;
+
+/**
+ * 2. The Select-Shooter list refresh (ShootingController._refresh_unit_list,
+ *    on phase entry and after every action): for each unit of the active
+ *    player that is its own shooting actor, `_can_unit_shoot` (Pistol /
+ *    Assault checks read the unit's weapons) and, for a unit that can shoot
+ *    and has not, `unit_has_shooting_phase_activity` -> `_has_eligible_targets`
+ *    -> RulesEngine.get_eligible_targets, whose first statement is
+ *    get_unit_weapons(unit): _ensure_loadout_resolved stamps single-model
+ *    units too (`_resolve_single_model_loadout`). Observed: the active
+ *    player's single-model units appear stamped at the first hash point of
+ *    their Shooting phase (cf_g06 action 163, cf_g02 action 204).
+ */
+export function applyShootingPanelStamping(state: State): string[] {
+  if (panelCtx === null) {
+    // Imported lazily-at-use to keep this module's Node-only data loading in one place.
+    panelCtx = createContext({ registry: new PhaseRegistry(), data: { loadout: nodeLoadoutContext() }, codex: registerCodexModules() });
+  }
+  const out: string[] = [];
+  const sp = shootingFor(panelCtx, state, null);
+  const units = state.units ?? {};
+  const player = Number(state.meta?.active_player);
+  const shot = sp.L.units_that_shot as string[];
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    if (Number(u.owner ?? 0) !== player) continue;
+    if (!hasAlive(u)) continue;
+    const before = u._loadout_version;
+    if (sp.shootingActorFor(id) !== id) continue;
+    if (sp.canUnitShoot(u) && !shot.includes(id) && id !== sp.L.active_shooter_id) sp.unitWeapons(id);
+    if (u._loadout_version !== before) out.push(id);
+  }
+  return out;
+}
+
+function hasAlive(u: { [k: string]: any }): boolean {
+  return (u.models ?? []).some((m: { [k: string]: any }) => m.alive ?? true);
 }
