@@ -80,3 +80,23 @@ declare const process: {
   exitCode?: number;
   stdout: { write(s: string): boolean };
 };
+declare module 'node:sqlite' {
+  export interface StatementSync {
+    run(...params: unknown[]): unknown;
+    get(...params: unknown[]): unknown;
+    all(...params: unknown[]): unknown[];
+  }
+  export class DatabaseSync {
+    constructor(path: string);
+    exec(sql: string): void;
+    prepare(sql: string): StatementSync;
+    close(): void;
+  }
+}
+declare module 'node:os' {
+  export function tmpdir(): string;
+}
+declare module 'node:fs' {
+  export function mkdtempSync(prefix: string): string;
+  export function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void;
+}

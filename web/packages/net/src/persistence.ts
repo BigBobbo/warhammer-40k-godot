@@ -1,6 +1,6 @@
 // Where a Room keeps what it needs to survive a restart: its creation record,
 // periodic full snapshots, and every result after the latest snapshot. A
-// SQLite adapter (later) implements the same interface; MemoryRoomStore is
+// SQLite store (sqlite-store.ts) implements the same interface; MemoryRoomStore is
 // the in-process one (tests, single-process servers).
 
 import type { Dict, ResultMessage } from './protocol.ts';
