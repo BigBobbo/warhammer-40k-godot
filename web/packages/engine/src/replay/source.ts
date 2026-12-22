@@ -123,17 +123,16 @@ export function orderUnits(units: Obj, order: readonly string[]): Obj {
   return out;
 }
 
-/** A recorded `unit_order` (exporter 2.1.0: `{initial: [...], final: [...]}`; a bare list = initial), or undefined. */
-function recordedInitialUnitOrder(b: Obj): readonly string[] | undefined {
+/** Exporter 2.1.0 `unit_order: {initial, final}` (GameState.state.units keys in Godot's insertion order), or undefined (older bundles). The one reader. */
+export function recordedUnitOrder(b: Obj): { initial: string[]; final: string[] } | undefined {
   const u = b.unit_order;
-  if (Array.isArray(u)) return u;
-  if (u !== null && typeof u === 'object' && Array.isArray(u.initial)) return u.initial;
-  return undefined;
+  if (u === null || typeof u !== 'object' || !Array.isArray(u.initial)) return undefined;
+  return { initial: (u.initial as unknown[]).map(String), final: ((u.final ?? []) as unknown[]).map(String) };
 }
 
-/** The initial state with units in Godot's insertion order: the bundle's recorded `unit_order.initial` (exporter 2.1.0), else the fixture save's (FIXTURE_UNIT_ORDER). */
+/** The initial state with units in Godot's insertion order: the recorded `unit_order.initial` (exporter 2.1.0), else the fixture save's (FIXTURE_UNIT_ORDER). */
 function withGodotUnitOrder(state: State, b: Obj): State {
-  const order: readonly string[] | undefined = recordedInitialUnitOrder(b) ?? (typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined);
+  const order: readonly string[] | undefined = recordedUnitOrder(b)?.initial ?? (typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined);
   if (order === undefined || state.units === null || typeof state.units !== 'object') return state;
   return { ...state, units: orderUnits(state.units, order) };
 }
@@ -172,6 +171,32 @@ function withoutSecondaryRng(s: State): State {
 }
 
 /** A "w40k-replay-bundle" (v1, or v2 with recorded diffs). */
+/**
+ * MissionManager.objective_control_state's live key order (Godot iterates it, e.g.
+ * _get_controlled_objectives -> control_at_turn_start). The bundle's snapshot is sorted-key
+ * JSON, so the live order is restored here: a run with --bench-layout re-ran
+ * _setup_objectives_for_deployment after loading the fixture (AIBenchmarkRunner
+ * _apply_bench_layout), which rebuilds the map in board.objectives order; otherwise the map
+ * is the loaded save's, i.e. the snapshot's own key order. The engine then keeps the map's
+ * key order (setupObjectivesChanges inserts in board order; every other write sets one key).
+ */
+export function withGodotObjectiveOrder(state: State, b: Obj): State {
+  const args = Array.isArray(b.bench_args) ? (b.bench_args as unknown[]).map(String) : [];
+  if (!args.some((a) => a.startsWith('--bench-layout'))) return state;
+  const mm = (state as Obj).mission_manager as Obj | undefined;
+  const ocs = mm?.objective_control_state as Obj | undefined;
+  const objectives = ((state as Obj).board as Obj | undefined)?.objectives;
+  if (ocs === undefined || ocs === null || typeof ocs !== 'object' || !Array.isArray(objectives)) return state;
+  const ordered: Obj = {};
+  for (const o of objectives as Obj[]) {
+    const id = String(o?.id ?? '');
+    if (Object.hasOwn(ocs, id) && !Object.hasOwn(ordered, id)) ordered[id] = ocs[id];
+  }
+  for (const k of Object.keys(ocs)) if (!Object.hasOwn(ordered, k)) ordered[k] = ocs[k];
+  mm!.objective_control_state = ordered;
+  return state;
+}
+
 export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
   if (b.format !== 'w40k-replay-bundle') throw new Error(`${label}: not a replay bundle (format ${b.format})`);
   if (b.version !== 1 && b.version !== 2) throw new Error(`${label}: unsupported bundle version ${b.version}`);
@@ -233,7 +258,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     format: b.format,
     version: b.version,
     status: b.status,
-    initialState: withGodotUnitOrder(withoutSecondaryRng(restoreComplexTypes(b.initial_snapshot) as State), b),
+    initialState: withGodotObjectiveOrder(withGodotUnitOrder(withoutSecondaryRng(restoreComplexTypes(b.initial_snapshot) as State), b), b),
     initialHash: Number(b.initial_state_hash),
     initialExtendedHash: v2 ? num(b.initial_extended_state_hash) : undefined,
     steps,
@@ -244,9 +269,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     aiWindowDecisions: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]) : undefined,
     ...(b.records_phase_completions === true ? { recordsPhaseCompletions: true } : {}),
     ...(b.initial_snapshot?.secondary_missions?.rng ? { initialSecondaryRng: { seed: String(b.initial_snapshot.secondary_missions.rng.seed), state: String(b.initial_snapshot.secondary_missions.rng.state) } } : {}),
-    ...(b.unit_order && Array.isArray(b.unit_order.initial)
-      ? { unitOrder: { initial: (b.unit_order.initial as unknown[]).map(String), final: ((b.unit_order.final ?? []) as unknown[]).map(String) } }
-      : {}),
+    ...(recordedUnitOrder(b) !== undefined ? { unitOrder: recordedUnitOrder(b) } : {}),
   };
 }
 

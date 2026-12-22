@@ -45,14 +45,17 @@ The loaded file is kept in localStorage. The session is persisted in localStorag
 | `src/adapt.ts` | `adaptReport(report, root)`: the view model (rows, diffs, risk, verdict) |
 | `src/options.ts` | `legalIn`, `stateAfter`, `describeAction`, option ids and labels |
 | `src/sources.ts` | `stateSource`, `recordedSource` (timeline), `recordGame` |
-| `src/render.ts` | HTML templates |
+| `src/render.ts` | HTML templates (the option picker grouped by kind: Move, Shoot, Charge or not, Fight, Stratagems & abilities, Other, End; the selected unit's actions first) |
+| `src/board.ts` | The option builder's mini board (SVG): zones, terrain, objectives, models, the option's moves (ghost + trail). Click a unit, then a point: `BEGIN_*` + one `STAGE_MODEL_MOVE` per model + `CONFIRM_UNIT_MOVE`, checked by a real dispatch (Movement phase) |
+| `src/bundle.ts` | A Godot replay bundle as a start: Godot's state before action N from the recorded writes (timeline per phase start, any action number) |
+| `src/files.ts` | `loadStartFile`: one loader for a .w40ksave, an engine state, a Combat Calc live table, a replay bundle (.json / .json.gz) |
 | `src/load.ts` | `loadRootFile(bytes, gunzip?)`: a `.w40ksave` or a state JSON as a root |
 | `src/calc-table.ts` | `calcTableToState(table, { zones, layouts })` / `calcTableSource(...)`: the Combat Calc's live table → an engine state at the start of the turn (see below) |
 | `scripts/gen-calc-fixtures.ts` | Regenerates `test/fixtures/calc-live-*.json.gz` by running the calc's own code (served over HTTP, in Chromium) on its list fixtures |
 | `src/session.ts` | Persistence (`w40k_whatif_session_v1`) |
 | `src/whatif.css` | The panel's own styles (the calc supplies its tokens and base classes) |
-| `demo/` | Standalone page on the mini scenario (`npm run dev -w @w40k/whatif`) |
-| `scripts/e2e.ts` | `npm run test:e2e -w @w40k/whatif`: builds the demo, then drives it in Chromium (3 options × 200, under 60 s, re-run identical, play branch, timeline) and takes screenshots into `web/test-results/whatif/` |
+| `demo/` | Standalone page (`npm run dev -w @w40k/whatif`): the mini scenario; `?scenario=40k` runs the 40k engine (the exit harness scenario, random legal play) on the Combat Calc live-table fixtures; `scripts/demo-data-plugin.ts` serves the engine data |
+| `scripts/e2e.ts` | `npm run test:e2e -w @w40k/whatif`: builds the demo, then drives it in Chromium (3 options × 200, under 60 s, re-run identical, play branch, timeline, luck; 40k: calc start, grouped picker, a board move checked by the engine, a run, a replay bundle at action 300; phone 390×844: compare and a board move by tap) and takes screenshots into `web/test-results/whatif/` |
 
 ## Status
 
@@ -73,3 +76,11 @@ The loaded file is kept in localStorage. The session is persisted in localStorag
 - Not built yet, from the design:
   - a real game-app handoff route (§7, Phase 5).
 - Luck vs decisions works for recorded games played by the sim. For a Godot recording, its turns would need replaying through the engine's recorded replay (Node-only today) to rebuild the root, plus Godot's dice per action (its counter scheme, not position keys).
+
+## Follow-ups
+
+- **One board (plan §4 Phase 5: "merge with the calc board; do not build a second one").** Replace `src/board.ts` with Z2's `@w40k/board` once both are on epic-bell. Z2's renderer is on `claude/w40k-z2-ork-stratagems` f203903: SVG, a live session, and drag-move with engine validation. The option builder needs three things from it:
+  - render a draft state with a selected unit and the option's moves (ghost + trail);
+  - a click / drag on a unit;
+  - a target point. The engine actions the move produces (BEGIN_* / STAGE_MODEL_MOVE / CONFIRM_UNIT_MOVE) stay the builder's.
+- **AI policy in the browser.** `?scenario=40k&ai` runs the play-outs with AI4's AiDriver in Web Workers (`@w40k/sim/ai-game-browser`); `npm run test:e2e:ai -w @w40k/whatif` measures play-outs/s. Options that end a phase early (e.g. End Command) can leave a secondary-card interaction the AI driver did not answer; those play-outs stop with the unported AI interaction named.

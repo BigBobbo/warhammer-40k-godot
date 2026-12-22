@@ -36,6 +36,8 @@ export interface LoadedFile {
   name: string;
   note: string;
   state: unknown;
+  /** The state has not entered its phase yet (a calc live table): runs start it. */
+  startPhase?: boolean;
 }
 
 export const ROOT_KEY = 'w40k_whatif_root_v1';

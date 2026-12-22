@@ -13,6 +13,8 @@
     "./game": "./src/game.ts",
     "./game-node": "./src/game-node.ts",
     "./ai-game": "./src/ai-game.ts",
+    "./ai-game-core": "./src/ai-game-core.ts",
+    "./ai-game-browser": "./src/ai-game-browser.ts",
     "./godot": "./src/godot.ts",
     "./node": "./src/node.ts",
     "./browser": "./src/browser.ts",

@@ -95,7 +95,7 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
   }
 });
 
-test('engine-mode full replay goes past every phase: every codex-free game completes (cf_g08 included)', () => {
+test('engine-mode full replay goes past every phase: all four codex-free games complete', () => {
   for (const file of CF) {
     const source = load(file);
     const rm = recordedMissions(source);
@@ -104,14 +104,14 @@ test('engine-mode full replay goes past every phase: every codex-free game compl
     // round has a handler: FORMATIONS..SCOUT, then five battle rounds of COMMAND (unrecorded
     // END_COMMAND), MOVEMENT (unrecorded END_MOVEMENT), SHOOTING, CHARGE (unrecorded END_CHARGE),
     // FIGHT and SCORING, every action and phase change hash-exact (both hashes) to the game end.
-    // cf_g08 (Orks P1 vs Custodes P2) used to stop at P1's END_SCORING of round 3 (action 609) on
-    // the extended hash: MissionManager.count_destroyed_units_this_round walks the round snapshot
-    // in GameState.state.units order, and the sorted bundle keys put PROSECUTORS_A among the Orks.
-    // With the units in Godot's insertion order (replay/source.ts withGodotUnitOrder: the recorded
-    // unit_order, else the fixture save's) it replays to the end too.
+    // cf_g08 (Orks P1 vs Custodes P2) used to stop at P1's END_SCORING of round 3 (action 608):
+    // mission_manager.kills_per_round._3_counted held the same 7 units in another order, because
+    // MissionManager.count_destroyed_units_this_round walks GameState.state.units in the save's
+    // insertion order and the bundle's state had sorted keys. C1 1f44982f7 (the replay's initial
+    // units in Godot's insertion order) closes it: 845/845, 64 phase changes, like the other three.
     assert.equal(r.status, 'complete', formatReport(r));
     assert.equal(r.actionsReplayed, r.totalActions, formatReport(r));
-    if (!file.startsWith('cf_g08_')) assert.equal(r.phaseChangesMatched, 64, formatReport(r));
+    assert.equal(r.phaseChangesMatched, 64, formatReport(r));
   }
 });
 
