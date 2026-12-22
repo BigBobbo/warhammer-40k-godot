@@ -618,7 +618,7 @@ test('every action MovementPhase.get_available_actions offers validates (Godot s
         states++;
         for (const a of movementAvailableActions(ctx, st)) {
           if (needsChoice.has(String(a.type))) continue;
-          const action = { ...a, player: Number(st.meta.active_player) };
+          const action: Action = { ...a, type: String(a.type), player: Number(st.meta.active_player) };
           const v = movementPhase.validate(ctx, st, action) as Dict;
           assert.ok(v.valid, `${f} step ${step.step}: offered ${a.type} ${a.actor_unit_id ?? ''} is invalid: ${JSON.stringify(v.errors ?? v.reason)}`);
           checked++;
