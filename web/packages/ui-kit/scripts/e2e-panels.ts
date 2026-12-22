@@ -4,7 +4,9 @@
 //      (desktop), the header link opens it (phone), every binding listed, Esc / × close;
 //   2. game over (game-over.ts / GameOverDialog.gd) on cf_g01's final state: banner, reason,
 //      FINAL SCORE, Battle Rounds, VP Progression chart, Return to Menu;
-//   3. no page errors; screenshots.
+//   3. settings (settings.ts / SettingsMenu.gd): tabs, Music Volume default, Mute / auto-allocate
+//      emitted, 74 key rows, a rebind with its conflict cleared (desktop), Esc / Close;
+//   4. no page errors; screenshots.
 //
 //   npm run test:e2e:panels -w @w40k/ui-kit [-- --out DIR]
 // Output: web/test-results/ui-kit-panels/ (git-ignored) unless --out.
@@ -120,6 +122,37 @@ try {
     await go.locator('[data-uk-go-menu]').click();
     const gs = (await page.locator('#demo-status').textContent()) ?? '';
     check(/Return to Menu requested/.test(gs), `${vp.name} game over: Return to Menu`);
+
+    // 3. Settings (settings.ts / SettingsMenu.gd): tabs, a slider, a checkbox, a key rebind (desktop), Close / Esc.
+    await page.goto(`${url}#command`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('#demo-settings').click();
+    const set = page.locator('.uk-settings');
+    await set.waitFor();
+    check((await set.locator('[data-uk-set-tab]').count()) === 4 && /SETTINGS/.test((await set.textContent()) ?? ''), `${vp.name} settings: title + 4 tabs`);
+    check(/70%/.test((await set.locator('[data-uk-set-val="music_volume"]').textContent()) ?? ''), `${vp.name} settings: Music Volume default 70%`);
+    await shot('settings-audio');
+    await set.locator('[data-uk-set="audio_muted"]').click();
+    check(/setting audio_muted = true/.test((await page.locator('#demo-status').textContent()) ?? ''), `${vp.name} settings: Mute All Audio emitted`);
+    await set.locator('[data-uk-set-tab="Gameplay"]').click();
+    check(/Computer allocates wounds \(auto-remove models\)/.test((await set.textContent()) ?? ''), `${vp.name} settings: Gameplay tab`);
+    await set.locator('[data-uk-set="auto_allocate_wounds"]').click();
+    check(/setting auto_allocate_wounds = true/.test((await page.locator('#demo-status').textContent()) ?? ''), `${vp.name} settings: auto-allocate wounds emitted`);
+    await set.locator('[data-uk-set-tab="Controls"]').click();
+    check((await set.locator('[data-uk-bind]').count()) === 74, `${vp.name} settings: 74 key rows`);
+    if (vp.name === 'desktop') {
+      await set.locator('[data-uk-bind-key="camera_pan_down"]').click();
+      check(((await set.locator('[data-uk-bind-key="camera_pan_down"]').textContent()) ?? '') === 'Press a key...', 'desktop settings: capture armed');
+      await page.keyboard.press('KeyQ');
+      check(((await set.locator('[data-uk-bind-key="camera_pan_down"]').textContent()) ?? '') === 'Q / Down' && ((await set.locator('[data-uk-bind-key="rotate_left"]').textContent()) ?? '') === 'None', 'desktop settings: Q rebound, Rotate Model Left cleared');
+      await shot('settings-rebind');
+      await page.keyboard.press('Escape');
+      check((await page.locator('.uk-settings').count()) === 0, 'desktop settings: Esc closes');
+    } else {
+      await shot('settings-controls');
+      await set.locator('[data-uk-set-close]').click();
+      check((await page.locator('.uk-settings').count()) === 0, 'phone settings: Close');
+    }
 
     check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
   }
