@@ -16,7 +16,8 @@ import { formationsRequest } from '../src/forms.ts';
 import { mountPrompt, offerCostText, pendingRequests } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
-import { G28, G11, codexScenarios, humanContext, recordedStates } from './codex-scenarios.ts';
+import { G28, G11, codexScenarios, humanContext, recordedStates, sweepingAdvanceScenario } from './codex-scenarios.ts';
+import { stateHash } from '@w40k/engine/replay';
 import type { Scenario } from './scenarios.ts';
 
 function scenario(id: string): Scenario {
@@ -257,4 +258,41 @@ test("sw_hi_countercharge: Heroic Intervention costs 0 CP for a CHARACTER unit (
   const after = accepted(sc, actions[0]);
   assert.equal(Number(after.players['1'].cp), cpBefore, 'no CP spent');
   assert.ok((Object.values(after.units) as Dict[]).some((u) => u.flags?.sw11e_countercharge_round === Number(sc.state.meta.battle_round)), 'Countercharge used this battle round');
+});
+
+test("cus_sweeping_advance (g68, engine FIGHT state at Godot's hash point): SweepingAdvanceDialog.gd's prompt; Confirm Move with the dragged positions and Decline are accepted", () => {
+  const { source, human, scenario: sc, assisted } = sweepingAdvanceScenario();
+  assert.equal(stateHash(sc.state as never), source.steps[sc.step].hashAfter, 'the engine state equals Godot\'s at the offer point');
+  assert.equal(String(source.steps[sc.step].action?.type), 'CONSOLIDATE', 'after the Jetbike consolidated (action 521)');
+  assert.ok(assisted.length >= 1 && assisted.every((m) => /cus11e_katah_/.test(m)), 'the ASSIST only applied recorded ka\'tah decisions');
+  const reqs = pendingRequests(human, sc.state);
+  assert.deepEqual(reqs.map((r) => r.dialog), ['SweepingAdvanceDialog'], 'one prompt, not the core table\'s generic one');
+  const req = reqs[0];
+  assert.equal(req.player, 1);
+  assert.equal(req.title, 'Sweeping Advance: Shield-Captain on Dawneagle Jetbike');
+  assert.equal(req.body, 'SWEEPING ADVANCE · [ ONCE PER BATTLE ] · Shield-Captain on Dawneagle Jetbike is not within Engagement Range of any enemy. This unit may make a Normal Move (up to 12"). · Drag models on the battlefield to move them · Normal Move: Move up to 12" — cannot move within Engagement Range of enemies');
+  assert.deepEqual(req.options.map((o) => o.label), ['Confirm Move']);
+  assert.equal(req.decline?.label, 'Decline');
+  // rendered
+  const win = new Window({ width: 1440, height: 900 });
+  const host = win.document.createElement('div') as unknown as HTMLElement;
+  win.document.body.appendChild(host as never);
+  const sent: Action[] = [];
+  const p = mountPrompt(host, { ctx: human, state: sc.state, viewer: 1, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+  assert.match(p.el.textContent ?? '', /\[ ONCE PER BATTLE \]/);
+  assert.deepEqual(buttons(p.el).map((b) => b.textContent?.trim()), ['Confirm Move', 'Decline']);
+  buttons(p.el)[0].click();
+  assert.equal(sent[0]?.type, 'SWEEPING_ADVANCE');
+  // the host merges the dragged positions: Godot's recorded ones (action 522)
+  const rec = source.steps.find((s) => s.kind === 'action' && s.action?.type === 'SWEEPING_ADVANCE')!.action as Dict;
+  const moved = cloneValue(sc.state) as State;
+  const r = dispatch(human, moved, { ...sent[0], movements: rec.movements } as Action);
+  assert.equal(r.success, true, r.error);
+  const pos = moved.units.U_SHIELD_CAPTAIN_JETBIKE_A.models[0].position;
+  assert.deepEqual([pos.x, pos.y], [rec.movements['0'].x, rec.movements['0'].y], 'the Jetbike at Godot\'s recorded position');
+  assert.ok(!pendingRequests(human, moved).some((x) => x.dialog === 'SweepingAdvanceDialog'), 'offer closed');
+  const declined = cloneValue(sc.state) as State;
+  assert.equal(dispatch(human, declined, req.decline!.action).success, true);
+  assert.deepEqual(declined.units.U_SHIELD_CAPTAIN_JETBIKE_A.models[0].position, sc.state.units.U_SHIELD_CAPTAIN_JETBIKE_A.models[0].position, 'declined: not moved');
+  assert.ok(!pendingRequests(human, declined).some((x) => x.dialog === 'SweepingAdvanceDialog'));
 });

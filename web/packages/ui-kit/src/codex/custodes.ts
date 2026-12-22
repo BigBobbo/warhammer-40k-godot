@@ -11,7 +11,13 @@
 // the owner has a stratagem for that window (Main._cus11e_route_ingress_selection,
 // Main.gd:3097-3112; FightController._cus11e_route_step_unit, FightController.gd:2984-
 // 2992) — custodesStepRoute below. The window it may open is a StratagemDialog (core).
-// SWEEPING_ADVANCE / DECLINE_SWEEPING_ADVANCE is SweepingAdvanceDialog in the core dialog table.
+//   SWEEPING ADVANCE         FightPhase SWEEPING_ADVANCE / DECLINE_SWEEPING_ADVANCE (the Shield-Captain on
+//                            Dawneagle Jetbike's once-per-battle move after it fought): SweepingAdvanceDialog
+//                            (dialogs/SweepingAdvanceDialog.gd) — its header, badge, move-type line, status and
+//                            Decline / Confirm Move|Fall Back buttons. Godot's Confirm sends the models the player
+//                            dragged on the battlefield (sweeping_advance_accepted(model_movements)); the host
+//                            merges its drag positions into the option's action.movements ({model index: {x, y}})
+//                            before dispatching (an empty map is a move of 0"). Reset is a board control.
 
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { Phase } from '@w40k/engine/state';
@@ -22,6 +28,8 @@ import type { CodexPrompts } from './index.ts';
 import { secondaryOptions } from './index.ts';
 
 export const UNLEASH = 'USE_UNLEASH_THE_LIONS';
+export const SWEEPING = 'SWEEPING_ADVANCE';
+export const DECLINE_SWEEPING = 'DECLINE_SWEEPING_ADVANCE';
 
 export type CustodesStep = 'ingress' | 'pile_in' | 'consolidate';
 
@@ -53,6 +61,31 @@ export function custodesStepRoute(ctx: EngineContext, state: State, step: Custod
   return { type, unit_id: unitId, player: owner };
 }
 
+/** SweepingAdvanceDialog.gd setup / _build_ui for one SWEEPING_ADVANCE offer (FightPhase.get_available_actions). */
+export function sweepingAdvanceRequest(state: State, offer: Dict, decline: Dict | undefined): DecisionRequest {
+  const uid = String(offer.unit_id ?? '');
+  const u = state.units?.[uid] as Dict | undefined;
+  const name = String(u?.meta?.display_name ?? u?.meta?.name ?? uid);
+  const owner = Number(u?.owner ?? state.meta?.active_player ?? 0);
+  const engaged = offer.in_engagement === true;
+  const dist = Number(offer.move_distance ?? 0).toFixed(0);
+  const moveLine = engaged
+    ? `${name} is within Engagement Range of enemy units. This unit may make a Fall Back move (up to ${dist}").`
+    : `${name} is not within Engagement Range of any enemy. This unit may make a Normal Move (up to ${dist}").`;
+  const info = engaged ? `Fall Back: Move up to ${dist}" — must end outside Engagement Range` : `Normal Move: Move up to ${dist}" — cannot move within Engagement Range of enemies`;
+  const base = { type: SWEEPING, unit_id: uid, player: owner, movements: {} } as Action;
+  return {
+    key: `codex:cus:sweeping:${uid}`,
+    dialog: 'SweepingAdvanceDialog',
+    variant: 'choose',
+    player: owner,
+    title: `Sweeping Advance: ${name}`,
+    body: `SWEEPING ADVANCE · [ ONCE PER BATTLE ] · ${moveLine} · Drag models on the battlefield to move them · ${info}`,
+    options: [{ id: 'SweepingAdvanceDialog:confirm', label: `Confirm ${engaged ? 'Fall Back' : 'Move'}`, tone: 'primary', highlight: [uid], group: name, action: base }],
+    decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: DECLINE_SWEEPING, unit_id: uid, player: owner } as Action },
+  };
+}
+
 function choose(state: State, key: string, dialog: string, title: string, body: string, offers: readonly Dict[]): DecisionRequest {
   const player = Number(offers[0].player ?? state.meta?.active_player ?? 0);
   const options: PromptOption[] = offers.map((a, i) => {
@@ -66,9 +99,10 @@ export const CUSTODES_PROMPTS: CodexPrompts = {
   faction: 'Adeptus Custodes',
   // cus11e_* cards with a secondary pick (Huntress' Eye, Sword of the Throne, High King of Fenris, Howlmaw, …).
   offerOptions: (a) => (String(a.offer.stratagem_id ?? '').startsWith('cus11e_') ? secondaryOptions(a) : null),
-  consumes: [UNLEASH],
+  consumes: [UNLEASH, SWEEPING, DECLINE_SWEEPING],
   phaseRequests(_ctx, state, offers) {
     const out: DecisionRequest[] = [];
+    for (const a of offers.filter((o) => o.type === SWEEPING)) out.push(sweepingAdvanceRequest(state, a, offers.find((o) => o.type === DECLINE_SWEEPING && o.unit_id === a.unit_id)));
     const utl = offers.filter((a) => a.type === UNLEASH);
     if (utl.length > 0) out.push(choose(state, 'unleash', 'UnleashTheLions', 'UNLEASH THE LIONS', 'Lions of the Emperor (1 CP): split an Allarus / Aquilon unit into single-model units.', utl));
     return out;

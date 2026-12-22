@@ -3,13 +3,13 @@
 // (engine states at recorded hash points + their game log), for the Vite demo
 // and the e2e screenshots. `npm run demo:states -w @w40k/ui-kit`.
 // Then the codex prompt scenarios of test/codex-scenarios.ts (g28, Space Wolves vs
-// Adeptus Custodes; `game: 'g28'`) for scripts/e2e-codex.ts, and the Space Marines ones of
+// Adeptus Custodes; `game: 'g28'`) and Sweeping Advance (g68) for scripts/e2e-codex.ts, and the Space Marines ones of
 // test/codex-astartes-scenarios.ts (g25 + the sm11e_m4c_formations save) for scripts/e2e-astartes.ts.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
-import { codexScenarios } from '../test/codex-scenarios.ts';
+import { codexScenarios, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
@@ -45,6 +45,11 @@ const out = [
   ...codexScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g28' })),
   // Space Marines (Z5): g25 windows and the sm11e_m4c_formations save, for scripts/e2e-astartes.ts.
   ...astartesScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: s.id === 'sm_formations' ? 'sm11e_m4c_formations' : 'g25' })),
+  // Sweeping Advance (Custodes vs Orks, R1's g68): the engine's FIGHT state at the offer point.
+  ((): Record<string, unknown> => {
+    const s = sweepingAdvanceScenario().scenario;
+    return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
 process.stdout.write(`wrote ${out.length} scenarios to ${dir}states.json\n`);

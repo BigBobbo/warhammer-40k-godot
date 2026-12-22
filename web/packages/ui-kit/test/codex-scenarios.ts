@@ -19,11 +19,19 @@
 //                   g28's Space Wolves list gains the Champions of Fenris detachment, whose Countercharge
 //                   makes Heroic Intervention on an ADEPTUS ASTARTES CHARACTER unit 1 CP cheaper; no
 //                   recorded SW list takes it, and no engine action changes an army list.
+//   cus_sweeping_advance  g68 (R1: Custodes vs Orks, the Shield-Captain on Dawneagle Jetbike): P1's
+//                   SWEEPING ADVANCE offer after the Jetbike's consolidation (FightPhase awaiting_sweeping_advance;
+//                   SweepingAdvanceDialog) — the ENGINE's state at the recorded hash point after action 521 (FIGHT
+//                   segment replay, every action hash-exact). ASSIST (labelled): the segment's entry runs on Godot's
+//                   state AFTER the entry step, which already holds the AI's fight_phase_start ka'tah picks, so the
+//                   engine's ka'tah offer lacks the picked unit and the recorded decision would stop the replay
+//                   (segment-entry rebuild, owner Y6/replay infra). Only for a ka'tah window, that one recorded
+//                   decision is applied as recorded instead of stopping.
 // Scenarios are FOUND by what the engine offers, not pinned to step numbers.
 
 import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
 import type { EngineContext } from '@w40k/engine/core';
-import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import { engineContextFor, replaySegments, segmentContext } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +55,59 @@ const recorded = new Map<string, { source: ReplaySource; states: State[] }>();
 
 /** Custodes mirror (both seats Custodes, cf corpus): Custodes reserves arriving. */
 export const G11 = fileURLToPath(new URL('../../engine/test/fixtures/replay/g11_cvc_take_and_hold_mirror_2_4011.json.gz', import.meta.url));
+
+export const G68 = fileURLToPath(new URL('../../engine/test/fixtures/replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz', import.meta.url));
+
+/**
+ * The engine's FIGHT segment states of `path` at every recorded hash point, with the ka'tah-entry ASSIST of the header
+ * (cus_sweeping_advance). `assisted` lists each recorded ka'tah decision applied past an offer difference.
+ */
+export function fightStatesKatahAssist(source: ReplaySource): { states: Map<number, State>; assisted: string[] } {
+  const states = new Map<number, State>();
+  const assisted: string[] = [];
+  replaySegments(source, Phase.FIGHT, {
+    assistUnportedEntry: true,
+    atHashPoint: (s, step) => states.set(step.step, cloneValue(s) as State),
+    ctxFor: (src, e) => {
+      const ctx = segmentContext(src, e);
+      const inner = ctx.windowDecider!;
+      ctx.windowDecider = {
+        decide(w, offers, st) {
+          try {
+            return inner.decide(w, offers, st);
+          } catch (err) {
+            const m = String((err as Error).message);
+            const rec = (inner as unknown as { decisions: Array<{ decision: never }>; next: number });
+            if (/the engine's offers differ|which the engine did not offer/.test(m) && /cus11e_katah_/.test(m) && rec.decisions[rec.next - 1] !== undefined) {
+              assisted.push(m.slice(0, 120));
+              return structuredClone(rec.decisions[rec.next - 1].decision);
+            }
+            throw err;
+          }
+        },
+      };
+      return ctx;
+    },
+  });
+  return { states, assisted };
+}
+
+let sweeping: { source: ReplaySource; human: EngineContext; scenario: Scenario; assisted: string[] } | null = null;
+
+/** cus_sweeping_advance (see the header), with the context of its own game (g68). */
+export function sweepingAdvanceScenario(): { source: ReplaySource; human: EngineContext; scenario: Scenario; assisted: string[] } {
+  if (sweeping !== null) return sweeping;
+  const source = loadSource(G68);
+  const human = humanContext(source);
+  const { states, assisted } = fightStatesKatahAssist(source);
+  for (const [k, st] of [...states].sort((x, y) => x[0] - y[0])) {
+    const req = pendingRequests(human, st).find((r) => r.dialog === 'SweepingAdvanceDialog');
+    if (req === undefined) continue;
+    sweeping = { source, human, assisted, scenario: { id: 'cus_sweeping_advance', title: 'Adeptus Custodes — Sweeping Advance (Shield-Captain on Dawneagle Jetbike)', step: k, viewer: req.player, selectedUnitId: String(req.options[0]?.action.unit_id ?? '') || null, state: cloneValue(st) as State, log: [] } };
+    return sweeping;
+  }
+  throw new Error('g68: no Sweeping Advance offer in the FIGHT segment states');
+}
 
 /** The recording's own state after every step (initial state + recorded diffs), cached per file. */
 export function recordedStates(path: string): { source: ReplaySource; states: State[] } {
