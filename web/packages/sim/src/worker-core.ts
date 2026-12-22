@@ -9,6 +9,8 @@ import type { Scenario } from './scenario.ts';
 
 export { registerScenario } from './scenario.ts';
 
+const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
+
 interface Loaded {
   spec: Omit<RunSpec, 'scenario'>;
   scenario: Promise<Scenario>;
@@ -37,9 +39,11 @@ export function createWorkerHandler(post: (reply: WorkerReply) => void): (req: W
     const run = runs.get(req.runId);
     try {
       if (run === undefined) throw new Error(`run ${req.runId} was not loaded in this worker`);
+      const t0 = now();
       const scenario = await run.scenario;
+      const t1 = now();
       const results = runShard(scenario, run.spec, req);
-      post({ t: 'done', runId: req.runId, shardId: req.shardId, option: req.option, results });
+      post({ t: 'done', runId: req.runId, shardId: req.shardId, option: req.option, results, ms: { wait: t1 - t0, compute: now() - t1 } });
     } catch (e) {
       post({ t: 'fail', runId: req.runId, shardId: req.shardId, message: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
     }

@@ -122,6 +122,12 @@ test('browser worker entry + generic pool (fake Web Worker scope): same results 
     assert.deepEqual(viaPool, local);
     const rs: PlayoutResult[] = viaPool.options[2].results!;
     assert.deepEqual(rs.map((r) => r.index), [...Array(12).keys()]);
+    // The last run's timing: every shard counted once, worker compute measured, wall covers it.
+    const st = pool.lastRunStats!()!;
+    assert.equal(st.workers, 3);
+    assert.equal(st.perWorker.reduce((a, w) => a + w.shards, 0), st.shards);
+    assert.ok(st.perWorker.every((w) => w.compute >= 0 && w.wait >= 0));
+    assert.ok(st.wall > 0 && st.main >= 0);
   } finally {
     await pool.close();
   }

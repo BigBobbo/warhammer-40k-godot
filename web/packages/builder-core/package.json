@@ -1,0 +1,19 @@
+{
+  "name": "@w40k/builder-core",
+  "private": true,
+  "type": "module",
+  "description": "The Army Builder's shared core (dataset store, importers, relay API, game format and data patches) that the Combat Calc uses too. The modules moved here from the Army Builder in Phase 0 S8; every page loads each one through its @w40k/builder-core/<name> specifier (one store.js instance per app).",
+  "exports": {
+    "./store": "./src/store.js",
+    "./importers": "./src/importers.js",
+    "./api": "./src/api.js",
+    "./gameformat": "./src/gameformat.mjs",
+    "./dckit": "./src/dckit.mjs",
+    "./data-patches": "./src/data-patches.mjs",
+    "./detachment-rules": "./src/detachment-rules.mjs",
+    "./enhancement-rules": "./src/enhancement-rules.mjs"
+  },
+  "dependencies": {
+    "@w40k/data": "*"
+  }
+}
