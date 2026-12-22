@@ -165,46 +165,7 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
     return profile;
   }
   const found = boardWeaponFor(weaponId, board);
-  if (found === null) return {};
-  // Perf (not in Godot): the profile built from a board weapon is kept per weapon id for TRACKED
-  // states and their epoch (core/epoch.ts, as boardWeaponFor) and handed out as a copy: the same
-  // keys in the same order, a deep copy of `abilities`, and `keywords` as profileFromWeapon gives it
-  // (the weapon's own array when it has one, else a fresh copy). A build that wrote into the weapon
-  // (the D-CAT-3 append into its own empty keywords array) is not kept: the next build reads the
-  // appended keywords.
-  if (!isTrackedState(board)) return profileFromWeapon(found);
-  const epoch = stateEpoch(board);
-  let memo = profileMemo.get(board);
-  if (memo === undefined || memo.epoch !== epoch) {
-    memo = { epoch, byId: new Map() };
-    profileMemo.set(board, memo);
-  }
-  const hit = memo.byId.get(weaponId);
-  if (hit !== undefined && hit.weapon === found) return copyProfile(hit.profile, found);
-  const ownKw = Object.prototype.hasOwnProperty.call(found, 'keywords') ? found.keywords : undefined;
-  const wrote = Array.isArray(ownKw) && ownKw.length === 0;
-  const built = profileFromWeapon(found);
-  if (!(wrote && ownKw.length > 0)) memo.byId.set(weaponId, { weapon: found, profile: copyProfile(built, found) });
-  return built;
-}
-
-const profileMemo = new WeakMap<object, { epoch: number; byId: Map<string, { weapon: Dict; profile: WeaponProfile }> }>();
-
-/** A JSON-shaped deep copy (Dictionary.duplicate(true), key order kept). */
-function dupJson<T>(v: T): T {
-  if (Array.isArray(v)) return v.map(dupJson) as T;
-  if (isDict(v)) {
-    const o: Dict = {};
-    for (const k of Object.keys(v)) o[k] = dupJson(v[k]);
-    return o as T;
-  }
-  return v;
-}
-
-/** profileFromWeapon's result handed out again: fresh abilities; keywords = the weapon's own array, else a copy. */
-function copyProfile(p: WeaponProfile, weapon: Dict): WeaponProfile {
-  const own = Object.prototype.hasOwnProperty.call(weapon, 'keywords');
-  return { ...p, keywords: own ? (weapon.keywords as unknown[]) : [...p.keywords], abilities: dupJson(p.abilities) };
+  return found === null ? {} : profileFromWeapon(found);
 }
 
 /**
