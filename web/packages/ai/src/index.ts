@@ -27,3 +27,6 @@ export * as formations from './phases/formations.ts';
 export * as scout from './phases/scout.ts';
 export * as rolloff from './phases/rolloff.ts';
 export * as deployFallback from './driver/deploy-fallback.ts';
+export type * from './driver/interfaces.ts';
+export { registerPhasePlugin, phasePlugin, registeredPhases } from './phases/registry.ts';
+export { registerAll, PHASE_OWNERS } from './phases/register.ts';
