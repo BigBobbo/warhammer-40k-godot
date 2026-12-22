@@ -23,7 +23,6 @@ import type { ReplaySource, SegmentOptions, SegmentReport } from '../src/replay/
 import { readReplayFile } from '../src/replay/cli.ts';
 import { oracleBundleUrl } from './support/bundle-path.ts';
 import { CHARGE_PHASE_HANDLER } from '../src/phases/charge/index.ts';
-import { oracleBundleUrl } from './support/bundle-path.ts';
 
 type Obj = { [key: string]: any };
 
