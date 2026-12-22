@@ -4,6 +4,9 @@ export * from './common.ts';
 export { CodexDispatcher, codexDispatcherFor } from './dispatcher.ts';
 export type { CodexApplyResult, CodexDispatcherSpec, CodexStratagemGroup, CodexValidation } from './dispatcher.ts';
 export { CUSTODES_DISPATCHER, ORK_DISPATCHER, codexDispatchers, registryDispatcher } from './stratagem-dispatchers.ts';
+// The SM / SW codex stratagem dispatchers (aiKind / aiScore: the AI's CODEX_STRAT_AI).
+export { SM_DISPATCHER } from './space_marines/codex.ts';
+export { SW_DISPATCHER } from './space_wolves/codex.ts';
 export * from './ledgers.ts';
 export { CODEX_MODULES, registerCodexModules } from './register.ts';
 export { registerOrks } from './orks/index.ts';

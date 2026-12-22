@@ -13,7 +13,7 @@
 import { NotPortedError } from '../context.ts';
 import type { AiContext } from '../context.ts';
 import { get, type Dict } from '../gd.ts';
-import { CUSTODES_DISPATCHER, ORK_DISPATCHER, custodes, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, swAbilityCards } from '@w40k/engine/codex';
+import { CUSTODES_DISPATCHER, ORK_DISPATCHER, SM_DISPATCHER, SW_DISPATCHER, custodes, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, swAbilityCards } from '@w40k/engine/codex';
 import { smRuleAiDecideA, smRuleAiDecideB, swRuleAiDecide } from './codex/astartes.ts';
 
 /** The codex dispatcher a stratagem belongs to (by its marker effect), with its AI API. */
@@ -170,7 +170,21 @@ export function codexMarker(strat: Dict): string {
 }
 
 /** Ported codex stratagem AIs by marker (filled by the codex AI modules). */
-export const CODEX_STRAT_AI = new Map<string, CodexStratAi>([['custom:ork11e', ORK_CODEX_AI], ['custom:custodes11e', CUSTODES_CODEX_AI]]);
+/**
+ * SWCodex11e / SMCodex11e.ai_kind / ai_score: the engine's SW / SM dispatchers (Z3 / Z5). A group
+ * without its aiScore port stops there, named for its owner (CodexDispatcher#need).
+ */
+const dispatcherAi = (d: typeof SW_DISPATCHER): CodexStratAi => ({
+  aiKind: (_c, strat) => d.aiKind(strat),
+  aiScore: (c, strat, player, tid, windowId, ctx) => d.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, strat, player, tid, windowId, ctx),
+});
+
+export const CODEX_STRAT_AI = new Map<string, CodexStratAi>([
+  ['custom:ork11e', ORK_CODEX_AI],
+  ['custom:custodes11e', CUSTODES_CODEX_AI],
+  ['custom:sw11e', dispatcherAi(SW_DISPATCHER)],
+  ['custom:sm11e', dispatcherAi(SM_DISPATCHER)],
+]);
 /** Ported ability scorers, tried in order; each returns null when it does not handle the id. */
 export const ABILITY_SCORERS: Array<(c: AiContext, player: number, sid: string, tid: string, windowId: string, ctx: Dict) => number | null> = [custodesAbilityScore, swAbilityScore, smAbilityScoreB, smAbilityScoreC, smAbilityScoreA, orkAbilityScore];
 /** Ported ka'tah picker (CustodesKatah.ai_pick). */
