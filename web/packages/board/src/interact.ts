@@ -31,7 +31,7 @@ import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
-import { movePreview, movePreviewSvg } from './move-preview.ts';
+import { engagementRings, engagementRingsSvg, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import type { MovePreview } from './move-preview.ts';
 
@@ -853,6 +853,7 @@ export class BoardUI {
     const targets = this.#targets();
     board.dataset.targets = targets.join(',');
     this.#mark(targets);
+    this.#erOverlay();
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -929,6 +930,23 @@ export class BoardUI {
     }
     d.dx = d.preview.dest.x - g.from.x;
     d.dy = d.preview.dest.y - g.from.y;
+  }
+
+  /** MovementController._show_er_overlay: while the selected unit's move is under way (begun, not confirmed), the enemy engagement-range rings. */
+  #erOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.session.phase !== F.Phase.MOVEMENT || !this.selected) return;
+    const unit = F.actingUnit(this.state, this.selected);
+    const mv = F.activeMove(this.state, unit);
+    if (!mv || mv.completed) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = engagementRingsSvg(engagementRings(this.state, unit));
+    const g = holder.firstElementChild;
+    if (!g) return;
+    // under the unit tokens, so they stay clickable and readable
+    const units = svg.querySelector('g.units');
+    if (units) units.before(g);
+    else svg.appendChild(g);
   }
 
   /** The ruler / range circle / coherency / readout overlay (one at a time). */

@@ -216,6 +216,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const mp = page.locator('#board svg g.move-preview');
     check((await mp.count()) === 1, 'move readouts drawn while dragging');
     check((await mp.getAttribute('data-clamped')) === 'true', 'over-range drag: the ghost is clamped to the move');
+    check(Number(await mp.locator('g.er-overlay').getAttribute('data-count')) > 0, 'dragging: engagement-range rings');
     check((await page.locator('#board svg g.move-preview line.ruler-run[data-slot="CONFIRMED_GREEN"]').count()) >= 1 && (await page.locator('#board svg g.move-preview line.ruler-run[data-slot="INVALID_RED"]').count()) >= 1, 'ruler: green within the move, red beyond');
     const ring = Number((await page.locator('#board svg g.move-preview circle.range-circle').getAttribute('data-inches')) ?? 0);
     check(ring > 0, `range circle: ${ring}" left`);
@@ -304,10 +305,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await press('BEGIN_NORMAL_MOVE', MU);
     check((await page.locator('#move-info').getAttribute('data-mode')) === 'NORMAL' && Number(await page.locator('#move-info').getAttribute('data-cap')) > 0, `move readout after BEGIN_NORMAL_MOVE: NORMAL, cap ${await page.locator('#move-info').getAttribute('data-cap')}"`);
     check(Number(await page.locator('#move-info').getAttribute('data-left')) === Number(await page.locator('#move-info').getAttribute('data-cap')), 'nothing spent yet: left = cap');
+    check(Number(await page.locator('#board svg g.er-overlay').getAttribute('data-count')) > 0, 'move under way: engagement-range rings around the enemy models');
     await page.screenshot({ path: join(out, `board-p5-move-info${SFX}.png`), fullPage: true });
     check(await has(`#actions button[data-action-type="RESET_UNIT_MOVE"][data-unit="${MU}"]`), 'RESET_UNIT_MOVE offered once the move began');
     await press('RESET_UNIT_MOVE', MU);
     check((await page.locator('#move-info').getAttribute('data-mode')) === '', 'reset: the move is gone (not moved)');
+    check((await page.locator('#board svg g.er-overlay').count()) === 0, 'reset: no rings');
     await press('REMAIN_STATIONARY', MU);
     const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
     check(last === 'REMAIN_STATIONARY' && (await page.locator('#board').getAttribute('data-hash')) !== hm, `REMAIN_STATIONARY dispatched (${last})`);

@@ -74,3 +74,14 @@ test('one model dragged: coherency lines to every other model + the verdict', ()
   assert.equal(far.coherency?.coherent, false, far.coherency?.status);
   assert.match(movePreviewSvg(far), /Out of coherency/);
 });
+
+test('engagement-range rings: one per alive enemy model, base radius + 2" (11e)', async () => {
+  const { engagementRings } = await import('../src/move-preview.ts');
+  const { s } = setup();
+  const rings = engagementRings(s.state, U);
+  const owner = s.state.units[U].owner;
+  const enemies = Object.values(s.state.units as Dict).filter((u: Dict) => u.owner !== owner).flatMap((u: Dict) => (u.models as Dict[]).filter((m) => m.alive !== false && m.position));
+  assert.equal(rings.length, enemies.length);
+  const m = enemies[0];
+  assert.ok(Math.abs(rings[0].r - ((Number(m.base_mm) / 2 / 25.4) * 40 + 80)) < 1e-6, `${rings[0].r}`);
+});

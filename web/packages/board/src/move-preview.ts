@@ -21,6 +21,7 @@ import {
   moveRejection,
 } from '@w40k/engine/preview/movement';
 import type { CoherencyLine, DragRun } from '@w40k/engine/preview/movement';
+import { engagementRangeInches } from '@w40k/engine/geometry';
 import { esc, n } from './svg.ts';
 
 type Dict = { [key: string]: any };
@@ -83,6 +84,36 @@ export interface MovePreview {
   rejection: string;
   /** One model dragged: lines to the unit's other models + the 03.03 verdict. */
   coherency: { lines: CoherencyLine[]; coherent: boolean; status: string } | null;
+  /** Engagement-range rings around the enemy models (shown while the move is under way). */
+  erRings: EngagementRing[];
+}
+
+/** MovementController._show_er_overlay: one ring per alive enemy model, at its base radius + engagement range (base edge to base edge). */
+export interface EngagementRing {
+  unitId: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
+export function engagementRings(state: Dict, unitId: string): EngagementRing[] {
+  const owner = Number(state.units?.[unitId]?.owner ?? 0);
+  const er = engagementRangeInches(Number(state.meta?.edition ?? 11)) * PX_PER_INCH;
+  const out: EngagementRing[] = [];
+  for (const [uid, u] of Object.entries((state.units ?? {}) as Dict)) {
+    if (Number(u.owner ?? 0) === owner) continue;
+    for (const m of (u.models ?? []) as Dict[]) {
+      if (m.alive === false || !m.position) continue;
+      // Measurement.base_radius_px(base_mm): the round-base radius Godot's ring uses
+      out.push({ unitId: uid, x: Number(m.position.x), y: Number(m.position.y), r: (Number(m.base_mm ?? 32) / 2 / 25.4) * PX_PER_INCH + er });
+    }
+  }
+  return out;
+}
+
+/** The rings (MOVE_ER_OVERLAY_COLOR rgba(255, 77, 77, 0.45), width 6). */
+export function engagementRingsSvg(rings: readonly EngagementRing[]): string {
+  return `<g class="er-overlay" data-count="${rings.length}" pointer-events="none">${rings.map((r) => `<circle class="er-ring" data-unit="${esc(r.unitId)}" cx="${n(r.x)}" cy="${n(r.y)}" r="${n(r.r)}" fill="none" stroke="#ff4d4d" stroke-opacity="0.45" stroke-width="6"/>`).join('')}</g>`;
 }
 
 /** The readouts for one drag position. */
@@ -118,6 +149,7 @@ export function movePreview(i: MovePreviewInput): MovePreview {
     leftAfterInches: cap === null ? null : cap - spent - cost,
     rejection,
     coherency,
+    erRings: engagementRings(state, unitId),
   };
 }
 
@@ -126,6 +158,7 @@ const f1 = (x: number): string => x.toFixed(1);
 /** The overlay markup (board px): range circle, ruler runs, coherency lines, readout label. Drawn without pointer events. */
 export function movePreviewSvg(p: MovePreview): string {
   const out: string[] = [`<g class="move-preview" data-unit="${esc(p.unitId)}" data-model="${esc(p.modelId)}" data-clamped="${p.clamped}" data-cost="${f1(p.costInches)}" data-left="${p.leftAfterInches === null ? '' : f1(p.leftAfterInches)}" data-penalty="${f1(p.terrainPenaltyInches)}" data-rejection="${esc(p.rejection)}" data-ruler="${esc(p.rulerLabel)}" pointer-events="none">`];
+  out.push(engagementRingsSvg(p.erRings));
   if (p.leftBeforeInches !== null && p.leftBeforeInches > 0) {
     out.push(`<circle class="range-circle" data-inches="${f1(p.leftBeforeInches)}" cx="${n(p.from.x)}" cy="${n(p.from.y)}" r="${n(p.leftBeforeInches * PX_PER_INCH)}" fill="#1ea84a" fill-opacity="0.06" stroke="#1ea84a" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="10 8"/>`);
   }
