@@ -5,8 +5,8 @@ export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svg
 export type { BoardLayer, BoardLayerSlot } from './svg.ts';
 export { calcBoardView, calcTableToState, longAxisTurn } from './calc.ts';
 export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
-export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
-export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord } from './layers.ts';
+export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
+export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece, SightTarget } from './layers.ts';
 export type { SvgOptions } from './svg.ts';
 export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
 export type { BundleLike } from './bundle.ts';

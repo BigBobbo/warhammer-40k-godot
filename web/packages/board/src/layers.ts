@@ -13,6 +13,13 @@
 //   dangerLayer       dangerSvg: where an army can shoot (hatched 1" squares, Advance hatching) and charge next turn
 //   trailsLayer       trailsSvg: each unit's move this turn (dotted line + inches / Adv / FB) and its charge
 //   startOutlineLayer the selected unit's bases where it started the turn (dashed), with the movement rings
+//   heatLayer         heatSvg: danger's 🔥 heat map — per 1" square, how many threats reach it (shoot 1,
+//                     an Advance its odds, a charge its odds), tinted to the most threatened square
+//   sightLinesLayer   sightLinesSvg: the 👁 Sight tool — from one model, a line to each enemy model it sees
+//                     (solid: all of it, dashed: part), a grey ring on each it does not; the model ringed
+//   seeLayer          seeSvg: the 👁 ring — where a model on a 32 mm base would be visible to the unit
+//   measureLayer      measureSvg: set-up measurements (each terrain area's corner nearest an edge, each objective)
+import { esc } from './svg.ts';
 import type { BoardLayer, BoardLayerSlot } from './svg.ts';
 import type { BoardView, ModelView } from './view.ts';
 import { PX_PER_INCH } from './view.ts';
@@ -247,6 +254,95 @@ export function trailsLayer(o: { trails: readonly TrailRecord[]; fontK?: number;
   }
   out.push('</g>');
   return layer('trails', o.slot ?? 'over-units', out.join(''));
+}
+
+/**
+ * 🔥 Heat map of the threats from army `side`: `cells` the scored 1" squares (x, y = the square's
+ * corner, s = its threat score), `max` the highest score; `at`: the square the player tapped (ringed).
+ */
+export function heatLayer(o: { side: string; cells: ReadonlyArray<{ x: number; y: number; s: number }>; max: number; at?: { x: number; y: number } | null; slot?: BoardLayerSlot }): BoardLayer {
+  if (!o.cells.length) return layer('heat', o.slot ?? 'under-units', '');
+  const svg = `<g id="heat-layer" data-from="${o.side}" data-max="${o.max.toFixed(2)}" pointer-events="none" fill="#c0392b">${o.cells.map((c) => `<rect x="${c.x}" y="${c.y}" width="1" height="1" fill-opacity="${(0.05 + (0.6 * c.s) / o.max).toFixed(3)}"/>`).join('')}</g>`
+    + (o.at ? `<circle id="heat-at" cx="${f2(o.at.x)}" cy="${f2(o.at.y)}" r="0.6" fill="none" stroke="#111" stroke-width="0.2" pointer-events="none"/>` : '');
+  return layer('heat', o.slot ?? 'under-units', svg);
+}
+
+/** One enemy model for the 👁 Sight tool: where it is, its base, and what sight.modelSees found. */
+export interface SightTarget {
+  x: number;
+  y: number;
+  fp: { r?: number; rx?: number; hw?: number };
+  sees: { any: boolean; full?: boolean; line?: ReadonlyArray<readonly [number, number] | readonly number[]> | null };
+}
+
+/**
+ * The 👁 Sight tool's lines (over the bases): from the picked model (`from`, its unit `tk` and model
+ * index `i`), to every enemy model in board order — along the clear line found, solid when it sees all
+ * of it, dashed when part — or a grey dashed ring when it sees none of it; then the picked model ringed.
+ */
+export function sightLinesLayer(o: { tk: string; i: number; from: { x: number; y: number; fp: { r?: number; rx?: number; hw?: number } }; targets: readonly SightTarget[]; color: string; slot?: BoardLayerSlot }): BoardLayer {
+  const col = o.color, fr = o.from.fp;
+  const r = Math.max(fr.r ?? 0, fr.rx ?? 0, fr.hw ?? 0, 0.5);
+  const seen = o.targets.filter((t) => t.sees.any).length;
+  const out = [`<g id="sight-layer" data-tk="${o.tk}" data-i="${o.i}" data-seen="${seen}" data-total="${o.targets.length}" pointer-events="none">`];
+  for (const t of o.targets) {
+    const s = t.sees, rr = Math.max(t.fp.r ?? 0, t.fp.rx ?? 0, t.fp.hw ?? 0, 0.5) + 0.25;
+    const [a, e] = (s.line ?? [[o.from.x, o.from.y], [t.x, t.y]]) as ReadonlyArray<readonly number[]>;
+    if (s.any) out.push(`<line data-sight="${s.full ? 'full' : 'part'}" x1="${f2(a[0])}" y1="${f2(a[1])}" x2="${f2(e[0])}" y2="${f2(e[1])}" stroke="${col}" stroke-width="0.1" stroke-opacity="0.75"${s.full ? '' : ' stroke-dasharray="0.4 0.3"'}/>`);
+    else out.push(`<circle data-sight="none" cx="${f2(t.x)}" cy="${f2(t.y)}" r="${f2(rr)}" fill="none" stroke="#6b6b6b" stroke-width="0.12" stroke-dasharray="0.3 0.25"/>`);
+  }
+  out.push(`<circle cx="${f2(o.from.x)}" cy="${f2(o.from.y)}" r="${f2(r + 0.45)}" fill="none" stroke="${col}" stroke-width="0.22"/>`);
+  out.push(`<circle cx="${f2(o.from.x)}" cy="${f2(o.from.y)}" r="${f2(r + 0.85)}" fill="none" stroke="#fff" stroke-width="0.12"/>`);
+  out.push('</g>');
+  return layer('sight-lines', o.slot ?? 'over-units', out.join(''));
+}
+
+/** 👁 What the selected unit can see (the calc's sight.visibleCells grid), shaded in its colour. */
+export function seeLayer(o: { cells: CellGrid; color: string; slot?: BoardLayerSlot }): BoardLayer {
+  return layer('see', o.slot ?? 'under-units', `<g id="see-layer" data-seen="${countCells(o.cells)}" fill="${o.color}" fill-opacity="0.22" pointer-events="none">${cellRects(o.cells)}</g>`);
+}
+
+/** boardview.mjs fmtIn: inches to the nearest quarter, with ¼ ½ ¾. */
+export const fmtIn = (v: number): string => `${Math.round(v * 4) / 4}"`.replace('.25"', '¼"').replace('.5"', '½"').replace('.75"', '¾"');
+
+/** A terrain piece as the calc's layouts give it (terrain-11e LAYOUTS[].pieces). */
+export interface LayoutPiece {
+  id: string;
+  poly?: ReadonlyArray<readonly [number, number] | readonly number[]>;
+  parent?: unknown;
+  cls?: string;
+}
+
+/**
+ * Table set-up measurements: for each terrain area the corner nearest a board edge (↔ from the
+ * nearer side edge, ↕ from the nearer end; labels kept 2.2" apart), and every objective. `fontK`:
+ * the label scale (the calc's zoom: 1 at the full board).
+ */
+export function measureLayer(o: { pieces: readonly LayoutPiece[]; objectives: ReadonlyArray<{ id: string; x: number; y: number }>; fontK?: number; board?: { w: number; h: number }; slot?: BoardLayerSlot }): BoardLayer {
+  const k = o.fontK ?? 1;
+  const { w: BW, h: BH } = o.board ?? CALC_BOARD;
+  const edge = (x: number, y: number) => ({ dx: Math.min(x, BW - x), dy: Math.min(y, BH - y) });
+  const out = ['<g id="board-measure" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
+  const label = (x: number, y: number, txt: string, col: string): string => {
+    const w = (txt.length * 0.52 + 0.6) * k, h = 1.25 * k, ox = x < BW / 2 ? 0.4 * k : -w - 0.4 * k, oy = y < BH / 2 ? 0.4 * k : -h - 0.4 * k;
+    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect class="lbl" x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
+      + `<text x="${f2(x + ox + w / 2)}" y="${f2(y + oy + h * 0.72)}" font-size="${f2(0.85 * k)}" text-anchor="middle" fill="#222">${txt}</text>`;
+  };
+  const placedAt: Array<{ x: number; y: number }> = [];
+  const free = (x: number, y: number): boolean => !placedAt.some((q) => Math.hypot(q.x - x, q.y - y) < 2.2);
+  for (const p of o.pieces) {
+    if (!p.poly?.length || p.parent || (p.cls && p.cls !== 'area')) continue;
+    const v = p.poly.map(([x, y]) => ({ x: Number(x), y: Number(y), m: edge(Number(x), Number(y)) })).sort((a, b) => (a.m.dx + a.m.dy) - (b.m.dx + b.m.dy)).find((c) => free(c.x, c.y));
+    if (!v) continue;
+    placedAt.push(v);
+    out.push(`<g data-measure="${esc(String(p.id))}">${label(v.x, v.y, `↔${fmtIn(v.m.dx)} ↕${fmtIn(v.m.dy)}`, '#1f5fa8')}</g>`);
+  }
+  for (const ob of o.objectives) {
+    const m = edge(ob.x, ob.y);
+    out.push(`<g data-measure-obj="${esc(String(ob.id))}">${label(ob.x, ob.y, `↔${fmtIn(m.dx)} ↕${fmtIn(m.dy)}`, '#a36a00')}</g>`);
+  }
+  out.push('</g>');
+  return layer('measure', o.slot ?? 'over-labels', out.join(''));
 }
 
 /**

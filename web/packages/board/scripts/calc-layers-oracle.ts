@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { arriveLayer, CALC_COLORS, dangerLayer, detectRingLayer, rangeRingsLayer, screenLayer, startOutlineLayer, trailsLayer } from '../src/layers.ts';
+import { arriveLayer, CALC_COLORS, dangerLayer, detectRingLayer, heatLayer, measureLayer, seeLayer, sightLinesLayer, rangeRingsLayer, screenLayer, startOutlineLayer, trailsLayer } from '../src/layers.ts';
 import type { TrailRecord } from '../src/layers.ts';
 import type { LayerModel } from '../src/layers.ts';
 
@@ -91,6 +91,29 @@ try {
     await report(`${r.k} ring`, `[data-ring="${r.k}"]`, ours);
   }
 
+  // 1b. 👁 what the selected unit can see (sight.visibleCells over the layout's pieces, in the page)
+  {
+    const b = page.locator('button[data-action="board-ring"][data-k="see"]');
+    // the chip sits in the unit's panel (folded on a phone): the calc's delegated data-action handler takes a click
+    const toggleSee = () => page.evaluate(() => (document.querySelector('button[data-action="board-ring"][data-k="see"]') as HTMLElement).click());
+    if (await b.count()) {
+      await toggleSee();
+      await page.waitForSelector('#board-svg #see-layer', { timeout: 30000 });
+      const geo = await page.evaluate(async (tk: string) => {
+        const w = window as any;
+        const S = await w.__calc.mod('sight');
+        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
+        const d = w.__calc.board();
+        const u = d.units.find((x: any) => x.tk === tk);
+        const v = S.visibleCells({ tk: u.tk, x: u.x, y: u.y, models: u.models, keywords: u.keywords }, LAYOUTS.find((l: any) => l.id === d.layout).pieces);
+        return { cols: v.cols, rows: v.rows, step: v.step, cells: Array.from(v.cells as ArrayLike<number>) };
+      }, String(st.sel));
+      await report(`👁 what it can see (${geo.cells.filter(Boolean).length} squares)`, '#see-layer', seeLayer({ cells: geo, color: CALC_COLORS[side] }).svg as string);
+      await page.locator('#board-svg').screenshot({ path: join(out, 'calc-see.png') });
+      await toggleSee();
+    } else check(false, 'no 👁 ring offered for the selected unit');
+  }
+
   // 2. the army-wide 8" screen (A)
   await page.tap('#board-screen-bar button[data-action="board-screen"][data-value="A"]');
   await page.waitForSelector('#board-svg #screen-layer');
@@ -139,7 +162,109 @@ try {
     for (const s of ['#dz-blur', '#dz-board', '#dz-hatch', '#dz-hatch-adv', '#danger-layer']) await report(`danger from ${X} ${s} (${geo.units} units)`, s, ours);
     if (X === 'B') await page.locator('#board-svg').screenshot({ path: join(out, 'calc-danger-B.png') });
   }
+  // 4b. danger's 🔥 heat map from B: per 1" square the threats that reach it (boardview threatsAt, recomputed
+  // here from the calc's sight / engine modules: every unit counted as melee, as the Orks and Custodes are)
+  {
+    await page.tap('button[data-action="board-danger"][data-value="B"]');
+    const chip = page.locator('#board-heat-chip');
+    if (await chip.count()) {
+      await chip.first().tap();
+      await page.waitForSelector('#board-svg #heat-layer');
+      const h = await page.evaluate(async (side: string) => {
+        const w = window as any;
+        const S = await w.__calc.mod('sight');
+        const E = await w.__calc.mod('engine');
+        const toks = w.__calc.board().units.filter((u: any) => u.tk.startsWith(`${side}:`));
+        const cells: Array<{ x: number; y: number; s: number }> = [];
+        let max = 0;
+        for (let y = 0; y < 60; y++) for (let x = 0; x < 44; x++) {
+          const px = x + 0.5, py = y + 0.5;
+          let sc = 0;
+          for (const t of toks) {
+            const maxR = t.ranges.length ? Math.max(...t.ranges) : 0;
+            let dmin = Infinity;
+            for (const m of t.models) dmin = Math.min(dmin, Math.hypot(px - (t.x + m.dx), py - (t.y + m.dy)) - Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0));
+            const shoot = maxR > 0 && dmin <= t.move + maxR;
+            const aR = t.assaultRanges?.length ? Math.max(...t.assaultRanges) : 0;
+            const advance = !shoot && aR > 0 ? S.advanceOdds(dmin - t.move - aR, t.advance) : 0;
+            const charge = E.chargeOdds(E.chargeRollNeeded(Math.max(0, dmin - t.move)));
+            if (shoot || advance > 0.005 || charge > 0.005) sc += (shoot ? 1 : advance) + charge;
+          }
+          if (sc > 0) { cells.push({ x, y, s: sc }); max = Math.max(max, sc); }
+        }
+        return { cells, max };
+      }, 'B');
+      await report(`🔥 heat map from B (${h.cells.length} squares, max ${h.max.toFixed(2)})`, '#heat-layer', heatLayer({ side: 'B', cells: h.cells, max: h.max }).svg as string);
+      await page.locator('#board-svg').screenshot({ path: join(out, 'calc-heat-B.png') });
+      await chip.first().tap();
+    } else check(false, 'no 🔥 heat map chip with danger on');
+  }
   await page.tap('button[data-action="board-danger"][data-value="off"]').catch(() => undefined);
+
+  // 6. table set-up measurements (the layout's terrain areas and objectives, from the calc's own module)
+  {
+    const chip = page.locator('#board-measure-chip');
+    if (await chip.count()) {
+      await chip.first().tap();
+      await page.waitForSelector('#board-svg #board-measure');
+      const lay = await page.evaluate(async () => {
+        const w = window as any;
+        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
+        const d = w.__calc.board();
+        return { pieces: LAYOUTS.find((l: any) => l.id === d.layout).pieces, objectives: d.objectives };
+      });
+      const fs = Number(await page.locator('#board-svg #board-measure text').first().getAttribute('font-size'));
+      const fontK = Math.round((fs / 0.85) * 1e6) / 1e6;
+      await report(`set-up measurements (${lay.pieces.length} pieces, ${lay.objectives.length} objectives, fontK ${fontK})`, '#board-measure', measureLayer({ pieces: lay.pieces, objectives: lay.objectives, fontK }).svg as string);
+      await page.locator('#board-svg').screenshot({ path: join(out, 'calc-measure.png') });
+      await chip.first().tap();
+    } else check(false, 'no "Table set-up measurements" chip on this view');
+  }
+
+  // 7. the 👁 Sight tool: one model picked; a line to each enemy model it sees, a ring on each it does not
+  // (sight.modelSees with the calc's 8 points round each base, recomputed in the page)
+  {
+    // as the calc's own Sight e2e: the selected unit dragged into the open middle of the table first
+    {
+      const b0 = await board();
+      const t0 = b0.units.find((u: { tk: string }) => u.tk === String(b0.sel));
+      await page.locator('#board-host').scrollIntoViewIfNeeded();
+      const sc = (bx: number, by: number) => page.evaluate(([x, y]: [number, number]) => { const svg = document.getElementById('board-svg') as unknown as SVGSVGElement; const g = (document.getElementById('board-rot') ?? svg) as unknown as SVGGraphicsElement; const pt = svg.createSVGPoint(); pt.x = x; pt.y = y; const q = pt.matrixTransform(g.getScreenCTM()!); return { x: q.x, y: q.y }; }, [bx, by] as [number, number]);
+      const p0 = await sc(t0.x, t0.y), p1 = await sc(30, 32);
+      await page.mouse.move(p0.x, p0.y); await page.mouse.down();
+      for (let k = 1; k <= 8; k++) await page.mouse.move(p0.x + (p1.x - p0.x) * k / 8, p0.y + (p1.y - p0.y) * k / 8);
+      await page.mouse.up();
+    }
+    const bd7 = await board();
+    for (const tk of [String(bd7.sel), ...bd7.units.filter((u: { tk: string }) => u.tk[0] !== String(bd7.sel)[0]).slice(0, 2).map((u: { tk: string }) => u.tk)]) {
+    await page.evaluate(() => (document.getElementById('board-sight-chip') as HTMLElement | null)?.click());
+    const t = (await board()).units.find((u: { tk: string }) => u.tk === tk);
+    const m0 = t.models[0];
+    await page.locator('#board-host').scrollIntoViewIfNeeded();
+    const p = await page.evaluate(([bx, by]: [number, number]) => { const svg = document.getElementById('board-svg') as unknown as SVGSVGElement; const g = (document.getElementById('board-rot') ?? svg) as unknown as SVGGraphicsElement; const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(g.getScreenCTM()!); return { x: q.x, y: q.y }; }, [t.x + m0.dx, t.y + m0.dy] as [number, number]);
+    await page.mouse.click(p.x, p.y);
+    if (await page.locator('#board-svg #sight-layer').count()) {
+      const pick = await page.evaluate(() => { const g = document.querySelector('#board-svg #sight-layer') as HTMLElement; return { tk: g.dataset.tk!, i: Number(g.dataset.i) }; });
+      const geo = await page.evaluate(async (pk: { tk: string; i: number }) => {
+        const w = window as any;
+        const S = await w.__calc.mod('sight');
+        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
+        const d = w.__calc.board();
+        const u = d.units.find((x: any) => x.tk === pk.tk);
+        const others = d.units.filter((x: any) => x.tk[0] !== pk.tk[0]);
+        const sees = S.modelSees(u, pk.i, others, LAYOUTS.find((l: any) => l.id === d.layout).pieces, undefined, { rim: 8 });
+        const m = u.models[pk.i];
+        return {
+          from: { x: u.x + m.dx, y: u.y + m.dy, fp: m.fp },
+          targets: others.flatMap((o: any, k: number) => o.models.map((mm: any, j: number) => ({ x: o.x + mm.dx, y: o.y + mm.dy, fp: mm.fp, sees: sees[k][j] }))),
+        };
+      }, pick);
+      await report(`👁 Sight lines from ${pick.tk} model ${pick.i + 1} (${geo.targets.filter((x: any) => x.sees.any).length} of ${geo.targets.length} enemy models seen)`, '#sight-layer', sightLinesLayer({ tk: pick.tk, i: pick.i, from: geo.from, targets: geo.targets, color: CALC_COLORS[pick.tk[0] as 'A' | 'B'] }).svg as string);
+      await page.locator('#board-svg').screenshot({ path: join(out, `calc-sight-${tk.replace(':', '')}.png`) });
+    } else check(false, `the 👁 Sight tool drew no lines after picking a model of ${tk}`);
+    await page.evaluate(() => (document.getElementById('board-sight-chip') as HTMLElement | null)?.click());
+    }
+  }
 
   // 5. a turn step: the selected unit moved 4" — its move trail and where it started (dashed, with the move ring)
   await page.tap('button[data-action="board-step-add"]');

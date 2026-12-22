@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseGodotJson } from '@w40k/engine/state';
-import { arriveLayer, boardView, calcShapeSvg, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
+import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 
 const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
@@ -71,4 +71,35 @@ test('trailsLayer / startOutlineLayer: move label (inches, Adv past the Move, re
   assert.equal(calcShapeSvg({ shape: 'oval', rx: 1, ry: 0.5 }, 1, 2, 'none', '#000', 0.1, 90), '<g transform="rotate(90 1 2)"><ellipse cx="1" cy="2" rx="1" ry="0.5" fill="none" stroke="#000" stroke-width="0.1"/></g>');
   const start = startOutlineLayer({ unit: 'A:u1', at: { x: 10, y: 10 }, models: [{ dx: 0, dy: 0, fp: { shape: 'round', r: 0.63 } }], color: CALC_COLORS.A }).svg as string;
   assert.equal(start, '<g data-start="A:u1" transform="translate(10,10)" opacity="0.8" pointer-events="none"><circle cx="0" cy="0" r="0.63" fill="none" stroke="#2a78d6" stroke-width="0.14" stroke-dasharray="0.45 0.3"/></g>');
+});
+
+test('measureLayer / seeLayer / heatLayer: corner nearest an edge per area (labels 2.2" apart), quarter inches, seen squares, heat tint to the maximum', () => {
+  assert.deepEqual([fmtIn(3), fmtIn(3.26), fmtIn(7.5), fmtIn(0.74)], ['3"', '3¼"', '7½"', '0¾"'], 'as the calc prints them (0¾" under an inch)');
+  const m = measureLayer({ pieces: [{ id: 'a1', cls: 'area', poly: [[10, 10], [14, 10], [14, 14], [10, 14]] }, { id: 'w1', cls: 'wall', poly: [[1, 1], [2, 2]] }, { id: 'f1', parent: 'a1', poly: [[11, 11]] }], objectives: [{ id: 'o1', x: 22, y: 30 }] }).svg as string;
+  assert.ok(m.includes('<g data-measure="a1">') && m.includes('↔10" ↕10"'), 'the area corner nearest an edge: (10, 10)');
+  assert.ok(!m.includes('data-measure="w1"') && !m.includes('data-measure="f1"'), 'walls and pieces on an area are not measured');
+  assert.ok(m.includes('<g data-measure-obj="o1">') && m.includes('↔22" ↕30"'));
+  const cells = new Array(12).fill(0);
+  cells[0] = cells[1] = 1;
+  assert.equal(seeLayer({ cells: { cols: 3, rows: 4, step: 1, cells }, color: CALC_COLORS.A }).svg, '<g id="see-layer" data-seen="2" fill="#2a78d6" fill-opacity="0.22" pointer-events="none"><rect x="0" y="0" width="1" height="2"/></g>');
+  const h = heatLayer({ side: 'B', cells: [{ x: 1, y: 2, s: 2 }, { x: 3, y: 4, s: 0.5 }], max: 2, at: { x: 1.5, y: 2.5 } }).svg as string;
+  assert.ok(h.startsWith('<g id="heat-layer" data-from="B" data-max="2.00" pointer-events="none" fill="#c0392b"><rect x="1" y="2" width="1" height="1" fill-opacity="0.650"/><rect x="3" y="4" width="1" height="1" fill-opacity="0.200"/></g>'));
+  assert.ok(h.endsWith('<circle id="heat-at" cx="1.5" cy="2.5" r="0.6" fill="none" stroke="#111" stroke-width="0.2" pointer-events="none"/>'));
+  assert.equal(heatLayer({ side: 'B', cells: [], max: 0 }).svg, '');
+});
+
+test('sightLinesLayer: a solid line (sees all of it), a dashed line along the clear line found (part), a grey ring (none), the picked model ringed', () => {
+  const svg = sightLinesLayer({
+    tk: 'A:u1', i: 0, from: { x: 10, y: 10, fp: { r: 0.63 } }, color: CALC_COLORS.A,
+    targets: [
+      { x: 20, y: 10, fp: { r: 0.63 }, sees: { any: true, full: true } },
+      { x: 20, y: 20, fp: { r: 0.63 }, sees: { any: true, full: false, line: [[10.5, 10.5], [19.5, 19.5]] } },
+      { x: 30, y: 30, fp: { r: 1 }, sees: { any: false } },
+    ],
+  }).svg as string;
+  assert.ok(svg.startsWith('<g id="sight-layer" data-tk="A:u1" data-i="0" data-seen="2" data-total="3" pointer-events="none">'));
+  assert.ok(svg.includes('<line data-sight="full" x1="10" y1="10" x2="20" y2="10" stroke="#2a78d6" stroke-width="0.1" stroke-opacity="0.75"/>'));
+  assert.ok(svg.includes('<line data-sight="part" x1="10.5" y1="10.5" x2="19.5" y2="19.5" stroke="#2a78d6" stroke-width="0.1" stroke-opacity="0.75" stroke-dasharray="0.4 0.3"/>'));
+  assert.ok(svg.includes('<circle data-sight="none" cx="30" cy="30" r="1.25" fill="none" stroke="#6b6b6b"'));
+  assert.ok(svg.endsWith('<circle cx="10" cy="10" r="1.08" fill="none" stroke="#2a78d6" stroke-width="0.22"/><circle cx="10" cy="10" r="1.48" fill="none" stroke="#fff" stroke-width="0.12"/></g>'));
 });
