@@ -1,0 +1,119 @@
+// ui-kit panels e2e (session Z3b, non-codex Phase 5 rows taken from Y5): build the
+// demo with Vite, then in headless Chromium at a desktop and a phone viewport:
+//   1. keyboard shortcuts card (hotkeys.ts / HotkeyHelpOverlay.gd): Shift+/ opens it
+//      (desktop), the header link opens it (phone), every binding listed, Esc / × close;
+//   2. no page errors; screenshots.
+//
+//   npm run test:e2e:panels -w @w40k/ui-kit [-- --out DIR]
+// Output: web/test-results/ui-kit-panels/ (git-ignored) unless --out.
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const web = resolve(here, '../../..');
+const arg = (name: string, def: string): string => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
+};
+const out = resolve(arg('out', join(web, 'test-results', 'ui-kit-panels')));
+mkdirSync(out, { recursive: true });
+
+execFileSync(process.execPath, [join(here, 'make-demo-states.ts')], { stdio: 'inherit' });
+
+const { build, preview } = (await import('vite')) as unknown as {
+  build(c: unknown): Promise<unknown>;
+  preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }>;
+};
+const demo = resolve(here, '../demo');
+const config = { configFile: join(demo, 'vite.config.ts'), root: demo, logLevel: 'warn', build: { outDir: join(web, '.build', 'ui-kit-demo'), emptyOutDir: true } };
+await build(config);
+const server = await preview({ ...config, preview: { port: 0, strictPort: false } });
+const url = server.resolvedUrls.local[0];
+
+interface Loc {
+  click(o?: unknown): Promise<void>;
+  count(): Promise<number>;
+  nth(i: number): Loc;
+  first(): Loc;
+  last(): Loc;
+  getAttribute(n: string): Promise<string | null>;
+  textContent(): Promise<string | null>;
+  isVisible(): Promise<boolean>;
+  selectOption(v: string): Promise<unknown>;
+  waitFor(o?: unknown): Promise<void>;
+  locator(s: string): Loc;
+  allTextContents(): Promise<string[]>;
+}
+interface Page {
+  keyboard: { press(k: string): Promise<void> };
+  goto(u: string): Promise<unknown>;
+  locator(s: string): Loc;
+  on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
+  screenshot(o: unknown): Promise<unknown>;
+  waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+}
+const { chromium } = (await import('playwright')) as unknown as {
+  chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
+};
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+
+const failures: string[] = [];
+const check = (ok: boolean, what: string): void => {
+  process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${what}\n`);
+  if (!ok) failures.push(what);
+};
+
+const VIEWPORTS = [
+  { name: 'desktop', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
+  { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+];
+
+try {
+  for (const vp of VIEWPORTS) {
+    const context = await browser.newContext(vp);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e.message ?? e)));
+    page.on('console', (m) => {
+      if (m.type?.() === 'error') errors.push(m.text?.() ?? '');
+    });
+    const shot = (n: string): Promise<unknown> => page.screenshot({ path: join(out, `${vp.name}-${n}.png`), fullPage: false });
+    await page.goto(`${url}#command`);
+    await page.waitForFunction('window.__ukReady === true');
+
+    // 1. Keyboard shortcuts card.
+    const card = page.locator('.uk-hotkey-help');
+    check(!(await card.isVisible()), `${vp.name} shortcuts card hidden at start`);
+    if (vp.name === 'desktop') await page.keyboard.press('Shift+Slash');
+    else await page.locator('#demo-shortcuts').click();
+    check(await card.isVisible(), `${vp.name} shortcuts card opens (${vp.name === 'desktop' ? 'Shift+/' : 'header link'})`);
+    const text = (await card.textContent()) ?? '';
+    check(/KEYBOARD SHORTCUTS/.test(text) && /79 SHORTCUTS/.test(text) && /Shift\+\/ TO CLOSE/.test(text), `${vp.name} card header (title, 79 SHORTCUTS, close key)`);
+    check((await card.locator('[data-uk-hk-action]').count()) === 74, `${vp.name} every registered binding has a row`);
+    check((await card.locator('.uk-hk-section').count()) === 10, `${vp.name} 10 sections`);
+    await shot('shortcuts');
+    if (vp.name === 'desktop') {
+      await page.keyboard.press('Escape');
+      check(!(await card.isVisible()), 'desktop Esc closes the card');
+      await page.keyboard.press('Shift+Slash');
+    }
+    await card.locator('[data-uk-hk-close]').click();
+    check(!(await card.isVisible()), `${vp.name} × closes the card`);
+
+    check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+process.stdout.write(`screenshots: ${out}\n`);
+if (failures.length) {
+  process.stdout.write(`${failures.length} failure(s)\n`);
+  process.exit(1);
+}
+process.stdout.write('ui-kit panels e2e: all checks passed\n');

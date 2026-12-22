@@ -202,3 +202,26 @@
 .uk-board-status[data-uk-valid='true'] { color: var(--uk-good); }
 .uk-board-status[data-uk-valid='false'] { color: var(--uk-bad); }
 .uk-btn.uk-active { outline: 2px solid var(--uk-accent); }
+
+/* Keyboard shortcuts card (hotkeys.ts — HotkeyHelpOverlay.gd: gold-bordered card, tinted section heads, keycap chips) */
+.uk-hotkey-help { position: fixed; z-index: 2000; left: 50%; top: 32px; transform: translateX(-50%); max-width: calc(100vw - 64px); max-height: calc(100vh - 64px); overflow: auto; border: 2px solid var(--uk-accent); border-radius: 4px; background: #121009; padding: 0; }
+.uk-hotkey-help[hidden] { display: none; }
+.uk-hk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: #241c13; }
+.uk-hk-title { font-size: 20px; font-weight: 700; color: var(--uk-accent); flex: 1 1 auto; }
+.uk-hk-badge { border: 1px solid currentColor; border-radius: 3px; padding: 1px 6px; font-size: 12px; }
+.uk-hk-close-badge { color: #ffd94d; }
+.uk-hk-sub { flex-basis: 100%; }
+.uk-hk-cols { column-gap: 10px; padding: 8px 10px; }
+.uk-hk-section { break-inside: avoid; margin-bottom: 8px; }
+.uk-hk-sec-head { display: flex; justify-content: space-between; padding: 3px 8px; font-weight: 600; }
+.uk-hk-universal .uk-hk-sec-head { background: #29210e; } .uk-hk-camera .uk-hk-sec-head { background: #1c2233; }
+.uk-hk-board .uk-hk-sec-head { background: #1a271d; } .uk-hk-save .uk-hk-sec-head { background: #262117; }
+.uk-hk-phase .uk-hk-sec-head { background: #301a14; } .uk-hk-model .uk-hk-sec-head { background: #261c2e; }
+.uk-hk-panels .uk-hk-sec-head { background: #261f14; } .uk-hk-ai .uk-hk-sec-head { background: #17292b; }
+.uk-hk-debug .uk-hk-sec-head { background: #2e1a1a; } .uk-hk-replay .uk-hk-sec-head { background: #1f1f29; }
+.uk-hk-count { opacity: 0.55; color: var(--uk-accent); }
+.uk-hk-row { display: grid; grid-template-columns: minmax(7em, auto) 1fr; gap: 8px; padding: 2px 8px; align-items: center; }
+.uk-hk-row:nth-child(even) { background: #1a1712; } .uk-hk-row:nth-child(odd) { background: #211d16; }
+.uk-hk-key { justify-self: end; font: 12px/1.4 ui-monospace, monospace; border: 1px solid #6b5a3a; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; background: #2c251a; white-space: nowrap; }
+.uk-hk-unbound { opacity: 0.6; font-style: italic; }
+.uk-hk-foot { padding: 6px 12px; background: #241c13; text-align: right; }
