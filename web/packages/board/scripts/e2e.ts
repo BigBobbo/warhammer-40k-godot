@@ -186,6 +186,34 @@ async function custodes(device: object, SFX: string, PHONE: boolean): Promise<vo
   await page.locator('#decline-window').click();
   check(!(await has('#window[data-window="fight_phase_start"]')), "declined: the ka'tah window closed");
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp))) === cp0, 'declined: no CP spent');
+
+  // Sword of the Throne (a Custodes ability with a secondary pick, @w40k/ui-kit's codex secondaryOptions) on the
+  // Godot fixture cus11e_c7_round1: phase_start, the Blade Champion marks one enemy unit. A tap on the Blade
+  // Champion narrows the prompt to its two marks and highlights the enemy units; a tap on the Deff Dread answers.
+  {
+    const BC = 'U_BLADE_CHAMPION_A';
+    const DD = 'U_DEFF_DREAD_A';
+    await page.goto(`${url}?save=cus11e_c7_round1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.waitForSelector('#window[data-window="phase_start"]', { timeout: 10000 });
+    const marks = await page.locator('#window .offer[data-stratagem="cus11e_ab_sword_of_the_throne"] button[data-ui="use-window"]').evaluateAll((bs: HTMLElement[]) => bs.map((b) => `${b.dataset.target}>${b.dataset.secondary}`));
+    check(marks.includes(`${BC}>U_BOYZ_B`) && marks.includes(`${BC}>${DD}`), `Sword of the Throne: one button per mark (${marks.join(', ')})`);
+    check((await page.locator(`#board svg g.unit.window-target[data-unit="${BC}"]`).count()) === 1, `${BC} highlighted as the card's unit`);
+    check((await page.locator(`#board svg g.unit.window-target[data-unit="${DD}"]`).count()) === 0, 'the marks are not highlighted before the card\'s unit is picked');
+    await page.screenshot({ path: join(out, `board-p5-custodes-sword-window${SFX}.png`), fullPage: true });
+    await tap(BC);
+    await page.waitForSelector(`#window[data-pick="${BC}"]`, { timeout: 10000 });
+    check((await page.locator(`#board svg g.unit.window-target[data-unit="${DD}"]`).count()) === 1 && (await page.locator('#board svg g.unit.window-target[data-unit="U_BOYZ_B"]').count()) === 1, 'after the tap on the Blade Champion: the enemy units it can mark are highlighted');
+    await page.screenshot({ path: join(out, `board-p5-custodes-sword-marks${SFX}.png`), fullPage: true });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await tap(DD);
+    await page.waitForFunction((n: number) => (window as any).__board.session.history.length > n, n0, { timeout: 10000 });
+    const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(last.type === 'USE_WINDOW_STRATAGEM' && last.stratagem_id === 'cus11e_ab_sword_of_the_throne' && last.target_unit_id === BC && last.context?.secondary_id === DD, `a tap on the Deff Dread used Sword of the Throne with it as the mark (${JSON.stringify(last).slice(0, 160)})`);
+    const mark = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].flags?.cus11e_ab_mark, BC);
+    check(mark === DD, `${BC}'s mark is the Deff Dread (${String(mark)})`);
+    await page.screenshot({ path: join(out, `board-p5-custodes-sword-marked${SFX}.png`), fullPage: true });
+  }
   await ctx.close();
 }
 
