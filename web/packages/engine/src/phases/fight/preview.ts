@@ -149,3 +149,45 @@ export function fightAvailableActionsOf(ctx: EngineContext, state: State): Dict[
 export function fightActivationWillStage(ctx: EngineContext, state: State): boolean {
   return willStage(view(ctx, state));
 }
+
+/**
+ * Turn timer (NetworkManager._afk_player_for_current_phase, FIGHT branch,
+ * NetworkManager.gd:3180-3195): whose move the Fight phase is waiting for;
+ * 0 = none (the timer falls back to meta.active_player). Pending stratagem
+ * windows are the timer's own business (checked before this hook).
+ */
+export function fightAfkPlayer(ctx: EngineContext, state: State): number {
+  const rt = view(ctx, state);
+  const L = rt.L;
+  if (L.active_fighter_id !== '') {
+    const fighter = (state.units ?? {})[L.active_fighter_id];
+    if (fighter !== undefined && fighter !== null && Object.keys(fighter).length > 0) return Math.trunc(Number(fighter.owner ?? state.meta.active_player));
+  }
+  if (L.pile_in_step_11e === STEP_ACTIVE) return Math.trunc(Number(L.piling_in_player_11e));
+  if (L.consolidation_step_11e === STEP_ACTIVE) return Math.trunc(Number(L.consolidating_player_11e));
+  const st = endFightStatus(rt);
+  if (!st.step_over && Math.trunc(Number(st.selecting_player)) > 0) return Math.trunc(Number(st.selecting_player));
+  return 0;
+}
+
+/**
+ * Turn timer (NetworkManager._auto_end_current_phase, FIGHT branch,
+ * NetworkManager.gd:3121-3154): the action submitted for an AFK timeout, or
+ * null = none (mid-activation, or fights still owed under 12.04 — the timer
+ * re-arms).
+ */
+export function fightTimeoutAction(ctx: EngineContext, state: State): Dict | null {
+  const rt = view(ctx, state);
+  const L = rt.L;
+  if (L.active_fighter_id !== '') return null;
+  const action: Dict = { type: 'END_FIGHT', player: Math.trunc(Number(state.meta.active_player)), auto_timeout: true };
+  if (L.pile_in_step_11e === STEP_ACTIVE) action.player = Math.trunc(Number(L.piling_in_player_11e));
+  else if (L.consolidation_step_11e === STEP_ACTIVE) action.player = Math.trunc(Number(L.consolidating_player_11e));
+  const st = endFightStatus(rt);
+  if (!st.step_over) {
+    if (!st.can_pass) return null;
+    action.player = Math.trunc(Number(st.selecting_player));
+    action.pass = true;
+  }
+  return action;
+}

@@ -732,3 +732,48 @@ test('test_epic_challenge (FightPhase): selecting a CHARACTER offers EPIC CHALLE
   assert.equal(g.state.units.U_CH.flags.effect_precision_melee, true);
   assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CH').available, 'once per phase');
 });
+
+// ── turn timer hooks (NetworkManager._afk_player_for_current_phase / _auto_end_current_phase, FIGHT) ──
+
+import { fightPhase } from '../src/phases/fight/index.ts';
+
+test('turn timer: afkPlayer / timeoutAction per FIGHT branch (pile-in half, owed fights, mid-activation, consolidation half, step over)', () => {
+  const g = fightGame({ U_A: infantry('U_A', 1, 400, 400), U_B: infantry('U_B', 2, 440, 400) }, { activePlayer: 1, battleRound: 2 });
+  const afk = (): number => fightPhase.afkPlayer(g.ctx, g.state);
+  const ta = (): Obj | null => fightPhase.timeoutAction(g.ctx, g.state) as Obj | null;
+  // the global Pile In step: the piling-in player's half
+  assert.equal(g.fp().pile_in_step_11e, STEP_ACTIVE);
+  assert.equal(afk(), g.fp().piling_in_player_11e);
+  const pi = ta()!;
+  assert.deepEqual(pi, { type: 'END_FIGHT', player: g.fp().piling_in_player_11e, auto_timeout: true });
+  assert.ok(g.validate(pi as any).valid);
+  // through the Pile In step to the Fight step
+  for (let i = 0; i < 4 && g.fp().pile_in_step_11e === STEP_ACTIVE; i++) assert.ok(g.exec(ta() as any).success);
+  assert.equal(g.fp().pile_in_step_11e, STEP_DONE);
+  // 12.04: fights owed (in base contact, so no p.74 pass) -> the selecting player, no auto action
+  const st = fightEndStatus(g.ctx, g.state);
+  assert.ok(!st.step_over && !st.can_pass, JSON.stringify(st));
+  assert.equal(afk(), st.selecting_player);
+  assert.equal(ta(), null);
+  // mid-activation: the fighter's owner, no auto action
+  const sel = g.available().find((a) => a.type === 'SELECT_FIGHTER')!;
+  assert.ok(g.exec({ ...sel, type: 'SELECT_FIGHTER', player: g.fp().current_selecting_player }).success);
+  const fid = g.fp().active_fighter_id;
+  assert.notEqual(fid, '');
+  assert.equal(afk(), g.state.units[fid].owner);
+  assert.equal(ta(), null);
+  // consolidation half: the consolidating player's END_FIGHT (the fight step is over)
+  g.setFp((L) => {
+    L.active_fighter_id = '';
+    L.consolidation_step_11e = STEP_ACTIVE;
+    L.consolidating_player_11e = 2;
+  });
+  g.state.units.U_A.models[0].alive = false;
+  g.state.units.U_B.models[0].alive = false;
+  assert.equal(afk(), 2);
+  const co = ta()!;
+  assert.deepEqual(co, { type: 'END_FIGHT', player: 2, auto_timeout: true });
+  assert.ok(g.validate(co as any).valid);
+});
+
+import { fightEndStatus } from '../src/phases/fight/index.ts';

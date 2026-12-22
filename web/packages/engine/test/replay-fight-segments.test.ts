@@ -117,7 +117,7 @@ test('chained CHARGE -> FIGHT replay without the Heroic Intervention assist: 23 
 import { fightSegmentCtx } from './support/fight-segments.ts';
 import type { EngineContext } from '../src/core/registry.ts';
 
-test('the registered FIGHT handler exposes availableActions; every offered action validates at every FIGHT hash point (cf_g01)', () => {
+test('the registered FIGHT handler exposes availableActions / afkPlayer / timeoutAction; every offered and every timeout action validates at every FIGHT hash point (cf_g01)', () => {
   const source = load(CF[0]);
   const o = fightSegmentOptions(source, true);
   let ctx: EngineContext | null = null;
@@ -125,6 +125,9 @@ test('the registered FIGHT handler exposes availableActions; every offered actio
   let offered = 0;
   let uiCues = 0;
   let y65 = 0;
+  let timeoutActions = 0;
+  let timeoutNull = 0;
+  let timeoutRefused1208 = 0;
   const bad: string[] = [];
   const reps = replaySegments(source, Phase.FIGHT, {
     ...o,
@@ -139,6 +142,22 @@ test('the registered FIGHT handler exposes availableActions; every offered actio
       const h = ctx.registry.get(Phase.FIGHT) as unknown as { availableActions?: (c: EngineContext, st: Obj) => Obj[]; validate: (c: EngineContext, st: Obj, a: Obj) => { valid: boolean; errors?: string[] } };
       assert.equal(typeof h.availableActions, 'function');
       points++;
+      // turn timer hooks: pure, and every non-null timeout action validates
+      const tt = h as unknown as { afkPlayer: (c: EngineContext, st: Obj) => number; timeoutAction: (c: EngineContext, st: Obj) => Obj | null };
+      const before = JSON.stringify(s);
+      const afk = tt.afkPlayer(ctx, s);
+      assert.ok([0, 1, 2].includes(afk), `afkPlayer ${afk}`);
+      const ta = tt.timeoutAction(ctx, s);
+      assert.equal(JSON.stringify(s), before, 'the timer hooks do not write');
+      if (ta === null) timeoutNull++;
+      else {
+        timeoutActions++;
+        const tv = h.validate(ctx, s, ta);
+        // as Godot (NetworkManager.gd:3141-3156): during an Engaging Consolidation's forced fights the
+        // consolidating player's END_FIGHT is submitted and refused (12.08); the timer re-arms.
+        if (!tv.valid && (tv.errors ?? []).join().includes('(12.08)')) timeoutRefused1208++;
+        else if (!tv.valid) bad.push(`step ${st.step}: timeoutAction ${JSON.stringify(ta)} -> ${(tv.errors ?? []).join('; ')}`);
+      }
       for (const a of h.availableActions!(ctx, s)) {
         offered++;
         // FightPhase.gd:4570: a UI cue (the attack-assignment panel / AIDecisionMaker builds ASSIGN_ATTACKS from it), never dispatched.
@@ -162,4 +181,6 @@ test('the registered FIGHT handler exposes availableActions; every offered actio
   assert.deepEqual(bad, []);
   assert.ok(uiCues > 0);
   assert.equal(y65, 1, 'the one Engaging Consolidation of cf_g01 (step 918)');
+  assert.ok(timeoutActions > 0 && timeoutNull > 0, `${timeoutActions} timeout actions, ${timeoutNull} null`);
+  assert.equal(timeoutRefused1208, 1, 'the one Engaging Consolidation of cf_g01 (step 918)');
 });

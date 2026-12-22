@@ -46,6 +46,7 @@ import * as V from './validate.ts';
 import { clearEngagementFlags, clearFightEligibilityStamps } from './helpers.ts';
 import { checkKillDiffs, fodIntercept, fodRemoveAll, resolveDeadlyDemiseIfApplicable } from './kill.ts';
 import { fightAvailableActions } from './actions.ts';
+import { fightAfkPlayer, fightTimeoutAction } from './preview.ts';
 
 export const FIGHT_ACTIONS: readonly string[] = [
   'SELECT_FIGHTER', 'CANCEL_FIGHTER_SELECTION', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONSOLIDATE',
@@ -383,12 +384,16 @@ const inner: PhaseHandler = {
 
 /**
  * The Fight phase handler (FightPhase + BasePhase windows); the kill-scan tail runs outside the window
- * wrapper. `availableActions` is FightPhase.get_available_actions (the AI driver's duck-type).
+ * wrapper. `availableActions` is FightPhase.get_available_actions (the AI driver's duck-type);
+ * `afkPlayer` / `timeoutAction` are the turn timer's (NetworkManager).
  */
-export const fightPhase: PhaseHandler & { availableActions: typeof fightAvailableActionsFor } = {
+export const fightPhase: PhaseHandler & { availableActions: typeof fightAvailableActionsFor; afkPlayer: typeof fightAfkPlayer; timeoutAction: typeof fightTimeoutAction } = {
   ...withStratagemWindows(inner, SPEC),
   afterAction: inner.afterAction,
   availableActions: fightAvailableActionsFor,
+  // @w40k/net TurnTimer duck-types (NetworkManager FIGHT branches): pure queries.
+  afkPlayer: fightAfkPlayer,
+  timeoutAction: fightTimeoutAction,
 };
 
 /** FightPhase.get_available_actions */
