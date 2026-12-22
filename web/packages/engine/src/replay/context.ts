@@ -23,6 +23,7 @@ import { SeedSource } from '../rng/seeds.ts';
 import { ScriptedWindowDecider } from '../engine/windows/decider.ts';
 import type { RecordedWindowDecision } from '../engine/windows/decider.ts';
 import { liveStratagemRules } from '../stratagems/live-rules.ts';
+import { withCommandPhaseService } from '../phases/command/services.ts';
 import { engineRegistry } from './registry.ts';
 import type { ReplaySource } from './source.ts';
 
@@ -65,5 +66,6 @@ export function createEngineContext(data: EngineData, source: EngineContextSourc
   });
   // Item 2.14: the rules queries the stratagem layer can get from ported modules (parts.stratagemRules overrides).
   ctx.stratagemRules = { ...liveStratagemRules(ctx), ...(stratagemRules ?? {}) };
-  return ctx;
+  // Item 2.11: CommandPhase statics other modules call (parts.services.CommandPhase overrides).
+  return withCommandPhaseService(ctx);
 }
