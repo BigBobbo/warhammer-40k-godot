@@ -68,6 +68,8 @@ export interface ReplayReport {
   stop: ReplayStop | null;
   /** Action types in the source with the count of each (what still needs porting). */
   actionTypes: { [type: string]: number };
+  /** Engine mode: actions Godot took without recording them, dispatched from PhaseHandler.unrecordedCompletion. */
+  inferredActions?: number;
 }
 
 export interface ReplayOptions {
@@ -294,9 +296,27 @@ export function drive(spec: DriveSpec): DriveResult {
    * After a cascade (entry or dispatch): every phase change Godot recorded next
    * must have happened in it. `after` names what ran, for the detail.
    */
-  const missingPhaseChange = (after: string, changes: Change[]): DriveResult | null => {
+  const missingPhaseChange = (after: string, changes: Change[], inferred = 0): DriveResult | null => {
     if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
     const missing = steps[cursor].phase;
+    // Godot left the phase with an action it never recorded (the phase emitted
+    // phase_completed inside process_action, so action_taken never fired:
+    // END_MOVEMENT, ...). The phase handler names that action; dispatch it.
+    const from = Number(state.meta.phase);
+    const unrecorded = mode === 'engine' && inferred < 4 && missing !== from ? ctx.registry.get(from)?.unrecordedCompletion?.(ctx, state, (steps[cursor].batches ?? []).flatMap((b) => b.changes)) ?? null : null;
+    if (unrecorded !== null) {
+      let res: DispatchResult;
+      try {
+        res = dispatch(ctx, state, unrecorded, { observer });
+      } catch (e) {
+        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
+        throw e;
+      }
+      if (!res.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} inferred ${after} was refused: ${res.error ?? res.failure}`);
+      if (playbackProblem() || mismatch) return stopAt(mismatch!.step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+      report.inferredActions = (report.inferredActions ?? 0) + 1;
+      return missingPhaseChange(`${after} + unrecorded ${unrecorded.type}`, [...changes, ...res.changes], inferred + 1);
+    }
     if (ctx.registry.get(missing) === undefined) {
       result.noHandlerAt = { step: steps[cursor], changes };
       if (cursor === end) return stopAt(steps[cursor], 'no_handler', `no handler to enter ${phaseName(missing)} (Godot entered it ${after})`);

@@ -72,6 +72,17 @@ export interface PhaseHandler {
    * window, PhaseManager.gd:432-441): a reason to hold completion, or null.
    */
   completionHold?(ctx: EngineContext, state: State): string | null;
+  /**
+   * Replay only (recorded Godot games): the action Godot dispatched that
+   * completed the phase INSIDE process_action, which the recorders never saw
+   * (the phase swapped before action_taken; e.g. the AI's END_MOVEMENT). The
+   * replayer dispatches it when Godot left the phase after the last recorded
+   * action and the engine did not; null when the phase cannot name one.
+   * `recorded`: Godot's writes in the phase step that followed (the source of
+   * an AI decision the action carried, e.g. a set-up's positions); empty when
+   * the recording has no diffs.
+   */
+  unrecordedCompletion?(ctx: EngineContext, state: State, recorded: readonly Change[]): Action | null;
 }
 
 export class PhaseRegistry {

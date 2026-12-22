@@ -4,8 +4,9 @@
 import { PhaseRegistry } from '../core/registry.ts';
 import type { PhaseHandler } from '../core/registry.ts';
 import { SETUP_PHASE_HANDLERS } from '../phases/setup/index.ts';
+import { movementPhase } from '../phases/movement/index.ts';
 
-export const PORTED_PHASE_HANDLERS: readonly PhaseHandler[] = [...SETUP_PHASE_HANDLERS];
+export const PORTED_PHASE_HANDLERS: readonly PhaseHandler[] = [...SETUP_PHASE_HANDLERS, movementPhase];
 
 export function engineRegistry(): PhaseRegistry {
   return new PhaseRegistry(PORTED_PHASE_HANDLERS);

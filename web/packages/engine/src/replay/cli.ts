@@ -5,6 +5,9 @@
 //        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] FILE...
 // --segments (engine mode): per-phase segment replay (segments.ts): every stretch
 // Godot spent in PHASE, each from Godot's own state at its entry; one line per segment.
+// --assist-entry (with --segments, diagnostics): when the phase a segment leaves has
+// no handler, take its exit writes from Godot's entry transition (segments.ts
+// assistUnportedEntry); the segment line says how many paths were taken.
 // --assist-residuals (engine mode, diagnostics): apply the hidden writes Godot
 // recorded in the diff goldens of the SAME game (codex hooks not ported yet) at
 // their hash points, and print each one (assist.ts). Not a parity result.
@@ -50,6 +53,7 @@ function main(argv: string[]): number {
   let assistFile = '';
   let assistPaths: string[] = [];
   let segmentPhases: number[] = [];
+  let assistEntry = false;
   const files: string[] = [];
   for (const a of argv) {
     if (a.startsWith('--mode=')) mode = a.slice(7) as 'engine' | 'recorded';
@@ -58,6 +62,7 @@ function main(argv: string[]): number {
     else if (a.startsWith('--assist-residuals=')) assistFile = a.slice('--assist-residuals='.length);
     else if (a.startsWith('--assist-recorded=')) assistPaths = a.slice('--assist-recorded='.length).split(',').filter((p) => p !== '');
     else if (a.startsWith('--max-actions=')) maxActions = Number(a.slice(14));
+    else if (a === '--assist-entry') assistEntry = true;
     else if (a.startsWith('--segments=')) {
       try {
         segmentPhases = segmentPhases.concat(a.slice('--segments='.length).split(',').filter((x) => x !== '').map(parsePhase));
@@ -67,7 +72,7 @@ function main(argv: string[]): number {
       }
     }
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] FILE...\n');
+      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--assist-entry] FILE...\n');
       return 0;
     } else files.push(a);
   }
@@ -75,7 +80,7 @@ function main(argv: string[]): number {
     process.stderr.write(`unknown mode ${mode}\n`);
     return 2;
   }
-  if (segmentPhases.length > 0) return segmentsMain(files, segmentPhases, json, uiEffects);
+  if (segmentPhases.length > 0) return segmentsMain(files, segmentPhases, json, uiEffects, assistEntry);
   const reports: ReplayReport[] = [];
   let code = 0;
   for (const f of files) {
@@ -120,14 +125,14 @@ function main(argv: string[]): number {
   return code;
 }
 
-function segmentsMain(files: string[], phases: number[], json: boolean, uiEffects: boolean): number {
+function segmentsMain(files: string[], phases: number[], json: boolean, uiEffects: boolean, assistUnportedEntry = false): number {
   const all: SegmentReport[] = [];
   let code = 0;
   for (const f of files) {
     try {
       const source = toReplaySource(readReplayFile(f) as { [key: string]: unknown }, basename(f));
       const beforeAction = uiEffects ? (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) : undefined;
-      const byPhase = replayPhaseSegments(source, phases, { beforeAction });
+      const byPhase = replayPhaseSegments(source, phases, { beforeAction, assistUnportedEntry });
       for (const p of phases) {
         const rs = byPhase.get(p) ?? [];
         all.push(...rs);

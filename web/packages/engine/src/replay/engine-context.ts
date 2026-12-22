@@ -2,19 +2,50 @@
 // phase registry, the real core listeners (mission objective control at phase
 // end / turn end), the recorded seats, Godot's test-seed RNG scheme when the
 // recording used it (plan §2.3 rule 3; the counter starts where Godot's did),
-// and every ported codex module registered on ctx.codex (Godot calls all its
-// codex modules for every game; each one guards on its own faction).
+// every ported codex module registered on ctx.codex (Godot calls all its
+// codex modules for every game; each one guards on its own faction), the data
+// tables the phases read (stratagems, ability tables, loadout resolver), the
+// live stratagem rules, and the AI window decisions the bundle recorded
+// (plan §10.2c: ScriptedWindowDecider, from `windowDecisionCursor`).
 
 import { registerCodexModules } from '../codex/register.ts';
 import { createContext, seatsFromState } from '../core/registry.ts';
 import type { EngineContext } from '../core/registry.ts';
 import { missionCoreHooks } from '../missions/hooks.ts';
 import { SeedSource } from '../rng/seeds.ts';
+import { ScriptedWindowDecider } from '../engine/windows/decider.ts';
+import type { RecordedWindowDecision } from '../engine/windows/decider.ts';
+import { liveStratagemRules } from '../stratagems/live-rules.ts';
 import { engineRegistry } from './registry.ts';
+import { nodeEngineData } from './node-data.ts';
 import type { ReplaySource } from './source.ts';
 
-export function engineContextFor(source: ReplaySource, parts: Partial<Parameters<typeof createContext>[0]> = {}): EngineContext {
+export interface EngineContextOptions {
+  /** Index of the first recorded AI window decision the scripted decider answers with (segment replay). Default 0. */
+  windowDecisionCursor?: number;
+}
+
+/** The bundle's AI window decisions as a scripted decider positioned at `cursor` (null when the source recorded none). */
+export function scriptedWindowDecider(source: ReplaySource, cursor = 0): ScriptedWindowDecider | null {
+  if (source.aiWindowDecisions === undefined) return null;
+  const d = new ScriptedWindowDecider(source.aiWindowDecisions as RecordedWindowDecision[]);
+  d.next = cursor;
+  return d;
+}
+
+export function engineContextFor(source: ReplaySource, parts: Partial<Parameters<typeof createContext>[0]> = {}, opts: EngineContextOptions = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
   const { hooks, ...rest } = parts;
-  return createContext({ registry: engineRegistry(), seats: seatsFromState(source.initialState), seeds, codex: registerCodexModules(), hooks: { ...missionCoreHooks(), ...(hooks ?? {}) }, ...rest });
+  const ctx = createContext({
+    registry: engineRegistry(),
+    seats: seatsFromState(source.initialState),
+    seeds,
+    codex: registerCodexModules(),
+    data: nodeEngineData(),
+    windowDecider: scriptedWindowDecider(source, opts.windowDecisionCursor ?? 0),
+    hooks: { ...missionCoreHooks(), ...(hooks ?? {}) },
+    ...rest,
+  });
+  if (parts.stratagemRules === undefined) ctx.stratagemRules = liveStratagemRules(ctx);
+  return ctx;
 }
