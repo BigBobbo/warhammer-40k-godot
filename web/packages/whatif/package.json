@@ -21,7 +21,8 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "dev": "vite demo",
-    "test:e2e": "node scripts/e2e.ts"
+    "test:e2e": "node scripts/e2e.ts",
+    "test:e2e:ai": "node scripts/e2e-ai.ts"
   },
   "dependencies": {
     "@w40k/engine": "*",

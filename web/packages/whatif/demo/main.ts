@@ -17,6 +17,8 @@ import { demoSources } from './sources.ts';
 // Calc live tables of test/fixtures. Default: the synthetic mini game.
 const params = new URLSearchParams(location.search);
 const is40k = params.get('scenario') === '40k';
+// &ai: the play-outs are played by AI4's AiDriver in the workers (the option builder keeps the legal-actions scenario).
+const withAi = is40k && params.has('ai');
 const workers = Number(params.get('workers') ?? '') || undefined;
 const DATA = '/engine-data/';
 
@@ -35,6 +37,7 @@ const calcDeps = (): Promise<CalcTableDeps> =>
 async function setup40k(): Promise<{ scenario: Scenario; scenarioRef: ScenarioRef; sources: RootSource[] }> {
   const options = { policy: 'legal', dataUrl: DATA };
   const scenario = await create40k(options);
+  const scenarioRef: ScenarioRef = withAi ? { id: 'ai', options: { dataUrl: DATA, aiDataUrl: '/ai-data/ai-data.json' } } : { id: 'exit', options };
   const d = await calcDeps();
   const sources: RootSource[] = [];
   for (const [id, label] of [
@@ -44,7 +47,7 @@ async function setup40k(): Promise<{ scenario: Scenario; scenarioRef: ScenarioRe
     const t = (await getJson(`/whatif-fixtures/${id}.json`)) as CalcLiveTable;
     sources.push(calcTableSource(id, label, t, d).source);
   }
-  return { scenario, scenarioRef: { id: 'exit', options }, sources };
+  return { scenario, scenarioRef, sources };
 }
 
 const el = document.getElementById('app') as HTMLElement;
@@ -56,10 +59,12 @@ const base: Pick<MountOptions, 'createExecutor' | 'storage' | 'calcDeps'> = {
 };
 let handle;
 if (is40k) {
-  if (note) note.textContent = 'What-if on the 40k engine: Combat Calc live tables as starts; play-outs use random legal play and run as far as the merged engine phases go (where each stops is listed).';
+  if (note) note.textContent = withAi
+    ? 'What-if on the 40k engine, played by the AI (AI4\'s driver, both seats) in Web Workers: Combat Calc live tables as starts; play-outs run as far as the merged engine phases go (where each stops is listed).'
+    : 'What-if on the 40k engine: Combat Calc live tables as starts; play-outs use random legal play and run as far as the merged engine phases go (where each stops is listed).';
   el.textContent = 'Loading the engine data…';
   const s = await setup40k();
-  handle = mount(el, { ...base, ...s, defaultN: 50, policies: [{ id: 'legal', label: 'Random legal play', spec: null }] });
+  handle = mount(el, { ...base, ...s, defaultN: withAi ? 20 : 50, policies: [withAi ? { id: 'ai', label: 'AI (both seats)', spec: null } : { id: 'legal', label: 'Random legal play', spec: null }] });
 } else {
   const scenario = createMiniScenario();
   handle = mount(el, {
