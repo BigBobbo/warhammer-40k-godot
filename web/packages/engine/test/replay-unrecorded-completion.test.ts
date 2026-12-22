@@ -21,12 +21,14 @@ import { SeedSource } from '../src/rng/seeds.ts';
 import { PORTED_PHASE_HANDLERS, engineContextFor, formatSegment, fromBundle, replaySegments } from '../src/replay/index.ts';
 import type { ReplaySource, SegmentOptions, SegmentReport } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { CHARGE_PHASE_HANDLER } from '../src/phases/charge/index.ts';
 
 type Obj = { [key: string]: any };
 
 const FILE = 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz';
-const source: ReplaySource = fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/replay/${FILE}`, import.meta.url))) as Obj, FILE);
+// The 2.0.0 recording (oracleBundleUrl): this test is about the END_CHARGE Godot did NOT record (exporter 2.1.0 records it).
+const source: ReplaySource = fromBundle(readReplayFile(fileURLToPath(oracleBundleUrl(FILE)!)) as Obj, FILE);
 
 // FightPhase builds one RNGService on entry (one test-seed counter tick, 11 -> 12 in the bundle); nothing else is hashed here.
 const FIGHT_STUB: PhaseHandler = { phase: Phase.FIGHT, actionTypes: new Set(), validate: () => ({ valid: false }), process: () => ({ success: false }), enter: (ctx) => void ctx.seeds.newRng() };
