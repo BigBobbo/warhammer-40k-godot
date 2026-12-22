@@ -461,20 +461,6 @@ export function recordCpDiscount(env: HookEnv, disc: Dict): Change[] {
   return diffs;
 }
 
-/**
- * The record_cp_discount hook (player, target_unit_id, strat_name): the hook's
- * parameters are SWAbilities11e's; Godot passes SMDetachmentsB the discount
- * dict itself (StratagemManager.gd:1402-1405). The dict is rebuilt from the
- * stratagem: `stratName` must name it (core id "fire_overwatch[_11e]" /
- * "heroic_intervention[_11e]", or its printed name). Anything else is not a
- * Laurels of Vigilance use.
- */
-function recordCpDiscountHook(env: HookEnv, player: number, targetUnitId: string, stratName: string): Change[] {
-  const sid = stratName.trim().toLowerCase().replaceAll(' ', '_');
-  if (!['fire_overwatch', 'fire_overwatch_11e', 'heroic_intervention', 'heroic_intervention_11e'].includes(sid)) return [];
-  return recordCpDiscount(env, stratagemCpDiscount(env.state, player, sid, targetUnitId));
-}
-
 /** Cyber-familiar: the redeploy-table entry ({} = none); the bearer's own spelling of the name. */
 export function redeployEnhancement(state: Dict, player: number): Dict {
   for (const b of bearers(state, player, CYBER_FAMILIAR, false)) {
@@ -703,9 +689,9 @@ export function registerSmDetachmentsB(codex: CodexHooks): CodexHooks {
   codex.register('free_advance_reroll_source', (env, u) => freeAdvanceRerollSource(env.state, u), `${S}.free_advance_reroll_source`);
   codex.register('oc_bonus', (env, u) => ocBonus(env.state, u), `${S}.oc_bonus`);
   codex.register('battle_shock_reroll_source', (env, uid) => battleShockRerollSource(env.state, uid), `${S}.battle_shock_reroll_source`);
-  codex.register('stratagem_cp_discount', (env, player, sid, target) => stratagemCpDiscount(env.state, player, sid, target), `${S}.stratagem_cp_discount`);
+  codex.register('sm_detachment_cp_discount', (env, player, sid, target) => stratagemCpDiscount(env.state, player, sid, target), `${S}.stratagem_cp_discount`);
   codex.register('cp_discount_possible', (env, player, sid) => cpDiscountPossible(env.state, player, sid), `${S}.cp_discount_possible`);
-  codex.register('record_cp_discount', (env, player, target, stratName) => recordCpDiscountHook(env, player, target, stratName), `${S}.record_cp_discount`);
+  codex.register('sm_detachment_record_cp_discount', (env, disc) => recordCpDiscount(env, disc), `${S}.record_cp_discount`);
   codex.register('redeploy_enhancement', (env, player) => redeployEnhancement(env.state, player), `${S}.redeploy_enhancement`);
   codex.register('on_phase_enter', (env, phase) => onPhaseEnter(env, phase), `${S}.on_phase_enter`);
   codex.register('is_rule_offer_id', (_env, sid) => isRuleOfferId(sid), `${S}.is_rule_offer_id`);

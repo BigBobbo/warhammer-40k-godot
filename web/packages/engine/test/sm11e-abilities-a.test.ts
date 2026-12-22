@@ -846,9 +846,9 @@ test('12. Teleport Homer', () => {
   assert.deepEqual(offer(1, 'phase_start', { phase: 'command' }, 'teleport_homer'), {}, 'once per battle');
   S.meta.battle_round = 2;
   phase(P_MOV, 2);
-  assert.equal(CTX.codex.first('stratagem_cp_discount', E(), 1, 'rapid_ingress', 'U_TERMINATOR_ASSAULT_SQUAD_A'), 1, 'Rapid Ingress -1 CP');
+  assert.equal(CTX.codex.sum('sm_ability_a_cp_discount', E(), 1, 'rapid_ingress', 'U_TERMINATOR_ASSAULT_SQUAD_A'), 1, 'Rapid Ingress -1 CP');
   assert.equal(SMA.stratagemCpDiscount(S, 1, 'rapid_ingress', 'U_INCEPTOR_SQUAD_A'), 0, 'no discount for another unit');
-  applyDiffs(S, CTX.codex.each('record_cp_discount', E(), 1, 'U_TERMINATOR_ASSAULT_SQUAD_A', ''));
+  applyDiffs(S, CTX.codex.each('sm_ability_a_record_cp_discount', E(), 1, 'U_TERMINATOR_ASSAULT_SQUAD_A'));
   const p = SMA.homerPositionPx(S, 'U_TERMINATOR_ASSAULT_SQUAD_A')!;
   const farPos: Obj[] = [];
   const nearPos: Obj[] = [];

@@ -80,18 +80,14 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
   codex.register('on_reinforcement_set_up', (env, unitId) => C.onReinforcementSetUp(env, unitId), `${S}.on_reinforcement_set_up`);
   codex.register('phase_start_entries', (env, phase) => K.phaseStartEntries(env, phase), `${S}.phase_start_entries`);
   codex.register('range_bonus_inches', (env, actor, wp) => C.rangeBonusInches(env.state, actor, wp ?? {}), `${S}.range_bonus_inches`);
-  // Godot's StratagemManager calls SMAbilitiesA.record_cp_discount(player, target) only in the
-  // TELEPORT HOMER branch (StratagemManager.gd:1375-1377); the shared hook's SM branch passes strat_name "".
-  codex.register('record_cp_discount', (env, player, target, stratName) => (stratName === '' ? C.recordCpDiscount(env, player, target) : []), `${S}.record_cp_discount`);
+  // StratagemManager.gd:1377 (TELEPORT HOMER branch): its own hook (gen-codex-hooks SPLITS).
+  codex.register('sm_ability_a_record_cp_discount', (env, player, target) => C.recordCpDiscount(env, player, target), `${S}.record_cp_discount`);
   // Godot dispatches to SMAbilitiesA.record_stratagem_override only for its own override (sm11e_m4a: true).
   codex.register('record_stratagem_override', (env, ov) => (Boolean((ov as Dict).sm11e_m4a) ? C.recordStratagemOverride(env, ov) : []), `${S}.record_stratagem_override`);
   codex.register('roll_bonus', (env, unitId) => C.rollBonus(env.state, unitId), `${S}.roll_bonus`);
   codex.register('snap_hit_threshold', (env, actor) => C.snapHitThreshold(env.state, actor), `${S}.snap_hit_threshold`);
-  // 0 -> undefined: a `first` hook's "not mine" (its neutral is {}), so the other implementations are consulted.
-  codex.register('stratagem_cp_discount', (env, player, sid, target) => {
-    const d = C.stratagemCpDiscount(env.state, player, sid, target);
-    return d > 0 ? (d as never) : undefined;
-  }, `${S}.stratagem_cp_discount`);
+  // StratagemManager.gd:117 / :1028 / :1375: its own hook (gen-codex-hooks SPLITS).
+  codex.register('sm_ability_a_cp_discount', (env, player, sid, target) => C.stratagemCpDiscount(env.state, player, sid, target), `${S}.stratagem_cp_discount`);
   codex.register('stratagem_override', (env, player, sid, target) => C.stratagemOverride(env.state, player, sid, target), `${S}.stratagem_override`);
   codex.register('transport_grants_assault_disembark', (env, t) => C.transportGrantsAssaultDisembark(env.state, t), `${S}.transport_grants_assault_disembark`);
   codex.register('use', (env, player, sid, target, context) => (K.handlesId(sid) ? K.use(env, player, sid, target, context) : undefined), `${S}.use`);

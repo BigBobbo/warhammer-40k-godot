@@ -6,7 +6,7 @@
 //            from the codex function's guard return (neutralFrom)
 //   impls    the Godot codex functions (file:line) a Phase 3 port registers
 //   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from
-// 278 hooks, 682 call sites.
+// 286 hooks, 682 call sites.
 
 import type { V } from '../compat/f32.ts';
 
@@ -225,7 +225,6 @@ export interface HookArgs {
   ranged_damage_bonus: [shooter: Dict, weapon_profile: Dict];
   ranged_strength_bonus: [attacker_unit: Dict, target_unit: Dict, board?: Dict];
   rapid_fire_grant: [actor_unit: Dict, weapon_profile: Dict];
-  record_cp_discount: [player: number, target_unit_id: string, strat_name: string];
   record_stratagem_override: [ov: Dict];
   redeploy_enhancement: [player: number];
   redeploy_entry: [player: number];
@@ -252,6 +251,11 @@ export interface HookArgs {
   single_reroll_available: [attacker_unit: Dict, stage: string, is_melee?: boolean];
   single_reroll_spend_diffs: [attacker_unit_id: string, stage: string];
   skip_doctrine_diffs: [player: number];
+  sm_ability_a_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_ability_a_record_cp_discount: [player: number, target_unit_id: string];
+  sm_ability_c_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_detachment_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_detachment_record_cp_discount: [disc: Dict];
   smoky_gubbinz_cover: [target_unit: Dict, attacker_model: Dict];
   snap_block_reason: [target: Dict];
   snap_hit_threshold: [actor_unit: Dict];
@@ -260,9 +264,13 @@ export interface HookArgs {
   split_diffs: [unit_id: string];
   split_kind: [unit_id: string];
   splittable_units: [player: number];
-  stratagem_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  stratagem_cp_discount: [strat_name: string, target_unit_id: string];
   stratagem_override: [player: number, stratagem_id: string, target_unit_id: string];
   strength_bonus: [attacker: Dict, weapon_id: string, board?: Dict];
+  sw_ability_cp_discount: [player: number, target_unit_id: string];
+  sw_ability_record_cp_discount: [player: number, target_unit_id: string, strat_name: string];
+  sw_detachment_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sw_detachment_record_cp_discount: [disc: Dict];
   sweeping_advance_candidates: [units_that_fought: unknown[]];
   swift_ruin_applies: [player: number, strat: Dict, target_unit_id: string];
   swift_ruin_record: [player: number];
@@ -507,7 +515,6 @@ export interface HookResult {
   ranged_damage_bonus: number;
   ranged_strength_bonus: number;
   rapid_fire_grant: number;
-  record_cp_discount: void;
   record_stratagem_override: unknown[];
   redeploy_enhancement: Dict;
   redeploy_entry: Dict;
@@ -534,6 +541,11 @@ export interface HookResult {
   single_reroll_available: boolean;
   single_reroll_spend_diffs: unknown[];
   skip_doctrine_diffs: Dict;
+  sm_ability_a_cp_discount: number;
+  sm_ability_a_record_cp_discount: void;
+  sm_ability_c_cp_discount: number;
+  sm_detachment_cp_discount: Dict;
+  sm_detachment_record_cp_discount: unknown[];
   smoky_gubbinz_cover: boolean;
   snap_block_reason: string;
   snap_hit_threshold: number;
@@ -542,9 +554,13 @@ export interface HookResult {
   split_diffs: Dict;
   split_kind: string;
   splittable_units: unknown[];
-  stratagem_cp_discount: Dict;
+  stratagem_cp_discount: number;
   stratagem_override: Dict;
   strength_bonus: Dict;
+  sw_ability_cp_discount: number;
+  sw_ability_record_cp_discount: void;
+  sw_detachment_cp_discount: Dict;
+  sw_detachment_record_cp_discount: unknown[];
   sweeping_advance_candidates: unknown[];
   swift_ruin_applies: boolean;
   swift_ruin_record: void;
@@ -791,7 +807,6 @@ export interface HookKinds {
   ranged_damage_bonus: 'sum';
   ranged_strength_bonus: 'sum';
   rapid_fire_grant: 'sum';
-  record_cp_discount: 'each';
   record_stratagem_override: 'concat';
   redeploy_enhancement: 'first';
   redeploy_entry: 'first';
@@ -818,6 +833,11 @@ export interface HookKinds {
   single_reroll_available: 'any';
   single_reroll_spend_diffs: 'concat';
   skip_doctrine_diffs: 'first';
+  sm_ability_a_cp_discount: 'sum';
+  sm_ability_a_record_cp_discount: 'each';
+  sm_ability_c_cp_discount: 'sum';
+  sm_detachment_cp_discount: 'first';
+  sm_detachment_record_cp_discount: 'concat';
   smoky_gubbinz_cover: 'any';
   snap_block_reason: 'first';
   snap_hit_threshold: 'sum';
@@ -826,9 +846,13 @@ export interface HookKinds {
   split_diffs: 'first';
   split_kind: 'first';
   splittable_units: 'concat';
-  stratagem_cp_discount: 'first';
+  stratagem_cp_discount: 'sum';
   stratagem_override: 'first';
   strength_bonus: 'first';
+  sw_ability_cp_discount: 'sum';
+  sw_ability_record_cp_discount: 'each';
+  sw_detachment_cp_discount: 'first';
+  sw_detachment_record_cp_discount: 'concat';
   sweeping_advance_candidates: 'concat';
   swift_ruin_applies: 'any';
   swift_ruin_record: 'each';
@@ -3249,19 +3273,6 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
       "autoloads/RulesEngine.gd:4545 _resolve_assignment -> OrkEnhancements11e",
     ],
   },
-  record_cp_discount: {
-    section: "stratagems",
-    kind: "each",
-    neutral: null,
-    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:855 (void)",
-    impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:855","scripts/codex/space_marines/SMAbilitiesA.gd:963","scripts/codex/space_wolves/SWDetachments11e.gd:149","scripts/codex/space_marines/SMDetachmentsB.gd:521"],
-    sites: [
-      "autoloads/StratagemManager.gd:1373 use_stratagem -> SWAbilities11e",
-      "autoloads/StratagemManager.gd:1377 use_stratagem -> SMAbilitiesA",
-      "autoloads/StratagemManager.gd:1399 use_stratagem -> SWDetachments11e",
-      "autoloads/StratagemManager.gd:1405 use_stratagem -> SMDetachmentsB",
-    ],
-  },
   record_stratagem_override: {
     section: "stratagems",
     kind: "concat",
@@ -3554,6 +3565,67 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
       "phases/CommandPhase.gd:1672 _handle_sw11e_doctrine -> SWArmyRules11e",
     ],
   },
+  sm_ability_a_cp_discount: {
+    section: "stratagems",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:956 (guard return)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesA.gd:954"],
+    sites: [
+      "autoloads/StratagemManager.gd:117 preview_cp_cost -> SMAbilitiesA",
+      "autoloads/StratagemManager.gd:1028 can_use_stratagem -> SMAbilitiesA",
+      "autoloads/StratagemManager.gd:1375 use_stratagem -> SMAbilitiesA",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sm_ability_a_record_cp_discount: {
+    section: "stratagems",
+    kind: "each",
+    neutral: null,
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:963 (void)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesA.gd:963"],
+    sites: [
+      "autoloads/StratagemManager.gd:1377 use_stratagem -> SMAbilitiesA",
+    ],
+    godotName: "record_cp_discount",
+  },
+  sm_ability_c_cp_discount: {
+    section: "stratagems",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:850 (guard return)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesC.gd:848"],
+    sites: [
+      "autoloads/StratagemManager.gd:116 preview_cp_cost -> SMAbilitiesC",
+      "autoloads/StratagemManager.gd:1026 can_use_stratagem -> SMAbilitiesC",
+      "autoloads/StratagemManager.gd:1408 use_stratagem -> SMAbilitiesC",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sm_detachment_cp_discount: {
+    section: "stratagems",
+    kind: "first",
+    neutral: {},
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:491 (guard return)",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:489"],
+    sites: [
+      "autoloads/StratagemManager.gd:115 preview_cp_cost -> SMDetachmentsB",
+      "autoloads/StratagemManager.gd:1024 can_use_stratagem -> SMDetachmentsB",
+      "autoloads/StratagemManager.gd:1402 use_stratagem -> SMDetachmentsB",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sm_detachment_record_cp_discount: {
+    section: "stratagems",
+    kind: "concat",
+    neutral: [],
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:523 (guard return)",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:521"],
+    sites: [
+      "autoloads/StratagemManager.gd:1405 use_stratagem -> SMDetachmentsB",
+    ],
+    godotName: "record_cp_discount",
+  },
   smoky_gubbinz_cover: {
     section: "missions",
     kind: "any",
@@ -3641,25 +3713,13 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   stratagem_cp_discount: {
     section: "stratagems",
-    kind: "first",
-    neutral: {},
-    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:135 (guard return)",
-    impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:133","scripts/codex/space_marines/SMDetachmentsB.gd:489","scripts/codex/space_marines/SMAbilitiesC.gd:848","scripts/codex/space_marines/SMAbilitiesA.gd:954","scripts/codex/orks/OrkAbilities11e.gd:1061","scripts/codex/space_wolves/SWAbilities11e.gd:846"],
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:1063 (guard return)",
+    impls: ["scripts/codex/orks/OrkAbilities11e.gd:1061"],
     sites: [
-      "autoloads/StratagemManager.gd:104 _sw11e_cp_discount -> SWDetachments11e",
-      "autoloads/StratagemManager.gd:115 preview_cp_cost -> SMDetachmentsB",
-      "autoloads/StratagemManager.gd:116 preview_cp_cost -> SMAbilitiesC",
-      "autoloads/StratagemManager.gd:117 preview_cp_cost -> SMAbilitiesA",
       "autoloads/StratagemManager.gd:1010 can_use_stratagem -> OrkAbilities11e",
-      "autoloads/StratagemManager.gd:1013 can_use_stratagem -> SWAbilities11e",
-      "autoloads/StratagemManager.gd:1024 can_use_stratagem -> SMDetachmentsB",
-      "autoloads/StratagemManager.gd:1026 can_use_stratagem -> SMAbilitiesC",
-      "autoloads/StratagemManager.gd:1028 can_use_stratagem -> SMAbilitiesA",
       "autoloads/StratagemManager.gd:1366 use_stratagem -> OrkAbilities11e",
-      "autoloads/StratagemManager.gd:1371 use_stratagem -> SWAbilities11e",
-      "autoloads/StratagemManager.gd:1375 use_stratagem -> SMAbilitiesA",
-      "autoloads/StratagemManager.gd:1402 use_stratagem -> SMDetachmentsB",
-      "autoloads/StratagemManager.gd:1408 use_stratagem -> SMAbilitiesC",
     ],
   },
   stratagem_override: {
@@ -3682,6 +3742,51 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     sites: [
       "autoloads/RulesEngine.gd:10212 ork11e_det_strength_bonus -> OrkDetachments11e",
     ],
+  },
+  sw_ability_cp_discount: {
+    section: "stratagems",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:848 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:846"],
+    sites: [
+      "autoloads/StratagemManager.gd:1013 can_use_stratagem -> SWAbilities11e",
+      "autoloads/StratagemManager.gd:1371 use_stratagem -> SWAbilities11e",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sw_ability_record_cp_discount: {
+    section: "stratagems",
+    kind: "each",
+    neutral: null,
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:855 (void)",
+    impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:855"],
+    sites: [
+      "autoloads/StratagemManager.gd:1373 use_stratagem -> SWAbilities11e",
+    ],
+    godotName: "record_cp_discount",
+  },
+  sw_detachment_cp_discount: {
+    section: "stratagems",
+    kind: "first",
+    neutral: {},
+    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:135 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:133"],
+    sites: [
+      "autoloads/StratagemManager.gd:104 _sw11e_cp_discount -> SWDetachments11e",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sw_detachment_record_cp_discount: {
+    section: "stratagems",
+    kind: "concat",
+    neutral: [],
+    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:151 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:149"],
+    sites: [
+      "autoloads/StratagemManager.gd:1399 use_stratagem -> SWDetachments11e",
+    ],
+    godotName: "record_cp_discount",
   },
   sweeping_advance_candidates: {
     section: "fight",

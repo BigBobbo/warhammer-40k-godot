@@ -519,10 +519,26 @@ test('P. Laurels of Vigilance', () => {
   s.players['1'].cp = 0;
   const cu = canUseStratagem(ctx, s, 1, 'fire_overwatch', INT, {});
   assert.ok(!String(cu.reason ?? '').toLowerCase().includes('cp'), `0CP: the CP check no longer blocks FIRE OVERWATCH on the Intercessors ${JSON.stringify(cu)}`);
-  // The record_cp_discount hook (SWAbilities11e's parameters) records it when it names the stratagem.
+  // SMDetachmentsB.record_cp_discount (its own hook, StratagemManager.gd:1405) records the round marker.
   s = fresh();
-  applyDiffs(s, ctx.codex.each('record_cp_discount', E(s), 1, INT, 'fire_overwatch_11e'));
+  applyDiffs(s, ctx.codex.concat('sm_detachment_record_cp_discount', E(s), ctx.codex.first('sm_detachment_cp_discount', E(s), 1, 'fire_overwatch', INT) as Obj));
   assert.equal(Number(fac(s, 1)[B.FK_LAURELS_ROUND]), 2, 'record_cp_discount hook: the round marker');
+  // End to end through StratagemManager.use_stratagem (StratagemManager.gd:1401-1405): the discounted
+  // FIRE OVERWATCH records the round marker, so a second one this round pays the full cost.
+  s = fresh();
+  s.players['1'].cp = 6;
+  s.meta.active_player = 2;
+  s.meta.phase = PHASE_MOVEMENT;
+  const full = previewCpCost(ctxNoDispatcher, s, 1, 'fire_overwatch', AINT);
+  const cheap = previewCpCost(ctxNoDispatcher, s, 1, 'fire_overwatch', INT);
+  assert.equal(cheap, full - 1, 'Laurels: the Intercessors pay 1CP less');
+  const tx = new Tx(s);
+  const used = useStratagem(ctxNoDispatcher, s, tx, 1, 'fire_overwatch', INT, { window_id: 'movement_phase_end' });
+  assert.ok(used.success, JSON.stringify(used));
+  applyDiffs(s, used.diffs);
+  assert.equal(Number(s.players['1'].cp), 6 - cheap, 'use_stratagem charges the discounted cost');
+  assert.equal(Number(fac(s, 1)[B.FK_LAURELS_ROUND]), 2, 'use_stratagem records the Laurels round marker');
+  assert.equal(previewCpCost(ctxNoDispatcher, s, 1, 'fire_overwatch', INT), full, 'the discount is spent for this battle round');
 });
 
 test('Q. Tactical Insight', () => {

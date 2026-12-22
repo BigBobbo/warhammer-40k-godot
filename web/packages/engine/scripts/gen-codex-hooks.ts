@@ -478,6 +478,20 @@ export const SPLITS: ReadonlyArray<{ from: string; to: string; modules: readonly
   // `if oc > 0:`; :685 adds SWArmyRules11e.oc_bonus (Curse of the Wulfen) OUTSIDE that gate and only
   // when effect_oc_override == 0 (the Wulfen print OC 0). missions/oc.ts OC_BONUS_NOTE; session Z5.
   { from: 'oc_bonus', to: 'oc_bonus_ungated', modules: ['scripts/codex/space_wolves/SWArmyRules11e.gd'], note: 'MissionManager.gd:685 (outside the oc > 0 gate of :667)' },
+  // StratagemManager.gd calls each module's stratagem_cp_discount / record_cp_discount at its OWN
+  // site (can_use_stratagem :1010-1028, use_stratagem :1366-1408, preview_cp_cost :115-117,
+  // _sw11e_cp_discount :104), each with its own signature, result shape and effect on the cost;
+  // one `first` hook could not tell them apart (stratagems/README "Notes for Phase 3"). Orks keep
+  // the base name (OrkAbilities11e.gd:1061). Session Z5.
+  { from: 'stratagem_cp_discount', to: 'sw_ability_cp_discount', modules: ['scripts/codex/space_wolves/SWAbilities11e.gd'], note: 'ANCIENT TACTICIAN, StratagemManager.gd:1013 / :1371' },
+  { from: 'stratagem_cp_discount', to: 'sw_detachment_cp_discount', modules: ['scripts/codex/space_wolves/SWDetachments11e.gd'], note: 'Countercharge, StratagemManager.gd:104 _sw11e_cp_discount' },
+  { from: 'stratagem_cp_discount', to: 'sm_detachment_cp_discount', modules: ['scripts/codex/space_marines/SMDetachmentsB.gd'], note: 'Laurels of Vigilance, StratagemManager.gd:115 / :1024 / :1402' },
+  { from: 'stratagem_cp_discount', to: 'sm_ability_c_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesC.gd'], note: 'Honour or Death, StratagemManager.gd:116 / :1026 / :1408' },
+  { from: 'stratagem_cp_discount', to: 'sm_ability_a_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: 'Teleport Homer, StratagemManager.gd:117 / :1028 / :1375' },
+  { from: 'record_cp_discount', to: 'sw_ability_record_cp_discount', modules: ['scripts/codex/space_wolves/SWAbilities11e.gd'], note: 'StratagemManager.gd:1373' },
+  { from: 'record_cp_discount', to: 'sm_ability_a_record_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: 'StratagemManager.gd:1377' },
+  { from: 'record_cp_discount', to: 'sw_detachment_record_cp_discount', modules: ['scripts/codex/space_wolves/SWDetachments11e.gd'], note: 'StratagemManager.gd:1399' },
+  { from: 'record_cp_discount', to: 'sm_detachment_record_cp_discount', modules: ['scripts/codex/space_marines/SMDetachmentsB.gd'], note: 'StratagemManager.gd:1405' },
 ];
 
 function applySplits(funcs: CodexFunc[], sites: Site[]): { funcs: CodexFunc[]; sites: Site[] } {
@@ -712,7 +726,7 @@ const specs = applyOverrides(buildSpecs(split.funcs, split.sites));
 const used = specs.reduce((n, s) => n + s.sites.length, 0);
 const text = render(specs, used);
 
-const unresolved = sites.filter((s) => !specs.some((h) => h.name === s.method));
+const unresolved = split.sites.filter((s) => !specs.some((h) => h.name === s.method));
 if (process.argv.includes('--check')) {
   const cur = readFileSync(OUT, 'utf8');
   if (cur !== text) {

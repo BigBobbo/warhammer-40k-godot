@@ -1918,7 +1918,8 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('model_oc', (env, u, m, oc) => modelOc(env, u, m, oc), `${S}.model_oc`);
   codex.register('stratagem_override', (env, p, sid, tid) => stratagemOverride(env, p, sid, tid), `${S}.stratagem_override`);
   // A 0 discount is "no answer" (the hook is first-wins over several modules: :116 / :1026 / :1408).
-  codex.register('stratagem_cp_discount', (env, p, sid, tid) => (stratagemCpDiscount(env, p, sid, tid) > 0 ? (1 as never) : undefined), `${S}.stratagem_cp_discount`);
+  // StratagemManager.gd:116 / :1026 / :1408: its own hook (gen-codex-hooks SPLITS).
+  codex.register('sm_ability_c_cp_discount', (env, p, sid, tid) => stratagemCpDiscount(env, p, sid, tid), `${S}.stratagem_cp_discount`);
   codex.register('reroll_damage', (env, r, raw, a, rng, melee) => rerollDamage(env, r, raw, a, rng as DiceRng, melee), `${S}.reroll_damage`);
   codex.register('transport_capacity_keywords', (_env, words) => transportCapacityKeywords(words), `${S}.transport_capacity_keywords`);
   codex.register('melee_cleave', (env, a) => meleeCleave(env, a), `${S}.melee_cleave`);
