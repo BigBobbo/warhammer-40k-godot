@@ -44,6 +44,7 @@ var _done := false
 var gs
 var mm
 var smm
+var tm
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -75,6 +76,7 @@ func _run() -> int:
 	gs = root.get_node("GameState")
 	mm = root.get_node("MissionManager")
 	smm = root.get_node("SecondaryMissionManager")
+	tm = root.get_node("TerrainManager")
 	GameConstants.edition = 11
 	var cases: Array = []
 	for bpath in _bundles:
@@ -123,7 +125,12 @@ func _load_board(snap: Dictionary, seed_value: int, mode: String) -> void:
 		st["meta"]["game_seed"] = seed_value
 	else:
 		st["meta"].erase("game_seed")
+	# TerrainManager.terrain_features drives objective range (Burden of Trust
+	# guards, near-objective checks): the snapshot's own pieces, as the TS side
+	# reads them from board.terrain_features.
+	var feats = gs._restore_terrain_types(st.get("board", {}).get("terrain_features", []))
 	gs.state = st
+	tm.terrain_features = feats
 	mm.objective_control_state = st.get("mission_manager", {}).get("objective_control_state", {}).duplicate(true)
 	smm.initialize_for_game()
 	smm.set_test_seed(seed_value)
