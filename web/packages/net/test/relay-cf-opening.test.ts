@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneValue } from '@w40k/engine/core';
 import { InProcessLink, RELAY_NET_TAG, RelayClientLink, RelayRoomHost, Room, stateHashes } from '../src/index.ts';
-import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
+import { GodotCursor, freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 import { LegacyRelay } from './support/legacy-relay.ts';
 
 const opening = loadOpening();
@@ -49,15 +49,6 @@ function rawSocket(url: string): Promise<{ ws: WebSocket; frames: Array<{ type: 
     ws.onopen = () => resolve({ ws, frames, next });
     ws.onerror = () => reject(new Error('raw socket error'));
   });
-}
-
-class GodotCursor {
-  at = -1;
-  advance(step: number | undefined, events: unknown[]): number {
-    if (step !== undefined) this.at = step;
-    for (const ev of events as Array<{ type: string }>) if (ev.type === 'phase_changed') this.at += 1;
-    return this.at;
-  }
 }
 
 test('legacy relay: the host runs the Room and seat 1, the guest plays seat 2 over relay frames; the cf_g01 opening stays hash-exact through a guest drop and a host relay loss', async () => {
@@ -111,7 +102,7 @@ test('legacy relay: the host runs the Room and seat 1, the guest plays seat 2 ov
         assert.deepEqual(l.client.desyncs, [], where);
       }
     };
-    const cur = new GodotCursor();
+    const cur = new GodotCursor(opening.source);
     const godot = (where: string, last: boolean): void => {
       if (last && opening.lastEntersUnportedPhase) return;
       const st = opening.source.steps[cur.at];

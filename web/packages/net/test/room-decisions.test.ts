@@ -318,5 +318,13 @@ test('cf_g01 with P2 human: the end-of-movement FIRE OVERWATCH window becomes P2
   const { history: ah, ...aRest } = JSON.parse(JSON.stringify(ai.room.state));
   assert.deepEqual(hRest, aRest);
   const entries = (x: Dict[]): string[] => x.flatMap((t) => (t.actions as Dict[]).map((e) => JSON.stringify(e))).sort();
-  assert.deepEqual(entries(hh), [...entries(ah), JSON.stringify({ type: 'END_MOVEMENT', player: 1 })].sort());
+  // the multiset difference: exactly one extra entry, P1's END_MOVEMENT (as recorded: 2.1.0 bundles keep its fields)
+  const extra = [...entries(hh)];
+  for (const e of entries(ah)) {
+    const i = extra.indexOf(e);
+    assert.ok(i >= 0, `AI-decided entry missing from the human-decided history: ${e.slice(0, 200)}`);
+    extra.splice(i, 1);
+  }
+  assert.equal(extra.length, 1, extra.map((e) => e.slice(0, 120)).join(' | '));
+  assert.deepEqual([JSON.parse(extra[0]).type, JSON.parse(extra[0]).player], ['END_MOVEMENT', 1]);
 });

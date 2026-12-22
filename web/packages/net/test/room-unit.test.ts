@@ -1,5 +1,6 @@
 // Room / client / store behaviour on a toy phase (fast; no recorded game).
 import { test } from 'node:test';
+import { Phase } from '@w40k/engine/state';
 import assert from 'node:assert/strict';
 import { createContext, PhaseRegistry } from '@w40k/engine/core';
 import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
@@ -48,6 +49,15 @@ test('validate_action layers 1-3: schema, authority (missing player = the seat),
   assert.equal(validateSeatAction(ctx, room.state, { type: 'ADD', player: 2 }, 2).reason, 'Not your turn');
   assert.ok(TURN_EXEMPT_ACTIONS.has('APPLY_SAVES'));
   assert.equal(validateSeatAction(ctx, room.state, { type: 'APPLY_SAVES', player: 2 }, 2).valid, true);
+  // FIGHT staged steps (a TS addition Godot's list cannot name): the active fighter's owner only, in its opponent's turn too
+  const fight = { ...room.state, meta: { ...room.state.meta, phase: Phase.FIGHT, active_player: 1 }, units: { F2: { owner: 2 } }, phase_state: { fight: { active_fighter_id: 'F2' } } };
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_SAVES', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).valid, true, 'turn-valid as ever for the active player (the engine checks the stage)');
+  const fight1 = { ...fight, units: { F1: { owner: 1 } }, phase_state: { fight: { active_fighter_id: 'F1' } } };
+  assert.equal(validateSeatAction(ctx, fight1, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, 'Not your turn', 'not for the other seat');
+  const shooting = { ...fight, meta: { ...fight.meta, phase: Phase.SHOOTING } };
+  assert.equal(validateSeatAction(ctx, shooting, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, 'Not your turn', 'outside the Fight phase: the active player only');
 });
 
 test('results are broadcast to both seats; refusals go to the submitter only; a thrown dispatch rolls back', () => {

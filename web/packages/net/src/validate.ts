@@ -11,6 +11,7 @@
 
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { allowsCrossTurnAction } from '@w40k/engine/engine/windows';
+import { Phase } from '@w40k/engine/state';
 import type { Dict } from './protocol.ts';
 
 /** validate_action's exempt_actions (:2784-2877): turn validation skipped, authority still enforced. */
@@ -32,6 +33,19 @@ export const TURN_EXEMPT_ACTIONS: ReadonlySet<string> = new Set([
   'REMOVE_MODEL_FOR_COHERENCY', 'ACROBATIC_ESCAPE_VANISH', 'DECLINE_ACROBATIC_ESCAPE_VANISH',
   'END_TURN_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY',
 ]);
+
+/**
+ * The Fight phase's staged attack steps (engine fight/staged.ts — a TS addition: Godot's
+ * FightPhase has no CONTINUE_* actions, so its exempt list cannot name them). Fights
+ * alternate, so the fighter's owner is often not the active player: they are allowed from
+ * the owner of the active fighter only (stricter than an exemption).
+ */
+export const FIGHT_STAGED_ACTIONS: ReadonlySet<string> = new Set(['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL']);
+
+function activeFighterOwner(state: State): number {
+  const fid = String((state.phase_state as Dict | undefined)?.fight?.active_fighter_id ?? '');
+  return fid === '' ? -1 : Math.trunc(Number((state.units as Dict | undefined)?.[fid]?.owner ?? -1));
+}
 
 /**
  * A phase handler may vouch for an out-of-turn action beyond the window rule
@@ -60,6 +74,7 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
   const claimed = Math.trunc(Number(a.player ?? -1));
   if (claimed !== seat) return { valid: false, reason: `Player ID mismatch (claimed=${claimed}, expected=${seat})`, action: a };
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
+  if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && claimed === activeFighterOwner(state)) return { valid: true, action: a };
   const active = Math.trunc(Number(state.meta?.active_player ?? -1));
   if (claimed !== active) {
     const handler = ctx.registry.get(Number(state.meta?.phase)) as (CrossTurnHandler & object) | undefined;

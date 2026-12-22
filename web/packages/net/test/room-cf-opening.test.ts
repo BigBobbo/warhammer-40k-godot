@@ -19,19 +19,30 @@ import { join } from 'node:path';
 import { InProcessLink, KvRoomStore, MemoryRoomStore, Room, stateHashes } from '../src/index.ts';
 import type { RoomRecord, RoomStore } from '../src/index.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
-import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
+import { GodotCursor, freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
 type Dict = { [key: string]: any };
 
 const opening = loadOpening();
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 
-test('the opening script: battle round 1 of cf_g01 as the engine replays it (recorded + inferred phase-ending actions)', () => {
+test('the opening script: battle round 1 of cf_g01 as the engine replays it (recorded actions, phase-ending ones included)', () => {
   const s = opening.script;
   assert.ok(s.length >= 90, `${s.length} actions`);
   assert.ok(s.every((e) => e.round === 1));
+  // exporter 2.1.0 records the phase-completing actions (END_COMMAND, END_MOVEMENT, ...); a 2.0.0 bundle had them inferred
+  const phaseEnding = s.filter((e) => /^END_/.test(String(e.action.type)));
+  assert.ok(phaseEnding.length >= 2, `${phaseEnding.length} phase-ending actions (END_COMMAND, END_MOVEMENT, ...)`);
   const inferred = s.filter((e) => e.step === undefined).length;
-  assert.ok(inferred >= 2, `${inferred} unrecorded phase-ending actions (END_COMMAND, END_MOVEMENT, ...)`);
+  if (opening.source.recordsPhaseCompletions === true) {
+    assert.equal(inferred, 0, 'every action of a 2.1.0 bundle is a recorded step');
+    // the phases that complete inside process_action (Godot never passed these on before 2.1.0); END_SCORING is an ordinary step
+    const completing = phaseEnding.filter((e) => /^END_(COMMAND|MOVEMENT|SHOOTING|CHARGE|FIGHT)$/.test(String(e.action.type)));
+    assert.ok(completing.length >= 5);
+    assert.deepEqual(completing.filter((e) => (opening.source.steps[e.step!] as { phaseCompleting?: boolean }).phaseCompleting !== true).map((e) => `${e.action.type}@${e.step}`), [], 'recorded as phase completions');
+  } else {
+    assert.ok(inferred >= 2, `${inferred} unrecorded phase-ending actions`);
+  }
   // the recorded ones are Godot's actions in order
   const steps = s.filter((e) => e.step !== undefined).map((e) => e.step!);
   assert.deepEqual(steps, [...steps].sort((a, b) => a - b));
@@ -63,22 +74,9 @@ function assertInSync(room: Room, ls: { [p: number]: InProcessLink }, where: str
  * the cursor to its own step; every phase the dispatch entered (phase_changed
  * events) is the next phase step. The hash there must be the room's.
  */
-class GodotCursor {
-  at = -1;
-  advance(e: { step?: number } | null, events: unknown[]): number {
-    if (e !== null && e.step !== undefined) this.at = e.step;
-    for (const ev of events as Array<{ type: string }>) {
-      if (ev.type !== 'phase_changed') continue;
-      this.at += 1;
-      assert.equal(opening.source.steps[this.at].kind, 'phase', `step ${this.at} should be a phase change`);
-    }
-    return this.at;
-  }
-}
-
 function checkGodot(room: Room, cur: GodotCursor, e: { step?: number } | null, last: boolean, where: string): void {
   const res = room.lastResult();
-  const at = cur.advance(e, res.events);
+  const at = cur.advance(e?.step, res.events);
   if (last && opening.lastEntersUnportedPhase) return; // the final dispatch enters an unported phase
   const st = opening.source.steps[at];
   const h = stateHashes(room.state);
@@ -105,7 +103,7 @@ function play(room: Room, ls: { [p: number]: InProcessLink }, from: number, to: 
 function begin(room: Room, ls: { [p: number]: InProcessLink }): GodotCursor {
   assert.ok(ls[1].connect() && ls[2].connect());
   assert.ok(room.start().ok);
-  const cur = new GodotCursor();
+  const cur = new GodotCursor(opening.source);
   checkGodot(room, cur, null, false, 'START_GAME');
   assertInSync(room, ls, 'start');
   return cur;
@@ -123,7 +121,7 @@ test('two clients play the cf_g01 opening through a Room: every hash equals the 
   assert.deepEqual(watcher.client.desyncs, []);
   assert.ok(room.currentSeq >= 90);
   // results carry the handler's result data for the UI (Godot's action result: dice, log text, ...), never `changes`
-  const results = ls[2].received.filter((m) => m.t === 'result') as Array<{ action: { type: string }; result?: { [k: string]: unknown } }>;
+  const results = ls[2].received.filter((m) => m.t === 'result') as unknown as Array<{ action: { type: string }; result?: { [k: string]: unknown } }>;
   assert.ok(results.length >= 90);
   for (const r of results.filter((x) => x.action.type !== 'START_GAME')) {
     assert.equal(typeof r.result, 'object', `${r.action.type} carries its result`);
@@ -196,7 +194,7 @@ test('a corrupted client detects the desync on the next result and resyncs from 
   ls[2].client.state!.units[u].owner = 99;
   const e5 = opening.script[5];
   ls[Number(e5.action.player)].client.submit(e5.action);
-  cur.advance(e5, room.lastResult().events);
+  cur.advance(e5.step, room.lastResult().events);
   const kinds = ls[2].client.desyncs.map((d) => d.kind);
   assert.deepEqual(kinds, ['hash']);
   // The client asked for a snapshot and got it: back in sync.
