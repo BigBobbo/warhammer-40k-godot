@@ -17,8 +17,8 @@
 // record; the variable_damage block's rolls equal damage_roll_log; the target
 // unit's diffs equal output.diffs (same order). [HAZARDOUS] checks (boundary: after
 // the attack) are run through resolveHazardousCheck: draws, dice blocks, diffs.
-// Precision visibility (TerrainManager + LoS, injected) is `true`: no golden
-// with a precision weapon has terrain.
+// Precision visibility: the default wiring (null = O's real visibility, 13.09 hidden gate + LoS);
+// no golden with a precision weapon has terrain, so every CHARACTER group is visible.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -191,7 +191,7 @@ test('11e attack goldens: the save / allocation / damage stage of every batch re
           half_damage: getUnitHalfDamage(target),
           fnp_value: getUnitFnpVs(target, isPsychic, false, env),
           is_psychic: isPsychic,
-          precision_group: precisionGroup11e(env, hasPrecision(b.weapon, board), target, board.units[actorId], board, '', () => true),
+          precision_group: precisionGroup11e(env, hasPrecision(b.weapon, board), target, board.units[actorId], board, '', null), // null = the default wiring: O's real visibility
           preferred_targets: engineAutoPreference(target, env),
         });
       // draws: exactly the recorded ones that follow

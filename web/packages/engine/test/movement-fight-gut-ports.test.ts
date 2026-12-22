@@ -9,7 +9,11 @@
 // belong to items 2.11 / 2.8 and are listed as not ported below.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { godotEngagementDeps } from './support/engagement-deps.ts';
+import { engagementDeps } from '../src/rules/targeting-deps.ts';
+import { createTargetingMemo } from '../src/rules/visibility.ts';
+
+// O's real EngagementDeps (src/rules/targeting-deps.ts), codex-free visibility.
+const godotEngagementDeps = engagementDeps({ memo: createTargetingMemo() });
 import { CodexHooks } from '../src/codex/hooks.ts';
 import { createContext } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';

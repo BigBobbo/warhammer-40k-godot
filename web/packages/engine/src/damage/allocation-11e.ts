@@ -32,6 +32,10 @@ import { applyDevastatingWounds11e, applySaveRolls, buildGroups, defaultOrder, v
 import type { AllocGroup } from './allocation.ts';
 import { applyHalfDamage, betterFnp, conditionalFnp, getModelFnpVs, getUnitFnpVs, getUnitHalfDamage, rollFeelNoPain } from './fnp.ts';
 import { materializeAllocation11e } from './damage.ts';
+import { checkLineOfSight, createTargetingMemo, hiddenModelVisibleTo } from '../rules/visibility.ts';
+import type { VisibilityDeps } from '../rules/visibility.ts';
+import { modelPosPx } from '../rules/targeting-geometry.ts';
+import { isZero } from '../compat/f32.ts';
 
 /** `result` as the attack resolvers carry it: Godot appends dice blocks and diffs in place. */
 export interface AttackResult {
@@ -258,11 +262,43 @@ export function applySavesViaAllocation11e(env: HookEnv, result: AttackResult, t
 export type CharacterGroupVisible = (group: AllocGroup, targetUnit: Dict, actorUnit: Dict, board: Dict) => boolean;
 
 /**
+ * RulesEngine._character_group_visible_to_attackers (RulesEngine.gd:4004) on
+ * session O's visibility port: alive attacker models with a position (a model
+ * at (0, 0) reads as no position), alive group models with a position, the
+ * 13.09 hidden gate (TerrainManager is always present in the live game), then
+ * the base-aware LoS.
+ */
+export function characterGroupVisibleToAttackers(deps: VisibilityDeps): CharacterGroupVisible {
+  return (group, targetUnit, actorUnit, board) => {
+    const tModels = arrOf(get(targetUnit, 'models', [])) as Dict[];
+    for (const am of arrOf(get(actorUnit, 'models', [])) as Dict[]) {
+      if (!truthy(get(am, 'alive', true))) continue;
+      if (isZero(modelPosPx(am))) continue;
+      for (const raw of arrOf(get(group, 'model_indices', []))) {
+        const mi = gdIntOf(raw);
+        if (mi < 0 || mi >= tModels.length) continue;
+        const tm = tModels[mi];
+        if (!truthy(get(tm, 'alive', true))) continue;
+        if (isZero(modelPosPx(tm))) continue;
+        if (!hiddenModelVisibleTo(tm, targetUnit, am, board, deps)) continue;
+        if (checkLineOfSight(am, tm, board, deps)) return true;
+      }
+    }
+    return false;
+  };
+}
+
+/** The default visibility check (null): O's real visibility, codex hooks from env, a fresh LoS memo. */
+export function defaultCharacterGroupVisible(env: HookEnv): CharacterGroupVisible {
+  return characterGroupVisibleToAttackers({ memo: createTargetingMemo(), env });
+}
+
+/**
  * RulesEngine._precision_group_11e: the CHARACTER group a [PRECISION] attack
  * makes current — the attacker's pick when eligible, else the first eligible
  * one; "" for none. An empty actor skips the visibility gate (legacy callers).
  */
-export function precisionGroup11e(env: HookEnv, weaponHasPrecision: boolean, targetUnit: Dict, actorUnit: Dict, board: Dict, chosenGid: string, visible: CharacterGroupVisible | null): string {
+export function precisionGroup11e(env: HookEnv, weaponHasPrecision: boolean, targetUnit: Dict, actorUnit: Dict, board: Dict, chosenGid: string, visible: CharacterGroupVisible | null = null): string {
   if (!weaponHasPrecision) return '';
   const eligible: string[] = [];
   for (const g of buildGroups(targetUnit)) {
@@ -271,7 +307,7 @@ export function precisionGroup11e(env: HookEnv, weaponHasPrecision: boolean, tar
       eligible.push(str(g.id));
       continue;
     }
-    if (visible === null) throw new Error('precisionGroup11e: a CharacterGroupVisible check is required when the actor is known (RulesEngine._character_group_visible_to_attackers)');
+    visible ??= defaultCharacterGroupVisible(env);
     if (visible(g, targetUnit, actorUnit, board)) eligible.push(str(g.id));
   }
   if (eligible.length === 0) {
@@ -445,7 +481,7 @@ export function precisionEligibleGroups11e(env: HookEnv, saveData: SaveData, boa
   for (const g of buildGroups(scratch)) {
     if (!g.character) continue;
     if (!isEmpty(actorUnit)) {
-      if (visible === null) throw new Error('precisionEligibleGroups11e: a CharacterGroupVisible check is required');
+      visible ??= defaultCharacterGroupVisible(env);
       if (!visible(g, scratch, actorUnit, board)) continue;
     }
     let label = str(g.id);

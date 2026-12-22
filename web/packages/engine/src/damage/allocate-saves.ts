@@ -93,7 +93,7 @@ export interface AllocationSession {
 }
 
 export interface AllocateOptions {
-  /** 24.28 visibility (TerrainManager + LoS; targeting item). Required when [PRECISION] applies. */
+  /** 24.28 visibility (TerrainManager + LoS). Default (null): O's real check, defaultCharacterGroupVisible. */
   visible?: CharacterGroupVisible | null;
   /** StratagemManager.is_command_reroll_available(defender) (item 2.8). Default false. */
   commandRerollAvailable?: boolean;
