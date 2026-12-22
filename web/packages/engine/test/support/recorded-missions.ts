@@ -1,0 +1,159 @@
+// DIAGNOSTIC STAND-IN for item 2.10 (session Y1: SecondaryMissionManager and
+// MissionManager's 11e primary half), for tests only. It is NOT a port: every
+// mutator copies Godot's RECORDED manager state at the hash point the engine is
+// working towards (state.secondary_missions, the 2.10-owned keys of
+// state.mission_manager, and — for score_primary_objectives — the players' VP
+// fields), and the readers read the copied dump the way Godot's readers do.
+// It lets the Command phase (2.11) be measured against the recordings on
+// everything it writes itself (CP, battle-shock flags, round resets, the
+// mission-core calls, stratagems, RNG) before Y1's API is wired.
+//
+// Godot ticks the shared test-seed counter nowhere in these calls (the
+// SecondaryMissionManager deck has its own generator), so the stand-in never
+// draws.
+//
+// Cursor: the step the engine is reproducing. ctxFor sets it to the segment's
+// entry step; atHashPoint(step k) moves it to k + 1.
+
+import { applyStateChanges, applyStrictOps, cloneValue } from '../../src/core/diff.ts';
+import type { Change } from '../../src/core/diff.ts';
+import type { EngineContext, State } from '../../src/core/registry.ts';
+import type { Tx } from '../../src/core/tx.ts';
+import type { CommandMissionsPort } from '../../src/phases/command/missions-port.ts';
+import type { ReplaySource, ReplayStep, SegmentEntry, SegmentOptions } from '../../src/replay/index.ts';
+import { engineContextFor } from '../../src/replay/engine-context.ts';
+import { SeedSource } from '../../src/rng/seeds.ts';
+
+type Dict = { [key: string]: any };
+
+/** mission_manager keys the mission core (item 2.3) writes itself; everything else there is 2.10's. */
+const MISSION_CORE_KEYS = new Set(['objective_control_state', 'objective_contested_state', 'kills_this_round', 'kills_per_round', 'units_alive_at_round_start', 'sticky_objectives']);
+const VP_FIELDS = ['vp', 'primary_vp', 'secondary_vp'];
+/** Unit flags SecondaryMissionManager writes in place (Beacon / Marked for Death designations, SecondaryMissionManager.gd:2191-2235, 2593-2637). */
+const SM_UNIT_FLAGS = ['beacon', 'marked_for_death'];
+
+interface Snap {
+  sm: Dict;
+  mm: Dict;
+  players: Dict;
+  /** unit id -> {flag: value} for SM_UNIT_FLAGS present on the unit */
+  unitFlags: Dict;
+}
+
+const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Godot's recorded manager state after every step (rebuilt from the recorded diffs). */
+function snapshots(source: ReplaySource): Snap[] {
+  const godot = cloneValue(source.initialState) as Dict;
+  const out: Snap[] = [];
+  for (const step of source.steps) {
+    for (const b of step.batches ?? []) applyStateChanges(godot, b.changes);
+    if (step.residual && step.residual.length > 0) applyStrictOps(godot, step.residual);
+    const players: Dict = {};
+    for (const p of ['1', '2']) {
+      players[p] = {};
+      for (const f of VP_FIELDS) if (isDict(godot.players?.[p]) && Object.prototype.hasOwnProperty.call(godot.players[p], f)) players[p][f] = godot.players[p][f];
+    }
+    const unitFlags: Dict = {};
+    for (const uid of Object.keys(godot.units ?? {})) {
+      const f = godot.units[uid]?.flags;
+      if (!isDict(f)) continue;
+      for (const k of SM_UNIT_FLAGS) if (Object.prototype.hasOwnProperty.call(f, k)) (unitFlags[uid] ??= {})[k] = f[k];
+    }
+    out.push({ sm: cloneValue(godot.secondary_missions ?? {}), mm: cloneValue(godot.mission_manager ?? {}), players, unitFlags });
+  }
+  return out;
+}
+
+export interface RecordedMissions {
+  port: Partial<CommandMissionsPort>;
+  /** SegmentOptions with the cursor-moving atHashPoint and a ctxFor that wires the stand-in. */
+  options(base?: SegmentOptions): SegmentOptions;
+  /** Calls made, in order (diagnostics). */
+  calls: string[];
+}
+
+export function recordedMissions(source: ReplaySource): RecordedMissions {
+  const snaps = snapshots(source);
+  let cursor = 0;
+  const calls: string[] = [];
+  const target = (): Snap => snaps[Math.min(cursor, snaps.length - 1)];
+  const ps = (state: State, player: number): Dict => state.secondary_missions?.player_state?.[String(player)] ?? {};
+
+  /** Copy Godot's 2.10-owned manager state at the target hash point. */
+  const copy = (state: State, tx: Tx, withVp: boolean): void => {
+    const t = target();
+    const changes: Change[] = [];
+    if (JSON.stringify(state.secondary_missions ?? null) !== JSON.stringify(t.sm)) changes.push({ op: 'set', path: 'secondary_missions', value: cloneValue(t.sm) });
+    for (const k of Object.keys(t.mm)) {
+      if (MISSION_CORE_KEYS.has(k)) continue;
+      if (JSON.stringify(state.mission_manager?.[k] ?? null) !== JSON.stringify(t.mm[k])) changes.push({ op: 'set', path: `mission_manager.${k}`, value: cloneValue(t.mm[k]) });
+    }
+    for (const uid of Object.keys(state.units ?? {})) {
+      const f = state.units[uid]?.flags;
+      for (const k of SM_UNIT_FLAGS) {
+        const want = t.unitFlags[uid]?.[k];
+        const has = isDict(f) && Object.prototype.hasOwnProperty.call(f, k);
+        if (want === undefined && has) changes.push({ op: 'remove', path: `units.${uid}.flags.${k}` });
+        else if (want !== undefined && (!has || f[k] !== want)) changes.push({ op: 'set', path: `units.${uid}.flags.${k}`, value: want });
+      }
+    }
+    if (withVp) {
+      for (const p of ['1', '2']) for (const f of Object.keys(t.players[p])) if (state.players?.[p]?.[f] !== t.players[p][f]) changes.push({ op: 'set', path: `players.${p}.${f}`, value: t.players[p][f] });
+    }
+    tx.apply('mid_action', changes);
+  };
+  const mutator = (name: string, withVp = false) => (_ctx: EngineContext, state: State, tx: Tx): void => {
+    calls.push(name);
+    copy(state, tx, withVp);
+  };
+
+  const port: Partial<CommandMissionsPort> = {
+    is_initialized: (_c, state, p) => !!ps(state, p).initialized,
+    is_fixed_mode: (_c, state, p) => String(ps(state, p).mode ?? 'tactical') === 'fixed',
+    get_active_missions: (_c, state, p) => cloneValue((ps(state, p).active ?? []) as Dict[]),
+    get_deck_size: (_c, state, p) => ((ps(state, p).deck ?? []) as unknown[]).length,
+    setup_tactical_deck: mutator('setup_tactical_deck'),
+    on_turn_start: mutator('on_turn_start'),
+    on_turn_start_11e: mutator('on_turn_start_11e'),
+    score_primary_objectives: mutator('score_primary_objectives', true),
+    draw_missions_to_hand: (ctx, state, tx, p) => {
+      calls.push('draw_missions_to_hand');
+      const before = new Set(((ps(state, p).active ?? []) as Dict[]).map((m) => String(m.id)));
+      copy(state, tx, false);
+      return cloneValue(((ps(state, p).active ?? []) as Dict[]).filter((m) => !before.has(String(m.id))));
+    },
+    replace_drawn_mission: (_ctx, state, tx, p, idx) => {
+      calls.push('replace_drawn_mission');
+      const old = ((ps(state, p).active ?? []) as Dict[])[idx];
+      const before = new Set(((ps(state, p).active ?? []) as Dict[]).map((m) => String(m.id)));
+      copy(state, tx, false);
+      const drawn = ((ps(state, p).active ?? []) as Dict[]).filter((m) => !before.has(String(m.id)));
+      return { success: true, replaced: old?.name ?? '?', replaced_id: old?.id ?? '', drawn: drawn[0]?.name ?? 'none (deck depleted)', drawn_mission: drawn[0] ?? {} };
+    },
+    get_pending_condemn_choice_11e: (_c, state, p) => {
+      const st = state.mission_manager?.primary_state_11e?.[String(p)];
+      return isDict(st) && st.condemn_prompt_pending ? { pending: true } : {};
+    },
+    get_pending_relic_setup_11e: () => ({}),
+  };
+
+  return {
+    port,
+    calls,
+    options(base: SegmentOptions = {}): SegmentOptions {
+      return {
+        ...base,
+        ctxFor: (src: ReplaySource, entry: SegmentEntry) => {
+          cursor = entry.enterStep;
+          const seeds = src.rng ? new SeedSource({ testModeSeed: src.rng.testModeSeed, counter: entry.rngCounter ?? src.rng.counter }) : new SeedSource();
+          return engineContextFor(src, { seeds, services: { CommandMissions: port } });
+        },
+        atHashPoint: (state: State, step: ReplayStep) => {
+          base.atHashPoint?.(state, step);
+          cursor = step.step + 1;
+        },
+      };
+    },
+  };
+}

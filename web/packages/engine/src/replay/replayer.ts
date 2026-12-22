@@ -37,6 +37,7 @@ import { recordedContext } from './recorded.ts';
 import type { RecordedPlayback } from './recorded.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
 import { UnportedRuleError } from '../phases/unported.ts';
+import { UNRECORDED_END_ACTIONS } from './registry.ts';
 
 export type StopReason = 'no_handler' | 'unported_action' | 'unported_rule' | 'rng_counter_mismatch' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch' | 'segment_setup';
 
@@ -297,6 +298,8 @@ export function drive(spec: DriveSpec): DriveResult {
   const missingPhaseChange = (after: string, changes: Change[]): DriveResult | null => {
     if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
     const missing = steps[cursor].phase;
+    // Still in a phase whose ending action Godot does not record: the loop below sends it.
+    if (mode === 'engine' && UNRECORDED_END_ACTIONS[Number(state.meta.phase)] !== undefined && Number(state.meta.phase) !== missing && ctx.registry.get(Number(state.meta.phase)) !== undefined) return null;
     if (ctx.registry.get(missing) === undefined) {
       result.noHandlerAt = { step: steps[cursor], changes };
       if (cursor === end) return stopAt(steps[cursor], 'no_handler', `no handler to enter ${phaseName(missing)} (Godot entered it ${after})`);
@@ -341,15 +344,49 @@ export function drive(spec: DriveSpec): DriveResult {
       cursor++;
       continue;
     }
-    if (step.kind !== 'action') return stopAt(step, 'phase_mismatch', `Godot changed phase to ${phaseName(step.phase)} here, the engine did not`);
+    if (step.kind !== 'action') {
+      // A phase whose ending action Godot never records (it emits phase_completed
+      // inside process_action, so action_taken never fires): Godot's next step is
+      // the phase change itself. Send that action now, as the AI did.
+      const endType = mode === 'engine' ? UNRECORDED_END_ACTIONS[Number(state.meta.phase)] : undefined;
+      if (endType !== undefined && ctx.registry.get(Number(state.meta.phase)) !== undefined) {
+        const before = cursor;
+        const endAction = { type: endType, player: Number(state.meta.active_player) };
+        opts.beforeAction?.(state);
+        let res: DispatchResult;
+        try {
+          res = dispatch(ctx, state, endAction, { observer });
+        } catch (e) {
+          if (e instanceof UnportedRuleError) return stopAt(step, 'unported_rule', `${endType} (unrecorded): ${e.message}`);
+          throw e;
+        }
+        if (!res.success) return stopAt(step, 'rejected', `${endType} (unrecorded): ${res.error ?? String(res.failure)}`);
+        if (playbackProblem() || mismatch) return stopAt(mismatch!.step ?? step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+        const r = missingPhaseChange(`after ${endType} (unrecorded)`, res.changes);
+        if (r) return r;
+        if (cursor !== before) continue;
+      }
+      return stopAt(step, 'phase_mismatch', `Godot changed phase to ${phaseName(step.phase)} here, the engine did not`);
+    }
     if (opts.maxActions && report.actionsReplayed >= opts.maxActions) break;
     const action = cloneValue(step.action!);
+    const at = cursor;
     if (mode === 'engine') opts.beforeAction?.(state);
     let res: DispatchResult;
     try {
       res = dispatch(ctx, state, action, { observer });
     } catch (e) {
-      if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(step, 'unported_rule', e.message);
+      if (e instanceof UnportedRuleError) {
+        // The rule was reached in the action's cascade after its own hash point (action_taken)
+        // matched, e.g. entering the next phase: the action counts, the stop is the step reached.
+        const passed = cursor > at;
+        if (passed) {
+          lastAction = step.actionIndex ?? lastAction;
+          report.actionsReplayed++;
+        }
+        if (cursor > end) return result;
+        return stopAt(passed ? steps[cursor] : step, 'unported_rule', e.message);
+      }
       throw e;
     }
     if (!res.success) {

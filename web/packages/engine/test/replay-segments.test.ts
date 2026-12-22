@@ -23,6 +23,7 @@ import { engineRegistry, formatSegment, fromBundle, phaseSegments, replayPhaseSe
 import type { ReplaySource, ReplayStep, SegmentOptions, SegmentReport } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
+import { recordedMissions } from './support/recorded-missions.ts';
 
 type Obj = { [key: string]: any };
 
@@ -64,14 +65,20 @@ for (const file of CF) {
     assert.equal(ftr.actionsReplayed, ftr.actions);
     assert.equal(ftr.exitPhase, Phase.SCOUT);
 
-    // SCOUT: auto-completes into COMMAND (no handler); every exit write the engine made is Godot's.
+    // SCOUT: auto-completes into COMMAND (2.11). COMMAND's entry calls the secondary-mission
+    // port (item 2.10, not wired yet): without it the entry stops there, naming the item;
+    // with the recorded 2.10 stand-in the COMMAND entry hits Godot's hash point exactly.
     const scout = one(plain, Phase.SCOUT);
-    assert.equal(scout.status, 'exact_to_exit', formatSegment(scout));
-    assert.equal(scout.stop?.reason, 'no_handler');
+    assert.equal(scout.status, 'stopped', formatSegment(scout));
+    assert.equal(scout.stop?.reason, 'unported_rule', formatSegment(scout));
+    assert.match(scout.stop!.detail, /2\.10 secondary \/ primary missions .*SecondaryMissionManager\./, formatSegment(scout));
     assert.equal(scout.exitPhase, Phase.COMMAND);
-    assert.deepEqual(scout.exitCheck?.wrong, []);
-    assert.ok(scout.exitCheck!.reproduced > 0, 'meta.phase at least');
     assert.ok(scout.entry.rngCounter! >= 1, 'after the first-turn roll-off');
+    const scoutRm = recordedMissions(source);
+    const scoutWith = replaySegments(source, Phase.SCOUT, scoutRm.options(UI));
+    assert.equal(scoutWith.length, 1);
+    assert.equal(scoutWith[0].status, 'exact', formatSegment(scoutWith[0]));
+    assert.equal(scoutWith[0].phaseChangesMatched, 2, 'the SCOUT entry and the COMMAND entry');
 
     // DEPLOYMENT / REDEPLOYMENT: the engine misses only MissionManager's objective-control refresh on REDEPLOYMENT entry.
     for (const p of [Phase.DEPLOYMENT, Phase.REDEPLOYMENT]) {
@@ -174,16 +181,19 @@ test('CLI --segments and replay:coverage --by-phase', () => {
   const f = path(CF[0]);
   const out = execFileSync(process.execPath, ['src/replay/cli.ts', '--segments=FIRST_TURN_ROLLOFF,scout', f], { cwd: ENGINE, encoding: 'utf8' });
   assert.match(out, /FIRST_TURN_ROLLOFF#0 .* — EXACT\n/);
-  assert.match(out, /SCOUT#0 .* — EXACT up to the exit: no handler for COMMAND/);
+  assert.match(out, /SCOUT#0 .* — STOPPED at action \d+ - in COMMAND: unported_rule: unported rule \(2\.10 secondary \/ primary missions/);
   assert.match(out, /FIRST_TURN_ROLLOFF: 1\/1 segments exact/);
   const json = JSON.parse(execFileSync(process.execPath, ['src/replay/cli.ts', '--json', '--segments=SCOUT', f], { cwd: ENGINE, encoding: 'utf8' }));
   assert.equal(json.length, 1);
-  assert.equal(json[0].status, 'exact_to_exit');
+  assert.equal(json[0].status, 'stopped');
+  assert.equal(json[0].stop.reason, 'unported_rule');
   const matrix = execFileSync(process.execPath, ['src/replay/coverage.ts', '--by-phase', f], { cwd: ENGINE, encoding: 'utf8' });
   assert.match(matrix, /^game\s+DEPLOYMENT\s+REDEPLOYMENT\s+FIRST_TURN_ROLLOFF\s+SCOUT\s+COMMAND\s+MOVEMENT/);
   assert.match(matrix, /TOTAL \(1 games\)/);
   assert.match(matrix, /first stop per game and phase:/);
   const rows = JSON.parse(execFileSync(process.execPath, ['src/replay/coverage.ts', '--by-phase', '--json', f], { cwd: ENGINE, encoding: 'utf8' }));
   assert.deepEqual({ exact: rows[0].phases.FIRST_TURN_ROLLOFF.exact, total: rows[0].phases.FIRST_TURN_ROLLOFF.total }, { exact: 1, total: 1 });
-  assert.equal(rows[0].phases.SCOUT.exactToExit, 1);
+  assert.deepEqual({ exactToExit: rows[0].phases.SCOUT.exactToExit, total: rows[0].phases.SCOUT.total }, { exactToExit: 0, total: 1 });
+  assert.match(rows[0].phases.SCOUT.firstStop, /on exit: unported_rule .*2\.10 secondary \/ primary missions/);
+  assert.match(rows[0].phases.COMMAND.firstStop, /on entry: unported_rule .*2\.10 secondary \/ primary missions/);
 });

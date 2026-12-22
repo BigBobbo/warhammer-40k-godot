@@ -180,6 +180,25 @@ export class CodexHooks {
   }
 
   /**
+   * List hooks whose Godot implementations each apply their diffs before
+   * returning them (CommandPhase entry: OrkArmyRules11e / CustodesKatah /
+   * SWArmyRules11e .on_battle_round_start, the four on_command_phase_start):
+   * every implementation's diffs go to `apply` before the next one runs, so it
+   * reads them, as in Godot. Returns the concatenation.
+   */
+  concatApplied<N extends HooksOfKind<'concat'>>(name: N, env: HookEnv, apply: (changes: Change[]) => void, ...args: HookArgs[N]): HookResult[N] {
+    const out: unknown[] = [];
+    for (const r of this.#list(name, 'concat')) {
+      const v = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(v) && v.length > 0) {
+        apply(v as Change[]);
+        out.push(...v);
+      }
+    }
+    return out as HookResult[N];
+  }
+
+  /**
    * Single-answer hooks: the first implementation whose result is defined and
    * differs from the neutral value; else the neutral value (undefined when it
    * could not be derived from Godot: then the call site supplies it).

@@ -16,6 +16,7 @@ import type { EngineContext } from '../engine/context.ts';
 import { unported } from './unported.ts';
 import { attachmentRole, canAttach, enhancementCanLeadExtras } from '../rules/attachments.ts';
 import { getAttachedUnitGroup, hasRequiredKeywords, unitCapacityCost } from '../rules/transports.ts';
+import type { CommandMissionsPort } from './command/missions-port.ts';
 
 type State = { [key: string]: any };
 
@@ -54,6 +55,8 @@ export interface RulesServices {
   CharacterAttachmentManager: CharacterAttachmentManagerPort;
   TransportManager: TransportManagerPort;
   FactionAbilityManager: FactionAbilityManagerPort;
+  /** Secondary / primary mission calls of the Command phase (item 2.10, src/phases/command/missions-port.ts); default: unported. */
+  CommandMissions?: Partial<CommandMissionsPort>;
 }
 
 const FAM = '2.8 FactionAbilityManager';

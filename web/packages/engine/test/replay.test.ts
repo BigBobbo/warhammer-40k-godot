@@ -31,6 +31,10 @@ const GOLD = read('godot-diff-goldens-asym-1001.json.gz');
 /** The committed bundle read as format 1 (no diffs): fromBundle ignores every v2 field. */
 const BUNDLE_V1 = { ...BUNDLE, version: 1 };
 
+
+/** The engine reaches COMMAND (2.11) and stops at its first secondary-mission call (item 2.10, not wired yet). */
+const COMMAND_ENTRY_STOP = /2\.10 secondary \/ primary missions .*SecondaryMissionManager\.is_initialized/;
+
 test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game (actions, phase changes, hashes)', () => {
   const a = fromBundle(BUNDLE_V1, 'bundle v1');
   const v2 = fromBundle(BUNDLE, 'bundle v2');
@@ -52,24 +56,24 @@ test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game 
 });
 
 test('engine mode: setup phases replay hash-exact through REDEPLOYMENT entry with the Ork codex hooks (Waaagh! Effigy)', () => {
-  // Diff goldens (GameState hash only): every setup action and phase change up to COMMAND (unported).
+  // Diff goldens (GameState hash only): every setup action and phase change up to COMMAND (2.11), whose entry stops at the 2.10 port.
   const gold = fromDiffGoldens(GOLD, 'gold');
   const g = replay(gold, { mode: 'engine', ctx: engineContextFor(gold), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
   assert.equal(g.actionsReplayed, 30, formatReport(g));
   assert.equal(g.phaseChangesMatched, 4);
-  assert.equal(g.stop?.reason, 'no_handler');
-  assert.match(g.stop!.detail, /no handler to enter COMMAND/);
+  assert.equal(g.stop?.reason, 'unported_rule');
+  assert.match(g.stop!.detail, COMMAND_ENTRY_STOP);
   // Bundle v2 (both hashes): the codex modules (Waaagh! Effigy) and the mission core's
   // phase_completed listener (objective control) make every hidden write Godot made, so the
-  // bundle reaches COMMAND (unported) with the main hash, RNG counter and extended hash exact.
+  // bundle reaches COMMAND (entry stops at the 2.10 secondary-mission port) with the main hash, RNG counter and extended hash exact.
   const source = fromBundle(BUNDLE, 'bundle');
   const r = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
   assert.equal(r.status, 'stopped');
   // DEPLOY_UNIT x22 + PLACE_IN_RESERVES x6 + ROLL_OFF_FIRST_TURN + CONFIRM_FIRST_TURN (actions 0-29).
   assert.equal(r.actionsReplayed, 30, formatReport(r));
   assert.equal(r.phaseChangesMatched, 4);
-  assert.equal(r.stop?.reason, 'no_handler');
-  assert.match(r.stop!.detail, /no handler to enter COMMAND/);
+  assert.equal(r.stop?.reason, 'unported_rule');
+  assert.match(r.stop!.detail, COMMAND_ENTRY_STOP);
   assert.equal(r.totalActions, 876);
   assert.equal(r.actionTypes.DEPLOY_UNIT, 22);
   // Taking objective control from Godot's recording instead changes nothing: the engine already wrote it.
@@ -77,7 +81,7 @@ test('engine mode: setup phases replay hash-exact through REDEPLOYMENT entry wit
   const a = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => assist.apply(s, st) });
   assert.equal(a.actionsReplayed, 30, formatReport(a));
   assert.equal(a.phaseChangesMatched, 4);
-  assert.match(a.stop!.detail, /no handler to enter COMMAND/);
+  assert.match(a.stop!.detail, COMMAND_ENTRY_STOP);
   // Without the codex modules the state hash itself differs on REDEPLOYMENT entry (the Waaagh! Effigy flags).
   const bare = replay(gold, { mode: 'engine', ctx: engineContextFor(gold, { codex: new CodexHooks() }), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
   assert.equal(bare.actionsReplayed, 27, formatReport(bare));
@@ -103,16 +107,16 @@ test('engine mode, assisted with the recorded codex writes: every setup action a
     return { a, r: replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => a.apply(s, st), checkExtendedHash }) };
   };
   const strict = run(true).r;
-  assert.equal(strict.stop?.reason, 'no_handler', formatReport(strict));
+  assert.equal(strict.stop?.reason, 'unported_rule', formatReport(strict));
   assert.equal(strict.actionsReplayed, 30, formatReport(strict));
   assert.equal(strict.phaseChangesMatched, 4);
   const { a: assist, r } = run(false);
   // actions 0-29 (deployment, ROLL_OFF_FIRST_TURN, CONFIRM_FIRST_TURN); DEPLOYMENT, REDEPLOYMENT,
-  // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT entries; stops entering COMMAND.
+  // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT entries; stops entering COMMAND (the 2.10 port).
   assert.equal(r.actionsReplayed, 30, formatReport(r));
   assert.equal(r.phaseChangesMatched, 4);
-  assert.equal(r.stop?.reason, 'no_handler');
-  assert.match(r.stop!.detail, /no handler to enter COMMAND/);
+  assert.equal(r.stop?.reason, 'unported_rule');
+  assert.match(r.stop!.detail, COMMAND_ENTRY_STOP);
   // the only hidden write Godot recorded: OrkAbilities11e.on_phase_transition -> _apply_permanent_states
   // (Waaagh! Effigy); the engine's Ork hook now makes the same write, so applying it changes nothing
   assert.equal(assist.log.length, 1);
@@ -209,8 +213,8 @@ test('CLI prints one progress line per file and a summary', () => {
   const out = execFileSync(process.execPath, [cli, fileURLToPath(fixture('replay-bundle-asym-1001.json.gz')), fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' });
   const lines = out.trim().split('\n');
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 30\/876 actions.*no_handler: no handler to enter COMMAND/);
-  assert.match(lines[1], /^godot-diff-goldens-asym-1001\.json\.gz .*: 30\/876 actions.*no_handler: no handler to enter COMMAND/);
+  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 30\/876 actions.* in COMMAND \(6\): unported_rule: unported rule \(2\.10 secondary \/ primary missions/);
+  assert.match(lines[1], /^godot-diff-goldens-asym-1001\.json\.gz .*: 30\/876 actions.* in COMMAND \(6\): unported_rule: unported rule \(2\.10 secondary \/ primary missions/);
   assert.match(lines[2], /2 files: 0 complete, 2 stopped/);
   const json = JSON.parse(execFileSync(process.execPath, [cli, '--mode=recorded', '--json', fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' }));
   assert.equal(json[0].status, 'complete');

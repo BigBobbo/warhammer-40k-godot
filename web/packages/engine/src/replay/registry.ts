@@ -1,11 +1,23 @@
 // The engine's real phase registry: one entry per ported phase handler.
-// Phase 2 adds handlers here in game order. Setup phases (2.9) are in.
+// Phase 2 adds handlers here in game order. Setup phases (2.9) and COMMAND (2.11) are in.
 
 import { PhaseRegistry } from '../core/registry.ts';
+import { Phase } from '../state/schema.ts';
 import type { PhaseHandler } from '../core/registry.ts';
 import { SETUP_PHASE_HANDLERS } from '../phases/setup/index.ts';
+import { commandPhase } from '../phases/command/index.ts';
 
-export const PORTED_PHASE_HANDLERS: readonly PhaseHandler[] = [...SETUP_PHASE_HANDLERS];
+export const PORTED_PHASE_HANDLERS: readonly PhaseHandler[] = [...SETUP_PHASE_HANDLERS, commandPhase];
+
+/**
+ * Phase-ending actions Godot never records: the AI sends them, the phase emits
+ * phase_completed inside process_action, so action_taken never fires and the
+ * bundle goes straight to the next phase step. The replayer sends them when
+ * Godot's next step is that phase change (engine mode).
+ */
+export const UNRECORDED_END_ACTIONS: { readonly [phase: number]: string } = {
+  [Phase.COMMAND]: 'END_COMMAND',
+};
 
 export function engineRegistry(): PhaseRegistry {
   return new PhaseRegistry(PORTED_PHASE_HANDLERS);
