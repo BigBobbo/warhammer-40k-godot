@@ -164,7 +164,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | "Compare Targets" / "Select Multiple Defenders" | one defender per scenario | **calc** |
 | "Custom Defender Stats" overrides | the adapter reads the live defender | **calc** (override groups) |
 | Several attacking units in one run | one unit (+ attached characters); the calc itself accepts several | **calc** / host |
-| Codex attack modifiers applied through codex hooks (ka'tah stances, detachment / datasheet rules) | only the generic EffectPrimitives flags reach the calc | **engine** (an attack-summary API) |
+| Codex attack modifiers applied through codex hooks (ka'tah stances, detachment / datasheet rules) | DONE: engine `attackSummaryFor` (src/attack/summary.ts, z3b 9a79b1ce: the staged pipeline on a copy; oracle = 437 attack goldens + 975 recorded SHOOTs) feeds each calc weapon (z3c bd57fe4e); generic effect reading kept as fallback. Not carried: codex +A rules (the calc rolls A) | — |
 
 ## 10. Codex prompts (Custodes / Space Wolves — this session's)
 
@@ -190,7 +190,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Phase strip, End Phase + confirm, CP/VP, round, banners | Main.gd:4130,12867,6590 | kit: phase-bar.ts; board: hud.ts (interim) | U (kit), D P (board) | end-phase confirm → **Y5** |
 | Unit card / datasheet / army strip / roster | KeybindingManager.gd:107-130 | kit: unit-card.ts, phase-bar.ts army strip | D P (kit "datasheet opens", phone tabs) | — |
 | Game log (notes, filters, dice tab, step replay) | GameLogPanel.gd | kit: log.ts (log + dice) | U, P (dice tab) | notes / filters / step replay → **Y5** |
-| Hotkey help overlay; Mathhammer | Main.gd:13,6189 | — | — | hotkeys DONE z3c 0f6fece9 (hotkeys.ts: 74 KeybindingManager bindings, matches_action, HotkeyHelpOverlay card; e2e D/P); Mathhammer DONE z3c e31a4838 as a Combat Calc adapter (mathhammer.ts; gaps below) |
+| Hotkey help overlay; Mathhammer | Main.gd:13,6189 | — | — | hotkeys DONE z3c 0f6fece9 (hotkeys.ts: 74 KeybindingManager bindings, matches_action, HotkeyHelpOverlay card; e2e D/P); Mathhammer DONE z3c e31a4838 as a Combat Calc adapter, engine attack summary per weapon z3c bd57fe4e (mathhammer.ts; gaps below) |
 | AI suggestion (K), AI speed, step-continue, turn summary | Main.gd:1932-2689 | — | — | **Y5** (panel) + AI owner |
 | Input: gamepad (70 scenarios), touch (4 + 2 tutorial) | Pad*.gd, VirtualCursor.gd, TouchInputAdapter.gd | phone = hasTouch contexts in kit/board e2e | P (taps only; no drag-gesture / long-press tests) | touch drag / long-press rotate e2e → **Z2**; gamepad: **deferred (gamepad)** — out of Phase 5 (user decision, 2026-12-22); the 70 `pad_*` Godot scenarios are deferred rows |
 | LAN / online lobby (codes), resume, disconnect dialog, turn timer HUD, hotseat handoff | MultiplayerLobby.gd, WebLobby.gd, Main.gd:12592-12649,2386; HandoffManager.gd | net: protocol (timer, presence) ; board: net-session.ts; e2e pages are harnesses | D only (board-net, ai-game) | lobby UI, disconnect dialog (kit row `use: []`), timer HUD, phone net e2e, PWA manifest / install / offline → **Y1** |
