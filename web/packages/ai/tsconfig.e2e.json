@@ -1,0 +1,8 @@
+{
+  "//": "The browser e2e (e2e/**) is checked as its own project: type-checking e2e in one program together with test/ and scripts/ never finishes (tsc runs >5 min at 100% CPU), while each half checks in ~15-30 s.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../.build/tsc/ai-e2e.tsbuildinfo"
+  },
+  "include": ["types/*.d.ts", "src/**/*.ts", "e2e/**/*.ts"]
+}
