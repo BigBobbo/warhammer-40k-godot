@@ -12,23 +12,6 @@ import type { Edition, Wall } from './measure.ts';
 import { add, dist, gdInt, lerp, maxf, minf, mulS, polyToPx, sub, TAU, toPx, truthy, vec, vmax, vmin } from './f32.ts';
 import type { Point, V } from './f32.ts';
 
-
-/**
- * polyToPx(piece.polygon), kept per polygon array when that array is frozen (the pieces
- * setup/placement.ts terrainFeatures returns): a frozen array cannot change, so its px
- * copy cannot go stale. The copy is frozen too (it keys isPointInPolygonPx's ray memo).
- */
-const polyPxMemo = new WeakMap<readonly Point[], readonly V[]>();
-function piecePolyPx(piece: TerrainPiece): readonly V[] {
-  const poly = piece.polygon ?? [];
-  if (!Object.isFrozen(poly)) return polyToPx(poly);
-  let px = polyPxMemo.get(poly);
-  if (px === undefined) {
-    px = Object.freeze(polyToPx(poly).map((v) => Object.freeze(v)));
-    polyPxMemo.set(poly, px);
-  }
-  return px;
-}
 export interface TerrainPiece {
   id: string;
   type?: string;
@@ -243,7 +226,7 @@ export function lineCrossesPolygonEdgesPx(from: V, to: V, poly: readonly V[]): b
 }
 
 export function lineIntersectsTerrain(from: Point, to: Point, piece: TerrainPiece): boolean {
-  return lineCrossesPolygonEdgesPx(toPx(from), toPx(to), piecePolyPx(piece));
+  return lineCrossesPolygonEdgesPx(toPx(from), toPx(to), polyToPx(piece.polygon ?? []));
 }
 
 export function featuresCrossingPx(a: V, b: V, pieces: readonly PxPiece[]): PxPiece[] {
@@ -289,7 +272,7 @@ export function effectiveEngagementRange(p1: Point, p2: Point, features: readonl
   const b = toPx(p2);
   for (const piece of features) {
     if ((piece.type ?? '') !== 'barricade') continue;
-    const poly = piecePolyPx(piece);
+    const poly = polyToPx(piece.polygon ?? []);
     if (poly.length === 0) continue;
     for (let i = 0; i < poly.length; i++) {
       if (segmentIntersectsSegmentPx(a, b, poly[i], poly[(i + 1) % poly.length]) !== null) {
@@ -510,7 +493,7 @@ export function canMoveThrough11e(
   const blockers: string[] = [];
   for (const piece of features) {
     if (!isSolidBlocker(piece, limit)) continue;
-    const poly = piecePolyPx(piece);
+    const poly = polyToPx(piece.polygon ?? []);
     const hit = isEmptyModel(model) ? lineCrossesPolygonEdgesPx(a, b, poly) : sweptBaseHitsPiece(model!, a, b, poly);
     if (hit) blockers.push(blockerId(piece));
   }
@@ -532,7 +515,7 @@ export function solidEndpointBlocker11e(
   const pm = prepModel(model);
   for (const piece of features) {
     if (!isSolidBlocker(piece, limit)) continue;
-    if (pmOverlapsPolygonPx(pm, piecePolyPx(piece))) return blockerId(piece);
+    if (pmOverlapsPolygonPx(pm, polyToPx(piece.polygon ?? []))) return blockerId(piece);
   }
   return '';
 }
@@ -592,7 +575,7 @@ export function movementTerrainPenalty(
   const b = toPx(to);
   let total = 0.0;
   for (const piece of features) {
-    const poly = piecePolyPx(piece);
+    const poly = polyToPx(piece.polygon ?? []);
     const startsInside = isPointInPolygonPx(a, poly);
     const endsInside = isPointInPolygonPx(b, poly);
     const crosses = lineCrossesPolygonEdgesPx(a, b, poly);
@@ -653,7 +636,7 @@ export function chargeTerrainPenalty(
   let total = 0.0;
   for (const piece of features) {
     const id = piece.id ?? 'unknown';
-    const poly = piecePolyPx(piece);
+    const poly = polyToPx(piece.polygon ?? []);
     const startsInside = isPointInPolygonPx(a, poly);
     const endsInside = isPointInPolygonPx(b, poly);
     const crosses = lineCrossesPolygonEdgesPx(a, b, poly);

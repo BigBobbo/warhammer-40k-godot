@@ -84,143 +84,17 @@ export function overlapsExistingModelsShape(ctx: EngineContext, state: State, po
   return false;
 }
 
-// A loaded save restores polygons as GodotPackedVector2Array ({data}); live state holds [{x,y}].
-const NO_TERRAIN_ITEMS: readonly Dict[] = Object.freeze([]);
-function terrainPts(v: unknown): Dict[] {
-  return (Array.isArray(v) ? v : v !== null && typeof v === 'object' && Array.isArray((v as Dict).data) ? (v as Dict).data : NO_TERRAIN_ITEMS) as Dict[];
-}
-/** piece.walls, or the one shared empty list (a fresh [] would never compare equal). */
-function terrainWalls(t: Dict): Dict[] {
-  return (t.walls ?? NO_TERRAIN_ITEMS) as Dict[];
-}
-
-/**
- * Everything terrainFeatures reads from a terrain array, flattened in one fixed order:
- * `refs` (each piece / wall / point object and array, every own key and value of the
- * pieces and walls) and `nums` (each point's raw coordinates). A later call on the same
- * array reuses the conversion only if both match element by element (Object.is), so a
- * piece, field, point or coordinate written in place (the b2b test rewrites its terrain
- * array) rebuilds it.
- */
-interface TerrainInputs {
-  refs: unknown[];
-  nums: number[];
-}
-
-function pointInputs(p: unknown, into: TerrainInputs): void {
-  into.refs.push(p);
-  if (Array.isArray(p)) into.nums.push(p.length, p[0], p[1]);
-  else if (p !== null && typeof p === 'object') into.nums.push((p as Dict).x, (p as Dict).y);
-}
-
-function ownInputs(o: Dict, into: TerrainInputs): void {
-  const keys = Object.keys(o);
-  into.refs.push(keys.length);
-  for (const k of keys) into.refs.push(k, o[k]);
-}
-
-function terrainInputs(src: readonly Dict[]): TerrainInputs {
-  const into: TerrainInputs = { refs: [src.length], nums: [] };
-  for (const t of src) {
-    into.refs.push(t);
-    if (t === null || typeof t !== 'object') continue;
-    ownInputs(t, into);
-    const poly = terrainPts(t.polygon);
-    into.refs.push(poly, poly.length);
-    for (const p of poly) pointInputs(p, into);
-    const walls = terrainWalls(t);
-    into.refs.push(walls, walls.length);
-    for (const w of walls) {
-      into.refs.push(w);
-      if (w === null || typeof w !== 'object') continue;
-      ownInputs(w, into);
-      pointInputs(w.start, into);
-      pointInputs(w.end, into);
-    }
-  }
-  return into;
-}
-
-/**
- * terrainInputs(src) equals `was`, compared in place: no allocation and no closures on
- * the hit path (own keys by for-in + Object.hasOwn, counted against the recorded count,
- * which gives Object.keys' set and order for the plain dicts terrain is made of).
- */
-function sameTerrainInputs(src: readonly Dict[], was: TerrainInputs): boolean {
-  const refs = was.refs;
-  const nums = was.nums;
-  let r = 0;
-  let n = 0;
-  if (!Object.is(src.length, refs[r++])) return false;
-  for (let i = 0; i < src.length; i++) {
-    const t = src[i];
-    if (t !== refs[r++]) return false;
-    if (t === null || typeof t !== 'object') continue;
-    const tk = refs[r++] as number;
-    let seen = 0;
-    for (const k in t) {
-      if (!Object.hasOwn(t, k)) continue;
-      if (seen++ >= tk || k !== refs[r++] || !Object.is(t[k], refs[r++])) return false;
-    }
-    if (seen !== tk) return false;
-    const poly = terrainPts(t.polygon);
-    if (poly !== refs[r++] || poly.length !== refs[r++]) return false;
-    for (let j = 0; j < poly.length; j++) {
-      const p = poly[j];
-      if (p !== refs[r++]) return false;
-      if (Array.isArray(p)) {
-        if (!Object.is(p.length, nums[n++]) || !Object.is(p[0], nums[n++]) || !Object.is(p[1], nums[n++])) return false;
-      } else if (p !== null && typeof p === 'object') {
-        if (!Object.is(p.x, nums[n++]) || !Object.is(p.y, nums[n++])) return false;
-      }
-    }
-    const walls = terrainWalls(t);
-    if (walls !== refs[r++] || walls.length !== refs[r++]) return false;
-    for (let j = 0; j < walls.length; j++) {
-      const w = walls[j];
-      if (w !== refs[r++]) return false;
-      if (w === null || typeof w !== 'object') continue;
-      const wk = refs[r++] as number;
-      let wseen = 0;
-      for (const k in w) {
-        if (!Object.hasOwn(w, k)) continue;
-        if (wseen++ >= wk || k !== refs[r++] || !Object.is(w[k], refs[r++])) return false;
-      }
-      if (wseen !== wk) return false;
-      for (let q = 0; q < 2; q++) {
-        const e = q === 0 ? w.start : w.end;
-        if (e !== refs[r++]) return false;
-        if (Array.isArray(e)) {
-          if (!Object.is(e.length, nums[n++]) || !Object.is(e[0], nums[n++]) || !Object.is(e[1], nums[n++])) return false;
-        } else if (e !== null && typeof e === 'object') {
-          if (!Object.is(e.x, nums[n++]) || !Object.is(e.y, nums[n++])) return false;
-        }
-      }
-    }
-  }
-  return r === refs.length && n === nums.length;
-}
-
-/**
- * terrainFeatures per terrain array (WeakMap on the array; never serialised). The result
- * array, its pieces, polygons, walls and points are frozen: a caller that writes to them throws
- * instead of changing what the next caller reads.
- */
-const terrainFeaturesMemo = new WeakMap<object, { inputs: TerrainInputs; out: TerrainPiece[] }>();
-
-/** TerrainManager.terrain_features (board.terrain_features, mirrored into board.terrain) in inches. Frozen. */
+/** TerrainManager.terrain_features (board.terrain_features, mirrored into board.terrain) in inches. */
 export function terrainFeatures(state: State): TerrainPiece[] {
   const src = (state.board?.terrain_features ?? state.board?.terrain ?? []) as Dict[];
-  const memo = terrainFeaturesMemo.get(src);
-  if (memo !== undefined && sameTerrainInputs(src, memo.inputs)) return memo.out;
-  const pt = (p: Dict): Point => Object.freeze(pxToPoint(coercePos(p)));
-  const out = Object.freeze(src.map((t) => Object.freeze({
+  const pt = (p: Dict): Point => pxToPoint(coercePos(p));
+  // A loaded save restores polygons as GodotPackedVector2Array ({data}); live state holds [{x,y}].
+  const pts = (v: unknown): Dict[] => (Array.isArray(v) ? v : v !== null && typeof v === 'object' && Array.isArray((v as Dict).data) ? (v as Dict).data : []);
+  return src.map((t) => ({
     ...(t as TerrainPiece),
-    polygon: Object.freeze(terrainPts(t.polygon).map(pt)),
-    walls: Object.freeze((terrainWalls(t)).map((w) => Object.freeze({ ...w, start: pt(w.start), end: pt(w.end) }))),
-  }))) as unknown as TerrainPiece[];
-  if (src !== null && typeof src === 'object') terrainFeaturesMemo.set(src, { inputs: terrainInputs(src), out });
-  return out;
+    polygon: pts(t.polygon).map(pt),
+    walls: ((t.walls ?? []) as Dict[]).map((w) => ({ ...w, start: pt(w.start), end: pt(w.end) })),
+  }));
 }
 
 /** Measurement.model_overlaps_any_wall(model at pos/rotation, keywords). */
