@@ -27,6 +27,7 @@
 
 import type { HookEnv } from './hooks.ts';
 import { cloneValue } from '../core/diff.ts';
+import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
 import { rollDiceCodex } from '../rules/dice.ts';
@@ -287,55 +288,8 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
   if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
 }
 
-/**
- * `JSON.stringify(a) === JSON.stringify(b)` without building the strings
- * (perf: the in-place hooks diff every unit). Plain JSON data takes the
- * structural walk — key ORDER counts, as in the serialised text; anything
- * else (undefined, non-finite numbers, non-plain objects) falls back to the
- * text comparison, so the answer is always the JSON one.
- */
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b && (typeof a !== 'number' || Number.isFinite(a))) return true;
-  const ta = typeof a;
-  if (ta !== typeof b) return JSON.stringify(a) === JSON.stringify(b);
-  if (ta === 'string' || ta === 'boolean') return false;
-  if (ta === 'number') {
-    if (Number.isFinite(a as number) && Number.isFinite(b as number)) return false;
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-  if (a === null || b === null || ta !== 'object') return JSON.stringify(a) === JSON.stringify(b);
-  const aArr = Array.isArray(a);
-  if (aArr !== Array.isArray(b)) return false;
-  if (aArr) {
-    const x = a as unknown[];
-    const y = b as unknown[];
-    if (x.length !== y.length) return false;
-    for (let i = 0; i < x.length; i++) if (!jsonEqual(x[i] === undefined ? null : x[i], y[i] === undefined ? null : y[i])) return false;
-    return true;
-  }
-  const pa = Object.getPrototypeOf(a);
-  const pb = Object.getPrototypeOf(b);
-  if ((pa !== Object.prototype && pa !== null) || (pb !== Object.prototype && pb !== null)) return JSON.stringify(a) === JSON.stringify(b);
-  const x = a as Record<string, unknown>;
-  const y = b as Record<string, unknown>;
-  // The serialised keys, in order, without allocating filtered lists: JSON drops undefined / function / symbol values.
-  const kx = Object.keys(x);
-  const ky = Object.keys(y);
-  let i = 0;
-  let j = 0;
-  for (;;) {
-    while (i < kx.length && jsonSkips(x[kx[i]])) i++;
-    while (j < ky.length && jsonSkips(y[ky[j]])) j++;
-    if (i >= kx.length || j >= ky.length) return i >= kx.length && j >= ky.length;
-    if (kx[i] !== ky[j] || !jsonEqual(x[kx[i]], y[ky[j]])) return false;
-    i++;
-    j++;
-  }
-}
-
-function jsonSkips(v: unknown): boolean {
-  return v === undefined || typeof v === 'function' || typeof v === 'symbol';
-}
+/** `JSON.stringify(a) === JSON.stringify(b)` without building the strings: core/json-text-equal.ts (AI2's, fuzzed there). */
+export const jsonEqual = jsonTextEqual;
 
 /**
  * Run Godot code that mutates `state.units` in place on a deep copy, and
