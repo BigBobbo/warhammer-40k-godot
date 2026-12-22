@@ -214,6 +214,13 @@ export interface DriveSpec {
    *             or a deferred completion on entry)
    */
   entry: 'start' | 'complete';
+  /**
+   * Exporter 2.1.0, a stretch started AFTER a phase step the caller entered itself (segments.ts
+   * rebuilding the leaving phase's members): steps[start] is the previous phase's recorded
+   * completion (recorded after the entry phase step). Its writes are applied from the recording,
+   * as on an entryFrom 'after' segment entry.
+   */
+  entryCompletionPending?: boolean;
 }
 
 /** What drive() leaves behind for the caller. */
@@ -255,7 +262,7 @@ export function drive(spec: DriveSpec): DriveResult {
   // Expected phase steps are consumed by the phaseChanged observer, in order.
   let cursor = start;
   // Exporter 2.1.0, segment entry 'complete': the leaving phase's recorded completion is still ahead.
-  let entryCompletionPending = false;
+  let entryCompletionPending = spec.entryCompletionPending === true && mode === 'engine' && source.recordsPhaseCompletions === true;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {

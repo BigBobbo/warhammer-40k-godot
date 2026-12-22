@@ -96,6 +96,27 @@ export function deploymentUndeployedUnits(state: State, player: number): string[
   return out;
 }
 
+/**
+ * DeploymentPhase.get_undeployed_unit_names(player = 0): display names of the
+ * units that still block END_DEPLOYMENT (0 = both players). Same skip rules as
+ * allUnitsDeployed (embarked / attached / reserves are not blockers), every
+ * unit in state order (destroyed ones included), meta.display_name ?? meta.name ?? id.
+ */
+export function deploymentUndeployedUnitNames(state: State, player = 0): string[] {
+  const names: string[] = [];
+  const units = state.units ?? {};
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    if (player > 0 && (u.owner ?? 0) != player) continue;
+    if (notNull(u.embarked_in) || notNull(u.attached_to)) continue;
+    if ((u.status ?? 0) == UnitStatus.IN_RESERVES) continue;
+    if ((u.status ?? 0) != UnitStatus.UNDEPLOYED) continue;
+    const meta = (u.meta ?? {}) as Dict;
+    names.push(String(meta.display_name ?? meta.name ?? id));
+  }
+  return names;
+}
+
 /** DeploymentPhase._all_units_deployed (every unit, destroyed ones included). */
 export function allUnitsDeployed(state: State): boolean {
   const units = state.units ?? {};
@@ -667,9 +688,16 @@ export const deploymentPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => allUnitsDeployed(state),
+  availableActions: (_ctx, state) => deploymentAvailableActions(state),
 });
 
-/** DeploymentPhase.get_available_actions (display names as GameState.get_unit_display_name). */
+/**
+ * DeploymentPhase.get_available_actions (display names as GameState.get_unit_display_name).
+ * DEPLOY_UNIT is a template: the caller adds model_positions (and rotations).
+ * PLACE_IN_RESERVES is not offered, as in Godot: reserves are declared in
+ * Formations; DeploymentPhase keeps it in validate/process only as an AI
+ * fallback / auto-timeout safety net (DeploymentPhase.gd:1408-1412).
+ */
 export function deploymentAvailableActions(state: State): Dict[] {
   const out: Dict[] = [];
   const cur = currentPlayer(state);

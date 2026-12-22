@@ -49,6 +49,7 @@ import {
   validateBattleShockTest,
 } from './battle-shock.ts';
 import { commandOnEnter } from './entry.ts';
+import { commandAvailableActions } from './actions.ts';
 import { freshSection, L, SECTION, setL } from './local.ts';
 import { commandMissionsOf } from './missions-port.ts';
 import { withInteractionResponses } from './interactions.ts';
@@ -699,8 +700,15 @@ const commandPhaseCore: PhaseHandler = {
   shouldComplete: () => false,
 };
 
-/** The Command phase handler (window framework included). */
-export const commandPhase: PhaseHandler = withStratagemWindows(commandPhaseCore, SPEC);
+/**
+ * The Command phase handler (window framework included). `availableActions` is
+ * CommandPhase.get_available_actions; the AI driver (packages/ai
+ * driver/available.ts) duck-types it on the registered handler.
+ */
+export const commandPhase: PhaseHandler & { availableActions: typeof commandAvailableActions } = {
+  ...withStratagemWindows(commandPhaseCore, SPEC),
+  availableActions: commandAvailableActions,
+};
 
 /** CommandPhase.get_newly_drawn_missions (review dialog). */
 export function getNewlyDrawnMissions(state: State): unknown[] {

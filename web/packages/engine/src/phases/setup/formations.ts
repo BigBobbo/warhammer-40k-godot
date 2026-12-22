@@ -13,8 +13,9 @@
 // their only CHARACTER as Warlord, _build_formation_changes (same result) then
 // re-writes every character's live is_warlord (still false), so the auto
 // designation is overwritten in the same batch (FormationsPhase.gd:798-812, 1240-1249).
-// Not ported: SW11E_SPLIT_UNIT and SM11E_FORMATION_GRANT (codex actions, Phase 3)
-// and an AI seat's formation picks when a codex registers formation_choices
+// SW11E_SPLIT_UNIT / SM11E_FORMATION_GRANT go through the codex hooks
+// (split_block_reason / split_diffs, formation_block_reason / formation_diffs);
+// with no codex registering them -> UnportedRuleError. Not ported: an AI seat's formation picks when a codex registers formation_choices
 // -> UnportedRuleError. CharacterAttachmentManager.attachment_role (2.5) comes
 // through ctx.services (default: src/rules/attachments.ts), reached only when two
 // characters share a bodyguard.
@@ -372,10 +373,20 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
     }
     case 'DESIGNATE_WARLORD':
       return validateWarlord(ctx, state, action);
-    case 'SW11E_SPLIT_UNIT':
-      return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._validate_sw11e_split_unit (SWAbilities11e.split_block_reason)');
-    case 'SM11E_FORMATION_GRANT':
-      return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._validate_sm11e_formation_grant (SMAbilitiesC.formation_block_reason)');
+    case 'SW11E_SPLIT_UNIT': {
+      // FormationsPhase._validate_sw11e_split_unit
+      if (!ctx.codex.has('split_block_reason')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._validate_sw11e_split_unit (SWAbilities11e.split_block_reason)');
+      if (isConfirmed(state, player)) return { valid: false, errors: ['Cannot modify formations after confirming'] };
+      const reason = String(ctx.codex.first('split_block_reason', { ctx, state }, String(action.unit_id ?? ''), player, formationOf(state, player).leader_attachments ?? {}) ?? '');
+      return reason !== '' ? { valid: false, errors: [reason] } : { valid: true, errors: [] };
+    }
+    case 'SM11E_FORMATION_GRANT': {
+      // FormationsPhase._validate_sm11e_formation_grant
+      if (!ctx.codex.has('formation_block_reason')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._validate_sm11e_formation_grant (SMAbilitiesC.formation_block_reason)');
+      if (isConfirmed(state, player)) return { valid: false, errors: ['Cannot modify formations after confirming'] };
+      const reason = String(ctx.codex.first('formation_block_reason', { ctx, state }, player, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? '');
+      return reason !== '' ? { valid: false, errors: [reason] } : { valid: true, errors: [] };
+    }
     case 'CONFIRM_FORMATIONS': {
       if (isConfirmed(state, player)) return { valid: false, errors: ['Player already confirmed formations'] };
       const w = validateWarlordDesignation(ctx, state, player);
@@ -524,6 +535,21 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       }
       return createResult(true, changes);
     }
+    case 'SW11E_SPLIT_UNIT': {
+      // FormationsPhase._process_sw11e_split_unit (GameEventLog line kept as a logger line)
+      if (!ctx.codex.has('split_diffs')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._process_sw11e_split_unit (SWAbilities11e.split_diffs)');
+      const res = (ctx.codex.first('split_diffs', { ctx, state }, String(action.unit_id ?? '')) ?? {}) as Dict;
+      if (Object.prototype.hasOwnProperty.call(res, 'error')) return createResult(false, [], String(res.error));
+      ctx.logger.info(`FormationsPhase: ${String(res.log ?? '')}`);
+      return createResult(true, (res.diffs ?? []) as Change[]);
+    }
+    case 'SM11E_FORMATION_GRANT': {
+      // FormationsPhase._process_sm11e_formation_grant (GameEventLog line kept as a logger line)
+      if (!ctx.codex.has('formation_diffs')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._process_sm11e_formation_grant (SMAbilitiesC.formation_diffs)');
+      const res = (ctx.codex.first('formation_diffs', { ctx, state }, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? {}) as Dict;
+      ctx.logger.info(`FormationsPhase: ${String(res.log ?? '')}`);
+      return createResult(true, (res.diffs ?? []) as Change[]);
+    }
     case 'END_FORMATIONS':
       completePhase(ctx, state, tx);
       return createResult(true, []);
@@ -562,9 +588,10 @@ export const formationsPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => isConfirmed(state, 1) && isConfirmed(state, 2),
+  availableActions: (ctx, state) => formationsAvailableActions(ctx, state),
 });
 
-/** FormationsPhase.get_available_actions (codex split/grant options omitted: Phase 3). */
+/** FormationsPhase.get_available_actions (codex split/grant options through the ctx.codex hooks). */
 export function formationsAvailableActions(ctx: EngineContext, state: State): Dict[] {
   const out: Dict[] = [];
   const cur = currentPlayer(state);
@@ -584,6 +611,22 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
         if (!keywordsOf(getUnit(state, c)).includes('WARBOSS') && !keywordsOf(getUnit(state, on[0])).includes('WARBOSS')) continue;
       }
       out.push({ type: 'DECLARE_LEADER_ATTACHMENT', character_id: c, bodyguard_id: bg, player: cur, description: `Attach ${nameOf(state, c)} to ${nameOf(state, bg)}` });
+    }
+  }
+  // WP-S4: Space Wolves unit splits (Old Greymanes / Let Loose the Wolves).
+  const env = { ctx, state };
+  for (const sp of ctx.codex.concat('splittable_units', env, cur) as string[]) {
+    if (String(ctx.codex.first('split_block_reason', env, String(sp), cur, f.leader_attachments ?? {}) ?? '') !== '') continue;
+    const kind = String(ctx.codex.first('split_kind', env, String(sp)) ?? '');
+    out.push({ type: 'SW11E_SPLIT_UNIT', unit_id: String(sp), player: cur, description: `Split ${nameOf(state, String(sp))} (${String(ctx.codex.first('display', env, kind) ?? kind)})` });
+  }
+  // WP-M4c: Thunderhawk Insertion / Cerebrex Logic Engine picks.
+  const choices = (ctx.codex.first('formation_choices', env, cur) ?? {}) as Dict;
+  for (const hid of Object.keys(choices)) {
+    for (const slug of (choices[hid] ?? []) as string[]) {
+      for (const cand of ctx.codex.concat('formation_candidates', env, hid, String(slug)) as string[]) {
+        out.push({ type: 'SM11E_FORMATION_GRANT', holder_id: hid, slug: String(slug), unit_id: String(cand), player: cur, description: `${String(ctx.codex.first('display', env, String(slug)) ?? slug)}: ${nameOf(state, String(cand))}` });
+      }
     }
   }
   for (const c of Object.keys(f.leader_attachments ?? {})) out.push({ type: 'UNDECLARE_LEADER_ATTACHMENT', character_id: c, player: cur, description: `Undo: ${nameOf(state, c)} attachment` });
@@ -613,6 +656,8 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
   }
   for (const e of f.reserves ?? []) out.push({ type: 'UNDECLARE_RESERVES', unit_id: e.unit_id, player: cur, attached_character_ids: [...(e.attached_character_ids ?? [])], description: `Undo: ${nameOf(state, e.unit_id)} reserves` });
   const chars = warlordEligible(ctx, state, allCharacters(state, cur), cur);
+  // GODOT DEFECT Y2-5 (copied): offered for every non-Warlord CHARACTER even when a Supreme Commander
+  // must be the Warlord (_validate_designate_warlord then refuses them).
   if (chars.length > 1) for (const c of chars) if (!getUnit(state, c).meta?.is_warlord) out.push({ type: 'DESIGNATE_WARLORD', unit_id: c, player: cur, description: `Designate ${nameOf(state, c)} as Warlord` });
   out.push({ type: 'CONFIRM_FORMATIONS', player: cur, description: 'Confirm Battle Formations' });
   return out;
