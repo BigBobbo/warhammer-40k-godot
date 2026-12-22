@@ -4,18 +4,19 @@
 // executed by the AI's own driver (driver/movement.ts), and the exam's
 // assertions over the resulting state / decision records.
 //
-// STAND-IN (flagged): Godot runs the phase through MovementPhase; the engine's
-// Movement phase handler (session Y3) is not merged yet, so `applyMove` below
-// accepts every action and writes only what the exam reads (staged positions
-// on CONFIRM, moved flags, reinforcement placement). The Advance roll is the
-// planned M+2" (no dice), so the driver never re-plans. Swap applyMove for the
-// engine pipeline when the phase handler lands.
+// Every action goes through the engine pipeline with the real Movement phase
+// handler (session Y3): validation, Advance dice (seeded from the exam seed),
+// the Command Re-roll pause (answered by evaluate_command_reroll_advance as
+// AIPlayer._on_command_reroll_opportunity does), staging and confirm.
+// Differences from Godot's exam run: the Command phase is not played first (the
+// phase is entered directly) and the dice stream is the engine's, not Godot's,
+// so outcomes that ride on dice can differ.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
-import { cloneValue, type State } from '@w40k/engine/core';
+import { cloneValue, dispatch, startPhase, type Action, type EngineContext, type State } from '@w40k/engine/core';
 import { engineContextFor, type ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { createAiContext, type AiContext } from '../../src/context.ts';
@@ -24,7 +25,9 @@ import { createAiMemory } from '../../src/memory.ts';
 import { loadConfigOverrides } from '../../src/params.ts';
 import { setAiSeed } from '../../src/rng.ts';
 import { decide } from '../../src/decide.ts';
-import { afterMovementBegin, type MoveDriverIo, type RouteResult } from '../../src/driver/movement.ts';
+import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo, type RouteResult } from '../../src/driver/movement.ts';
+import { handleFailedReinforcement } from '../../src/driver/reinforcement-fallback.ts';
+import { evaluateCommandRerollAdvance } from '../../src/phases/movement-reactive.ts';
 import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './setup-oracle.ts';
 import { movementAvailableActions } from './movement-oracle.ts';
 
@@ -46,60 +49,17 @@ export interface ExamRun {
   records: Obj[];
 }
 
-/** The stand-in executor (see header): accept and apply. */
-function applyMove(state: Obj, staged: Map<string, Map<string, number[]>>, a: Obj): RouteResult {
-  const units = state.units as Obj;
-  const t = String(a.type);
-  const uid = String(a.actor_unit_id ?? a.unit_id ?? '');
-  const u = units[uid];
-  if (u === undefined && t !== 'END_MOVEMENT') return { success: false, error: 'unknown unit' };
-  const flags = (u.flags ??= {}) as Obj;
-  switch (t) {
-    case 'BEGIN_NORMAL_MOVE':
-    case 'BEGIN_ADVANCE':
-    case 'BEGIN_FALL_BACK': {
-      const m = Number(u.meta?.stats?.move ?? 6);
-      flags.movement_active = true;
-      flags.move_cap_inches = t === 'BEGIN_ADVANCE' ? m + 2 : m;
-      if (t === 'BEGIN_ADVANCE') flags.advanced = true;
-      if (t === 'BEGIN_FALL_BACK') flags.fell_back = true;
-      staged.set(uid, new Map());
-      return { success: true };
-    }
-    case 'STAGE_MODEL_MOVE':
-      staged.get(uid)?.set(String(a.payload.model_id), a.payload.dest as number[]);
-      return { success: true };
-    case 'CONFIRM_UNIT_MOVE': {
-      for (const m of u.models as Obj[]) {
-        const d = staged.get(uid)?.get(String(m.id));
-        if (d !== undefined) m.position = { x: Math.fround(d[0]), y: Math.fround(d[1]) };
-      }
-      flags.moved = true;
-      delete flags.movement_active;
-      staged.delete(uid);
-      return { success: true };
-    }
-    case 'RESET_UNIT_MOVE':
-      staged.delete(uid);
-      delete flags.movement_active;
-      delete flags.move_cap_inches;
-      return { success: true };
-    case 'REMAIN_STATIONARY':
-      flags.moved = true;
-      return { success: true };
-    case 'PLACE_REINFORCEMENT': {
-      const ps = (a.model_positions ?? []) as (Obj | null)[];
-      (u.models as Obj[]).forEach((m, i) => {
-        if (ps[i]) m.position = { x: Math.fround(Number(ps[i]!.x)), y: Math.fround(Number(ps[i]!.y)) };
-      });
-      u.status = 2;
-      flags.moved = true;
-      return { success: true };
-    }
-    default:
-      return { success: true };
-  }
+function route(engine: EngineContext, state: Obj, a: Obj): RouteResult {
+  const r = dispatch(engine, state as State, cloneValue(a) as Action);
+  const out: RouteResult = { success: r.success, error: r.error, errors: r.errors };
+  const res = (r.result ?? {}) as Obj;
+  if (res.awaiting_reroll) out.awaiting_reroll = true;
+  if ('stratagem_window_opened' in res) out.stratagem_window_opened = res.stratagem_window_opened;
+  lastResult = res;
+  return out;
 }
+
+let lastResult: Obj = {};
 
 /** Run `player`'s Movement phase on `state` (mutated) with a fresh AI seeded `seed`. */
 export function runMovementExam(state: Obj, player: number, seed: number, guard = 200): ExamRun {
@@ -109,22 +69,43 @@ export function runMovementExam(state: Obj, player: number, seed: number, guard 
   setAiSeed(mem, seed);
   state.meta.phase = Phase.MOVEMENT;
   state.meta.active_player = player;
-  const engine = engineContextFor({ initialState: state } as unknown as ReplaySource);
+  const engine = engineContextFor({ initialState: state, rng: { testModeSeed: seed, counter: 0 } } as unknown as ReplaySource);
+  startPhase(engine, state as State);
   const out: ExamRun = { state, decisions: [], records: [] };
-  const staged = new Map<string, Map<string, number[]>>();
+  const capOf = (uid: string) => Number(state.units[uid]?.flags?.move_cap_inches ?? 0);
   for (let i = 0; i < guard; i++) {
+    if (Number(state.meta.phase) !== Phase.MOVEMENT || Number(state.meta.active_player) !== player) break;
     const c: AiContext = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine, state: state as State });
-    const available = movementAvailableActions(engine, state as State);
+    const failed = mem.driver.failedReinforcementUnitIds;
+    const available = movementAvailableActions(engine, state as State).filter((a) => !(a.type === 'PLACE_REINFORCEMENT' && failed.includes(String(a.unit_id))));
     const d = decide(c, Phase.MOVEMENT, cloneValue(state) as Obj, available, player) as Obj;
     d.player = player;
     out.decisions.push(d);
     for (const r of (d._ai_decision_records ?? []) as Obj[]) out.records.push(r);
-    if (d.type === 'END_MOVEMENT' || d.type === undefined) break;
-    const io: MoveDriverIo = { submit: (a) => applyMove(state, staged, a), snapshot: () => cloneValue(state) as Obj };
-    const r = applyMove(state, staged, d);
-    afterMovementBegin(c, player, d, r, io, (uid) => Number(state.units[uid]?.flags?.move_cap_inches ?? 0));
+    if (d.type === undefined) break;
+    const io: MoveDriverIo = { submit: (a) => answerRerolls(c, engine, state, player, route(engine, state, a)), snapshot: () => cloneValue(state) as Obj };
+    const r = route(engine, state, d);
+    if (!r.success) {
+      if (d.type === 'PLACE_REINFORCEMENT') handleFailedReinforcement(c, cloneValue(state) as Obj, player, d, (a) => route(engine, state, a));
+      else if (String(d.type).startsWith('BEGIN_')) route(engine, state, { type: 'REMAIN_STATIONARY', actor_unit_id: d.actor_unit_id, player });
+      else break;
+      continue;
+    }
+    if (d.type === 'END_MOVEMENT') break;
+    const roll = Number(((lastResult.dice ?? []) as Obj[])[0]?.rolls?.[0] ?? 0);
+    afterMovementBegin(c, player, d, r, io, capOf);
+    if (r.awaiting_reroll) {
+      const use = evaluateCommandRerollAdvance(c, player, roll, cloneValue(state) as Obj);
+      route(engine, state, { type: use ? 'USE_COMMAND_REROLL' : 'DECLINE_COMMAND_REROLL', actor_unit_id: d.actor_unit_id, player });
+      onUnitMoveBegun(c, String(d.actor_unit_id), io, capOf);
+    }
   }
   return out;
+}
+
+/** A driver re-begin that pauses for the Advance re-roll keeps the roll (AIPlayer :2771-2783 submits the decline itself). */
+function answerRerolls(_c: AiContext, _engine: EngineContext, _state: Obj, _player: number, r: RouteResult): RouteResult {
+  return r;
 }
 
 /** The exams' standard "park everyone else" grid (P1 top-right, P2 bottom-right). */

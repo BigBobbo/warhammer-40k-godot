@@ -1,7 +1,7 @@
 // The movement tactical exams of 40k/tests/exams (mv01-mv04, sec01, slow/sc02),
-// translated to TS and run on the TS AI (test/support/movement-exams.ts — see
-// its header: the move executor is a STAND-IN until the engine's Movement phase
-// handler lands). Same fixtures, setups, seeds and thresholds as the JSON exams.
+// translated to TS and run on the TS AI through the engine's real Movement phase
+// (test/support/movement-exams.ts). Same fixtures, setups, seeds and thresholds
+// as the JSON exams.
 //
 // ORACLE = Godot's verdict, not the exam's hope. Run on Godot at this commit
 // (`bash 40k/tests/run_exams.sh <id>`, 2026-12-22), several of these exams FAIL
@@ -11,8 +11,8 @@
 //   mv01  FAIL (Godot 4.216" / 0 records)   mv02 PASS   mv03 FAIL (Godot 6.019")
 //   mv04  count PASS, term sums FAIL (Godot 59)   sec01 PASS
 //   sc02  PASS on Godot's Advance dice; compared at the decision level (see the test)
-// Values differ from Godot's (the stand-in executor, no Advance dice, no
-// Command phase): only the verdicts are compared.
+// Values differ from Godot's (engine dice stream, no Command phase played
+// first): only the verdicts are compared.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { closestInches, loadFixture, parkOthers, runMovementExam } from './support/movement-exams.ts';
@@ -103,8 +103,8 @@ test('sc02 (slow list) screen covers the gap: the same Mek / Gretchin decisions 
   }
   const run = runMovementExam(st, 1, 4247);
   // Godot PASSES this exam, but its verdict rides on the Advance dice (Gretchin
-  // rolled a 6 for 12", the Mek a re-rolled 3), which the stand-in executor does
-  // not roll (it moves M+2"). The decisions themselves are what the port owns:
+  // rolled a 6 for 12", the Mek a re-rolled 3); the engine's dice stream is not
+  // Godot's here. The decisions themselves are what the port owns:
   // Godot's debug log of the exam run (2026-12-22) has these two first.
   const byUnit = (uid: string) => String(run.decisions.find((d) => d.actor_unit_id === uid)?._ai_description ?? '');
   assert.equal(byUnit('U_MEK_A'), 'Mek advances toward obj_center (capturing it (enemy can bring ~12 OC next move); Advancing: 6.9" to go, any roll gets there this turn — quicker to reach than Warbikers Gamma (6.9" away, there this turn on an Advance (any roll) at M6 vs 15.8" away, 50% to get there this turn on an Advance, else in 2 turns at M12))');
