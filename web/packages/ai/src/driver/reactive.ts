@@ -1,0 +1,198 @@
+// AIPlayer's phase-signal handlers (AIPlayer.gd:1243-1700) — AI4. The engine
+// reports each Godot `*_opportunity` signal as a `decision_required` event
+// (src/engine/events.ts DecisionKind) whose `data` carries the signal's
+// arguments BY THEIR GODOT NAMES (phase sessions: please emit exactly these):
+//   reactive_stratagem   {defending_player, available_stratagems, target_unit_ids}
+//   fire_overwatch       {defending_player, eligible_units, enemy_unit_id}        (MovementPhase)
+//                        {moved_unit_id, defending_player, eligible_units}       (ChargePhase.overwatch_opportunity)
+//   rapid_ingress        {defending_player, eligible_units}
+//   tank_shock / heroic_intervention / fight_selection: no payload needed (re-evaluation only)
+//   counter_offensive    {player, eligible_units}
+//   epic_challenge       {unit_id, player}
+//   ability_reroll       {unit_id, player, roll_context}
+//   command_reroll       {unit_id, player, roll_context}
+// Each handler decides immediately (Godot evaluates inside the signal, on the
+// state at that point) and submits through call_deferred (driver.submitReactive).
+
+import { Phase } from '@w40k/engine/state';
+import type { AiContext } from '../context.ts';
+import { gdFloat, gdInt, get, isEmpty, type Dict } from '../gd.ts';
+import { takeThinkingSteps } from '../records.ts';
+import {
+  aiTakeFreeAdvanceReroll,
+  evaluateCommandRerollAdvance,
+  evaluateCommandRerollBattleshock,
+  evaluateCommandRerollCharge,
+  evaluateCounterOffensive,
+  evaluateEpicChallenge,
+  evaluateFireOverwatch,
+  evaluateRapidIngress,
+  evaluateReactiveStratagem,
+} from '../reactive/evaluators.ts';
+
+/** The driver surface the handlers use. */
+export interface ReactiveDriver {
+  readonly c: AiContext;
+  isAi(player: number): boolean;
+  snapshot(): Dict;
+  unitName(unitId: string): string;
+  submitReactive(player: number, decision: Dict): void;
+  defer(fn: () => void): void;
+  submit(action: Dict): { success: boolean; error?: string; errors?: string[] };
+  bumpActions(): void;
+  gameOver(): boolean;
+}
+
+export type ReactiveHandler = (drv: ReactiveDriver, player: number, data: Dict) => void;
+
+/** ChargeMove11e.WITHIN_TOLERANCE_INCHES */
+const WITHIN_TOLERANCE_INCHES = 0.02;
+
+/** _flush_reactive_thinking: the steps go to the game log (here: the print sink). */
+function flush(drv: ReactiveDriver, player: number, header: string): void {
+  const steps = takeThinkingSteps(drv.c.mem);
+  if (steps.length > 0) drv.c.log(`AIPlayer: [P${player}] ${header}: ${steps.join(' | ')}`);
+}
+
+const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
+  const dp = gdInt(get(data, 'defending_player', 0));
+  if (!drv.isAi(dp)) return;
+  let d = evaluateReactiveStratagem(drv.c, dp, get(data, 'available_stratagems', []) as Dict[], get(data, 'target_unit_ids', []) as string[], drv.snapshot());
+  flush(drv, dp, 'Defensive stratagem window (being shot at)');
+  if (isEmpty(d)) d = { type: 'DECLINE_REACTIVE_STRATAGEM', player: dp, _ai_description: 'AI declines reactive stratagems' };
+  d.player = dp;
+  drv.submitReactive(dp, d);
+};
+
+const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
+  const dp = gdInt(get(data, 'defending_player', 0));
+  if (!drv.isAi(dp)) return;
+  const d = evaluateFireOverwatch(drv.c, dp, get(data, 'eligible_units', []) as Dict[], String(get(data, 'enemy_unit_id', '')), drv.snapshot());
+  flush(drv, dp, 'Fire Overwatch window (enemy moved)');
+  d.player = dp;
+  drv.submitReactive(dp, d);
+};
+
+const rapidIngress: ReactiveHandler = (drv, _p, data) => {
+  const dp = gdInt(get(data, 'defending_player', 0));
+  if (!drv.isAi(dp)) return;
+  let d = evaluateRapidIngress(drv.c, dp, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
+  flush(drv, dp, 'Rapid Ingress window (end of enemy movement)');
+  if (isEmpty(d)) d = { type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: 'AI declines Rapid Ingress' };
+  d.player = dp;
+  if (d.type === 'DECLINE_RAPID_INGRESS') {
+    drv.submitReactive(dp, d);
+    return;
+  }
+  const placement = (get(d, '_placement_action', {}) ?? {}) as Dict;
+  delete d._placement_action;
+  // _execute_rapid_ingress_sequence (call_deferred)
+  drv.defer(() => {
+    if (drv.gameOver()) return;
+    drv.bumpActions();
+    const r = drv.submit(d);
+    if (!r.success) {
+      drv.bumpActions();
+      drv.submit({ type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: `AI declines Rapid Ingress (USE failed: ${String(r.error ?? r.errors ?? 'Unknown error')})` });
+      return;
+    }
+    placement.player = dp;
+    drv.bumpActions();
+    const pr = drv.submit(placement);
+    if (!pr.success) drv.c.log(`AIPlayer: Rapid Ingress PLACEMENT failed: ${String(pr.error ?? pr.errors ?? '')}`);
+  });
+};
+
+const counterOffensive: ReactiveHandler = (drv, _p, data) => {
+  const p = gdInt(get(data, 'player', 0));
+  if (!drv.isAi(p)) return;
+  const d = evaluateCounterOffensive(drv.c, p, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
+  flush(drv, p, 'Counteroffensive window (enemy just fought)');
+  drv.submitReactive(p, d);
+};
+
+const epicChallenge: ReactiveHandler = (drv, _p, data) => {
+  const p = gdInt(get(data, 'player', 0));
+  if (!drv.isAi(p)) return;
+  const uid = String(get(data, 'unit_id', ''));
+  const name = drv.unitName(uid);
+  let d = evaluateEpicChallenge(drv.c, p, uid, drv.snapshot());
+  flush(drv, p, `Epic Challenge window (${name} selected to fight)`);
+  if (isEmpty(d)) d = { type: 'DECLINE_EPIC_CHALLENGE', unit_id: uid, player: p, _ai_description: `AI declines Epic Challenge for ${name}` };
+  d.player = p;
+  drv.submitReactive(p, d);
+};
+
+const abilityReroll: ReactiveHandler = (drv, _p, data) => {
+  const p = gdInt(get(data, 'player', 0));
+  if (!drv.isAi(p)) return;
+  const uid = String(get(data, 'unit_id', ''));
+  const rc = get(data, 'roll_context', {}) as Dict;
+  const total = get(rc, 'total', 0) as number;
+  const minD = gdFloat(get(rc, 'min_distance', 99.0));
+  const needed = Math.max(0.0, minD - WITHIN_TOLERANCE_INCHES);
+  const ability = String(get(rc, 'ability_name', 'ability'));
+  const should = total < Math.trunc(Math.ceil(needed));
+  drv.submitReactive(p, should
+    ? { type: 'USE_ABILITY_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI uses ${ability} reroll on charge` }
+    : { type: 'DECLINE_ABILITY_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI declines ${ability} reroll (charge already sufficient)` });
+};
+
+const commandReroll: ReactiveHandler = (drv, _p, data) => {
+  const p = gdInt(get(data, 'player', 0));
+  if (!drv.isAi(p)) return;
+  const uid = String(get(data, 'unit_id', ''));
+  const rc = get(data, 'roll_context', {}) as Dict;
+  const freeName = String(get(rc, 'free_ability_name', ''));
+  if (freeName !== '') {
+    const take = aiTakeFreeAdvanceReroll(gdInt(get(rc, 'total', 0)));
+    drv.submitReactive(p, { type: take ? 'USE_COMMAND_REROLL' : 'DECLINE_COMMAND_REROLL', actor_unit_id: uid, player: p,
+      _ai_description: `AI ${take ? 'takes' : 'declines'} the free ${freeName} advance re-roll (rolled ${gdInt(get(rc, 'total', 0))})` });
+    return;
+  }
+  const snapshot = drv.snapshot();
+  let should = false;
+  const rt = String(get(rc, 'roll_type', ''));
+  switch (rt) {
+    case 'charge_roll': {
+      const total = get(rc, 'total', 0) as number;
+      const needed = Math.max(0.0, gdFloat(get(rc, 'min_distance', 99.0)) - WITHIN_TOLERANCE_INCHES);
+      should = evaluateCommandRerollCharge(drv.c, p, total, Math.trunc(Math.ceil(needed)), snapshot);
+      break;
+    }
+    case 'advance_roll':
+      should = evaluateCommandRerollAdvance(drv.c, p, get(rc, 'total', 0) as number, snapshot);
+      break;
+    case 'battle_shock_test':
+      should = evaluateCommandRerollBattleshock(drv.c, p, get(rc, 'total', 0) as number, get(rc, 'leadership', 6) as number, snapshot);
+      break;
+    default:
+      drv.c.log(`AIPlayer: Unknown reroll type '${rt}' — declining`);
+  }
+  flush(drv, p, `Command Re-roll window (${rt})`);
+  drv.submitReactive(p, should
+    ? { type: 'USE_COMMAND_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI uses Command Re-roll on ${rt}` }
+    : { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI declines Command Re-roll on ${rt}` });
+};
+
+/** Re-evaluation-only signals: the synchronous loop evaluates next anyway. */
+const noop: ReactiveHandler = () => {};
+
+/** The handler for one `decision_required` kind in `phase`, or null (not an AI signal). */
+export function reactiveHandlerFor(kind: string, phase: number): ReactiveHandler | null {
+  switch (kind) {
+    case 'reactive_stratagem': return reactiveStratagem;
+    case 'fire_overwatch': return phase === Phase.MOVEMENT ? movementFireOverwatch : noop;
+    case 'rapid_ingress': return rapidIngress;
+    case 'counter_offensive': return counterOffensive;
+    case 'epic_challenge': return epicChallenge;
+    case 'ability_reroll': return abilityReroll;
+    case 'command_reroll': return commandReroll;
+    case 'tank_shock':
+    case 'heroic_intervention':
+    case 'fight_selection':
+      return noop;
+    default:
+      return null;
+  }
+}

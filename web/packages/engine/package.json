@@ -38,7 +38,8 @@
     "./targeting": "./src/rules/index-targeting.ts",
     "./stratagems": "./src/stratagems/index.ts",
     "./abilities": "./src/abilities/index.ts",
-    "./engine/windows": "./src/engine/windows/index.ts"
+    "./engine/windows": "./src/engine/windows/index.ts",
+    "./rules/grenade-targets": "./src/rules/grenade-targets.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

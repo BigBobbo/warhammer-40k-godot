@@ -130,6 +130,17 @@ Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packag
 - **Z3-3** `CustodesEnhancements.enh_key` / `CustodesDetachments.det_key` start with `replace(" ", " ")` — a plain-space no-op, so NBSP in a detachment / enhancement name is not normalised. The engine uses the data layer's one copy (`data/army/godot.ts` `detKey` / `enhKey`), which behaves the same. Latent.
 - Site findings (not Godot defects, fixed at the TS sites with the Godot evidence): `window_offers` is one hook name for three Godot sites — `StratagemManager.get_window_offers` (*Detachments modules, each module's offers PREPENDED in turn, StratagemManager.gd:1735-1743), `get_all_window_offers` (+ *Abilities modules, :1757-1763), `BasePhase._window_offers_for` / `_queue_katah_reopen` (CustodesKatah, BasePhase.gd:661-675); the sites now call `CodexHooks.concatOf` with their own modules. `EffectPrimitives.get_effect_invuln / worsen_ap / minus_damage` read `defence_mods_now` from OrkAbilities11e AND CustodesAbilities (best / max, EffectPrimitives.gd:615-627, 745-751, 795-801); `first` stopped at the Ork module — the site now asks each module (`firstOf`). The codex `use` / `use_rule_offer` / `use_katah` bodies apply their own diffs in Godot; the TS sites (`stratagems/use.ts`, `engine/windows/queue.ts`) now apply the returned diffs once.
 
+## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
+- AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
+- AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
+- AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
+
+## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
+Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
+
+- **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
+- **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+
 ## From Phase 4.1 movement AI (session AI3)
 Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/src`.
 - **AI3-1** `evaluate_rapid_ingress`: when the first candidate's formation is invalid, the alternate candidates are validated with the unit's own `reserve_type`, not the placement type being tried (P2-80 Deep Strike from Strategic Reserves). `phases/movement-reactive.ts`. Traced, not run (no recorded game reaches the alternate path).
