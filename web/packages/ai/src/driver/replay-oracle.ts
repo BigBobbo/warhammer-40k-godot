@@ -71,6 +71,8 @@ export interface AiReplayOptions {
   log?: (m: string) => void;
   /** Seed delta for negative controls. */
   seedDelta?: number;
+  /** Called after recorded action `actionIndex` matched (action + hash): e.g. the engine's recorded-missions stand-in cursor. */
+  onActionMatched?: (state: State, actionIndex: number) => void;
 }
 
 class Stop extends Error {
@@ -107,6 +109,7 @@ export function runAiReplay(bundle: Dict, label: string, o: AiReplayOptions): Ai
           report.stateAtStop = cloneValue(st);
           throw new Stop({ index: next, phase, reason: 'hash_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: state hash ${h} vs Godot ${String(rec.state_hash_after)}` });
         }
+        o.onActionMatched?.(st, next);
         next += 1;
         report.matched = next;
       },
