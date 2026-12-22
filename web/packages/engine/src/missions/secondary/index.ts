@@ -9,3 +9,5 @@ export * from './vp.ts';
 export * from './events.ts';
 export * from './queries.ts';
 export * from './recover.ts';
+export * from './conditions.ts';
+export * from './score.ts';

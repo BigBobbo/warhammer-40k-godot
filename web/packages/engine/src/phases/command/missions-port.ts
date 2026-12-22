@@ -18,8 +18,9 @@
 // src/missions directly.
 //
 // Wiring (`commandMissionsOf`): ctx.services.CommandMissions (a Partial), over
+// PRIMARY_COMMAND_MISSIONS (Y1's src/missions/primary) and
 // SECONDARY_COMMAND_MISSIONS (Y1's src/missions/secondary), over the unported
-// defaults (the 11e primary half until Y1 ships it).
+// defaults (none left once both are wired).
 
 import type { Tx } from '../../core/tx.ts';
 import type { EngineContext } from '../../engine/context.ts';
@@ -43,6 +44,17 @@ import {
   useNewOrdersTx,
 } from '../../missions/secondary/index.ts';
 import { opponentUnitsOnBattlefield } from '../../missions/zones.ts';
+import {
+  dismissCondemnPrompt11e,
+  dismissRelicSetup11e,
+  getPendingCondemnChoice11e,
+  getPendingRelicSetup11e,
+  getVpSummary,
+  onTurnStart11e,
+  resolveCondemnChoice11e,
+  resolveRelicSetup11e,
+  scorePrimaryObjectives11e,
+} from '../../missions/primary/index.ts';
 
 type Dict = { [key: string]: any };
 type State = { [key: string]: any };
@@ -98,8 +110,12 @@ export interface CommandMissionsPort {
   resolve_condemn_choice_11e(ctx: EngineContext, state: State, tx: Tx, player: number, unitIds: unknown[]): Dict;
   /** MissionManager.dismiss_condemn_prompt_11e(player): {condemned}. */
   dismiss_condemn_prompt_11e(ctx: EngineContext, state: State, tx: Tx, player: number): Dict;
-  /** MissionManager.get_pending_relic_setup_11e(player): {} when none. */
-  get_pending_relic_setup_11e(ctx: EngineContext, state: State, player: number): Dict;
+  /**
+   * MissionManager.get_pending_relic_setup_11e(player): {} when none. Godot's
+   * query clears _relic_setup_prompt_pending when a sweep already removed a
+   * marker (GODOT DEFECT PM2): pass `tx` where Godot's call can write.
+   */
+  get_pending_relic_setup_11e(ctx: EngineContext, state: State, player: number, tx?: Tx): Dict;
   /** MissionManager.resolve_relic_setup_11e(player, feature_ids): {success, markers | error}. */
   resolve_relic_setup_11e(ctx: EngineContext, state: State, tx: Tx, player: number, featureIds: unknown[]): Dict;
   /** MissionManager.dismiss_relic_setup_11e(player): {markers}. */
@@ -164,7 +180,20 @@ export const SECONDARY_COMMAND_MISSIONS: Partial<CommandMissionsPort> = Object.f
   resolve_beacon_unit: (ctx: EngineContext, state: State, tx: Tx, player: number, unitId: string) => resolveBeaconUnitTx(ctx, state, tx, player, unitId),
   resolve_burden_guards: (ctx: EngineContext, state: State, tx: Tx, player: number, guards: Dict) => resolveBurdenGuardsTx(ctx, state, tx, player, guards) as Dict,
   dismiss_guard_prompt: (ctx: EngineContext, state: State, tx: Tx, player: number) => dismissGuardPromptTx(ctx, state, tx, player),
-  get_mission_by_id: (_ctx: EngineContext, missionId: string) => missionById(missionId),
+  get_mission_by_id: (ctx: EngineContext, missionId: string) => missionById(ctx, missionId),
+});
+
+/** MissionManager's 11e primary half, wired to item 2.10's port (src/missions/primary, session Y1). */
+export const PRIMARY_COMMAND_MISSIONS: Partial<CommandMissionsPort> = Object.freeze({
+  on_turn_start_11e: (ctx: EngineContext, state: State, tx: Tx, player: number) => onTurnStart11e(ctx, state, tx, player),
+  score_primary_objectives: (ctx: EngineContext, state: State, tx: Tx) => scorePrimaryObjectives11e(ctx, state, tx),
+  get_pending_condemn_choice_11e: (ctx: EngineContext, state: State, player: number) => getPendingCondemnChoice11e(ctx, state, player) as Dict,
+  resolve_condemn_choice_11e: (ctx: EngineContext, state: State, tx: Tx, player: number, unitIds: unknown[]) => resolveCondemnChoice11e(ctx, state, tx, player, unitIds) as Dict,
+  dismiss_condemn_prompt_11e: (ctx: EngineContext, state: State, tx: Tx, player: number) => dismissCondemnPrompt11e(ctx, state, tx, player) as Dict,
+  get_pending_relic_setup_11e: (ctx: EngineContext, state: State, player: number, tx?: Tx) => getPendingRelicSetup11e(ctx, state, player, tx) as Dict,
+  resolve_relic_setup_11e: (ctx: EngineContext, state: State, tx: Tx, player: number, featureIds: unknown[]) => resolveRelicSetup11e(ctx, state, tx, player, featureIds) as Dict,
+  dismiss_relic_setup_11e: (ctx: EngineContext, state: State, tx: Tx, player: number) => dismissRelicSetup11e(ctx, state, tx, player) as Dict,
+  get_vp_summary: (_ctx: EngineContext, state: State) => getVpSummary(state) as Dict,
 });
 
 /**
@@ -200,5 +229,5 @@ export function interactionResponderOf(ctx: EngineContext): SecondaryInteraction
 /** The port the Command phase uses: ctx.services.CommandMissions over the wired 2.10 functions over the defaults. */
 export function commandMissionsOf(ctx: EngineContext): CommandMissionsPort {
   const given = ctx.services.CommandMissions;
-  return { ...UNPORTED_COMMAND_MISSIONS, ...SECONDARY_COMMAND_MISSIONS, ...(given ?? {}) };
+  return { ...UNPORTED_COMMAND_MISSIONS, ...SECONDARY_COMMAND_MISSIONS, ...PRIMARY_COMMAND_MISSIONS, ...(given ?? {}) };
 }
