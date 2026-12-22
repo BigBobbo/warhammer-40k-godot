@@ -9,11 +9,16 @@
 //                   whose secondary pick is the unit in strategic reserves
 //   cus_conservai   P2 END_COMMAND -> command_phase_main: the CONSERVAI ka'tah card
 //   sw_formations   Formations (the initial state, unconfirmed): the UNIT SPLITS rows (SW11E_SPLIT_UNIT)
+//   cus_calistus    P2's recorded BEGIN_* move -> unit_selected_to_move: the CALISTUS ka'tah card
+//   cus_salvus      P2's recorded SHOOT -> unit_selected_to_shoot: the SALVUS ka'tah card
+//   cus_rendax      P2's recorded SELECT_FIGHTER -> unit_selected_to_fight: the RENDAX ka'tah card;
+//                   the fight sequencer is phase-local (not in Godot's state), so this state is the
+//                   ENGINE's at the recorded hash point (FIGHT segment replay), as test/scenarios.ts does
 // Scenarios are FOUND by what the engine offers, not pinned to step numbers.
 
 import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
 import type { EngineContext } from '@w40k/engine/core';
-import { engineContextFor } from '@w40k/engine/replay';
+import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +114,24 @@ export function codexScenarios(): CodexScenarios {
     if (!formationsRequest(human, st, 1)?.options.some((o) => o.action.type === 'SW11E_SPLIT_UNIT')) throw new Error('g28: no SPLIT UNIT rows in Formations');
     list.push(mk('sw_formations', 'Space Wolves — Split Unit (Formations)', 0, st, 1));
   }
+  /** The first recorded P2 action matching `type` whose dispatch (human seat) opens a window with a `card` offer. */
+  const reopened = (id: string, title: string, type: RegExp, card: RegExp, pool: ReadonlyMap<number, State>): void => {
+    for (const [k, base] of pool) {
+      const a = source.steps[k + 1]?.action;
+      if (source.steps[k + 1]?.kind !== 'action' || a === undefined || Number(a.player) !== 2 || !type.test(String(a.type))) continue;
+      const st = cloneValue(base) as State;
+      if (!dispatch(human, st, a).success || !offered(st, card)) continue;
+      list.push({ ...mk(id, title, k, st, 2), selectedUnitId: String(a.actor_unit_id ?? a.unit_id ?? '') || null });
+      return;
+    }
+    throw new Error(`g28: no ${id} window`);
+  };
+  const recordedPool = new Map<number, State>(states.map((st, k) => [k, st] as [number, State]));
+  reopened('cus_calistus', "Adeptus Custodes — CALISTUS ka'tah (unit selected to move)", /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/, /^cus11e_katah_calistus$/, recordedPool);
+  reopened('cus_salvus', "Adeptus Custodes — SALVUS ka'tah (unit selected to shoot)", /^SHOOT$/, /^cus11e_katah_salvus$/, recordedPool);
+  const fight = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (s, step) => fight.set(step.step, cloneValue(s) as State) });
+  reopened('cus_rendax', "Adeptus Custodes — RENDAX ka'tah (unit selected to fight)", /^SELECT_FIGHTER$/, /^cus11e_katah_rendax$/, new Map([...fight].sort((x, y) => x[0] - y[0])));
   cache = { source, human, scenarios: list };
   return cache;
 }
