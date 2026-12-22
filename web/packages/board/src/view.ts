@@ -21,6 +21,7 @@ import { makeShape, mmToPx } from '@w40k/engine/geometry';
 import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
 import { UnitStatus } from '@w40k/engine/state';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 export const PX_PER_INCH = 40;

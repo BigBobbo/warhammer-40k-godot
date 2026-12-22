@@ -10,6 +10,7 @@ import { actionCount, actionLabel, boardView, renderBoardSvg, resolveAnchor, sta
 import type { BundleLike } from '../src/index.ts';
 
 const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 const B = parseGodotJson(new TextDecoder().decode(gunzipSync(readFileSync(FIXTURE)))) as BundleLike & { [k: string]: any };
 
 /** First action index (1-based count) whose action has `type` and phase, else throws. */
@@ -56,6 +57,7 @@ test('view: every deployed unit drawn with the engine base shapes, ovals in the 
   assert.ok(v.terrain.length > 0, 'terrain');
   assert.ok(v.objectives.length > 0, 'objectives');
   const drawn = new Set(v.units.map((u) => u.id));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   for (const [id, u] of Object.entries(state.units as { [k: string]: any })) {
     if (drawn.has(id)) continue;
     assert.ok(v.offBoard.some((o) => o.id === id), `${id} neither drawn nor listed off-board`);
@@ -63,6 +65,7 @@ test('view: every deployed unit drawn with the engine base shapes, ovals in the 
   }
   for (const u of v.units)
     for (const m of u.models) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
       const src = (state.units[u.id].models as any[]).find((x) => String(x.id) === m.modelId);
       assert.ok(m.x >= 0 && m.x <= v.widthPx && m.y >= 0 && m.y <= v.heightPx, `${u.id}/${m.modelId} on the board`);
       if (src.base_type === 'oval') {

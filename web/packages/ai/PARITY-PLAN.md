@@ -28,7 +28,15 @@ every value must equal Godot's (`test/fixtures/godot-exam-results.json`).
   Godot verdict because it exceeds the 120 s exam cap in this container. Re-run it
   on a faster host with `--trace-max-seconds` raised.
 
-## 3. Statistical parity (stochastic, per game). Blocked on full games.
+## 3. Statistical parity (per game). DONE 2026-12-22: `.llm/ai-parity-report.md`
+
+Result: the TS AI replays Godot's games exactly. 24 fresh-seed games (seeds 5001–5024 over the
+24 batch configurations) + the 18 recorded bundles: 42/42 identical final state hash, VP,
+winner and stratagem-window decisions (95% interval 91.6–100%). Run with
+`scripts/parity-games.ts` / `scripts/parity-report.ts`. The original distributional design
+below remains the plan for comparing future, intentionally different AI versions.
+
+### Original design (distributional)
 
 Bit-exact full games are not expected. Dice RNG streams diverge as soon as
 any engine path draws in a different order. The parity check is therefore distributional.

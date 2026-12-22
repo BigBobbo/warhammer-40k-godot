@@ -4,11 +4,15 @@
   "references": [
     { "path": "./packages/version" },
     { "path": "./packages/ai" },
+    { "path": "./packages/ai/tsconfig.e2e.json" },
     { "path": "./packages/sim" },
     { "path": "./packages/net" },
     { "path": "./packages/whatif" },
     { "path": "./packages/board" },
     { "path": "./packages/ui-kit" },
-    { "path": "./packages/game-test" }
+    { "path": "./packages/game-test" },
+    { "path": "./apps/builder" },
+    { "path": "./apps/calc" },
+    { "path": "./apps/terrain" }
   ]
 }
