@@ -3,7 +3,9 @@
 //   'legal'  random legal actions from the engine phases' own available-actions
 //            queries, both seats human (windows and interactions are actions too) (a handler's availableActions, else the phase sessions'
 //            exported functions), and a pending stratagem window's answers
-//            (decided by its owner) while one is open; a phase without a source
+//            (decided by its owner) while one is open, and in shooting only
+//            continue/complete at a paused weapon sequence (GODOT DEFECT Y4-13,
+//            see shootingPauseFilter); a phase without a source
 //            ends the play-out with "no available-actions source for <PHASE>";
 //   'ai'     the AI4 AiDriver in driver mode (@w40k/sim/ai-game), once AI4 is
 //            merged; until then the factory throws "AI driver not merged".
@@ -61,10 +63,28 @@ export function actor(_ctx: EngineContext, state: State): number {
   return getPendingStratagemWindowDecider(state) || queries.activePlayer(state);
 }
 
+const SEQUENCE_PAUSE = ['CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT'];
+
+/**
+ * Shooting with a weapon sequence paused (ShootingPhase next_weapon_confirmation_required): only
+ * continue or complete, as Godot's AIPlayer answers that pause. Copied GODOT DEFECT Y4-13: at a
+ * final-weapon sequential_pause the phase still lists AND accepts RESOLVE_SHOOTING, which
+ * re-resolves the whole attack (double kills), so the random policy must not be offered it there.
+ */
+export function shootingPauseFilter(actions: Action[]): Action[] {
+  const paused = actions.filter((a) => SEQUENCE_PAUSE.includes(String(a.type)));
+  return paused.length > 0 ? paused : actions;
+}
+
 /** The engine's legal actions for the phase (throws when no phase session provides them yet). */
 export function legalActions(ctx: EngineContext, state: State): Action[] {
   const answers = windowActions(state);
   if (answers !== null) return answers;
+  if (Number(state.meta.phase) === Phase.SHOOTING) return shootingPauseFilter(phaseActions(ctx, state));
+  return phaseActions(ctx, state);
+}
+
+function phaseActions(ctx: EngineContext, state: State): Action[] {
   const phase = Number(state.meta.phase);
   const h = ctx.registry.get(phase) as unknown as { availableActions?: Fn } | undefined;
   if (h === undefined) throw new Error(`no phase handler for ${phaseName(phase) ?? phase}`);

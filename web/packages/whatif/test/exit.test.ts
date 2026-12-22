@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { branch } from '@w40k/sim';
 import { EXIT_FIXTURES, exitRoot } from '../scripts/exit/roots.ts';
-import { actor, createScenario, legalActions, windowActions } from '../scripts/exit/scenario.ts';
+import { actor, createScenario, legalActions, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
 import { furthest, pointKey, pointLabel, stopGroups } from '../scripts/exit/report.ts';
 
 const gen = (n: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./generated/${n}`, import.meta.resolve('@w40k/engine/data'))), 'utf8'));
@@ -53,4 +53,12 @@ test('exit legal policy: a pending stratagem window is answered by its owner (de
   const none = { meta: { phase: 7, active_player: 1, battle_round: 1 }, phase_state: { base: {} } } as never;
   assert.equal(windowActions(none), null);
   assert.equal(actor({} as never, none), 1);
+});
+
+test('exit legal policy: a paused weapon sequence offers only continue/complete (GODOT DEFECT Y4-13: never RESOLVE_SHOOTING again)', () => {
+  const t = (...types: string[]) => types.map((type) => ({ type }));
+  const types = (as: { type: unknown }[]) => as.map((a) => a.type);
+  assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'COMPLETE_SHOOTING_FOR_UNIT', 'SELECT_SHOOTER', 'END_SHOOTING'))), ['COMPLETE_SHOOTING_FOR_UNIT']);
+  assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE'))), ['CONTINUE_SEQUENCE']);
+  assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'SKIP_UNIT'))), ['RESOLVE_SHOOTING', 'SKIP_UNIT']);
 });
