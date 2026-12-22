@@ -341,3 +341,28 @@ test('Scoring: the end-of-turn discard prompt offers each active card the engine
   }
   assert.ok(seen > 0, 'a Scoring state with cards to discard');
 });
+
+// ── Epic Challenge on a real SM/SW recording (g29, R1's corpus via Z3) ────
+
+test('EpicChallengeDialog on g29 (human seats): selecting a CHARACTER to fight raises it from the result and from the phase\'s offers; use and decline dispatch', () => {
+  const g29 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g29_mvm_disruption_vs_priority_assets_1_4029.json.gz', import.meta.url)));
+  const hum = engineContextFor(g29, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g29, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let found = 0;
+  for (const [k, s0] of caps) {
+    const a = g29.steps[k + 1]?.action;
+    if (a === undefined) continue;
+    const s = cloneValue(s0) as State;
+    const r = dispatch(hum, s, a);
+    if (!r.success || (r.result as State | undefined)?.trigger_epic_challenge !== true) continue;
+    found++;
+    const fromResult = requestFromResult(s, r.action ?? a, r.result as State, hum)!;
+    assert.equal(fromResult.dialog, 'EpicChallengeDialog');
+    const pending = pendingRequests(hum, s).find((q) => q.dialog === 'EpicChallengeDialog');
+    assert.ok(pending, 'the phase offers it too (USE/DECLINE_EPIC_CHALLENGE)');
+    for (const x of [fromResult.options[0].action, fromResult.decline!.action, pending.options[0].action]) ok(hum, cloneValue(s) as State, x);
+    break;
+  }
+  assert.ok(found > 0, 'g29 reaches an Epic Challenge');
+});
