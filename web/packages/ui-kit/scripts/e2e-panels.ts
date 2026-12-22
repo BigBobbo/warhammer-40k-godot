@@ -6,7 +6,7 @@
 //      FINAL SCORE, Battle Rounds, VP Progression chart, Return to Menu;
 //   3. settings (settings.ts / SettingsMenu.gd): tabs, Music Volume default, Mute / auto-allocate
 //      emitted, 74 key rows, a rebind with its conflict cleared (desktop), Esc / Close;
-//   4. Mathhammer (mathhammer.ts, the web Combat Calc adapter) on g28's state before the first shot:
+//   4. Mathhammer (mathhammer.ts, the web Combat Calc adapter, engine attack summary mode) on g28's state before the first shot:
 //      weapons, the 29 shooting-phase toggles, Run Simulation -> Damage Distribution from the calc, toggle clears;
 //   5. no page errors; screenshots.
 //
@@ -163,6 +163,7 @@ try {
     const mh = page.locator('.uk-mathhammer');
     await mh.waitFor();
     check(/🎲 Mathhammer Analysis/.test((await mh.textContent()) ?? '') && (await mh.locator('[data-uk-mh-weapon]').count()) >= 1, `${vp.name} mathhammer: panel with the attacker's ranged weapons`);
+    check(/From the game: modifiers: engine attack summary/.test((await mh.locator('.uk-mh-live').textContent()) ?? ''), `${vp.name} mathhammer: modifiers from the engine attack summary (not the generic fallback)`);
     check((await mh.locator('[data-uk-mh-toggle]').count()) === 29, `${vp.name} mathhammer: the 29 rule toggles of the shooting phase (none is melee-only)`);
     await mh.locator('[data-uk-mh-run]').click();
     await mh.locator('[data-uk-mh-subtitle]').waitFor();

@@ -11,6 +11,18 @@
 //   defender  one allocation group per unit of the attached unit (W, T, Sv, InSv, a
 //             wounded model's wounds left, CHARACTER), keywords, and its effects (invuln,
 //             cover, Stealth, FNP, -1 wound / -1 hit in melee, -D, worsen AP)
+// ENGINE MODE (the default whenever the engine can resolve every selected weapon against
+// the defender): each weapon's modifiers come from the engine's attack summary
+// (@w40k/engine/attack attackSummaryFor — the real attack pipeline on a copy of the state,
+// so every codex hook and effect is in: ka'tah stances, Combat Doctrines, Waaagh!,
+// detachment / datasheet / stratagem modifiers, cover, Heavy, Indirect, Anti, Lance, half
+// range): its hit threshold, net hit / wound modifiers, re-rolls, critical thresholds,
+// Lethal / Sustained / Devastating / Twin-linked / Precision, S, final AP and D, the target's
+// save modifier and Feel No Pain. The keywords the engine already folded in (Heavy, Lance,
+// Indirect, Anti, Ignores Cover) are taken off the calc weapon so nothing applies twice, and
+// the generic effect reading below is skipped (except +A effects: the calc rolls the attack
+// count itself, so codex rules that add attacks are not carried over). Otherwise (the pipeline's safety net drops every model, no
+// loadout resolver in the context) the adapter falls back to that generic reading:
 // plus the manual rule toggles of Godot's panel (MathhammerUI._populate_rule_toggles:
 // ids, names, descriptions and phase filter) mapped to calc modifiers. The calc's
 // `simulate` is injected by the host (a package does not import an app); the
@@ -20,6 +32,9 @@
 
 import { getEffectCritHitOn, getEffectFnp, getEffectImproveApScoped, getEffectInvuln, getEffectMinusDamage, getEffectPlusAttacks, getEffectWorsenAp, hasEffectCover, hasEffectDevastatingWounds, hasEffectIgnoresCover, hasEffectLance, hasEffectLethalHits, hasEffectMinusOneHit, hasEffectMinusOneHitDefenseMelee, hasEffectMinusOneWound, hasEffectMinusOneWoundDefense, hasEffectPlusOneHit, hasEffectPlusOneWound, hasEffectPrecisionMelee, hasEffectPrecisionRanged, hasEffectStealth, hasEffectSustainedHits } from '@w40k/engine/effects';
 import { fromWeapon } from '@w40k/engine/weapons';
+import { attackSummaryFor } from '@w40k/engine/attack';
+import type { AttackSummary } from '@w40k/engine/attack';
+import { generateWeaponId } from '@w40k/engine/data';
 import { esc, isDict, unitLabel } from './model.ts';
 import type { Dict, State, UiModel } from './model.ts';
 import { unitCardView } from './unit-card.ts';
@@ -69,7 +84,6 @@ export const MATHHAMMER_GAPS: readonly { id: string; godot: string; why: string 
   { id: 'compare_targets', godot: 'MathhammerUI "Compare Targets" / "Select Multiple Defenders"', why: 'one defender per calc scenario' },
   { id: 'custom_defender', godot: 'MathhammerUI "Custom Defender Stats"', why: 'the adapter reads the live defender; overrides would be calc-side groups' },
   { id: 'multi_attackers', godot: 'MathhammerUI "Attackers (select multiple)"', why: 'the panel takes one attacking unit (+ its attached characters); the calc accepts several' },
-  { id: 'codex_attack_modifiers', godot: 'Mathhammer.gd runs RulesEngine resolution (codex hooks included)', why: 'codex attack modifiers (ka\'tah stances, detachment / datasheet rules applied through codex hooks) reach the calc only as the generic EffectPrimitives flags: an engine "attack summary" API (owner: engine) would let the adapter pass them' },
 ];
 
 // ── calc scenario (engine.mjs's documented shape) ───────────────────────────
@@ -86,6 +100,8 @@ export interface CalcWeapon {
   kw: Dict;
   vm?: boolean;
   lead?: boolean;
+  /** Per-weapon modifiers (the calc merges them over the unit's: engine.mjs mergeMods). */
+  mods?: Dict;
 }
 export interface CalcScenario {
   attackers: { name: string; mods: Dict; weapons: CalcWeapon[]; allVehicleMonster?: boolean }[];
@@ -184,6 +200,71 @@ function groupIds(state: State, id: string): string[] {
   return [id, ...((ad.attached_characters ?? []) as unknown[]).map(String)].filter((x) => isDict(state.units?.[x]));
 }
 
+const REROLL: { readonly [k: string]: string } = { none: 'none', ones: 'ones', ones_twos: 'ones', fail: 'fail', noncrit: 'noncrit' };
+
+/** The engine's effective profile of a weapon of `uid` against `defenderId` (attackSummaryFor), or null when it does not resolve. */
+export function engineWeaponSummary(model: UiModel, uid: string, defenderId: string, name: string, type: string, melee: boolean): AttackSummary | null {
+  if (!isDict((model.ctx?.data as Dict | undefined)?.loadout)) return null;
+  const ids = [...new Set([generateWeaponId(name, type), generateWeaponId(name)])];
+  for (const wid of ids) {
+    try {
+      const s = attackSummaryFor(model.ctx, model.state as Dict, uid, defenderId, wid, { melee });
+      if (s.ok) return s;
+    } catch {
+      // not resolvable in this context (e.g. an unported rule): the generic reading applies
+    }
+  }
+  return null;
+}
+
+/** The calc weapon for an engine summary: profile values and per-weapon mods from the engine, folded keywords removed. */
+export function engineCalcWeapon(base: CalcWeapon, s: AttackSummary): CalcWeapon {
+  const kw: Dict = { ...base.kw };
+  for (const k of ['heavy', 'lance', 'indirect', 'anti', 'ignoresCover']) delete kw[k];
+  kw.lethal = s.hit.lethal;
+  if (s.hit.sustained.value > 0) {
+    kw.sustained = s.hit.sustained.value;
+    if (s.hit.sustained.dice) kw.sustainedDice = true;
+  } else {
+    delete kw.sustained;
+    delete kw.sustainedDice;
+  }
+  kw.dev = s.wound.devastating || s.save.devastating;
+  kw.twin = s.wound.twin_linked;
+  kw.precision = s.save.precision;
+  kw.torrent = s.hit.torrent;
+  for (const k of ['lethal', 'dev', 'twin', 'precision', 'torrent']) if (kw[k] !== true) delete kw[k];
+  const shown = Number.parseInt(s.hit.threshold, 10);
+  const mods: Dict = {
+    hitMod: s.hit.modifier,
+    woundMod: s.wound.modifier,
+    rerollHits: REROLL[s.hit.reroll] ?? 'none',
+    rerollWounds: REROLL[s.wound.reroll] ?? 'none',
+    critHit: s.hit.critical_threshold,
+    critWound: s.wound.critical_threshold,
+  };
+  if (s.attacks.models_in_half_range > 0) mods.halfRange = true;
+  return {
+    ...base,
+    skill: s.hit.torrent ? null : Number.isFinite(shown) ? shown : base.skill,
+    S: s.wound.strength ?? base.S,
+    AP: s.save.reached ? Math.abs(s.save.ap) : base.AP,
+    D: s.save.damage !== '' ? s.save.damage : base.D,
+    kw,
+    mods,
+  };
+}
+
+/** One live line per engine ledger entry ("source: detail"), de-duplicated. */
+function ledgerLines(s: AttackSummary): string[] {
+  const out: string[] = [];
+  for (const e of [...s.hit.ledger, ...s.wound.ledger] as Dict[]) {
+    const line = `engine: ${String(e.source ?? '')} — ${String(e.detail ?? e.effect ?? '')}`;
+    if (!out.includes(line)) out.push(line);
+  }
+  return out;
+}
+
 /** Build the calc scenario for `attackerId` attacking `defenderId` in `phase` from the live engine state. */
 export function mathhammerScenario(model: UiModel, o: MathhammerOptions): MathhammerBuild {
   const state = model.state;
@@ -194,6 +275,51 @@ export function mathhammerScenario(model: UiModel, o: MathhammerOptions): Mathha
   const def = state.units?.[o.defenderId] as Dict | undefined;
   const aFlags = flagsOf(att);
   const dFlags = flagsOf(def);
+  // weapons of the attacking group
+  const weapons: MathhammerWeaponRow[] = [];
+  const calcWeapons: CalcWeapon[] = [];
+  const summaries: (AttackSummary | null)[] = [];
+  /** The Anti-X toggles per calc weapon: what-ifs on top of the engine's (which has the weapon's own Anti folded in). */
+  const toggleAnti: Dict[][] = [];
+  for (const uid of groupIds(state, o.attackerId)) {
+    const card = unitCardView({ ...model, selectedUnitId: uid }, uid);
+    const raw = ((state.units[uid]?.meta?.weapons ?? []) as Dict[]).filter(isDict);
+    const lead = uid !== o.attackerId;
+    for (const w of card.weapons) {
+      if ((w.type === 'Melee') !== melee) continue;
+      const rw = raw.find((r) => String(r.name ?? r.weapon_name ?? '') === w.name && (String(r.type ?? '').toLowerCase() === 'melee') === melee) ?? {};
+      const kw = calcKeywords(rw);
+      if (t.torrent && !melee) kw.torrent = true;
+      const anti = [['anti_infantry_4', 'INFANTRY'], ['anti_vehicle_4', 'VEHICLE'], ['anti_monster_4', 'MONSTER']].filter(([id]) => t[id]).map(([, k]) => ({ keyword: k, threshold: 4 }));
+      if (anti.length > 0) kw.anti = [...((kw.anti ?? []) as Dict[]), ...anti];
+      toggleAnti.push(anti);
+      const carriers = w.carriers ?? card.aliveModels;
+      const key = `${uid}|${w.name}|${w.type}`;
+      const count = Math.max(0, Math.trunc(o.counts?.[key] ?? carriers));
+      const skill = kw.torrent ? null : num(w.skill, 4);
+      weapons.push({ key, unitId: uid, name: w.name, profile: `A ${w.attacks} · ${melee ? 'WS' : 'BS'} ${w.skill} · S ${w.strength} · AP ${w.ap} · D ${w.damage}`, carriers, count, keywords: w.rules });
+      if (count <= 0) toggleAnti.pop();
+      if (count > 0) {
+        calcWeapons.push({ name: w.name, count, melee, A: String(w.attacks), skill, S: num(w.strength, 4), AP: Math.abs(num(w.ap, 0)), D: String(w.damage), kw, ...(lead ? { lead: true } : {}) });
+        summaries.push(engineWeaponSummary(model, uid, o.defenderId, w.name, String(rw.type ?? w.type), melee));
+      }
+    }
+  }
+  // engine mode: every selected weapon resolved by the engine against the defender
+  const engine = calcWeapons.length > 0 && summaries.every((x) => x !== null);
+  if (engine) {
+    for (let i = 0; i < calcWeapons.length; i++) {
+      const sm = summaries[i]!;
+      const cw = engineCalcWeapon(calcWeapons[i], sm);
+      if (toggleAnti[i].length > 0) cw.kw.anti = toggleAnti[i];
+      if (t.torrent && !melee) { cw.kw.torrent = true; cw.skill = null; }
+      calcWeapons[i] = cw;
+      for (const l of ledgerLines(sm)) if (!live.includes(l)) live.push(l);
+    }
+    live.unshift('modifiers: engine attack summary (codex rules and effects included)');
+  } else if (calcWeapons.length > 0) {
+    live.unshift('modifiers: generic effects (the engine could not resolve every weapon against this target)');
+  }
   // attacker mods: unit state + effects, then the manual toggles
   const mods: Dict = {};
   const add = (k: string, n: number): void => {
@@ -202,26 +328,29 @@ export function mathhammerScenario(model: UiModel, o: MathhammerOptions): Mathha
   if (aFlags.charged_this_turn === true) { mods.charged = true; live.push('charged this turn'); }
   if (aFlags.remained_stationary === true) { mods.stationary = true; mods.heavyOk = true; live.push('remained stationary'); }
   else if (aFlags.moved !== true && aFlags.advanced !== true) mods.heavyOk = true;
-  if (att && hasEffectLethalHits(att as never) || (melee && aFlags.effect_lethal_hits_melee)) { mods.lethal = true; live.push('effect: Lethal Hits'); }
-  if (att && hasEffectSustainedHits(att as never) || (melee && aFlags.effect_sustained_hits_melee)) { mods.sustained = Math.max(1, Number(mods.sustained ?? 0)); live.push('effect: Sustained Hits 1'); }
-  if (att && hasEffectDevastatingWounds(att as never)) { mods.dev = true; live.push('effect: Devastating Wounds'); }
-  if (att && hasEffectIgnoresCover(att as never)) { mods.ignoresCover = true; live.push('effect: Ignores Cover'); }
-  if (att && hasEffectLance(att as never)) { mods.lance = true; live.push('effect: Lance'); }
-  if (att && (melee ? hasEffectPrecisionMelee(att as never) : hasEffectPrecisionRanged(att as never))) { mods.precision = true; live.push('effect: Precision'); }
-  if (att && hasEffectPlusOneHit(att as never)) { add('hitMod', 1); live.push('effect: +1 to hit'); }
-  if (!melee && aFlags.effect_plus_one_hit_ranged === true) { add('hitMod', 1); live.push('effect: +1 to hit (ranged)'); }
-  if (att && hasEffectMinusOneHit(att as never)) { add('hitMod', -1); live.push('effect: -1 to hit'); }
-  if (att && hasEffectPlusOneWound(att as never)) { add('woundMod', 1); live.push('effect: +1 to wound'); }
-  if (att && hasEffectMinusOneWound(att as never)) { add('woundMod', -1); live.push('effect: -1 to wound'); }
-  const ap = att ? getEffectImproveApScoped(att as never, melee ? 'melee' : 'ranged') : 0;
-  if (ap > 0) { add('apMod', ap); live.push(`effect: AP improved by ${ap}`); }
+  if (!engine) {
+    if (att && hasEffectLethalHits(att as never) || (melee && aFlags.effect_lethal_hits_melee)) { mods.lethal = true; live.push('effect: Lethal Hits'); }
+    if (att && hasEffectSustainedHits(att as never) || (melee && aFlags.effect_sustained_hits_melee)) { mods.sustained = Math.max(1, Number(mods.sustained ?? 0)); live.push('effect: Sustained Hits 1'); }
+    if (att && hasEffectDevastatingWounds(att as never)) { mods.dev = true; live.push('effect: Devastating Wounds'); }
+    if (att && hasEffectIgnoresCover(att as never)) { mods.ignoresCover = true; live.push('effect: Ignores Cover'); }
+    if (att && hasEffectLance(att as never)) { mods.lance = true; live.push('effect: Lance'); }
+    if (att && (melee ? hasEffectPrecisionMelee(att as never) : hasEffectPrecisionRanged(att as never))) { mods.precision = true; live.push('effect: Precision'); }
+    if (att && hasEffectPlusOneHit(att as never)) { add('hitMod', 1); live.push('effect: +1 to hit'); }
+    if (!melee && aFlags.effect_plus_one_hit_ranged === true) { add('hitMod', 1); live.push('effect: +1 to hit (ranged)'); }
+    if (att && hasEffectMinusOneHit(att as never)) { add('hitMod', -1); live.push('effect: -1 to hit'); }
+    if (att && hasEffectPlusOneWound(att as never)) { add('woundMod', 1); live.push('effect: +1 to wound'); }
+    if (att && hasEffectMinusOneWound(att as never)) { add('woundMod', -1); live.push('effect: -1 to wound'); }
+    const ap = att ? getEffectImproveApScoped(att as never, melee ? 'melee' : 'ranged') : 0;
+    if (ap > 0) { add('apMod', ap); live.push(`effect: AP improved by ${ap}`); }
+    const ch = att ? getEffectCritHitOn(att as never) : 0;
+    if (ch > 0 && ch < 6) { mods.critHit = ch; live.push(`effect: critical hits on ${ch}+`); }
+    if (melee && Number(aFlags.effect_plus_strength_melee ?? 0) > 0) { add('strengthMod', Number(aFlags.effect_plus_strength_melee)); live.push(`effect: +${aFlags.effect_plus_strength_melee} S (melee)`); }
+    if (typeof aFlags.effect_reroll_hits === 'string' || aFlags.effect_reroll_hits === true) { mods.rerollHits = aFlags.effect_reroll_hits === 'ones' ? 'ones' : 'fail'; live.push(`effect: re-roll hits (${String(mods.rerollHits)})`); }
+    if (typeof aFlags.effect_reroll_wounds === 'string' || aFlags.effect_reroll_wounds === true) { mods.rerollWounds = aFlags.effect_reroll_wounds === 'ones' ? 'ones' : 'fail'; live.push(`effect: re-roll wounds (${String(mods.rerollWounds)})`); }
+  }
+  // +A effects: the summary does not split the attack count per weapon (the calc rolls A), so they are read in both modes
   const pa = att ? getEffectPlusAttacks(att as never) : 0;
   if (pa > 0) { add('attacksMod', pa); live.push(`effect: +${pa} attacks`); }
-  const ch = att ? getEffectCritHitOn(att as never) : 0;
-  if (ch > 0 && ch < 6) { mods.critHit = ch; live.push(`effect: critical hits on ${ch}+`); }
-  if (melee && Number(aFlags.effect_plus_strength_melee ?? 0) > 0) { add('strengthMod', Number(aFlags.effect_plus_strength_melee)); live.push(`effect: +${aFlags.effect_plus_strength_melee} S (melee)`); }
-  if (typeof aFlags.effect_reroll_hits === 'string' || aFlags.effect_reroll_hits === true) { mods.rerollHits = aFlags.effect_reroll_hits === 'ones' ? 'ones' : 'fail'; live.push(`effect: re-roll hits (${String(mods.rerollHits)})`); }
-  if (typeof aFlags.effect_reroll_wounds === 'string' || aFlags.effect_reroll_wounds === true) { mods.rerollWounds = aFlags.effect_reroll_wounds === 'ones' ? 'ones' : 'fail'; live.push(`effect: re-roll wounds (${String(mods.rerollWounds)})`); }
   // manual toggles (Godot's panel)
   if (t.lethal_hits) mods.lethal = true;
   if (t.sustained_hits) mods.sustained = Math.max(1, Number(mods.sustained ?? 0));
@@ -237,31 +366,10 @@ export function mathhammerScenario(model: UiModel, o: MathhammerOptions): Mathha
   if (t.lance_charged) mods.charged = true;
   if (!melee && t.conversion_4) mods.critHit = Math.min(Number(mods.critHit ?? 6), 4);
   else if (!melee && t.conversion_5) mods.critHit = Math.min(Number(mods.critHit ?? 6), 5);
-  // weapons of the attacking group
-  const weapons: MathhammerWeaponRow[] = [];
-  const calcWeapons: CalcWeapon[] = [];
-  for (const uid of groupIds(state, o.attackerId)) {
-    const card = unitCardView({ ...model, selectedUnitId: uid }, uid);
-    const raw = ((state.units[uid]?.meta?.weapons ?? []) as Dict[]).filter(isDict);
-    const lead = uid !== o.attackerId;
-    for (const w of card.weapons) {
-      if ((w.type === 'Melee') !== melee) continue;
-      const rw = raw.find((r) => String(r.name ?? r.weapon_name ?? '') === w.name && (String(r.type ?? '').toLowerCase() === 'melee') === melee) ?? {};
-      const kw = calcKeywords(rw);
-      if (t.torrent && !melee) kw.torrent = true;
-      const anti = [['anti_infantry_4', 'INFANTRY'], ['anti_vehicle_4', 'VEHICLE'], ['anti_monster_4', 'MONSTER']].filter(([id]) => t[id]).map(([, k]) => ({ keyword: k, threshold: 4 }));
-      if (anti.length > 0) kw.anti = [...((kw.anti ?? []) as Dict[]), ...anti];
-      const carriers = w.carriers ?? card.aliveModels;
-      const key = `${uid}|${w.name}|${w.type}`;
-      const count = Math.max(0, Math.trunc(o.counts?.[key] ?? carriers));
-      const skill = kw.torrent ? null : num(w.skill, 4);
-      weapons.push({ key, unitId: uid, name: w.name, profile: `A ${w.attacks} · ${melee ? 'WS' : 'BS'} ${w.skill} · S ${w.strength} · AP ${w.ap} · D ${w.damage}`, carriers, count, keywords: w.rules });
-      if (count > 0) calcWeapons.push({ name: w.name, count, melee, A: String(w.attacks), skill, S: num(w.strength, 4), AP: Math.abs(num(w.ap, 0)), D: String(w.damage), kw, ...(lead ? { lead: true } : {}) });
-    }
-  }
   // defender: one group per unit of the attached unit
   const dmods: Dict = {};
   const groups: Dict[] = [];
+  const groupUids: string[] = [];
   const keywords = new Set<string>();
   for (const uid of groupIds(state, o.defenderId)) {
     const card = unitCardView({ ...model, selectedUnitId: uid }, uid);
@@ -273,6 +381,7 @@ export function mathhammerScenario(model: UiModel, o: MathhammerOptions): Mathha
     const wounded = alive.find((m) => m.wounds < m.maxWounds);
     const eInv = getEffectInvuln(u as never);
     const inv = [num(stats.invuln, 0), eInv].filter((x) => x > 0);
+    groupUids.push(uid);
     groups.push({
       name: unitLabel(state, uid),
       count: alive.length,
@@ -285,17 +394,31 @@ export function mathhammerScenario(model: UiModel, o: MathhammerOptions): Mathha
       fnp: getEffectFnp(u as never) || 0,
     });
   }
-  if (def && !melee && hasEffectCover(def as never)) { dmods.cover = true; live.push('defender: in cover (effect)'); }
-  if (def && !melee && hasEffectStealth(def as never)) { dmods.hitMod = Number(dmods.hitMod ?? 0) - 1; live.push('defender: Stealth (-1 to hit)'); }
-  if (def && melee && hasEffectMinusOneHitDefenseMelee(def as never)) { dmods.hitMod = Number(dmods.hitMod ?? 0) - 1; live.push('defender: -1 to hit (melee)'); }
-  if (def && hasEffectMinusOneWoundDefense(def as never)) { dmods.woundMod = -1; live.push('defender: -1 to wound'); }
+  if (!engine) {
+    if (def && !melee && hasEffectCover(def as never)) { dmods.cover = true; live.push('defender: in cover (effect)'); }
+    if (def && !melee && hasEffectStealth(def as never)) { dmods.hitMod = Number(dmods.hitMod ?? 0) - 1; live.push('defender: Stealth (-1 to hit)'); }
+    if (def && melee && hasEffectMinusOneHitDefenseMelee(def as never)) { dmods.hitMod = Number(dmods.hitMod ?? 0) - 1; live.push('defender: -1 to hit (melee)'); }
+    if (def && hasEffectMinusOneWoundDefense(def as never)) { dmods.woundMod = -1; live.push('defender: -1 to wound'); }
+  }
   const md = def ? getEffectMinusDamage(def as never) : 0;
   if (md > 0) { dmods.damageReduction = md; live.push(`defender: -${md} damage`); }
-  const wa = def ? getEffectWorsenAp(def as never) : 0;
+  const wa = def && !engine ? getEffectWorsenAp(def as never) : 0;
   if (wa > 0) { dmods.apReduce = wa; live.push(`defender: AP worsened by ${wa}`); }
   if (groups.some((g) => Number(g.fnp) > 0)) live.push(`defender: Feel No Pain ${Math.min(...groups.map((g) => Number(g.fnp) || 7))}+ (effect)`);
   if (!melee && t.cover) dmods.cover = true;
-  const sm = (t.save_plus_1 ? 1 : 0) - (t.save_minus_1 ? 1 : 0);
+  if (engine) {
+    // the target's save modifier and Feel No Pain as the engine resolves them (codex save_roll_bonus / FNP rules)
+    const first = summaries[0]!;
+    const tg0 = groups[groupUids.indexOf(o.defenderId)];
+    if (tg0 && first.wound.toughness !== null && first.wound.toughness !== tg0.T) { live.push(`defender: T ${first.wound.toughness} (engine; datasheet ${tg0.T})`); tg0.T = first.wound.toughness; }
+    if (first.save.save_modifier !== 0) { dmods.saveMod = first.save.save_modifier; live.push(`defender: save modifier ${first.save.save_modifier > 0 ? '+' : ''}${first.save.save_modifier} (engine)`); }
+    if (first.save.fnp > 0) {
+      const tg = groups[groupUids.indexOf(o.defenderId)];
+      if (tg && (Number(tg.fnp) === 0 || first.save.fnp < Number(tg.fnp))) { tg.fnp = first.save.fnp; live.push(`defender: Feel No Pain ${first.save.fnp}+ (engine)`); }
+    }
+  }
+  const sm = (t.save_plus_1 ? 1 : 0) - (t.save_minus_1 ? 1 : 0) + Number(dmods.saveMod ?? 0);
+  delete dmods.saveMod;
   if (sm !== 0) dmods.saveMod = sm;
   const invT = [2, 3, 4, 5, 6].find((n) => t[`invuln_${n}`]);
   if (invT !== undefined) dmods.invuln = invT;
