@@ -22,6 +22,7 @@ const readJson = (name: string): any => JSON.parse(readFileSync(new URL(name, GE
 export const DATA = {
   stratagems: { faction: readJson('stratagems-faction.json') as FactionStratagemData, core: readJson('stratagems-core.json') as CoreStratagemData },
   abilityTables: readJson('abilities-tables.json') as AbilityTablesData,
+  missionCards: readJson('missions-cards.json'),
 };
 
 /** Read a (gzipped) JSON fixture with Godot number semantics. */

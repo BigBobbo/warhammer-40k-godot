@@ -9,7 +9,7 @@
 // lives next to `objective_control_state` so a save/load keeps the CONTESTED
 // label. It is outside the Godot state hash (as the whole dump is).
 
-import { get, isDict } from './util.ts';
+import { arrOf, dictOf, get, isDict } from './util.ts';
 import type { Dict } from './util.ts';
 
 /** `{player, source_unit_id}`: a sticky / secured lock (MissionManager.gd:28). */
@@ -167,4 +167,24 @@ export function mmSetKey(state: Dict, key: keyof MissionManagerState, sub: strin
   if (isDict(dump) && isDict(dump[key])) return { op: 'set', path: mmPath(key, sub), value };
   const base = missionStateDefaults()[key];
   return { op: 'set', path: mmPath(key), value: { ...(isDict(base) ? base : {}), [sub]: value } };
+}
+
+/**
+ * The keys of MissionManager.objective_control_state in Godot's LIVE iteration
+ * order. Godot fills the dict in board.objectives order
+ * (_setup_objectives_for_deployment, MissionManager.gd:252-257) and only
+ * updates values afterwards, so `for obj_id in objective_control_state` walks
+ * the board order. A state read back from canonical JSON (sorted keys, as in
+ * every replay bundle) iterates alphabetically instead; first-match loops
+ * (_get_controlled_objectives: Triangulate / Consecrate auto-picks) must use
+ * this order. Keys not on the board follow in their own order.
+ */
+export function objectiveControlKeysInGodotOrder(state: Dict, map: Dict): string[] {
+  const keys = Object.keys(map);
+  const board: string[] = [];
+  for (const o of arrOf(get(dictOf(get(state, 'board', {})), 'objectives', []))) {
+    const id = String(get(o, 'id', ''));
+    if (Object.hasOwn(map, id) && !board.includes(id)) board.push(id);
+  }
+  return [...board, ...keys.filter((k) => !board.includes(k))];
 }

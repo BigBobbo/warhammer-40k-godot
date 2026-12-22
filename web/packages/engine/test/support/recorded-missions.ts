@@ -18,6 +18,7 @@
 import { applyStateChanges, applyStrictOps, cloneValue } from '../../src/core/diff.ts';
 import type { Change } from '../../src/core/diff.ts';
 import type { EngineContext, State } from '../../src/core/registry.ts';
+import type { Decider, DecisionRequest } from '../../src/engine/context.ts';
 import type { Tx } from '../../src/core/tx.ts';
 import type { CommandMissionsPort, SecondaryInteractionResponder } from '../../src/phases/command/missions-port.ts';
 import { commandMissionsOf } from '../../src/phases/command/missions-port.ts';
@@ -76,8 +77,14 @@ export interface RecordedMissions {
    * through the real resolve_* calls.
    */
   responder: SecondaryInteractionResponder;
-  /** SegmentOptions with the cursor-moving atHashPoint and a ctxFor that wires the stand-in. */
-  options(base?: SegmentOptions): SegmentOptions;
+  /**
+   * The same recorded answers as an engine Decider (ctx.decider, the AI4 AiDecider's
+   * interface): {kind:'marked_for_death'|'tempting_target'|'beacon', ...} or {kind:'none'}.
+   * The draw calls it inside the draw (src/missions/secondary/deck.ts answerInteraction).
+   */
+  decider: Decider;
+  /** SegmentOptions with the cursor-moving atHashPoint and a ctxFor that wires the stand-in (`answers`: 'responder' | 'decider'). */
+  options(base?: SegmentOptions, answers?: 'responder' | 'decider'): SegmentOptions;
   /** A full engine-mode replay (replay()): the context and the cursor-moving atHashPoint. */
   replayOptions(base?: Pick<ReplayOptions, 'beforeAction' | 'atHashPoint'>): ReplayOptions;
   /** Calls made, in order (diagnostics). */
@@ -85,11 +92,14 @@ export interface RecordedMissions {
 }
 
 /**
- * scope 'primary' (default): stand in for MissionManager's 11e primary half only
- * (not ported yet); the secondary calls run Y1's real port (src/missions/secondary).
+ * scope 'none' (default): no 2.10 stand-in at all — the Command phase runs Y1's
+ * real ports (src/missions/secondary, src/missions/primary); only the AI's
+ * when-drawn answers (Phase 4) come from the recording (`responder`).
+ * scope 'primary': stand in for MissionManager's 11e primary half only
+ * (the diagnostic set-up used before the primary half shipped).
  * scope 'all': stand in for both (no 2.10 code at all).
  */
-export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' = 'primary'): RecordedMissions {
+export function recordedMissions(source: ReplaySource, scope: 'none' | 'primary' | 'all' = 'none'): RecordedMissions {
   const snaps = snapshots(source);
   let cursor = 0;
   const calls: string[] = [];
@@ -132,6 +142,11 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
       return isDict(st) && st.condemn_prompt_pending ? { pending: true } : {};
     },
     get_pending_relic_setup_11e: () => ({}),
+    dismiss_condemn_prompt_11e: (ctx, state, tx) => {
+      calls.push('dismiss_condemn_prompt_11e');
+      copy(state, tx, false);
+      return {};
+    },
   };
   const secondary: Partial<CommandMissionsPort> = {
     is_initialized: (_c, state, p) => !!ps(state, p).initialized,
@@ -167,11 +182,26 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
     else if (id === 'marked_for_death') port.resolve_marked_for_death(ctx, state, tx, drawer, cloneValue((md.alpha_targets ?? []) as unknown[]), String(md.gamma_target ?? ''));
     else throw new Error(`recorded responder: unknown interaction card ${id}`);
   };
-  const port: Partial<CommandMissionsPort> = scope === 'all' ? { ...secondary, ...primary } : primary;
+  const decider: Decider = {
+    decide(_state: State, req: DecisionRequest): unknown {
+      if (req.kind !== 'secondary_interaction') throw new Error(`recorded decider: unexpected kind ${req.kind}`);
+      const id = String((req.data as Dict).mission_id ?? '');
+      calls.push(`decide:${id}`);
+      const rec = ((target().sm.player_state?.[String(req.player)]?.active ?? []) as Dict[]).find((m) => String(m.id) === id);
+      if (rec === undefined || rec.pending_interaction) return { kind: 'none' };
+      const md = isDict(rec.mission_data) ? rec.mission_data : {};
+      if (id === 'beacon') return { kind: 'beacon', unit_id: String(md.beacon_unit_id ?? '') };
+      if (id === 'a_tempting_target') return { kind: 'tempting_target', objective_id: String(md.tempting_target_id ?? '') };
+      if (id === 'marked_for_death') return { kind: 'marked_for_death', alpha_targets: cloneValue((md.alpha_targets ?? []) as unknown[]), gamma_target: String(md.gamma_target ?? '') };
+      throw new Error(`recorded decider: unknown interaction card ${id}`);
+    },
+  };
+  const port: Partial<CommandMissionsPort> = scope === 'all' ? { ...secondary, ...primary } : scope === 'primary' ? primary : {};
 
   return {
     port,
     responder,
+    decider,
     calls,
     replayOptions(base: Pick<ReplayOptions, 'beforeAction' | 'atHashPoint'> = {}): ReplayOptions {
       cursor = 0;
@@ -188,12 +218,13 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
         },
       };
     },
-    options(base: SegmentOptions = {}): SegmentOptions {
+    options(base: SegmentOptions = {}, answers: 'responder' | 'decider' = 'responder'): SegmentOptions {
       return {
         ...base,
         ctxFor: (src: ReplaySource, entry: SegmentEntry) => {
           cursor = entry.enterStep;
           // segments.ts segmentContext: seed counter, AI window decisions from the entry, secondary deck stream.
+          if (answers === 'decider') return segmentContext(src, entry, { services: { CommandMissions: port }, decider });
           return segmentContext(src, entry, { services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
         },
         atHashPoint: (state: State, step: ReplayStep) => {

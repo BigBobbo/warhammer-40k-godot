@@ -65,20 +65,17 @@ for (const file of CF) {
     assert.equal(ftr.actionsReplayed, ftr.actions);
     assert.equal(ftr.exitPhase, Phase.SCOUT);
 
-    // SCOUT: auto-completes into COMMAND (2.11). COMMAND's entry runs the secondary deck (Y1) and calls the
-    // 11e primary half (item 2.10, not shipped yet): without it the entry stops there, naming the item;
-    // with the recorded 2.10 stand-in the COMMAND entry hits Godot's hash point exactly.
+    // SCOUT: auto-completes into COMMAND (2.11). COMMAND's entry runs Y1's real 2.10 ports (secondary deck,
+    // 11e primary turn start) with no stand-in: the COMMAND entry hits Godot's hash point exactly.
     const scout = one(plain, Phase.SCOUT);
-    assert.equal(scout.status, 'stopped', formatSegment(scout));
-    assert.equal(scout.stop?.reason, 'unported_rule', formatSegment(scout));
-    assert.match(scout.stop!.detail, /2\.10 secondary \/ primary missions .*MissionManager\.on_turn_start_11e/, formatSegment(scout));
+    assert.equal(scout.status, 'exact', formatSegment(scout));
+    assert.equal(scout.phaseChangesMatched, 2, 'the SCOUT entry and the COMMAND entry');
     assert.equal(scout.exitPhase, Phase.COMMAND);
     assert.ok(scout.entry.rngCounter! >= 1, 'after the first-turn roll-off');
     const scoutRm = recordedMissions(source);
     const scoutWith = replaySegments(source, Phase.SCOUT, scoutRm.options(UI));
     assert.equal(scoutWith.length, 1);
     assert.equal(scoutWith[0].status, 'exact', formatSegment(scoutWith[0]));
-    assert.equal(scoutWith[0].phaseChangesMatched, 2, 'the SCOUT entry and the COMMAND entry');
 
     // DEPLOYMENT / REDEPLOYMENT: the engine misses only MissionManager's objective-control refresh on REDEPLOYMENT entry.
     for (const p of [Phase.DEPLOYMENT, Phase.REDEPLOYMENT]) {
@@ -181,19 +178,18 @@ test('CLI --segments and replay:coverage --by-phase', () => {
   const f = path(CF[0]);
   const out = execFileSync(process.execPath, ['src/replay/cli.ts', '--segments=FIRST_TURN_ROLLOFF,scout', f], { cwd: ENGINE, encoding: 'utf8' });
   assert.match(out, /FIRST_TURN_ROLLOFF#0 .* — EXACT\n/);
-  assert.match(out, /SCOUT#0 .* — STOPPED at action \d+ - in COMMAND: unported_rule: unported rule \(2\.10 secondary \/ primary missions/);
+  assert.match(out, /SCOUT#0 .* — EXACT\n/);
   assert.match(out, /FIRST_TURN_ROLLOFF: 1\/1 segments exact/);
   const json = JSON.parse(execFileSync(process.execPath, ['src/replay/cli.ts', '--json', '--segments=SCOUT', f], { cwd: ENGINE, encoding: 'utf8' }));
   assert.equal(json.length, 1);
-  assert.equal(json[0].status, 'stopped');
-  assert.equal(json[0].stop.reason, 'unported_rule');
+  assert.equal(json[0].status, 'exact');
   const matrix = execFileSync(process.execPath, ['src/replay/coverage.ts', '--by-phase', f], { cwd: ENGINE, encoding: 'utf8' });
   assert.match(matrix, /^game\s+DEPLOYMENT\s+REDEPLOYMENT\s+FIRST_TURN_ROLLOFF\s+SCOUT\s+COMMAND\s+MOVEMENT/);
   assert.match(matrix, /TOTAL \(1 games\)/);
   assert.match(matrix, /first stop per game and phase:/);
   const rows = JSON.parse(execFileSync(process.execPath, ['src/replay/coverage.ts', '--by-phase', '--json', f], { cwd: ENGINE, encoding: 'utf8' }));
   assert.deepEqual({ exact: rows[0].phases.FIRST_TURN_ROLLOFF.exact, total: rows[0].phases.FIRST_TURN_ROLLOFF.total }, { exact: 1, total: 1 });
-  assert.deepEqual({ exactToExit: rows[0].phases.SCOUT.exactToExit, total: rows[0].phases.SCOUT.total }, { exactToExit: 0, total: 1 });
-  assert.match(rows[0].phases.SCOUT.firstStop, /on exit: unported_rule .*2\.10 secondary \/ primary missions/);
-  assert.match(rows[0].phases.COMMAND.firstStop, /on entry: unported_rule .*2\.10 secondary \/ primary missions/);
+  assert.deepEqual({ exact: rows[0].phases.SCOUT.exact, total: rows[0].phases.SCOUT.total }, { exact: 1, total: 1 });
+  // COMMAND runs the real 2.10 missions; its first stop is the Phase 4 AI answer to a when-drawn card.
+  assert.match(rows[0].phases.COMMAND.firstStop, /unported_rule .*4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction/);
 });
