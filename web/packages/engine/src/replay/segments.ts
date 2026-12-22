@@ -378,6 +378,26 @@ export function replaySegments(source: ReplaySource, phase: number, opts: Segmen
   return replayPhaseSegments(source, [phase], opts).get(phase) ?? [];
 }
 
+/** The entry step's recorded writes outside `meta` (the transition's own keys stay as recorded). */
+function entryWritePaths(step: ReplayStep): string[] {
+  return [...new Set(recordedPaths(step).filter((p) => !p.startsWith('meta.') && p !== 'meta'))];
+}
+
+/** Godot's state before step `L`, from the recorded writes (null when one does not apply). */
+function stateBefore(source: ReplaySource, L: number): State | null {
+  const st = cloneValue(source.initialState);
+  for (let k = 0; k < L; k++) if (applyRecorded(st, source.steps[k]) > 0) return null;
+  return st;
+}
+
+/** `afterL` with every entry-step write (entryWritePaths) put back to `beforeL`'s value. */
+function revertEntryWrites(afterL: State, beforeL: State, step: ReplayStep): State {
+  const out = cloneValue(afterL);
+  // Deepest first: a parent's revert then puts its whole subtree back as it was.
+  for (const p of entryWritePaths(step).sort((a, b) => b.split('.').length - a.split('.').length)) putValue(out, p, cloneValue(valueAt(beforeL, p)));
+  return out;
+}
+
 /**
  * The leaving phase's members (phase_state), which Godot's snapshot does not carry: re-enter
  * that phase from Godot's state after its entry step `L` (`afterL`, as Godot does for a save
@@ -386,10 +406,9 @@ export function replaySegments(source: ReplaySource, phase: number, opts: Segmen
  * phase_state (a copy), or null with the `stop` that prevented it. Shared by the segment
  * replay (SegmentReport.leavingLocal) and the sim's Godot roots (@w40k/sim godot.ts).
  */
-export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions = {}): { phaseState: unknown | null; stop: ReplayStop | null } {
+export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions = {}, beforeL?: State): { phaseState: unknown | null; stop: ReplayStop | null } {
   const steps = source.steps;
   const fromPhase = Number(steps[L].phase);
-  const warm = cloneValue(afterL);
   // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
   // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
   // segment entered from a phase with no handler (entryDecisionCursor; Y3 594da59a).
@@ -403,17 +422,35 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
   // entry. Its draws are not recorded apart from the entry's, so the entry starts at Godot's
   // counter after the entry step minus the draws the engine's entry makes (counted on a copy);
   // the entry hash point then checks what those draws produced (Y6 8accde0d).
-  if (leadingCompletion && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined) {
+  // afterL already holds Godot's answers to the entry's own windows (a Ka'tah picked at
+  // fight_phase_start: cus11e_katah_kaptaris=true, cus11e_readied=false), so an entry re-run on it
+  // offers another set (the unit picked is no longer readied) and the recorded decision no longer
+  // fits (Z3, g28 step 713 / g44 step 497). Every write of the entry step the engine's own entry
+  // makes again is reverted to Godot's state before the step; the step's other writes (the core's
+  // transition and phase-scoped clear, a leading completion's CP spend, which 2.1.0 records in
+  // the same net batch) stay as recorded. Which is which: the entry is run once on a copy with
+  // every write reverted, and a write it reproduces is left for it to make.
+  const pre = beforeL ?? stateBefore(source, L);
+  const base = pre === null ? cloneValue(afterL) : revertEntryWrites(afterL, pre, steps[L]);
+  const probeEntry = (st: State): { counter: number; state: State } | null => {
     const probe = (opts.ctxFor ?? segmentContext)(source, lEntry);
-    if (probe.seeds.testMode) {
-      const c0 = probe.seeds.counter;
-      try {
-        startWarm(probe, cloneValue(afterL), source, L);
-        lEntry = { ...lEntry, rngCounter: Number(steps[L].rngCounterAfter) - (probe.seeds.counter - c0) };
-      } catch {
-        // an entry the engine cannot run is reported by the real run below
-      }
+    const c0 = probe.seeds.counter;
+    try {
+      startWarm(probe, st, source, L);
+      return { counter: probe.seeds.counter - c0, state: st };
+    } catch {
+      return null; // an entry the engine cannot run is reported by the real run below
     }
+  };
+  if (leadingCompletion && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined && (opts.ctxFor ?? segmentContext)(source, lEntry).seeds.testMode) {
+    const p = probeEntry(cloneValue(base));
+    if (p !== null) lEntry = { ...lEntry, rngCounter: Number(steps[L].rngCounterAfter) - p.counter };
+  }
+  const warm = base;
+  if (pre !== null) {
+    const p = probeEntry(cloneValue(base));
+    // Without a probe (the entry throws) the reverted writes are restored: the real run reports it.
+    for (const path of entryWritePaths(steps[L])) if (p === null || !sameHashed(path, valueAt(p.state, path), valueAt(afterL, path))) putValue(warm, path, cloneValue(valueAt(afterL, path)));
   }
   const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
   const wrep = newReport(source, 'engine');
@@ -493,7 +530,11 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
   // a divergence in between shows up at the next one.
   const after = opts.entryFrom === 'after';
   const usedAfter = new Set([...entryAt.keys()].map((e) => (after ? e : e - 1)).concat([...exitSteps]));
+  // ...and before each leaving phase's entry step (its entry-window answers are reverted there).
+  const leaveSteps = new Set(leaveEnter.values());
+  const beforeLeave = new Map<number, State>();
   for (let k = 0; k < steps.length; k++) {
+    if (leaveSteps.has(k) && problem === null) beforeLeave.set(k, cloneValue(godot));
     if (!after && entryAt.has(k) && !before.has(k)) before.set(k, problem === null ? { state: cloneValue(godot), problem: null } : { state: null, problem });
     if (problem === null) {
       const dropped = applyRecorded(godot, steps[k]);
@@ -568,7 +609,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       const postL = before.get(L + 1)?.state;
       rep.leavingLocal = 'unavailable';
       if (postL) {
-        const lr = rebuildLeavingPhaseState(source, L, prevStep, postL, opts);
+        const lr = rebuildLeavingPhaseState(source, L, prevStep, postL, opts, beforeLeave.get(L));
         if (lr.phaseState !== null) {
           state.phase_state = lr.phaseState;
           rep.leavingLocal = 'rebuilt';
