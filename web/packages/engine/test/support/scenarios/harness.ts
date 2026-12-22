@@ -11,6 +11,11 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
+import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
+import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
+import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
+import { grenadeEligibleUnits } from '../../../src/stratagems/core/shooting-command.ts';
 import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
@@ -312,6 +317,8 @@ export class ScenarioRun {
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
         }
+        // ScoringPhase._get_incoherent_human_units (Y1, src/phases/scoring/scoring.ts)
+        if (Number(run.state.meta.phase) === Phase.SCORING && n === '_get_incoherent_human_units') return incoherentHumanUnits(run.ctx, run.state);
         // FightPhase queries (src/phases/fight/preview.ts)
         if (Number(run.state.meta.phase) === Phase.FIGHT) {
           switch (n) {
@@ -355,6 +362,7 @@ export class ScenarioRun {
           case 'get_bonus_cp_gained_this_round': return (run.state.players as Dict)?.[String(a[0])]?.bonus_cp_gained_this_round ?? 0;
           case 'unit_is_aircraft': return ((run.state.units[String(a[0])]?.meta?.keywords ?? []) as unknown[]).some((k) => String(k).toUpperCase() === 'AIRCRAFT');
           case 'unit_has_scout': return unitHasScout(run.ctx, run.state, String(a[0]));
+          case 'unit_has_deep_strike': return unitHasDeepStrike(run.ctx, run.state, String(a[0]));
           case 'unit_has_infiltrators': return unitHasInfiltrators(run.ctx, run.state, String(a[0]));
           case 'is_at_half_strength_combined': return isAtHalfStrengthCombined(run.state, String(a[0]));
           case 'create_snapshot': return structuredClone(run.state);
@@ -449,6 +457,13 @@ export class ScenarioRun {
         }
         if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
         if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
+        // StratagemManager queries ported in src/stratagems (StratagemManager.gd:857, 1603, 1616, 1646, 1734, 3276).
+        if (n === 'find_faction_stratagem_by_name') return findFactionStratagemByName(run.ctx, run.state, Number(a[0]), String(a[1]));
+        if (n === 'get_player_cp') return Number((run.state.players as Dict)?.[String(a[0])]?.cp ?? 0);
+        if (n === 'get_implemented_faction_stratagems_for_player') return structuredClone(getImplementedFactionStratagemsForPlayer(run.ctx, run.state, Number(a[0])));
+        if (n === 'get_window_offers') return structuredClone(getWindowOffers(run.ctx, run.state, Number(a[0]), String(a[1]), (a[2] ?? {}) as Dict));
+        if (n === 'get_all_window_offers') return structuredClone(getAllWindowOffers(run.ctx, run.state, Number(a[0]), String(a[1]), (a[2] ?? {}) as Dict));
+        if (n === 'get_grenade_eligible_units') return structuredClone(grenadeEligibleUnits(run.ctx, run.state, Number(a[0])));
         throw new UnsupportedScript(`StratagemManager.${n}()`);
       },
     };

@@ -20,11 +20,6 @@
    "at": 15,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_charge_distance() has no engine equivalent)"
   },
-  "coherency_attached_unit_11e": {
-   "outcome": "unsupported",
-   "at": 5,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._get_incoherent_human_units() has no engine equivalent)"
-  },
   "command_battleshock_ui_renders": {
    "outcome": "unsupported",
    "at": 5,
@@ -63,22 +58,12 @@
   "fullauto_formations_rules": {
    "outcome": "fail",
    "at": 10,
-   "cause": "Godot parity: fails in Godot too \u2014 40k/tests/scenarios/_known_failures.txt BUG-11 (FormationsPhase's 11e validator ignores the Boyz Bodyguard 'Extra Leader Attachment'); the engine's formations.ts mirrors FormationsPhase.gd:239-249. Owner: Godot bug, not a port defect"
+   "cause": "Godot parity: fails in Godot too — 40k/tests/scenarios/_known_failures.txt BUG-11 (FormationsPhase's 11e validator ignores the Boyz Bodyguard 'Extra Leader Attachment'); the engine's formations.ts mirrors FormationsPhase.gd:239-249. Owner: Godot bug, not a port defect"
   },
   "infantry_tall_ruin_traversal": {
    "outcome": "unsupported",
    "at": 3,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._position_intersects_terrain() has no engine equivalent)"
-  },
-  "iss042b_coherency_removal_choice_11e": {
-   "outcome": "unsupported",
-   "at": 4,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._get_incoherent_human_units() has no engine equivalent)"
-  },
-  "iss042c_coherency_ai_turn_no_hijack_11e": {
-   "outcome": "unsupported",
-   "at": 4,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._get_incoherent_human_units() has no engine equivalent)"
   },
   "iss047d_crushing_impact_prompt_11e": {
    "outcome": "unsupported",
@@ -120,20 +105,10 @@
    "at": 18,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): PLACE_IN_RESERVES for the AIRCRAFT is refused by the Deployment phase, \"Exceeds 50% reserves points limit: 915 + 175 > 920 (of 1840 total)\" (the scenario frees only two units); it expects success"
   },
-  "ork11e_armed_to_da_teef": {
-   "outcome": "unsupported",
-   "at": 4,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.get_implemented_faction_stratagems_for_player())"
-  },
   "ork11e_enh_kaptins_hat": {
    "outcome": "unsupported",
    "at": 7,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (get_available_actions for phase 2 is not ported)"
-  },
-  "ork11e_keep_it_runnin": {
-   "outcome": "unsupported",
-   "at": 7,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.get_window_offers())"
   },
   "ork11e_no_stale_boot_stratagems": {
    "outcome": "unsupported",
@@ -168,7 +143,7 @@
   "sm11e_ab_a_fight_cards": {
    "outcome": "fail",
    "at": 5,
-   "cause": "Z5: Space Marines datasheet-ability cards (SMAbilitiesA window offers) not registered on epic-bell yet \u2014 the fight_phase_* window has no ability card, so the snippet reads window_id of {} (same class as the 11 SM/SW card scenarios in 6/7/9)"
+   "cause": "Z5: Space Marines datasheet-ability cards (SMAbilitiesA window offers) not registered on epic-bell yet — the fight_phase_* window has no ability card, so the snippet reads window_id of {} (same class as the 11 SM/SW card scenarios in 6/7/9)"
   },
   "sm11e_ab_a_movement_cards": {
    "outcome": "fail",
@@ -210,11 +185,6 @@
    "at": 5,
    "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
   },
-  "sm11e_ab_c_formations": {
-   "outcome": "unsupported",
-   "at": 6,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.unit_has_deep_strike() has no engine equivalent here)"
-  },
   "sm11e_ab_c_movement_cards": {
    "outcome": "fail",
    "at": 4,
@@ -243,7 +213,7 @@
   "sw11e_enh_howlmaw": {
    "outcome": "fail",
    "at": 4,
-   "cause": "Z3b: Space Wolves enhancement HOWLMAW (SWEnhancements11e fight_phase_start window offer) not on epic-bell yet \u2014 no fight_phase_start window opens"
+   "cause": "Z3b: Space Wolves enhancement HOWLMAW (SWEnhancements11e fight_phase_start window offer) not on epic-bell yet — no fight_phase_start window opens"
   },
   "terrain_scatter_toggle": {
    "outcome": "unsupported",

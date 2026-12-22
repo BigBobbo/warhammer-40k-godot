@@ -32,10 +32,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 0, 1, 2, 3, 6, 7, 9, 10, 11, 13): 564 run
 
-- pass: 512
+- pass: 518
 - fail: 16
 - blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 36
+- unsupported (reached a Godot member / call with no engine equivalent): 30
 - harness error: 0
 
 ### fail
@@ -67,7 +67,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | attached_leader_only_engaged_no_overrun_11e | 2 execute_script | RulesEngine.is_attached_character() (rules queries are checked by the engine's own tests) |
 | board_grass_texture_loads | 1 execute_script | SettingsService.board_style |
 | charge_base_contact_enforced | 15 execute_script | phase.get_charge_distance() has no engine equivalent |
-| coherency_attached_unit_11e | 5 execute_script | phase._get_incoherent_human_units() has no engine equivalent |
 | command_battleshock_ui_renders | 5 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | consolidate_step_unit_list_clarity | 9 execute_script | phase._begin_consolidation_step_11e() has no engine equivalent |
 | counter_offensive_attached_char_11e | 2 execute_script | RulesEngine.is_attached_character() (rules queries are checked by the engine's own tests) |
@@ -76,8 +75,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | fight_step_snapshot_after_pile_in_11e | 2 execute_script | RulesEngine.is_attached_unit_engaged() (rules queries are checked by the engine's own tests) |
 | first_turn_p2_no_reserves_turn_one | 17 dispatch_action | engine: no handler for phase 8 |
 | infantry_tall_ruin_traversal | 3 execute_script | phase._position_intersects_terrain() has no engine equivalent |
-| iss042b_coherency_removal_choice_11e | 4 execute_script | phase._get_incoherent_human_units() has no engine equivalent |
-| iss042c_coherency_ai_turn_no_hijack_11e | 4 execute_script | phase._get_incoherent_human_units() has no engine equivalent |
 | iss047d_crushing_impact_prompt_11e | 6 execute_script | StratagemManager.get_stratagem_enemy_targets() |
 | iss065_at_half_battleshock_11e | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | iss067_scout_only_reserve_no_skip | 4 execute_script | GameState.get_scout_units_for_player() has no engine equivalent here |
@@ -85,16 +82,13 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | iss067_scout_reserves_11e | 6 execute_script | get_available_actions for phase 4 is not ported |
 | iss068_infiltrators_8in_11e | 11 execute_script | phase._validate_infiltrators_position() has no engine equivalent |
 | iss069_lone_operative_range_11e | 6 execute_script | RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests) |
-| ork11e_armed_to_da_teef | 4 execute_script | StratagemManager.get_implemented_faction_stratagems_for_player() |
 | ork11e_enh_kaptins_hat | 7 execute_script | get_available_actions for phase 2 is not ported |
-| ork11e_keep_it_runnin | 7 execute_script | StratagemManager.get_window_offers() |
 | ork11e_no_stale_boot_stratagems | 4 execute_script | StratagemManager.stratagems |
 | pad_controller_settings | 7 execute_script | SettingsService.set_pad_cursor_sensitivity() |
 | reserves_arrival_distances_11e | 4 execute_script | GameConstants.reinforcement_min_enemy_distance_inches() is not supported |
 | reserves_opponent_dz_ban_11e | 3 execute_script | GameState.get_deployment_zone_poly_px() has no engine equivalent here |
 | sm11e_ab_a_drop_pod | 7 execute_script | phase._cus11e_lightning_descent_reserves() has no engine equivalent |
 | sm11e_ab_a_wargear | 10 execute_script | RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests) |
-| sm11e_ab_c_formations | 6 execute_script | GameState.unit_has_deep_strike() has no engine equivalent here |
 | sm11e_det_stormlance | 8 execute_script | phase.get_unit_movement() has no engine equivalent |
 | terrain_scatter_toggle | 8 execute_script | SettingsService.show_terrain_scatter |
 | tier1_visual_polish | 4 execute_script | SettingsService.terrain_debug_labels |
