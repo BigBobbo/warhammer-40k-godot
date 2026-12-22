@@ -195,7 +195,7 @@ export function isDamagedProfileActive(unit: Dict): boolean {
  * CharacterAttachmentManager node exists, `deps.attachedUnitKeywords` -> null;
  * defaultRulesDeps models the live game, where it always exists).
  * "anti-non-X/Y" matches a target with none of the keywords.
- * GODOT DEFECT (known, port-inventory rules-engine §2.1; D-ATT-1 in
+ * GODOT DEFECT (known, port-inventory rules-engine §2.1; D-ENV-1 in
  * .llm/godot-defects-copied.md): that node gate makes headless and live results
  * differ; the manager also reads the LIVE GameState, not the passed board (the
  * port reads `board`, which is the live state at every game call site).

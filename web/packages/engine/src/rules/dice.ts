@@ -101,7 +101,10 @@ const vr = (value: number, rolled: boolean, notation: string, roll: number): Var
 /**
  * RulesEngine.roll_variable_characteristic(value_str, rng) (RulesEngine.gd:13001):
  * "D3", "D6", "2D6", "ND6", "D6+N", "D3+N" or a plain integer. Statement for
- * statement, including the to_int() fallbacks (D-DICE-1, D-DICE-2).
+ * statement, including the to_int() fallbacks. Each die is one roll_d6 draw.
+ * GODOT DEFECT (D-DICE-1, D-DICE-2; copied, fix after the Phase 4 freeze): an
+ * unknown notation is not rolled but falls back to String.to_int(), which joins
+ * every digit: "2D6+2" -> 262, "3D6+3" -> 363, "2D3" -> 23, "XD6" -> 6, "D4" -> 4.
  */
 export function rollVariableCharacteristic(valueStr: string, rng: D6Roller): VariableRoll {
   if (valueStr === null || valueStr === undefined || valueStr.length === 0) return vr(1, false, '', 0);

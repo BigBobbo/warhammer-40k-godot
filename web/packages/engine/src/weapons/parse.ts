@@ -25,7 +25,13 @@ export interface DiceRange {
 
 const dr = (min: number, max: number, dice: string): DiceRange => ({ min, max, dice });
 
-/** RulesEngine._parse_dice_notation (attacks). */
+/**
+ * RulesEngine._parse_dice_notation (attacks).
+ * GODOT DEFECT (D-PARSE-1; copied, low priority: parse_weapon_stats /
+ * get_unit_parsed_weapons have no game callers): "2D6+2" -> 2..12 (the +2 is
+ * dropped); "D3+1" -> 31 (to_int joins every digit). _parse_damage likewise
+ * gives "2D6" -> 26 and "2D6+2" -> 262.
+ */
 export function parseDiceNotation(notation: string): DiceRange {
   if (notation === 'D3') return dr(1, 3, 'D3');
   if (notation === 'D6') return dr(1, 6, 'D6');
