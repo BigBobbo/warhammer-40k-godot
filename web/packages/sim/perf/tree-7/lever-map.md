@@ -91,10 +91,10 @@ The orks horizon runs (37.8 s, 87.6 s) are single runs. Full-game orks runs on t
 |---|---|---|---|
 | L1 targeting + LOS | 9.0% / 21.4% | **AI1** (kernels, content-keyed LOS cache), **Y4** (consumer; removes the never-hitting `memoHasEligibleTargets`) | kernels in tree 7 (AI1 2c143e836); the (shooter, target) content cache is open |
 | L2 objective control | 7.5% / 7.8% | **Y1 (done)**: 5d058a3d1, model OC only for units with a model in range | tree 7 + 5d058a3d1: L2 7.5% → 1.5% (orks), 7.8% → 0.9% (ironhands); `--check` vs tree-7 baselines OK both roots; 8-game profile −7.3% / −2.7% |
-| L3 stratagem window offers (other than overwatch targeting) | 4.5% / 3.4% | **unowned** (C1 windows; Z* codex offers) | open |
+| L3 stratagem window offers (other than overwatch targeting) | 4.5% / 3.4% | **AI2** (21:32; patches to C1 windows / Z* codex offers) | open |
 | L4a AI thinking: movement | 11.8% / 11.8% | **AI3** | open |
 | L4b AI thinking: other | 12.7% / 9.4% | **AI2** (charge-move, decideCharge internals), AI1 (shooting), AI4 (driver) | AI2 17117d29 obstacle discs (tree 8) |
-| L4c AI movement driver staging + confirm | 7.6% / 8.4% (tree 7 + Y1: 8.9% / 9.2%) | **unowned**; the cost is Y3's movement code: STAGE_MODEL_MOVE validate 3.8% / 3.4% (terrain penalty `movementTerrainPenaltyMp` 2.7% / 2.0%; `terrainFeaturesMemo` rebuilds the per-game-static terrain every epoch, 1.05% / 0.84%), process STAGE 2.1% / 1.4%, CONFIRM 2.0% / 1.7% | open |
+| L4c AI movement driver staging + confirm | 7.6% / 8.4% (tree 7 + Y1: 8.9% / 9.2%) | **AI4** (claimed 20:40, with cloneStructured) + **Y3** (STAGE_MODEL_MOVE / CONFIRM engine code); the cost is Y3's movement code: STAGE_MODEL_MOVE validate 3.8% / 3.4% (terrain penalty `movementTerrainPenaltyMp` 2.7% / 2.0%; `terrainFeaturesMemo` rebuilds the per-game-static terrain every epoch, 1.05% / 0.84%), process STAGE 2.1% / 1.4%, CONFIRM 2.0% / 1.7% | open |
 | L5 availableActions: charge / movement / fight / command | 4.5% / 5.8% | **Y5** charge, **Y3** movement, **Y6** fight | Y5 21643b2b and Y3 6f6fdd78 in tree 7; fight open |
 | L6 clone family | 4.7% / 5.4% | **C1** APIs (`cloneStructured` / `cloneForState` / `owned`, 3759df668 in tree 7); every owner swaps their sites | swaps open |
 | L7 GC | 5.3% / 5.2% | follows L6 + allocation-free geometry | — |
