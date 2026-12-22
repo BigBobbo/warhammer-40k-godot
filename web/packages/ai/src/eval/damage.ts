@@ -357,7 +357,39 @@ export function checkPositionHasTerrainCover(target: V, shooter: V, features: re
 const INF_V: V = { x: Infinity, y: Infinity };
 
 /** _target_has_benefit_of_cover: effect / flag cover, else a majority of alive models covered by terrain. */
+/**
+ * Perf (not in Godot): targetHasBenefitOfCover answers kept for one AI decision (withCoverMemo).
+ * Within a decision nothing writes the snapshot (driver/snapshot.ts: decisions are proven
+ * write-free), and the answer reads only the target / shooter dicts and the snapshot's terrain,
+ * so it is keyed on those objects.
+ */
+let coverMemo: Map<object, Map<object, Map<object, boolean>>> | null = null;
+
+/** Run one AI decision with targetHasBenefitOfCover answers shared across its calls. */
+export function withCoverMemo<T>(fn: () => T): T {
+  const prev = coverMemo;
+  coverMemo = new Map();
+  try {
+    return fn();
+  } finally {
+    coverMemo = prev;
+  }
+}
+
 export function targetHasBenefitOfCover(target: Unit, shooter: Unit, snapshot: Dict): boolean {
+  const memo = coverMemo;
+  if (memo === null || !isObj(target) || !isObj(shooter) || !isObj(snapshot)) return targetHasBenefitOfCoverUncached(target, shooter, snapshot);
+  let bySnap = memo.get(snapshot);
+  if (bySnap === undefined) memo.set(snapshot, (bySnap = new Map()));
+  let byTarget = bySnap.get(target);
+  if (byTarget === undefined) bySnap.set(target, (byTarget = new Map()));
+  let r = byTarget.get(shooter);
+  if (r === undefined) byTarget.set(shooter, (r = targetHasBenefitOfCoverUncached(target, shooter, snapshot)));
+  return r;
+}
+const isObj = (v: unknown): v is object => v !== null && typeof v === 'object';
+
+function targetHasBenefitOfCoverUncached(target: Unit, shooter: Unit, snapshot: Dict): boolean {
   if (hasEffectCover(target)) return true;
   if (truthy(get(get(target, 'flags', {}), 'in_cover', false))) return true;
   if (isEmpty(shooter)) return false;
