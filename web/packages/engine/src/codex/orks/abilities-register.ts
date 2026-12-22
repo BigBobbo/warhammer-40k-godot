@@ -16,8 +16,8 @@
 //     handles_id dispatch (StratagemManager.gd:1316).
 
 import type { CodexHooks } from '../hooks.ts';
-import { ORKS, forFaction, gstr, inPlaceDiffs } from '../common.ts';
-import { onPhaseTransitionInPlace } from './abilities.ts';
+import { ORKS, forFaction, gstr, inPlaceDiffsOn } from '../common.ts';
+import { onPhaseTransitionInPlace, transitionTouchable } from './abilities.ts';
 import type { Dict } from '../common.ts';
 import {
   advanceRollBonus,
@@ -44,7 +44,7 @@ const idOf = (u: unknown): string => (typeof u === 'string' ? u : u !== null && 
 /** Register the OrkAbilities11e implementations. */
 /** OrkAbilities11e.on_phase_transition (+ _apply_permanent_states, OrkEnhancements11e.on_phase_transition with env). */
 export function registerOrkAbilitiesPhaseTransition(codex: CodexHooks): CodexHooks {
-  codex.register('on_phase_transition', forFaction(ORKS, (env, o: number, n: number) => inPlaceDiffs(env.state, (w) => onPhaseTransitionInPlace(w, o, n, env))), 'OrkAbilities11e.on_phase_transition');
+  codex.register('on_phase_transition', forFaction(ORKS, (env, o: number, n: number) => inPlaceDiffsOn(env.state, transitionTouchable(env.state), (w) => onPhaseTransitionInPlace(w, o, n, env))), 'OrkAbilities11e.on_phase_transition');
   return codex;
 }
 

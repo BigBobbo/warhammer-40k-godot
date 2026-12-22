@@ -13,12 +13,22 @@ import { codexScenarios, sweepingAdvanceScenario } from '../test/codex-scenarios
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
+import { engineContextFor } from '@w40k/engine/replay';
+import { pendingRequests } from '../src/prompt.ts';
 
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
 const { scenarios: list } = scenarios();
 const out = [
   ...list.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log })),
+  // Burden of Trust guards (missions.ts GuardDialog): the first recorded cf_g01 state whose first prompt it is.
+  ((): { id: string; title: string; step: number; viewer: number; selectedUnitId: null; state: unknown; log: unknown[] } => {
+    const { source, points } = recordedPoints();
+    const ctx = engineContextFor(source);
+    const p = points.find((x) => pendingRequests(ctx, x.state)[0]?.dialog === 'GuardDialog');
+    if (p === undefined) throw new Error('cf_g01: no recorded state with the Burden of Trust guard prompt first');
+    return { id: 'guards', title: 'Command — Burden of Trust guards', step: p.step, viewer: Number(p.state.meta.active_player), selectedUnitId: null, state: p.state, log: p.log };
+  })(),
   // The recording's final state (meta.game_ended): the game-over dialog (game-over.ts, e2e-panels).
   ((): { id: string; title: string; step: number; viewer: number; selectedUnitId: null; state: unknown; log: unknown[] } => {
     const { points } = recordedPoints();

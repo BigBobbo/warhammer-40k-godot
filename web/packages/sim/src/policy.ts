@@ -47,12 +47,22 @@ export type SeatPolicies = { readonly [player: number]: Policy };
 
 /** Uniformly random legal action (policy stream). */
 export function randomPolicy(id = 'random'): Policy {
+  // Actions the engine rejected since the last accepted one (same state: a rejected action is
+  // undone). They are not offered again, so a rejection makes the policy try something else
+  // instead of re-rolling the same refusal; when every legal action has been rejected it has
+  // nothing left (null: the play-out stops as "stuck", a real dead end).
+  let rejected = new Set<string>();
   return {
     id,
     decide(view) {
-      const legal = view.legal();
+      const all = view.legal();
+      const legal = rejected.size === 0 ? all : all.filter((a) => !rejected.has(JSON.stringify(a)));
       if (legal.length === 0) return null;
       return legal.length === 1 ? legal[0] : legal[view.rng().randiRange(0, legal.length - 1)];
+    },
+    feedback(action, result) {
+      if (result.success) rejected = new Set();
+      else rejected.add(JSON.stringify(action));
     },
   };
 }

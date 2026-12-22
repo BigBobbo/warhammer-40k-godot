@@ -140,11 +140,10 @@ for (const fx of GOLD.fixtures as Obj[]) {
 }
 
 // Real mid-game states: every 5th snapshot (and the final one) of the recorded
-// SM / SW games as the exporter 2.0.0 bundles hold them (R1's 2.1.0 re-recordings in replay-astartes renumber the
-// snapshots; the 2.0.0 copies are byte-identical in replay-legacy-2.0).
+// SM / SW games (test/fixtures/replay-astartes, session R1), as the bundle holds them.
 for (const bs of (GOLD.bundle_states ?? []) as Obj[]) {
   test(`SM hook goldens on recorded game states: ${bs.bundle} @${bs.snapshot}`, () => {
-    const b = readFixture(oracleBundleUrl(String(bs.bundle))!);
+    const b = readFixture(oracleBundleUrl(bs.bundle)!); // the 2.0.0 recording the golden was exported against
     const state: Obj = structuredClone(bs.snapshot === 'final' ? b.final_snapshot : b.snapshots[bs.snapshot]);
     const registries = new Map<string, CodexHooks>();
     const queries = new Map<string, string>();

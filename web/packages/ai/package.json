@@ -43,6 +43,8 @@
     "./reactive/window-decider": "./src/reactive/window-decider.ts",
     "./reactive/codex-ai": "./src/reactive/codex-ai.ts",
     "./driver/loop": "./src/driver/loop.ts",
+    "./driver/install": "./src/driver/install.ts",
+    "./driver/secondary-responder": "./src/driver/secondary-responder.ts",
     "./driver/replay-oracle": "./src/driver/replay-oracle.ts",
     "./driver/available": "./src/driver/available.ts",
     "./phases/command": "./src/phases/command.ts",

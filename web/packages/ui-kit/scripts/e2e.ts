@@ -48,6 +48,8 @@ interface Loc {
   textContent(): Promise<string | null>;
   isVisible(): Promise<boolean>;
   selectOption(v: string): Promise<unknown>;
+  inputValue(): Promise<string>;
+  evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
   locator(s: string): Loc;
 }
@@ -85,6 +87,7 @@ const EXPECT: { [id: string]: string | null } = {
   deployment: null,
   shooting: 'WeaponOrderDialog',
   scoring: 'MissionDiscardDialog',
+  guards: 'GuardDialog',
 };
 
 try {
@@ -111,11 +114,30 @@ try {
       await shot(id);
     }
 
+    let st: { ok: string | null; text: string };
+    // guards (Burden of Trust): a unit on two objectives is refused in place; the pre-filled picks confirm.
+    await page.goto(`${url}#guards`);
+    await page.waitForFunction('window.__ukReady === true');
+    const sels = page.locator('.uk-hud-prompt select[data-uk-assign]');
+    check((await sels.count()) >= 2, `${vp.name} guards: one picker per objective (${await sels.count()})`);
+    const before = [await sels.nth(0).inputValue(), await sels.nth(1).inputValue()];
+    const opts = await sels.nth(0).locator('option').evaluateAll((os: Element[]) => os.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ''));
+    await sels.nth(0).selectOption(opts[0]);
+    await sels.nth(1).selectOption(opts[0]);
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    check(((await page.locator('.uk-hud-prompt [data-uk-problem]').textContent()) ?? '') === 'Each unit can guard only one objective.', `${vp.name} guards: duplicate refused with Godot's line`);
+    await shot('guards-duplicate');
+    await sels.nth(0).selectOption(before[0]);
+    await sels.nth(1).selectOption(before[1]);
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    st = await status();
+    check(st.ok === 'true' && /RESOLVE_GUARDS: ok/.test(st.text), `${vp.name} guards confirmed (${st.text})`);
+
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);
     await page.waitForFunction('window.__ukReady === true');
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
-    let st = await status();
+    st = await status();
     check(st.ok === 'true' && /DECLINE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} decline re-roll dispatched (${st.text})`);
     check((await page.locator('.uk-hud-prompt .uk-prompt').count()) === 0, `${vp.name} prompt closed after the answer`);
     await shot('charge_reroll-answered');

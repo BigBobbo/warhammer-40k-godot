@@ -35,12 +35,15 @@ switch tabs with `hud.tab(...)` rather than by clicking.
 
 - the open stratagem window;
 - the phase's offers, classified by `DIALOGS`, the 33 Godot dialogs;
-- pending secondary interactions.
+- pending secondary interactions (Marked for Death, A Tempting Target, Beacon);
+- last, the Command-phase mission prompts of `src/missions.ts`: Punishment's Condemn,
+  the Disruption relic markers, the Burden of Trust guards. Godot opens them once the
+  drawn-missions review is closed.
 
 Two more builders:
 
 - `requestFromResult(state, action, result)` covers result-driven prompts: re-roll,
-  epic challenge, weapon sequence, weapon order.
+  epic challenge, Counter-Offensive, weapon sequence, weapon order.
 - `src/forms.ts` covers the non-reactive Godot dialogs (`SCRIPT_DIALOGS`) and the
   fight steps.
 
