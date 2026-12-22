@@ -140,4 +140,8 @@ test('AI seats: available actions end with END_SCORING and score-or-hold is not 
   enter(ctx, state);
   const acts = scoringAvailableActions(ctx, state);
   assert.equal(acts.at(-1)!.type, 'END_SCORING');
+  // the registered handler exposes it (the AI driver duck-types availableActions)
+  const h = ctx.registry.get(Phase.SCORING) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown[] };
+  assert.equal(h.availableActions, scoringAvailableActions);
+  for (const a of acts) assert.equal(scoringPhase.validate(ctx, state, a as never).valid, true, String(a.type));
 });
