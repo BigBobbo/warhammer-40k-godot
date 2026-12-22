@@ -10,3 +10,5 @@ export * from './data.ts';
 export { GODOT_STATICS, GODOT_AIPLAYER_FIELDS } from './memory-map.ts';
 export { AI_CONSTS, AI_PARAMS } from './params.defaults.ts';
 export * as abilities from './eval/abilities.ts';
+export * as damage from './eval/damage.ts';
+export { atan2f, atanf } from './f32math.ts';

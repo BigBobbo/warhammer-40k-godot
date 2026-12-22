@@ -92,3 +92,11 @@ export function stableSort<T>(arr: T[], less: (a: T, b: T) => boolean): T[] {
 export function gdContains(s: string, sub: string): boolean {
   return sub.length > 0 && s.includes(sub);
 }
+
+/** String.strip_edges(): trims code points <= 32 (space and ASCII controls) only — not Unicode spaces like JS trim(). */
+export function stripEdges(s: string): string {
+  let a = 0, b = s.length;
+  while (a < b && s.charCodeAt(a) <= 32) a++;
+  while (b > a && s.charCodeAt(b - 1) <= 32) b--;
+  return s.slice(a, b);
+}
