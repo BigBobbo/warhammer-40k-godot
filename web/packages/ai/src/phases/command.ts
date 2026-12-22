@@ -7,6 +7,7 @@ import { add, dist, divS, gdFormat, vec, type V } from '@w40k/engine/compat';
 import type { PhasePlugin } from '../driver/interfaces.ts';
 import type { AiContext } from '../context.ts';
 import { NotPortedError } from '../context.ts';
+import { swAiCommandAction } from '@w40k/engine/codex';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { addThinkingStep, recordChoice } from '../records.ts';
@@ -259,8 +260,12 @@ export function decideCommand(c: AiContext, snapshot: Dict, available: readonly 
     return { type: 'SELECT_LOOT_OBJECTIVE', objective_id: get(bestLoot, 'objective_id', ''), _ai_description: get(bestLoot, 'description', 'Here Be Loot objective selected') };
   }
 
-  if (available.some((a) => truthy(get(a, 'sw11e', false)))) {
-    throw new NotPortedError('U (codex / faction & unit abilities)', 'SWArmyRules11e / SWDetachments11e.ai_command_action (Space Wolves Command-phase picks)');
+  // Space Wolves Combat Doctrines / Howling Onslaught (AIDecisionMaker.gd:6582-6596): the engine's
+  // port (Z3b) checks the sw11e guard and asks SWArmyRules11e then SWDetachments11e.
+  const swPick = swAiCommandAction({ ctx: c.engine, state: c.gameState.state }, player, available);
+  if (!isEmpty(swPick)) {
+    addThinkingStep(c.mem, String(get(swPick, '_ai_description', 'Space Wolves Command-phase rule')));
+    return swPick;
   }
 
   const doctrines = available.filter((a) => get(a, 'type', null) === 'SELECT_COMBAT_DOCTRINE');
