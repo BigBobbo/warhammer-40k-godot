@@ -47,6 +47,7 @@ import { computeConsolidateAction } from '../move/consolidate.ts';
 import { fightPorts, type FightAiContext } from './fight-ports.ts';
 import type { PhasePlugin } from '../driver/interfaces.ts';
 import { Phase } from '@w40k/engine/state';
+import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
 
 const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGTH_DANGEROUS.value as number;
 
@@ -999,4 +1000,11 @@ export function computeAcrobaticEscapeAction(c: FightAiContext, snapshot: Dict, 
 
 
 /** The FIGHT phase plug-in (driver/interfaces.ts): _decide_fight. */
-export const fightPlugin: PhasePlugin = { phase: Phase.FIGHT, owner: 'AI2', decide: decideFight };
+/**
+ * `available`: FightPhase.get_available_actions as Godot's AIPlayer reads it — without the engine's
+ * EPIC CHALLENGE / COUNTER-OFFENSIVE offer stand-ins. AIPlayer answers those offers through their
+ * signals (src/driver/reactive.ts); when that answer is refused (g25 #786: COUNTER-OFFENSIVE on a
+ * unit ARMOUR OF CONTEMPT already targeted this phase, 15.01) Godot's main loop goes on with the
+ * next selection, never a DECLINE of its own.
+ */
+export const fightPlugin: PhasePlugin = { phase: Phase.FIGHT, owner: 'AI2', decide: decideFight, available: (ctx, state) => fightGodotAvailableActions(ctx, state) };

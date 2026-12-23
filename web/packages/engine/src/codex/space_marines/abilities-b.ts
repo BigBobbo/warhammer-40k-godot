@@ -6,7 +6,6 @@
 // "SMAbilitiesB.<godot func>"). See abilities-b-core.ts for the layout.
 
 import { selfApplied } from './group-api.ts';
-import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyChanges } from '../../core/diff.ts';
 import { add, dist as vdist, divS, mulS, normalized, sub, vec, ZERO } from '../../compat/f32.ts';
@@ -17,9 +16,10 @@ import { secureObjective } from '../../missions/secured.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { gameLog } from '../../core/game-log.ts';
+import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, isOnBattlefield, isSmArmy, objectiveLabel, pos } from '../astartes/common.ts';
+import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, unitNumberMemo, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
 import {
   CHAMELEOLINE_DETECTION_IN,
   F_ACUMEN,
@@ -318,14 +318,23 @@ export function hazardRollModifier(env: HookEnv, actor: Dict, weaponName: string
 
 /** Lord of the Pyroclasts (:787): an enemy unit engaged with Adrax has -1 OC. */
 export function modelOc(env: HookEnv, u: Dict, _model: Dict, oc: number): number {
-  if (!isDict(u) || Object.keys(u).length === 0 || oc <= 0) return oc;
+  if (!isDict(u) || noKeys(u) || oc <= 0) return oc;
   const uid = uidOf(u);
   const owner = gint(u.owner, 0);
-  for (const aid of Object.keys(units(env.state))) {
+  // Every check here is a pure read, so their order does not matter: on a tracked state only the
+  // Adrax units (holderIds, cached per state epoch); otherwise the owner first, has() last.
+  const lowers = (aid: string, known: boolean): boolean => {
     const a = unit(env.state, aid);
     const ao = gint(a.owner, 0);
-    if (ao === owner || ao === 0 || !has(env, a, 'lord_of_the_pyroclasts') || !isOnBattlefield(a)) continue;
-    if (groupEngagedWith(env.state, aid, uid)) return Math.max(0, oc - 1);
+    if (ao === owner || ao === 0 || (!known && !has(env, a, 'lord_of_the_pyroclasts')) || !isOnBattlefield(a)) return false;
+    return groupEngagedWith(env.state, aid, uid);
+  };
+  const cached = holderIds(env.state, 'smb:lord_of_the_pyroclasts', (a) => has(env, a, 'lord_of_the_pyroclasts'));
+  if (cached !== null) {
+    for (const aid of cached) if (lowers(aid, true)) return Math.max(0, oc - 1);
+  } else {
+    const all = units(env.state);
+    for (const aid in all) if (Object.hasOwn(all, aid) && lowers(aid, false)) return Math.max(0, oc - 1);
   }
   return oc;
 }
@@ -385,13 +394,16 @@ export function veilOfTimeActive(env: HookEnv, unitId: string): boolean {
  */
 export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
   const out: Change[] = [];
-  // Without a Raise the Banner unit of `player` only the control recompute runs (pure): no state copy then (perf).
-  const bannerPossible = Object.keys(units(env.state)).some((uid) => {
-    const u = unit(env.state, uid);
-    return gint(u.owner, 0) === player && has(env, u, 'raise_the_banner');
-  });
+  // Without a Raise the Banner unit of `player` only the control recompute runs (pure): no state copy then (perf; AI3 44608c09).
+  const banners = holderIds(env.state, 'smb:raise_the_banner', (u) => has(env, u, 'raise_the_banner'));
+  const bannerPossible = banners !== null
+    ? banners.some((uid) => gint(unit(env.state, uid).owner, 0) === player)
+    : Object.keys(units(env.state)).some((uid) => {
+        const u = unit(env.state, uid);
+        return gint(u.owner, 0) === player && has(env, u, 'raise_the_banner');
+      });
   if (!bannerPossible) return [...checkAllObjectives(env.state as Dict, env.ctx, { phaseEnd: true }).changes];
-  const work = cloneValue(env.state) as Dict;
+  const work = cloneSharingStatic(env.state);
   const cr = checkAllObjectives(work, env.ctx, { phaseEnd: true });
   if (cr.changes.length > 0) {
     applyChanges(work, cr.changes);
@@ -406,7 +418,7 @@ export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
       const d = secureObjective(work, oid, player, '');
       applyChanges(work, d);
       out.push(...d);
-      // GameEventLog: "Raise the Banner: <unit> secures objective <label>" (UI, Phase 5)
+      gameLog(env.ctx, player, `Raise the Banner: ${unitName(work, uid)} secures objective ${objectiveLabel(work, oid)}`);
       log(env, `Raise the Banner — ${uid} secured ${oid} for P${player} (${unitName(work, uid)} secures objective ${objectiveLabel(work, oid)})`);
     }
   }
@@ -472,11 +484,29 @@ export function applyListBuild(env: HookEnv | null, unitId: string, u: Dict): vo
 
 const PHASE_SCOPED = [F_SCANNED, F_SHATTERED, F_SIGNUM, F_OPTICS_COVER, F_OPTICS_DET, F_VEIL];
 
-/** SMAbilitiesB.on_phase_transition (:959): in place in Godot; here the net diffs. */
+/**
+ * The units SMAbilitiesB.on_phase_transition can write: the holders of its expiring flags
+ * (PHASE_SCOPED, invulnerable grants — restoreInsv writes only that unit's models —, suppressed,
+ * prescience — that unit's meta.stats —, Strategic Acumen) and of a Teleport Homer token.
+ */
+const TRANSITION_TOUCH = [...PHASE_SCOPED, F_INSV, F_SUPPRESSED, F_PRESCIENCE, F_ACUMEN, F_HOMER];
+export function phaseTransitionTouch(state: Dict): Set<string> {
+  return flagHolders(state, TRANSITION_TOUCH);
+}
+
+/** SMAbilitiesB.on_phase_transition (:959): in place in Godot; here the net diffs (only the touchable units copied). */
 export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: number): Change[] {
   const cleared: string[] = [];
+  const diffs = inPlaceDiffsOn(env.state, phaseTransitionTouch(env.state), phaseTransitionMutator(env, oldPhase, newPhase, cleared));
+  if (cleared.length > 0) log(env, `phase ${oldPhase} -> ${newPhase} expired ${gdStrArray(cleared)}`);
+  return diffs;
+}
+
+/** The in-place body of SMAbilitiesB.on_phase_transition (`cleared` collects the expired flags). */
+export function phaseTransitionMutator(env: HookEnv, oldPhase: number, newPhase: number, cleared: string[]): (work: Dict) => void {
   const active = activePlayer(env.state);
-  const diffs = inPlaceDiffs(env.state, (work) => {
+  void oldPhase;
+  return (work) => {
     const all = units(work);
     for (const uid of Object.keys(all)) {
       const u = all[uid];
@@ -525,9 +555,7 @@ export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: numb
       }
     }
     checkHomerRemovalInPlace(env, work);
-  });
-  if (cleared.length > 0) log(env, `phase ${oldPhase} -> ${newPhase} expired ${gdStrArray(cleared)}`);
-  return diffs;
+  };
 }
 
 /** SMAbilitiesB._restore_insv (:1030): undo one granted invulnerable save (in place). */
@@ -580,7 +608,7 @@ function checkHomerRemovalInPlace(env: HookEnv, work: Dict): void {
       }
       if (hit) {
         delete u.flags[F_HOMER];
-        // GameEventLog: "Teleport Homer: <unit>'s token was removed — <enemy> is within 1\" of it" (UI, Phase 5)
+        gameLog(env.ctx, owner, `Teleport Homer: ${unitName(work, uid)}'s token was removed — ${unitName(work, eid)} is within 1" of it`);
         log(env, `Teleport Homer token of ${uid} removed (enemy ${eid} within 1")`);
         break;
       }
@@ -626,7 +654,7 @@ export function onRapidIngressSetup(env: HookEnv, unitId: string, positions: unk
   const cp = playerCp(env.state, owner);
   const diffs: Change[] = [...markBattleUseDiffs(env, unitId, 'teleport_homer')];
   diffs.push({ op: 'remove', path: `units.${unitId}.flags.${F_HOMER}` } as Change, { op: 'set', path: `players.${owner}.cp`, value: cp + 1 } as Change);
-  // GameEventLog: "Teleport Homer: <unit> arrives within 3\" of its token — RAPID INGRESS is -1 CP ..." (UI, Phase 5)
+  gameLog(env.ctx, owner, `Teleport Homer: ${unitName(env.state, unitId)} arrives within 3" of its token — RAPID INGRESS is -1 CP (1 CP refunded); the token is removed`);
   log(env, `Teleport Homer used by ${unitId} (Rapid Ingress -1 CP refunded)`);
   return diffs;
 }
@@ -644,7 +672,8 @@ export function registerSmAbilitiesB(codex: CodexHooks): CodexHooks {
   codex.register('apply_list_build', (env, uid, u) => applyListBuild(env, uid, u), `${S}.apply_list_build`);
   codex.register('can_use', (env, player, sid, tid, ctx) => (handlesId(sid) ? canUse(env, player, sid, tid, ctx) : undefined), `${S}.can_use`);
   codex.register('conditional_fnp', (env, u, psy, mortal) => conditionalFnp(env, u, psy, mortal), `${S}.conditional_fnp`);
-  codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => unitNumberMemo(env.state, 'smb:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
   codex.register('handles_id', (_env, sid) => handlesId(sid), `${S}.handles_id`);
   codex.register('hazard_roll_modifier', (env, a, w) => hazardRollModifier(env, a, w), `${S}.hazard_roll_modifier`);
   codex.register('homer_setup_ok', (env, uid, positions, models) => homerSetupOk(env, uid, positions, models ?? []), `${S}.homer_setup_ok`);

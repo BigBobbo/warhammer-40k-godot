@@ -39,6 +39,7 @@ import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
+import { textLogger } from '@w40k/engine/engine';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { aiDataFrom, configLayers } from '@w40k/ai/data';
@@ -391,7 +392,8 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   const engine: EngineContext = engineContextFor({ ...source, initialState: state } as ReplaySource);
   if (opts.engineLog !== undefined) {
     const l = opts.engineLog;
-    engine.logger = { debug: l, info: l, warn: l, error: (m: string) => l(`ERROR ${m}`) } as never;
+    // textLogger: the engine logs lazy thunks (LogMessage); the line printed is their text.
+    engine.logger = textLogger({ debug: l, info: l, warn: l, error: (m: string) => l(`ERROR ${m}`) });
   }
   // A save start: the faction stratagem lists Godot rebuilds when it loads the save
   // (StratagemManager.load_all_faction_stratagems; a save's stored list can be stale), then

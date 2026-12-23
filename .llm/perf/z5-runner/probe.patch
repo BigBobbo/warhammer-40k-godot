@@ -1,0 +1,88 @@
+diff --git a/web/packages/sim/src/pool.ts b/web/packages/sim/src/pool.ts
+index 20f403976..6a6c5f0a0 100644
+--- a/web/packages/sim/src/pool.ts
++++ b/web/packages/sim/src/pool.ts
+@@ -3,7 +3,7 @@
+ // takes the next shard) but results are placed by (option, seed index), so
+ // the output does not depend on the worker count or on timing.
+ 
+-import { defaultChunk, emptyResults, planShards } from './executor.ts';
++import { defaultChunk, emptyResults, planGuidedShards, planShards } from './executor.ts';
+ import type { Executor, Progress, RunSpec, Shard } from './executor.ts';
+ import type { WorkerReply, WorkerRequest } from './protocol.ts';
+ import type { PlayoutResult } from './run.ts';
+@@ -62,15 +62,20 @@ export function createPool(opts: PoolOptions): Executor {
+       const runId = nextRunId++;
+       const n = spec.seeds.length;
+       const options = spec.choices.length;
+-      const shards = planShards(options, n, opts.chunk ?? defaultChunk(n * options, all.length));
++      const shards = opts.chunk !== undefined ? planShards(options, n, opts.chunk) : planGuidedShards(options, n, defaultChunk(n * options, all.length), all.length);
+       const results = emptyResults(options, n);
+       let next = 0;
+       let done = 0;
+       let failed = false;
++      // SCRATCH PROBE: scheduling stats.
++      const T0 = performance.now();
++      const st = all.map(() => ({ busy: 0, sent: 0, last: 0, shards: 0, first: -1, gap: 0, replied: -1, shardMs: [] as number[], probe: null as unknown }));
+ 
+       const finish = (err: Error | null): void => {
+         onReply = null;
+         onFail = null;
++        const wall = performance.now() - T0;
++        ((globalThis as unknown as { __poolStats?: unknown[] }).__poolStats ??= []).push({ wall: Math.round(wall), shards: shards.length, workers: st.map((x) => ({ busy: Math.round(x.busy), firstStart: Math.round(x.first), idleTail: Math.round(wall - x.last), gap: Math.round(x.gap), shards: x.shards, shardMs: x.shardMs, probe: x.probe })) });
+         for (const s of all) {
+           if (s.loaded === runId) s.ep.post({ t: 'drop', runId });
+           s.busy = null;
+@@ -86,6 +91,7 @@ export function createPool(opts: PoolOptions): Executor {
+           slot.loaded = runId;
+         }
+         slot.busy = sh;
++        { const k = all.indexOf(slot); st[k].sent = performance.now(); if (st[k].first < 0) st[k].first = st[k].sent - T0; if (st[k].replied >= 0) st[k].gap += st[k].sent - st[k].replied; }
+         slot.ep.post({ t: 'shard', runId, shardId: sh.id, option: sh.option, start: sh.start, end: sh.end });
+       };
+ 
+@@ -97,6 +103,7 @@ export function createPool(opts: PoolOptions): Executor {
+           return;
+         }
+         for (const r of msg.results) results[msg.option][r.index] = r;
++        { const k = all.indexOf(slot); const now = performance.now(); st[k].busy += now - st[k].sent; st[k].last = now - T0; st[k].replied = now; st[k].shards += 1; st[k].shardMs.push(Math.round(now - st[k].sent)); const m = msg as unknown as { probe?: unknown }; if (m.probe) st[k].probe = m.probe; }
+         slot.busy = null;
+         done += 1;
+         progress?.(done, shards.length, results);
+diff --git a/web/packages/whatif/scripts/e2e-ai.ts b/web/packages/whatif/scripts/e2e-ai.ts
+index 85f4e64a8..fe8aff896 100644
+--- a/web/packages/whatif/scripts/e2e-ai.ts
++++ b/web/packages/whatif/scripts/e2e-ai.ts
+@@ -139,6 +139,11 @@ try {
+   check(vpCells.every((t) => /[+\u2212-]?\d+\.\d[+\u2212-]\d+\.\d…[+\u2212-]\d+\.\d/.test(t ?? '')), `per-option VP margin with its 95% CI: ${JSON.stringify(vpCells)}`);
+   const rateLine = (await page.locator('#whatif-rate').textContent()) ?? '';
+   check(/last run \d+\.\d play-outs\/s \((full game|to round \d)\) · this run ≈ \d+ s/.test(rateLine), `speed + estimate under the Run row: "${rateLine}"`);
++  const poolStats = await page.evaluate<unknown>('JSON.stringify(globalThis.__poolStats ?? null)');
++  process.stdout.write(`POOLSTATS ${poolStats}\n`);
++  const lastBranch = await page.evaluate<string>('JSON.stringify(globalThis.__lastBranch ?? null)');
++  writeFileSync(join(out, 'last-branch.json'), lastBranch);
++  writeFileSync(join(out, 'last-results.json'), await page.evaluate<string>('JSON.stringify((globalThis.__lastReport?.options ?? []).map((o) => o.results ?? null))'));
+   summary = { n: N, workers: WORKERS, horizon: HORIZON === '' ? 'full' : Number(HORIZON), paired, source: SOURCE, seconds: ms / 1000, playouts: total, playoutsPerSecond: rate, perWorker: rate / WORKERS, rows, stops };
+   check(rows.length === 3, `3 x ${N} AI play-outs (horizon ${HORIZON === '' ? 'full game' : `round ${HORIZON}`}) in ${(ms / 1000).toFixed(1)} s with ${WORKERS} workers: ${rate.toFixed(2)} play-outs/s (${(rate / WORKERS).toFixed(2)} per worker)`);
+   process.stdout.write(`rows: ${JSON.stringify(rows)}\nstops: ${JSON.stringify(stops)}\n`);
+diff --git a/web/packages/whatif/src/controller.ts b/web/packages/whatif/src/controller.ts
+index c60f2ab83..75315ae45 100644
+--- a/web/packages/whatif/src/controller.ts
++++ b/web/packages/whatif/src/controller.ts
+@@ -237,6 +237,8 @@ ${luck}
+     message = '';
+     render();
+     const ex = executor;
++    // SCRATCH PROBE: the exact branch for a Node re-run.
++    (globalThis as unknown as { __lastBranch?: unknown }).__lastBranch = { state: r.state, choices, startPhase: source().startPhase, scenarioRef: o.scenarioRef, policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec, n: st.n, seedBase: seedBase(), untilRound: horizon() ?? undefined, baseline };
+     runPromise = branch(r.state, choices, {
+       startPhase: source().startPhase,
+       scenario: o.scenarioRef,
+@@ -255,6 +257,7 @@ ${luck}
+       },
+     }).then(
+       (rep) => {
++        (globalThis as unknown as { __lastReport?: unknown }).__lastReport = rep; // SCRATCH PROBE
+         if (running === null) return; // cancelled
+         lastMs = now() - started;
+         lastKind = kind;
