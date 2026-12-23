@@ -580,3 +580,28 @@ test("an open stratagem window holds the turn over an earlier human decision of 
   assert.equal(room.submit(2, { type: 'RESOLVE_BEACON_UNIT', player: 2, unit_id: 'U_BOYZ_A' }).ok, true);
   assert.equal(room.state.meta?.beacon, 'U_BOYZ_A');
 });
+
+test("the opponent's reactive Normal move holds the turn while it is open (Z3: SWIFT AS THE EAGLE in P1's Movement)", () => {
+  // the reactive move's owner may act in the opponent's turn (MovementPhase.allows_cross_turn_action, the engine's
+  // movementAllowsCrossTurnAction); USE_SWIFT stands for the window answer that sets the move up
+  const mv: PhaseHandler & { allowsCrossTurnAction(c: unknown, s: State, a: Dict): boolean } = {
+    phase: Phase.MOVEMENT,
+    actionTypes: new Set(['USE_SWIFT', 'CONFIRM_UNIT_MOVE']),
+    validate: () => ({ valid: true }),
+    allowsCrossTurnAction: (_c, s, a) => a.type === 'USE_SWIFT' || Number(s.phase_state?.movement?._reactive_move_owner ?? 0) === Number(a.player),
+    process: (_ctx, _state, a: Action) => (a.type === 'USE_SWIFT'
+      ? { success: true, changes: [{ op: 'set', path: 'phase_state.movement._reactive_move_owner', value: 2 }] }
+      : { success: true, changes: [{ op: 'set', path: 'phase_state.movement._reactive_move_owner', value: 0 }] }),
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([mv]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.MOVEMENT, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { movement: { _reactive_move_owner: 0 } } };
+  const room = Room.create({ room: 'swift', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(room.submit(2, { type: 'USE_SWIFT', player: 2 }).ok, true);
+  assert.equal(room.waitingOn(), 2, "P2's reactive move: the room (and the hot-seat cover) waits on P2");
+  assert.equal(room.submit(2, { type: 'CONFIRM_UNIT_MOVE', player: 2 }).ok, true);
+  assert.equal(room.waitingOn(), 1, 'move confirmed: back to the active player');
+  // the active player's own move sets the same field: no change
+  room.state.phase_state.movement._reactive_move_owner = 1;
+  assert.equal(room.waitingOn(), 1);
+});
