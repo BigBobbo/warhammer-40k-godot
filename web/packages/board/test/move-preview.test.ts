@@ -8,7 +8,7 @@ import type { LiveSession } from '../src/index.ts';
 import { movePreview, movePreviewSvg, nearBoardEdge, PX_PER_INCH } from '../src/move-preview.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 const U = 'U_CUSTODIAN_GUARD_B';
 
 function setup(): { s: LiveSession; ms: { state: Dict; ctx: LiveSession['ctx'] }; m: Dict } {

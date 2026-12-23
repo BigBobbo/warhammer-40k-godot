@@ -64,6 +64,7 @@ const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?u
 const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  ...(import.meta.glob('../../../../40k/tests/saves/shw_walker_11e.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
 };
 const ARMY_TABLES_URL = new URL('../../engine/src/data/generated/army-40kdc.json', import.meta.url);
 
@@ -117,13 +118,31 @@ async function runSave(name: string): Promise<void> {
   $('replay-controls').hidden = true;
   const url = Object.entries(SAVE_URLS).find(([p]) => p.endsWith(`/${name}.w40ksave`))?.[1];
   if (!url) throw new Error(`no test save ${name}`);
-  const r = loadSave(await saveText(url)) as { ok: boolean; error?: string; state?: { [k: string]: any } };
+  const r = loadSave(await saveText(url)) as { ok: boolean; error?: string; state?: flows.Dict };
   if (!r.ok || !r.state) throw new Error(`load ${name}: ${r.error}`);
   const entry = r.state;
   const phase = params.has('phase') ? Number(params.get('phase')) : null;
   if (phase !== null) entry.meta.phase = phase;
-  const session = liveSessionFromRecipe(await loadTables(), { entry, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human', prologue: phase !== null ? 'start' : 'reenter' });
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}`;
+  const tables = await loadTables();
+  const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: phase !== null ? ('start' as const) : ('reenter' as const) });
+  // &detachments=P:Name|Name — TEST SETUP (an army-list edit): P's list gains these detachments and their stratagems
+  // (flows.addDetachments), for a save whose recorded army lacks the card under test (e.g. 1:Dread Host)
+  // &place=UNIT:dx,dy — TEST SETUP (a constructed position): UNIT's models translated by (dx, dy) px before the game
+  // starts, for a card whose trigger the recorded boards never reach (e.g. GOADED INTO ACTION: a BEAST SNAGGA unit shot)
+  const place = params.get('place');
+  if (place) {
+    const [uid, d] = place.split(':');
+    const [dx, dy] = d.split(',').map(Number);
+    for (const m of entry.units?.[uid]?.models ?? []) if (m.position) { m.position.x += dx; m.position.y += dy; }
+  }
+  const det = params.get('detachments');
+  if (det) {
+    const [p, names] = det.split(':');
+    const probe = liveSessionFromRecipe(tables, recipe(structuredClone(entry)));
+    flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
+  }
+  const session = liveSessionFromRecipe(tables, recipe(entry));
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
   $('label').textContent = label;
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };

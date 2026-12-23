@@ -41,6 +41,7 @@ import { createContext, PhaseRegistry } from '../src/core/index.ts';
 import { applyChanges, cloneValue } from '../src/core/diff.ts';
 import type { Change } from '../src/core/diff.ts';
 import { Tx } from '../src/core/tx.ts';
+import { withGameLogSink } from '../src/core/game-log.ts';
 import { loadSave } from '../src/state/serializer.ts';
 import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { REPO_ROOT, GENERATED_DIR } from '../src/data/build.ts';
@@ -805,6 +806,11 @@ test('20. Hammer Blow', () => {
   const c = { phase: 'fight', unit_id: 'U_WULFEN_WITH_STORM_SHIELDS_A', hit_unit_ids: ['U_DEFF_DREAD_A', 'U_BOYZ_B'] };
   assert.deepEqual(secondaryIds(offer(1, 'unit_has_fought', c, 'hammer_blow'), 'U_WULFEN_WITH_STORM_SHIELDS_A'), ['U_DEFF_DREAD_A'], 'MONSTER/VEHICLE units hit only');
   assert.ok((ctx.codex.concat('unit_has_fought_entries', E(), 'U_WULFEN_WITH_STORM_SHIELDS_A', ['U_DEFF_DREAD_A']) as unknown[]).length > 0 && (ctx.codex.concat('unit_has_fought_entries', E(), 'U_WULFEN_WITH_STORM_SHIELDS_A', ['U_BOYZ_B']) as unknown[]).length === 0, 'FightPhase entry only with a MONSTER/VEHICLE hit');
+  // Godot's static offers_suppressed (SWAbilities11e.gd:1582 / :1290) = ctx.settings.offersSuppressed: no entry, no card
+  ctx.settings.offersSuppressed = true;
+  assert.deepEqual(ctx.codex.concat('unit_has_fought_entries', E(), 'U_WULFEN_WITH_STORM_SHIELDS_A', ['U_DEFF_DREAD_A']), [], 'offers suppressed: no FightPhase entry');
+  assert.equal(Object.keys(offer(1, 'unit_has_fought', c, 'hammer_blow')).length, 0, 'offers suppressed: no card');
+  ctx.settings.offersSuppressed = false;
   phase(P_FIGHT, 2);
   assert.ok(Object.keys(offer(1, 'unit_has_fought', c, 'hammer_blow')).length > 0, "in the opponent's Fight phase too");
   phase(P_FIGHT, 1);
@@ -912,4 +918,34 @@ test('24. AI scores; get_all_window_offers carries the SW cards', () => {
   assert.ok(offers.some((o) => o.stratagem_id === sid('slayers_oath')), 'get_all_window_offers carries the Space Wolves cards');
   for (const slug of ['high_king_of_fenris', 'predatory_instinct', 'bestial_rage', 'storm_caller']) assert.equal(SW.aiScore(1, sid(slug), 'x', '', {}), 0.0, `AI never spends ${slug}`);
   for (const slug of ['slayers_oath', 'headhunters', 'healing_balms', 'haywire_mine', 'hammer_blow', 'tempests_wrath']) assert.ok(SW.aiScore(1, sid(slug), 'x', '', {}) >= 1.0, `AI uses ${slug}`);
+});
+
+// ---------------------------------------------------------------------------- 25. Game Log
+
+test("25. Game Log: an ability use's log text and the Ancient Tactician discount are Game Log entries (SWCommon.game_log)", () => {
+  const entries = (fn: (tx: Tx) => void): Array<{ player: number; text: string }> => {
+    const tx = new Tx(S);
+    withGameLogSink(tx, () => fn(tx));
+    return tx.events.filter((e) => e.type === 'game_log') as unknown as Array<{ player: number; text: string }>;
+  };
+  // SWAbilities11e.use (:1651-1653): log_info("SWAbilities11e: <log>") + _event_log(player, <log>)
+  fresh(P_MOV, 1, 1);
+  place('U_LOGAN_GRIMNAR_A', 20, 50);
+  reserve('U_BLOOD_CLAWS_A');
+  let res: Dict = {};
+  const hk = entries((tx) => {
+    res = useStratagem(ctx, S, tx, 1, sid('high_king_of_fenris'), 'U_LOGAN_GRIMNAR_A', { phase: 'movement', window_id: 'phase_start', secondary_id: 'U_BLOOD_CLAWS_A' }) as unknown as Dict;
+  });
+  assert.ok(res.success, 'High King resolves');
+  assert.equal(hk.length, 1, `one entry: ${JSON.stringify(hk)}`);
+  assert.equal(hk[0].player, 1);
+  assert.match(hk[0].text, /Blood Claws/, 'the entry names the reserve unit');
+  // record_cp_discount (:855-859): Ancient Tactician on SMOKESCREEN
+  fresh(P_SHOOT, 2);
+  place('U_BJORN_THE_FELL_HANDED_A', 10, 40);
+  const at = entries((tx) => {
+    res = useStratagem(ctx, S, tx, 1, 'smokescreen', 'U_BJORN_THE_FELL_HANDED_A', {}) as unknown as Dict;
+  });
+  assert.ok(res.success, 'SMOKESCREEN on Bjorn');
+  assert.deepEqual(at.filter((e) => e.text.startsWith('Ancient Tactician:')).map((e) => [e.player, e.text]), [[1, 'Ancient Tactician: SMOKESCREEN on Bjorn the Fell-Handed Alpha is -1 CP (once per turn)']]);
 });

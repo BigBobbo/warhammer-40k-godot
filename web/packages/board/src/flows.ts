@@ -25,12 +25,17 @@ import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
-import { buildAttachedAllocationUnit11e, startAllocation } from '@w40k/engine/damage';
+import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
+import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { applyChanges } from '@w40k/engine/core';
+import { isSuperHeavyWalker } from '@w40k/engine/rules';
+import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/engine/weapons';
 
+/** Untyped Godot-shaped JSON (state, bundles, actions) — the board's one JSON type; tests and the demo import it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [key: string]: any };
+export type Dict = { [key: string]: any };
 
 export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
 
@@ -400,6 +405,39 @@ export function shootingHiddenActions(state: Dict, paused: boolean): Set<string>
 
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
+/**
+ * TEST SETUP (an army-list edit, not a rule): add detachments to `player`'s list and load their stratagems — the
+ * ui-kit / Godot tests' withDetachments / _set_detachment, for fixtures whose recorded army lacks a card.
+ */
+export function addDetachments(ctx: EngineContext, state: Dict, player: number, names: readonly string[]): Dict {
+  const f = state.factions?.[String(player)] as { detachment?: string; detachments?: string[] } | undefined;
+  if (!f) throw new Error(`no faction for P${player}`);
+  const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
+  f.detachments = [...own, ...names.filter((d) => !own.includes(d))];
+  applyChanges(state as never, loadAllFactionStratagemsDiffs(ctx, state as never));
+  return state;
+}
+
+/** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
+export function canShwMobileGamble(state: Dict, unitId: string): boolean {
+  const u = state.units?.[unitId];
+  return !!u && Number(state.meta?.edition ?? 11) >= 11 && isSuperHeavyWalker(u);
+}
+
+/**
+ * MovementController._unit_can_turbo_boost -> FactionAbilityManager.unit_can_turbo_boost (Turbo Boostas, the
+ * Speedwaaagh! detachment rule): a SPEED FREEKS or TRUKK unit, not AIRCRAFT, of a Speedwaaagh! player, at 11e
+ * (the same test as engine phases/movement/advance.ts unitCanTurboBoost, which reads it at BEGIN_ADVANCE).
+ */
+export function canTurboBoost(state: Dict, unitId: string): boolean {
+  const u = state.units?.[unitId];
+  if (!u || Number(state.meta?.edition ?? 11) < 11) return false;
+  const owner = Number(u.owner ?? 0);
+  if (owner <= 0 || !playerHasDetachment(state as never, owner, 'Speedwaaagh!')) return false;
+  const kw = ((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase());
+  return !kw.includes('AIRCRAFT') && (kw.includes('SPEED FREEKS') || kw.includes('TRUKK'));
+}
+
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
 export interface SavesBatchPreview {
   targetId: string;
@@ -407,8 +445,12 @@ export interface SavesBatchPreview {
   rolls: number[];
   failed: number;
   casualties: number;
-  /** 'pick': the defender picks casualties; 'done': nothing to choose */
+  /** 'reroll': Command Re-roll offered on a failed die (shooting); 'pick': the defender picks casualties; 'done': nothing to choose */
   step: string;
+  /** step 'reroll': the failed save dice (indices into rolls) a Command Re-roll may take */
+  failedDice: number[];
+  /** the Command Re-roll taken in this preview (decision `reroll`), else null */
+  reroll: { die: number; original: number; new: number } | null;
   /** group id -> casualties to pick there / its locked (pre-wounded) models / its members (virtual model indices) */
   required: { [gid: string]: number };
   locked: { [gid: string]: number[] };
@@ -425,6 +467,8 @@ export interface SavesPreview {
   phase: number;
   defender: number;
   batches: SavesBatchPreview[];
+  /** the re-roll decision this preview was built with: undefined = not yet made, null = Keep Rolls, n = re-roll die n */
+  rerollDecision?: number | null;
 }
 
 /**
@@ -434,7 +478,7 @@ export interface SavesPreview {
  * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
  * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
  */
-export function savesPreview(ctx: EngineContext, state: Dict, seed: number): SavesPreview | null {
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null): SavesPreview | null {
   const phase = Number(state.meta?.phase);
   const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
   if (!Array.isArray(pending) || pending.length === 0) return null;
@@ -445,8 +489,18 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number): Sav
   for (const sd of phase === Phase.SHOOTING ? pending.slice(0, 1) : pending) {
     const targetId = String(sd.target_unit_id ?? '');
     const defender = Number(work.units?.[targetId]?.owner ?? 0);
-    const st = startAllocation(env, sd as never, defender, {}, work, rng, {});
+    // ShootingPhase allocateSavesSummaries offers the save Command Re-roll (AllocationGroupOverlay step 2); the fight does not.
+    const commandRerollAvailable = phase === Phase.SHOOTING && isCommandRerollAvailable(ctx, state as never, defender, targetId).available;
+    const st = startAllocation(env, sd as never, defender, {}, work, rng, { commandRerollAvailable });
     if (!st.session || !st.batch) return null;
+    let batch = st.batch;
+    const failedDice = st.session.step === 'reroll' ? failedRollIndices(batch, st.session.current_rolls) : [];
+    if (st.session.step === 'reroll' && rerollDecision !== undefined) {
+      const r = rerollSave(env, st.session, rerollDecision, work, rng, {});
+      if (!r.batch) return null;
+      batch = r.batch;
+    }
+    const cr = st.session.command_reroll;
     const virt = buildAttachedAllocationUnit11e(env, targetId, work);
     const models: SavesBatchPreview['models'] = {};
     virt.sources.forEach((src, vi) => {
@@ -456,16 +510,20 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number): Sav
     });
     const pick = st.session.pick;
     batches.push({
-      targetId, defender, rolls: [...st.session.current_rolls], failed: Number(st.batch.saves_failed ?? 0), casualties: Number(st.batch.casualties ?? 0), step: st.session.step,
+      targetId, defender, rolls: [...st.session.current_rolls], failed: Number(batch.saves_failed ?? 0), casualties: Number(batch.casualties ?? 0), step: st.session.step,
+      failedDice, reroll: cr ? { die: cr.die_index, original: cr.original, new: cr.new } : null,
       required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
     });
   }
-  return { seed, phase, defender: batches[0]?.defender ?? 0, batches };
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}) };
 }
 
 /** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
 export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
-  const one = (i: number): Dict => (p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {});
+  const one = (i: number): Dict => ({
+    ...(p.batches[i]?.reroll ? { command_reroll: { die_index: p.batches[i].reroll!.die } } : {}),
+    ...(p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {}),
+  });
   if (p.phase === Phase.FIGHT) return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, allocations: p.batches.map((_b, i) => one(i)) } };
   return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, ...one(0) } };
 }
@@ -818,10 +876,12 @@ export function asDispatchable(a: Dict): Dict | null {
 }
 
 /** What a dispatch result asks for next that the available-actions list does not offer: the re-roll prompt (awaiting_reroll), the Epic Challenge prompt (trigger_epic_challenge), ShootingController's sequence dialog (sequential_pause). */
-export function resultFollowUps(result: Dict | undefined, actor: string): Dict[] {
+export function resultFollowUps(result: Dict | undefined, actor: string, state?: Dict): Dict[] {
   if (result?.awaiting_reroll) {
+    // a free ability re-roll (Waaagh!, Swift Onslaught …: MovementPhase _reroll_pending_data.free_ability) costs no CP
+    const free = String(state?.phase_state?.movement?._reroll_pending_data?.free_ability ?? '');
     return [
-      { type: 'USE_COMMAND_REROLL', actor_unit_id: actor, description: 'Use a Command Re-roll (1 CP)' },
+      { type: 'USE_COMMAND_REROLL', actor_unit_id: actor, description: rerollUseLabel(free) },
       { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: actor, description: 'Keep the roll' },
     ];
   }
@@ -896,6 +956,17 @@ const DECISION_LABELS: { [kind: string]: string } = {
   reactive_stratagem: 'Stratagem against the attack?',
 };
 
+/** CommandRerollDialog's accept button: the Command Re-roll (1 CP), or FREE-ABILITY MODE's free re-roll (CommandRerollDialog.gd:13-55). */
+export function rerollUseLabel(freeAbility: string): string {
+  return freeAbility ? `Use ${freeAbility} re-roll (free)` : 'Use a Command Re-roll (1 CP)';
+}
+
+/** The decision's title: decisionLabel, except a free re-roll — "<ability> — Free Re-roll" (CommandRerollDialog.gd:52, :78). */
+export function decisionTitle(d: Decision): string {
+  const free = String(d.data?.roll_context?.free_ability_name ?? '');
+  return d.kind === 'command_reroll' && free ? `${free} — Free Re-roll?` : decisionLabel(d.kind);
+}
+
 export function decisionLabel(kind: string): string {
   return DECISION_LABELS[kind] ?? kind.replace(/_/g, ' ');
 }
@@ -925,6 +996,19 @@ const ANSWERS: { [kind: string]: string[] } = {
   coherency_removal: ['REMOVE_MODEL_FOR_COHERENCY'],
   counter_offensive: ['USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'],
 };
+
+/**
+ * `action` answers decision `d` (one of its answer types, by its player, for its unit when both name one): the prompt
+ * is closed once answered — Godot's dialog closes on its button — even when that answer would still validate (e.g.
+ * DECLINE_COUNTER_OFFENSIVE, whose validation always passes).
+ */
+export function answersDecision(d: Decision, action: Dict): boolean {
+  if (!(ANSWERS[d.kind] ?? []).includes(String(action.type))) return false;
+  if (action.player !== undefined && Number(action.player) !== d.player) return false;
+  const du = d.data?.unit_id;
+  const au = action.unit_id ?? action.actor_unit_id;
+  return du === undefined || au === undefined || String(du) === String(au);
+}
 
 /**
  * Decisions whose answers carry a choice from the event's data (Godot's dialog
@@ -1012,7 +1096,7 @@ export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, avail
     return a;
   });
   const label = (t: string): string =>
-    t === 'USE_COMMAND_REROLL' ? 'Use a Command Re-roll (1 CP)' : t === 'DECLINE_COMMAND_REROLL' ? 'Keep the roll' : t === 'ALLOCATE_SAVES' ? 'Roll saves' : /^(USE|CONFIRM|RESOLVE)_/.test(t) ? 'Yes' : /^(DECLINE|SKIP)_/.test(t) ? 'No' : t.replace(/_/g, ' ').toLowerCase();
+    t === 'USE_COMMAND_REROLL' ? rerollUseLabel(String(d.data?.roll_context?.free_ability_name ?? '')) : t === 'DECLINE_COMMAND_REROLL' ? 'Keep the roll' : t === 'ALLOCATE_SAVES' ? 'Roll saves' : /^(USE|CONFIRM|RESOLVE)_/.test(t) ? 'Yes' : /^(DECLINE|SKIP)_/.test(t) ? 'No' : t.replace(/_/g, ' ').toLowerCase();
   return [...fromList, ...built].map((a) => ({ ...a, description: label(String(a.type)) })).filter((a) => {
     try {
       return validate(a).valid;

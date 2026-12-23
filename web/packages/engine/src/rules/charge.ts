@@ -197,6 +197,14 @@ export function chargeMinDistanceToTarget(unitId: string, targetId: string, boar
   for (const tm of modelsOf(target)) if (alive(tm)) tms.push(boundedPx(tm));
   const ums: BoundedPx[] = [];
   for (const model of chargeUnitModels(unitId, board)) if (alive(model)) ums.push(boundedPx(model));
+  return chargeMinDistancePrepared(ums, tms);
+}
+
+/**
+ * chargeMinDistanceToTarget over prepared lists: `ums` the charger group's alive models, `tms` the
+ * target's alive models, both boundedPx (a caller enumerating many pairs prepares each list once).
+ */
+export function chargeMinDistancePrepared(ums: readonly BoundedPx[], tms: readonly BoundedPx[]): number {
   // distIn(model, tm) = modelDistancePxPrepared / PX_PER_INCH. The minimum is order-free, so the pair with
   // the smallest lower bound is measured first; then every pair surely past the running minimum is skipped.
   let best = -1;
