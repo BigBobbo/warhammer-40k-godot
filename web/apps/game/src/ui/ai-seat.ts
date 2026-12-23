@@ -314,7 +314,8 @@ export class WorkerAiSeat {
     this.o = o;
     this.worker = o.makeWorker?.() ?? new Worker(new URL('./ai-worker.ts', import.meta.url), { type: 'module', name: `ai-seat-${o.seat}` });
     this.worker.addEventListener('message', (ev: MessageEvent) => {
-      const m = ev.data as { t?: string; msg?: { t?: string } & Dict; status?: AiSeatStatus; line?: string };
+      // typed message (works with the app's Dict = { [key: string]: unknown } too)
+      const m = ev.data as { t?: string; msg?: { t?: string } & Dict; status?: AiSeatStatus; line?: unknown };
       if (this.stopped) return;
       if (m.t === 'send') {
         const t = String(m.msg?.t ?? '');
