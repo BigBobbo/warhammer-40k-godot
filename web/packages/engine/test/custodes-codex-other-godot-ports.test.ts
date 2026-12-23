@@ -184,3 +184,30 @@ test('fixture tests/saves/cus11e_vbd_pretrigger (Godot-built by tests/helpers/ge
   assert.ok(lines.includes('[CustodesCodexOther] ' + text), 'the module log line is unchanged');
   assert.ok(!lines.some((l) => l.startsWith('[GameEventLog')), 'one logger line per _log (no second GameEventLog line)');
 });
+
+test('fixture tests/saves/cus11e_fury_pretrigger (Godot-built by tests/helpers/gen_cus11e_fury_fixture.gd): entered at CHARGE like the board demo (?save=…&phase=9), the Allarus declare a charge and FURY OF THE EMPEROR is offered and used (+2)', () => {
+  const ctx = createContext({ registry: engineRegistry(), data: nodeEngineData(), codex: registerCodexModules(), hooks: missionCoreHooks(), seeds: new SeedSource({ testModeSeed: 7 }), seats: { isAi: () => false, networked: false }, settings: { offersSuppressed: false, disableVehicleCollision: false, autoAllocateWounds: true } });
+  ctx.stratagemRules = liveStratagemRules(ctx);
+  const r = loadSave(readFileSync(new URL('tests/saves/cus11e_fury_pretrigger.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  const s = r.state as Dict;
+  const st = s as State;
+  const FURY = 'faction_ac_lions_of_the_emperor_fury_of_the_emperor';
+  assert.equal(s.factions['1'].detachment, 'Lions of the Emperor');
+  assert.ok((s.stratagem_manager?.player_faction_stratagems?.['1'] ?? []).includes(FURY), 'the save carries P1 Lions of the Emperor stratagem ids');
+  assert.equal(s.units.U_ALLARUS_CUSTODIANS_A.flags.arrived_from_reserves, true);
+  s.meta.phase = Phase.CHARGE;
+  assert.ok(startPhase(ctx, st).success !== false);
+  declineUntil(ctx, st, '__none__');
+  const dec = dispatch(ctx, st, { type: 'DECLARE_CHARGE', actor_unit_id: 'U_ALLARUS_CUSTODIANS_A', player: 1, payload: { target_unit_ids: ['U_NOBZ_A'] } } as Action);
+  assert.ok(dec.success, dec.error);
+  const pend = getPendingStratagemWindow(st) as Dict;
+  assert.ok(pend.window_id === 'unit_declares_charge' && Number(pend.player) === 1, `unit_declares_charge for P1 (${pend.window_id})`);
+  const offer = (pend.offers as Dict[]).find((o) => o.stratagem_id === FURY);
+  assert.deepEqual(((offer?.targets ?? []) as Dict[]).map((t) => t.unit_id), ['U_ALLARUS_CUSTODIANS_A'], 'FURY on the Allarus (Godot generator: the same)');
+  const cp0 = Number(s.players['1'].cp);
+  const use = dispatch(ctx, st, { type: 'USE_WINDOW_STRATAGEM', player: 1, window_id: 'unit_declares_charge', stratagem_id: FURY, target_unit_id: 'U_ALLARUS_CUSTODIANS_A', context: {} } as Action);
+  assert.ok(use.success && Number(s.players['1'].cp) === cp0 - 1, `USE -1 CP (${use.error ?? ''})`);
+  assert.equal(Number(s.units.U_ALLARUS_CUSTODIANS_A.flags.cus11e_fury_of_the_emperor), 2, 'the +2 charge flag');
+  assert.deepEqual(use.events.filter((e) => e.type === 'game_log').map((e) => (e as Dict).player), [1], 'one Game Log entry, for P1');
+});
