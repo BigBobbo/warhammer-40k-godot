@@ -197,11 +197,22 @@ function processFightActionInner(rt: FightRt, action: Dict): F.Result {
   }
 }
 
-/** USE_STRATAGEM (fight-phase active stratagems; for the submitting player, SOAK-2). */
+/**
+ * USE_STRATAGEM (fight-phase active stratagems; for the submitting player, SOAK-2). Two Godot paths reach the use:
+ * - the AI's USE_STRATAGEM through FightPhase._process_use_stratagem (FightPhase.gd:6329), which calls
+ *   StratagemManager.use_stratagem(player, id, target) WITHOUT the action's context (GODOT DEFECT Y6-12: an AI
+ *   choice such as FIGHT PROPPA's chosen_ability is dropped);
+ * - a human's Stratagem-panel use (Main._on_stratagem_panel_use_requested and its prompts, e.g. _prompt_fight_proppa /
+ *   _prompt_push_it_stratagem), which calls use_stratagem(player, id, target, context) itself, outside the phase.
+ * The web's panel sends that use as this action, so the context is forwarded for a human seat and dropped for an AI
+ * seat, as in Godot. (No recorded Godot USE_STRATAGEM carries a context: 453 actions over 216 bundles.)
+ */
 function processUseStratagem(rt: FightRt, action: Dict): F.Result {
   const sid = String(get(action, 'stratagem_id', ''));
   const player = Math.trunc(Number(get(action, 'player', rt.currentPlayer())));
-  const r = useStratagem(rt.ctx, rt.state, rt.tx, player, sid, String(get(action, 'target_unit_id', '')));
+  const raw = get(action, 'context', null);
+  const context = !rt.ctx.seats.isAi(player) && raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Dict) : {};
+  const r = useStratagem(rt.ctx, rt.state, rt.tx, player, sid, String(get(action, 'target_unit_id', '')), context);
   if (!r.success) return F.createResult(false, [], String(get(r, 'error', 'Stratagem use failed')));
   rt.debug(() => `FightPhase: Stratagem ${String(get(r, 'stratagem_name', sid))} used (target=${String(get(action, 'target_unit_id', ''))})`);
   return F.createResult(true, (r.diffs ?? []) as Change[], '', { log_text: `Used ${String(get(r, 'stratagem_name', sid))}` });
