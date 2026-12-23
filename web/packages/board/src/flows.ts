@@ -482,8 +482,16 @@ export function shootingStagePause(ctx: EngineContext, state: Dict): ShootingSta
 export function shootingHiddenActions(state: Dict, paused: boolean): Set<string> {
   if (Number(state.meta?.phase) !== Phase.SHOOTING) return new Set();
   if (paused) return STAGED_PAUSE_HIDES;
-  const mode = String(state.phase_state?.shooting?.resolution_state?.mode ?? '');
-  return mode === 'sequential' || mode === 'sequential_staged' ? new Set(['RESOLVE_SHOOTING']) : new Set();
+  // Godot's ShootingController has no RESOLVE_SHOOTING button (only the AI sends it; Y4-16 / Y4-13): hidden while a
+  // weapon sequence is under way (sequential / sequential_staged / fast) and at the single-weapon miss pause
+  // (resolution_state.phase awaiting_confirmation, Y4-14), where the engine (Godot-faithful) would accept it and
+  // re-roll the attack, and while the weapon order is asked (phase awaiting_weapon_order: Godot's WeaponOrderDialog is
+  // modal; the board shows its prompt). AI4's UI-first e2e pressed it there again and again: each press resolved
+  // the Caladius Grav-tank's / Telemon's weapons once more.
+  const rs = state.phase_state?.shooting?.resolution_state ?? {};
+  const mode = String(rs.mode ?? '');
+  const rsPhase = String(rs.phase ?? '');
+  return mode === 'sequential' || mode === 'sequential_staged' || mode === 'fast' || rsPhase === 'awaiting_confirmation' || rsPhase === 'awaiting_weapon_order' ? new Set(['RESOLVE_SHOOTING']) : new Set();
 }
 
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
