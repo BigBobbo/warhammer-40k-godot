@@ -26,6 +26,7 @@ import { activePlayer, gameEndHandled } from './queries.ts';
 import type { Action, EngineContext, ProcessResult, State } from './registry.ts';
 import { onActionTaken } from './turn-order.ts';
 import { Tx } from './tx.ts';
+import { withGameLogSink } from './game-log.ts';
 import type { AppliedBatch, TxObserver } from './tx.ts';
 
 export type DispatchFailure =
@@ -84,56 +85,58 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
 function dispatchRun(ctx: EngineContext, state: State, action: Action, opts: DispatchOptions = {}): DispatchResult {
   trackState(state);
   const tx = new Tx(state, opts.observer);
-  const phase = Number(state.meta.phase);
-  const type = String(action.type ?? '');
-  const handler = ctx.registry.get(phase);
-  if (handler === undefined) {
-    return finish(tx, { success: false, failure: 'no_handler', phase, error: `no handler for phase ${phase}` });
-  }
-  if (!handler.actionTypes.has(type)) {
-    return finish(tx, { success: false, failure: 'unported_action', phase, error: `action ${type} is not ported for phase ${phase}` });
-  }
-  const validation = handler.validate(ctx, state, action);
-  if (!validation.valid) {
-    const errors = validation.errors ?? [];
-    return finish(tx, { success: false, failure: 'invalid', phase, error: errors.length > 0 ? errors.join(', ') : validation.reason ?? 'Action not allowed', errors });
-  }
+  return withGameLogSink(tx, () => {
+    const phase = Number(state.meta.phase);
+    const type = String(action.type ?? '');
+    const handler = ctx.registry.get(phase);
+    if (handler === undefined) {
+      return finish(tx, { success: false, failure: 'no_handler', phase, error: `no handler for phase ${phase}` });
+    }
+    if (!handler.actionTypes.has(type)) {
+      return finish(tx, { success: false, failure: 'unported_action', phase, error: `action ${type} is not ported for phase ${phase}` });
+    }
+    const validation = handler.validate(ctx, state, action);
+    if (!validation.valid) {
+      const errors = validation.errors ?? [];
+      return finish(tx, { success: false, failure: 'invalid', phase, error: errors.length > 0 ? errors.join(', ') : validation.reason ?? 'Action not allowed', errors });
+    }
 
-  const result = handler.process(ctx, state, action, tx);
-  const { changes, ...rest } = result;
-  if (!result.success) {
-    return finish(tx, { success: false, failure: 'failed', phase, error: result.error, errors: result.errors, result: rest });
-  }
-  // A handler that emitted phase_completed inside process_action (END_DEPLOYMENT,
-  // END_SCOUT_PHASE, ...) already ran the transition: Godot disconnected the
-  // outgoing phase's action_taken on exit, so the action is applied but never
-  // recorded (no phase_log entry, no TurnManager, no bundle hash point).
-  const leftPhase = Number(state.meta.phase) !== phase;
-  tx.apply('result', changes);
-  tx.apply('action_hook', ctx.hooks.onActionApplied?.(ctx, state, phase, tx) || null);
+    const result = handler.process(ctx, state, action, tx);
+    const { changes, ...rest } = result;
+    if (!result.success) {
+      return finish(tx, { success: false, failure: 'failed', phase, error: result.error, errors: result.errors, result: rest });
+    }
+    // A handler that emitted phase_completed inside process_action (END_DEPLOYMENT,
+    // END_SCOUT_PHASE, ...) already ran the transition: Godot disconnected the
+    // outgoing phase's action_taken on exit, so the action is applied but never
+    // recorded (no phase_log entry, no TurnManager, no bundle hash point).
+    const leftPhase = Number(state.meta.phase) !== phase;
+    tx.apply('result', changes);
+    tx.apply('action_hook', ctx.hooks.onActionApplied?.(ctx, state, phase, tx) || null);
 
-  const recorded: Action = { ...action };
-  if (typeof result.log_text === 'string' && result.log_text !== '') recorded._log_text = result.log_text;
-  if (!Object.prototype.hasOwnProperty.call(recorded, 'player')) recorded.player = activePlayer(state);
+    const recorded: Action = { ...action };
+    if (typeof result.log_text === 'string' && result.log_text !== '') recorded._log_text = result.log_text;
+    if (!Object.prototype.hasOwnProperty.call(recorded, 'player')) recorded.player = activePlayer(state);
 
-  // action_taken -> PhaseManager._on_phase_action_taken (skipped once the core ran the game end)
-  if (!gameEndHandled(state) && !leftPhase) {
-    addActionToPhaseLog(state, tx, recorded);
-    tx.emit({ type: 'action_taken', actionType: type, player: Number(recorded.player), phase });
-    onActionTaken(ctx, state, tx, recorded);
-    tx.observer.actionTaken?.(state, recorded);
-  } else {
-    // BasePhase still emits action_taken; only an observer on the phase instance hears it.
-    tx.observer.unroutedActionTaken?.(state, recorded);
-  }
+    // action_taken -> PhaseManager._on_phase_action_taken (skipped once the core ran the game end)
+    if (!gameEndHandled(state) && !leftPhase) {
+      addActionToPhaseLog(state, tx, recorded);
+      tx.emit({ type: 'action_taken', actionType: type, player: Number(recorded.player), phase });
+      onActionTaken(ctx, state, tx, recorded);
+      tx.observer.actionTaken?.(state, recorded);
+    } else {
+      // BasePhase still emits action_taken; only an observer on the phase instance hears it.
+      tx.observer.unroutedActionTaken?.(state, recorded);
+    }
 
-  // Completion check, only if the action did not already move the game to another phase.
-  if (Number(state.meta.phase) === phase && handler.shouldComplete?.(ctx, state)) completePhase(ctx, state, tx);
-  // The phase's execute_action override, after BasePhase.execute_action returned (kill scan).
-  handler.afterAction?.(ctx, state, action, tx);
-  runDeferredCompletions(ctx, state, tx);
+    // Completion check, only if the action did not already move the game to another phase.
+    if (Number(state.meta.phase) === phase && handler.shouldComplete?.(ctx, state)) completePhase(ctx, state, tx);
+    // The phase's execute_action override, after BasePhase.execute_action returned (kill scan).
+    handler.afterAction?.(ctx, state, action, tx);
+    runDeferredCompletions(ctx, state, tx);
 
-  return finish(tx, { success: true, phase, action: recorded, result: rest });
+    return finish(tx, { success: true, phase, action: recorded, result: rest });
+  });
 }
 
 /**
@@ -154,10 +157,12 @@ export function endOfFrame(ctx: EngineContext, state: State, opts: DispatchOptio
 
 function endOfFrameRun(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
   const tx = new Tx(state, opts.observer);
-  const phase = Number(state.meta.phase);
-  ctx.registry.get(phase)?.endOfFrame?.(ctx, state, tx);
-  runDeferredCompletions(ctx, state, tx);
-  return finish(tx, { success: true, phase });
+  return withGameLogSink(tx, () => {
+    const phase = Number(state.meta.phase);
+    ctx.registry.get(phase)?.endOfFrame?.(ctx, state, tx);
+    runDeferredCompletions(ctx, state, tx);
+    return finish(tx, { success: true, phase });
+  });
 }
 
 /** Start play in meta.phase (new game, or a loaded save): the phase is entered without an exit step. */
@@ -173,10 +178,12 @@ export function startPhase(ctx: EngineContext, state: State, opts: DispatchOptio
 function startPhaseRun(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
   trackState(state);
   const tx = new Tx(state, opts.observer);
-  const phase = Number(state.meta.phase);
-  enterPhase(ctx, state, tx, phase);
-  runDeferredCompletions(ctx, state, tx);
-  return finish(tx, { success: true, phase });
+  return withGameLogSink(tx, () => {
+    const phase = Number(state.meta.phase);
+    enterPhase(ctx, state, tx, phase);
+    runDeferredCompletions(ctx, state, tx);
+    return finish(tx, { success: true, phase });
+  });
 }
 
 /** Undo one dispatch (its reverse ops, back to front). Undo several by undoing the newest first. */
