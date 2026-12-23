@@ -54,6 +54,26 @@ export interface HelperRun {
   phaseProperty(name: string): unknown;
   /** The phase instance host object (PhaseManager.get_current_phase_instance()). */
   phaseObject(): HostObject;
+  /** AIDecisionMaker._compute_charge_move, injected (ScenarioUiHooks.chargeMove; the engine cannot import @w40k/ai). */
+  chargeMove?: ChargeMoveHook;
+}
+
+export type ChargeMoveHook = (ctx: EngineContext, snapshot: State, unitId: string, rolled: number, targets: string[], player: number, actionType: string) => Dict;
+
+/**
+ * AIDecisionMaker (the autoload and res://scripts/AIDecisionMaker.gd): only the static _compute_charge_move(snapshot,
+ * unit_id, rolled, targets, player, action_type = "APPLY_CHARGE_MOVE") the scenarios use for the charge tools' move.
+ */
+export function aiDecisionMakerHost(run: Pick<HelperRun, 'ctx' | 'chargeMove'>): HostObject {
+  return {
+    __host: 'AIDecisionMaker',
+    getMember: (n) => { throw new UnsupportedScript(`AIDecisionMaker.${n}`); },
+    callMethod: (n, a) => {
+      if (n !== '_compute_charge_move') throw new UnsupportedScript(`AIDecisionMaker.${n}()`);
+      if (!run.chargeMove) throw new UnsupportedScript('AIDecisionMaker._compute_charge_move: no AI charge-move solver injected (run-all injects @w40k/ai/move/charge-move)');
+      return run.chargeMove(run.ctx, a[0] as State, String(a[1]), Number(a[2]), ((a[3] ?? []) as unknown[]).map(String), Number(a[4]), a.length > 5 ? String(a[5]) : 'APPLY_CHARGE_MOVE');
+    },
+  };
 }
 
 const PX = 40.0;
@@ -509,6 +529,7 @@ export const HELPERS: { readonly [file: string]: HelperSpec } = {
 
 /** Codex scripts the setup scripts load for one static call (Y2 batch 3): path -> methods ported. */
 const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
+  'res://scripts/AIDecisionMaker.gd': { methods: new Set(['_compute_charge_move']), make: (run) => aiDecisionMakerHost(run) },
   // CustodesCodex11e.gd: its read queries (custodesCodexHost).
   'res://scripts/codex/custodes/CustodesCodex11e.gd': { methods: new Set(CUSTODES_CODEX_METHODS), make: (run) => custodesCodexHost(run) },
   // CustodesKatah.is_readied(unit_id): the unit (or its attached group) carries cus11e_readied.

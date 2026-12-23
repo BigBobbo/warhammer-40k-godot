@@ -21251,9 +21251,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 29,
+  "asserts": 13,
   "dropped": [
    {
     "index": 1,
@@ -21419,13 +21419,53 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nvar roll = {}\nfor d in H.phase().dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"source\", \"\")) == \"SELFLESS SERVICE\":\n\t\troll = d\nvar mv: Dictionary = load(\"res://scripts/AIDecisionMaker.gd\")._compute_charge_move(GameState.create_snapshot(), \"U_WITCHSEEKERS_A\", int(roll.total), [\"U_GRETCHIN_C\"], 2, \"APPLY_HEROIC_INTERVENTION_MOVE\")\nmv[\"player\"] = 2\nvar r = H.phase().execute_action(mv)\nprint(\"[cus11e selfless] move \", r.get(\"success\", false), \" \", r.get(\"error\", \"\"))\nreturn r.get(\"success\", false)",
+    "comment": "the charge move (the action the charge panel's Confirm sends)",
+    "equals": true,
+    "_i": 29
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_WITCHSEEKERS_A\", \"charged_this_turn\")",
+    "equals": true,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_WITCHSEEKERS_A\", \"fights_first\")",
+    "equals": true,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn RulesEngine.is_unit_engaged(\"U_WITCHSEEKERS_A\", GameState.state)",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 34,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 35
    }
-  ],
-  "cut": {
-   "index": 29,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_shield_of_honour",
@@ -42278,10 +42318,41 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 5,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -42357,13 +42428,77 @@
     "equals": true,
     "comment": "decline re-rolls (not under test); the 2D6 is enough for the 3.5\" gap",
     "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar dist = int(ph.pending_charges[\"U_WARBOSS_IN_MEGA_ARMOUR_A\"][\"distance\"])\nvar mv = AIDecisionMaker._compute_charge_move(GameState.create_snapshot(), \"U_WARBOSS_IN_MEGA_ARMOUR_A\", dist, [\"U_CUSTODIAN_GUARD_B\"], 1)\nif str(mv.get(\"type\", \"\")) != \"APPLY_CHARGE_MOVE\":\n\treturn \"NO_MOVE\"\nmv[\"player\"] = 1\nvar r = NetworkIntegration.route_action(mv)\nreturn r.get(\"success\", false)",
+    "multiline": true,
+    "equals": true,
+    "comment": "the APPLY_CHARGE_MOVE the charge tools send (engine charge-move solver)",
+    "_i": 10
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.check_units_in_engagement_range(GameState.get_unit(\"U_WARBOSS_IN_MEGA_ARMOUR_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_B\"), GameState.state)",
+    "equals": true,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_ended_charge_move",
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 15
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_krushin_impetus/Buttons/Use_ork11e_ab_krushin_impetus_U_WARBOSS_IN_MEGA_ARMOUR_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 23,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 25
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 29
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches AIDecisionMaker), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_kunnin_infiltrator",
@@ -43198,10 +43333,21 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 4,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 14,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -43269,13 +43415,38 @@
     "equals": true,
     "comment": "decline re-rolls (not under test); the 2D6 is enough for the 3.5\" gap",
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar dist = int(ph.pending_charges[\"U_BEAST_SNAGGA_BOYZ_B\"][\"distance\"])\nvar mv = AIDecisionMaker._compute_charge_move(GameState.create_snapshot(), \"U_BEAST_SNAGGA_BOYZ_B\", dist, [\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"], 1)\nif str(mv.get(\"type\", \"\")) != \"APPLY_CHARGE_MOVE\":\n\treturn \"NO_MOVE\"\nmv[\"player\"] = 1\nvar r = NetworkIntegration.route_action(mv)\nreturn r.get(\"success\", false)",
+    "multiline": true,
+    "equals": true,
+    "comment": "the APPLY_CHARGE_MOVE the charge tools send (engine charge-move solver)",
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.check_units_in_engagement_range(GameState.get_unit(\"U_BEAST_SNAGGA_BOYZ_B\"), GameState.get_unit(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"), GameState.state)",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "execute_script",
-   "why": "UI script (reaches AIDecisionMaker), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_pulsa_rokkit",
@@ -54787,13 +54958,33 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 8,
+  "keptSteps": 28,
+  "asserts": 20,
   "dropped": [
    {
     "index": 5,
     "act": "execute_script",
     "why": "known UI script: close every popup window: no engine effect"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -54884,12 +55075,109 @@
     "script": "var ph = PhaseManager.get_current_phase_instance()\nif ph.awaiting_ability_reroll:\n\tph.execute_action({\"type\": \"DECLINE_ABILITY_REROLL\", \"actor_unit_id\": \"U_BATTLEWAGON_A\", \"player\": 1})\nif ph.awaiting_reroll_decision:\n\tph.execute_action({\"type\": \"DECLINE_COMMAND_REROLL\", \"actor_unit_id\": \"U_BATTLEWAGON_A\", \"player\": 1})\nfor c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn int(ph.pending_charges[\"U_BATTLEWAGON_A\"][\"distance\"])",
     "equals": 5,
     "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the APPLY_CHARGE_MOVE the charge tools send (engine charge-move solver)",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar mv = AIDecisionMaker._compute_charge_move(GameState.create_snapshot(), \"U_BATTLEWAGON_A\", 5, [\"U_CUSTODIAN_GUARD_E\"], 1)\nif str(mv.get(\"type\", \"\")) != \"APPLY_CHARGE_MOVE\":\n\treturn \"NO_MOVE\"\nmv[\"player\"] = 1\nvar r = NetworkIntegration.route_action(mv)\nreturn r.get(\"success\", false)",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.check_units_in_engagement_range(GameState.get_unit(\"U_BATTLEWAGON_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_E\"), GameState.state)",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "unit_ended_charge_move",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 20
+   },
+   {
+    "act": "window_header",
+    "_i": 21,
+    "lower": false,
+    "equals": "Battlewagon has ended a charge move"
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 4,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_E.flags.battle_shocked",
+    "not_equals": true,
+    "_i": 24
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_blitz_brigade_impending_krunch/Buttons/Use_faction_ork_blitz_brigade_impending_krunch_U_BATTLEWAGON_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 3,
+    "_i": 28
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 0,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BATTLEWAGON_A\")[\"flags\"][\"ork11e_impending_krunch\"].size()",
+    "equals": 1,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BATTLEWAGON_A\")[\"flags\"][\"ork11e_impending_krunch\"][0][\"unit_id\"]",
+    "equals": "U_CUSTODIAN_GUARD_E",
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the roll is 2D6 - 1 vs the unit's Ld; a failure left Custodian Guard E battle-shocked, a pass did not",
+    "script": "var r = GameState.get_unit(\"U_BATTLEWAGON_A\")[\"flags\"][\"ork11e_impending_krunch\"][0]\nvar d = r[\"dice\"]\nif int(r[\"total\"]) != int(d[0]) + int(d[1]) - 1:\n\treturn \"MODIFIER_MISSING\"\nvar shocked = bool(GameState.get_unit(\"U_CUSTODIAN_GUARD_E\")[\"flags\"].get(\"battle_shocked\", false))\nreturn shocked == (not bool(r[\"passed\"]))",
+    "equals": true,
+    "_i": 32
    }
   ],
   "cut": {
-   "index": 14,
-   "act": "execute_script",
-   "why": "UI script (reaches AIDecisionMaker), mutates"
+   "index": 35,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/TankShockDialog/Content/Buttons/DeclineButton"
   }
  },
  {

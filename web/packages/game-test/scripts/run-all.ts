@@ -34,7 +34,7 @@ const UI_HOOKS: ScenarioUiHooks = {
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
-import { aiSeats } from './ai-seats.ts';
+import { aiChargeMove, aiSeats } from './ai-seats.ts';
 import { fixtureFile, REPO } from './host-server.ts';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
@@ -153,7 +153,7 @@ async function runOne(f: string): Promise<Row> {
   let run: ScenarioRun;
   try {
     const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
-    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, UI_HOOKS);
+    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, { ...UI_HOOKS, chargeMove: aiChargeMove(seed) });
   } catch (e) {
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', reason: 'UnportedRuleError at set-up', owner: e.item, detail: e.message };
     return { ...base, outcome: 'fail', reason: 'set-up error', owner, detail: (e as Error).message };

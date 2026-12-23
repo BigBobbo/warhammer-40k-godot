@@ -94,7 +94,8 @@ import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
 import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
-import { helperLoader, sceneRefsHost, treeHost } from './helpers.ts';
+import { aiDecisionMakerHost, helperLoader, sceneRefsHost, treeHost } from './helpers.ts';
+import type { ChargeMoveHook } from './helpers.ts';
 import { detectPlayerDetachment, getPlayerDetachment, getPlayerDetachments } from '../../../src/abilities/faction.ts';
 import { attachCharacter, attachmentRole, canAttach, detachCharacter } from '../../../src/rules/attachments.ts';
 import { isBossWatchinWaaaghAvailable, isWaaaghActive, isWaaaghAvailable, waaaghMeleeBonusApplies } from '../../../src/codex/orks/army-rules.ts';
@@ -195,6 +196,8 @@ export interface AttackDialogModel {
 export interface ScenarioUiHooks {
   /** FightController's AttackAssignmentDialog for `fighterId` over FightPhase._get_eligible_melee_targets. */
   attackDialog?: (ctx: EngineContext, state: State, fighterId: string, targets: Dict) => AttackDialogModel;
+  /** AIDecisionMaker._compute_charge_move (AI2's @w40k/ai/move/charge-move computeChargeMove). */
+  chargeMove?: ChargeMoveHook;
 }
 
 export class ScenarioRun {
@@ -1790,7 +1793,7 @@ export class ScenarioRun {
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
     const tree = treeHost(run);
-    const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
+    const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj, chargeMove: run.ui.chargeMove });
     // DebugLogger + FileAccess (Z1): the debug-log reads ("count the [ERROR lines"), over the run's engine logger lines.
     const LOG_PATH = 'user://logs/debug_scenario_harness.log';
     const debugLogger: HostObject = {
@@ -1829,7 +1832,7 @@ export class ScenarioRun {
         return file;
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }) };
   }
 
   /** Run one step. */

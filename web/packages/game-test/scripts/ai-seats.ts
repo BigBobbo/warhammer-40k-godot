@@ -17,7 +17,9 @@ import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { nodeLoadoutContext } from '@w40k/engine/replay';
-import type { ScenarioAi, ScenarioAiFactory } from '@w40k/engine/testing/scenarios';
+import type { ScenarioAi, ScenarioAiFactory, ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
+import { createAiContext } from '@w40k/ai/context';
+import { computeChargeMove } from '@w40k/ai/move/charge-move';
 
 type Tables = { data: ReturnType<typeof aiDataFrom>; abilityEffects: unknown };
 let cache: Tables | null = null;
@@ -53,5 +55,21 @@ export function aiSeats(seed: number): ScenarioAiFactory {
         driver.drainDeferred();
       },
     };
+  };
+}
+
+/**
+ * AIDecisionMaker._compute_charge_move for the scenario harness (ScenarioUiHooks.chargeMove): AI2's computeChargeMove
+ * over an AI context built as AI2's Godot-golden oracle builds it (ai/test/support/cf-oracle.ts cfContext), the AI
+ * RNG seeded with the scenario's rng_seed. The snapshot is GameState.create_snapshot() (a copy of the live state).
+ */
+export function aiChargeMove(seed: number): NonNullable<ScenarioUiHooks['chargeMove']> {
+  return (ctx, snapshot, unitId, rolled, targets, player, actionType) => {
+    const { data, abilityEffects } = tables();
+    const mem = createAiMemory();
+    loadConfigOverrides(mem, configLayers(data));
+    setAiSeed(mem, seed);
+    const c = createAiContext({ mem, data, abilityEffects: abilityEffects as never, engine: ctx, state: snapshot });
+    return computeChargeMove(c, snapshot as never, unitId, rolled, targets, player, actionType) as never;
   };
 }
