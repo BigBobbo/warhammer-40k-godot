@@ -896,7 +896,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     { name: 'FULL THROTTLE (battle_shock_step_start)', save: 'ork11e_ab_command', phase: 6, det: '', trigger: 'BATTLE_SHOCK_TEST', unit: 'U_BIG_MEK_IN_MEGA_ARMOUR_A', sid: 'ork11e_ab_full_throttle', target: 'U_WAZDAKKA_GUTSMEK_A', flag: null },
     { name: 'ON GILDED WINGS (fight_phase_end)', save: 'ork11e_orks_active', phase: 10, det: '', trigger: 'END_CONSOLIDATION', unit: '', sid: 'cus11e_rule_on_gilded_wings', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
     { name: 'VIGIL UNENDING (Lions, enemy_targets_unit_fight)', save: 'ork11e_o34_active', phase: 10, det: '', trigger: 'CONFIRM_AND_RESOLVE_ATTACKS', unit: '', sid: 'faction_ac_lions_of_the_emperor_vigil_unending', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
-  ]) {
+    // Z1's Godot-built save (6eb3bc036): the Deffkoptas with their 11e "Aerial Manoover"; nothing engaged, so P2's Fight phase ends
+    { name: 'AERIAL MANOOVER (fight_phase_end)', save: 'ork11e_aerial_manoover_pretrigger', phase: 10, det: '', trigger: 'END_FIGHT', unit: '', sid: 'ork11e_ab_aerial_manoover', target: 'U_DEFFKOPTAS_A', flag: null, reserve: true },
+  ] as Array<{ name: string; save: string; phase: number; det: string; trigger: string; unit: string; sid: string; target: string; flag: RegExp | null; reserve?: boolean }>) {
     await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0${c.det ? `&detachments=${encodeURIComponent(c.det)}` : ''}`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const drive = (trig: string, unit: string): Promise<any> => page.evaluate(([trig, unit, sid]: string[]) => {
@@ -946,10 +948,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const affected = (await card.first().getAttribute('data-secondary')) || c.target;
     const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u]?.flags ?? {}), affected);
     await card.first().click();
-    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(b.session.state.units[u]?.flags ?? {}), err: b.ui.error ?? '' }; }, affected);
-    const effect = c.flag ? c.flag.test(r.flags) && !c.flag.test(f0) : r.flags !== f0;
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; const unit = b.session.state.units[u]; return { last: h[h.length - 1].action, flags: JSON.stringify(unit?.flags ?? {}), reserve: String(unit?.reserve_type ?? ''), err: b.ui.error ?? '' }; }, affected);
+    const effect = c.reserve ? r.reserve === 'strategic_reserves' : c.flag ? c.flag.test(r.flags) && !c.flag.test(f0) : r.flags !== f0;
     check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.target && r.err === '' && effect,
-      `${c.name}: a click uses it on ${affected} (its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''})`);
+      `${c.name}: a click uses it on ${affected} (${c.reserve ? `now in ${r.reserve}` : `its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''}`})`);
+    if (c.reserve) await page.screenshot({ path: join(out, `board-p5-aerial-manoover${SFX}.png`), fullPage: true });
   }
 
   // Phase 5: sweep — WAR CRY (Ork rule, its own ork11e_war_cry window after the Custodes' Command phase: no target) and
