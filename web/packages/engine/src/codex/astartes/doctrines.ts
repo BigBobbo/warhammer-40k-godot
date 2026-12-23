@@ -21,6 +21,7 @@
 // (Common.apply_diffs); here they are returned (the hooks are concat) and the
 // Command phase applies them.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { playerDetachmentKeys } from '../../data/army/army-detachments.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -359,7 +360,7 @@ export function onBattleRoundStart(env: HookEnv, round: number): Change[] {
     const cpBefore = playerCp(state, p);
     diffs.push({ op: 'set', path: `players.${p}.cp`, value: cpBefore + 1 } as Change, { op: 'set', path: `units.${wid}.flags.${F_TRANSHUMAN_ROUND}`, value: round } as Change);
     log(env, `Transhuman Strategist: P${p}'s WARLORD ${unitName(state, wid)} — +1CP at the start of battle round ${round} (${cpBefore} -> ${cpBefore + 1})`);
-    // GameEventLog.add_player_entry(p, "Transhuman Strategist (<name>, Warlord): +1CP") is UI (Phase 5).
+    if (env) gameLog(env.ctx, p, `Transhuman Strategist (${unitName(state, wid)}, Warlord): +1CP`);
   }
   return diffs;
 }
