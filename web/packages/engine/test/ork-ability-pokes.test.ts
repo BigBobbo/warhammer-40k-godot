@@ -46,7 +46,7 @@ test('poked Ork abilities (Paired Krumpas, Speednob Support, Turbo Engine / Puls
   const effects = new Set<string>();
   let calls = 0;
   for (const c of (golden as Obj).cases as Obj[]) {
-    const env: HookEnv = { ctx, state: cloneValue(c.state) };
+    const env: { -readonly [K in keyof HookEnv]: HookEnv[K] } = { ctx, state: cloneValue(c.state) }; // (state is swapped below)
     const S = (): Obj => env.state as Obj;
     const lvl = (u: Obj): number => enhPsykerLevel(env, u);
     for (const k of c.calls as Obj[]) {

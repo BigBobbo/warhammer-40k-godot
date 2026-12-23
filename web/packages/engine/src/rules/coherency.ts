@@ -17,6 +17,7 @@ import { truthy } from '../core/queries.ts';
 import { pxModelFromState } from './state-geometry.ts';
 import { modelDistancePxPrepared } from '../geometry/measure.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from './attached.ts';
+import { cloneStructured } from '../core/structured-clone.ts';
 
 type Dict = { [key: string]: any };
 
@@ -204,7 +205,7 @@ export interface CoherencyEnforcement {
  * returned diffs reproduce Godot's in-place writes.
  */
 export function enforceCoherency11e(units: Dict): CoherencyEnforcement {
-  const work: Dict = structuredClone(units);
+  const work: Dict = cloneStructured(units); // structuredClone's result, without its serialisation
   const diffs: Change[] = [];
   const removedAll: { unit_id: string; removed: string[] }[] = [];
   for (const unitId of Object.keys(work)) {

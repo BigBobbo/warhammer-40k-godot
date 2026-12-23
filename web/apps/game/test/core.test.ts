@@ -118,7 +118,10 @@ test('HUD: turn timer view, disconnect grace (P2-41), hot-seat handoff, game ove
   assert.deepEqual(h, { showing: 1, pending: 2 }, 'cover for P2');
   assert.deepEqual(handoffTaken(h), { showing: 2, pending: 0 });
   assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, (p) => p === 1, true), { showing: 1, pending: 0 }, 'an AI seat never gets the device');
-  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, human, false), { showing: 1, pending: 0 }, 'off in settings');
+  // cover off in settings: the waiting seat is shown at once (no cover); it used to stay on seat 1 and P2 could never act
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, human, false), { showing: 2, pending: 0 }, 'off in settings: switched, not covered');
+  assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 2, human, false), { showing: 2, pending: 0 }, 'off: the shown seat keeps the screen');
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, (p) => p === 1, false), { showing: 1, pending: 0 }, 'off: an AI seat never gets the device either');
   assert.deepEqual(handoffAfter({ showing: 1, pending: 2 }, 1, human, true), { showing: 1, pending: 0 }, 'back to the shown seat (an out-of-turn answer): uncover');
 
   assert.deepEqual(gameOverText(1, 'concede', 1), { title: 'Victory!', detail: 'Player 1 wins by surrender' });

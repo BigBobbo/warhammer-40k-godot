@@ -9,9 +9,11 @@
 //     &upto=N          ... then play the recorded actions K..N-1 through the engine (undoable)
 //     &attach=C:B      scenario: attach character C to bodyguard B first (cf_g01 has none)
 //     &seats=recorded  AI seats answer windows with the recorded decisions instead
+//     &warm=1          enter mid-phase with the running phase's members rebuilt (the windows Godot answered stay
+//                      answered): e.g. &bundle=g28_wvc_disruption_vs_purge_the_foe_1_4028&live=440 (a FIGHT PILE_IN)
 //     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
-//     &bundle=NAME    another replay fixture (engine/test/fixtures/replay/NAME.json.gz; g03_... = Custodes)
+//     &bundle=NAME    another replay fixture (engine/test/fixtures/replay{,-astartes}/NAME.json.gz; g03_... = Custodes)
 //     &legacy=1       ... its exporter 2.0.0 copy (replay-legacy-2.0)
 //   ?save=NAME         live engine on a Godot test save (40k/tests/saves/NAME.w40ksave: codex
 //                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*, *_pretrigger), human seats
@@ -38,6 +40,8 @@ import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/st
 import { InProcessLink, MemoryRoomStore, Room } from '@w40k/net';
 import { AttackAssignmentModel } from '../src/attack-dialog.ts';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+import { aiDataFrom } from '../src/suggest.ts';
+import type { AiData } from '../src/suggest.ts';
 import type { LiveSession } from '../src/session.ts';
 
 // &bundle=<name>: another recorded game from the engine's replay fixtures (e.g. g03_cvo_disruption_vs_purge_the_foe_2_4003,
@@ -45,7 +49,11 @@ import type { LiveSession } from '../src/session.ts';
 // &legacy=1: the exporter 2.0.0 copy (engine/test/fixtures/replay-legacy-2.0) — action numbers of a scenario written against it.
 const REPLAY_URLS = new URLSearchParams(location.search).has('legacy')
   ? (import.meta.glob('../../engine/test/fixtures/replay-legacy-2.0/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string })
-  : (import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string });
+  : ({
+      ...(import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+      // the Astartes recordings (e.g. g28_wvc_disruption_vs_purge_the_foe_1_4028: &live=440&warm=1, a mid-Fight entry)
+      ...(import.meta.glob('../../engine/test/fixtures/replay-astartes/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+    });
 const BUNDLE_NAME = new URLSearchParams(location.search).get('bundle') ?? 'cf_g01_cvo_disruption_vs_disruption_1_4001';
 const BUNDLE_URL = (() => {
   const hit = Object.entries(REPLAY_URLS).find(([path]) => path.endsWith(`/${BUNDLE_NAME}.json.gz`));
@@ -67,6 +75,11 @@ const DATA_URLS: { [file: string]: URL } = {
 
 const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 // Godot test saves (codex fixtures) for ?save=NAME
+const AI_DATA_URL = new URL('../../ai/src/data/generated/ai-data.json', import.meta.url);
+let aiDataP: Promise<AiData> | null = null;
+/** The AI data for the K suggestion (fetched on the first suggestion). */
+const loadAiData = (): Promise<AiData> => (aiDataP ??= fetch(AI_DATA_URL).then(async (r) => aiDataFrom(await r.json())));
+
 const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
@@ -188,8 +201,57 @@ async function runSave(name: string): Promise<void> {
     };
     return;
   }
-  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
+  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
+  quickSaveKeys(tables, () => ui);
+}
+
+/**
+ * Main._perform_quick_save / _perform_quick_load (KeybindingManager quick_save '[', quick_load ']'): the live game
+ * saved in the browser under "quicksave" (setup.saveGame: the recipe + the actions, hash-checked) and loaded back by
+ * replaying it, so a load re-runs nothing the game already did (Godot scenario command_phase_reload_no_extra_cp_11e:
+ * no second Command-phase CP or card draw). A toast (#toast) says what happened.
+ */
+function quickSaveKeys(tables: Parameters<typeof loadGame>[0], ui: () => BoardUI | null): void {
+  const toast = (t: string): void => {
+    let el = document.getElementById('toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1a140d;color:#ffe9b0;padding:6px 14px;border-radius:4px;font:16px sans-serif;z-index:50';
+      document.body.appendChild(el);
+    }
+    el.textContent = t;
+  };
+  document.addEventListener('keydown', async (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.key !== '[' && e.key !== ']')) return;
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const u = ui();
+    if (!u) return;
+    const b = (window as unknown as { __board: { session: LiveSession } }).__board;
+    if (e.key === '[') {
+      const s = saveGame(b.session, `Quick save @ ${b.session.history.length}`);
+      await idbSave('quicksave', s);
+      toast(`Quick saved (${s.history.length} actions)`);
+      document.body.dataset.quicksave = String(s.hash);
+      return;
+    }
+    const save = await idbLoad('quicksave');
+    if (!save) {
+      toast('No quick save to load');
+      return;
+    }
+    try {
+      const s = loadGame(tables, save);
+      u.setSession(s);
+      b.session = s;
+      toast(`Quick loaded (${save.history.length} actions)`);
+      document.body.dataset.quickload = String(Number(document.body.dataset.quickload ?? 0) + 1);
+    } catch (err) {
+      toast(`Quick load failed: ${String(err)}`);
+    }
+  });
 }
 
 async function runSetup(): Promise<void> {
@@ -231,10 +293,11 @@ async function runSetup(): Promise<void> {
     $('setup').hidden = true;
     $('label').textContent = label;
     if (ui) ui.setSession(session);
-    else ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label });
+    else ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, aiData: loadAiData });
     (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
     renderSaves(session);
   };
+  quickSaveKeys(tables, () => ui);
   $('start').addEventListener('click', async () => {
     const text = async (name: string) => fetch(armies.find((a) => a.name === name)!.url).then((r) => r.text());
     const [t1, t2] = await Promise.all([text(v('p1-army')), text(v('p2-army'))]);
@@ -309,11 +372,18 @@ if (params.has('live')) {
     return a;
   };
   const anchor = (name: string): number => resolveAnchor(bundle, name);
+  // Godot's state hash after the recording's action #n (the e2e compares the live session against it)
+  const recordedHash = (n: number): number | null => {
+    const v = (bundle as { actions: Array<{ [k: string]: unknown }> }).actions[n - 1]?.state_hash_after;
+    return v === undefined ? null : Number(v);
+  };
   const attach = (params.get('attach') ?? '').split(':');
   const session = liveSessionFromBundle(bundle as never, await loadTables(), k, {
     seats: params.get('seats') === 'recorded' ? 'recorded' : 'human',
     replayTo: params.has('upto') ? resolveAnchor(bundle, params.get('upto')!) : undefined,
     editEntry: attach.length === 2 ? (st) => attachForScenario(st, attach[0], attach[1]) : undefined,
+    // &warm=1: enter mid-phase with the running phase's members rebuilt (Y3's warm entry): g28 &live=440 (FIGHT PILE_IN)
+    warm: params.has('warm'),
   });
   if (params.has('kit')) {
     const host = document.createElement('div');
@@ -356,7 +426,7 @@ if (params.has('live')) {
   } else {
     // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
     const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });
-    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows, recorded, anchor };
+    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows, recorded, anchor, recordedHash, actions: () => (bundle as { actions: Array<{ [k: string]: unknown }> }).actions.map((e) => ({ phase: Number(e.phase), completing: e.phase_completing === true })) };
   }
 } else {
   const slider = $<HTMLInputElement>('action');

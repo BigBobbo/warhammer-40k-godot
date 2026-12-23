@@ -20,7 +20,9 @@
     "./move-preview": "./src/move-preview.ts",
     "./calc": "./src/calc.ts",
     "./layers": "./src/layers.ts",
-    "./attack-dialog": "./src/attack-dialog.ts"
+    "./attack-dialog": "./src/attack-dialog.ts",
+    "./suggest": "./src/suggest.ts",
+    "./hotkeys": "./src/hotkeys.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
@@ -30,6 +32,7 @@
   },
   "dependencies": {
     "@w40k/engine": "*",
-    "@w40k/ui-kit": "*"
+    "@w40k/ui-kit": "*",
+    "@w40k/ai": "*"
   }
 }

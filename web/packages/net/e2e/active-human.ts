@@ -210,7 +210,8 @@ async function clickSel(page: Page, sel: string): Promise<boolean> {
 /** Wait for the board's drag/placement ghost to be judged (data-valid "true" / "false"). */
 async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string> {
   await page.waitForFunction((s: string) => { const v = document.querySelector(s)?.getAttribute('data-valid'); return v === 'true' || v === 'false'; }, sel, { timeout: ms }).catch(() => undefined);
-  return (await page.locator(sel).first().getAttribute('data-valid').catch(() => null)) ?? '';
+  // a direct read: a locator read waits Playwright's 30 s default when the ghost is gone
+  return page.evaluate((s2: string) => document.querySelector(s2)?.getAttribute('data-valid') ?? '', sel).catch(() => '');
 }
 
 /**
@@ -218,10 +219,10 @@ async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string>
  * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
  * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
  */
-async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null): Promise<number> {
+async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
-  // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves)
-  const at = one ?? (await modelAt(page, unitId));
+  // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
+  const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await screenAt(page, at.x, at.y);
   await page.mouse.move(p0.x, p0.y);
@@ -266,24 +267,56 @@ function meanShift(state: StateView, unitId: string, dest: Map<string, { x: numb
 }
 
 /** Set the unit up from reserves / deployment near board px `c`: the board's Place button, then pointer moves until the placement ghost is legal, then a click. */
-async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<boolean> {
-  if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return false;
+async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<{ ok: boolean; why: string }> {
+  if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return { ok: false, why: `no Place / select button for ${unitId}` };
   const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
-  if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return false;
+  if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return { ok: false, why: `the board did not enter placing for ${unitId} (placing "${placing}")` };
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const R = 40; // px per inch
   const spots: Array<[number, number]> = [[0, 0]];
   for (const r of [0.5, 1, 1.5, 2, 3, 4, 6]) for (let k = 0; k < 8; k++) spots.push([Math.cos((k * Math.PI) / 4) * r * R, Math.sin((k * Math.PI) / 4) * r * R]);
+  let why = '';
   for (const [ox, oy] of spots) {
     const p = await screenAt(page, c.x + ox, c.y + oy);
     await page.mouse.move(p.x, p.y, { steps: 3 });
-    if ((await ghostVerdict(page, 'g.ghost.placement', 1200)) === 'true') {
+    const v = await ghostVerdict(page, 'g.ghost.placement', 1200);
+    if (v === 'true') {
       await press(page, p);
-      return true;
+      return { ok: true, why: '' };
+    }
+    if (why === '') why = `at the AI's spot: ghost ${v === '' ? 'not judged' : 'illegal'}${String(await page.evaluate(() => document.querySelector('g.ghost.placement .ghost-reason')?.getAttribute('data-reason') ?? '').catch(() => '')).replace(/^(.)/, ' — $1')}`;
+  }
+  // nothing legal near the AI's spot (it may use rules the board does not offer, e.g. Deep Strike for a unit in Strategic
+  // Reserves): a player sets the unit up wherever the board's placement allows — the legal spot nearest the AI's, found
+  // with the board's own placement preview (BoardUI.placementVerdict), then clicked
+  const spot = await page.evaluate(([cx, cy]: [number, number]) => {
+    const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } } } }).__human.ui;
+    let best: { x: number; y: number; d: number } | null = null;
+    // rings around the AI's spot, 2" apart, 16 directions: the first legal one is (about) the nearest
+    for (let r = 80; r <= 2400 && best === null; r += 80) {
+      for (let k = 0; k < 16 && best === null; k++) {
+        const x = cx + Math.cos((k * Math.PI) / 8) * r;
+        const y = cy + Math.sin((k * Math.PI) / 8) * r;
+        if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
+        try {
+          if (ui.placementVerdict(x, y).valid) best = { x, y, d: r };
+        } catch {
+          // a spot the preview cannot judge
+        }
+      }
+    }
+    return best;
+  }, [c.x, c.y] as [number, number]);
+  if (spot !== null) {
+    const p = await screenAt(page, spot.x, spot.y);
+    await page.mouse.move(p.x, p.y, { steps: 3 });
+    if ((await ghostVerdict(page, 'g.ghost.placement', 1500)) === 'true') {
+      await press(page, p);
+      return { ok: true, why: `${why}; set up instead at the nearest legal spot, ${(spot.d / 40).toFixed(1)}" away` };
     }
   }
   await clickSel(page, 'button[data-ui="cancel-place"]');
-  return false;
+  return { ok: false, why };
 }
 
 export interface Performed {
@@ -301,7 +334,11 @@ const MOVE_BEGIN = new Set(['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BA
  * Perform the decision's first step through the board. Multi-action steps the board does in one gesture (a move:
  * BEGIN + STAGE_MODEL_MOVE… + CONFIRM_UNIT_MOVE is one drag) are taken together; everything else is one button.
  */
-export async function perform(page: Page, d: Decision, state: StateView): Promise<Performed> {
+/**
+ * `hint`: the engine's own description of the offer the AI's action matches (its button's label carries it), to
+ * tell same-type buttons apart (DISCARD_SECONDARY of one card or another, ...).
+ */
+export async function perform(page: Page, d: Decision, state: StateView, hint = ''): Promise<Performed> {
   const a = d.actions[0];
   if (!a) return { done: false, what: `no decision (${d.outcome})` };
   const type = String(a.type);
@@ -343,8 +380,11 @@ export async function perform(page: Page, d: Decision, state: StateView): Promis
     const p = a.payload ?? {};
     const c = centroid((a.model_positions ?? p.model_positions ?? p.positions ?? a.positions ?? []) as unknown[]);
     if (!c) return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}` };
-    if (await placeNear(page, unit, c)) return { done: true, what: `place ${unit} at (${(c.x / 40).toFixed(1)}", ${(c.y / 40).toFixed(1)}")` };
-    return { done: false, what: `place ${unit}`, gap: `placement: no legal spot within 6" of the AI's centroid for ${unit}` };
+    const pl = await placeNear(page, unit, c);
+    // set up elsewhere than the AI chose: done, but the AI's own choice was a gap
+    if (pl.ok && pl.why !== '') return { done: true, what: `place ${unit} (${pl.why})`, gap: `placement: the AI's set-up of ${unit} is not one the board offers (${pl.why})` };
+    if (pl.ok) return { done: true, what: `place ${unit} at (${(c.x / 40).toFixed(1)}", ${(c.y / 40).toFixed(1)}")` };
+    return { done: false, what: `place ${unit}`, gap: `placement: no legal spot within 6" of the AI's centroid for ${unit} (${pl.why})` };
   }
 
   // charge: toggle each target, declare
@@ -383,13 +423,64 @@ export async function perform(page: Page, d: Decision, state: StateView): Promis
     const models = state.units?.[unit]?.models ?? [];
     const moving = [...dest].map(([k, d]) => ({ m: models[Number(k)], d })).filter((x) => x.m?.position !== undefined && x.m.alive !== false && Math.hypot(x.d.x - Number(x.m.position!.x), x.d.y - Number(x.m.position!.y)) > 2);
     const alive = models.filter((m) => m.alive !== false && m.position).length;
-    if (moving.length === 1 && alive > 1 && !(await touch(page))) {
+    const vec = (x: (typeof moving)[number]): { dx: number; dy: number } => ({ dx: x.d.x - Number(x.m.position!.x), dy: x.d.y - Number(x.m.position!.y) });
+    const uniform = moving.length === alive && moving.every((x) => Math.hypot(vec(x).dx - vec(moving[0]).dx, vec(x).dy - vec(moving[0]).dy) <= 2);
+    const onTouch = await touch(page);
+    if (moving.length === 0) {
+      if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
+    } else if (uniform && sh) {
+      if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
+    } else if (await page.locator('#fight-draft-start').count()) {
+      // the board's per-model fight draft (Z2 3022349c): each moving model to its own end point, then ONE PILE_IN / CONSOLIDATE
+      await clickSel(page, '#fight-draft-start');
+      let placed = 0;
+      // (read without waiting: the panel may be gone, and a locator read would wait Playwright's 30 s default)
+      const draftMoved = async (): Promise<number> => page.evaluate(() => Number(document.getElementById('fight-draft')?.dataset.moved ?? 0));
+      // the front model first (along the mean move, as the board's own unit moves order them), then a second pass for any
+      // model an intermediate overlap refused
+      const mean = moving.reduce((acc, x) => ({ dx: acc.dx + vec(x).dx, dy: acc.dy + vec(x).dy }), { dx: 0, dy: 0 });
+      const order = [...moving].sort((p, q) => (Number(q.m.position!.x) * mean.dx + Number(q.m.position!.y) * mean.dy) - (Number(p.m.position!.x) * mean.dx + Number(p.m.position!.y) * mean.dy));
+      const queue = [...order, ...order];
+      const done = new Set<unknown>();
+      for (const x of queue) {
+        if (done.has(x)) continue;
+        const from = { x: Number(x.m.position!.x), y: Number(x.m.position!.y) };
+        const v = vec(x);
+        const before = await draftMoved();
+        if (onTouch) {
+          // touch: Pick models, tap the model, Pick models again (disarm), then drag it (only the picked models move)
+          await clickSel(page, '#pick-models');
+          await press(page, await screenAt(page, from.x, from.y));
+          await clickSel(page, '#pick-models');
+        }
+        // a plain drag to the AI's point (Shift on desktop: that model only); the draft panel judges it (data-moved / data-valid)
+        const p0 = await screenAt(page, from.x, from.y);
+        const p1 = await screenAt(page, from.x + v.dx, from.y + v.dy);
+        await page.mouse.move(p0.x, p0.y);
+        if (!onTouch) await page.keyboard.down('Shift');
+        await page.mouse.down();
+        if (!onTouch) await page.keyboard.up('Shift');
+        await page.mouse.move(p1.x, p1.y, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+        if ((await draftMoved()) > before) {
+          placed += 1;
+          done.add(x);
+        }
+      }
+      if (placed > 0 && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} draft ${unit}: ${placed}/${moving.length} model(s)` };
+      const why = await page.evaluate(() => {
+        const fd = document.getElementById('fight-draft') as HTMLElement | null;
+        const reason = document.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? document.querySelector('.ghost-reason')?.textContent ?? '';
+        return `draft ${fd ? JSON.stringify({ ...fd.dataset }) : 'panel absent'}${reason ? `, ghost: ${reason}` : ''}`;
+      }).catch(() => '');
+      await clickSel(page, '#fight-draft-cancel');
+      return { done: false, what: type, gap: `${type.toLowerCase()}: the fight draft took ${placed}/${moving.length} model move(s) for ${unit} (${why})` };
+    } else if (moving.length === 1 && !onTouch) {
       const { m, d } = moving[0];
       const from = { x: Number(m.position!.x), y: Number(m.position!.y) };
       if ((await dragUnit(page, unit, d.x - from.x, d.y - from.y, 'g.ghost', from)) > 0) return { done: true, what: `${type} shift-drag ${unit} model ${String(m.id)}` };
-    } else if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
-      if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
-    } else if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
+    } else if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit} (mean)` };
     return { done: false, what: type, gap: `${type.toLowerCase()}: could not express ${unit}'s ${type}` };
   }
 
@@ -433,6 +524,15 @@ export async function perform(page: Page, d: Decision, state: StateView): Promis
     return { done: false, what: type, gap: `shooting: no target button ${tgt} for ${unit}'s ${w}` };
   }
 
+  // a secondary-mission action instead of shooting: the board offers it in the selected shooter's panel ("Instead of
+  // shooting"), so the unit is selected to shoot first (SELECT_SHOOTER), then its Perform button
+  if (type === 'PERFORM_SECONDARY_ACTION') {
+    await tapUnit(page, unit);
+    if (!(await page.locator(`#shoot-actions button[data-action-type="${type}"]`).count())) await clickSel(page, `button[data-action-type="SELECT_SHOOTER"][data-unit="${unit}"], #actions button[data-action-type="SELECT_SHOOTER"]`);
+    if (await clickSel(page, `#shoot-actions button[data-action-type="${type}"][data-unit="${unit}"], #shoot-actions button[data-action-type="${type}"]`)) return { done: true, what: `${type} ${unit}` };
+    return { done: false, what: type, gap: `secondary-action: no Perform button in ${unit}'s shooting panel` };
+  }
+
   // a stratagem window (the board's window panel: Use <stratagem> [on a target] / Decline)
   if (type === 'DECLINE_WINDOW_STRATAGEM') {
     if (await clickSel(page, '#decline-window, button[data-ui="decline-window"]')) return { done: true, what: 'decline window' };
@@ -457,6 +557,13 @@ export async function perform(page: Page, d: Decision, state: StateView): Promis
     `#actions button[data-action-type="${type}"]`,
     `button[data-action-type="${type}"]`,
   ].filter(Boolean).join(', ');
+  // several buttons of the type: the one whose label carries the engine's description of the AI's offer
+  if (hint !== '' && (await page.locator(btn(unit)).count()) > 1) {
+    const loc = page.locator(btn(unit)).filter({ hasText: hint, visible: true }).first();
+    if (await loc.count()) {
+      if (await loc.click({ timeout: 2000 }).then(() => true, () => false)) return { done: true, what: `${type} "${hint}"` };
+    }
+  }
   if (await clickSel(page, btn(unit))) return { done: true, what: `${type}${unit ? ` ${unit}` : ''}` };
   if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
   return { done: false, what: type, gap: `button: no ${type} button${unit ? ` for ${unit}` : ''}` };

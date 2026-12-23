@@ -201,8 +201,21 @@ export class Room {
    * and snapshot (`waitingOn`): clients may act only when it is them (turn-taking).
    */
   waitingOn(): number {
-    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player) || (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true));
+    // An AI seat's decision the engine no longer lets it answer (it offers actions to the other seat only) does not
+    // hold the turn either: g68 R3 #239 (Y6-7, a copied Godot defect) — P2's SELECT_FIGHTER opened a pile_in for the
+    // AI, but FightPhase offers only P1's END_CONSOLIDATION, which Godot's UI shows the human and which ends the phase.
+    let offered: Set<number> | null | undefined;
+    const unoffered = (p: number): boolean => {
+      if (offered === undefined) offered = this.offeredSeats();
+      return offered !== null && offered.size > 0 && !offered.has(p);
+    };
+    // A HUMAN seat's open decision goes first: its dialog is modal (Godot) and the AI's flow waits on it (g70 R5 #818:
+    // P2's fight_phase_end window after its END_CONSOLIDATION, while the AI's attack_assignment from its SELECT_FIGHTER
+    // in the Consolidate step (Y6-7) was still open — the AI waited for the window, the room for the AI).
+    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player)) ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
     if (holding !== undefined) return holding.player;
+    // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
+    if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];
     const decider = getPendingStratagemWindowDecider(this.state);
     if (decider > 0) return decider;
     // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)
@@ -212,6 +225,25 @@ export class Room {
     const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
     if (hook > 0) return hook;
     return Math.trunc(Number(this.state.meta?.active_player ?? 0));
+  }
+
+  /**
+   * The seats the current phase offers actions to: each offer's `player`, else the owner of the unit it names.
+   * Null when an offer has neither (it may be anybody's: no conclusion), or there is no offers hook / it threw.
+   */
+  private offeredSeats(): Set<number> | null {
+    const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { availableActions?: (ctx: unknown, state: State) => Array<{ player?: unknown }> } | undefined;
+    if (h?.availableActions === undefined) return null;
+    try {
+      const offers = h.availableActions(this.ctx, structuredClone(this.state)) as Array<{ player?: unknown; unit_id?: unknown; actor_unit_id?: unknown }>;
+      const units = (this.state.units ?? {}) as { [id: string]: { owner?: unknown } | undefined };
+      // an offer's seat: its player, else the owner of the unit it names (CONSOLIDATE {unit_id}); neither: unknown
+      const seats = offers.map((a) => (a.player !== undefined && a.player !== null ? Math.trunc(Number(a.player)) : Math.trunc(Number(units[String(a.unit_id ?? a.actor_unit_id ?? '')]?.owner ?? 0))));
+      if (seats.some((p) => !(p > 0))) return null;
+      return new Set(seats);
+    } catch {
+      return null;
+    }
   }
 
   /** Decisions waiting for an answer, oldest first. */

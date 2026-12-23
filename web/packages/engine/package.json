@@ -19,6 +19,7 @@
     "./phases/fight": "./src/phases/fight/index.ts",
     "./phases/scoring": "./src/phases/scoring/index.ts",
     "./replay": "./src/replay/index.ts",
+    "./replay/warm-entry": "./src/replay/warm-entry.ts",
     "./replay/node-data": "./src/replay/node-data.ts",
     "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
@@ -59,6 +60,8 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "replay": "node src/replay/cli.ts",
     "replay:coverage": "node src/replay/coverage.ts",
-    "build:data": "node src/data/build.ts"
+    "build:data": "node src/data/build.ts",
+    "test:browser": "node scripts/browser-context-check.ts",
+    "typecheck": "tsc -p tsconfig.json"
   }
 }

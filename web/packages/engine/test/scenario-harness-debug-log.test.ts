@@ -23,7 +23,7 @@ test('DebugLogger + FileAccess: the last step of sm11e_ab_a_command_cards counts
   run.ctx.logger.warn(() => 'a warning, formatted on read');
   assert.equal(run.step(last as never).status, 'pass', 'no error logged: the count equals 0');
   run.ctx.logger.error(() => 'ShootingPhase: something went wrong');
-  const o = run.step(last as never) as Dict;
+  const o = run.step(last as never);
   assert.equal(o.status, 'fail', 'one error logged: the count is 1, not the expected 0');
   const all = run.debugLogLines();
   assert.ok(all.length > 3, 'the run logs while it loads the fixture and enters the phase');

@@ -206,9 +206,7 @@ export class PlayScreen {
     }
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
-    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) {
-      this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff);
-    }
+    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
     if (m.t === 'result' && this.record && seat === this.seat) {
       this.record = { ...this.record, lastSeq: m.seq, updatedAt: Date.now() };
     }
@@ -242,7 +240,7 @@ export class PlayScreen {
     }
     this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption());
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
-    if (this.cfg.mode === 'hotseat' && this.local) this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), () => true, this.d.settings.hotseatHandoff);
+    if (this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
       this.confirmSurrender = true;
@@ -359,6 +357,14 @@ export class PlayScreen {
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
+  }
+
+  /** Hot-seat: the seat the game waits on gets the screen (covered first, or at once with the cover off). */
+  private rehandoff(): void {
+    if (!this.local) return;
+    const before = this.handoff.showing;
+    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff);
+    if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
   }
 
   private onOverlayClick(e: Event): void {

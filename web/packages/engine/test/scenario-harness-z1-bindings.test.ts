@@ -12,7 +12,6 @@ import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
 import { Interpreter, parseScript } from './support/scenarios/gdscript.ts';
 import type { HostObject } from './support/scenarios/gdscript.ts';
 
-type Dict = { [k: string]: unknown };
 const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
 const scenario = (id: string): Scenario & { steps: ScenarioStep[] } => JSON.parse(readFileSync(SP + id + '.json', 'utf8'));
 const run = (src: string, globals: Record<string, unknown> = {}): unknown => new Interpreter(globals).run(parseScript(src, true));
@@ -59,7 +58,7 @@ test('CommandPhase._identify_units_needing_tests: ork11e_breakin_heads (Boyz B b
   const sc = scenario('ork11e_breakin_heads');
   const i = sc.steps.findIndex((s) => /_identify_units_needing_tests\(\)/.test(String(s.script ?? '')));
   const r = new ScenarioRun({ ...sc, steps: [] }, null);
-  const o = r.step(sc.steps[i]) as Dict;
+  const o = r.step(sc.steps[i]);
   assert.equal(o.status, 'pass', JSON.stringify(o));
 });
 

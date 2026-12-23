@@ -7,17 +7,17 @@
 // local game). The room is the authority (human seats there: every choice
 // is an action), the NetClient keeps checking the room's hashes.
 import { startPhase } from '@w40k/engine/core';
-import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
+import type { EngineContext, State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { AiData } from '@w40k/ai';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import * as aiInstall from '@w40k/ai/driver/install';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import type { NetClient } from '../../src/client.ts';
 import { Replica } from '../../src/replica.ts';
-import { asDecisionEvent } from '../../src/decisions.ts';
 import type { RngShare, ServerMessage } from '../../src/protocol.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -55,6 +55,9 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   const deps = { mem, data: ai.aiData, abilityEffects: t.abilityTables.ABILITY_EFFECTS, loadout: t.loadout, engine: ctx };
   ctx.windowDecider = new AiWindowDecider(deps);
   ctx.decider = new AiDecider(deps);
+  // AI4's installAiServices (5b51f851f): the engine's own AI services (AIDecisionMaker.computeDisembarkPositions for
+  // READIED BRAWLERS) on the room's / replica's context; looked up by name until that export reaches this branch
+  (aiInstall as unknown as { installAiServices?: (e: EngineContext, o: Dict) => void }).installAiServices?.(ctx, { data: ai.aiData, abilityEffects: t.abilityTables.ABILITY_EFFECTS, loadout: t.loadout });
   return ctx;
 }
 
@@ -120,17 +123,7 @@ export class AiSeat {
         o.log?.(line);
       },
     });
-    this.replica.hooks.replay = (a) => {
-      const queued = this.driver.deferred.length;
-      const r = this.driver.submit(a);
-      // ShootingPhase's reactive_stratagem_opportunity is a phase SIGNAL (Godot's AIPlayer connects to it,
-      // AIPlayer.gd:1145); the driver hears only decision_required events, so another seat's shot at this
-      // seat's unit (a HUMAN attacker) would leave the defender's offer unanswered. Bridged here as the
-      // decision event the room opens for it (asDecisionEvent) — only when the driver queued nothing itself.
-      if (this.driver.deferred.length !== queued || r.dispatch === undefined) return;
-      const bridged = r.dispatch.events.filter((ev) => ev.type === 'phase_signal' && ev.name === 'reactive_stratagem_opportunity').map((ev) => asDecisionEvent(ev as Dict)).filter((ev): ev is Dict => ev !== null && Number(ev.player) === o.seat);
-      if (bridged.length > 0) this.driver.observe({ ...r.dispatch, events: bridged as DispatchResult['events'] });
-    };
+    this.replica.hooks.replay = (a) => void this.driver.submit(a);
     this.replica.hooks.start = () => this.driver.start();
     this.replica.hooks.resynced = () => {
       // queued reactive submits were computed on the speculative state: drop them, and the
