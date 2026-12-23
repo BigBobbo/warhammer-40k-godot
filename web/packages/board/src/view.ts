@@ -19,6 +19,7 @@
 
 import { makeShape, mmToPx } from '@w40k/engine/geometry';
 import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
+import { getObjectiveBadges11e } from '@w40k/engine/missions/primary';
 import { UnitStatus } from '@w40k/engine/state';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -81,6 +82,16 @@ export interface ObjectiveView {
   zone: string;
   /** MissionManager.objective_control_state (0 = nobody), when the state carries it. */
   controller: number;
+  /** MissionManager.is_objective_contested: uncontrolled with equal nonzero OC (objective_contested_state) */
+  contested: boolean;
+  /** GameState.get_faction_name(controller) ('' when nobody controls it) */
+  controllerName: string;
+  /** the player whose active A Tempting Target card points here (SecondaryMissionManager._mark_tempting_target_visual), 0 = none */
+  temptingTarget: number;
+  /** the player whose HERE BE LOOT objective this is (board.loot_objective), 0 = none */
+  lootObjective: number;
+  /** MissionManager.refresh_card_action_visuals_11e's badge lines (TRIANGULATED (P1), …) */
+  cardBadges: string[];
 }
 
 export interface BoardView {
@@ -158,14 +169,38 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points });
   }
 
-  const control = isDict(state.mission_manager) && isDict(state.mission_manager.objective_control_state) ? state.mission_manager.objective_control_state : {};
+  const mm = isDict(state.mission_manager) ? state.mission_manager : {};
+  const control = isDict(mm.objective_control_state) ? mm.objective_control_state : {};
+  const contested = isDict(mm.objective_contested_state) ? mm.objective_contested_state : {};
+  const factionName = (p: number): string => (isDict(state.factions) && isDict(state.factions[String(p)]) ? String(state.factions[String(p)].name ?? `Player ${p}`) : `Player ${p}`);
+  // FactionAbilityManager._update_loot_objective_visual: one LOOT label on the board (the last set wins; P2 after P1)
+  const loot = isDict(board.loot_objective) ? board.loot_objective : {};
+  const lootOf = (id: string): number => (String(loot['2'] ?? '') === id && id !== '' ? 2 : String(loot['1'] ?? '') === id && id !== '' ? 1 : 0);
+  // SecondaryMissionManager: an active A Tempting Target card's objective (either player's card re-points the one marker)
+  const tempting: { [id: string]: number } = {};
+  const ps = isDict(state.secondary_missions) && isDict(state.secondary_missions.player_state) ? state.secondary_missions.player_state : {};
+  for (const pk of ['1', '2']) {
+    for (const mi of isDict(ps[pk]) && Array.isArray(ps[pk].active) ? ps[pk].active : []) {
+      if (!isDict(mi) || mi.id !== 'a_tempting_target') continue;
+      const t = isDict(mi.mission_data) ? String(mi.mission_data.tempting_target_id ?? '') : '';
+      if (t !== '') tempting[t] = num(pk);
+    }
+  }
   const objectives: ObjectiveView[] = [];
   for (const o of Array.isArray(board.objectives) ? board.objectives : []) {
     if (!isDict(o)) continue;
     const p = pt(o.position);
     if (!p) continue;
     const id = String(o.id ?? '');
-    objectives.push({ id, x: p.x, y: p.y, markerR: mmToPx(num(o.radius_mm, 40)) / 2, controlR: CONTROL_RADIUS_PX, zone: String(o.zone ?? ''), controller: num(control[id], 0) });
+    const controller = num(control[id], 0);
+    objectives.push({
+      id, x: p.x, y: p.y, markerR: mmToPx(num(o.radius_mm, 40)) / 2, controlR: CONTROL_RADIUS_PX, zone: String(o.zone ?? ''), controller,
+      contested: controller === 0 && contested[id] === true,
+      controllerName: controller > 0 ? factionName(controller) : '',
+      temptingTarget: tempting[id] ?? 0,
+      lootObjective: lootOf(id),
+      cardBadges: getObjectiveBadges11e(state as never, id),
+    });
   }
 
   const units: UnitView[] = [];

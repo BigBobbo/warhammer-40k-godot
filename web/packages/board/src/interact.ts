@@ -42,6 +42,8 @@ import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
+import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
+import type { ObjectiveFlash } from './objective-markers.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -236,6 +238,9 @@ export class BoardUI {
   #av: AvailableActions | null = null;
   /** the primary coherency markers last drawn (a new set pans to them) */
   #coherencyKey = '';
+  /** parity #8: objective control at the last render, and the control-change flashes running (started at, ms) */
+  #objControl: Map<string, number> | null = null;
+  #objFlashes: Array<ObjectiveFlash & { at: number }> = [];
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -2354,6 +2359,7 @@ export class BoardUI {
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+    this.#objectiveFlashes();
     this.#applyPan();
     this.#queueFit();
     board.dataset.hash = String(this.session.hash);
@@ -2506,6 +2512,25 @@ export class BoardUI {
     this.#toolOverlays();
   }
 
+  /**
+   * Main._setup_objectives' objective_control_changed hook: flash every objective whose controller changed since the
+   * last render (not the first render: a loaded game does not flash), and drop the flashes when they are over.
+   */
+  #objectiveFlashes(): void {
+    const cur = objectiveControlOf(this.state);
+    const fresh = objectiveFlashes(this.#objControl, cur);
+    this.#objControl = new Map(cur.map((o) => [o.id, o.controller]));
+    if (fresh.length === 0) return;
+    const at = Date.now();
+    const ids = new Set(fresh.map((f) => f.id));
+    this.#objFlashes = [...this.#objFlashes.filter((f) => !ids.has(f.id)), ...fresh.map((f) => ({ ...f, at }))];
+    this.opts.board.dataset.objectiveFlash = fresh.map((f) => `${f.id}:${f.oldController}>${f.newController}`).join(',');
+    setTimeout(() => {
+      this.#objFlashes = this.#objFlashes.filter((f) => Date.now() - f.at < FLASH_TOTAL_MS);
+      this.#toolOverlays();
+    }, FLASH_TOTAL_MS + 20);
+  }
+
   /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
   #toolOverlays(rebuild = false): void {
     const svg = this.opts.board.querySelector('svg');
@@ -2513,6 +2538,17 @@ export class BoardUI {
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
+    svg.querySelector('g.objective-flashes')?.remove();
+    if (this.#objFlashes.length > 0) {
+      // ObjectiveVisual's flash ring (z 3 in the marker): over the objectives, under the tokens
+      const now = Date.now();
+      const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (now - Math.min(...this.#objFlashes.map((f) => f.at))) / 1000;
+      const fh = document.createElementNS(SVGNS, 'g');
+      fh.innerHTML = objectiveFlashSvg(this.#objFlashes, begin);
+      const units = svg.querySelector('g.units');
+      if (fh.firstElementChild && units?.parentNode) units.parentNode.insertBefore(fh.firstElementChild, units);
+      else if (fh.firstElementChild) svg.appendChild(fh.firstElementChild);
+    }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();

@@ -11,6 +11,7 @@
 
 import { boardView, PX_PER_INCH } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
+import { objectiveLabelsSvg } from './objective-markers.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -42,6 +43,8 @@ export interface SvgOptions extends ViewOptions {
    * photo (the calc's MAP_OVER_PHOTO: 0 photo only, 0.45 both). Default 1: no group, output unchanged.
    */
   mapOpacity?: number;
+  /** ObjectiveVisual's text over each objective (id, control state, Tempting Target / Loot / card-action badges). Default: as `labels`. */
+  objectiveLabels?: boolean;
   /** Unit name labels at each unit's centre. Default true. */
   labels?: boolean;
   /** The unit-state styles (selected / can-act / target / ... outlines) inside the SVG. Default true. */
@@ -195,6 +198,8 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     const c = o.controller > 0 ? col(o.controller).fill : '#f2e6b8';
     out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
   }
+  // parity #8: ObjectiveVisual's id / control-state labels and badges (z 2: over the circles, under the tokens' z 10)
+  if ((opts.objectiveLabels ?? opts.labels) !== false) for (const o of v.objectives) out.push(objectiveLabelsSvg(o));
   out.push('</g>');
   if (faded) out.push('</g>');
   slot('under-units');
