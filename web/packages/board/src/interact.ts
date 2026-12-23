@@ -26,7 +26,7 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
-import { windowRequest } from '@w40k/ui-kit';
+import { custodesStepRoute, windowRequest } from '@w40k/ui-kit';
 import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
@@ -99,7 +99,7 @@ export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
  * dispatches on its Confirm.
  */
 export interface BoardMoveSpec {
-  kind: 'pile_in' | 'consolidate' | 'disembark';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'sweeping_advance' | 'acrobatic_escape';
   unitId: string;
   player: number;
   maxInches?: number;
@@ -110,7 +110,12 @@ export interface BoardMoveSpec {
 }
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE']);
+/** The fight's escape moves (SweepingAdvanceDialog / Acrobatic Escape): drafted by a drag, sent on Confirm (#escapeHtml). */
+const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_advance' | 'acrobatic_escape'; title: string } } = {
+  SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
+  ACROBATIC_ESCAPE: { decline: 'DECLINE_ACROBATIC_ESCAPE', kind: 'acrobatic_escape', title: 'ACROBATIC ESCAPE' },
+};
 /** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
 const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
 const IN_RESERVES = 7;
@@ -199,7 +204,7 @@ export class BoardUI {
   /** A reactive move's press on the board (ShootingController._ork11e_handle_move_input): from one of its models = drag, elsewhere = click. */
   #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
   #drag: Drag | null = null;
-  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string } } | null = null;
+  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string }; objective?: string } | null = null;
   #raf = 0;
   #buttons: Dict[] = [];
   /** History lengths before each user step (one Undo = one step). */
@@ -450,6 +455,19 @@ export class BoardUI {
 
   /** Dispatch one action as a user step; records dice and the result. */
   run(action: Dict): boolean {
+    // A networked room's open decision for this seat (A Tempting Target / Marked for Death, re-rolls, ...)
+    // is answered with session.decide: the room then sets the action's acting player (the opponent's
+    // mission for a when-drawn interaction). A host prompt (@w40k/ui-kit, kit mode: prompts off) hands
+    // its answer here; a plain submit would be refused ("Player ID mismatch").
+    const open = this.session.openDecisions?.() ?? [];
+    const d = open.find((x) => x.responses.length > 0 && x.responses.includes(String(action.type)));
+    if (d && this.session.decide) {
+      const { description: _d, ...clean } = stripUi(action);
+      this.session.decide(d.id, clean);
+      this.render();
+      this.opts.onChange?.();
+      return true;
+    }
     return this.#step(() => {
       const r = this.session.dispatch(stripUi(action));
       if (!r.success) {
@@ -457,6 +475,7 @@ export class BoardUI {
         return false;
       }
       this.#record(action, (r.result ?? {}) as Dict);
+      this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action));
       return true;
     });
   }
@@ -471,6 +490,12 @@ export class BoardUI {
         this.error = v.reason;
         return false;
       }
+      // the dice a drop rolled (CONFIRM_UNIT_MOVE's SHW MOBILE gamble, a charge roll ...) go to the dice panel
+      for (const { action, result } of this.session.lastResults ?? []) {
+        const rows = F.diceRows(result);
+        if (rows.length > 0) this.dice.unshift({ type: String(action.type), log: String(result.log_text ?? ''), rows });
+      }
+      this.dice = this.dice.slice(0, 8);
       return this.session.history.length > before;
     });
     return v;
@@ -748,6 +773,37 @@ export class BoardUI {
     return [...out];
   }
 
+  /** The window options (narrowed to the picked unit, if any) whose secondary is objective `objectiveId`. */
+  #objectiveOptions(objectiveId: string): PromptOption[] {
+    const w = this.windowOptions();
+    if (!w) return [];
+    return (this.windowPick ? w.options : w.all).filter((o) => secondaryObjective(secondaryOf(o)) === objectiveId);
+  }
+
+  /** Objectives a tap can answer now (ringed on the board, as window-target units are). */
+  windowObjectiveTargets(): string[] {
+    const w = this.windowOptions();
+    if (!w || this.opts.windowTaps === false) return [];
+    const ids = new Set<string>();
+    for (const o of this.windowPick ? w.options : w.all) {
+      const id = secondaryObjective(secondaryOf(o));
+      if (id && this.#objectiveOptions(id).length === 1) ids.add(id);
+    }
+    return [...ids];
+  }
+
+  /**
+   * A tap on objective marker `objectiveId` while a window waits (Z4 U3): the one option whose secondary is that
+   * objective is used (true = handled); with several (more than one unit can use it), tap the unit first.
+   */
+  windowTapObjective(objectiveId: string): boolean {
+    if (this.opts.windowTaps === false) return false;
+    const m = this.#objectiveOptions(objectiveId);
+    if (m.length !== 1) return false;
+    this.run(m[0].action as Dict);
+    return true;
+  }
+
   /**
    * A tap on `clicked` while a stratagem window waits (true = handled). Narrowed to a target: a tap on one of
    * its secondary units picks that option. Otherwise: the unit's options — one answers at once, several
@@ -777,7 +833,31 @@ export class BoardUI {
     return true;
   }
 
+  /**
+   * FightController._cus11e_route_step_unit (FightController.gd:2798, :2974): choosing a unit to pile in / consolidate
+   * first sends CUS11E_SELECT_PILE_IN_UNIT / _CONSOLIDATION_UNIT when its owner has a card for the
+   * unit_selected_to_pile_in / _consolidate window (Custodes LIGHTNING WRATH / EMPEROR'S DOMAIN, SM TACTICAL FOCUS) —
+   * ui-kit custodesStepRoute. Once per unit and step (FightPhase _cus11e_step_asked). true: a window is now open, so
+   * the move waits for it.
+   */
+  routeStepUnit(unitId: string): boolean {
+    if (this.session.phase !== F.Phase.FIGHT || this.#move) return false;
+    const kind = this.#dragKind(unitId);
+    if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
+    const step = kind === 'PILE_IN' ? 'pile_in' : 'consolidate';
+    if (this.state.phase_state?.fight?._cus11e_step_asked?.[`${step}:${unitId}`]) return false;
+    const route = custodesStepRoute(this.session.ctx as never, this.state as never, step, unitId);
+    if (!route) return false;
+    const owner = Number(this.state.units?.[unitId]?.owner ?? 0);
+    if (this.session.seat && this.session.seat !== owner) return false;
+    // only where the phase takes it (the 11e Pile In / Consolidate step): otherwise the move starts at once
+    if (!this.session.validate(route as Dict).valid) return false;
+    if (!this.run(route as Dict)) return false;
+    return F.pendingWindow(this.state) !== null;
+  }
+
   select(unitId: string): void {
+    if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
     const changed = unitId !== this.selected;
     if (changed) {
       this.chosen.clear();
@@ -793,6 +873,12 @@ export class BoardUI {
 
   /** Move `unitId` by (dx, dy) board px as a drop would (also the e2e path). */
   dragUnit(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
+    if (this.routeStepUnit(unitId)) {
+      const v = { valid: false, reason: 'a stratagem window opened for this unit first — answer it, then move', failedAt: -1 };
+      this.selected = unitId;
+      this.render();
+      return v;
+    }
     const kind = this.#dragKind(unitId);
     if (!kind) {
       const v = { valid: false, reason: 'the engine offers no move for this unit now', failedAt: -1 };
@@ -1034,6 +1120,81 @@ export class BoardUI {
     return v;
   }
 
+  // ------------------------------------------------------------------ Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog)
+
+  /** The offered escape move (FightPhase SWEEPING_ADVANCE / ACROBATIC_ESCAPE) this seat makes, else null. */
+  #escapeOffer(av: AvailableActions): Dict | null {
+    if (av.phase !== F.Phase.FIGHT) return null;
+    const a = av.actions.find((x) => ESCAPES[String(x.type)] !== undefined);
+    if (!a) return null;
+    const owner = Number(this.state.units?.[String(a.unit_id)]?.owner ?? 0);
+    return !this.session.seat || this.session.seat === owner ? (a as Dict) : null;
+  }
+
+  /** The escape's action for a draft: its models' new positions (model index -> {x, y}); an empty draft is a move of 0". */
+  #escapeAction(offer: Dict, draft: BoardDraft): Dict {
+    const uid = String(offer.unit_id);
+    // the unit's own models only (validateEscapeMove reads a key as a model index of unit_id)
+    const movements = Object.fromEntries(Object.entries(draft).filter(([k]) => /^\d+$/.test(k)));
+    return { type: String(offer.type), unit_id: uid, player: Number(this.state.units?.[uid]?.owner ?? 0), movements };
+  }
+
+  /** SweepingAdvanceDialog._ready: the move starts as a draft on the battlefield (drag the models; Reset; Confirm). */
+  #escapeSpec(offer: Dict): BoardMoveSpec {
+    const uid = String(offer.unit_id);
+    const e = ESCAPES[String(offer.type)];
+    return {
+      kind: e.kind, unitId: uid, player: Number(this.state.units?.[uid]?.owner ?? 0), maxInches: Number(offer.move_distance ?? 0),
+      validate: (d) => {
+        const v = this.session.validate(this.#escapeAction(offer, d));
+        return { valid: v.valid, errors: v.valid ? [] : [v.reason] };
+      },
+      action: (d) => this.#escapeAction(offer, d),
+    };
+  }
+
+  /** Confirm Move / Fall Back (SweepingAdvanceDialog _on_confirm_pressed): the drafted positions. */
+  confirmEscape(): boolean {
+    const m = this.#move;
+    if (!m || !(m.spec.kind === 'sweeping_advance' || m.spec.kind === 'acrobatic_escape')) return false;
+    const a = m.spec.action(m.draft);
+    const ok = this.run(a);
+    if (ok) this.#move = null;
+    this.render();
+    return ok;
+  }
+
+  #escapeHtml(av: AvailableActions): string {
+    const offer = this.#escapeOffer(av);
+    const ours = this.#move && (this.#move.spec.kind === 'sweeping_advance' || this.#move.spec.kind === 'acrobatic_escape');
+    if (!offer) {
+      if (ours) this.#move = null;
+      return '';
+    }
+    const uid = String(offer.unit_id);
+    const e = ESCAPES[String(offer.type)];
+    if (!ours || this.#move!.spec.unitId !== uid) {
+      this.#move = { spec: this.#escapeSpec(offer), draft: {}, live: null };
+      this.selected = uid;
+    }
+    const m = this.#move!;
+    const name = this.#name(uid);
+    const dist = Number(offer.move_distance ?? 0).toFixed(0);
+    const engaged = offer.in_engagement === true;
+    const line = e.kind === 'acrobatic_escape'
+      ? `${esc(name)} may move up to ${dist}" (D6).`
+      : engaged
+        ? `${esc(name)} is within Engagement Range of enemy units. This unit may make a Fall Back move (up to ${dist}").`
+        : `${esc(name)} is not within Engagement Range of any enemy. This unit may make a Normal Move (up to ${dist}").`;
+    const v = m.spec.validate(m.draft);
+    const moved = Object.keys(m.draft).length;
+    const verb = e.kind === 'sweeping_advance' && engaged ? 'Fall Back' : 'Move';
+    return `<div id="escape-move" data-type="${esc(String(offer.type))}" data-unit="${esc(uid)}" data-max="${dist}" data-moved="${moved}" data-valid="${v.valid}"><b>${e.title}: ${esc(name)}</b>${e.kind === 'sweeping_advance' ? ' <small>[ ONCE PER BATTLE ]</small>' : ''}<div>${line}</div>`
+      + `<div class="hint">Drag models on the battlefield to move them${e.kind === 'sweeping_advance' ? (engaged ? ' — must end outside Engagement Range' : ' — cannot move within Engagement Range of enemies') : ''}.</div>`
+      + `<div class="escape-status">${moved ? `${moved} model(s) moved` : 'no model moved yet (Confirm: a move of 0")'}${v.valid ? '' : ` — <span class="bad">${esc(v.errors.join('; '))}</span>`}</div>`
+      + `<button data-ui="escape-confirm" id="escape-confirm"${v.valid ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="escape-reset" id="escape-reset"${moved ? '' : ' disabled'}>Reset</button> <button data-ui="escape-decline" id="escape-decline">Decline</button></div>`;
+  }
+
   // ------------------------------------------------------------------ manual wound allocation (AllocationGroupOverlay)
 
   /** Roll the pending save batches ahead (their seed goes with the ALLOCATE_SAVES) and show the pick step. */
@@ -1041,6 +1202,21 @@ export class BoardUI {
     const seed = this.nextSavesSeed ?? Math.floor(Math.random() * 0x7fffffff);
     this.nextSavesSeed = null;
     const preview = F.savesPreview(this.session.ctx, this.state, seed);
+    this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
+    this.render();
+    return preview;
+  }
+
+  /**
+   * AllocationGroupOverlay step 2 (_on_reroll_die_pressed / _on_keep_rolls_pressed): re-roll failed save die `die`
+   * with the Command Re-roll (1 CP), or keep the rolls (null). The preview is rebuilt from the same seed with the
+   * decision, so the dice shown are the ones ALLOCATE_SAVES {command_reroll: {die_index}} will roll.
+   */
+  rerollSaveDie(die: number | null): F.SavesPreview | null {
+    const ms = this.#manualSaves;
+    if (!ms || !ms.preview.batches.some((b) => b.step === 'reroll')) return null;
+    if (die !== null && !ms.preview.batches[0].failedDice.includes(die)) return null;
+    const preview = F.savesPreview(this.session.ctx, this.state, ms.preview.seed, die);
     this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
     this.render();
     return preview;
@@ -1094,11 +1270,18 @@ export class BoardUI {
     const ms = this.#manualSaves;
     if (!ms) return '<div id="manual-saves"><button data-ui="manual-saves" id="allocate-manually" title="Roll the saves, then choose which models are removed (AllocationGroupOverlay)">Allocate wounds manually</button></div>';
     const p = ms.preview;
+    const anyReroll = p.batches.some((b) => b.step === 'reroll');
     const anyPick = p.batches.some((b) => b.step === 'pick');
-    const out: string[] = [`<div id="manual-saves" data-step="${anyPick ? 'pick' : 'done'}" data-seed="${p.seed}" data-batches="${p.batches.length}">`];
+    const out: string[] = [`<div id="manual-saves" data-step="${anyReroll ? 'reroll' : anyPick ? 'pick' : 'done'}" data-seed="${p.seed}" data-batches="${p.batches.length}">`];
     p.batches.forEach((b, bi) => {
-      out.push(`<div class="save-batch" data-batch="${bi}" data-step="${esc(b.step)}" data-target="${esc(b.targetId)}"><b>Saves for ${esc(this.#name(b.targetId))}</b> <span class="dice">${b.rolls.map((r) => `<span class="die">${r}</span>`).join('')}</span> — ${b.failed} failed, ${b.casualties} casualt${b.casualties === 1 ? 'y' : 'ies'}`);
-      if (b.step === 'pick') {
+      const dice = b.step === 'reroll'
+        ? b.rolls.map((r, i) => (b.failedDice.includes(i) ? `<button class="die failed" data-ui="save-reroll" data-die="${i}" title="Failed save (rolled ${r}) — click to re-roll (1 CP)">${r}</button>` : `<span class="die passed" title="Passed save (rolled ${r})">${r}</span>`)).join('')
+        : b.rolls.map((r, i) => `<span class="die${b.reroll?.die === i ? ' rerolled' : ''}">${r}</span>`).join('');
+      out.push(`<div class="save-batch" data-batch="${bi}" data-step="${esc(b.step)}" data-target="${esc(b.targetId)}"><b>Saves for ${esc(this.#name(b.targetId))}</b> <span class="dice">${dice}</span>${b.step === 'reroll' ? '' : ` — ${b.failed} failed, ${b.casualties} casualt${b.casualties === 1 ? 'y' : 'ies'}`}`);
+      if (b.reroll) out.push(`<div class="save-reroll-done" data-die="${b.reroll.die}" data-original="${b.reroll.original}" data-new="${b.reroll.new}">Command Re-roll (1 CP): die ${b.reroll.die + 1} ${b.reroll.original} → ${b.reroll.new}</div>`);
+      if (b.step === 'reroll') {
+        out.push('<div class="save-reroll-hint">COMMAND RE-ROLL (1 CP): click a failed save die to re-roll it, or keep the rolls.</div>');
+      } else if (b.step === 'pick') {
         for (const gid of Object.keys(b.required)) {
           const need = b.required[gid] - b.locked[gid].length;
           const got = this.#picked(bi, gid);
@@ -1107,7 +1290,8 @@ export class BoardUI {
       }
       out.push('</div>');
     });
-    out.push(anyPick ? `<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>` : '<button data-ui="save-confirm" id="confirm-removal">Apply</button>');
+    if (anyReroll) out.push('<button data-ui="save-keep" id="keep-rolls">Keep Rolls</button>');
+    else out.push(anyPick ? `<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>` : '<button data-ui="save-confirm" id="confirm-removal">Apply</button>');
     out.push(' <button data-ui="save-cancel">Cancel</button></div>');
     return out.join('');
   }
@@ -1201,6 +1385,41 @@ export class BoardUI {
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
   }
 
+  // ------------------------------------------------------------------ Taktikal Know-wotz split (ORK11E_SPLIT_UNIT)
+
+  /** Units whose "Deploy as 10" was chosen: the split is not offered again for them (this session, as Godot). */
+  #splitDeclined = new Set<string>();
+
+  /**
+   * The unit the "Split Unit?" prompt is for: `unitId` when it is about to be deployed (DEPLOY_UNIT offered), its owner
+   * may split it now (codex/orks/split.ts splitCandidates: an undeployed 10-model Taktikal Know-wotz / Combat Squads
+   * unit, not a half) and the split was not declined; the AI never splits (Godot's AI does not). Else null.
+   */
+  splitOffer(unitId: string): string | null {
+    if (!unitId || this.#splitDeclined.has(unitId) || !this.#unitActions(unitId).some((a) => a.type === 'DEPLOY_UNIT')) return null;
+    const owner = Number(this.state.units?.[unitId]?.owner ?? 0);
+    if (this.session.seat && this.session.seat !== owner) return null;
+    return orks.splitCandidates(this.state as never, owner).includes(unitId) ? unitId : null;
+  }
+
+  /** "Split": ORK11E_SPLIT_UNIT, then back to the unit list (Godot does not auto-deploy after the split). */
+  splitUnit(unitId: string): boolean {
+    const owner = Number(this.state.units?.[unitId]?.owner ?? 0);
+    const ok = this.run({ type: orks.ORK11E_SPLIT_UNIT, unit_id: unitId, player: owner });
+    if (ok) {
+      this.selected = '';
+      this.render();
+    }
+    return ok;
+  }
+
+  /** "Deploy as 10": deploy normally (placement starts) and do not offer the split again for this unit. */
+  declineSplit(unitId: string): void {
+    this.#splitDeclined.add(unitId);
+    this.placing = unitId;
+    this.render();
+  }
+
   // ------------------------------------------------------------------ Take to the skies (21.03)
 
   /** Ticks made before the unit's move began (MovementController folds them into the BEGIN_* payload). */
@@ -1232,13 +1451,52 @@ export class BoardUI {
     this.render();
   }
 
-  /** A BEGIN_* (_on_confirm_mode_pressed / the drag's auto-begin) carries a pending tick: payload.take_to_skies. */
+  /**
+   * A BEGIN_* (_on_confirm_mode_pressed / _on_fall_back_pressed / the drag's auto-begin) carries the pending ticks:
+   * payload.take_to_skies, shw_mobile_gamble (ISS-073) and, on BEGIN_ADVANCE only, turbo_boost (Turbo Boostas).
+   */
   #withSkies(a: Dict): Dict {
     const t = String(a.type);
     if (!['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(t)) return a;
     const u = String(a.actor_unit_id ?? a.unit_id ?? '');
-    if (!this.#skies.has(u) || !this.canFly(u)) return a;
-    return { ...a, payload: { ...(a.payload ?? {}), take_to_skies: true } };
+    const extra: Dict = {};
+    if (this.#skies.has(u) && this.canFly(u)) extra.take_to_skies = true;
+    if (this.#shwGamble.has(u) && F.canShwMobileGamble(this.state, u)) extra.shw_mobile_gamble = true;
+    if (t === 'BEGIN_ADVANCE' && this.#turbo.has(u) && F.canTurboBoost(this.state, u)) extra.turbo_boost = true;
+    return Object.keys(extra).length ? { ...a, payload: { ...(a.payload ?? {}), ...extra } } : a;
+  }
+
+  // ------------------------------------------------------------------ SHW MOBILE gamble (24.35) / Turbo Boostas
+
+  /** MovementController shw_gamble_checkbox / turbo_boost_checkbox: ticks that ride the unit's next BEGIN_*. */
+  #shwGamble = new Set<string>();
+  #turbo = new Set<string>();
+
+  /** Not offered once the unit's mode is locked or its move is done (MovementController: eligible and not mode_locked). */
+  #modeOpen(unitId: string): boolean {
+    const md = F.activeMove(this.state, unitId);
+    return !md || (!md.mode_locked && !md.completed);
+  }
+
+  /** The tick is offered while the mode is not locked and a BEGIN_* that would carry it is available. */
+  shwGambleOffered(unitId: string): boolean {
+    return F.canShwMobileGamble(this.state, unitId) && this.#modeOpen(unitId) && this.#unitActions(unitId).some((a) => ['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(String(a.type)));
+  }
+
+  turboOffered(unitId: string): boolean {
+    return F.canTurboBoost(this.state, unitId) && this.#modeOpen(unitId) && this.#unitActions(unitId).some((a) => a.type === 'BEGIN_ADVANCE');
+  }
+
+  setShwGamble(unitId: string, on: boolean): void {
+    if (on && this.shwGambleOffered(unitId)) this.#shwGamble.add(unitId);
+    else this.#shwGamble.delete(unitId);
+    this.render();
+  }
+
+  setTurbo(unitId: string, on: boolean): void {
+    if (on && this.turboOffered(unitId)) this.#turbo.add(unitId);
+    else this.#turbo.delete(unitId);
+    this.render();
   }
 
   #trial(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
@@ -1289,7 +1547,7 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    this.#down = { unitId: clicked, x: p.x, y: p.y };
+    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '' };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
       if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
@@ -1300,6 +1558,14 @@ export class BoardUI {
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
+    // a Custodes / SM unit_selected_to_pile_in / _consolidate window opens before the move (routeStepUnit)
+    if (this.routeStepUnit(acting)) {
+      this.#down = null;
+      this.selected = acting;
+      this.render();
+      e.preventDefault();
+      return;
+    }
     const kind = this.#dragKind(acting);
     if (!kind) return;
     const mg = (e.target as Element).closest('g.model');
@@ -1475,6 +1741,8 @@ export class BoardUI {
       this.placeAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
     }
+    // a card whose secondary is an objective (TELEPORT HOMER, SEEKER OF THE UNFOUND, IMPENETRABLE BASTION, …): tap the marker
+    if (down.unitId === '' && down.objective && this.windowTapObjective(down.objective)) return;
     if (down.unitId === '') {
       this.selected = '';
       this.last = null;
@@ -1494,9 +1762,28 @@ export class BoardUI {
     const st = this.state;
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'split-unit') this.splitUnit(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
+    else if (ui === 'split-decline') this.declineSplit(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
+    else if (ui === 'shw') this.setShwGamble(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'turbo') this.setTurbo(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
     else if (ui === 'manual-saves') this.startManualSaves();
     else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi), Number(t.dataset.batch ?? 0));
+    else if (ui === 'escape-confirm') this.confirmEscape();
+    else if (ui === 'escape-reset' && this.#move) {
+      this.#move.draft = {};
+      this.#move.live = null;
+      this.render();
+    }
+    else if (ui === 'escape-decline') {
+      const offer = this.#escapeOffer(this.available());
+      if (offer) {
+        this.#move = null;
+        this.run({ type: ESCAPES[String(offer.type)].decline, unit_id: String(offer.unit_id), player: Number(this.state.units?.[String(offer.unit_id)]?.owner ?? 0) });
+      }
+    }
+    else if (ui === 'save-reroll') this.rerollSaveDie(Number(t.dataset.die));
+    else if (ui === 'save-keep') this.rerollSaveDie(null);
     else if (ui === 'save-confirm') this.confirmManualSaves(false);
     else if (ui === 'save-auto') this.confirmManualSaves(true);
     else if (ui === 'save-cancel') {
@@ -1629,6 +1916,7 @@ export class BoardUI {
     for (const t of targets) this.#unitGroup(svg, t)?.classList.add('target');
     for (const h of this.highlights) this.#unitGroup(svg, h)?.classList.add('highlight');
     if (this.opts.windowTaps !== false) for (const h of this.windowTapTargets()) this.#unitGroup(svg, h)?.classList.add('window-target');
+    for (const id of this.windowObjectiveTargets()) svg.querySelector(`circle.objective[data-objective="${CSS.escape(id)}"]`)?.classList.add('window-target');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
@@ -2065,7 +2353,7 @@ export class BoardUI {
     if (w && prompts && wo) {
       out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
       if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
-      else if (this.opts.windowTaps !== false && wo.all.some((o) => targetOf(o))) out.push('<div class="hint">Tap a highlighted unit on the board, or choose below.</div>');
+      else if (this.opts.windowTaps !== false && wo.all.some((o) => targetOf(o))) out.push(`<div class="hint">Tap a highlighted unit${this.windowObjectiveTargets().length ? ' or objective' : ''} on the board, or choose below.</div>`);
       const bySid = new Map<string, PromptOption[]>();
       for (const o of wo.options) {
         const sid = String((o.action as Dict).stratagem_id ?? '');
@@ -2145,9 +2433,13 @@ export class BoardUI {
       for (const { d, answers } of open) {
         const who = d.data.unit_id ?? d.data.vehicle_unit_id;
         for (const a of answers) decided.add(String(a.type));
-        out.push(`<div class="decision" id="decision" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b>${who ? ` <small>${esc(this.#name(String(who)))}</small>` : ''} ${answers.map((a) => this.#button(a, String(a.description))).join(' ')}</div>`);
+        out.push(`<div class="decision" id="decision" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionTitle(d))}</b>${who ? ` <small>${esc(this.#name(String(who)))}</small>` : ''} ${answers.map((a) => this.#button(a, String(a.description))).join(' ')}</div>`);
       }
     }
+
+    // the fight's Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog): drag, then Confirm / Reset / Decline
+    const escape = w || !prompts ? '' : this.#escapeHtml(av);
+    if (escape) out.push(escape);
 
     // the defender's saves, allocated by hand (AllocationGroupOverlay) — the seat that owes them
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
@@ -2160,7 +2452,7 @@ export class BoardUI {
       const chars = F.attachedCharacters(st, this.selected);
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
-      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
+      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : 'consolidate'} (validated live by the engine).</div>`);
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
@@ -2187,7 +2479,11 @@ export class BoardUI {
         out.push('</div>');
       }
       // DEPLOYMENT: place the unit (pointer placement) or put it in reserves
-      if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
+      const splitOffer = av.phase === DEPLOYMENT ? this.splitOffer(this.selected) : null;
+      if (splitOffer) {
+        // DeploymentController._maybe_offer_combat_squad_split (DeploymentController.gd:511-552): the "Split Unit?" dialog
+        out.push(`<div id="split-unit" data-unit="${esc(splitOffer)}"><b>Split Unit?</b><div>${esc(this.#name(splitOffer))} can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).<br>Split before deployment?</div><button data-ui="split-unit" id="split-yes">Split</button> <button data-ui="split-decline" id="split-no">Deploy as 10</button></div>`);
+      } else if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
         const extras = deploymentExtras(s, st, this.selected);
         out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
@@ -2203,11 +2499,20 @@ export class BoardUI {
           const parts = mp.mode === null
             ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
             : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
-          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}</div>`);
+          const amd = F.activeMove(st, mu);
+          const shwOn = !!amd && !amd.completed && !!amd.shw_mobile;
+          const turboOn = !!amd && !amd.completed && !!amd.turbo_boost;
+          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}" data-shw-mobile="${shwOn}" data-turbo="${turboOn}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}${shwOn ? ' · MOBILE (D6 at move end: 1 = battle-shock)' : ''}${turboOn ? ' · turbo: flat 24", cannot charge' : ''}</div>`);
           // FLY (21.03): the take-to-the-skies toggle while the mode is not locked (MovementController._update_take_to_skies_visibility)
           if (this.canFly(mu) && !mp.mode_locked && !(F.activeMove(st, mu)?.completed)) {
             out.push(`<label id="take-to-skies" data-unit="${esc(mu)}"><input type="checkbox" data-ui="skies" data-unit="${esc(mu)}"${this.takesToSkies(mu) ? ' checked' : ''}> Take to the skies (-2" move) [J]</label>`);
           }
+          // ISS-073 (24.35) SUPER-HEAVY WALKER MOBILE gamble / Turbo Boostas (Speedwaaagh!): shown while a BEGIN_* can
+          // still carry the tick, cleared when hidden (MovementController._update_shw_gamble_visibility / _update_turbo_boost_visibility)
+          if (this.shwGambleOffered(mu)) out.push(`<label id="shw-mobile" data-unit="${esc(mu)}" title="Super-Heavy Walker (24.35): grant all models MOBILE for this move to cross dense terrain. At move end roll a D6 — on a 1 the unit is battle-shocked."><input type="checkbox" data-ui="shw" data-unit="${esc(mu)}"${this.#shwGamble.has(mu) ? ' checked' : ''}> Risk MOBILE (D6: 1 = battle-shock)</label>`);
+          else this.#shwGamble.delete(mu);
+          if (this.turboOffered(mu)) out.push(`<label id="turbo-boost" data-unit="${esc(mu)}" title="Turbo Boostas (Speedwaaagh!): instead of rolling for this Advance, move a flat 24&quot;. Ranged weapons gain ASSAULT until end of turn and the unit cannot declare a charge."><input type="checkbox" data-ui="turbo" data-unit="${esc(mu)}"${this.#turbo.has(mu) ? ' checked' : ''}> Use turbo (Advance: flat 24", no charge)</label>`);
+          else this.#turbo.delete(mu);
           // multi-select (MovementController selected_models): box / Ctrl-click / all; drag a ringed model to move them
           if (this.#dragKind(mu) === 'move') {
             const n = this.groupUnit === mu ? this.group.size : 0;
@@ -2253,7 +2558,7 @@ export class BoardUI {
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
-    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor, st).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
@@ -2297,6 +2602,17 @@ function cssEsc(s: string): string {
 /** A window option's card target (its action's target_unit_id). */
 function targetOf(o: PromptOption): string {
   return String((o.action as Dict | undefined)?.target_unit_id ?? '');
+}
+
+/**
+ * The objective id a card's secondary names, '' when it is not one: the codex hooks spell it `objective_<id>` (SM
+ * TELEPORT HOMER A), `obj:<id>` (TELEPORT HOMER B) or the bare `obj_<id>` (SEEKER OF THE UNFOUND); the board draws
+ * objectives with data-objective="<id>".
+ */
+function secondaryObjective(sec: string): string {
+  if (sec.startsWith('objective_')) return sec.slice('objective_'.length);
+  if (sec.startsWith('obj:')) return sec.slice('obj:'.length);
+  return sec.startsWith('obj_') ? sec : '';
 }
 
 /** A window option's secondary choice (context.secondary_id: a unit, an objective, …). */

@@ -9,7 +9,7 @@ import { previewEnv } from '@w40k/engine/preview/shooting';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 test('autoShootPlan: each offered shooter, its nearest eligible target, every weapon in range with its bearers', () => {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });
@@ -39,7 +39,7 @@ test('autoShootPlan: a unit that has shot is no longer in the plan', () => {
   assert.ok(!after.some((e) => e.unitId === first.unitId), JSON.stringify(after.map((e) => e.unitId)));
 });
 
-test('shootingActionButtons: Perform Action (the best secondary-mission action) for the shooter; unported queries reported, not thrown', () => {
+test('shootingActionButtons: Perform Action (the best secondary-mission action) and the Start Action list for the shooter', () => {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'smokescreen'), { seats: 'human' });
   const b = F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_D');
   assert.ok(b.perform, 'Plunder offered');

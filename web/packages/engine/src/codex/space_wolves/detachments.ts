@@ -47,6 +47,7 @@ import {
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { friendlyHeads, isOnBattlefield, isSwArmy } from '../astartes/common.ts';
+import { gameLog } from './abilities-core.ts';
 import { armyDoctrine, detachmentKeys, groupDoctrineActive, otherChapterKeyword } from '../astartes/doctrines.ts';
 import { arrOr, commandPhaseQueries, dictOr, gdFormat, isDict, withScratch } from '../custodes/common.ts';
 import { forcedBattleShock } from '../custodes/enhancements.ts';
@@ -217,7 +218,9 @@ export function recordCpDiscount(env: HookEnv, disc: Dict): Change[] {
   const hid = gstr(disc.head_id);
   const diffs: Change[] = [{ op: 'set', path: `units.${hid}.flags.${F_COUNTERCHARGE_ROUND}`, value: battleRound(state) } as Change];
   logDet(env, `Countercharge: HEROIC INTERVENTION on ${unitName(state, hid)} is -1CP (once this battle round)`);
-  logDet(env, `Countercharge (The Great Wolf Watches): Heroic Intervention on ${groupLabel(state, hid)} costs 1CP less`);
+  // Common.game_log(owner, …) (SWDetachments11e.gd:155), with the debug line this port wrote for it
+  const cc = `Countercharge (The Great Wolf Watches): Heroic Intervention on ${groupLabel(state, hid)} costs 1CP less`;
+  gameLog(env, gint(unit(state, hid).owner ?? 0), cc, `[SWDetachments11e] ${cc}`);
   return diffs;
 }
 
@@ -249,7 +252,9 @@ export function recordStratagemOverride(env: HookEnv, ov: Dict): Change[] {
   const value = own(ov, 'value') ? ov.value : battleRound(state);
   const diffs: Change[] = [{ op: 'set', path: `units.${bid}.flags.${gstr(ov.flag)}`, value } as Change];
   logEnh(env, `${gstr(ov.source)}: stratagem use at -1CP that does not prevent other uses this phase`);
-  logEnh(env, `Grimnar's Mark (${unitName(state, bid)}): stratagem -1CP, regardless of other uses this phase`);
+  // Common.game_log(owner, …) (SWEnhancements11e.gd:314)
+  const gm = `Grimnar's Mark (${unitName(state, bid)}): stratagem -1CP, regardless of other uses this phase`;
+  gameLog(env, gint(unit(state, bid).owner ?? 0), gm, `[SWEnhancements11e] ${gm}`);
   return diffs;
 }
 
@@ -508,7 +513,7 @@ function useHowlmaw(env: HookEnv, player: number, bearerId: string, ctx: Dict): 
       line += gdFormat(': battle-shock roll %s -1 = %d vs Ld %d — %s', [gdIntArr(arrOr(r.dice)), gint(r.total ?? 0), gint(r.leadership ?? 0), passed ? 'passed' : 'FAILED, battle-shocked']);
     }
   });
-  logEnh(env, line);
+  gameLog(env, player, line, `[SWEnhancements11e] ${line}`); // _log + Common.game_log (SWEnhancements11e.gd:399-400)
   return { success: true, diffs, stratagem_name: 'Howlmaw', message: line, passed };
 }
 

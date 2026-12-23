@@ -30,7 +30,6 @@ import { owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { completePhase } from '../../core/phase-machine.ts';
-import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { stampAbsorbingCopy, unitNeedsLoadoutStamp } from '../../data/loadout/view.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
@@ -74,6 +73,7 @@ import type { MoveEnv } from '../../rules/movetypes/common.ts';
 import { add as f32add, dist as f32dist, length as f32length, mulS, normalized, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
+import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
@@ -2166,9 +2166,8 @@ export class ShootingPhase {
         if (!truthy(m.alive ?? true)) continue;
         const pos = m.position;
         if (pos === null || pos === undefined) continue;
-        // Geometry2D.is_point_in_polygon (ShootingPhase.gd:2712): Godot's rule counts a point on an edge
-        // or a vertex as inside (geometry/godot2d.ts, the exact port), unlike a plain even-odd ray cast.
-        if (isPointInPolygonPx({ x: Number(pos.x ?? 0), y: Number(pos.y ?? 0) }, (polygon as Dict[]).map((q) => ({ x: Number(q.x), y: Number(q.y) })))) return terrain;
+        // Geometry2D.is_point_in_polygon (float32 ray cast, on-edge counts as inside), not a plain even-odd test.
+        if (isPointInPolygonPx(vec(Number(pos.x ?? 0), Number(pos.y ?? 0)), polygon.map((q: Dict) => vec(Number(q.x ?? 0), Number(q.y ?? 0))))) return terrain;
       }
     }
     return {};
@@ -2297,10 +2296,32 @@ export class ShootingPhase {
  */
 const WORK_UNITS_SOURCE = new WeakMap<object, Dict>();
 
+/**
+ * A third kind of write reaches the board: the codex single re-roll grant (Custodes PRIME TARGET,
+ * SM AQUILON OPTICS riding it) is spent IN PLACE on the attacker's flags during the damage roll
+ * (CustodesCodex11e.auto_single_reroll_damage -> take_single_reroll, GODOT DEFECT Z4-1 copied),
+ * and the attacker is read from the board. In Godot that board unit is a copy, so the live unit
+ * keeps the grant (g54 SHOOTING#2: Gladiator Lancer's cus11e_prime_target.damage stays true).
+ * A unit carrying the grant therefore gets its own flags dict on the board too.
+ */
+const SINGLE_REROLL_GRANT_FLAG = 'cus11e_prime_target';
+
+function carriesSingleRerollGrant(unit: unknown): boolean {
+  const flags = isDict(unit) ? (unit as Dict).flags : undefined;
+  return isDict(flags) && isDict((flags as Dict)[SINGLE_REROLL_GRANT_FLAG]);
+}
+
 export function unitsWorkBoard(state: Dict): Dict {
   const units = dictOf(state.units);
   const copy: Dict = { ...units };
-  for (const id of Object.keys(units)) if (unitNeedsLoadoutStamp(units[id])) copy[id] = stampAbsorbingCopy(units[id]);
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    const grant = carriesSingleRerollGrant(u);
+    if (!grant && !unitNeedsLoadoutStamp(u)) continue;
+    const c = stampAbsorbingCopy(u) as Dict;
+    if (grant) c.flags = { ...dictOf(c.flags) };
+    copy[id] = c;
+  }
   const work: Dict = { ...state, units: copy };
   WORK_UNITS_SOURCE.set(work, units);
   return work;
