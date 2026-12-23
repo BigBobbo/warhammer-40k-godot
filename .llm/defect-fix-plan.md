@@ -60,7 +60,9 @@ https://wahapedia.ru/wh40k11ed/the-rules/core-rules/. Codex rules: `.llm/codex_1
   | AI1, AI3, Y2 | 4 each |
   | Z3 | 2 |
 
-- **Not found:** `AI4-AIRCRAFT-MOVE` and `Z3-4` are not in `.llm/godot-defects-copied.md` on any pushed branch, and no `GODOT DEFECT` marker in web/ names them. I asked AI4 and Z3 for the text; they will be added when they reply.
+- **Late entries:**
+  - `Z3-4` (from Z3, dab8cb01f) and `Y6-12` (new from Y6) are added in §6, above §E.
+  - `AI4-AIRCRAFT-MOVE` is still waiting for AI4's text. The coordinator's note: "AIRCRAFT is offered BEGIN_NORMAL_MOVE, always refused, Godot does the same".
 - **Findings beyond the list's own text:**
   - **D-STRAT-3** is a **crash in the web engine today**, not only a double roll: `stratagems/apply.ts:133-136` throws an unported error. Wave 1.
   - **AI3-PR1 is not copied.** `phases/movement/reserves.ts arrivalChanges` already handles `[x, y]`; only Godot crashes.
@@ -258,6 +260,8 @@ Y2 / Y5 and outside this defect.
 
 | wave | ID | class | owner | risk | fix in one line | detail |
 |---|---|---|---|---|---|---|
+| 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
+| 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -1724,6 +1728,23 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 ---
 
 #### Summary
+
+#### Z3-4 — online games never offer the Custodes "start / end of any phase" windows
+- **Rule**: Custodes codex: Sword of the Throne, Neutronium Cascade Mine, SUPERHUMAN FOCUS, IMPENETRABLE BASTION, … trigger at the start or end of a phase, with no exception for online play (`.llm/codex_11e_wahapedia/custodes/`).
+- **Class**: rules bug (online-only path).
+  - Godot `CustodesAbilities.phase_start_entries` (:897-899) and `PhaseManager._on_phase_completed` (:446-448) return nothing when `NetworkManager.is_networked()`, because "a window opened outside an action result cannot be mirrored".
+  - Hot seat and games against the AI offer the windows.
+- **Fix (web)**: `codex/custodes/abilities.ts phaseStartEntries` and `engine/windows/phase-end.ts cus11eOpenPhaseEndWindow`. Copied, guarded by `ctx.seats.networked`, markers on `claude/w40k-z3b-space-wolves` dab8cb01f.
+  - With `!godotDefect(ctx,'Z3-4')`, open the window from the phase's entry or completion action result, so the room mirrors it like any other result.
+- **Re-baseline**: the online e2e `z3-cmc-online.ts` asserts the windows are absent (cases cus_sword_of_the_throne / cus_neutronium_cascade_mine). It stays faithful; add fixed-mode online cases. `z3-full-online` keeps its NETWORKED=1 hot-seat baseline in faithful mode.
+- **Owner**: Z3 (+ C1 for the window framework). **Risk**: M (network mirroring of a phase-entry window). **Wave**: 2.
+
+#### Y6-12 — Fight-phase USE_STRATAGEM drops an AI's context
+- **Rule**: n/a (an AI-path engine bug). The AI's chosen stratagem context (`AIDecisionMaker.gd:26404-26405`) is lost, so the stratagem resolves without the AI's choice.
+- **Class**: rules bug (AI-only path). Godot `FightPhase._process_use_stratagem` (FightPhase.gd:6329) calls `use_stratagem(player, id, target)` without the context. A human's Stratagem-panel use passes it, because Main calls `use_stratagem` directly.
+- **Fix (web)**: `phases/fight/index.ts processUseStratagem`. With `!godotDefect(ctx,'Y6-12')`, forward the context for every seat (drop the `!rt.ctx.seats.isAi(player)` condition). Marker on `claude/w40k-y6-fight`.
+- **Re-baseline**: `test/fight-use-stratagem-context.test.ts` case 2 stays faithful; add a fixed-mode case. Any AI-vs-AI recording where the AI used a fight stratagem with a context changes, so it needs the fixed corpus.
+- **Owner**: Y6. **Risk**: M. **Wave**: 3.
 
 ### §E: R1-1..6 recordings, SIM-1
 
