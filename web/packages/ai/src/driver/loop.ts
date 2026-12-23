@@ -278,6 +278,17 @@ export class AiDriver implements ScoutDriver {
         if (h !== null) this.#noWrites(`reactive ${String(ev.kind)}`, () => h(this, ev.player, { player: ev.player, ...(ev.data as Dict) }));
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
+      } else if (ev.type === 'phase_signal' && ev.name === 'reactive_stratagem_opportunity') {
+        // ShootingPhase.reactive_stratagem_opportunity -> _on_reactive_stratagem_opportunity
+        // (AIPlayer.gd:1145, :1243). The engine emits it only for a defender its seats call human
+        // (a room where this AI plays a seat of its own); the handler answers for this driver's AI
+        // seats only. Skipped when the same action also raised it as a decision_required event.
+        if (!r.events.some((e) => e.type === 'decision_required' && e.kind === 'reactive_stratagem')) {
+          const data = (ev.data ?? {}) as Dict;
+          const dp = Number(get(data, 'defending_player', 0));
+          const h = reactiveHandlerFor('reactive_stratagem', Number(this.state.meta?.phase));
+          if (h !== null) this.#noWrites('reactive reactive_stratagem_opportunity', () => h(this, dp, { player: dp, ...data }));
+        }
       }
     }
   }
