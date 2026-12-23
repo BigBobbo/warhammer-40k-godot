@@ -1,11 +1,11 @@
 diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
-index dc6cf0e5..a9b78555 100644
+index 0b0a000d..76e7b8f9 100644
 --- a/web/packages/engine/test/support/scenarios/classify.ts
 +++ b/web/packages/engine/test/support/scenarios/classify.ts
-@@ -98,6 +98,16 @@ export function windowDialogClick(node: string): string | null {
-   if (/^\/root\/Main\/HUD_Right\/VBoxContainer\/ShootingScrollContainer\/ShootingPanel\/DeclarationBox\/QuickAssignContainer\/QuickAssign_[^/]+$/.test(node)) return 'quick_assign';
-   if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton') return 'fight_dock_button';
-   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton') return 'shooting_dock_button';
+@@ -112,6 +112,16 @@ export function windowDialogClick(node: string): string | null {
+   // DisembarkDialog Cancel (Z1): the dialog opens only for an embarked unit selected in the Movement phase, which the
+   // harness never models (selecting one is unsupported), so the button is never shown here.
+   if (node === '/root/DisembarkDialog/VBox/Buttons/CancelButton') return 'disembark_dialog_cancel';
 +  // CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE for the offer's player.
 +  if (node === '/root/CounterOffensiveDialog/Content/Buttons/DeclineButton') return 'decline_counter_offensive';
 +  // FightResolutionDock Fast (FightResolutionDock._on_fast_pressed): auto-continue this and every later staged pause.
@@ -19,7 +19,7 @@ index dc6cf0e5..a9b78555 100644
    // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
    if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
    // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
-@@ -228,7 +238,16 @@ const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: st
+@@ -243,7 +253,16 @@ const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: st
   */
  const WINDOW_HEADER = /^(?:var main = tree\.current_scene\nvar H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\nreturn )?(?:main\.get_tree\(\)|tree)\.root\.get_node\("StratagemDialog\/Content\/Header"\)\.text(\.to_lower\(\))?(?:\.contains\("([^"\\]*)"\))?$/;
  
@@ -36,7 +36,7 @@ index dc6cf0e5..a9b78555 100644
    const wh = WINDOW_HEADER.exec(src);
    if (wh) return { what: 'StratagemDialog Header text', map: 'window_header', args: { lower: wh[1] !== undefined, ...(wh[2] !== undefined ? { contains: wh[2] } : {}) } };
    const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
-@@ -301,6 +320,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
+@@ -316,6 +335,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
    // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
    // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
    if (s.act === 'click_node' && !s.node && /^End [A-Z][a-z]+ Phase$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });
@@ -48,7 +48,7 @@ index dc6cf0e5..a9b78555 100644
      const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
      if (m) return r('mapped', String(s.node), m);
 diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
-index 50d6dd93..287f3cfb 100644
+index d43a4ba9..cbe6e321 100644
 --- a/web/packages/engine/test/support/scenarios/harness.ts
 +++ b/web/packages/engine/test/support/scenarios/harness.ts
 @@ -36,7 +36,7 @@ import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/strat
@@ -60,7 +60,7 @@ index 50d6dd93..287f3cfb 100644
  import { existsSync, readFileSync } from 'node:fs';
  import { fileURLToPath } from 'node:url';
  import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
-@@ -1029,12 +1029,100 @@ export class ScenarioRun {
+@@ -1102,12 +1102,100 @@ export class ScenarioRun {
      return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_EPIC_CHALLENGE', unit_id: String(pending.unit_id), player: Number(pending.player) }, 'Epic Challenge Decline'), value(true));
    }
  
@@ -161,7 +161,7 @@ index 50d6dd93..287f3cfb 100644
      this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
      this.endOfFrame();
      if (r.success) this.shootingControllerFrame(r.events);
-@@ -1546,6 +1634,9 @@ export class ScenarioRun {
+@@ -1621,6 +1709,9 @@ export class ScenarioRun {
              case 'get_eligible_melee_targets':
              case '_get_eligible_melee_targets': return fightEligibleMeleeTargets(run.ctx, run.state, String(a[0]));
              case 'fight_activation_will_stage': return fightActivationWillStage(run.ctx, run.state);
@@ -171,7 +171,7 @@ index 50d6dd93..287f3cfb 100644
              // A scenario's setup privilege (FightPhase._begin_consolidation_step_11e called directly): the members it
              // sets persist and its in-place writes land, the returned result's changes are not applied (as in Godot).
              case '_begin_consolidation_step_11e': {
-@@ -2095,6 +2186,18 @@ export class ScenarioRun {
+@@ -2208,6 +2299,18 @@ export class ScenarioRun {
            return this.phaseEndStep(s);
          case 'decline_epic_challenge':
            return this.declineEpicChallenge(s);
@@ -191,7 +191,7 @@ index 50d6dd93..287f3cfb 100644
            // FightController._on_fight_selection_unit_chosen: SELECT_FIGHTER {unit_id, player: the unit's owner}.
            const uid = String(s.node ?? '').split('/').pop()!.replace(/^Fight_/, '');
 diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
-index fb847028..9f00839a 100644
+index 44a2c853..62a44a88 100644
 --- a/web/packages/engine/test/support/scenarios/helpers.ts
 +++ b/web/packages/engine/test/support/scenarios/helpers.ts
 @@ -13,6 +13,7 @@
@@ -202,7 +202,7 @@ index fb847028..9f00839a 100644
  import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
  import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
  import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
-@@ -298,7 +299,7 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
+@@ -300,7 +301,7 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
   * ported groups (src/codex/custodes/stratagems), each the façade CustodesCodex11e.gd has, and its HIT_ / WOUND_ bits.
   * `board` arguments (GameState.state) are the live state the env carries.
   */
@@ -211,7 +211,7 @@ index fb847028..9f00839a 100644
  const CUSTODES_CODEX_CONSTANTS: { readonly [n: string]: number } = { HIT_REROLL_ONES: CustodesCodex.HIT_REROLL_ONES, HIT_PLUS_ONE: CustodesCodex.HIT_PLUS_ONE, HIT_MINUS_ONE: CustodesCodex.HIT_MINUS_ONE, WOUND_PLUS_ONE: CustodesCodex.WOUND_PLUS_ONE, WOUND_MINUS_ONE: CustodesCodex.WOUND_MINUS_ONE };
  function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
    const env = () => ({ ctx: run.ctx, state: run.state as Dict });
-@@ -315,6 +316,8 @@ function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
+@@ -317,6 +318,8 @@ function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
      ignores_bs_worsening: (attacker: Dict, melee: boolean) => custodesIgnoresBsWorsening(attacker, !!melee),
      ranged_strength_bonus: (attacker: Dict, target: Dict, _board: Dict = {}) => custodesRangedStrengthBonus(run.state as Dict, attacker, target),
      ignores_move_penalties: (u: Dict) => custodesIgnoresMovePenalties(run.state as Dict, u),
