@@ -117,13 +117,47 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
   return false;
 }
 
-/** MovementPhase._is_unit_engaged(unit_id). */
+/** f32 rounding of the measured distance kept out of the skip test (rules/charge.ts PRUNE_MARGIN_PX). */
+const ER_PRUNE_MARGIN_PX = 0.05;
+
+/**
+ * MovementPhase._is_unit_engaged(unit_id): isPositionInEngagementRange for each alive placed model
+ * at its own position, in Godot's order, with one prepared-model cache for the call (AI2).
+ * Perf (bit-identical, C1): the enemy models are listed once for the unit (the same filters and
+ * order as isPositionInEngagementRange), and a pair whose centre distance minus both bound radii
+ * is already past the engagement range is not measured: the measured edge distance (between two
+ * outline points, each within shapeBoundRadiusPx of its base's centre) can only be larger, so
+ * inErShapeAware would answer false for it. Models are still prepared at their first use.
+ */
 export function isUnitEngagedMp(state: State, unitId: string): boolean {
   const px = pxModelCache();
+  const cp = checkPlayer(state);
+  const units = state.units ?? {};
+  const enemies: Dict[] = [];
+  for (const eid of Object.keys(units)) {
+    const eu = units[eid] as Dict;
+    if ((eu.owner ?? 0) == cp) continue;
+    for (const em of (eu.models ?? []) as Dict[]) {
+      if (alive(em) && !isZeroV(modelPos(em))) enemies.push(em);
+    }
+  }
+  const radii: number[] = [];
+  const erPx = effectiveEr() * 40.0;
   for (const m of (getUnit(state, unitId).models ?? []) as Dict[]) {
     if (!alive(m)) continue;
     const p = modelPos(m);
-    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p, px)) return true;
+    if (isZeroV(p)) continue;
+    // = isPositionInEngagementRange(state, unitId, m.id, p, px)
+    const atPos = modelAt(getModelInUnit(state, unitId, String(m.id ?? '')), p);
+    const am = px(atPos);
+    const ar = shapeBoundRadiusPx(am.shape);
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      const ep = px(e);
+      const er = radii[i] ?? (radii[i] = shapeBoundRadiusPx(ep.shape));
+      if (Math.hypot(am.pos.x - ep.pos.x, am.pos.y - ep.pos.y) - ar - er > erPx + ER_PRUNE_MARGIN_PX) continue;
+      if (inErShapeAware(atPos, e, effectiveEr(), px)) return true;
+    }
   }
   return false;
 }
