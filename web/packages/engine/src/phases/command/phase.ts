@@ -33,6 +33,7 @@ import { applyStickyObjectives } from '../../missions/secured.ts';
 import { countDestroyedUnitsThisRound } from '../../missions/kills.ts';
 import { arrOf, dictOf, gdIntOf, get, gdStr, isDict } from '../../missions/util.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { base, getPendingStratagemWindowDecider, setBase, windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/queue.ts';
@@ -569,6 +570,12 @@ export function validateCommand(ctx: EngineContext, state: State, action: Action
   const b = baseValidate(action);
   if (b !== null) return b;
   const type = gdStr(action.type ?? '');
+  // GODOT DEFECT Y2-1: CommandPhase.validate_action refuses nothing else while a battle-shock test's Command Re-roll
+  // decision waits (END_COMMAND leaves the paused test behind and the queue tests it again: a free re-roll). Fixed:
+  // 08.03 the battle-shock roll is made, 15.02 Command Re-roll decides it -- only that decision is accepted meanwhile.
+  if (!godotDefect(ctx, 'Y2-1') && L(state)._awaiting_reroll_decision && type !== 'USE_COMMAND_REROLL' && type !== 'DECLINE_COMMAND_REROLL') {
+    return { valid: false, errors: ['Awaiting the Command Re-roll decision for a battle-shock test (Use or Decline it first)'] };
+  }
   const player = currentPlayer(state);
   let errors: string[] = [];
   switch (type) {
