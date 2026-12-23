@@ -1,10 +1,5 @@
 {
  "strict": {
-  "fight_no_targets_autoend_11e": {
-   "outcome": "unsupported",
-   "at": 16,
-   "cause": "UI only: the snippet emits a FightPhase signal for FightController (phase.emit_signal) — no engine equivalent by design"
-  },
   "fullauto_formations_rules": {
    "outcome": "fail",
    "at": 10,

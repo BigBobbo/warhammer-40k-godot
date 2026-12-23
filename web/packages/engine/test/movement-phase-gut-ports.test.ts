@@ -715,3 +715,32 @@ test('GODOT DEFECT Y3-3: an incoherent staged move is still offered CONFIRM_UNIT
   const r = dispatch(ctx, s, { type: 'RESET_UNIT_MOVE', actor_unit_id: 'U_ME', player: 1 });
   assert.ok(r.success, r.error);
 });
+
+// ───────────────────── END_MOVEMENT while the 15.07 RAPID INGRESS prompt waits ──
+
+test('END_MOVEMENT from the active player while RAPID INGRESS waits for the defender is accepted, as Godot (no gate in validate_action / _validate_end_movement): the prompt is offered again', () => {
+  const ctx = makeCtx();
+  const units = board040(8.0);
+  units.U_RES = { id: 'U_RES', owner: 2, status: UnitStatus.IN_RESERVES, reserve_type: 'strategic_reserves', flags: {}, meta: { name: 'Reserve', keywords: ['INFANTRY'], stats: { move: 6 } }, models: [{ id: 'r0', alive: true, base_mm: 32, base_type: 'circular', position: null }] };
+  const s = baseState(units, { battle_round: 2 });
+  s.players['1'].cp = 3;
+  s.players['2'].cp = 3;
+  startPhase(ctx, s);
+  const first = dispatch(ctx, s, { type: 'END_MOVEMENT', player: 1 });
+  assert.ok(first.success, first.error);
+  const ps = (s.phase_state as Dict).movement as Dict;
+  assert.equal(ps._awaiting_rapid_ingress, true, 'RAPID INGRESS offered to P2');
+  assert.equal(ps._rapid_ingress_player, 2);
+  assert.equal(s.meta.phase, Phase.MOVEMENT);
+  const withoutLog = (st: State): string => JSON.stringify({ ...st, phase_log: undefined });
+  const before = withoutLog(s);
+  const logLen = (s.phase_log as unknown[]).length;
+  const v = movementPhase.validate(ctx, s, { type: 'END_MOVEMENT', player: 1 });
+  assert.equal(v.valid, true, `Godot _validate_end_movement has no Rapid Ingress gate: ${v.errors?.join('; ')}`);
+  const again = dispatch(ctx, s, { type: 'END_MOVEMENT', player: 1 });
+  assert.ok(again.success, again.error);
+  assert.equal(s.meta.phase, Phase.MOVEMENT, 'the phase still waits for P2');
+  assert.ok(again.events.some((e) => e.type === 'decision_required' && (e as Dict).kind === 'rapid_ingress' && (e as Dict).player === 2), 'the prompt is emitted again (_continue_end_movement_rapid_ingress)');
+  assert.equal(withoutLog(s), before, 'nothing else changes');
+  assert.equal((s.phase_log as unknown[]).length, logLen + 1, 'the action is logged, as every processed action');
+});

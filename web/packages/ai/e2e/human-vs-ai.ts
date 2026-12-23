@@ -10,7 +10,9 @@
 // Asserts: no page / worker errors, lockstep (the only snapshot: after Pause),
 // the human clicked >= 3 END_* actions in their turn, the AI applied actions.
 // Screenshots per profile in web/test-results/ai-seat/.
-//   node packages/ai/e2e/human-vs-ai.ts [--out DIR]
+// --full: then the page's helper plays the human's part to the END of the game (the
+// AI plays its own); asserts the game ends with a winner screen, lockstep, no errors.
+//   node packages/ai/e2e/human-vs-ai.ts [--out DIR] [--full]
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +27,7 @@ mkdirSync(out, { recursive: true });
 const t0 = Date.now();
 const say = (s: string): void => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}`);
 const failures: string[] = [];
+const FULL = process.argv.includes('--full');
 const check = (ok: boolean, what: string): void => {
   say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
   if (!ok) failures.push(what);
@@ -44,7 +47,10 @@ const START = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
-const { build, preview } = (await import('vite')) as Any;
+// Variable specifiers: tsc must not load vite's / playwright's typings (with test/'s Node shims they
+// make the package's typecheck take many minutes); both are typed as Any here anyway.
+const load = (spec: string): Promise<Any> => import(spec);
+const { build, preview } = await load('vite');
 const root = resolve(here, 'human-vs-ai');
 const config = { root, logLevel: 'warn', configFile: false, build: { outDir: join(web, '.build', 'ai-human-vs-ai-e2e'), emptyOutDir: true, target: 'es2022', minify: false, assetsInlineLimit: 0 }, worker: { format: 'es' } };
 await build(config);
@@ -52,7 +58,7 @@ const server = await preview({ ...config, preview: { port: 0, strictPort: false 
 const base: string = server.resolvedUrls.local[0];
 say(`page at ${base}`);
 
-const { chromium, devices } = (await import('playwright')) as Any;
+const { chromium, devices } = await load('playwright');
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 
@@ -141,6 +147,40 @@ async function run(profile: string, ctxOpts: Any): Promise<void> {
   const other = (back.resyncs as string[]).filter((r) => !r.startsWith('cancelled with'));
   check(other.length === 0, `${profile}: lockstep — no snapshot except after Pause (${other.join(' / ')})`);
   check(errors.length === 0 && back.stats.errors.length === 0, `${profile}: no page / worker / helper errors (${[...errors, ...back.stats.errors].join(' / ').slice(0, 400)})`);
+  if (FULL) {
+    // 4. the rest of the game: the helper plays the human, the AI its own seat
+    const endAt = Date.now() + 20 * 60000;
+    let last = { seq: -1, at: Date.now() };
+    let fin: Any = null;
+    for (;;) {
+      const i = await info();
+      if (i.ended) {
+        fin = i;
+        break;
+      }
+      if (i.seq !== last.seq) last = { seq: i.seq, at: Date.now() };
+      if (Date.now() - last.at > 90000 || Date.now() > endAt) {
+        failures.push(`${profile}: stalled at seq ${i.seq} (R${i.round} ${i.phase} P${i.active}; ai ${i.ai?.status} ${i.ai?.error ?? ''}; helper errors ${i.stats.errors.join(' / ')})`);
+        break;
+      }
+      if (i.human) await page.click('#auto');
+      if (i.ai?.status === 'error') {
+        failures.push(`${profile}: AI stopped: ${i.ai?.error}`);
+        break;
+      }
+      await page.waitForTimeout(30);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await shot('6-game-over');
+    if (fin !== null) {
+      say(`${profile}: GAME OVER at round ${fin.round}, seq ${fin.seq}: winner ${fin.winner === 0 ? 'draw' : `P${fin.winner}`}, VP ${fin.vp.join('-')}; human decisions clicked ${fin.stats.clicks}, by the helper ${fin.stats.helped}; AI actions ${fin.ai?.applied}`);
+      check(true, `${profile}: a full human-vs-AI game completed`);
+      const other2 = (fin.resyncs as string[]).filter((r) => !r.startsWith('cancelled with'));
+      check(other2.length === 0, `${profile}: lockstep over the whole game (${other2.slice(0, 3).join(' / ')})`);
+      check(errors.length === 0 && fin.stats.errors.length === 0, `${profile}: no page / worker / helper errors over the whole game (${[...errors, ...fin.stats.errors].join(' / ').slice(0, 400)})`);
+    }
+  }
   await ctx.close();
 }
 
