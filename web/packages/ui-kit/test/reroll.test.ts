@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
-import { pendingRequests, requestFromResult } from '../src/prompt.ts';
+import { pendingRequests, requestFromEvent, requestFromResult } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { State } from '../src/model.ts';
 import { loadSource } from './fixture.ts';
@@ -39,6 +39,20 @@ test('advance re-roll prompt: the Waaagh! free re-roll shows Godot\'s FREE-ABILI
     const again = pendingRequests(hum, reloaded)[0];
     assert.deepEqual(again, req, `reload rebuilds the advance re-roll prompt for ${String(a.actor_unit_id)}`);
     reloads++;
+    // The decision_required event (live, or the room's open decision after a reload): the same prompt plus Godot's
+    // roll context line (CommandRerollDialog context_text).
+    const ev = (r.events ?? []).find((e) => e.type === 'decision_required' && (e as State).kind === 'command_reroll') as State;
+    const text = String(ev.data.roll_context.context_text);
+    assert.match(text, /^Advance roll: \d/);
+    const fromEv = requestFromEvent(hum, reloaded, ev)!;
+    assert.deepEqual({ ...fromEv, body: undefined }, { ...req, body: undefined }, 'requestFromEvent: the same CommandRerollDialog');
+    assert.equal(fromEv.body, `${req.body}\n${text}`);
+    // ev.data alone builds it when the offers do not cover it. TEST SETUP: the state with MovementPhase's pending
+    // re-roll keys cleared, so only the event knows about the pause.
+    const bare = cloneValue(reloaded) as State;
+    bare.phase_state.movement._awaiting_reroll_decision = false;
+    const fromData = requestFromEvent(hum, bare, ev)!;
+    assert.deepEqual([fromData.dialog, fromData.title, fromData.options[0].action, fromData.decline!.action, fromData.dice?.[0]?.rolls.map((d) => d.value)], [req.dialog, req.title, req.options[0].action, req.decline!.action, req.dice?.[0]?.rolls.map((d) => d.value)]);
     if (freeName !== '') {
       assert.equal(req.title, `${freeName} — Free Re-roll - Player ${player}`);
       assert.match(req.body!, new RegExp(`^${freeName.toUpperCase()} — FREE RE-ROLL\\nUnit Ability — Free Re-roll\\n.+: FREE — costs no CP$`));

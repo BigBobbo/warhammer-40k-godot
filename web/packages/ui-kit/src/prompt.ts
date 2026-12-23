@@ -551,6 +551,24 @@ export function requestFromEvent(ctx: EngineContext, state: State, ev: Dict, ava
   const reqs = pendingRequests(ctx, state, available);
   const want: { [k: string]: string } = { command_reroll: 'CommandRerollDialog', ability_reroll: 'CommandRerollDialog', heroic_intervention: 'HeroicInterventionDialog', tank_shock: 'TankShockDialog', rapid_ingress: 'RapidIngressDialog', acrobatic_escape: 'AcrobaticEscapeDialog', marked_for_death: 'MarkedForDeathDialog', tempting_target: 'TemptingTargetDialog', stratagem_window: 'StratagemDialog' };
   const id = want[kind];
+  if (kind === 'command_reroll' || kind === 'ability_reroll') {
+    // CommandRerollDialog.setup(..., roll_context): the roll's context line (context_text, e.g. "Advance roll: 3 (M 6" +
+    // 3" = 9" total)") under the dice. From the event (a live decision_required, or the room's open decision after a
+    // reload); a Command Re-roll the phase's offers do not cover is built from ev.data.
+    const data = isDict(ev.data) ? ev.data : {};
+    const rc = isDict(data.roll_context) ? data.roll_context : {};
+    const text = String(rc.context_text ?? '');
+    const uid = String(data.unit_id ?? rc.unit_id ?? '');
+    let req = reqs.find((r) => r.dialog === id) ?? null;
+    if (req === null && kind === 'command_reroll' && uid !== '') {
+      const player = Number(ev.player ?? data.player ?? state.meta?.active_player ?? 0);
+      const rolls = Array.isArray(rc.original_rolls) ? (rc.original_rolls as unknown[]).map(Number) : [];
+      const dice = rolls.length > 0 ? [diceBlockView(state, { context: String(rc.roll_type ?? 'roll'), unit_id: uid, rolls })] : undefined;
+      req = rerollRequest(state, player, uid, String(rc.free_ability_name ?? ''), dice);
+    }
+    if (req !== null && text !== '' && !(req.body ?? '').includes(text)) req = { ...req, body: req.body ? `${req.body}\n${text}` : text };
+    if (req !== null) return req;
+  }
   return reqs.find((r) => r.dialog === id) ?? reqs[0] ?? null;
 }
 
