@@ -41,7 +41,7 @@ import { isZero } from '../compat/f32.ts';
 import { gdRound } from '../compat/math.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { fromWeapon, hasAbility } from '../weapons/ability-registry.ts';
-import { isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
+import { hunterProfileTargetKeywords, isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponCanTargetGiven } from '../weapons/keywords.ts';
 import type { WeaponTables } from '../weapons/catalog.ts';
 import { hasEffectGrantBlast } from '../effects/query.ts';
 import { FLAG_PSYCHIC_VEIL } from '../effects/vocabulary.ts';
@@ -321,6 +321,11 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   const only = onlyTargetIds !== null && onlyTargetIds.length > 0 ? new Set(onlyTargetIds) : null;
   const weaponInputs = new Map<string, WeaponVisInputs>();
+  // Perf (not in Godot): each weapon's target-independent filters (its Hunter keywords, the [PISTOL]
+  // test) computed once for this call instead of once per target: pure reads of the weapon's profile,
+  // which the per-target loop does not change (weapons/keywords.ts weaponCanTargetGiven).
+  const hunterReq = new Map<string, readonly string[]>();
+  const pistol = new Map<string, boolean>();
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -353,8 +358,11 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
       for (const weaponId of unitWeapons[modelId]) {
         if (weaponsInRange.includes(weaponId) || checked.has(weaponId)) continue;
         checked.add(weaponId);
-        if (!weaponProfileCanTarget(weaponId, target, board, deps.tables)) continue;
-        let isPistol = isPistolWeapon(weaponId, board, deps.tables);
+        let req = hunterReq.get(weaponId);
+        if (req === undefined) hunterReq.set(weaponId, (req = hunterProfileTargetKeywords(weaponId, board, deps.tables)));
+        if (!weaponCanTargetGiven(req, target, board)) continue;
+        let isPistol = pistol.get(weaponId);
+        if (isPistol === undefined) pistol.set(weaponId, (isPistol = isPistolWeapon(weaponId, board, deps.tables)));
         if (!isPistol && inEng) {
           isPistol = isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
         }
