@@ -213,7 +213,7 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
       prev = s;
     }
   }
-  assert.ok(notReproduced <= 100, `${notReproduced} recorded SHOOTs not reproduced by the dispatch`);
+  assert.ok(notReproduced <= 60, `${notReproduced} recorded SHOOTs not reproduced by the dispatch`);
   console.log(`attack summary on recorded SHOOTs: ${JSON.stringify(n)} (${notReproduced} not reproduced) ${JSON.stringify(by)}`);
   assert.deepEqual(failures.slice(0, 12), [], `${failures.length} of ${n.cases} recorded attacks differ`);
   assert.ok(n.cases >= 900 && n.hit >= 900 && n.wound >= 750 && n.save >= 500, JSON.stringify(n));
