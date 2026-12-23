@@ -320,3 +320,116 @@ static func _run(gs, rules, rng_script, name: String, s: Dictionary, pokes: Arra
 	else:
 		r = rules.resolve_melee_attacks(action.duplicate(true), gs.state, rng)
 	return {"name": name, "seed": seed, "pokes": pokes, "action": action, "result": r.duplicate(true), "rng": rng.calls.duplicate(true)}
+
+# ---------------------------------------------------------------------------
+# Conditional cases (export_*_enhancement_conditional_goldens.gd): a board set up for one
+# enhancement's condition (pokes), the enhancement's offers answered the way the game's window
+# does (the first offer's first target; recorded as an explicit "use" call), then one attack through
+# RulesEngine. `E` is the faction's enhancement module; `ork` picks E.use (Orks) or
+# E.use_rule_offer (Custodes rule offers). Each case is run on the built board and on the
+# baseline board (the bearer as it was before the list build, without the enhancement), so the TS
+# side can prove the enhancement changes the outcome.
+
+## `after_kill`: a unit id whose destruction step follows the attack (the phases' Deadly Demise call:
+## the attack's diffs applied, UnitAbilityManager.get_deadly_demise_value, then
+## RulesEngine.resolve_deadly_demise on the same recording RNG).
+static func run_conditional(tree: SceneTree, rng_script, E, ork: bool, s: Dictionary, pokes: Array, uses: Array, action: Dictionary, seed: int, use_seed: int, after_kill: String = "") -> Dictionary:
+	var gs = tree.root.get_node("GameState")
+	var rules = tree.root.get_node("RulesEngine")
+	gs.load_from_snapshot(s.duplicate(true))
+	gs.apply_state_changes(pokes.duplicate(true))
+	rules.clear_los_memo()
+	load("res://scripts/codex/custodes/CustodesDetachments.gd")._magna_used = {}
+	load("res://scripts/codex/custodes/CustodesEnhancements.gd")._orb_hits = {}
+	rules.set_test_seed(use_seed)
+	var calls: Array = []
+	for u in uses:
+		var ctx: Dictionary = (u.ctx as Dictionary).duplicate(true)
+		var offers: Array = E.window_offers(int(u.player), str(u.window), ctx.duplicate(true))
+		if offers.is_empty():
+			calls.append({"fn": "window_offers", "args": [int(u.player), str(u.window), ctx], "result": []})
+			continue
+		var o: Dictionary = offers[0]
+		var t: Dictionary = o.targets[0]
+		var uctx: Dictionary = ctx.duplicate(true)
+		if t.has("secondary"):
+			uctx["secondary_id"] = str(t.secondary.options[0].id)
+		if t.has("variants"):
+			uctx["variant_id"] = str(t.variants[0].id)
+		var res: Dictionary
+		if ork:
+			res = E.use(int(u.player), str(o.stratagem_id), str(t.unit_id), uctx.duplicate(true))
+		else:
+			res = E.use_rule_offer(int(u.player), str(o.stratagem_id), str(t.unit_id), uctx.duplicate(true))
+		calls.append({"fn": "use", "args": [int(u.player), str(o.stratagem_id), str(t.unit_id), uctx], "result": res.duplicate(true)})
+	var rng = rng_script.new(seed)
+	var r: Dictionary
+	if str(action.type) == "SHOOT":
+		r = rules.resolve_shoot(action.duplicate(true), gs.state, rng)
+	else:
+		r = rules.resolve_melee_attacks(action.duplicate(true), gs.state, rng)
+	var out := {"calls": calls, "result": r.duplicate(true)}
+	if after_kill != "" and bool(r.get("success", false)):
+		gs.apply_state_changes(r.get("diffs", []).duplicate(true))
+		var dd: String = tree.root.get_node("UnitAbilityManager").get_deadly_demise_value(after_kill)
+		out["dd_value"] = dd
+		if dd != "":
+			out["deadly_demise"] = rules.resolve_deadly_demise(after_kill, dd, gs.state, rng).duplicate(true)
+	out["rng"] = rng.calls.duplicate(true)
+	return out
+
+## SHOOT actions, one per ranged weapon id of `actor` (every model that has it), at `target`.
+static func shoot_actions(rules, st: Dictionary, actor: String, target: String) -> Array:
+	var by_w := {}
+	var uw: Dictionary = rules.get_unit_weapons(actor, st)
+	var mkeys: Array = uw.keys()
+	mkeys.sort()
+	for mk in mkeys:
+		for wid in uw[mk]:
+			if not by_w.has(wid):
+				by_w[wid] = []
+			if not mk in by_w[wid]:
+				by_w[wid].append(mk)
+	var wids: Array = by_w.keys()
+	wids.sort()
+	var out: Array = []
+	for wid in wids:
+		out.append({"type": "SHOOT", "actor_unit_id": actor, "payload": {"assignments": [{"weapon_id": wid, "target_unit_id": target, "model_ids": by_w[wid]}]}})
+	return out
+
+## Pokes making every ranged weapon of `uid` hit hard (AP -4, D 6, A 20): saves come down to the
+## invulnerable save; a single model dies (destruction effects).
+static func heavy_weapon_pokes(st: Dictionary, uid: String) -> Array:
+	var out: Array = []
+	var ws: Array = st.units[uid].get("meta", {}).get("weapons", [])
+	for i in range(ws.size()):
+		if str(ws[i].get("type", "")).to_lower() != "ranged":
+			continue
+		out.append({"op": "set", "path": "units.%s.meta.weapons.%d.ap" % [uid, i], "value": "-4"})
+		out.append({"op": "set", "path": "units.%s.meta.weapons.%d.damage" % [uid, i], "value": "6"})
+		out.append({"op": "set", "path": "units.%s.meta.weapons.%d.attacks" % [uid, i], "value": "20"})
+	return out
+
+static func embark_pokes(st: Dictionary, passengers: Array, transport: String) -> Array:
+	var out: Array = []
+	var td: Dictionary = st.units[transport].get("transport_data", {}).duplicate(true)
+	var emb: Array = td.get("embarked_units", []).duplicate()
+	for uid in passengers:
+		out.append({"op": "set", "path": "units.%s.embarked_in" % uid, "value": transport})
+		for i in range(st.units[uid].get("models", []).size()):
+			out.append({"op": "set", "path": "units.%s.models.%d.position" % [uid, i], "value": null})
+		emb.append(uid)
+	td["embarked_units"] = emb
+	out.append({"op": "set", "path": "units.%s.transport_data" % transport, "value": td})
+	return out
+
+static func detach_pokes(group: Array) -> Array:
+	if group.size() < 2:
+		return []
+	return [{"op": "set", "path": "units.%s.attachment_data" % group[0], "value": {"attached_characters": []}},
+		{"op": "set", "path": "units.%s.attached_to" % group[group.size() - 1], "value": null}]
+
+static func poked(st: Dictionary, pokes: Array) -> Dictionary:
+	var s := st.duplicate(true)
+	_apply(s, pokes)
+	return s
