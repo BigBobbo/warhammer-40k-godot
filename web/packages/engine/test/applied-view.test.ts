@@ -2,12 +2,13 @@
 // equal (values, types and key order) to applyChanges(cloneValue(state), changes), sharing every
 // container no change writes below with `state`; neither input is modified; an owned() mark is
 // left for the live store. Under W40K_OWNED_FREEZE=1 it is the full copy, deep-frozen.
+// scratchState(state): a working copy whose applier writes copy on write (same freeze rule).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { appliedView, applyChanges, cloneValue, owned, ownedFreezeEnabled } from '../src/core/diff.ts';
+import { appliedView, applyChanges, applyReverse, applyStrictOps, cloneValue, owned, ownedFreezeEnabled, scratchState } from '../src/core/diff.ts';
 import { GodotPackedVector2Array, GodotVector2 } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any };
@@ -49,7 +50,7 @@ function sameShape(a: unknown, b: unknown, at = ''): void {
 test('appliedView equals applyChanges on a deep copy (values, types, key order)', () => {
   const full = cloneValue(state());
   applyChanges(full, changes());
-  const view = appliedView(state(), changes());
+  const view = appliedView(state(), changes()) as Dict;
   sameShape(view, full);
   assert.equal(view.units.U_A.flags.new_key.deep[1].x, 9);
   assert.deepEqual(view.phase_state.charge, { fresh: { k: 1 } });
@@ -61,7 +62,7 @@ test('appliedView leaves the state and the changes untouched, and shares every u
   const cs = changes();
   const sBefore = cloneValue(s);
   const csBefore = cloneValue(cs);
-  const view = appliedView(s, cs);
+  const view = appliedView(s, cs) as Dict;
   sameShape(s, sBefore);
   sameShape(cs, csBefore);
   assert.notEqual(view, s);
@@ -79,7 +80,7 @@ test('a view of a view: equal to both batches applied on a copy, the first view 
   const s = state();
   const v1 = appliedView(s, [{ op: 'set', path: 'units.U_B.flags.a', value: 1 }]);
   const v1Before = cloneValue(v1);
-  const v2 = appliedView(v1, [{ op: 'set', path: 'units.U_B.flags.b', value: 2 }, { op: 'set', path: 'meta.phase', value: 4 }]);
+  const v2: Dict = appliedView(v1, [{ op: 'set', path: 'units.U_B.flags.b', value: 2 }, { op: 'set', path: 'meta.phase', value: 4 }]);
   sameShape(v1, v1Before);
   const full = cloneValue(s);
   applyChanges(full, [{ op: 'set', path: 'units.U_B.flags.a', value: 1 }, { op: 'set', path: 'units.U_B.flags.b', value: 2 }, { op: 'set', path: 'meta.phase', value: 4 }]);
@@ -90,7 +91,7 @@ test('a view of a view: equal to both batches applied on a copy, the first view 
 
 test("appliedView leaves an owned() mark for the live store (the view stores a copy)", () => {
   const v = owned({ k: [1, 2] });
-  const view = appliedView(state(), [{ op: 'set', path: 'meta.extra', value: v }]);
+  const view = appliedView(state(), [{ op: 'set', path: 'meta.extra', value: v }]) as Dict;
   assert.notEqual(view.meta.extra, v);
   const live = state();
   applyChanges(live, [{ op: 'set', path: 'meta.extra', value: v }]);
@@ -117,4 +118,59 @@ test('W40K_OWNED_FREEZE=1: the view is the full copy, deep-frozen (a writer thro
   assert.equal(out.a, 2);
   assert.equal(out.stateA, 1);
   assert.equal(out.stateFrozen, false);
+});
+
+// ---- scratchState: applier writes copy on write, the live state is never reached
+
+test('scratchState: applyChanges / applyStrictOps / applyReverse on it equal the same on a deep copy; the state is untouched', () => {
+  const s = state();
+  const sBefore = cloneValue(s);
+  const full = cloneValue(state());
+  const scratch: Dict = scratchState(s);
+  const strict = [{ op: 'put', segs: ['units', 'U_B', 'flags', 'x'], value: { y: [1] } }, { op: 'unset', segs: ['meta', 'battle_round'] }] as const;
+  for (const target of [full, scratch]) {
+    const r1 = applyChanges(target, changes());
+    const r2 = applyStrictOps(target, strict as never);
+    applyChanges(target, [{ op: 'set', path: 'units.U_B.flags.x.y.0', value: 7 }]);
+    applyReverse(target, r2);
+    applyChanges(target, [{ op: 'add', path: 'units.U_B.models', value: { id: 'm9' } }]);
+    applyReverse(target, r1.reverse);
+  }
+  sameShape(scratch, full);
+  sameShape(s, sBefore);
+  if (!ownedFreezeEnabled()) {
+    assert.equal(scratch.board, s.board, 'unwritten: shared');
+    assert.notEqual(scratch.units.U_B, s.units.U_B, 'written below: copied');
+  }
+});
+
+test('scratchState: reads see its own writes; another scratch of the same state does not', () => {
+  const s = state();
+  const a: Dict = scratchState(s);
+  const b: Dict = scratchState(s);
+  applyChanges(a, [{ op: 'set', path: 'units.U_A.models.0.alive', value: false }]);
+  assert.equal(a.units.U_A.models[0].alive, false);
+  assert.equal(b.units.U_A.models[0].alive, true);
+  assert.equal(s.units.U_A.models[0].alive, true);
+});
+
+test('W40K_OWNED_FREEZE=1: a scratchState is a frozen full copy: applier writes copy on write, a direct write throws', () => {
+  const here = fileURLToPath(new URL('../src/core/diff.ts', import.meta.url));
+  const script = `
+    import { applyChanges, scratchState } from ${JSON.stringify(here)};
+    const s = { units: { U: { flags: { a: 1 }, models: [{ alive: true }] } } };
+    const sc = scratchState(s);
+    applyChanges(sc, [{ op: 'set', path: 'units.U.models.0.alive', value: false }]);
+    let threw = '';
+    try { sc.units.U.flags.a = 2; } catch (e) { threw = e.constructor.name; }
+    s.units.U.flags.b = 1;
+    console.log(JSON.stringify({ threw, alive: sc.units.U.models[0].alive, liveAlive: s.units.U.models[0].alive, shared: sc.units.U.flags === s.units.U.flags }));
+  `;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, W40K_OWNED_FREEZE: '1' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').at(-1)!);
+  assert.equal(out.threw, 'TypeError', 'a direct write into the scratch throws');
+  assert.equal(out.alive, false, 'the applier write lands on the scratch');
+  assert.equal(out.liveAlive, true, 'the live state is untouched');
+  assert.equal(out.shared, false, 'the full copy');
 });

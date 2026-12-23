@@ -5,7 +5,7 @@
 
 import { applyChanges, applyStrictOps } from '@w40k/engine/core';
 import type { AppliedBatch, Change } from '@w40k/engine/core';
-import type { Dict, WireBatch } from './protocol.ts';
+import { wire, type Dict, type WireBatch } from './protocol.ts';
 
 export function applyBatches(state: Dict, batches: readonly WireBatch[]): void {
   for (const b of batches) {
@@ -18,8 +18,8 @@ export function applyBatches(state: Dict, batches: readonly WireBatch[]): void {
 export function toWireBatches(batches: readonly AppliedBatch[]): WireBatch[] {
   const out: WireBatch[] = [];
   for (const b of batches) {
-    if (b.strict !== undefined && b.strict.length > 0) out.push({ source: String(b.source), strict: JSON.parse(JSON.stringify(b.strict)) });
-    else if (b.changes.length > 0) out.push({ source: String(b.source), changes: JSON.parse(JSON.stringify(b.changes)) });
+    if (b.strict !== undefined && b.strict.length > 0) out.push({ source: String(b.source), strict: wire(b.strict) });
+    else if (b.changes.length > 0) out.push({ source: String(b.source), changes: wire(b.changes) });
   }
   return out;
 }
@@ -33,14 +33,14 @@ const isObj = (v: unknown): v is Dict => v !== null && typeof v === 'object' && 
  */
 export function diffStates(expected: unknown, actual: unknown, path = ''): Change[] {
   if (JSON.stringify(expected) === JSON.stringify(actual)) return [];
-  if (!isObj(expected) || !isObj(actual)) return path === '' ? [] : [{ op: 'set', path, value: JSON.parse(JSON.stringify(actual ?? null)) }];
+  if (!isObj(expected) || !isObj(actual)) return path === '' ? [] : [{ op: 'set', path, value: wire(actual ?? null) }];
   const out: Change[] = [];
   for (const k of Object.keys(actual)) {
-    if (k.includes('.') || k === '') return path === '' ? out : [{ op: 'set', path, value: JSON.parse(JSON.stringify(actual)) }];
+    if (k.includes('.') || k === '') return path === '' ? out : [{ op: 'set', path, value: wire(actual) }];
   }
   for (const k of Object.keys(actual)) {
     const p = path === '' ? k : `${path}.${k}`;
-    if (!Object.hasOwn(expected, k)) out.push({ op: 'set', path: p, value: JSON.parse(JSON.stringify(actual[k])) });
+    if (!Object.hasOwn(expected, k)) out.push({ op: 'set', path: p, value: wire(actual[k]) });
     else out.push(...diffStates(expected[k], actual[k], p));
   }
   for (const k of Object.keys(expected)) {

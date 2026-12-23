@@ -288,7 +288,7 @@ test("B. GRIMNAR'S COMMAND + BIRTH OF A SAGA (command_phase_main): variants, doc
   // (BasePhase._validate_window_action require_variant, src/engine/windows validateWindowAction).
   openStratagemWindow(windowCtx(ctx, S, new Tx(S), { phaseType: PHASE_COMMAND, executeFollowup: () => false }), 1, 'command_phase_main', { phase: 'command' }, '');
   const none = validateWindowAction(S, { type: 'USE_WINDOW_STRATAGEM', player: 1, window_id: 'command_phase_main', stratagem_id: gc, target_unit_id: 'U_GREY_HUNTERS_B' });
-  assert.ok(!none.valid && String(none.errors[0]).includes('needs one of its options to be chosen'), `GRIMNAR'S COMMAND without a doctrine choice refused: ${JSON.stringify(none)}`);
+  assert.ok(!none.valid && String(none.errors![0]).includes('needs one of its options to be chosen'), `GRIMNAR'S COMMAND without a doctrine choice refused: ${JSON.stringify(none)}`);
   const withV = validateWindowAction(S, { type: 'USE_WINDOW_STRATAGEM', player: 1, window_id: 'command_phase_main', stratagem_id: gc, target_unit_id: 'U_GREY_HUNTERS_B', context: { variant_id: 'assault' } });
   assert.ok(withV.valid, `…accepted with the Assault Doctrine chosen: ${JSON.stringify(withV)}`);
   delete S.phase_state.base._window_pending;

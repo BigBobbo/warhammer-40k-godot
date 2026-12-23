@@ -159,7 +159,7 @@ test('offer goldens: generated cases (limits, CP, targets, use, expiry)', { skip
   assert.ok(base !== null, 'no movement phase in round 2');
   const tally: Tally = { compared: 0, skippedCodex: 0 };
   for (const c of G!.cases as Obj[]) {
-    const state = structuredClone(base!);
+    const state: Obj = structuredClone(base!);
     applyStateChanges(state, c.pokes as unknown[]);
     const ctx = factCtx(c.facts as Facts);
     compareValidate(ctx, state, c.validate, `case ${c.id}`, tally);
@@ -204,7 +204,7 @@ test('offer goldens: generated cases (limits, CP, targets, use, expiry)', { skip
           applyStateChanges(state, [{ op: 'set', path: String(op[1]), value: op[2] }]);
           break;
       }
-      const after = step.after;
+      const after: Obj = step.after;
       const sm = state.stratagem_manager;
       assert.deepEqual([Number(state.players['1'].cp), Number(state.players['2'].cp)], after.cp, `${label} cp`);
       const noTs = (h: Obj): unknown => plain(Object.fromEntries(Object.entries(h).map(([k, rows]) => [k, (rows as Obj[]).map((r) => {

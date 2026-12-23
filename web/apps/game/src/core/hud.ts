@@ -97,11 +97,14 @@ export interface HandoffState {
 
 /**
  * Hot-seat: after a result, the game waits on `waitingOn`. A different human seat than the
- * one showing -> cover the board for it (AI seats never get the device).
+ * one showing -> cover the board for it (AI seats never get the device). With the cover off
+ * (Settings: "cover the board between seats" unchecked) the screen switches to that seat at once:
+ * no "pass the device" step, but the seat that must act is the one shown (Godot hot-seat).
  */
 export function handoffAfter(h: HandoffState, waitingOn: number, isHuman: (p: number) => boolean, enabled: boolean): HandoffState {
-  if (!enabled || waitingOn <= 0 || !isHuman(waitingOn)) return h;
+  if (waitingOn <= 0 || !isHuman(waitingOn)) return h;
   if (waitingOn === h.showing) return h.pending === 0 ? h : { ...h, pending: 0 };
+  if (!enabled) return { showing: waitingOn, pending: 0 };
   return { showing: h.showing, pending: waitingOn };
 }
 

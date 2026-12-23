@@ -1,0 +1,8 @@
+{
+  "summary": "Board: measuring tape, sight lines and quick save on the keyboard, as in the desktop game",
+  "changes": [
+    "T arms the measuring tape: click a start point, then an end point, to measure in inches (the line stays, with inch ticks); ESC cancels a line, then leaves the tape; Y clears every measurement",
+    "Hold L to see sight lines from your units to every enemy unit: green you can see (in the Shooting phase: you can shoot), amber visible but not a legal target with the reason, dashed red blocked, cut where the terrain stops it",
+    "[ quick-saves the game in the browser and ] loads it back exactly as it was (a load in the Command phase no longer gives anyone extra CP)"
+  ]
+}

@@ -9,6 +9,7 @@ export const APPS = Object.freeze([
   Object.freeze({ id: 'builder', base: '/', outSub: '', sw: false, devPort: 5173, data40kdc: true }),
   Object.freeze({ id: 'calc', base: '/calc/', outSub: 'calc', sw: true, devPort: 5174, data40kdc: true }),
   Object.freeze({ id: 'terrain', base: '/terrain/', outSub: 'terrain', sw: true, devPort: 5175, data40kdc: false }),
+  Object.freeze({ id: 'game', base: '/game/', outSub: 'game', sw: true, devPort: 5176, data40kdc: false }),
 ]);
 
 export const appById = (id) => APPS.find(a => a.id === id);

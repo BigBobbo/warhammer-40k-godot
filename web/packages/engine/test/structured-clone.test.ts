@@ -72,7 +72,7 @@ test('fallbacks: class instances, sparse arrays, arrays with extra keys, shared 
   const extra = Object.assign([1, 2], { tag: 'x' });
   const cases: [string, unknown][] = [
     ['Godot vector (plain object after structuredClone)', { p: new GodotVector2(1, 2) }],
-    ['packed array', { pa: new GodotPackedVector2Array([1, 2, 3, 4]) }],
+    ['packed array', { pa: new GodotPackedVector2Array([1, 2, 3, 4] as never) }],
     ['Map / Set / Date', { m: new Map([[1, 'a']]), s: new Set([1]), d: new Date(0) }],
     ['shared', { a: shared, b: [shared] }],
     ['cycle', cyc],
@@ -106,7 +106,7 @@ test('cloneForState = cloneValue(structuredClone(v)): plain data, class instance
     ['nested', { player: 1, ctx: { ids: ['U_1'], t: { d: 6.5 } }, none: [], u: undefined, big: 5n }],
     ['shared ctx (two window entries)', [{ player: 1, ctx: shared }, { player: 2, ctx: shared }]],
     ['Godot vector', { p: new GodotVector2(1, 2), arr: [new GodotVector2(3, 4)] }],
-    ['packed array', { pa: new GodotPackedVector2Array([1, 2, 3, 4]) }],
+    ['packed array', { pa: new GodotPackedVector2Array([1, 2, 3, 4] as never) }],
     ['Map / Date', { m: new Map([[1, 'a']]), d: new Date(0) }],
     ['sparse / extra keys', { a: [1, , 3], b: Object.assign([1], { tag: 'x' }) }], // eslint-disable-line no-sparse-arrays
     ['null prototype', nullProto],

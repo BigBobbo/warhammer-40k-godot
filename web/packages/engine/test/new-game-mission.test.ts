@@ -13,7 +13,7 @@ import { gunzipSync } from 'node:zlib';
 import { createContext, PhaseRegistry } from '../src/core/registry.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { newGameState } from '../src/phases/setup/new-game.ts';
-import { initializeMission, initializeSecondariesForGame, newGameMissionHooks } from '../src/missions/init.ts';
+import { initializeMission, initializeSecondariesForGame, newGameMissionHooks, smmInitializeForGame } from '../src/missions/init.ts';
 import { Tx } from '../src/core/tx.ts';
 import { MISSION_SAVE_KEYS } from '../src/missions/state.ts';
 
@@ -70,4 +70,19 @@ test('newGameMissionHooks: initMission reads game_config.mission, afterArmies th
   hooks.afterArmies(state);
   assert.deepEqual(json(state.secondary_missions.player_state), c.result.secondary_missions.player_state);
   assert.equal(state.meta.mission_type, 'take_and_hold');
+});
+
+test('smmInitializeForGame: SecondaryMissionManager.initialize_for_game() alone resets a set-up game to Godot\'s new-game defaults (no fixed set-up)', () => {
+  const fixed = (GOLD.cases as Dict[]).find((x) => x.id === 'edge|both fixed')!;
+  const tactical = (GOLD.cases as Dict[]).find((x) => x.config.player1_secondary_mode !== 'fixed' && x.config.player2_secondary_mode !== 'fixed')!;
+  const ctx = createContext({ registry: new PhaseRegistry([]), data: DATA });
+  const { state } = run(fixed.config);
+  assert.notDeepEqual(json(state.secondary_missions.player_state), tactical.result.secondary_missions.player_state, 'the fixed set-up wrote its missions');
+  state.secondary_missions.units_destroyed_this_turn = ['U1'];
+  state.secondary_missions.active_actions = { '1': [{ id: 'x' }], '2': [] };
+  smmInitializeForGame(ctx, state);
+  assert.deepEqual(json(state.secondary_missions.player_state), tactical.result.secondary_missions.player_state, 'both players back to the default state (SMM:89-99)');
+  assert.deepEqual(state.secondary_missions.units_destroyed_this_turn, []);
+  assert.deepEqual(json(state.secondary_missions.active_actions), { '1': [], '2': [] });
+  assert.deepEqual(json(state.secondary_missions.objective_control_at_turn_start), {});
 });

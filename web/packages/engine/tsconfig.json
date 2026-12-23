@@ -1,0 +1,10 @@
+{
+  "//": "Strict typecheck of packages/engine (npm run typecheck): sources, tests and scripts. Node built-ins come from types/node-shim.d.ts (no @types/node in the workspace), as in packages/ai.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/engine.tsbuildinfo",
+    "types": []
+  },
+  "include": ["types/*.d.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+}

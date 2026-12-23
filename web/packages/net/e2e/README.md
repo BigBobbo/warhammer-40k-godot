@@ -51,17 +51,74 @@ Target —, stratagem windows, phase buttons, unit actions, the fight panel). Pa
 seq > 150, the room host restarted from SQLite at seq > 350. Checks: game end, final hashes equal on
 both pages and the room, 0 desyncs, every human action a click (0 assisted).
 
-Last run (scratch integration tree: this branch + AI4 + Z2 + Y4 de0e14f): **10/10 PASS** — round 5,
-winner P1, 387 results, 104 clicks (55 phase, 28 room decisions, 4 windows, 8 unit, 9 fight), page 1
-replica resyncs 4 (the AI seat trying to act for P2's fighter, refused by the room). It needed five
-patches OUTSIDE this package (scratch only, reported to their owners):
-1. MovementPhase: `ALLOCATE_SAVES` for FIRE OVERWATCH snap-shot saves (only a client-built `APPLY_SAVES` exists).
-2. ShootingPhase: a single-weapon miss ("awaiting confirmation") never sets `resolution_state.phase =
-   'awaiting_confirmation'`, so `COMPLETE_SHOOTING_FOR_UNIT` is never offered and the AI re-sends
-   `RESOLVE_SHOOTING` (re-rolling) forever.
-3. BoardUI: the fight panel's targets come from the dispatch result (`attack_targets`), which a
-   `NetBoardSession` never has — derived from the fight locals / the room's `attack_assignment` decision.
-4. Board decision answers: `counter_offensive` (USE / DECLINE with a unit of `eligible_units`).
-5. Board decision answers: A Tempting Target (`RESOLVE_TEMPTING_TARGET` for a No Man's Land objective).
+Last run, **with no patches** (scratch merge of this branch 38f0f4e7e + Z2 290e43b28 + Y4 3e99ecfea +
+AI4 heads, 2026-12-22): **10/10 PASS** — round 5, winner P1, 405 results, 133 clicks (75 phase, 31 room
+decisions, 4 windows, 13 unit, 10 fight), 0 assisted, page 2 reloaded at seq 151, host restarted from
+SQLite at seq 351, 0 desyncs, 0 resyncs. The five scratch patches the first run needed (overwatch
+saves, single-weapon miss confirmation, fight-panel targets, Counter-Offensive and Tempting Target
+answers) and the later seat-filter gaps (reactive Smokescreen answers; the staged reveal's
+defender, read from the assignment's `target`; the active fighter's steps to its owner) all landed
+with their owners (Y4, Z2).
 
-Screenshots (committed, half size): `web/test-results/net/human-p{1,2}-*.png`.
+Screenshots: `web/test-results/net/human-p{1,2}-*.png` (gitignored run output, not committed).
+
+### The ACTIVE human: `human-game.ts --active` (`active-human.ts`)
+
+The human seat plays like the AI would, but only through the board. Each time the room waits on it, the
+runner asks the AI policy what to do. That is the same `AiDriver.evaluateAndAct` the AI seat runs,
+seeded, on a CLONE of the room's state with a shadow engine context (its dice never touch the room's).
+A decision of the human's (re-roll, reactive stratagem, overwatch, ...) goes to the driver's own reactive
+handler; a begun Advance / Fall Back goes to its `unit_move_begun` continuation for the rolled cap. The
+runner then performs the first step with real pointer input:
+- a move: one drag of the unit by the AI's mean displacement (pulled back along the line while the
+  board's live ghost is red);
+- reserves / Rapid Ingress: the Place button, then a click where the placement ghost turns legal near
+  the AI's centroid;
+- a charge: target toggles + Declare, then Snap to Contact or a drag;
+- a Heroic Intervention move: a drag;
+- shooting: weapon, target, Confirm;
+- fighting: target, weapon;
+- stratagem windows: Use (stratagem / target / variant) or Decline;
+- anything else: the button with the action's type.
+
+A step the engine offers but the board cannot express is reported as a **board gap**, with a repro and a
+screenshot. A step the engine does not offer now, or one accepted over and over with no progress
+(**policy loop**), is reported and played passively. The run reports asked / performed / gaps / loops.
+
+First runs, Orks vs Custodes (`--bundle replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz
+--root g68 --human 1 --active`, scratch merge with Z2 6f783de3 and AI4 heads, 2026-12-23):
+- 54 AI-policy steps performed through the board: moves by drag, Advance + Command Re-roll declined
+  + the staged advance, stratagem windows (Martial Mastery variants), shooting, charges skipped,
+  Heroic Intervention roll + move by drag, fight selection / attacks, secondaries, scoring.
+- The room fixes these runs found are in 2d75fc883 and this commit:
+  - an AI seat's refused Rapid Ingress placement no longer holds the turn;
+  - a human seat answers its own modal offer first (no second Advance roll while the re-roll is pending);
+  - the Heroic Intervention move stage waits on the intervening player.
+- The AI seat bridges ShootingPhase's `reactive_stratagem_opportunity` signal to its driver (`ai-game/seat.ts`).
+- Open: the fight phase at g68 R3 seq 239 (P2's SELECT_FIGHTER accepted during P1's consolidation:
+  P2's pile-in can never be answered), and the CONTINUE_SEQUENCE policy loop at a staged hit pause.
+- **Full game with no patches (2026-12-23, this branch after the epic-bell merge 66245c4cd):** R1's g83
+  (Lions of the Emperor Custodes P1 vs Orks, `--human 1 --active --use Unleash`) PASSES 12/12. Round 5,
+  986 results, 0 desyncs; the human page reloaded at R3, the host restarted at R4; ~280 clicks, 0
+  assisted. UNLEASH THE LIONS was offered on the Allarus Custodians and used through its button (seq
+  217, R2 Command; screenshot `codex-unleash-the-lions`).
+- Fixed in the runner: the engine's offer description picks between same-type buttons
+  (DISCARD_SECONDARY of a named card); codex offers match by action type with `_` as spaces.
+- Open:
+  - a desktop pile-in that moves two models by different amounts (g83 seq 485) is not one drag:
+    board gap (Z2);
+  - CONTINUE_SEQUENCE at a staged hit pause is a policy loop.
+- **Both Orks vs Custodes recordings to the end (2026-12-23, af7dc076c, with Z2 3022349c and AI4 5b51f851f
+  merged, no patches):**
+  - g68 Custodes human P1: 11/11, round 5, 498 results.
+  - g70 Custodes human P2: 11/11, round 5, 777–820 results; Unleash the Lions used at R3.
+  - g83: 12/12.
+  - All with 0 desyncs, reload and SQLite restart.
+- Room rules these runs needed (room-decisions tests), for the copied Godot defect Y6-7 (a fighter selected
+  in the Consolidate step):
+  - an AI seat's decision the engine offers it nothing for passes the turn to the seat that is offered;
+  - a human seat's open (modal) decision goes before an AI seat's.
+- Open:
+  - board gaps (Z2): Deep Strike set-up for a Strategic-Reserves unit with Deep Strike (the AI's P2-80);
+    PERFORM_SECONDARY_ACTION for a unit that cannot shoot;
+  - runner: one uniform one-model pile-in (g70 R5 seq 642) finds no legal spot along the AI's line.
