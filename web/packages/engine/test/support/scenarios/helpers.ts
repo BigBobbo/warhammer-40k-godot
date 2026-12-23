@@ -549,10 +549,10 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   'res://scripts/codex/orks/OrkAbilities11e.gd': {
     methods: new Set(['attack_mods', 'blocks_fire_overwatch', 'cannot_take_to_skies', 'detection_range_bonus', 'dist_in', 'engine_of', 'leadership_penalty', 'move_modifier', 'shokk_boosta_active', 'used_in_battle', 'used_this_turn', 'has']),
     make: (run) => hostOf('OrkAbilities11e.gd', {
-      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822); the engine
-      // splits that into the merge_attack_mods hook, so the binding composes both.
+      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822); so does
+      // orkCombat.attackMods (Z1 enhancement fix), so the binding must not merge a second time.
       attack_mods: (a: Dict, t: Dict, w: Dict, melee: boolean, board?: Dict, bearers?: unknown[]) =>
-        orkEnh.mergeAttackMods(run.state, orkCombat.attackMods(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []), a, t, w, melee === true, board ?? {}, bearers ?? []),
+        orkCombat.attackMods(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []),
       blocks_fire_overwatch: (uid: string) => orkCombat.blocksFireOverwatch(run.state, String(uid)),
       cannot_take_to_skies: (uid: string) => orkCombat.cannotTakeToSkies(run.state, String(uid)),
       detection_range_bonus: (u: Dict) => orkCombat.detectionRangeBonus(envOf(run), u),
