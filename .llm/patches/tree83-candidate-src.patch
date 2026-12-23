@@ -382,27 +382,6 @@ index cf15247bf..86292c68d 100644
  export { cloneForState, cloneStructured } from './structured-clone.ts';
  export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
  export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
-diff --git a/web/packages/engine/src/phases/base.ts b/web/packages/engine/src/phases/base.ts
-index 8a66df1f7..1d3f47571 100644
---- a/web/packages/engine/src/phases/base.ts
-+++ b/web/packages/engine/src/phases/base.ts
-@@ -14,6 +14,7 @@
- // window and the T09 "has acted" signal.
- 
- import type { Change } from '../core/diff.ts';
-+import { owned } from '../core/diff.ts';
- import type { Action, EngineContext, PhaseHandler, PhaseStepResult, ProcessResult, State, Validation } from '../core/registry.ts';
- import type { Tx } from '../core/tx.ts';
- import { GodotRng, DEFAULT_INC } from '../rng/pcg32.ts';
-@@ -213,7 +214,7 @@ export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
-     phase: spec.phase,
-     actionTypes: new Set(spec.actionTypes),
-     enter(ctx, state, tx) {
--      if (spec.section !== null) tx.apply('phase_enter', [{ op: 'set', path: localPath(spec.section), value: spec.defaults ? spec.defaults() : {} }]);
-+      if (spec.section !== null) tx.apply('phase_enter', [{ op: 'set', path: localPath(spec.section), value: owned(spec.defaults ? spec.defaults() : {}) }]);
-       baseEnter(ctx, state, tx, spec.basePhaseType ?? spec.phase);
-       return spec.onEnter?.(ctx, state, tx);
-     },
 diff --git a/web/packages/engine/src/phases/charge/phase.ts b/web/packages/engine/src/phases/charge/phase.ts
 index dba9ded4d..dbf2454f4 100644
 --- a/web/packages/engine/src/phases/charge/phase.ts
