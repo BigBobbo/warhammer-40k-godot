@@ -22,7 +22,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | yes |
 | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | yes |
 | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
-| 6 COMMAND | 60 | 71 | 24 | 741 | 2050 / 4313 | no |
+| 6 COMMAND | 60 | 71 | 24 | 753 | 2074 / 4313 | no |
 | 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3084 / 7839 | no |
 | 8 SHOOTING | 62 | 61 | 6 | 1000 | 3455 / 5731 | yes |
 | 9 CHARGE | 39 | 53 | 0 | 557 | 1792 / 3858 | no |

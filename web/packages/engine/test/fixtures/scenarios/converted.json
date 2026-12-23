@@ -18066,7 +18066,7 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 6,
   "asserts": 2,
   "dropped": [
    {
@@ -18096,12 +18096,23 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 4
+   },
+   {
+    "act": "tempting_target_pick",
+    "_i": 5,
+    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 6
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center"
+   "index": 7,
+   "act": "execute_script",
+   "why": "UI script (reaches load, tree), mutates"
   }
  },
  {
@@ -72973,8 +72984,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 5,
+  "keptSteps": 31,
+  "asserts": 17,
   "dropped": [
    {
     "index": 7,
@@ -72990,6 +73001,61 @@
     "index": 11,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 36,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 45,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 46,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 47,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -73045,10 +73111,138 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 10
+   },
+   {
+    "act": "tempting_target_pick",
+    "_i": 12,
+    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "expect_phase",
+    "equals": 6,
+    "_i": 14
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 5,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "comment": "Command step finished: still no window — the Battle-shock step has not started",
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().battle_shock_step_window_opened()",
+    "equals": false,
+    "_i": 17
+   },
+   {
+    "act": "battle_shock_roll_call",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "battle_shock_step_start",
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 24
+   },
+   {
+    "act": "window_header",
+    "_i": 25,
+    "lower": false,
+    "equals": "Your Battle-shock step is starting"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BATTLE_SHOCK_TEST",
+     "unit_id": "U_BEAST_SNAGGA_BOYZ_A",
+     "player": 1
+    },
+    "_i": 28
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "comment": "the battle-shock step waits for the decision",
+    "_i": 29
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 31,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_green_tide_mob_mentality/Buttons/Use_faction_ork_green_tide_mob_mentality_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 32
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 38,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_BEAST_SNAGGA_BOYZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 4,
+    "_i": 40
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 5,
+    "_i": 41
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BEAST_SNAGGA_BOYZ_A.flags.ork11e_mob_mentality",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.ork11e_mob_mentality_selected",
+    "equals": "U_BEAST_SNAGGA_BOYZ_A",
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 44
    }
   ],
   "cut": {
-   "index": 12,
+   "index": 48,
    "act": "click_node",
    "why": "click_node"
   }

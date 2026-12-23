@@ -11,6 +11,7 @@ import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
 import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
 import { readFixtureInfo } from './support/scenarios/harness.ts';
 import { runConverted } from './support/scenarios/run.ts';
+import { getActiveMissions } from '../src/missions/secondary/index.ts';
 import { Interpreter, parseScript } from './support/scenarios/gdscript.ts';
 
 type Dict = { [k: string]: any };
@@ -177,4 +178,29 @@ test('Ork11eReactiveMovePanel: no move waiting -> not shown; a waiting move: Con
   assert.equal(r.step({ act: 'reactive_move_panel', node: `${P}SkipButton` }).status, 'pass');
   assert.deepEqual(((r.state.phase_state as Dict).shooting as Dict)._ork11e_followup, {}, "Don't move ends the move");
   assert.equal(JSON.stringify(fg.map((m) => m.position)), before, 'the unit stays where it was');
+});
+
+// ── patch 5: TemptingTargetDialog.
+
+test('TemptingTargetDialog Pick_<obj>: RESOLVE_TEMPTING_TARGET for the drawer while A Tempting Target waits (ork11e_mob_mentality)', () => {
+  const node = (id: string) => `/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_${id}`;
+  assert.equal(classifyStep({ act: 'click_node', node: node('obj_center') }).map, 'tempting_target_pick');
+  const fresh0 = fresh('ork11e_mob_mentality');
+  assert.equal(fresh0.step({ act: 'tempting_target_pick', node: node('obj_center') }).status, 'fail', 'nothing waits yet: no dialog');
+  // The scenario's own steps up to the pick (step 12): the Command phase draws A Tempting Target for P1.
+  const c = converted('ork11e_mob_mentality');
+  const r = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
+  let pick: ScenarioStep | undefined;
+  for (const st of c.steps) {
+    if (Number(st._i) >= 12) { pick = st; break; }
+    assert.equal(r.step(st).status, 'pass', `step ${String(st._i)} ${String(st.act)}`);
+  }
+  assert.equal(pick?.act, 'tempting_target_pick');
+  const tt = () => (getActiveMissions(r.state as Dict, 1) as Dict[]).find((m) => m.id === 'a_tempting_target');
+  assert.equal(tt()?.pending_interaction, true, 'A Tempting Target waits on the pick');
+  const home = ((r.state.board as Dict).objectives as Dict[]).find((o) => String(o.zone) !== 'no_mans_land');
+  if (home) assert.equal(r.step({ act: 'tempting_target_pick', node: node(String(home.id)) }).status, 'fail', 'no row for a home objective');
+  assert.equal(r.step(pick!).status, 'pass');
+  assert.equal(tt()?.mission_data?.tempting_target_id, 'obj_center');
+  assert.notEqual(tt()?.pending_interaction, true);
 });

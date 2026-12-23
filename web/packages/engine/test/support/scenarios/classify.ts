@@ -113,6 +113,8 @@ export function windowDialogClick(node: string): string | null {
   // Ork11eReactiveMovePanel (ShootingController / FightController reactive moves, Z1): its buttons send
   // ORK11E_REACTIVE_MOVE_AUTO / _REROLL / _RESET / _SKIP / _CONFIRM for the move's player.
   if (/^\/root\/Ork11eReactiveMovePanel\/Content\/Buttons\/(Auto|Reroll|Reset|Skip|Confirm)Button$/.test(node)) return 'reactive_move_panel';
+  // TemptingTargetDialog Pick_<objective> (CommandController._on_tempting_target_resolved, Z1): RESOLVE_TEMPTING_TARGET.
+  if (/^\/root\/TemptingTargetDialog\/MainContainer\/ObjectiveScroll\/ObjectiveListContainer\/Pick_[^/]+$/.test(node)) return 'tempting_target_pick';
   // TankShockDialog Decline (ChargeController._on_tank_shock_declined, Z1): DECLINE_TANK_SHOCK while the decision waits.
   if (node === '/root/TankShockDialog/Content/Buttons/DeclineButton') return 'decline_tank_shock';
   // StratagemDialog "Decline — don't offer again this phase" (Z1): the Decline with dont_offer_again (window mode:

@@ -1034,6 +1034,23 @@ export class ScenarioRun {
   }
 
   /**
+   * TemptingTargetDialog Pick_<objective> (Z1): CommandController._show_tempting_target_dialog shows the dialog to the
+   * drawing player's opponent (not an AI) while A Tempting Target waits on its pick (pending_interaction), with one
+   * Pick_ row per No Man's Land objective; a pick sends RESOLVE_TEMPTING_TARGET {player: the drawer, objective_id}
+   * (_on_tempting_target_resolved).
+   */
+  private temptingTargetPick(s: ScenarioStep): StepOutcome {
+    const missing = (): StepOutcome => (s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` });
+    if (Number(this.state.meta.phase) !== Phase.COMMAND) return missing();
+    const drawer = [1, 2].find((p) => getActiveMissions(this.state, p).some((m) => String((m as Dict).id) === 'a_tempting_target' && (m as Dict).pending_interaction === true));
+    if (drawer === undefined || this.ctx.seats.isAi(3 - drawer)) return missing();
+    const objId = String(s.node ?? '').split('/').pop()!.replace(/^Pick_/, '');
+    const nml = (((this.state.board as Dict)?.objectives ?? []) as Dict[]).filter((o) => String(o.zone ?? '') === 'no_mans_land').map((o) => String(o.id));
+    if (!nml.includes(objId)) return missing();
+    return this.windowDispatch({ type: 'RESOLVE_TEMPTING_TARGET', player: drawer, objective_id: objId }, `TemptingTargetDialog Pick_${objId}`);
+  }
+
+  /**
    * Ork11eReactiveMovePanel (Ork11eReactiveMovePanel.gd, Z1): ShootingController / FightController open it for a HUMAN
    * mover while the phase's reactive move waits (ork11e_reactive_move_info() not empty). A button sends its
    * ORK11E_REACTIVE_MOVE_* action for info.player (the controller's ork11e_dispatch_reactive_move_action: a refusal is a
@@ -2519,6 +2536,8 @@ export class ScenarioRun {
             }
           }
         }
+        // CommandPhase.battle_shock_step_window_opened() (Z1): the Battle-shock step's window has been offered this phase.
+        if (Number(run.state.meta.phase) === Phase.COMMAND && n === 'battle_shock_step_window_opened') return battleShockStepWindowOpened(run.state);
         throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
       },
     };
@@ -3123,6 +3142,8 @@ export class ScenarioRun {
           return this.declineHeroicIntervention(!!s.optional);
         case 'event_log_count':
           return this.eventLogCount(s);
+        case 'tempting_target_pick':
+          return this.temptingTargetPick(s);
         case 'reactive_move_panel':
           return this.reactiveMovePanel(s);
         case 'decline_tank_shock':
