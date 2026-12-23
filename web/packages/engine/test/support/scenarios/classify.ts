@@ -116,8 +116,6 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/DisembarkDialog/VBox/Buttons/CancelButton') return 'disembark_dialog_cancel';
   // CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE for the offer's player.
   if (node === '/root/CounterOffensiveDialog/Content/Buttons/DeclineButton') return 'decline_counter_offensive';
-  // FightResolutionDock Fast (FightResolutionDock._on_fast_pressed): auto-continue this and every later staged pause.
-  if (node === `${FIGHT}FightResolutionDock/DockFastButton`) return 'fight_dock_fast';
   // The 11e global steps' unit rows (FightController._on_pile_in_step_unit_chosen / the consolidation twin).
   if (node.startsWith(`${FIGHT}PileInStepPanel/UnitList/PileIn_`)) return 'pile_in_step_unit';
   if (node.startsWith(`${FIGHT}ConsolidationStepPanel/UnitList/Consolidate_`)) return 'consolidation_step_unit';

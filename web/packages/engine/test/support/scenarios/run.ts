@@ -28,7 +28,7 @@ export interface RunResult {
 }
 
 /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick']);
+export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel']);
 
 export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
   const base = { id: c.id, phase: c.phase, stepsRun: 0 };

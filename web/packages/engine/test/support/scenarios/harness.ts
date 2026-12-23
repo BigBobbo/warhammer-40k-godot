@@ -1394,18 +1394,6 @@ export class ScenarioRun {
   }
 
   /**
-   * FightResolutionDock Fast (_on_fast_pressed): only in a staged pause (staged_hits / staged_wounds); it answers this and
-   * every later pause of the activation at once, the same actions as pressing the primary each time (_auto_continue_stage).
-   */
-  private fightDockFast(optional: boolean): StepOutcome {
-    if (Number(this.state.meta.phase) !== Phase.FIGHT) return optional ? { status: 'pass' } : { status: 'fail', error: 'FightResolutionDock not shown outside the Fight phase' };
-    const staged = (): boolean => this.fightDock.state === 'staged_hits' || this.fightDock.state === 'staged_wounds';
-    if (!staged()) return optional ? { status: 'pass' } : { status: 'fail', error: `DockFastButton hidden (dock state ${this.fightDock.state})` };
-    for (let i = 0; i < 12 && staged(); i++) this.fightDockPress();
-    return { status: 'pass' };
-  }
-
-  /**
    * The 11e Pile In / Consolidate step's unit row (FightController._on_pile_in_step_unit_chosen / _on_consolidation_step_unit_chosen):
    * when the owner has a stratagem for the step window (Custodes / Space Marines: _cus11e_route_step_unit) the click sends
    * CUS11E_SELECT_PILE_IN_UNIT / CUS11E_SELECT_CONSOLIDATION_UNIT and the window opens first; otherwise it opens the
@@ -2633,8 +2621,6 @@ export class ScenarioRun {
           return this.declineEpicChallenge(s);
         case 'decline_counter_offensive':
           return this.declineCounterOffensive(!!s.optional);
-        case 'fight_dock_fast':
-          return this.fightDockFast(!!s.optional);
         case 'pile_in_dialog_confirm':
         case 'consolidate_dialog_confirm':
           return this.moveDialogConfirm(s.act === 'pile_in_dialog_confirm' ? 'pile_in' : 'consolidation', !!s.optional);

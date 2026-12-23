@@ -5123,7 +5123,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 6,
   "asserts": 3,
   "dropped": [
    {
@@ -5145,6 +5145,11 @@
     "index": 7,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -5170,12 +5175,22 @@
     "property": "piling_in_player_11e",
     "equals": 1,
     "_i": 4
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 12,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -5699,7 +5714,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 15,
+  "keptSteps": 17,
   "asserts": 6,
   "dropped": [
    {
@@ -5711,6 +5726,11 @@
     "index": 14,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -5805,12 +5825,22 @@
     "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
     "equals": true,
     "_i": 16
+   },
+   {
+    "act": "consolidation_step_unit",
+    "_i": 18,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 19
    }
   ],
   "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 21,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -5827,7 +5857,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 7,
+  "keptSteps": 9,
   "asserts": 4,
   "dropped": [
    {
@@ -5839,6 +5869,11 @@
     "index": 6,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -5881,12 +5916,22 @@
     "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
     "equals": true,
     "_i": 8
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 10,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 13,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -8817,9 +8862,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 51,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 57,
+  "asserts": 7,
   "dropped": [
    {
     "index": 11,
@@ -8875,6 +8920,21 @@
     "index": 62,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 65,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 67,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 68,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -9149,13 +9209,46 @@
     "property": "consolidating_player_11e",
     "equals": 1,
     "_i": 63
+   },
+   {
+    "act": "consolidation_step_unit",
+    "_i": 64,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_TELEMON_HEAVY_DREADNOUGHT_I"
+   },
+   {
+    "act": "fight_dock",
+    "_i": 66,
+    "op": "read",
+    "read": "active",
+    "equals": false
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 70,
+    "from_x": 600,
+    "from_y": 250,
+    "to_x": 573,
+    "to_y": 208,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "consolidate_dialog_confirm",
+    "_i": 71,
+    "node": "/root/ConsolidateDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 72
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().units_that_consolidated_11e.has(\"U_TELEMON_HEAVY_DREADNOUGHT_I\")",
+    "equals": true,
+    "_i": 73
    }
-  ],
-  "cut": {
-   "index": 64,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "consolidate_objective_choice_11e",
@@ -20630,9 +20723,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -20643,6 +20736,31 @@
     "index": 9,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -20692,13 +20810,95 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 8
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 10,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CUSTODIAN_GUARD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "unit_selected_to_pile_in",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 14
+   },
+   {
+    "act": "window_header",
+    "_i": 15,
+    "lower": true,
+    "contains": "pile",
+    "equals": true
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ac_dread_host_lightning_wrath/Buttons/Use_faction_ac_dread_host_lightning_wrath_U_CUSTODIAN_GUARD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn int(H.flag(\"U_CUSTODIAN_GUARD_A\", \"cus11e_lightning_wrath\"))",
+    "expect_min": 4,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn int(H.flag(\"U_CUSTODIAN_GUARD_A\", \"cus11e_lightning_wrath\"))",
+    "expect_max": 6,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nvar u = H.unit(\"U_CUSTODIAN_GUARD_A\")\nreturn absf(H.phase()._fight_effective_move_cap(u, u.models[0], {}, \"0\", maxf(3.0, float(H.codex().pile_in_inches(\"U_CUSTODIAN_GUARD_A\")))) - float(H.flag(\"U_CUSTODIAN_GUARD_A\", \"cus11e_lightning_wrath\"))) < 0.01",
+    "comment": "the pile-in cap is the rolled D3+3",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 28,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "",
+    "_i": 30
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_manoeuvre_and_fire",
@@ -29828,11 +30028,16 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 6,
   "asserts": 2,
   "dropped": [
    {
     "index": 4,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -29860,10 +30065,20 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"1\"].merge({\"cp\": 0}, true)",
     "_i": 3
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 5,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 6
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 8,
    "act": "click_node",
    "why": "click_node"
   }
@@ -30863,8 +31078,8 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 34,
+  "status": "converted",
+  "keptSteps": 35,
   "asserts": 7,
   "dropped": [
    {
@@ -30886,6 +31101,36 @@
     "index": 38,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 39,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 41,
+    "act": "execute_script",
+    "why": "UI script (reaches GameEventLog)"
+   },
+   {
+    "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches GameEventLog)"
+   },
+   {
+    "index": 43,
+    "act": "execute_script",
+    "why": "UI script (reaches GameEventLog)"
+   },
+   {
+    "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -31092,13 +31337,13 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 37
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 39,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "game_log_armour_saves_no_kill_11e",
@@ -31113,8 +31358,8 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 31,
+  "status": "converted",
+  "keptSteps": 32,
   "asserts": 6,
   "dropped": [
    {
@@ -31126,6 +31371,21 @@
     "index": 30,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches GameEventLog)"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -31312,13 +31572,13 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 32
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 36
    }
-  ],
-  "cut": {
-   "index": 33,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "game_log_clarity_filters",
@@ -31366,8 +31626,8 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 32,
+  "status": "converted",
+  "keptSteps": 33,
   "asserts": 7,
   "dropped": [
    {
@@ -31379,6 +31639,16 @@
     "index": 31,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches tree, RegEx)"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -31573,13 +31843,13 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 33
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 36
    }
-  ],
-  "cut": {
-   "index": 34,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, RegEx), mutates"
-  }
+  ]
  },
  {
   "id": "game_log_long_entry_expandable",
@@ -31761,9 +32031,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 69,
+  "asserts": 15,
   "dropped": [
    {
     "index": 11,
@@ -31772,6 +32042,96 @@
    },
    {
     "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 37,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 45,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 47,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 55,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 57,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 70,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 76,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 80,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 81,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 82,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 90,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 91,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -31860,13 +32220,302 @@
     "property": "piling_in_player_11e",
     "equals": 1,
     "_i": 18
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 24,
+    "from_x": 200,
+    "from_y": 100,
+    "to_x": 255,
+    "to_y": 170,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 26,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_CUSTODIAN_GUARD_B\"].models[0].position.x",
+    "expect_min": 240,
+    "expect_max": 270,
+    "_i": 28
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 32
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "pile_in_step_11e",
+    "equals": 2,
+    "_i": 33
+   },
+   {
+    "act": "select_fighter",
+    "_i": 36,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 39,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 40
+   },
+   {
+    "act": "fight_dock",
+    "_i": 41,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 42
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 43,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 44
+   },
+   {
+    "act": "select_fighter",
+    "_i": 46,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 48,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 49,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
+   },
+   {
+    "act": "fight_dock",
+    "_i": 51,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 52
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 53,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 54
+   },
+   {
+    "act": "select_fighter",
+    "_i": 56,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_TELEMON_HEAVY_DREADNOUGHT_I"
+   },
+   {
+    "act": "aad_all",
+    "_i": 58,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 59,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 60
+   },
+   {
+    "act": "fight_dock",
+    "_i": 61,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 62
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 63,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 64
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidation_step_11e",
+    "equals": 0,
+    "_i": 65
+   },
+   {
+    "act": "phase_action",
+    "_i": 66,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 67,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 68
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 69
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidation_step_11e",
+    "equals": 1,
+    "_i": 71
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidating_player_11e",
+    "equals": 2,
+    "_i": 72
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 74,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 75
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidating_player_11e",
+    "equals": 1,
+    "_i": 77
+   },
+   {
+    "act": "consolidation_step_unit",
+    "_i": 79,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_TELEMON_HEAVY_DREADNOUGHT_I"
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 83,
+    "from_x": 600,
+    "from_y": 250,
+    "to_x": 573,
+    "to_y": 208,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "consolidate_dialog_confirm",
+    "_i": 85,
+    "node": "/root/ConsolidateDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 86
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_TELEMON_HEAVY_DREADNOUGHT_I\"].models[0].position.x",
+    "expect_min": 550,
+    "expect_max": 585,
+    "_i": 87
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_TELEMON_HEAVY_DREADNOUGHT_I\"].models[0].position.y",
+    "expect_min": 185,
+    "expect_max": 218,
+    "_i": 88
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().units_that_consolidated_11e.has(\"U_TELEMON_HEAVY_DREADNOUGHT_I\")",
+    "equals": true,
+    "_i": 89
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 93,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 94
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_B.models.0.position.x",
+    "equals": 503,
+    "_i": 95
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 11,
+    "_i": 96
    }
-  ],
-  "cut": {
-   "index": 20,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "grenade_then_shoot_desync",
@@ -52201,9 +52850,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 36,
-  "asserts": 12,
+  "status": "converted",
+  "keptSteps": 51,
+  "asserts": 14,
   "dropped": [
    {
     "index": 14,
@@ -52242,6 +52891,21 @@
    },
    {
     "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 48,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 53,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 63,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
    }
@@ -52449,13 +53113,90 @@
     "equals": true,
     "comment": "the destroyed Deff Dread rolled D6+3 and stays on the battlefield (0 wounds, pending)",
     "_i": 43
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 45,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 46
+   },
+   {
+    "act": "select_fighter",
+    "_i": 49,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_DEFF_DREAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 51,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 52
+   },
+   {
+    "act": "aad_all",
+    "_i": 54,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 55,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 56
+   },
+   {
+    "act": "fight_dock",
+    "_i": 57,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 58
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 59,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 60
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_DEFF_DREAD_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 61
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_DEFF_DREAD_A\").models[0].get(\"alive\", true)",
+    "equals": false,
+    "comment": "it has fought: now it is removed",
+    "_i": 62
    }
-  ],
-  "cut": {
-   "index": 45,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ctrl_a_select_all_no_pan",
@@ -57895,9 +58636,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 14,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 8,
   "dropped": [
    {
     "index": 4,
@@ -57987,13 +58728,54 @@
     "read": "move_cap_label_begins",
     "prefix": "Move: 12.0",
     "equals": true
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 16,
+    "from_x": 560,
+    "from_y": 775,
+    "to_x": 560,
+    "to_y": 1215,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "var md = PhaseManager.get_current_phase_instance().get_active_move_data(\"U_BATTLEWAGON_A\")\nvar mx := 0.0\nfor k in md.get(\"model_distances\", {}):\n\tmx = maxf(mx, float(md.model_distances[k]))\nreturn mx > 10.5 and mx <= 12.0",
+    "multiline": true,
+    "equals": true,
+    "comment": "dragged ~11\" — beyond its printed 10\"",
+    "_i": 18
+   },
+   {
+    "act": "move_panel",
+    "_i": 19,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_A.flags.moved",
+    "equals": true,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_BATTLEWAGON_A\").models[0].position.y) > 775.0 + 10.5 * 40.0",
+    "equals": true,
+    "comment": "the 11\" move was accepted",
+    "_i": 22
    }
-  ],
-  "cut": {
-   "index": 16,
-   "act": "drag_board",
-   "why": "drag_board"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_builder_cloud_army",
@@ -59519,9 +60301,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 10,
   "dropped": [],
   "steps": [
    {
@@ -59628,13 +60410,66 @@
     "read": "move_cap_label_begins",
     "prefix": "Move: 8.0",
     "equals": true
+   },
+   {
+    "act": "select_all_models",
+    "_i": 18
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 19
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 20,
+    "from_x": 1040,
+    "from_y": 775,
+    "to_x": 1040,
+    "to_y": 1075,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var md = PhaseManager.get_current_phase_instance().get_active_move_data(\"U_BOYZ_D\")\nvar d = md.get(\"model_distances\", {})\nvar mx := 0.0\nfor k in d:\n\tmx = maxf(mx, float(d[k]))\nreturn [float(d.size()), mx > 7.0 and mx <= 8.0]",
+    "equals": [
+     11,
+     true
+    ],
+    "comment": "every model of the Attached unit (10 Boyz + the Big Mek) dragged ~7.5\" (screen-projection rounding gives 7.4) — beyond the printed 6\"",
+    "_i": 22
+   },
+   {
+    "act": "move_panel",
+    "_i": 24,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_D.flags.moved",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_BOYZ_D\").models[2].position.y) > 775.0 + 7.0 * 40.0",
+    "equals": true,
+    "comment": "the move of more than 7\" was accepted",
+    "_i": 27
    }
-  ],
-  "cut": {
-   "index": 18,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_impulsive_recon",
@@ -60085,8 +60920,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 4,
+  "keptSteps": 210,
+  "asserts": 5,
   "dropped": [
    {
     "index": 7,
@@ -60100,6 +60935,16 @@
    },
    {
     "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 108,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 117,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -60258,12 +61103,1008 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 31
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 32,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "saves_done",
+    "_i": 34,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 35
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 36,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 37
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 39
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 40,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 43
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 44,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 47
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 48,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 49
+   },
+   {
+    "act": "saves_done",
+    "_i": 50,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 51
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 52,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 55
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 56,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 57
+   },
+   {
+    "act": "saves_done",
+    "_i": 58,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 59
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 60,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 61
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 63
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 64,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 65
+   },
+   {
+    "act": "saves_done",
+    "_i": 66,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 67
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 68,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 69
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 70,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 71
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 72,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 73
+   },
+   {
+    "act": "saves_done",
+    "_i": 74,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 75
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 76,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 77
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 78,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 79
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 80,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 81
+   },
+   {
+    "act": "saves_done",
+    "_i": 82,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 83
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 84,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 85
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 86,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 87
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 88,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 89
+   },
+   {
+    "act": "saves_done",
+    "_i": 90,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 91
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 92,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 93
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 94,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 95
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 96,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 97
+   },
+   {
+    "act": "saves_done",
+    "_i": 98,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 99
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 100,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 101
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 102,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 103
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 104,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 105
+   },
+   {
+    "act": "saves_done",
+    "_i": 106,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 107
+   },
+   {
+    "act": "select_fighter",
+    "_i": 109,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 110
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 111,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 112
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 113,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 114
+   },
+   {
+    "act": "decline_epic_challenge",
+    "_i": 115,
+    "returns": "true",
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 116
+   },
+   {
+    "act": "aad_all",
+    "_i": 118,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 119,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 120
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 121,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 122
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 123,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 124
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 125,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 126
+   },
+   {
+    "act": "saves_done",
+    "_i": 127,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 128
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 129,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 130
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 131,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 132
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 133,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 134
+   },
+   {
+    "act": "saves_done",
+    "_i": 135,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 136
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 137,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 138
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 139,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 140
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 141,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 142
+   },
+   {
+    "act": "saves_done",
+    "_i": 143,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 144
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 145,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 146
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 147,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 148
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 149,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 150
+   },
+   {
+    "act": "saves_done",
+    "_i": 151,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 152
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 153,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 154
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 155,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 156
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 157,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 158
+   },
+   {
+    "act": "saves_done",
+    "_i": 159,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 160
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 161,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 162
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 163,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 164
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 165,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 166
+   },
+   {
+    "act": "saves_done",
+    "_i": 167,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 168
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 169,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 170
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 171,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 172
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 173,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 174
+   },
+   {
+    "act": "saves_done",
+    "_i": 175,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 176
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 177,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 178
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 179,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 180
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 181,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 182
+   },
+   {
+    "act": "saves_done",
+    "_i": 183,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 184
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 185,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 186
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 187,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 188
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 189,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 190
+   },
+   {
+    "act": "saves_done",
+    "_i": 191,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 192
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 193,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 194
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 195,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 196
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 197,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 198
+   },
+   {
+    "act": "saves_done",
+    "_i": 199,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 200
+   },
+   {
+    "act": "execute_script",
+    "script": "\"%s %d\" % [str(GameState.get_unit(\"U_WARBOSS_A\").models[0].get(\"alive\", true)), int(GameState.get_unit(\"U_WARBOSS_A\").models[0].current_wounds)]",
+    "equals": "false 0",
+    "comment": "the Custodian Guard's attacks destroyed the Warboss this phase",
+    "_i": 201
+   },
+   {
+    "act": "phase_action",
+    "_i": 203,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 204
+   },
+   {
+    "act": "phase_end_text",
+    "_i": 205,
+    "text": "End Fight Phase"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 206
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 207,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 208
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 209
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 210
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 211,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 212
+   },
+   {
+    "act": "press_step_end_text",
+    "_i": 213,
+    "labels": [
+     "End Consolidation (Player 1)"
+    ]
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 214
+   },
+   {
+    "act": "phase_action",
+    "_i": 215,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 216
    }
   ],
   "cut": {
-   "index": 32,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
+   "index": 217,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), no expectation (side effect)"
   }
  },
  {
@@ -61217,9 +63058,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 32,
+  "asserts": 16,
   "dropped": [
    {
     "index": 9,
@@ -61380,13 +63221,67 @@
     "_i": 26,
     "read": "move_cap",
     "equals": 14
+   },
+   {
+    "act": "select_all_models",
+    "_i": 29
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 30
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 31,
+    "from_x": 1432,
+    "from_y": 440,
+    "to_x": 1432,
+    "to_y": 960,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var md = PhaseManager.get_current_phase_instance().get_active_move_data(\"U_WARBIKERS_A\")\nvar d = md.get(\"model_distances\", {})\nvar out := []\nfor k in d:\n\tout.append(snappedf(float(d[k]), 0.1))\nreturn out",
+    "equals": [
+     13,
+     13,
+     13
+    ],
+    "comment": "every Warbiker staged 13\" — beyond the datasheet M12",
+    "_i": 33
+   },
+   {
+    "act": "move_panel",
+    "_i": 35,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 36
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBIKERS_A.flags.moved",
+    "equals": true,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(float(GameState.get_unit(\"U_WARBIKERS_A\").models[0].position.y) - 960.0) < 4.0",
+    "equals": true,
+    "comment": "landed 13\" south of y 440 (screen-projection rounding of the real drag is ~1px)",
+    "_i": 38
    }
-  ],
-  "cut": {
-   "index": 29,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_glowin_dakka",
@@ -63768,8 +65663,8 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 46,
+  "status": "converted",
+  "keptSteps": 48,
   "asserts": 15,
   "dropped": [
    {
@@ -64076,13 +65971,19 @@
     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
     "equals": false,
     "_i": 54
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 56,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 57
    }
-  ],
-  "cut": {
-   "index": 56,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
-  }
+  ]
  },
  {
   "id": "ork11e_instinctive_hunters",
@@ -65943,9 +67844,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 42,
-  "asserts": 18,
+  "status": "converted",
+  "keptSteps": 57,
+  "asserts": 20,
   "dropped": [
    {
     "index": 13,
@@ -66006,6 +67907,16 @@
     "index": 54,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 58,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 63,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -66250,13 +68161,91 @@
     "equals": true,
     "comment": "one D6+1 per destroyed Boyz model; 4+ kept on the battlefield (alive, 0 wounds, pending)",
     "_i": 53
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 55,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 56
+   },
+   {
+    "act": "select_fighter",
+    "_i": 59,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 60
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 61,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 62
+   },
+   {
+    "act": "aad_all",
+    "_i": 64,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 65,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 66
+   },
+   {
+    "act": "fight_dock",
+    "_i": 67,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 68
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 69,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 70
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BOYZ_B\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 71
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var u = GameState.get_unit(\"U_BOYZ_B\")\nfor m in u.models:\n\tif m.get(\"alive\", true) and int(m.get(\"current_wounds\", 1)) <= 0:\n\t\treturn false\nreturn u.flags.get(\"ork11e_fod_pending\", []).is_empty()",
+    "equals": true,
+    "comment": "the Boyz have fought: every kept model is now removed",
+    "_i": 72
    }
-  ],
-  "cut": {
-   "index": 55,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
-  }
+  ]
  },
  {
   "id": "ork11e_reactive_core_then_codex",
@@ -68112,8 +70101,8 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 36,
+  "status": "converted",
+  "keptSteps": 38,
   "asserts": 12,
   "dropped": [
    {
@@ -68360,13 +70349,19 @@
     "equals": true,
     "comment": "one D6 (no riled-up bonus) per destroyed Nob; 4+ kept (alive, 0 wounds)",
     "_i": 43
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 45,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 45,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
-  }
+  ]
  },
  {
   "id": "ork11e_unbridled_carnage",
@@ -74107,7 +76102,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 9,
   "asserts": 2,
   "dropped": [
    {
@@ -74117,6 +76112,11 @@
    },
    {
     "index": 8,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -74163,12 +76163,17 @@
     "property": "piling_in_player_11e",
     "equals": 1,
     "_i": 9
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 10,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CUSTODIAN_GUARD_B"
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 12,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -74269,7 +76274,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 10,
   "asserts": 5,
   "dropped": [
    {
@@ -74279,6 +76284,11 @@
    },
    {
     "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -74330,12 +76340,22 @@
     "script": "var ph = PhaseManager.get_current_phase_instance()\nvar e = ph._pile_in_eligible_units_11e(1)\ne.sort()\nreturn \",\".join(e)",
     "equals": "U_CUSTODIAN_GUARD_B,U_WITCHSEEKERS_C,U_WITCHSEEKERS_D",
     "_i": 9
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 11,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.35,
+    "_i": 12
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 14,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -92607,9 +94627,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 31,
+  "asserts": 11,
   "dropped": [
    {
     "index": 1,
@@ -92625,6 +94645,26 @@
     "index": 23,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -92749,13 +94789,70 @@
     "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn int(H.phase().consolidating_player_11e)",
     "equals": 1,
     "_i": 21
+   },
+   {
+    "act": "consolidation_step_unit",
+    "_i": 24,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_ASSAULT_INTERCESSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "unit_selected_to_consolidate",
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 28
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 32,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_tacticus_attack_force_tactical_focus/Buttons/Use_faction_sm_tacticus_attack_force_tactical_focus_U_ASSAULT_INTERCESSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 33
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn float(H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"effect_consolidate_max\"))",
+    "expect_min": 4,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn float(H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"effect_consolidate_max\"))",
+    "expect_max": 6,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.phase()._get_consolidation_distance(\"U_ASSAULT_INTERCESSOR_SQUAD_A\") == float(H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"effect_consolidate_max\"))",
+    "comment": "the consolidation distance is the D3+3 result",
+    "equals": true,
+    "_i": 37
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_tactical_withdrawal",
@@ -93243,7 +95340,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 38,
+  "keptSteps": 40,
   "asserts": 10,
   "dropped": [
    {
@@ -93290,6 +95387,16 @@
     "index": 47,
     "act": "execute_script",
     "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 50,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 51,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -93514,12 +95621,23 @@
      "U_ASSAULT_INTERCESSOR_SQUAD_A"
     ],
     "_i": 46
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 48,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 49
    }
   ],
   "cut": {
-   "index": 48,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
+   "index": 52,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
