@@ -260,7 +260,11 @@ test('an AI seat\'s decision the engine offers it nothing for does not hold the 
   const j2 = join(r2);
   j2.a.client.submit({ type: 'AI_PILE_IN' });
   assert.equal(r2.openDecisions()[0]?.kind, 'pile_in');
-  assert.equal(r2.waitingOn(), 2, 'an offer without a player: the AI seat\'s decision keeps the turn');
+  assert.equal(r2.waitingOn(), 2, 'an offer without a player or a unit: the AI seat\'s decision keeps the turn');
+  // an offer without a player names a unit: its owner's (g70 R5 #668: CONSOLIDATE {unit_id} of P1's unit + P1's END_CONSOLIDATION)
+  const r3 = Room.create({ room: 'toy-offers-3', ctx: createContext({ registry: new PhaseRegistry([{ ...offering, availableActions: () => [{ type: 'CONSOLIDATE', unit_id: 'U1' }, { type: 'END_X', player: 1 }] } as unknown as PhaseHandler]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: (p: number) => p === 2, networked: true } }), state: { ...structuredClone(state), units: { U1: { owner: 1 } }, meta: { phase: Phase.COMMAND, active_player: 1, battle_round: 5 } }, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
+  join(r3).a.client.submit({ type: 'AI_PILE_IN' });
+  assert.equal(r3.waitingOn(), 1, 'the unit\'s owner is offered, the AI is not: the human acts');
 });
 
 test('a human seat\'s open decision goes before an AI seat\'s (its dialog is modal; the AI waits on it: g70 R5 #818)', () => {

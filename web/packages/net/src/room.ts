@@ -228,17 +228,19 @@ export class Room {
   }
 
   /**
-   * The seats the current phase offers actions to, when EVERY offer names its `player` (null otherwise: an offer
-   * without one may be anybody's — MovementPhase's USE_RAPID_INGRESS for the defender carries none — so no
-   * conclusion), or when there is no offers hook / it threw.
+   * The seats the current phase offers actions to: each offer's `player`, else the owner of the unit it names.
+   * Null when an offer has neither (it may be anybody's: no conclusion), or there is no offers hook / it threw.
    */
   private offeredSeats(): Set<number> | null {
     const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { availableActions?: (ctx: unknown, state: State) => Array<{ player?: unknown }> } | undefined;
     if (h?.availableActions === undefined) return null;
     try {
-      const offers = h.availableActions(this.ctx, structuredClone(this.state));
-      if (offers.some((a) => a.player === undefined || a.player === null)) return null;
-      return new Set(offers.map((a) => Math.trunc(Number(a.player))));
+      const offers = h.availableActions(this.ctx, structuredClone(this.state)) as Array<{ player?: unknown; unit_id?: unknown; actor_unit_id?: unknown }>;
+      const units = (this.state.units ?? {}) as { [id: string]: { owner?: unknown } | undefined };
+      // an offer's seat: its player, else the owner of the unit it names (CONSOLIDATE {unit_id}); neither: unknown
+      const seats = offers.map((a) => (a.player !== undefined && a.player !== null ? Math.trunc(Number(a.player)) : Math.trunc(Number(units[String(a.unit_id ?? a.actor_unit_id ?? '')]?.owner ?? 0))));
+      if (seats.some((p) => !(p > 0))) return null;
+      return new Set(seats);
     } catch {
       return null;
     }
