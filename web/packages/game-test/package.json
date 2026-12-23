@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@w40k/ai": "*",
+    "@w40k/board": "*",
     "@w40k/net": "*"
   }
 }

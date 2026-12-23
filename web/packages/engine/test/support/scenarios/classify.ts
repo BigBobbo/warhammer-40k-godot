@@ -84,6 +84,12 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
+  // FightController's AttackAssignmentDialog (harness.ts attackDialogStep; the model is injected by run-all).
+  {
+    const AAD = '/root/AttackAssignmentDialog/Content/ButtonContainer/';
+    const m: { [k: string]: string } = { [`${AAD}AllToTargetButton`]: 'aad_all', [`${AAD}ConfirmButton`]: 'aad_confirm', [`${AAD}BestKrumpButton`]: 'aad_best', [`${AAD}BackToSelectionButton`]: 'aad_back' };
+    if (m[node]) return m[node];
+  }
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
@@ -154,6 +160,21 @@ const DOCK_SCRIPTS: { readonly [src: string]: { [k: string]: unknown } } = {
   'main.get_node("ShootingController").resolution_dock.debug_click_through(14)\nreturn true': { op: 'click_through', max: 14, returns: true },
 };
 
+/** FightController.fight_resolution_dock (FightResolutionDock / ResolutionDockBase), as the scenarios drive and read it (harness.ts fightDockStep). */
+const FD = 'main.get_node("FightController").fight_resolution_dock';
+const FIGHT_DOCK_SCRIPTS: { readonly [src: string]: { [k: string]: unknown } } = {
+  [`${FD}.state`]: { op: 'read', read: 'state' },
+  [`${FD}.is_active()`]: { op: 'read', read: 'active' },
+  [`${FD}.primary_button.emit_signal("pressed")`]: { op: 'press' },
+};
+function fightDockScript(src: string): { [k: string]: unknown } | null {
+  const known = FIGHT_DOCK_SCRIPTS[src];
+  if (known) return known;
+  const ct = /^main\.get_node\("FightController"\)\.fight_resolution_dock\.debug_click_through\((\d+)\)(\nreturn true)?$/.exec(src);
+  if (ct) return { op: 'click_through', max: Number(ct[1]), ...(ct[2] ? { returns: true } : {}) };
+  return null;
+}
+
 const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: string]: unknown } } } = {
   'var d = tree.current_scene._phase_end_confirm\nif d != null and d.visible:\n\td.get_ok_button().pressed.emit()\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
   'var d = tree.current_scene.get_node_or_null("PhaseEndConfirmDialog")\nif d and d.visible:\n\td.get_ok_button().emit_signal("pressed")\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
@@ -199,6 +220,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (sp) return { what: 'AIPlayer speed preset', map: 'ai_speed_preset', args: { preset: Number(sp[1]) } };
   // Hides every popup Window (setup privilege before a screenshot): no game effect.
   if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
+  const fd = fightDockScript(src.replace(HELPER_PREAMBLE, ''));
+  if (fd) return { what: `FightResolutionDock ${String(fd.op)}`, map: 'fight_dock', args: fd };
   const dk = DOCK_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];
   if (dk) return { what: `ShootingResolutionDock ${String(dk.op)}`, map: 'shooting_dock', args: dk };
   const pe = PHASE_END_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];

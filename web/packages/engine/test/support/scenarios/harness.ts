@@ -178,6 +178,25 @@ function debugLogTimestamp(t: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+/** The AttackAssignmentDialog's model as the harness drives it (Y4's @w40k/board/attack-dialog AttackAssignmentModel). */
+export interface AttackDialogModel {
+  targetIds(): string[];
+  selectTarget(targetId: string): void;
+  allToTarget(): void;
+  bestWeapons(): void;
+  confirmAction(player: number): Dict | null;
+  backAction(player: number): Dict;
+}
+
+/**
+ * UI models the scenario harness cannot build itself: the engine package must not import the board or the AI.
+ * A run without them treats the steps that need them as not emulated (a run-time cut).
+ */
+export interface ScenarioUiHooks {
+  /** FightController's AttackAssignmentDialog for `fighterId` over FightPhase._get_eligible_melee_targets. */
+  attackDialog?: (ctx: EngineContext, state: State, fighterId: string, targets: Dict) => AttackDialogModel;
+}
+
 export class ScenarioRun {
   readonly ctx: EngineContext;
   ai: ScenarioAi | null = null;
@@ -201,9 +220,13 @@ export class ScenarioRun {
 
   readonly scenario: Scenario;
 
-  constructor(scenario: Scenario, aiFactory: ScenarioAiFactory | null = null) {
+  /** UI models from packages the engine cannot import (run-all injects them; the engine's own runs leave them out). */
+  readonly ui: ScenarioUiHooks;
+
+  constructor(scenario: Scenario, aiFactory: ScenarioAiFactory | null = null, ui: ScenarioUiHooks = {}) {
     this.scenario = scenario;
     this.aiFactory = aiFactory;
+    this.ui = ui;
     const fx = scenario.fixture ? fixturePath(scenario.fixture) : null;
     if (scenario.fixture && fx === null) throw new Error(`fixture not found: ${scenario.fixture}`);
     if (fx === null) throw new Error('scenario without a fixture (Main initialize_default_state) is not supported');
@@ -805,6 +828,45 @@ export class ScenarioRun {
     return not(`a click in phase ${ph}`);
   }
 
+  /**
+   * FightController's AttackAssignmentDialog (Godot builds it once per attack_assignment_required for a human fighter):
+   * open while the Fight phase has an active fighter whose CANCEL_FIGHTER_SELECTION still validates (nothing assigned
+   * or resolving yet) — the board's own rule (interact.ts #attackDialog). AllToTarget / Best Weapons edit the model;
+   * Fight! sends its BATCH_FIGHT_ACTIONS (FightController._on_attacks_confirmed) and closes it; Back sends
+   * CANCEL_FIGHTER_SELECTION.
+   */
+  private aad: { fighter: string; model: AttackDialogModel } | null = null;
+
+  private attackDialog(): { model: AttackDialogModel; fighter: string; player: number } | null {
+    if (Number(this.state.meta.phase) !== Phase.FIGHT) { this.aad = null; return null; }
+    const fid = String((((this.state.phase_state ?? {}) as Dict).fight ?? {}).active_fighter_id ?? '');
+    if (fid === '') { this.aad = null; return null; }
+    const player = Number((this.state.units ?? {})[fid]?.owner ?? this.state.meta.active_player);
+    if (this.ctx.seats.isAi(player)) return null; // the AI assigns its own attacks
+    const h = this.ctx.registry.get(Phase.FIGHT);
+    if (!h || !h.validate(this.ctx, this.state, { type: 'CANCEL_FIGHTER_SELECTION', unit_id: fid, player } as Action).valid) { this.aad = null; return null; }
+    if (!this.ui.attackDialog) throw new UnsupportedScript('AttackAssignmentDialog: no dialog model injected (run-all injects @w40k/board/attack-dialog)');
+    if (this.aad?.fighter !== fid) this.aad = { fighter: fid, model: this.ui.attackDialog(this.ctx, this.state, fid, fightEligibleMeleeTargets(this.ctx, this.state, fid) as Dict) };
+    return { model: this.aad.model, fighter: fid, player };
+  }
+
+  private attackDialogStep(op: string, node: string): StepOutcome {
+    const d = this.attackDialog();
+    if (d === null) return { status: 'fail', error: `no node at path ${node} (AttackAssignmentDialog not open)` };
+    switch (op) {
+      case 'aad_all': d.model.allToTarget(); return { status: 'pass' };
+      case 'aad_best': d.model.bestWeapons(); return { status: 'pass' };
+      case 'aad_back': this.aad = null; return this.clickDispatch(d.model.backAction(d.player), d.fighter);
+      case 'aad_confirm': {
+        const action = d.model.confirmAction(d.player);
+        if (action === null) return { status: 'pass' }; // push_warning("No attacks assigned"): the dialog stays
+        this.aad = null;
+        return this.clickDispatch(action, d.fighter);
+      }
+    }
+    throw new Error(`attackDialogStep: ${op}`);
+  }
+
   /** EpicChallengeDialog Decline (FightController._on_epic_challenge_declined): DECLINE_EPIC_CHALLENGE for the open offer. */
   private declineEpicChallenge(s: ScenarioStep): StepOutcome {
     const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
@@ -935,6 +997,7 @@ export class ScenarioRun {
    */
   private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
     this.dockTrack(events);
+    this.fightDockTrack(events);
     this.moveTrack(events);
     if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
     const player = Number(this.state.meta.active_player);
@@ -1047,6 +1110,67 @@ export class ScenarioRun {
       }
     }
     throw new Error(`dockStep: ${String(s.op)}`);
+  }
+
+  /**
+   * FightController.fight_resolution_dock (FightResolutionDock.gd / ResolutionDockBase.gd). Godot activates it on
+   * fighting_begun when FightPhase.fight_activation_will_stage, and moves it on fight_stage_paused / saves pending;
+   * the engine keeps that in phase_state.fight.staged_fight_state.stage ("hits_pending" / "wounds_pending" /
+   * "saves_pending"), so the dock is read from it: staged_hits / staged_wounds / awaiting_saves, "rolling" between,
+   * "complete" once the activation's attacks_resolved arrive (until Done or the Consolidate step dismisses it).
+   * Only the fresh-install pause policy (every_step: every pause stops) is modelled.
+   */
+  private fightDock: { state: string } = { state: 'idle' };
+
+  private fightDockTrack(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown; melee?: unknown }>): void {
+    if (Number(this.state.meta.phase) !== Phase.FIGHT || this.ctx.seats.networked) {
+      this.fightDock = { state: 'idle' };
+      return;
+    }
+    const L = (((this.state.phase_state ?? {}) as Dict).fight ?? {}) as Dict;
+    if (Number(L.consolidation_step_11e ?? 0) === 1) {
+      this.fightDock = { state: 'idle' }; // _dismiss_blocking_fight_dialogs before the Consolidate step
+      return;
+    }
+    const sfs = (L.staged_fight_state ?? {}) as Dict;
+    const staged = Object.keys(sfs).length > 0;
+    if (staged) {
+      const stage = String(sfs.stage ?? '');
+      this.fightDock.state = stage === 'hits_pending' ? 'staged_hits' : stage === 'wounds_pending' ? 'staged_wounds' : stage === 'saves_pending' ? 'awaiting_saves' : 'rolling';
+      return;
+    }
+    if (this.fightDock.state !== 'idle' && this.fightDock.state !== 'complete' && events.some((e) => e.type === 'attacks_resolved' && e.melee === true)) this.fightDock.state = 'complete';
+  }
+
+  private fightDockPress(): void {
+    const st = this.fightDock.state;
+    if (st === 'staged_hits') this.controllerDispatch({ type: 'CONTINUE_TO_WOUNDS' }, 0, false);
+    else if (st === 'staged_wounds') this.controllerDispatch({ type: 'CONTINUE_TO_SAVES' }, 0, false);
+    else if (st === 'complete') this.fightDock.state = 'idle'; // Done: deactivate()
+    // rolling / awaiting_saves: the primary button is disabled; idle: nothing
+  }
+
+  private fightDockStep(s: ScenarioStep): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.FIGHT) return { status: 'fail', error: 'main.get_node("FightController") is null outside the Fight phase' };
+    if (this.pausePolicy !== 'every_step') throw new UnsupportedScript(`FightResolutionDock with pause policy ${this.pausePolicy} (auto-continue not modelled)`);
+    const st = this.fightDock.state;
+    switch (s.op) {
+      case 'read':
+        return this.mappedOutcome(s, { status: 'pass' }, s.read === 'active' ? st !== 'idle' : st);
+      case 'press':
+        this.fightDockPress();
+        return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+      case 'click_through': {
+        // ResolutionDockBase.debug_click_through(max): press while the primary is enabled, up to "complete".
+        for (let i = 0; i < Number(s.max ?? 12); i++) {
+          const cur = this.fightDock.state;
+          if (cur !== 'staged_hits' && cur !== 'staged_wounds') break;
+          this.fightDockPress();
+        }
+        return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+      }
+    }
+    throw new Error(`fightDockStep: ${String(s.op)}`);
   }
 
   /** ResolutionDockBase._pause_should_stop (no fast-finish in a scenario). */
@@ -1761,6 +1885,13 @@ export class ScenarioRun {
           return this.clickUnit(s);
         case 'move_panel':
           return this.movePanel(s);
+        case 'fight_dock':
+          return this.fightDockStep(s);
+        case 'aad_all':
+        case 'aad_best':
+        case 'aad_back':
+        case 'aad_confirm':
+          return this.attackDialogStep(String(s.act), String(s.node ?? ''));
         case 'shooting_dock':
           return this.dockStep(s);
         case 'battle_shock_roll_call':

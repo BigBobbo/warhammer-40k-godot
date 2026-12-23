@@ -19,7 +19,8 @@
     "./net-session": "./src/net-session.ts",
     "./move-preview": "./src/move-preview.ts",
     "./calc": "./src/calc.ts",
-    "./layers": "./src/layers.ts"
+    "./layers": "./src/layers.ts",
+    "./attack-dialog": "./src/attack-dialog.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

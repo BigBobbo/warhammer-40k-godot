@@ -8218,7 +8218,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 18,
+  "keptSteps": 23,
   "asserts": 3,
   "dropped": [
    {
@@ -8335,10 +8335,36 @@
     "act": "select_fighter",
     "_i": 20,
     "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 22,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 24
+   },
+   {
+    "act": "fight_dock",
+    "_i": 25,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 26
    }
   ],
   "cut": {
-   "index": 22,
+   "index": 27,
    "act": "click_node",
    "why": "click_node"
   }
@@ -8671,7 +8697,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 14,
+  "keptSteps": 19,
   "asserts": 3,
   "dropped": [
    {
@@ -8775,10 +8801,36 @@
     "act": "select_fighter",
     "_i": 17,
     "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 19,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 20,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 21
+   },
+   {
+    "act": "fight_dock",
+    "_i": 22,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 19,
+   "index": 24,
    "act": "click_node",
    "why": "click_node"
   }
@@ -9542,8 +9594,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 4,
+  "keptSteps": 39,
+  "asserts": 5,
   "dropped": [
    {
     "index": 9,
@@ -9559,6 +9611,11 @@
     "index": 27,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -9696,12 +9753,90 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 26
+   },
+   {
+    "act": "aad_all",
+    "_i": 28,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 29,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 34
+   },
+   {
+    "act": "fight_dock",
+    "_i": 35,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 36
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "fight_dock",
+    "_i": 39,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar found := false\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\tprint(\"[wp-c7] deft parry: hit_roll_melee weapon=\", d.get(\"weapon\", \"\"), \" threshold=\", d.get(\"threshold\", \"\"), \" ledger=\", d.get(\"modifier_ledger\", []))\n\t\tfor e in d.get(\"modifier_ledger\", []):\n\t\t\tif str(e.get(\"source\", e.get(\"name\", \"\"))).contains(\"Deft Parry\"):\n\t\t\t\tfound = true\nreturn found",
+    "multiline": true,
+    "comment": "the Boyz' melee hit roll carries the -1 from Deft Parry (named in the modifier ledger)",
+    "equals": true,
+    "_i": 41
    }
   ],
   "cut": {
-   "index": 28,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 43,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -10280,8 +10415,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 36,
-  "asserts": 11,
+  "keptSteps": 50,
+  "asserts": 12,
   "dropped": [
    {
     "index": 4,
@@ -10548,12 +10683,90 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 49
+   },
+   {
+    "act": "aad_all",
+    "_i": 51,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 52,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 55
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 56,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 57
+   },
+   {
+    "act": "fight_dock",
+    "_i": 58,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 59
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 60,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 61
+   },
+   {
+    "act": "fight_dock",
+    "_i": 62,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 63
+   },
+   {
+    "act": "execute_script",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar n := -1\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and str(d.get(\"weapon\", \"\")).to_lower().contains(\"watcher\"):\n\t\tprint(\"[wp-c7] moment shackle hit_roll_melee: weapon=\", d.get(\"weapon\", \"\"), \" total_attacks=\", d.get(\"total_attacks\", -1), \" rolls=\", d.get(\"rolls_raw\", []).size())\n\t\tn = int(d.get(\"total_attacks\", -1))\nreturn n >= 9",
+    "multiline": true,
+    "comment": "Watcher's Axe A6 +3 (plus any [CLEAVE 1] dice) were rolled",
+    "equals": true,
+    "_i": 64
    }
   ],
   "cut": {
-   "index": 51,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 66,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -11372,8 +11585,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 30,
-  "asserts": 5,
+  "keptSteps": 60,
+  "asserts": 8,
   "dropped": [
    {
     "index": 6,
@@ -11394,6 +11607,11 @@
     "index": 33,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 65,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -11556,12 +11774,181 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 32
+   },
+   {
+    "act": "aad_all",
+    "_i": 34,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 35,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 36
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 40
+   },
+   {
+    "act": "fight_dock",
+    "_i": 41,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 44
+   },
+   {
+    "act": "fight_dock",
+    "_i": 45,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_SC_JETBIKE_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "script": "var n := 0\nfor m in GameState.get_unit(\"U_GRETCHIN_D\").models:\n\tif m.get(\"alive\", true):\n\t\tn += 1\nreturn n",
+    "multiline": true,
+    "comment": "the last Gretchin is destroyed: the Shield-Captain is unengaged",
+    "equals": 0,
+    "_i": 48
+   },
+   {
+    "act": "phase_action",
+    "_i": 50,
+    "node": "/root/Main/PhaseActionButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 51
+   },
+   {
+    "act": "confirm_end_fight",
+    "_i": 52,
+    "node": "/root/EndFightConfirmationDialog/Content/Actions/ConfirmEndFight",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 53
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 54,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 55
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 56,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 57
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 58,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 59
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 60,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 61
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 63
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_sweeping_advance",
+    "comment": "the end-of-phase Sweeping Advance offer is up",
+    "equals": true,
+    "_i": 64
    }
   ],
   "cut": {
-   "index": 34,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 67,
+   "act": "drag_board",
+   "why": "drag_board"
   }
  },
  {
@@ -12332,9 +12719,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -12535,13 +12922,62 @@
     "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_VIGILATORS_A\", \"cus11e_anathema_blademastery\")",
     "equals": "lethal_hits",
     "_i": 33
+   },
+   {
+    "act": "aad_all",
+    "_i": 37,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 39
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 41
+   },
+   {
+    "act": "fight_dock",
+    "_i": 42,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_VIGILATORS_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn bool(H.dice(\"hit_roll_melee\", \"U_VIGILATORS_A\").get(\"lethal_hits_weapon\", false))",
+    "comment": "the Vigilators' hit roll was resolved with [LETHAL HITS]",
+    "equals": true,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 37,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_aquila_commander_cp",
@@ -12830,9 +13266,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 36,
+  "asserts": 9,
   "dropped": [
    {
     "index": 1,
@@ -13034,13 +13470,54 @@
     "comment": "+2 A per model on its melee attacks",
     "equals": 2,
     "_i": 33
+   },
+   {
+    "act": "aad_all",
+    "_i": 37,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 39
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 41
+   },
+   {
+    "act": "fight_dock",
+    "_i": 42,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_CUSTODIAN_GUARD_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 44
    }
-  ],
-  "cut": {
-   "index": 37,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_bearers_of_his_light",
@@ -13055,9 +13532,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 29,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -13267,13 +13744,54 @@
     "comment": "and a -1 to wound",
     "equals": true,
     "_i": 34
+   },
+   {
+    "act": "aad_all",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 39,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "fight_dock",
+    "_i": 43,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_CONTEMPTOR_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_captain_general_reroll_display",
@@ -13526,8 +14044,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 34,
-  "asserts": 9,
+  "keptSteps": 43,
+  "asserts": 11,
   "dropped": [
    {
     "index": 2,
@@ -13756,12 +14274,63 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 41
+   },
+   {
+    "act": "aad_all",
+    "_i": 43,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 44,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 47
+   },
+   {
+    "act": "fight_dock",
+    "_i": 48,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Assemblage of Might named in the melee wound block's modifier ledger",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar n := 0\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"wound_roll_melee\":\n\t\tfor e in d.get(\"modifier_ledger\", []):\n\t\t\tif str(e.get(\"source\", \"\")).begins_with(\"Assemblage of Might\"):\n\t\t\t\tprint(\"[cus11e auric] \", e)\n\t\t\t\tn += 1\nreturn n",
+    "expect_min": 1,
+    "_i": 50
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 0,
+    "_i": 51
    }
   ],
   "cut": {
-   "index": 43,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 52,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -13818,9 +14387,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 27,
+  "asserts": 6,
   "dropped": [
    {
     "index": 9,
@@ -13945,13 +14514,51 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 27
+   },
+   {
+    "act": "fight_dock",
+    "_i": 28,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BLADE_CHAMPION_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 30
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_det_emperors_chosen",
@@ -13967,8 +14574,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 14,
-  "asserts": 3,
+  "keptSteps": 23,
+  "asserts": 5,
   "dropped": [
    {
     "index": 6,
@@ -14064,12 +14671,64 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 15
+   },
+   {
+    "act": "aad_all",
+    "_i": 17,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 21
+   },
+   {
+    "act": "fight_dock",
+    "_i": 22,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Magna Imperator named in the melee hit or wound block's modifier ledger",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar n := 0\nfor d in ph.dice_log:\n\tvar c := str(d.get(\"context\", \"\"))\n\tif c == \"hit_roll_melee\" or c == \"wound_roll_melee\":\n\t\tfor e in d.get(\"modifier_ledger\", []):\n\t\t\tif str(e.get(\"source\", \"\")) == \"Magna Imperator\":\n\t\t\t\tprint(\"[cus11e magna] \", c, \": \", e)\n\t\t\t\tn += 1\nreturn n",
+    "expect_min": 1,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "comment": "no CP spent — Magna Imperator is a free detachment rule (the top-bar CP label is not refreshed by the setup script)",
+    "script": "str(GameState.state.players[\"1\"][\"cp\"]) + \"/\" + str(GameState.state.players[\"2\"][\"cp\"])",
+    "equals": "0/0",
+    "_i": 25
    }
   ],
   "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 27,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -14127,8 +14786,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 6,
+  "keptSteps": 27,
+  "asserts": 7,
   "dropped": [
    {
     "index": 6,
@@ -14169,6 +14828,11 @@
     "index": 27,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -14276,12 +14940,57 @@
     "path": "units.U_BLADE_CHAMPION_A.flags.cus11e_martial_mastery",
     "equals": "lethal",
     "_i": 25
+   },
+   {
+    "act": "aad_all",
+    "_i": 28,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 29,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 32
+   },
+   {
+    "act": "fight_dock",
+    "_i": 33,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Blade Champion's melee hit roll carried [LETHAL HITS]",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and bool(d.get(\"lethal_hits_weapon\", false)):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "_i": 35
    }
   ],
   "cut": {
-   "index": 28,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 38,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -14681,9 +15390,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 8,
   "dropped": [
    {
     "index": 1,
@@ -14699,6 +15408,26 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -14813,13 +15542,92 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 28
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 32,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ac_auric_champions_duty_unto_death/Buttons/Use_faction_ac_auric_champions_duty_unto_death_U_CUSTODIAN_GUARD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 33
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 35
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_CUSTODIAN_GUARD_A\", \"ork11e_fod_mode\")",
+    "equals": "cus11e_duty_unto_death",
+    "_i": 37
+   },
+   {
+    "act": "fight_dock",
+    "_i": 40,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nvar n := 0\nvar ok := true\nfor b in H.phase().dice_log:\n\tif typeof(b) == TYPE_DICTIONARY and str(b.get(\"context\", \"\")) == \"ork11e_fight_on_death\":\n\t\tn += 1\n\t\tif bool(b.get(\"kept\", false)) != (int(b.rolls_raw[0]) + int(b.modifier) >= 3):\n\t\t\tok = false\nprint(\"[cus11e duty] fight-on-death rolls: \", n)\nreturn n >= 1 and ok",
+    "comment": "one D6 per destroyed Custodian; 3+ keeps it",
+    "equals": true,
+    "_i": 42
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_emperors_domain",
@@ -16331,9 +17139,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 29,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -16543,13 +17351,54 @@
     "comment": "vs plain INFANTRY: no",
     "equals": false,
     "_i": 34
+   },
+   {
+    "act": "aad_all",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 39,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "fight_dock",
+    "_i": 43,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_VIGILATORS_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_honoured_interred",
@@ -17093,9 +17942,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 39,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -17111,6 +17960,26 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 45,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -17225,13 +18094,124 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 27
+   },
+   {
+    "act": "fight_dock",
+    "_i": 28,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_BOYZ_B\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_has_fought",
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 33
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ac_shadowkeepers_indomitable_guardians/Buttons/Use_faction_ac_shadowkeepers_indomitable_guardians_U_CUSTODIAN_GUARD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 40
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_CUSTODIAN_GUARD_A\", \"fights_first\")",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_CUSTODIAN_GUARD_A\", \"cus11e_indomitable_guardians\")",
+    "equals": true,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.phase().sequencer_11e.selectable_units(GameState.state, 2, false)",
+    "comment": "the Custodes' fighter list is restricted to it",
+    "equals": [
+     "U_CUSTODIAN_GUARD_A"
+    ],
+    "_i": 44
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_inevitable_annihilation",
@@ -17750,7 +18730,7 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 26,
+  "keptSteps": 30,
   "asserts": 12,
   "dropped": [
    {
@@ -17943,12 +18923,34 @@
     "_i": 34,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "aad_all",
+    "_i": 36,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 37,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 38
+   },
+   {
+    "act": "fight_dock",
+    "_i": 39,
+    "op": "read",
+    "read": "active",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 36,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 40,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -18222,8 +19224,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 11,
+  "keptSteps": 30,
+  "asserts": 12,
   "dropped": [
    {
     "index": 5,
@@ -18269,6 +19271,11 @@
     "index": 34,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -18405,12 +19412,46 @@
     "script": "GameState.get_unit(\"U_BLADE_CHAMPION_A\").flags.get(\"cus11e_readied\", false)",
     "equals": false,
     "_i": 32
+   },
+   {
+    "act": "aad_all",
+    "_i": 35,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 36,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 37
+   },
+   {
+    "act": "fight_dock",
+    "_i": 38,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Blade Champion's melee hit roll vs the Deff Dread carried [LETHAL HITS] (none of its Vaultswords profiles has it natively)",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar found := false\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\tprint(\"[cus11e rendax] hit_roll_melee: weapon=\", d.get(\"weapon\", \"\"), \" lethal=\", d.get(\"lethal_hits_weapon\", false), \" crits=\", d.get(\"critical_hits\", 0))\n\t\tif bool(d.get(\"lethal_hits_weapon\", false)):\n\t\t\tfound = true\nreturn found",
+    "equals": true,
+    "_i": 40
    }
   ],
   "cut": {
-   "index": 35,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 43,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -20611,9 +21652,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 29,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -20823,13 +21864,54 @@
     "comment": "no bonus vs the T5 Boyz",
     "equals": false,
     "_i": 34
+   },
+   {
+    "act": "aad_all",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 39,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "fight_dock",
+    "_i": 43,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_BLADE_CHAMPION_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_superhuman_focus_emperors_chosen",
@@ -25859,7 +26941,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 10,
+  "keptSteps": 12,
   "asserts": 1,
   "dropped": [
    {
@@ -25934,12 +27016,22 @@
     "act": "select_fighter",
     "_i": 12,
     "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 14,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 15
    }
   ],
   "cut": {
-   "index": 14,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 16,
+   "act": "execute_script",
+   "why": "UI script (reaches Engine, Time), mutates"
   }
  },
  {
@@ -26235,7 +27327,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 22,
+  "keptSteps": 28,
   "asserts": 7,
   "dropped": [
    {
@@ -26406,10 +27498,43 @@
     "act": "select_fighter",
     "_i": 31,
     "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 33,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 34,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "fight_dock",
+    "_i": 36,
+    "op": "click_through",
+    "max": 40
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 37
+   },
+   {
+    "act": "fight_dock",
+    "_i": 38,
+    "op": "read",
+    "read": "state",
+    "equals": "complete"
    }
   ],
   "cut": {
-   "index": 33,
+   "index": 39,
    "act": "click_node",
    "why": "click_node"
   }
@@ -41886,8 +43011,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 3,
+  "keptSteps": 25,
+  "asserts": 5,
   "dropped": [
    {
     "index": 5,
@@ -41901,6 +43026,16 @@
    },
    {
     "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -41994,12 +43129,60 @@
     "equals": true,
     "comment": "charged: +3 A, +2 S",
     "_i": 17
+   },
+   {
+    "act": "aad_all",
+    "_i": 19,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 20,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 24
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "fight_dock",
+    "_i": 28,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 29
    }
   ],
   "cut": {
-   "index": 19,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 30,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -42710,8 +43893,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 9,
+  "keptSteps": 31,
+  "asserts": 11,
   "dropped": [
    {
     "index": 6,
@@ -42745,6 +43928,16 @@
    },
    {
     "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 36,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -42875,12 +44068,60 @@
     "equals": true,
     "comment": "melee +1 A, +1 S",
     "_i": 27
+   },
+   {
+    "act": "aad_all",
+    "_i": 30,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 31,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 35
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "fight_dock",
+    "_i": 39,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
    }
   ],
   "cut": {
-   "index": 30,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 41,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -43892,8 +45133,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 7,
+  "keptSteps": 31,
+  "asserts": 9,
   "dropped": [
    {
     "index": 5,
@@ -43927,6 +45168,16 @@
    },
    {
     "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 36,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -44055,12 +45306,60 @@
     "equals": true,
     "comment": "re-roll wound rolls of 1 + [PSYCHIC]",
     "_i": 27
+   },
+   {
+    "act": "aad_all",
+    "_i": 30,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 31,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 35
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "fight_dock",
+    "_i": 39,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
    }
   ],
   "cut": {
-   "index": 30,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 41,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -44370,7 +45669,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 19,
+  "keptSteps": 24,
   "asserts": 6,
   "dropped": [
    {
@@ -44508,12 +45807,38 @@
     "path": "units.U_NOBZ_A.flags.effect_reroll_hits",
     "equals": "ones",
     "_i": 24
+   },
+   {
+    "act": "aad_all",
+    "_i": 26,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 27,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "fight_dock",
+    "_i": 29,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 30
    }
   ],
   "cut": {
-   "index": 26,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 31,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -45083,8 +46408,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 6,
+  "keptSteps": 25,
+  "asserts": 8,
   "dropped": [
    {
     "index": 14,
@@ -45100,6 +46425,21 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -45215,12 +46555,39 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 28
    }
   ],
   "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 31,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -47191,7 +48558,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 14,
+  "keptSteps": 21,
   "asserts": 5,
   "dropped": [
    {
@@ -47291,12 +48658,49 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 15
+   },
+   {
+    "act": "aad_all",
+    "_i": 17,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 19
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 21
+   },
+   {
+    "act": "fight_dock",
+    "_i": 22,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 24,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -47487,7 +48891,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 16,
+  "keptSteps": 23,
   "asserts": 5,
   "dropped": [
    {
@@ -47614,12 +49018,49 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 22
+   },
+   {
+    "act": "aad_all",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 26
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 28
+   },
+   {
+    "act": "fight_dock",
+    "_i": 29,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 30
    }
   ],
   "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 31,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -50666,7 +52107,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 21,
+  "keptSteps": 24,
   "asserts": 4,
   "dropped": [
    {
@@ -50802,12 +52243,27 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 23
+   },
+   {
+    "act": "aad_all",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 26,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
    }
   ],
   "cut": {
-   "index": 25,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 28,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -53770,7 +55226,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 17,
+  "keptSteps": 23,
   "asserts": 6,
   "dropped": [
    {
@@ -53890,12 +55346,43 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 18
+   },
+   {
+    "act": "aad_all",
+    "_i": 20,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 21
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 22,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 24,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
    }
   ],
   "cut": {
-   "index": 20,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 26,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton"
   }
  },
  {
@@ -55567,8 +57054,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 8,
+  "keptSteps": 28,
+  "asserts": 11,
   "dropped": [
    {
     "index": 13,
@@ -55584,6 +57071,41 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 36,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -55701,12 +57223,58 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "wait_frames",
+    "frames": 8,
+    "comment": "LIVE-2: the dialog sizes its card list to the content one layout pass after it opens",
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 31
+   },
+   {
+    "act": "window_header",
+    "_i": 32,
+    "lower": false,
+    "equals": "Custodian Guard Alpha is attacking your units in melee!"
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": false,
+    "comment": "no attack rolled yet — the window opens before any attack roll",
+    "_i": 33
    }
   ],
   "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 38,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -56854,8 +58422,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 6,
+  "keptSteps": 25,
+  "asserts": 8,
   "dropped": [
    {
     "index": 14,
@@ -56871,6 +58439,21 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -56986,12 +58569,39 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 28
    }
   ],
   "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 31,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -57008,7 +58618,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 26,
+  "keptSteps": 31,
   "asserts": 9,
   "dropped": [
    {
@@ -57189,12 +58799,38 @@
     "equals": true,
     "comment": "+1 A per swinging model on the live board (same seed)",
     "_i": 31
+   },
+   {
+    "act": "aad_all",
+    "_i": 33,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 34,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "fight_dock",
+    "_i": 36,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 37
    }
   ],
   "cut": {
-   "index": 33,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 38,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
   }
  },
  {
@@ -64492,9 +66128,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 9,
   "dropped": [
    {
     "index": 1,
@@ -64515,6 +66151,31 @@
     "index": 23,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 47,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -64629,13 +66290,111 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 22
+   },
+   {
+    "act": "aad_all",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 29
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_gladius_task_force_a_worthy_death/Buttons/Use_faction_sm_gladius_task_force_a_worthy_death_U_ASSAULT_INTERCESSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 34
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"ork11e_fod_mode\")",
+    "comment": "the engine's Fight On Death mode",
+    "equals": "sm11e_worthy_death",
+    "_i": 36
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 40
+   },
+   {
+    "act": "fight_dock",
+    "_i": 41,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn \"U_BOYZ_B\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nvar n := 0\nfor b in H.phase().dice_log:\n\tif typeof(b) == TYPE_DICTIONARY and str(b.get(\"context\", \"\")) == \"ork11e_fight_on_death\" and str(b.get(\"stratagem\", \"\")) == \"A WORTHY DEATH\":\n\t\tn += 1\nreturn n",
+    "comment": "every Assault Intercessor destroyed by the Boyz rolled its D6 (4+: not removed)",
+    "expect_min": 1,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_bladeguard",
@@ -64651,9 +66410,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 7,
   "dropped": [
    {
     "index": 8,
@@ -64669,6 +66428,31 @@
     "index": 20,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -64769,13 +66553,105 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 19
+   },
+   {
+    "act": "aad_all",
+    "_i": 21,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 22,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 26
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_sm11e_ab_a_bladeguard/Buttons/Use_sm11e_ab_a_bladeguard_U_BLADEGUARD_VETERAN_SQUAD_A_defend"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var m = RulesEngine.ork11e_ab_mods(GameState.get_unit(\"U_BOYZ_B\"), GameState.get_unit(\"U_BLADEGUARD_VETERAN_SQUAD_A\"), {\"name\": \"x\", \"type\": \"Melee\"}, true, GameState.state)\nreturn bool(m.get(\"hit_minus\", false))",
+    "comment": "the Boyz' attacks against the Bladeguard have -1 to hit",
+    "equals": true,
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 36
+   },
+   {
+    "act": "fight_dock",
+    "_i": 37,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4a] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 44
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_command_cards",
@@ -65426,9 +67302,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 30,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 43,
+  "asserts": 11,
   "dropped": [
    {
     "index": 4,
@@ -65652,13 +67528,83 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 40
+   },
+   {
+    "act": "aad_all",
+    "_i": 43,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 44,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 47
+   },
+   {
+    "act": "fight_dock",
+    "_i": 48,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var n := 0\nfor d in PhaseManager.get_current_phase_instance().dice_log:\n\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and str(d.get(\"weapon\", \"\")).contains(\"power_weapon\"):\n\t\tn = maxi(n, int(d.get(\"total_attacks\", 0)))\nprint(\"[sm11e-m4a] finest hour: captain melee attacks rolled \", n)\nreturn n >= 8",
+    "comment": "the resolver rolled the Captain's MC Power Weapon with +3 A (5 + 3)",
+    "equals": true,
+    "_i": 50
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 55
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4a] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 56
    }
-  ],
-  "cut": {
-   "index": 43,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_movement_cards",
@@ -68591,9 +70537,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 9,
   "dropped": [
    {
     "index": 3,
@@ -68629,6 +70575,11 @@
     "index": 30,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 41,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -68754,13 +70705,83 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 29
+   },
+   {
+    "act": "aad_all",
+    "_i": 31,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 32,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 33
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "fight_dock",
+    "_i": 36,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 37
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 39
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return int(GameState.get_unit(\"U_CAPTAIN_TITUS_A\").models[0].current_wounds) > 3",
+    "equals": true,
+    "timeout_s": 6,
+    "comment": "when the unit has fought: Titus heals D3 (2D3 if he destroyed an enemy model)",
+    "_i": 40
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 42
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4c] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 31,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_c_formations",
@@ -70152,8 +72173,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 3,
+  "keptSteps": 31,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
@@ -70174,6 +72195,21 @@
     "index": 25,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -70299,12 +72335,64 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 24
+   },
+   {
+    "act": "aad_all",
+    "_i": 26,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 27,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 31
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_assault_brethren_armour_of_contempt/Buttons/Use_faction_sm_assault_brethren_armour_of_contempt_U_HEAVY_INTERCESSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 36
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nvar f = H.flag(\"U_HEAVY_INTERCESSOR_SQUAD_A\", \"sm11e_aoc\")\nreturn typeof(f) == TYPE_DICTIONARY and \"U_NOBZ_A\" in f.get(\"attacker_ids\", [])",
+    "equals": true,
+    "_i": 38
    }
   ],
   "cut": {
-   "index": 26,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 39,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load, EffectPrimitivesData), mutates"
   }
  },
  {
@@ -70495,8 +72583,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 3,
+  "keptSteps": 29,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
@@ -70517,6 +72605,21 @@
     "index": 23,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -70631,12 +72734,64 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 22
+   },
+   {
+    "act": "aad_all",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 29
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_gladius_task_force_armour_of_contempt/Buttons/Use_faction_sm_gladius_task_force_armour_of_contempt_U_ASSAULT_INTERCESSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 34
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nvar f = H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"sm11e_armour_of_contempt\")\nreturn typeof(f) == TYPE_DICTIONARY and \"U_BOYZ_B\" in f.get(\"attacker_ids\", [])",
+    "equals": true,
+    "_i": 36
    }
   ],
   "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 37,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -70653,8 +72808,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 3,
+  "keptSteps": 31,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
@@ -70675,6 +72830,21 @@
     "index": 25,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -70800,12 +72970,64 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 24
+   },
+   {
+    "act": "aad_all",
+    "_i": 26,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 27,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 31
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_tactical_brethren_armour_of_contempt/Buttons/Use_faction_sm_tactical_brethren_armour_of_contempt_U_REDEMPTOR_DREADNOUGHT_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 36
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nvar f = H.flag(\"U_REDEMPTOR_DREADNOUGHT_A\", \"sm11e_aoc\")\nreturn typeof(f) == TYPE_DICTIONARY and \"U_MEGANOBZ_A\" in f.get(\"attacker_ids\", [])",
+    "equals": true,
+    "_i": 38
    }
   ],
   "cut": {
-   "index": 26,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 39,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load, EffectPrimitivesData), mutates"
   }
  },
  {
@@ -71341,9 +73563,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 2,
   "dropped": [
    {
     "index": 1,
@@ -71369,6 +73591,16 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -71470,13 +73702,47 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
+   },
+   {
+    "act": "fight_dock",
+    "_i": 26,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/sm11e_m2b_scen.gd\")\nreturn H.ledger_has(\"hit_roll_melee\", \"Enduring Vengeance\")",
+    "comment": "the Redemptor's hit rolls carry Enduring Vengeance",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_det_gauntlet",
@@ -71568,9 +73834,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 2,
   "dropped": [
    {
     "index": 1,
@@ -71596,6 +73862,16 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -71697,13 +73973,47 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
+   },
+   {
+    "act": "fight_dock",
+    "_i": 26,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/sm11e_m2b_scen.gd\")\nreturn H.ledger_has(\"wound_roll_melee\", \"Indomitable Defence\")",
+    "comment": "the Meganobz' wound rolls carry Indomitable Defence -1",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_det_ironstorm",
@@ -72417,8 +74727,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 3,
+  "keptSteps": 31,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
@@ -72439,6 +74749,21 @@
     "index": 25,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -72564,12 +74889,65 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 24
+   },
+   {
+    "act": "aad_all",
+    "_i": 26,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 27,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 31
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_assault_brethren_duty_in_death/Buttons/Use_faction_sm_assault_brethren_duty_in_death_U_TERMINATOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 36
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.flag(\"U_TERMINATOR_SQUAD_A\", \"ork11e_fod_mode\")",
+    "comment": "the Fight On Death mode",
+    "equals": "sm11e_duty_in_death",
+    "_i": 38
    }
   ],
   "cut": {
-   "index": 26,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 39,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -72808,9 +75186,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 2,
   "dropped": [
    {
     "index": 1,
@@ -72836,6 +75214,16 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -72937,13 +75325,47 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
+   },
+   {
+    "act": "fight_dock",
+    "_i": 26,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/sm11e_m2b_scen.gd\")\nvar ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and bool(d.get(\"lethal_hits_weapon\", false)):\n\t\treturn true\nreturn false",
+    "comment": "the Terminators' melee hit rolls carry [LETHAL HITS]",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_enh_corporeum_reliquary",
@@ -73021,9 +75443,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 2,
   "dropped": [
    {
     "index": 1,
@@ -73049,6 +75471,16 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -73150,13 +75582,47 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "aad_all",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
+   },
+   {
+    "act": "fight_dock",
+    "_i": 26,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/sm11e_m2b_scen.gd\")\nvar ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and bool(d.get(\"sustained_hits_weapon\", false)) and int(d.get(\"sustained_hits_value\", 0)) == 1:\n\t\treturn true\nreturn false",
+    "comment": "the Assault Intercessors' melee hit rolls carry [SUSTAINED HITS 1]",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 23,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_enh_honour_of_vigilance",
@@ -75775,9 +78241,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 26,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 9,
   "dropped": [
    {
     "index": 1,
@@ -75969,13 +78435,73 @@
     "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"effect_grant_lance\")",
     "equals": true,
     "_i": 32
+   },
+   {
+    "act": "aad_all",
+    "_i": 36,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 37,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 40
+   },
+   {
+    "act": "fight_dock",
+    "_i": 41,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn \"U_ASSAULT_INTERCESSOR_SQUAD_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.ledger_names(\"wound_roll_melee\", \"[LANCE]\")",
+    "comment": "the resolved wound_roll_melee block names [LANCE] (+1 to wound after a charge)",
+    "equals": true,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 36,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_might_of_the_machine_spirit",
@@ -78033,8 +80559,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 3,
+  "keptSteps": 31,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
@@ -78055,6 +80581,21 @@
     "index": 25,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -78180,12 +80721,64 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 24
+   },
+   {
+    "act": "aad_all",
+    "_i": 26,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 27,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 31
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_terminator_storm_force_tactical_dreadnought_fortitude/Buttons/Use_faction_sm_terminator_storm_force_tactical_dreadnought_fortitude_U_TERMINATOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 36
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -2,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nvar f = H.flag(\"U_TERMINATOR_SQUAD_A\", \"sm11e_tdf_fortitude\")\nreturn typeof(f) == TYPE_DICTIONARY and \"U_BOYZ_B\" in f.get(\"attacker_ids\", [])",
+    "equals": true,
+    "_i": 38
    }
   ],
   "cut": {
-   "index": 26,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 39,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load, EffectPrimitivesData), mutates"
   }
  },
  {
@@ -78837,8 +81430,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 3,
+  "keptSteps": 38,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -78859,6 +81452,31 @@
     "index": 23,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 37,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 38,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 47,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -78973,12 +81591,122 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 22
+   },
+   {
+    "act": "aad_all",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 29
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "fight_dock",
+    "_i": 32,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_has_fought",
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 36
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_tacticus_attack_force_transhuman_swiftness/Buttons/Use_faction_sm_tacticus_attack_force_transhuman_swiftness_U_ASSAULT_INTERCESSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 43
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn str(H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"fights_first\")) + \"/\" + str(H.flag(\"U_ASSAULT_INTERCESSOR_SQUAD_A\", \"sm11e_transhuman_swiftness\"))",
+    "equals": "true/true",
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.phase().sequencer_11e.selectable_units(GameState.state, 2, false)",
+    "comment": "Player 2 may only select the Assault Intercessors next",
+    "equals": [
+     "U_ASSAULT_INTERCESSOR_SQUAD_A"
+    ],
+    "_i": 46
    }
   ],
   "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 48,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
   }
  },
  {
@@ -80150,7 +82878,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 16,
+  "keptSteps": 21,
   "asserts": 1,
   "dropped": [
    {
@@ -80172,6 +82900,16 @@
     "index": 19,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -80255,12 +82993,39 @@
     "act": "select_fighter",
     "_i": 18,
     "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 20,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.players[\"2\"].merge({\"cp\": 2}, true)",
+    "_i": 21
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 24
+   },
+   {
+    "act": "fight_dock",
+    "_i": 27,
+    "op": "read",
+    "read": "state",
+    "equals": "staged_hits"
    }
   ],
   "cut": {
-   "index": 20,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 28,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -81155,9 +83920,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 15,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 9,
   "dropped": [
    {
     "index": 7,
@@ -81173,6 +83938,31 @@
     "index": 17,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 39,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -81258,13 +84048,122 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 16
+   },
+   {
+    "act": "aad_all",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 19,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 21,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 22
+   },
+   {
+    "act": "fight_dock",
+    "_i": 23,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_fought",
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 27
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 31,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_sw11e_ab_hammer_blow/Buttons/Use_sw11e_ab_hammer_blow_U_WULFEN_WITH_STORM_SHIELDS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 32
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 35,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_DEFF_DREAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_DEFF_DREAD_A\").flags.get(\"sw11e_ab_suppressed\", {}).get(\"source\", \"\")",
+    "comment": "suppressed until the start of P1's next turn",
+    "equals": "Hammer Blow",
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "var m = RulesEngine.ork11e_ab_mods(GameState.get_unit(\"U_DEFF_DREAD_A\"), GameState.get_unit(\"U_WULFEN_WITH_STORM_SHIELDS_A\"), {\"name\": \"x\", \"type\": \"Melee\"}, true, GameState.state)\nreturn bool(m.get(\"hit_minus\", false))",
+    "multiline": true,
+    "comment": "the Deff Dread's attacks have -1 to hit",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sw11e-s4] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sw11e_ab_movement_cards",
@@ -83526,8 +86425,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 15,
-  "asserts": 2,
+  "keptSteps": 21,
+  "asserts": 3,
   "dropped": [
    {
     "index": 7,
@@ -83543,6 +86442,11 @@
     "index": 17,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -83627,12 +86531,46 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 16
+   },
+   {
+    "act": "aad_all",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 19,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 20
+   },
+   {
+    "act": "fight_dock",
+    "_i": 21,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Thunderwolf Cavalry's melee hit rolls vs the Deff Dread carry [LETHAL HITS]",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar found := false\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\tprint(\"[sw11e slayers] hit_roll_melee: weapon=\", d.get(\"weapon\", \"\"), \" lethal=\", d.get(\"lethal_hits_weapon\", false), \" crits=\", d.get(\"critical_hits\", 0))\n\t\tif bool(d.get(\"lethal_hits_weapon\", false)):\n\t\t\tfound = true\nreturn found",
+    "equals": true,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 26,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -83942,8 +86880,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 2,
+  "keptSteps": 23,
+  "asserts": 3,
   "dropped": [
    {
     "index": 1,
@@ -84058,12 +86996,46 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 19
+   },
+   {
+    "act": "aad_all",
+    "_i": 21,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 22,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 23
+   },
+   {
+    "act": "fight_dock",
+    "_i": 24,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the melee wound roll's modifier ledger names [LANCE] (+1, the unit charged this turn)",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY:\n\t\tcontinue\n\tfor e in d.get(\"modifier_ledger\", []):\n\t\tif str(e.get(\"source\", \"\")).contains(\"LANCE\"):\n\t\t\tprint(\"[sw11e skjald] \", d.get(\"context\", \"\"), \" ledger: \", e)\n\t\t\treturn true\nreturn false",
+    "equals": true,
+    "_i": 26
    }
   ],
   "cut": {
-   "index": 21,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 28,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -84275,9 +87247,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 36,
+  "asserts": 9,
   "dropped": [
    {
     "index": 1,
@@ -84484,13 +87456,54 @@
     "comment": "the engine's melee [PRECISION] (effect_precision_melee)",
     "equals": true,
     "_i": 35
+   },
+   {
+    "act": "aad_all",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 39,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "fight_dock",
+    "_i": 43,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sw11e_s3_scen.gd\")\nreturn \"U_GREY_HUNTERS_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sw11e_fenrisian_ferocity",
@@ -84801,8 +87814,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 3,
+  "keptSteps": 29,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
@@ -84823,6 +87836,21 @@
     "index": 23,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -84937,12 +87965,64 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 22
+   },
+   {
+    "act": "aad_all",
+    "_i": 24,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sw11e_s3_scen.gd\")\nreturn H.window_id()",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sw11e_s3_scen.gd\")\nreturn H.decider()",
+    "equals": 2,
+    "_i": 29
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sw_champions_of_fenris_heroic_resolve/Buttons/Use_faction_sw_champions_of_fenris_heroic_resolve_U_LOGAN_GRIMNAR_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 34
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -2,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sw11e_s3_scen.gd\")\nvar f = H.flag(\"U_LOGAN_GRIMNAR_A\", \"sw11e_heroic_resolve\")\nreturn typeof(f) == TYPE_DICTIONARY and \"U_WARBOSS_A\" in f.get(\"attacker_ids\", [])",
+    "equals": true,
+    "_i": 36
    }
   ],
   "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 37,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load, EffectPrimitivesData), mutates"
   }
  },
  {
@@ -85120,9 +88200,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -85329,13 +88409,62 @@
     "comment": "the engine's melee [LANCE] grant",
     "equals": true,
     "_i": 35
+   },
+   {
+    "act": "aad_all",
+    "_i": 38,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 39,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "fight_dock",
+    "_i": 43,
+    "op": "click_through",
+    "max": 14,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sw11e_s3_scen.gd\")\nreturn \"U_BLOOD_CLAWS_A\" in H.phase().units_that_fought",
+    "equals": true,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sw11e_s3_scen.gd\")\nfor b in H.phase().dice_log:\n\tif typeof(b) == TYPE_DICTIONARY and str(b.get(\"context\", \"\")) == \"wound_roll_melee\":\n\t\tfor e in b.get(\"modifier_ledger\", []):\n\t\t\tif str(e.get(\"source\", \"\")) == \"[LANCE]\":\n\t\t\t\treturn true\nreturn false",
+    "comment": "the resolved wound_roll_melee dice block names [LANCE] in its modifier ledger (the resolution dock's MODIFIERS section)",
+    "equals": true,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sw11e_wolf_totems",

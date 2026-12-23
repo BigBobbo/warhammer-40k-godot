@@ -24,6 +24,13 @@ import { UnportedRuleError } from '@w40k/engine/phases/setup';
 import { installGameTestApi } from '../src/api.ts';
 import type { GameTestApi } from '../src/api.ts';
 import { harnessHost } from '../src/harness-host.ts';
+import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
+import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
+
+/** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
+const UI_HOOKS: ScenarioUiHooks = {
+  attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
+};
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
@@ -146,7 +153,7 @@ async function runOne(f: string): Promise<Row> {
   let run: ScenarioRun;
   try {
     const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
-    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null);
+    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, UI_HOOKS);
   } catch (e) {
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', reason: 'UnportedRuleError at set-up', owner: e.item, detail: e.message };
     return { ...base, outcome: 'fail', reason: 'set-up error', owner, detail: (e as Error).message };
