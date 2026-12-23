@@ -71,3 +71,32 @@ test('mountGameOver: the dialog renders banner, scores, rounds and the chart; Re
   go.destroy();
   assert.equal(host.querySelector('.uk-game-over'), null);
 });
+
+test('after game over the HUD asks nothing more (Godot: the phase button returns "Game is complete", ScoringController\'s discard / end handlers return early) though ScoringPhase still offers DISCARD_SECONDARY / END_SCORING', async () => {
+  const { recordedPoints } = await import('./fixture.ts');
+  const { scenarios } = await import('./scenarios.ts');
+  const { pendingRequests } = await import('../src/prompt.ts');
+  const { phaseActions } = await import('../src/phase-bar.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const { ctx } = scenarios();
+  const { points } = recordedPoints();
+  const s = points[points.length - 1].state;
+  assert.equal(s.meta.game_ended, true);
+  const offered = phaseActions(ctx, s).map((a) => String(a.type));
+  assert.ok(offered.includes('END_SCORING') && offered.includes('DISCARD_SECONDARY'), 'the engine (as Godot\'s ScoringPhase) still lists them');
+  assert.deepEqual(pendingRequests(ctx, s).map((r) => r.dialog), [], 'no MissionDiscardDialog / phase prompt');
+  const w = new Window();
+  const host = w.document.createElement('div');
+  w.document.body.appendChild(host);
+  const sent: unknown[] = [];
+  const viewer = Number(s.meta.active_player);
+  const hud = mountHud(host as unknown as HTMLElement, { ctx, state: s, viewer, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+  assert.equal(hud.panels.prompt.request(), null);
+  const end = hud.panels.phaseBar.el.querySelector('.uk-end') as unknown as HTMLElement;
+  assert.ok(end, 'the End Turn button stays');
+  assert.ok(end.hasAttribute('disabled'));
+  assert.equal(end.getAttribute('title'), 'Game is complete');
+  end.click();
+  assert.deepEqual(sent, []);
+  hud.destroy();
+});

@@ -1,0 +1,48 @@
+{
+  "id": "shoot_firing_deck",
+  "description": "Player-side shooting e2e: FIRING DECK — the Orks Battlewagon (Firing Deck 11) with its embarked Warboss: selecting it raises the FiringDeckDialog, the Warboss's weapon fires through the transport, hot-seat.",
+  "fixture": "ork11e_enh_brute_move",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachments": {
+      "1": [
+        "War Horde",
+        "Madcap Meks",
+        "Runt Swarm",
+        "Wreckas",
+        "Bully Boyz",
+        "Da Big Hunt",
+        "Dread Mob",
+        "Shoota Boyz",
+        "Flyboyz",
+        "Kult of Speed",
+        "Blitz Brigade",
+        "Green Tide",
+        "Taktikal Brigade"
+      ],
+      "2": [
+        "Null Maiden Vigil",
+        "Auric Champions",
+        "Lions of the Emperor",
+        "Might of the Moritoi",
+        "Shadowkeepers",
+        "Guardians of the Throne",
+        "Honoured Companions",
+        "Solar Watch",
+        "Emperor’s Chosen",
+        "Emissaries Imperatus",
+        "Aquilan Shield",
+        "Grav-Assault Force",
+        "Dread Host"
+      ]
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    }
+  },
+  "steps": []
+}

@@ -27,6 +27,7 @@ import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { unitCapacityCost } from '@w40k/engine/rules/transports';
+import { setupQueries } from '@w40k/engine/phases/setup';
 import { phaseActions } from './phase-bar.ts';
 import { codexFormationOptions } from './codex/index.ts';
 import { gameOverView } from './game-over.ts';
@@ -68,7 +69,7 @@ export type BoardDraft = { [modelIndex: string]: { x: number; y: number } };
  * Confirm. The board may call validate itself to colour models.
  */
 export interface BoardMove {
-  kind: 'pile_in' | 'consolidate' | 'disembark';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement';
   unitId: string;
   player: number;
   maxInches: number;
@@ -144,7 +145,38 @@ export function transportEmbarkRequest(ctx: EngineContext, state: State, transpo
 
 // ── movement ─────────────────────────────────────────────────────────────
 
-/** DisembarkDialog (MovementController): disembark `unitId` (DISEMBARK_UNIT); the board then places it (CONFIRM_DISEMBARK). */
+/** MovementPhase.is_ork11e_assault_disembark_pending(unit_id): READIED BRAWLERS waits on `unitId` (phase_state.movement._ork11e_assault_disembark). */
+export function assaultDisembarkPending(state: State, unitId: string): boolean {
+  const ad = state.phase_state?.movement?._ork11e_assault_disembark as Dict | undefined;
+  return isDict(ad) && Object.keys(ad).length > 0 && Array.isArray(ad.remaining) && (ad.remaining as unknown[]).includes(unitId);
+}
+
+/** DisembarkDialog._build_dialog_text (DisembarkDialog.gd:80-125): the question, the transport's status block, the rules. */
+function disembarkDialogText(state: State, unitId: string): string {
+  const u = state.units?.[unitId] as Dict;
+  const t = (state.units?.[String(u.embarked_in)] ?? {}) as Dict;
+  const name = (x: Dict, id: string): string => String(x.meta?.display_name ?? x.meta?.name ?? id);
+  const f = (isDict(t.flags) ? t.flags : {}) as Dict;
+  let text = `Do you want to disembark ${name(u, unitId)} from ${name(t, String(u.embarked_in))}?`;
+  if (f.advanced === true) text += '\n\nWARNING: Cannot disembark!\nThe transport has Advanced this turn.\nUnits cannot disembark from a transport that Advanced.';
+  else if (f.fell_back === true) text += '\n\nWARNING: Cannot disembark!\nThe transport has Fallen Back this turn.\nUnits cannot disembark from a transport that Fell Back.';
+  else if (f.ork11e_readied_brawlers === true) text += '\n\nREADIED BRAWLERS — Assault Disembark (18.06)\n• The disembarked unit cannot move further this phase\n• The disembarked unit CAN still declare a charge';
+  else if (f.moved === true) text += '\n\nWARNING: Movement Restrictions\nThe transport has already moved this turn.\n• The disembarked unit cannot move further\n• The disembarked unit cannot charge\n• The unit can still shoot and fight normally';
+  else text += '\n\nThe transport has not moved yet.\nThe disembarked unit will be able to move normally.';
+  text += '\n\nDisembark Rules:\n• Models must be placed wholly within 3" of the transport\n• Models cannot be placed within Engagement Range of enemies\n• All models must be placed or the unit cannot disembark';
+  return text;
+}
+
+/**
+ * "Stay Embarked" (DisembarkDialog cancel, MovementController._on_disembark_canceled): during READIED BRAWLERS it
+ * declines that unit's assault disembark (SKIP_ASSAULT_DISEMBARK); otherwise it just closes the dialog.
+ */
+function stayEmbarked(state: State, unitId: string, player: number): PromptOption {
+  const action: Action = assaultDisembarkPending(state, unitId) ? { type: 'SKIP_ASSAULT_DISEMBARK', player, actor_unit_id: unitId, payload: { unit_id: unitId } } : { type: '__UI_CANCEL__' };
+  return { id: 'cancel', label: 'Stay Embarked', tone: 'decline', action };
+}
+
+/** DisembarkDialog (MovementController): disembark `unitId` (DISEMBARK_UNIT); the board then places it (CONFIRM_DISEMBARK). Godot's texts. */
 export function disembarkRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
@@ -156,25 +188,45 @@ export function disembarkRequest(ctx: EngineContext, state: State, unitId: strin
     dialog: 'DisembarkDialog',
     variant: 'confirm',
     player,
-    title: `Disembark — ${unitLabel(state, unitId)}`,
-    body: `Set the unit up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}.`,
+    title: 'Disembark Unit',
+    body: disembarkDialogText(state, unitId),
     options: [{ id: 'disembark', label: 'Disembark', tone: 'primary', action: a, highlight: [unitId] }],
-    decline: { id: 'cancel', label: 'Stay embarked', tone: 'decline', action: { type: '__UI_CANCEL__' } },
+    decline: stayEmbarked(state, unitId, player),
   };
+}
+
+/**
+ * Codex: Orks (11e) READIED BRAWLERS (MovementController._on_ork11e_assault_disembark_requested): while the follow-up
+ * waits (phase_state.movement._ork11e_assault_disembark, re-asked per remaining unit), the owner gets the usual
+ * DisembarkDialog for the next waiting unit — with the READIED BRAWLERS block — from the state alone (a reload too).
+ * Disembark -> DISEMBARK_UNIT, then the placement (requestFromResult) -> CONFIRM_DISEMBARK; Stay Embarked ->
+ * SKIP_ASSAULT_DISEMBARK. Godot skips it for an AI owner (the engine places for the AI).
+ */
+export function assaultDisembarkRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const ad = state.phase_state?.movement?._ork11e_assault_disembark as Dict | undefined;
+  if (!isDict(ad) || !Array.isArray(ad.remaining) || ad.remaining.length === 0) return null;
+  const uid = String(ad.remaining[0]);
+  const r = disembarkRequest(ctx, state, uid);
+  return r === null ? null : { ...r, key: `assault-disembark:${uid}` };
 }
 
 /**
  * DisembarkDialog's second half (MovementController placement after
  * DISEMBARK_UNIT): the board sets the unit up; CONFIRM_DISEMBARK with the
  * positions, validated by the engine's MovementPhase (wholly within 3" of the
- * transport, not in engagement range...).
+ * transport, not in engagement range...). Cancelling a READIED BRAWLERS placement
+ * is Stay Embarked (SKIP_ASSAULT_DISEMBARK), as in Godot.
  */
 export function disembarkPlacementRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
   const player = Number(u.owner ?? 0);
   const base: Action = { type: 'CONFIRM_DISEMBARK', player, actor_unit_id: unitId, payload: { positions: [] } };
-  const board = boardMove(ctx, state, 'disembark', unitId, player, base, [`Set up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}`, 'Not within Engagement Range of enemy models']);
+  const assault = assaultDisembarkPending(state, unitId);
+  const notes = [`Set up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}`, 'Not within Engagement Range of enemy models'];
+  if (assault) notes.push('READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still charge');
+  const board = boardMove(ctx, state, 'disembark', unitId, player, base, notes);
   return {
     key: `disembark-place:${unitId}`,
     dialog: 'DisembarkDialog',
@@ -182,6 +234,89 @@ export function disembarkPlacementRequest(ctx: EngineContext, state: State, unit
     player,
     title: `Place ${unitLabel(state, unitId)}`,
     options: [{ id: 'confirm', label: `Disembark: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action: base, board }],
+    decline: assault ? stayEmbarked(state, unitId, player) : undefined,
+  };
+}
+
+/**
+ * RapidIngressDialog (MovementController._on_rapid_ingress_opportunity, RapidIngressDialog.gd): the opponent's
+ * Movement phase is ending and MovementPhase waits on the REACTING player (phase_state.movement._awaiting_rapid_ingress,
+ * _rapid_ingress_player, _rapid_ingress_eligible_units — the engine lists no actions for it, as Godot's
+ * get_available_actions does not). From the state alone (another seat, a reload): "Rapid Ingress Available -
+ * Player N", the 11e card text, "Arrive (1 CP)" per eligible reserve unit ("[DS]" / "[SR]" <name>) ->
+ * USE_RAPID_INGRESS (Godot's payload), "Decline" -> DECLINE_RAPID_INGRESS. The set-up follows
+ * (rapidIngressPlacementRequest).
+ */
+/** The answer RapidIngressDialog's "Arrive (1 CP)" sends for `unitId` (MovementPhase USE_RAPID_INGRESS). */
+export function rapidIngressUse(state: State, unitId: string): Action {
+  const player = Number(state.phase_state?.movement?._rapid_ingress_player ?? 0);
+  return { type: 'USE_RAPID_INGRESS', unit_id: unitId, player, actor_unit_id: unitId, payload: { unit_id: unitId } };
+}
+
+/** The units the pending Rapid Ingress decision offers `player` ([] when no such decision is open). */
+export function rapidIngressEligible(state: State, player: number): string[] {
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT || mv._awaiting_rapid_ingress !== true || Number(mv._rapid_ingress_player ?? 0) !== player) return [];
+  return ((Array.isArray(mv._rapid_ingress_eligible_units) ? mv._rapid_ingress_eligible_units : []) as Dict[]).map((r) => String(r.unit_id ?? '')).filter((u) => u !== '');
+}
+
+export function rapidIngressRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (mv._awaiting_rapid_ingress !== true) return null;
+  const player = Number(mv._rapid_ingress_player ?? 0);
+  const rows = (Array.isArray(mv._rapid_ingress_eligible_units) ? mv._rapid_ingress_eligible_units : []) as Dict[];
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  // GameState.ingress_opponent_dz_ban_applies(battle_round, false): before the third battle round.
+  const dzBan = Number(state.meta?.battle_round ?? 1) < 3;
+  const effect =
+    "Your opponent's Movement phase is ending. Select one of your strategic reserves units (not AIRCRAFT) to make an ingress move: set it up wholly within 6\" of a battlefield edge and more than 8\" from all enemy units (20.04)." +
+    (dzBan ? " Before the third battle round, no models can be set up within your opponent's deployment zone." : '');
+  const options: PromptOption[] = rows.map((r) => {
+    const uid = String(r.unit_id ?? '');
+    const tag = String(r.reserve_type ?? 'strategic_reserves') === 'deep_strike' ? '[DS]' : '[SR]';
+    return { id: `ri:${uid}`, label: 'Arrive (1 CP)', group: `${tag} ${String(r.unit_name ?? unitLabel(state, uid))}`, tone: 'primary', highlight: [uid], action: rapidIngressUse(state, uid) };
+  });
+  return {
+    key: `rapid-ingress:${player}`,
+    dialog: 'RapidIngressDialog',
+    variant: 'choose',
+    player,
+    grouped: true,
+    title: `Rapid Ingress Available - Player ${player}`,
+    body: `RAPID INGRESS\nCore Stratagem (15.07)\nCost: 1 CP (You have ${cp} CP)\n${effect}\nSelect a reserve unit to bring in:`,
+    options,
+    decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: 'DECLINE_RAPID_INGRESS', player, actor_unit_id: '' } },
+  };
+}
+
+/**
+ * The Rapid Ingress set-up (Main._begin_rapid_ingress_placement: the deployment controller in reinforcement mode):
+ * after USE_RAPID_INGRESS the chosen unit (phase_state.movement._rapid_ingress_unit_id, still in reserves) is set
+ * up by its owner; PLACE_RAPID_INGRESS_REINFORCEMENT {unit_id, model_positions}, judged by the engine's
+ * MovementPhase (>8" from enemies, within 6" of an edge for Strategic Reserves, the DZ ban before round 3).
+ * A 'board' request with a 'reinforcement' BoardMove; from the state alone.
+ */
+export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  const uid = String(mv._rapid_ingress_unit_id ?? '');
+  const u = uid !== '' ? (state.units?.[uid] as Dict | undefined) : undefined;
+  if (!isDict(u) || Number(u.status) !== UnitStatus.IN_RESERVES) return null;
+  const player = Number(mv._rapid_ingress_player ?? u.owner ?? 0);
+  const ds = String(u.reserve_type ?? 'strategic_reserves') === 'deep_strike';
+  const base: Action = { type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player, unit_id: uid, model_positions: [] };
+  // Main's status line: "Rapid Ingress: placing <name> (<type>) — >8" from enemies[ — within 6" of board edge]".
+  const notes = [`Rapid Ingress: placing ${String(u.meta?.name ?? uid)} (${ds ? 'Deep Strike' : 'Strategic Reserves'}) — >8" from enemies${ds ? '' : ' — within 6" of board edge'}`];
+  if (Number(state.meta?.battle_round ?? 1) < 3 && !ds) notes.push("Before the third battle round: not within your opponent's deployment zone");
+  const board = boardMove(ctx, state, 'reinforcement', uid, player, base, notes);
+  return {
+    key: `rapid-ingress-place:${uid}`,
+    dialog: 'RapidIngressDialog',
+    variant: 'board',
+    player,
+    title: `Place ${unitLabel(state, uid)}`,
+    options: [{ id: 'place', label: `Rapid Ingress: ${unitLabel(state, uid)}`, tone: 'primary', highlight: [uid], action: base, board }],
   };
 }
 
@@ -254,7 +389,7 @@ const RESERVE_LABEL: { [k: string]: string } = { deep_strike: 'Deep Strike', str
  * ABILITIES; codex/) are buttons above it, applied at once (Godot rebuilds the form after each). The form's rows,
  * built from the engine's FORMATIONS offers (Y2's formationsAvailableActions; never from copied rules):
  *   LEADER ATTACHMENTS              "<character> →"  (Unattached) | "<bodyguard> (<n> models)"
- *   WARLORD DESIGNATION             "Warlord:"        (Auto-select) | each CHARACTER offered (the lone one pre-selected)
+ *   WARLORD DESIGNATION             "Warlord:"        (Auto-select) | each CHARACTER that can lead, less codex-blocked ones (the lone one pre-selected)
  *   TRANSPORT EMBARKATION           "<unit> (<n> models)" (capacity-weighted, as Godot) — not embarked — | each transport
  *                                   whose DECLARE_TRANSPORT_EMBARKATION the engine accepts for that unit
  *   STRATEGIC RESERVES / DEEP STRIKE "<unit> (<pts> pts)[ + <character> (<pts> pts)]"  Deploy on the battlefield | its type
@@ -286,8 +421,14 @@ export function formationsRequest(ctx: EngineContext, state: State, player: numb
     rows.push({ id: `leader:${c}`, label: `${name(c)} →`, section: 'LEADER ATTACHMENTS' });
     rowTargets[`leader:${c}`] = [{ id: '', label: '(Unattached)' }, ...bgs.map((b) => ({ id: b, label: `${name(b)} (${models(b)} models)` }))];
   }
-  // WARLORD DESIGNATION
-  const warlords = of('DESIGNATE_WARLORD').map((a) => String(a.unit_id));
+  // WARLORD DESIGNATION (FormationsDeclarationDialog._build_warlord_section, :337-400): every CHARACTER of
+  // GameState.get_characters_for_player (those that can lead; the current Warlord included — the engine's
+  // DESIGNATE_WARLORD offers leave it out), less those a codex blocks (CustodesKatah / SWAbilities11e
+  // warlord_block_reason, the hook Godot's FormationsPhase reads too); "(Auto-select)" first, the lone one pre-selected.
+  const dets = ctx.codex.has('player_detachments') ? ctx.codex.concat('player_detachments', { ctx, state } as never, player) : [];
+  const blocked = (uid: string): boolean =>
+    ctx.codex.has('warlord_block_reason') && String(ctx.codex.first('warlord_block_reason', { ctx, state } as never, { ...(state.units[uid] as Dict), id: uid }, dets) ?? '') !== '';
+  const warlords = setupQueries.charactersForPlayer(ctx, state as never, player).filter((uid) => !blocked(uid));
   if (warlords.length > 0) {
     rows.push({ id: 'warlord', label: 'Warlord:', section: 'WARLORD DESIGNATION' });
     rowTargets.warlord = [{ id: '', label: '(Auto-select)' }, ...warlords.map((w) => ({ id: w, label: name(w) }))];
@@ -396,11 +537,9 @@ export function gameOverRequest(state: State, viewer: number): DecisionRequest |
 
 /**
  * AttackAssignmentDialog: the fighter's melee weapons (get_unit_melee_weapons)
- * against the enemy units in engagement range (fight targets). Submit sends Godot's
- * FightController batch (FightController.gd:2520-2565): one BATCH_FIGHT_ACTIONS with an
- * ASSIGN_ATTACKS per weapon, CONFIRM_AND_RESOLVE_ATTACKS and ROLL_DICE. The phase defers the
- * rest of the batch across the defender's window (Enemy Targets Unit Fight); sent one by one,
- * the ROLL_DICE was never sent and the form came back after the window (Z1, 2026-12-23).
+ * against the enemy units in engagement range (fight targets). Submit sends one
+ * ASSIGN_ATTACKS per weapon then CONFIRM_AND_RESOLVE_ATTACKS, as Godot's
+ * FightController does.
  */
 export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
@@ -414,6 +553,29 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
   for (const list of Object.values(getUnitMeleeWeapons(unitId, board, loadout as never))) for (const n of list) names.add(String(n));
   const rows = [...names].map((n) => ({ id: generateWeaponId(n, 'Melee'), label: n }));
   if (rows.length === 0) return null;
+  // FightController._on_attacks_confirmed: ONE BATCH_FIGHT_ACTIONS — ASSIGN_ATTACKS per used weapon, then
+  // CONFIRM_AND_RESOLVE_ATTACKS and ROLL_DICE — so the fight resolves in the one answer.
+  const assignOf = (wid: string, tid: string): Action => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: wid, target_id: tid, attacking_models: [] }) as unknown as Action;
+  const batchOf = (map: { [row: string]: string }): Action =>
+    ({
+      type: 'BATCH_FIGHT_ACTIONS',
+      player,
+      sub_actions: [...rows.filter((r) => (map[r.id] ?? '') !== '').map((r) => assignOf(r.id, map[r.id])), { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player }, { type: 'ROLL_DICE', player }],
+    }) as unknown as Action;
+  // Each model fights with ONE melee weapon ([EXTRA ATTACKS] aside): the rows start on the first target in order,
+  // and a row the engine refuses after the ones before it (a weapon's 2nd / 3rd profile) starts "not used".
+  const selected: { [row: string]: string } = {};
+  const probe = cloneValue(state) as State;
+  for (const r of rows) {
+    let okay = false;
+    try {
+      okay = dispatch(ctx, probe, assignOf(r.id, targets[0].id)).success;
+    } catch {
+      okay = false;
+    }
+    selected[r.id] = okay ? targets[0].id : '';
+  }
+  const rowTargets = Object.fromEntries(rows.map((r) => [r.id, [{ id: '', label: '— not used —' }, ...targets]]));
   return {
     key: `attacks:${unitId}`,
     dialog: 'AttackAssignmentDialog',
@@ -424,15 +586,20 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
     assign: {
       rows,
       targets,
-      submit: (map) => ({
-        type: 'BATCH_FIGHT_ACTIONS',
-        player,
-        sub_actions: [
-          ...rows.map((r) => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: r.id, target_id: map[r.id] ?? targets[0].id })),
-          { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player },
-          { type: 'ROLL_DICE', player },
-        ],
-      }),
+      rowTargets,
+      selected,
+      submitLabel: 'Fight!',
+      problem: (map) => {
+        if (!rows.some((r) => (map[r.id] ?? '') !== '')) return 'Assign at least one weapon to a target.';
+        const s2 = cloneValue(state) as State;
+        try {
+          const r = dispatch(ctx, s2, batchOf(map));
+          return r.success ? null : String(r.error ?? (r.errors ?? []).join('; '));
+        } catch (e) {
+          return String(e);
+        }
+      },
+      submit: (map) => batchOf(map),
     },
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: 'SKIP_UNIT', player, unit_id: unitId } },
   };
@@ -463,6 +630,11 @@ function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], un
       const models = (state.units?.[unitId]?.models ?? []) as unknown[];
       const positions = models.map((_m, i) => draft[String(i)] ?? null).filter((p) => p !== null);
       return { ...base, payload: { ...((base.payload as Dict | undefined) ?? {}), positions } };
+    }
+    if (kind === 'reinforcement') {
+      // A set-up from reserves: model_positions in model order (null for a model not placed).
+      const models = (state.units?.[unitId]?.models ?? []) as unknown[];
+      return { ...base, model_positions: models.map((_m, i) => draft[String(i)] ?? null) };
     }
     return { ...base, movements: { ...draft } };
   };

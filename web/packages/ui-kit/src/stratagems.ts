@@ -9,6 +9,7 @@ import type { Action } from '@w40k/engine/core';
 import { canUseStratagem, getStratagemOwner, isFactionStratagem, previewCpCost, registry } from '@w40k/engine/stratagems';
 import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, UiEvents, UiModel } from './model.ts';
+import { rapidIngressEligible, rapidIngressUse } from './forms.ts';
 
 export interface StratagemRow {
   id: string;
@@ -20,6 +21,8 @@ export interface StratagemRow {
   effect: string;
   /** The unit the verdict was taken against ('' = no target). */
   targetUnitId: string;
+  /** What Use sends instead of the generic USE_STRATAGEM (RAPID INGRESS while its decision is open: USE_RAPID_INGRESS). */
+  action?: Action;
 }
 
 export interface StratagemListView {
@@ -84,6 +87,18 @@ export function stratagemListView(model: UiModel, opts: { player?: number } = {}
       effect: String(s.effect_text ?? s.description ?? ''),
       targetUnitId: target,
     };
+    // RAPID INGRESS while MovementPhase waits on this player's decision: the card's Use is the decision's answer
+    // (Godot's RapidIngressDialog "Arrive"), for the selected reserves unit if it is offered, else the first one.
+    // USE_STRATAGEM would send nothing the engine handles and leave the game waiting (Z3's hot-seat repro).
+    if (/^rapid_ingress/.test(id)) {
+      const ri = rapidIngressEligible(state, player);
+      if (ri.length > 0) {
+        const uid = ri.includes(sel) ? sel : ri[0];
+        row.action = rapidIngressUse(state, uid);
+        row.targetUnitId = uid;
+        if (row.canUse) row.reason = `ELIGIBLE · ${unitLabel(state, uid)} arrives`;
+      }
+    }
     if (row.canUse) eligible++;
     const src = String(s.source ?? 'Core').toLowerCase();
     const g = src.includes('detachment') ? groups[2] : isFactionStratagem(id) ? groups[1] : groups[0];
@@ -106,7 +121,7 @@ export function stratagemListHtml(v: StratagemListView): { html: string; actions
     .map(
       (g) => `<section class="uk-strat-group"><h4>${g.name}</h4><ul class="uk-strat-list">${g.rows
         .map((r) => {
-          const i = acts.push({ type: 'USE_STRATAGEM', stratagem_id: r.id, target_unit_id: r.targetUnitId, player: v.player });
+          const i = acts.push(r.action ?? { type: 'USE_STRATAGEM', stratagem_id: r.id, target_unit_id: r.targetUnitId, player: v.player });
           return `<li class="uk-strat${r.canUse ? ' uk-eligible' : ''}" data-uk-strat="${esc(r.id)}"><div class="uk-strat-main"><span class="uk-strat-name">${esc(r.name)}</span> <span class="uk-cp">${r.cost} CP</span></div><div class="uk-strat-status${r.canUse ? ' uk-good' : ''}">${esc(r.reason)}</div>${r.when || r.effect ? `<details class="uk-tiny"><summary>Details</summary>${r.when ? `<p><b>When:</b> ${esc(r.when)}</p>` : ''}${r.effect ? `<p><b>Effect:</b> ${esc(r.effect)}</p>` : ''}</details>` : ''}${actionButton(i, 'Use', { cls: 'uk-primary', disabled: !r.canUse || v.cp < r.cost })}</li>`;
         })
         .join('')}</ul></section>`,

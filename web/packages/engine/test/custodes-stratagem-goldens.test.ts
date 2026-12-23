@@ -275,6 +275,23 @@ test('Custodes stratagem goldens: coverage', { skip: golden === null ? 'golden n
   assert.deepEqual(missing, ['indomitable-guardians-shadowkeepers'], `never applied: ${missing.join(', ')}`);
 });
 
+test('Custodes AI sweep: every registered row has Godot\'s ai_kind and an ai_score the goldens check (the AI asks every row; a missing one stops the cf games)', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = golden as Obj;
+  const strats: Obj[] = g.strats;
+  for (const grp of D.groups) {
+    assert.equal(typeof grp.aiScore, 'function', `${grp.name} answers aiScore`);
+    for (const id of grp.ids) assert.ok(grp.aiKind !== undefined && Object.hasOwn(grp.aiKind, id), `${grp.name}: ${id} has an ai_kind`);
+  }
+  const scored = new Map<number, number>();
+  for (const sm of g.samples as Obj[]) for (const pk of Object.keys(sm.players)) for (const a of sm.players[pk].ai) scored.set(a.s, (scored.get(a.s) ?? 0) + 1);
+  const unscored = strats.filter((_s, i) => !scored.has(i)).map((s) => String(s.csv_id));
+  // INDOMITABLE GUARDIANS: a live Fight phase only (as in the coverage test) — its ai_score is never recorded.
+  assert.deepEqual(unscored, ['indomitable-guardians-shadowkeepers'], `rows with no Godot ai_score sample: ${unscored.join(', ')}`);
+  // UNLEASH THE LIONS (the cf AI-driver stop on heads without these groups): Godot scores it 0.0 for every unit.
+  const utl = strats.findIndex((s) => s.csv_id === 'unleash-the-lions-lions-of-the-emperor');
+  assert.ok((scored.get(utl) ?? 0) > 100, 'UNLEASH THE LIONS scored for every own unit in the samples');
+});
+
 test('Custodes groups declare `ported` (dispatcher guard): every group lists its whole IDS, together exactly the golden rows', { skip: golden === null ? 'golden not exported' : false }, () => {
   const g = golden as Obj;
   const groups = D.groups;

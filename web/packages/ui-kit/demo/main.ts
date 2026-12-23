@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, fixedMissionsRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, fixedMissionsRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest, logEntryFromDispatch, noteEntry } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string }
@@ -72,6 +72,7 @@ function select(id: string | null): void {
 }
 
 function onAction(a: Action): void {
+  const before = model.state;
   const state = cloneValue(model.state) as State;
   let r: ReturnType<typeof dispatch>;
   try {
@@ -86,11 +87,22 @@ function onAction(a: Action): void {
   status.textContent = `${a.type}: ${r.success ? 'ok' : r.error ?? (r.errors ?? []).join('; ')}`;
   console.info('[ui-kit demo] dispatch', a, r.success, r.error ?? '');
   if (!r.success) return;
-  const entry: LogEntry = { seq: ++seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String((r.result as State | undefined)?.log_text ?? r.action?._log_text ?? a.type), dice: (r.result as State | undefined)?.dice };
+  // The Game Log line as a host builds it (log.ts logEntryFromDispatch: a stratagem use names its card).
+  const entry: LogEntry = logEntryFromDispatch(++seq, state, r, a, { ctx, before }) ?? { seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String(a.type) };
   model = { ...model, state, log: [...(model.log ?? []), entry] };
   hud?.update(model);
   hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx) ?? formations(state));
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
+}
+
+/** The Game Log's note box (GameLogPanel.note_submitted -> GameEventLog.add_player_note): the viewer's note joins the log. */
+function onNote(text: string): void {
+  const entry = noteEntry(++seq, model.state, model.viewer, text);
+  if (entry === null) return;
+  model = { ...model, log: [...(model.log ?? []), entry] };
+  hud?.update(model);
+  status.dataset.ok = 'true';
+  status.textContent = `note: ${entry.text}`;
 }
 
 function load(id: string): void {
@@ -100,7 +112,7 @@ function load(id: string): void {
   model = { ctx, state, viewer: Number(seat.value || sc.viewer), log: sc.log, selectedUnitId: sc.selectedUnitId };
   seq = sc.log.length;
   hud?.destroy();
-  hud = mountHud($('#app'), model, { onAction, onSelectUnit: select, onHighlight: (ids) => console.info('[ui-kit demo] highlight', ids) }, { boardPanel: true });
+  hud = mountHud($('#app'), model, { onAction, onNote, onSelectUnit: select, onHighlight: (ids) => console.info('[ui-kit demo] highlight', ids) }, { boardPanel: true });
   hud.boardPanelSlot!.innerHTML = '<div class="uk-panel"><b>Board controls</b><div class="uk-muted uk-tiny">BoardUI opts.panel renders here (Controls tab).</div></div>';
   hud.el.dataset.scenario = sc.id;
   render();
@@ -153,7 +165,7 @@ function gallery(): void {
     { name: 'multi — FixedMissionSelectionDialog (new-game setup, cf_g01 armies)', sc: deploy, req: fixedMissionsRequest(dctx, 1, deploy.state) },
     { name: 'assign — AttackAssignmentDialog (cf_g01 fight)', ...real2(fight, attackAssignmentRequest(fctx, fight.state, fight.selectedUnitId!), 'attacks') },
     { name: 'board — PileInDialog (cf_g01 fight)', ...real2(fight, pileInRequest(fight.state, fight.selectedUnitId!), 'pile in') },
-    { name: 'confirm — EndFightConfirmationDialog', sc: fight, req: confirmRequest('EndFightConfirmationDialog', 1, { type: 'END_FIGHT', player: 1 }, 'Units can still fight. End the Fight phase?') },
+    { name: 'confirm — EndFightConfirmationDialog (p.74 pass)', sc: fight, req: confirmRequest('EndFightConfirmationDialog', 1, { type: 'END_FIGHT', player: 1, pass: true }, 'UNABLE TO FIGHT: pass the selection to your opponent?') },
     {
       // Marked for Death is retired from the 11e deck: no state reaches it; the request is hand-built.
       name: 'multi — MarkedForDeathDialog (hand-built: card retired in 11e)',

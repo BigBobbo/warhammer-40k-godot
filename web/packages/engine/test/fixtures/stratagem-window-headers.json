@@ -1,0 +1,3270 @@
+{
+ "format": "w40k-stratagem-window-headers",
+ "godot_version": "4.4.1-stable (official)",
+ "git_commit": "8b4c8c785cd0b33a8dc3dc7060fcb1742c81b3dc",
+ "fixture": "cus11e_c5_active",
+ "display_names": {
+  "U_CUSTODIAN_GUARD_A": "Custodian Guard Sodality Alpha",
+  "U_ALLARUS_CUSTODIANS_A": "Allarus Custodians",
+  "U_NOBZ_A": "Nobz",
+  "U_GRETCHIN_C": "Gretchin Alpha",
+  "U_NO_SUCH_UNIT": "U_NO_SUCH_UNIT"
+ },
+ "cases": [
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_fight",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to fight"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_shoot",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to shoot"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_selected_to_move",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to move"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "unit_has_shot",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units has shot"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Your units are being targeted by Nobz!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your units are being targeted by Gretchin Alpha!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Your units are being targeted by Nobz!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_shooting",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Your units are being targeted!"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Nobz is attacking your units in melee!"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Gretchin Alpha is attacking your units in melee!"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Nobz is attacking your units in melee!"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_targets_unit_fight",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: an enemy unit targets one of your units in melee"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Nobz has shot at your units"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Gretchin Alpha has shot at your units"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Nobz has shot at your units"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_has_shot",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: an enemy unit has shot"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Nobz has ended a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Gretchin Alpha has ended a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Nobz has ended a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_ended_move",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: an enemy unit ends a move"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Nobz has been selected to fall back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Gretchin Alpha has been selected to fall back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Nobz has been selected to fall back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "enemy_selected_to_fall_back",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: an enemy unit is selected to Fall Back"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has ended a normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has ended a normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has ended a normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has ended a normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_ended_normal_move",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Normal move"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_destroyed",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is destroyed"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has become battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has become battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has become battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has become battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "unit_battle_shocked",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units becomes battle-shocked"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "battle_shock_step_start",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Your Battle-shock step is starting"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has declared a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has declared a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has declared a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has declared a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_declares_charge",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units declares a charge"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has ended a charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has ended a charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has ended a charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has ended a charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "unit_ended_charge_move",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units ends a Charge move"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Nobz has finished its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Gretchin Alpha has finished its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Nobz has finished its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "enemy_unit_has_attacked",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: an enemy unit has made its attacks"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "fight_phase_start",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "The Fight phase is starting"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "command_phase_main",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Your Command phase"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "The Movement phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "The  phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "The Shooting phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "The Fight phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "The Charge phase is ending"
+  },
+  {
+   "window_id": "phase_end",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "The Command Phase phase is ending"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has ended an advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has ended an advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has ended an advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has ended an advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_ended_advance_move",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units ends an Advance move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_ingress",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make an ingress move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to pile in"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been selected to pile in"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been selected to pile in"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to pile in"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_pile_in",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a pile-in move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to consolidate"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Allarus Custodians has been selected to consolidate"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "U_NO_SUCH_UNIT has been selected to consolidate"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Custodian Guard Sodality Alpha has been selected to consolidate"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "unit_selected_to_consolidate",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: one of your units is selected to make a consolidation move"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Nobz has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Gretchin Alpha has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Nobz has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "enemy_has_fought",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: an enemy unit has fought"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_start",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Your opponent's Charge phase is starting"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "charge_phase_end",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Your opponent's Charge phase is ending"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "movement_phase_start",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: the Movement phase starts"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "shooting_phase_end",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: shooting phase end"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "fight_phase_end",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: the Fight phase ends"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "unit_selected_to_advance",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: unit selected to advance"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "phase": "movement"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "unit_id": "U_NO_SUCH_UNIT"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "unit_id": ""
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "attacker_unit_id": "U_NOBZ_A"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "attacker_unit_id": "",
+    "enemy_unit_id": "U_GRETCHIN_C"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "attacker_unit_id": "U_NOBZ_A",
+    "target_unit_ids": [
+     "U_CUSTODIAN_GUARD_A"
+    ]
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "header": "Mob Rule: pick a unit"
+   },
+   "text": "Mob Rule: pick a unit"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "phase": "SHOOTING"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "phase": "FIGHT"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "phase": "charge"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  },
+  {
+   "window_id": "no_such_window_id",
+   "ctx": {
+    "phase": "command_phase"
+   },
+   "text": "Stratagem opportunity: no such window id"
+  }
+ ]
+}

@@ -18,13 +18,13 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { beaconRequest, cardActionRequest, missionRequests } from './missions.ts';
+import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
-import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
+import { shootingRequestFromResult, shootingRequests, meleeSavesRequest } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { attackAssignmentRequest, consolidateRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -46,6 +46,10 @@ export interface PromptOption {
   highlight?: readonly string[];
   /** 'board' variant: the move the board drafts (forms.ts BoardMove); Confirm sends board.action(draft). */
   board?: BoardMove;
+  /** Actions sent right after `action` by the same click (MissionDiscardDialog: DISCARD_SECONDARY then END_SCORING). */
+  then?: readonly Action[];
+  /** Shown but not clickable (a locked Discard with its reason in `detail`, a toggle already on). */
+  disabled?: boolean;
 }
 
 export interface DecisionRequest {
@@ -61,6 +65,12 @@ export interface DecisionRequest {
   dice?: DiceBlockView[];
   /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
   grouped?: boolean;
+  /**
+   * A seat-local review no engine decision waits on (SecondaryMissionReviewDialog: its Continue is UI bookkeeping
+   * in Godot): raised only on its own player's seat, never as the other seat's "Waiting for …" (a rejoined client
+   * would otherwise show it over the decision the game is really waiting on).
+   */
+  local?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: {
     min: number;
@@ -104,6 +114,61 @@ export function variantDisplayLabel(label: string): string {
   return out !== '' ? out : label;
 }
 
+/**
+ * StratagemDialog's offer card buttons (StratagemDialog.gd:540-640, _create_offer_card) for one window offer:
+ * per target a plain use unless it requires a variant, its variants (paid upgrades name their cost), the codex
+ * prompt files' expansions (./codex/). `act(stratagemId, unitId, context)` makes the answer: USE_WINDOW_STRATAGEM
+ * for a window, USE_REACTIVE_STRATAGEM for an offer folded into the shooting reactive dialog.
+ */
+export function offerButtons(state: State, player: number, windowId: string, offer: Dict, act: (sid: string, uid: string, context: Dict | null) => Action): PromptOption[] {
+  const options: PromptOption[] = [];
+  const sid = String(offer.stratagem_id ?? '');
+  const name = String(offer.name ?? sid);
+  const group = `${name} · ${offerCostText(offer)}`;
+  const all = ((offer.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
+  for (const t of (offer.targets ?? []) as Dict[]) {
+    const uid = String(t.unit_id ?? '');
+    const variants = (t.variants ?? []) as Dict[];
+    // mk(…, sec): a secondary choice (Main._on_window_stratagem_selected, Main.gd:16420-16446) goes in
+    // context.secondary_id; the codex prompt files (./codex/) expand their cards' secondary picks.
+    const mk = (variant: string, label: string, sec?: Dict): PromptOption => {
+      const context: Dict = {};
+      if (variant) context.variant_id = variant;
+      if (sec !== undefined) context.secondary_id = String(sec.id ?? '');
+      const secUid = sec !== undefined && state.units?.[String(sec.id ?? '')] !== undefined ? [String(sec.id)] : [];
+      return {
+        id: `${sid}|${uid}|${variant}${sec !== undefined ? `|${String(sec.id ?? '')}` : ''}`,
+        label,
+        detail: sec !== undefined && t.secondary?.prompt ? String(t.secondary.prompt) : String(offer.effect_text ?? ''),
+        group,
+        highlight: [...(uid ? [uid] : all), ...secUid],
+        action: act(sid, uid, Object.keys(context).length > 0 ? context : null),
+      };
+    };
+    const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
+    const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
+    if (codex !== null) options.push(...codex);
+    else {
+      // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
+      // upgrade both buttons name their cost; variant labels as Godot words them.
+      const variantOnly = t.require_variant === true && variants.length > 0;
+      const hasUpgrade = !variantOnly && variants.length > 0;
+      const isKatah = String(offer.kind ?? '') === 'katah';
+      const free = offer.rule === true || offer.is_ability === true;
+      if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
+      for (const v of variants) {
+        const vid = String(v.id ?? '');
+        if (vid === '') continue;
+        const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
+        const text = variantDisplayLabel(String(v.label ?? vid));
+        const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
+        options.push(mk(vid, label));
+      }
+    }
+  }
+  return options;
+}
+
 /** The open stratagem / event window as a StratagemDialog request (BasePhase._window_pending). */
 export function windowRequest(state: State): DecisionRequest | null {
   const pend = (base(state as never) as Dict)._window_pending as Dict | undefined;
@@ -112,50 +177,7 @@ export function windowRequest(state: State): DecisionRequest | null {
   const windowId = String(pend.window_id ?? '');
   const options: PromptOption[] = [];
   for (const offer of (pend.offers ?? []) as Dict[]) {
-    const sid = String(offer.stratagem_id ?? '');
-    const name = String(offer.name ?? sid);
-    const group = `${name} · ${offerCostText(offer)}`;
-    const all = ((offer.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
-    for (const t of (offer.targets ?? []) as Dict[]) {
-      const uid = String(t.unit_id ?? '');
-      const variants = (t.variants ?? []) as Dict[];
-      // mk(…, sec): a secondary choice (Main._on_window_stratagem_selected, Main.gd:16420-16446) goes in
-      // context.secondary_id; the codex prompt files (./codex/) expand their cards' secondary picks.
-      const mk = (variant: string, label: string, sec?: Dict): PromptOption => {
-        const context: Dict = {};
-        if (variant) context.variant_id = variant;
-        if (sec !== undefined) context.secondary_id = String(sec.id ?? '');
-        const secUid = sec !== undefined && state.units?.[String(sec.id ?? '')] !== undefined ? [String(sec.id)] : [];
-        return {
-          id: `${sid}|${uid}|${variant}${sec !== undefined ? `|${String(sec.id ?? '')}` : ''}`,
-          label,
-          detail: sec !== undefined && t.secondary?.prompt ? String(t.secondary.prompt) : String(offer.effect_text ?? ''),
-          group,
-          highlight: [...(uid ? [uid] : all), ...secUid],
-          action: { type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(Object.keys(context).length > 0 ? { context } : {}) },
-        };
-      };
-      const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
-      const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
-      if (codex !== null) options.push(...codex);
-      else {
-        // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
-        // upgrade both buttons name their cost; variant labels as Godot words them.
-        const variantOnly = t.require_variant === true && variants.length > 0;
-        const hasUpgrade = !variantOnly && variants.length > 0;
-        const isKatah = String(offer.kind ?? '') === 'katah';
-        const free = offer.rule === true || offer.is_ability === true;
-        if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
-        for (const v of variants) {
-          const vid = String(v.id ?? '');
-          if (vid === '') continue;
-          const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
-          const text = variantDisplayLabel(String(v.label ?? vid));
-          const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
-          options.push(mk(vid, label));
-        }
-      }
-    }
+    options.push(...offerButtons(state, player, windowId, offer, (sid, uid, context) => ({ type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(context !== null ? { context } : {}) })));
   }
   const spec = dialogById('StratagemDialog')!;
   return {
@@ -172,6 +194,10 @@ export function windowRequest(state: State): DecisionRequest | null {
 
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
+  // Game over: ScoringPhase still offers DISCARD_SECONDARY / END_SCORING (the engine copies it), but Godot's UI
+  // asks nothing more — Main._on_phase_changed stops, the phase button returns "Game is complete, cannot advance
+  // phase" and ScoringController's discard / hold / end handlers return early (ScoringController.gd:675-786).
+  if (state.meta?.game_ended === true) return [];
   const all = phaseActions(ctx, state, available);
   // Codex-only phase actions (Combat Doctrines, Howling Onslaught, unit splits, …): the per-faction prompt files (./codex/).
   const codex = codexPhaseRequests(ctx, state, all);
@@ -191,7 +217,14 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
   // FightPhase offers the attack assignment as a template (ASSIGN_ATTACKS_UI {unit_id}): the
   // AttackAssignmentDialog's rows x targets, with CANCEL_FIGHTER_SELECTION as its way back.
   const ui = offers.find((a) => a.type === 'ASSIGN_ATTACKS_UI');
-  if (ui !== undefined) {
+  // FightController opens the dialog once, on the fighter's selection. FightPhase keeps offering the template
+  // while the activation runs on (attacks confirmed and ROLL_DICE owed — e.g. after the defender answered the
+  // enemy_targets_unit_fight window — the dice stages, the melee saves): re-raising it there re-sent ASSIGN +
+  // CONFIRM in a loop (Y6) and, on a phone, covered the Roll dice button.
+  const fl = (state.phase_state?.fight ?? {}) as Dict;
+  const staged = isDict(fl.staged_fight_state) && Object.keys(fl.staged_fight_state).length > 0;
+  const assigning = ((fl.confirmed_attacks ?? []) as unknown[]).length === 0 && !staged;
+  if (ui !== undefined && assigning && fl.awaiting_melee_saves !== true) {
     const r = attackAssignmentRequest(ctx, state, String(ui.unit_id ?? ''));
     const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
@@ -234,6 +267,14 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
         continue;
       }
     }
+    // MissionDiscardDialog (Main._show_mission_discard_dialog): Godot's Score / Hold / Discard card list (missions.ts).
+    // SecondaryMissionReviewDialog: missions.ts secondaryReviewRequest (from the drawn list, with Continue), not the bare offers.
+    if (spec.id === 'SecondaryMissionReviewDialog') continue;
+    if (spec.id === 'MissionDiscardDialog') {
+      const md = missionDiscardRequest(ctx, state);
+      if (md !== null) out.push(md);
+      continue;
+    }
     // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
     if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
       const build = spec.id === 'PileInDialog' ? pileInRequest : consolidateRequest;
@@ -241,7 +282,10 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
       if (opts.length > 0) uses = [];
       const d = decline[0];
       if (opts.length > 0) {
-        out.push({ key: `phase:${spec.id}:${player}`, dialog: spec.id, variant: spec.variant, player, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action } });
+        // The moving unit's owner answers (Godot's FightController opens the dialog for the unit's player): in the
+        // opponent's Fight phase the offered PILE_IN carries no player and `player` falls back to the active one.
+        const mover = Number(opts[0].action.player ?? player);
+        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
         continue;
       }
     }
@@ -404,7 +448,11 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
   const mr = movementRerollRequest(state);
-  return [...(w ? [w] : []), ...(mr ? [mr] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const ad = assaultDisembarkRequest(ctx, state);
+  const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
+  // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
+  const rv = secondaryReviewRequest(ctx, state);
+  return [...(w ? [w] : []), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -479,6 +527,17 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
       if (card !== null) return card;
     }
   }
+  // REPLACE_SECONDARY_MISSION accepted: the review stays open on the new cards (update_after_replacement), unless the
+  // new card asks something first (Beacon, below / the state's requests).
+  if (ctx !== undefined && action.type === 'REPLACE_SECONDARY_MISSION' && result.success === true) {
+    const next = pendingRequests(ctx, state)[0];
+    if (next === undefined || next.dialog === 'SecondaryMissionReviewDialog') return secondaryReviewAfterReplace(state, Number(action.player ?? state.meta?.active_player ?? 0));
+  }
+  // DISEMBARK_UNIT accepted (MovementPhase emits disembark_dialog_requested): the placement half of DisembarkDialog.
+  if (ctx !== undefined && action.type === 'DISEMBARK_UNIT' && result.success !== false) {
+    const place = disembarkPlacementRequest(ctx, state, String(action.actor_unit_id ?? ''));
+    if (place !== null) return place;
+  }
   if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);
   const player = Number(action.player ?? state.meta?.active_player ?? 0);
   const dice = Array.isArray(result.dice) ? (result.dice as Dict[]).map((d) => diceBlockView(state, d)) : undefined;
@@ -541,6 +600,24 @@ export function requestFromEvent(ctx: EngineContext, state: State, ev: Dict, ava
   const reqs = pendingRequests(ctx, state, available);
   const want: { [k: string]: string } = { command_reroll: 'CommandRerollDialog', ability_reroll: 'CommandRerollDialog', heroic_intervention: 'HeroicInterventionDialog', tank_shock: 'TankShockDialog', rapid_ingress: 'RapidIngressDialog', acrobatic_escape: 'AcrobaticEscapeDialog', marked_for_death: 'MarkedForDeathDialog', tempting_target: 'TemptingTargetDialog', stratagem_window: 'StratagemDialog' };
   const id = want[kind];
+  if (kind === 'command_reroll' || kind === 'ability_reroll') {
+    // CommandRerollDialog.setup(..., roll_context): the roll's context line (context_text, e.g. "Advance roll: 3 (M 6" +
+    // 3" = 9" total)") under the dice. From the event (a live decision_required, or the room's open decision after a
+    // reload); a Command Re-roll the phase's offers do not cover is built from ev.data.
+    const data = isDict(ev.data) ? ev.data : {};
+    const rc = isDict(data.roll_context) ? data.roll_context : {};
+    const text = String(rc.context_text ?? '');
+    const uid = String(data.unit_id ?? rc.unit_id ?? '');
+    let req = reqs.find((r) => r.dialog === id) ?? null;
+    if (req === null && kind === 'command_reroll' && uid !== '') {
+      const player = Number(ev.player ?? data.player ?? state.meta?.active_player ?? 0);
+      const rolls = Array.isArray(rc.original_rolls) ? (rc.original_rolls as unknown[]).map(Number) : [];
+      const dice = rolls.length > 0 ? [diceBlockView(state, { context: String(rc.roll_type ?? 'roll'), unit_id: uid, rolls })] : undefined;
+      req = rerollRequest(state, player, uid, String(rc.free_ability_name ?? ''), dice);
+    }
+    if (req !== null && text !== '' && !(req.body ?? '').includes(text)) req = { ...req, body: req.body ? `${req.body}\n${text}` : text };
+    if (req !== null) return req;
+  }
   return reqs.find((r) => r.dialog === id) ?? reqs[0] ?? null;
 }
 
@@ -558,7 +635,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
         .map((o) => {
           if (o.highlight?.length) hl[o.id] = o.highlight;
           if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}>${esc(o.label)}</button>`;
-          return actionButton(acts.push(o.action), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined });
+          return actionButton(acts.push(o.action, o.then), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined, disabled: o.disabled });
         })
         .join('');
       return g ? `<fieldset class="uk-opt-group"><legend>${esc(g)}</legend>${btns}</fieldset>` : `<div class="uk-opt-row">${btns}</div>`;
@@ -566,10 +643,26 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
     .join('');
 }
 
-export function promptHtml(req: DecisionRequest | null, viewer: number): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] } } {
+/**
+ * ReactiveDecisionUI.add_examine_toggle's decision label for the windows that carry the "Examine Board"
+ * toggle (StratagemDialog.gd:295 / :383, HeroicInterventionDialog.gd:198, FireOverwatchDialog.gd:142,
+ * CounterOffensiveDialog.gd:145, RapidIngressDialog.gd:182), else null.
+ */
+export function examineLabel(req: DecisionRequest): string | null {
+  switch (req.dialog) {
+    case 'StratagemDialog': return req.key.startsWith('reactive:') ? 'Reactive Stratagem' : 'Stratagem';
+    case 'HeroicInterventionDialog': return 'Heroic Intervention';
+    case 'FireOverwatchDialog': return 'Fire Overwatch';
+    case 'CounterOffensiveDialog': return 'Counter-Offensive';
+    case 'RapidIngressDialog': return req.variant === 'board' ? null : 'Rapid Ingress'; // the set-up is on the board already
+    default: return null;
+  }
+}
+
+export function promptHtml(req: DecisionRequest | null, viewer: number): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] }; then: { [i: number]: readonly Action[] } } {
   const acts = new ActionList();
   const hl: { [k: string]: readonly string[] } = {};
-  if (req === null) return { html: '', actions: [], highlight: hl };
+  if (req === null) return { html: '', actions: [], highlight: hl, then: {} };
   const theirs = req.player !== viewer;
   const dice = req.dice?.length
     ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
@@ -606,10 +699,17 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   if (!theirs && req.options.some((o) => o.board)) {
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
-  const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
-  const html = `<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
-<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${decline}</div>`;
-  return { html, actions: acts.list, highlight: hl };
+  const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
+  // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
+  // bar shown instead of the window while the player looks (mountPrompt toggles it; board clicks stay the host's to block).
+  const ex = theirs ? null : examineLabel(req);
+  const examine = ex === null
+    ? ''
+    : `<div class="uk-examine"><label class="uk-check uk-examine-toggle" title="Hide this window and look at the battlefield — pan and zoom freely. Nothing is decided while you look; toggle it back off (or press Escape) to return to this decision."><input type="checkbox" data-uk-examine> 🔍  Examine Board</label><div class="uk-tiny uk-muted">Look around the board before you choose — this window comes straight back.</div><div class="uk-tiny uk-window-hint">This window waits for you — nothing is declined automatically.</div></div>`;
+  const bar = ex === null ? '' : `<div class="uk-examine-bar" role="status"><span>Examining the board — your ${esc(ex)} decision is on hold</span> <button type="button" class="uk-btn uk-primary" data-uk-examine-back>◀  Back to the ${esc(ex)} decision</button></div>`;
+  const html = `${bar}<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
+<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body && !theirs ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${theirs ? '' : dice}${body}${examine}${decline}</div>`;
+  return { html, actions: acts.list, highlight: hl, then: acts.then };
 }
 
 /**
@@ -617,11 +717,16 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
  * the state). The multi / assign variants build their answer with the
  * request's submit() and hand it to onAction.
  */
-export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null } {
+/** The request may be raised on `viewer`'s screen: a local review (DecisionRequest.local) only on its own seat. */
+export function shownTo(req: DecisionRequest, viewer: number): boolean {
+  return req.local !== true || req.player === viewer;
+}
+
+export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null, opts: { /** carry Examine Board over a re-mount: on again (no event) if the request is still this one */ examineKey?: string | null } = {}): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null; /** Examine Board is on */ examining(): boolean; /** the request it is on for */ examineKey(): string | null } {
   let current: DecisionRequest | null = null;
   let active: BoardMove | null = null;
   let draft: BoardDraft | null = null;
-  const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available)[0] ?? null));
+  const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available).find((r) => shownTo(r, m.viewer)) ?? null));
   const p = mountPanel(
     host,
     'uk-prompt-panel',
@@ -630,13 +735,18 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     model,
     events,
   );
-  const status = (v: { valid: boolean; errors: string[] } | null): void => {
+  // Pile in / consolidate without moving a model: the engine accepts empty movements (Y6, Z4-14); Confirm
+  // stays usable before any drag when it does.
+  const still = (): boolean => active !== null && (active.kind === 'pile_in' || active.kind === 'consolidate') && active.validate({}).valid;
+  const status = (v0: { valid: boolean; errors: string[] } | null): void => {
+    const stay = v0 === null && still();
+    const v = stay ? { valid: true, errors: [] } : v0;
     const st = p.el.querySelector('[data-uk-board-status]');
     const ok = p.el.querySelector('[data-uk-submit="board"]');
     const notes = p.el.querySelector('[data-uk-board-notes]');
     if (notes) notes.textContent = active ? active.notes.join(' · ') : '';
     if (st) {
-      st.textContent = v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
+      st.textContent = stay ? 'Drag the models on the board, or Confirm to stay where they are.' : v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
       st.setAttribute('data-uk-valid', v === null ? '' : String(v.valid));
     }
     if (ok) {
@@ -651,7 +761,30 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     events.onBoardMove?.(m);
     status(null);
   };
+  // Examine Board (ReactiveDecisionUI.set_examining): kept while the same request is up; a new request ends it.
+  let examining: string | null = null;
+  const setExamining = (on: boolean): void => {
+    const key = on && current !== null ? current.key : null;
+    if (key === examining) return;
+    examining = key;
+    p.el.classList.toggle('uk-examining', key !== null);
+    const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
+    if (box) box.checked = key !== null;
+    events.onExamine?.(key !== null, current !== null ? examineLabel(current) : null);
+  };
+  p.el.addEventListener('change', (e) => {
+    const box = (e.target as HTMLElement | null)?.closest?.('input[data-uk-examine]') as HTMLInputElement | null;
+    if (box !== null) setExamining(box.checked);
+  });
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && examining !== null) setExamining(false);
+  };
+  p.el.ownerDocument.addEventListener('keydown', onKey as EventListener);
   p.el.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement | null)?.closest?.('[data-uk-examine-back]')) {
+      setExamining(false);
+      return;
+    }
     const bb = (e.target as HTMLElement | null)?.closest?.('[data-uk-board]') as HTMLElement | null;
     if (bb !== null && current !== null) {
       activate(current.options[Number(bb.getAttribute('data-uk-board'))]?.board ?? null);
@@ -660,8 +793,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
     if (t.getAttribute('data-uk-submit') === 'board') {
-      if (active === null || draft === null || !active.validate(draft).valid) return;
-      events.onAction?.(active.action(draft));
+      if (active === null) return;
+      const d = draft ?? (still() ? {} : null);
+      if (d === null || !active.validate(d).valid) return;
+      events.onAction?.(active.action(d));
       return;
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {
@@ -689,6 +824,12 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
   });
   p.el.hidden = current === null;
+  if (opts.examineKey != null && (current as DecisionRequest | null)?.key === opts.examineKey) {
+    examining = opts.examineKey;
+    p.el.classList.add('uk-examining');
+    const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
+    if (box) box.checked = true;
+  }
   // One board move: it is active from the start (the board can begin dragging at once).
   const boards = (current as DecisionRequest | null)?.options.filter((o) => o.board) ?? [];
   if (boards.length === 1 && current !== null && (current as DecisionRequest).player === model.viewer) activate(boards[0].board!);
@@ -698,11 +839,20 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       p.update(m);
       p.el.hidden = current === null;
       status(draft && active ? active.validate(draft) : null);
+      // The re-render reset the toggle: keep looking at the same request, stop for a new one.
+      if (examining !== null && current?.key === examining) {
+        const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
+        if (box) box.checked = true;
+      } else if (examining !== null) setExamining(false);
     },
     destroy() {
       if (active !== null) events.onBoardMove?.(null);
+      if (examining !== null) events.onExamine?.(false, null);
+      p.el.ownerDocument.removeEventListener('keydown', onKey as EventListener);
       p.destroy();
     },
+    examining: () => examining !== null,
+    examineKey: () => examining,
     request: () => current,
     boardMove: () => active,
     setDraft(d) {

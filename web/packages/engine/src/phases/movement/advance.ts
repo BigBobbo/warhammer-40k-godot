@@ -272,6 +272,8 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
 
 /** Validation of USE_COMMAND_REROLL / DECLINE_COMMAND_REROLL. */
 export function validateRerollDecision(m: MCtx): Dict {
+  // GODOT DEFECT Y3-4: only the re-roll answers check the pause (MovementPhase.gd:475-482); BEGIN_* /
+  // REMAIN_STATIONARY / END_MOVEMENT still validate while _awaiting_reroll_decision (test/movement-reroll-pause.test.ts).
   if (!ml(m.state)._awaiting_reroll_decision) return { valid: false, errors: ['Not awaiting a Command Re-roll decision'] };
   return { valid: true };
 }

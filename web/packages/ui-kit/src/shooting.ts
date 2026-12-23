@@ -24,6 +24,7 @@ import { diceBlockView } from './log.ts';
 import { isDict, unitLabel } from './model.ts';
 import type { Dict, State } from './model.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
+import { offerButtons } from './prompt.ts';
 
 const local = (state: State): Dict => ((state.phase_state?.shooting ?? {}) as Dict);
 
@@ -88,7 +89,11 @@ function nextWeaponRequest(ctx: EngineContext, state: State, info: Dict): Decisi
 
 /** The defender's saves (pending_save_data): the engine allocates and rolls (ALLOCATE_SAVES); the board may offer manual allocation. */
 function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null {
-  const pending = (local(state).pending_save_data ?? []) as Dict[];
+  return savesFor(ctx, state, (local(state).pending_save_data ?? []) as Dict[], 'saves');
+}
+
+/** The defender's Roll saves for `pending` save data: ALLOCATE_SAVES with no allocations = the engine's own allocation. */
+function savesFor(ctx: EngineContext, state: State, pending: Dict[], keyPrefix: string): DecisionRequest | null {
   if (pending.length === 0) return null;
   const first = pending[0];
   const target = String(first.target_unit_id ?? '');
@@ -97,7 +102,7 @@ function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null 
   if (!engineAccepts(ctx, state, a)) return null;
   const wounds = pending.reduce((n, sd) => n + Number(sd.wounds_to_save ?? sd.wounds ?? 0), 0);
   return {
-    key: `saves:${target}`,
+    key: `${keyPrefix}:${target}`,
     dialog: 'WoundAllocation',
     variant: 'dice',
     player: defender,
@@ -108,35 +113,69 @@ function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null 
 }
 
 /**
- * The defender's reactive stratagem while being shot (Godot ShootingController.gd:3682-3765,
- * StratagemDialog in reactive mode): the opportunity the engine reports after CONFIRM_TARGETS /
- * the AI's SHOOT against a human defender (reactive_stratagem_opportunity, available_stratagems
- * [{stratagem, eligible_units}]). USE_REACTIVE_STRATAGEM {stratagem_id, target_unit_id} per eligible
- * unit, or DECLINE_REACTIVE_STRATAGEM.
+ * The defender's melee saves (Z4-12): FightPhase waits for the defender's wound allocation
+ * (phase_state.fight.awaiting_melee_saves, pending_melee_save_data; FightController's saves step, like the
+ * shooting one) — from the state alone, so a hot-seat handoff / reload reaches the defender's seat.
  */
-function reactiveRequest(state: State, result: Dict): DecisionRequest | null {
-  const player = Number(result.defending_player ?? 0);
-  const rows = (result.available_stratagems ?? []) as Dict[];
+export function meleeSavesRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const f = (state.phase_state?.fight ?? {}) as Dict;
+  if (f.awaiting_melee_saves !== true) return null;
+  return savesFor(ctx, state, (f.pending_melee_save_data ?? []) as Dict[], 'melee-saves');
+}
+
+/**
+ * The defender's reactive stratagem while being shot (ShootingController._on_reactive_stratagem_opportunity,
+ * ShootingController.gd:3682-3770; StratagemDialog.setup + _build_ui / _create_stratagem_card, the reactive mode):
+ * "Reactive Stratagems - Player N", "Your units are being targeted by <shooter>!", "CP Available: N", per card
+ * "Use on <unit>" (USE_REACTIVE_STRATAGEM {stratagem_id, target_unit_id}) — an offer folded in from a window keeps
+ * its card scheme, variants included (USE_REACTIVE_STRATAGEM with context) — then "Decline All Stratagems" and
+ * "Decline — don't offer again this phase" (DECLINE_REACTIVE_STRATAGEM {dont_offer_again}).
+ * `data` is the engine's opportunity: {defending_player, available_stratagems [{stratagem, eligible_units} | {stratagem,
+ * offer, window_id}], target_unit_ids} — from a dispatch result, or from the state (reactivePending).
+ */
+function reactiveRequest(state: State, data: Dict): DecisionRequest | null {
+  const player = Number(data.defending_player ?? 0);
+  const rows = (data.available_stratagems ?? []) as Dict[];
   const options: PromptOption[] = [];
   for (const row of rows) {
     const st = (row.stratagem ?? {}) as Dict;
     const id = String(st.id ?? '');
+    if (isDict(row.offer)) {
+      options.push(...offerButtons(state, player, String(row.window_id ?? ''), row.offer, (sid, uid, context) => ({ type: 'USE_REACTIVE_STRATAGEM', player, stratagem_id: sid, target_unit_id: uid, ...(context !== null ? { context } : {}) })));
+      continue;
+    }
     const group = `${String(st.name ?? id)} · ${Number(st.cp_cost ?? 0)} CP`;
     for (const uid of (row.eligible_units ?? []) as string[]) {
-      options.push({ id: `${id}|${uid}`, label: unitLabel(state, uid), group, detail: String(st.description ?? ''), highlight: [uid], action: { type: 'USE_REACTIVE_STRATAGEM', player, stratagem_id: id, target_unit_id: uid } });
+      options.push({ id: `${id}|${uid}`, label: `Use on ${unitLabel(state, uid)}`, group, detail: String(st.effect_text ?? st.description ?? ''), highlight: [uid], action: { type: 'USE_REACTIVE_STRATAGEM', player, stratagem_id: id, target_unit_id: uid } });
     }
   }
   if (options.length === 0) return null;
+  const shooter = String(local(state).active_shooter_id ?? '');
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  options.push({ id: 'decline-dont-offer', label: "Decline — don't offer again this phase", detail: 'Skip this kind of stratagem prompt for the rest of the phase.', tone: 'decline', action: { type: 'DECLINE_REACTIVE_STRATAGEM', player, dont_offer_again: true } });
   return {
     key: `reactive:${player}`,
     dialog: 'StratagemDialog',
     variant: 'stratagem',
     player,
-    title: `Your units are targeted — Player ${player}`,
-    body: `Targets: ${((result.target_unit_ids ?? []) as string[]).map((u) => unitLabel(state, u)).join(', ')}`,
+    title: `Reactive Stratagems - Player ${player}`,
+    body: `${shooter !== '' ? `Your units are being targeted by ${unitLabel(state, shooter)}!` : 'Your units are being targeted!'}\nCP Available: ${cp}\nYour opponent is waiting on your decision.`,
     options,
-    decline: { id: 'decline', label: 'No stratagem', tone: 'decline', action: { type: 'DECLINE_REACTIVE_STRATAGEM', player } },
+    decline: { id: 'decline', label: 'Decline All Stratagems', tone: 'decline', action: { type: 'DECLINE_REACTIVE_STRATAGEM', player } },
   };
+}
+
+/**
+ * The reactive decision from the STATE (a reload, a hot-seat handoff, the other seat): ShootingPhase keeps only
+ * awaiting_reactive_stratagem and the confirmed targets, so the offers are the engine's own
+ * _check_reactive_stratagems on a copy (ShootingPhase.checkReactiveStratagems).
+ */
+export function reactivePending(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING || local(state).awaiting_reactive_stratagem !== true) return null;
+  const sp = shootingFor(ctx, cloneValue(state) as never, null) as unknown as { checkReactiveStratagems(): Dict };
+  const r = sp.checkReactiveStratagems();
+  return r.has_opportunities === true ? reactiveRequest(state, r) : null;
 }
 
 /** Shooting prompts readable from the state alone (after a reload / on the other seat). */
@@ -145,6 +184,8 @@ export function shootingRequests(ctx: EngineContext, state: State): DecisionRequ
   const L = local(state);
   const rs = (L.resolution_state ?? {}) as Dict;
   const out: DecisionRequest[] = [];
+  const reactive = reactivePending(ctx, state);
+  if (reactive) return [reactive];
   const saves = savesRequest(ctx, state);
   if (saves) out.push(saves);
   if (rs.stage === 'hits_pending' || rs.stage === 'wounds_pending') {

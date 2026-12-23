@@ -4,7 +4,7 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
-import { formationsRequest, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
+import { formationsRequest, logEntryFromDispatch, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
 import { availableActionsFor } from '@w40k/board/actions';
@@ -29,6 +29,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   let seat = viewer;
   const log: LogEntry[] = [];
   const available = (ctx: never, state: Dict) => availableActionsFor(ctx, state).actions;
+  // dialogs BoardUI draws itself (board/attack-dialog.ts: FightController's AttackAssignmentDialog): the HUD skips its own form
+  const BOARD_DIALOGS: readonly string[] = ['AttackAssignmentDialog'];
   // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
   const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
@@ -36,8 +38,26 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     log.length = 0;
     s.history.forEach((h, i) => {
       const r = h.recorded as Dict;
-      log.push({ seq: i + 1, round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0), player: Number(r.player ?? 0), type: String(r.type ?? ''), text: String(r._log_text ?? r.type ?? ''), actorUnitId: String(r.actor_unit_id ?? r.unit_id ?? '') || undefined });
+      log.push({ seq: i + 1, round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0), player: Number(r.player ?? 0), type: String(r.type ?? ''), text: named.get(i + 1) ?? String(r._log_text ?? r.type ?? ''), actorUnitId: String(r.actor_unit_id ?? r.unit_id ?? '') || undefined });
     });
+  };
+  // The stratagem a step used, named in the log (ui-kit logEntryFromDispatch: the engine's useLogText, the CP spent from
+  // the players' CP before it), and its Game Log lines (free abilities, codex rules: game_log events): read when the
+  // step's result arrives (its events are the session's lastEvents then).
+  const named = new Map<number, string>();
+  let seenSteps = s.history.length;
+  let cpBefore: Dict = structuredClone((s.state.players ?? {}) as Dict);
+  const nameStep = (): void => {
+    const n = s.history.length;
+    const events = (s.lastEvents ?? []) as Dict[];
+    if (n === seenSteps + 1 && events.some((e) => e?.type === 'stratagem_used' || e?.type === 'game_log')) {
+      const a = s.history[n - 1].recorded as Dict;
+      const before = { ...s.state, players: cpBefore } as never;
+      const entry = logEntryFromDispatch(n, s.state as never, { success: true, phase: Number(s.state.meta?.phase ?? 0), action: a as never, events }, a as never, { ctx: s.ctx, before });
+      if (entry) named.set(n, entry.text);
+    }
+    seenSteps = n;
+    cpBefore = structuredClone((s.state.players ?? {}) as Dict);
   };
   const hud = mountHud(host, model(), {
     onAction: (a) => {
@@ -50,7 +70,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     onSelectUnit: (u) => ui.select(u ?? ''),
     onHighlight: (ids) => ui.setHighlights(ids),
     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
-  }, { boardPanel: true, tab: 'controls' });
+  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS });
   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
@@ -108,6 +128,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     return req;
   };
   const refresh = (): void => {
+    nameStep();
     syncLog();
     formations = formationsFor();
     if (formations !== null) {
@@ -137,6 +158,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     // hot-seat / online: the attacker's result never reached this seat): the board's own answers for it
     // (flows.decisionAnswers, its room-decision rows), so the game cannot stall on it (Z1, 2026-12-23)
     if (ev && (req === null || req.player !== seat)) req = roomRequest(ev) ?? req;
+    // the board renders its own AttackAssignmentDialog (Godot's dialog): the HUD's form would sit over it (phone)
+    if (req && BOARD_DIALOGS.includes(req.dialog)) req = null;
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
   const roomRequest = (e: Dict): DecisionRequest | null => {

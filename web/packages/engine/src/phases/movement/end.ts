@@ -604,6 +604,8 @@ export function validateUseRapidIngress(m: MCtx, action: Action): Dict {
 
 /** MovementPhase._validate_decline_rapid_ingress. */
 export function validateDeclineRapidIngress(m: MCtx): Dict {
+  // GODOT DEFECT Y3-5: after USE (_awaiting_rapid_ingress false, the unit selected) DECLINE is refused and only a
+  // valid placement clears the selection: a refused human set-up has no exit (test/movement-rapid-ingress-stuck.test.ts).
   if (!ml(m.state)._awaiting_rapid_ingress) return { valid: false, errors: ['Not awaiting Rapid Ingress decision'] };
   return { valid: true, errors: [] };
 }
