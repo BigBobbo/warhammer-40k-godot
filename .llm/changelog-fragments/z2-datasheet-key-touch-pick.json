@@ -1,7 +1,0 @@
-{
-  "summary": "Board: datasheet on I, and piling in / consolidating with only some models on a phone",
-  "changes": [
-    "I opens the datasheet of the selected unit (or, with nothing selected, of the unit under the pointer — the way to read an enemy datasheet); I again or ESC closes it",
-    "When piling in or consolidating, \"Pick models\" then a tap on each model chooses which models move, so a phone can move just some of them (on a keyboard, Shift-drag still moves one)"
-  ]
-}
