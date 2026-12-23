@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-8.7.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-8.7.sh                   # -> "perf tree 8.7 OK: ef79003d…"  (then: cd web && npm install)
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-9.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-9.sh                     # -> "perf tree 9 OK: dbdb1ed9…"  (then: cd web && npm install)
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -31,7 +31,8 @@ not part of any package build or test.
 | 8.5 | 36ba00b9d3d6fd35d92915a566f0af6b3c6a3e8d | tree 8.4 | + AI2 ed581f87 + C1 tree83-c1-candidate.patch (2e6be72a) + Y2 5a6895a9; games identical to trees 6-8.4 (normal + freeze) |
 | 8.6 | d6256a4f78af236b482d29b378f3a81046032dd2 | tree 8.4 | + AI2 47662510 (Y4 d41a7f5f) + C1 re-cut patch (623112bb) + Y2 5a6895a9 + C1 5386c711 + Y1 b5e08cb5 + AI1 f91605b5 + AI3 592eee98 + Y3 646c6bba + R1 1443fbd9; games identical to trees 6-8.5 (normal + freeze) |
 | 8.7 | ef79003d4b39b72a241d3ba6cd342879200cebef | tree 8.6 | + AI2 bd6b50f4 / 5fc32da6 / 0e93ada4 / a7ce2e6f + Y1 67530a3b + AI1 0ef78373 + AI3 4d38d224 + AI3 17c38ef6 + AI1 98b521f8 (cherry-picks); games identical to trees 6-8.6 (normal + freeze) |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (8.7).
+| 9 | dbdb1ed99f7bf5b5819d721e178c97a274067a74 | epic-bell cp12 (claude/w40k-sim d6bab8ccf) | + Y1 38e17e9e3 + AI3 627bbd3d7 (cherry-picks); games identical to cp12 (new baselines tree-9/perf9c: cp12's fight plug-in fix changes orks seeds 11/12 vs tree 7) |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (9).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -213,3 +214,8 @@ After 1 / 2 rounds: orks 33.1 / 65.2 s, ironhands 39.4 / 139.9 s. Per-step lever
 
 Same-session chain 8.6 -> 8.7: orks 146.2 -> 142.1 s (-2.8%), ironhands 324.4 -> 324.4 s (3x200, W=4; host ~20% slower than the 8.6 session).
 After 1 / 2 rounds: orks 35.7 / 76.1 s, ironhands 47.6 / 191.8 s. Per-step lever deltas: `tree-8.7/README.md`.
+
+## Tree 9 measurements
+
+Same-session chain cp12 -> tree 9: orks 162.0 -> 157.7 s (-3%), ironhands 351.0 -> 322.2 s (-8%) (3x200, W=4; host ~1.3-1.5x slower than the 8.x sessions).
+After 1 / 2 rounds: orks 43.2 / 83.4 s, ironhands 50.4 / 163.4 s. Mid-game 3x200 (g20 R2, browser): 135.4 -> 108.5 / 113.6 s (-18%). Details: `tree-9/README.md`.
