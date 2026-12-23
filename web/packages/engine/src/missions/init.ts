@@ -15,7 +15,8 @@ import type { Change } from '../core/diff.ts';
 import { BaseMissions } from '../data/missions/missions.ts';
 import { missionCardsData } from './secondary/cards.ts';
 import { initializeForGame, initializeForGameTx, withSmm } from './secondary/state.ts';
-import { setupFixedMissions } from './secondary/deck.ts';
+import { setupFixedMissions, setupTacticalDeckTx } from './secondary/deck.ts';
+import { checkAllObjectives } from './control.ts';
 import { initializeDispositions11e } from './primary/lifecycle.ts';
 import { setupObjectivesChanges } from './objectives.ts';
 import { mmPath } from './state.ts';
@@ -119,6 +120,31 @@ export function initializeSecondariesForGame(ctx: EngineContext, state: State, t
  */
 export function smmInitializeForGame(ctx: EngineContext, state: State, tx: Tx = new Tx(state)): void {
   initializeForGameTx(ctx, state, tx);
+}
+
+/**
+ * SecondaryMissionManager.setup_tactical_deck(player) (SMM:101-147) as a scenario step calls it, outside any
+ * action: the player's tactical deck built and shuffled with the manager's RNG (reseeded from meta.game_seed
+ * when the game has one), mode tactical, active / discard emptied. The same code the Command phase entry
+ * runs (secondary/deck.ts setupTacticalDeckTx; Godot deck-order goldens). Writes go through `tx` (default:
+ * a fresh Tx on `state`, applied directly).
+ */
+export function smmSetupTacticalDeck(ctx: EngineContext, state: State, player: number, tx: Tx = new Tx(state)): void {
+  setupTacticalDeckTx(ctx, state, tx, Math.trunc(Number(player)));
+}
+
+/**
+ * MissionManager.check_all_objectives(phase_end = true) (MissionManager.gd:360) as a scenario step calls it,
+ * outside any action: control of every objective recomputed (objectives set up first when the board has
+ * none), the control / contested / sticky writes applied and one objective_control_changed event per
+ * changed objective emitted on `tx`. phase_end false is the mid-phase refresh (the sticky locks are kept).
+ * Godot's signature cache only skips a recompute that would give the same answer, so it has no equivalent.
+ * Writes go through `tx` (default: a fresh Tx on `state`, applied directly).
+ */
+export function mmCheckAllObjectives(ctx: EngineContext, state: State, phaseEnd = true, tx: Tx = new Tx(state)): void {
+  const r = checkAllObjectives(state, ctx, { phaseEnd });
+  tx.apply('check_all_objectives', r.changes);
+  for (const e of r.events) tx.emit(e);
 }
 
 /**

@@ -90,7 +90,16 @@ const other = (p: number): number => (p === 1 ? 2 : 1);
 export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   stratagem_window: {
     responses: fixed('USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM'),
-    open: (state, d) => hasPendingStratagemWindow(state) && String(getPendingStratagemWindow(state)?.window_id ?? '') === String(d.data.window_id ?? ''),
+    // the same window id AND the same decider: both players can be offered a window at the same timing (Y4's repro:
+    // P1's movement_phase_end, declined, then P2's queued movement_phase_end) — P1's must close when P2's opens, or
+    // the room keeps waiting on P1 (a human decision goes first) and the game deadlocks
+    open: (state, d) => {
+      if (!hasPendingStratagemWindow(state)) return false;
+      const w = getPendingStratagemWindow(state);
+      if (String(w?.window_id ?? '') !== String(d.data.window_id ?? '')) return false;
+      const decider = Math.trunc(Number(w?.player ?? 0));
+      return decider === 0 || decider === d.player;
+    },
     key: (data) => String(data.window_id ?? ''),
     timeout: decline('DECLINE_WINDOW_STRATAGEM', 'window_id'),
   },
@@ -147,9 +156,12 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('awaiting_reactive_stratagem'),
     timeout: decline('DECLINE_REACTIVE_STRATAGEM'),
   },
+  // 03.03: one decision per OWNER of an out-of-coherency unit (Godot ScoringController._on_coherency_removal_required
+  // shows each seat only its own entries; the engine raises one event for the active player with every entry, split by
+  // decisionEvents below), open while that owner still has a unit pending
   coherency_removal: {
     responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
-    open: flagged('_awaiting_coherency_removal'),
+    open: (state, d) => flagged('_awaiting_coherency_removal')(state) && coherencyPending(state).some((e) => Math.trunc(Number(e?.player ?? 0)) === d.player),
     timeout: () => null, // 03.03 removals have no generic answer
   },
   acrobatic_escape: {
@@ -221,6 +233,28 @@ export function kindSpec(kind: string): KindSpec {
  * `reactive_stratagem_opportunity` (defending_player in data) opens a
  * `reactive_stratagem` decision.
  */
+/** ScoringPhase._coherency_removal_pending (the phase locals' list of {unit_id, player, offenders, ...}). */
+function coherencyPending(state: Dict): Dict[] {
+  for (const sec of Object.values((state.phase_state ?? {}) as Dict)) {
+    if (sec !== null && typeof sec === 'object' && Array.isArray((sec as Dict)._coherency_removal_pending)) return (sec as Dict)._coherency_removal_pending as Dict[];
+  }
+  return [];
+}
+
+/**
+ * The decision events an engine event stands for (asDecisionEvent, then a coherency_removal split per owner: each
+ * seat answers for its own units — Godot ScoringController filters the pending list by entry.player).
+ */
+export function decisionEvents(raw: Dict | null | undefined): Dict[] {
+  const ev = asDecisionEvent(raw);
+  if (ev === null) return [];
+  if (ev.kind !== 'coherency_removal') return [ev];
+  const pending = (((ev.data ?? {}) as Dict).pending ?? []) as Dict[];
+  const owners = [...new Set(pending.map((e) => Math.trunc(Number(e?.player ?? 0))).filter((p) => p > 0))];
+  if (owners.length === 0) return [ev];
+  return owners.map((p) => ({ ...ev, player: p, data: { ...((ev.data ?? {}) as Dict), pending: pending.filter((e) => Math.trunc(Number(e?.player ?? 0)) === p) } }));
+}
+
 export function asDecisionEvent(ev: Dict | null | undefined): Dict | null {
   if (ev === null || typeof ev !== 'object') return null;
   if (ev.type === 'decision_required') return ev;

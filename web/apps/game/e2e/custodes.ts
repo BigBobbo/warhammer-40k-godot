@@ -165,7 +165,7 @@ async function play(device: object, SFX: string): Promise<void> {
   page.on('pageerror', (e: Error) => errors.push(String(e)));
   page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
   const shot = (name: string): Promise<unknown> => page.screenshot({ path: join(out, `${name}${SFX}.png`) });
-  const done = { ability: '', katah: '', stratagem: '' };
+  const done = { ability: '', katah: '', stratagem: '', reactive: '' };
   try {
     await page.goto(`${base}/`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -240,6 +240,19 @@ async function play(device: object, SFX: string): Promise<void> {
           await shot('custodes-3b-stratagem-used');
           continue;
         }
+        // Z4-2: the AI's SHOOT at a Custodes unit: the defender's reactive StratagemDialog on the human's screen
+        // (ui-kit reactivePending, from the room's open reactive_stratagem decision; no SHOOT result on this seat)
+        if (!done.reactive && /Reactive Stratagems/i.test(s.prompt.title)) {
+          await shot('custodes-5a-reactive-prompt');
+          const title = s.prompt.title;
+          const decline = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
+          if (await decline.count()) await decline.click().catch(() => undefined);
+          await page.waitForTimeout(400);
+          const a = await lastAction(page);
+          done.reactive = `${title} -> ${String(a?.type)}`;
+          check(a?.type === 'DECLINE_REACTIVE_STRATAGEM' || a?.type === 'USE_REACTIVE_STRATAGEM', `defender's reactive stratagem prompt after the AI's SHOOT: "${title}" (groups ${legends}), answered ${String(a?.type)}`);
+          continue;
+        }
         const dec = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
         if (await dec.count()) await dec.click().catch(() => undefined);
         else await page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])').first().click().catch(() => undefined);
@@ -283,6 +296,7 @@ async function play(device: object, SFX: string): Promise<void> {
     check(!!done.ability, `a Custodes ability prompt was answered (${done.ability || 'none offered'})`);
     check(!!done.katah, `a ka'tah was chosen (${done.katah || 'none offered'})`);
     check(!!done.stratagem, `a Custodes stratagem was used (${done.stratagem || 'none offered'})`);
+    check(!!done.reactive, `the defender's reactive stratagem prompt was shown and answered (${done.reactive || 'never shown'})`);
   } catch (e) {
     check(false, `e2e threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
     await shot('threw').catch(() => undefined);

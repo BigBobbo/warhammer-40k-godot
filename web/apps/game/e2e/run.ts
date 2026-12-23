@@ -125,6 +125,14 @@ async function newPage(name: string, ctxOpts: Parameters<typeof browser.newConte
 const shot = (page: Page, name: string): Promise<unknown> => page.screenshot({ path: join(out, `${name}.png`) });
 const ready = (page: Page): Promise<unknown> => page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 const strip = async (page: Page, k: string): Promise<string> => (await page.locator('#net-strip').getAttribute(`data-${k}`)) ?? '';
+/** After game over the HUD stops (Godot's game-over screen): the header says so, no turn timer, no Surrender. */
+const overHud = async (page: Page): Promise<{ ok: boolean; info: string; timer: boolean; surrender: boolean }> => {
+  await page.waitForTimeout(1200); // past a ticker beat: a still-running timer would re-show itself
+  const info = String(await page.locator('#turn-info').textContent()).trim();
+  const timer = await page.locator('#timer').isVisible();
+  const surrender = await page.locator('#btn-surrender').isVisible();
+  return { ok: /Game over — (Player \d wins|draw)/.test(info) && !/your move|waiting for/.test(info) && !timer && !surrender, info, timer, surrender };
+};
 
 try {
   // ── desktop: menu, settings ────────────────────────────────────────────
@@ -200,6 +208,8 @@ try {
   await d.click('#surrender-dialog button[data-act="surrender-yes"]');
   await d.waitForSelector('#game-over', { timeout: 10000 });
   check(/Player 1 wins[\s\S]*by surrender/.test(String(await d.locator('#game-over').textContent())), `surrender ends the game (game over dialog: ${String(await d.locator('#game-over').textContent()).trim()})`);
+  const hsOver = await overHud(d);
+  check(hsOver.ok, `hot-seat game over: the header reads "${hsOver.info}", timer shown ${hsOver.timer}, Surrender shown ${hsOver.surrender}`);
   await d.click('#game-over button[data-act="menu"]');
 
   // ── hot-seat with the cover OFF (Settings): the waiting seat gets the screen at once ─────────
@@ -374,12 +384,41 @@ try {
   await p2.waitForSelector('#game #board-host svg', { timeout: 60000 });
   await d.waitForFunction(() => !document.getElementById('disconnect-dialog'), null, { timeout: 15000 }).catch(() => undefined);
   check(await d.locator('#disconnect-dialog').count() === 0, 'the dialog closes when P2 reconnects');
+  // the HOST leaves the relay: the phone waits for a new code; the host resumes from its menu (a new code and invite),
+  // and the new invite link opened in the phone's SAME tab (a same-document #join= navigation) joins it (Z3)
+  const seqAtLeave = await strip(d, 'seq');
+  logPages = [d, p2];
+  await d.click('#btn-menu');
+  // (the phone first shows the DisconnectDialog for P1, then waits for a new code: "host left" in the top bar)
+  await p2.waitForFunction(() => /host left/.test(document.getElementById('presence')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined);
+  check(/host left/.test(String(await p2.locator('#presence').textContent())) && /Player 1 has disconnected/.test(String(await p2.locator('#disconnect-dialog').textContent().catch(() => ''))),
+    `phone: the host left (presence "${String(await p2.locator('#presence').textContent())}", dialog "${String(await p2.locator('#overlay').textContent()).trim().slice(0, 80)}")`);
+  await shot(p2, 'phone-1b-host-gone');
+  await d.click('#resume [data-resume][data-role="host"]');
+  await d.waitForSelector('#lobby-code', { timeout: 30000 });
+  const code2 = String(await d.locator('#lobby-code').textContent());
+  const invite2 = await d.inputValue('#invite-link');
+  check(code2 !== code && invite2.includes('#join='), `the host resumes with a new code ${code2} and invite link`);
+  const phoneUrl = p2.url();
+  await p2.goto(invite2.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+  await p2.waitForFunction(() => !/host left/.test(document.getElementById('presence')?.textContent ?? '') && document.querySelector('#game #board-host svg') !== null && document.querySelector('#net-strip')?.getAttribute('data-seq') !== '', null, { timeout: 60000 }).catch(() => undefined);
+  await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+  for (let i = 0; i < 50 && (await strip(p2, 'seq')) !== (await strip(d, 'seq')); i++) await d.waitForTimeout(200);
+  check(new URL(phoneUrl).pathname === new URL(p2.url()).pathname && (await p2.locator('#host-gone, #disconnect-dialog').count()) === 0 && (await strip(p2, 'mode')) === 'join' && (await strip(p2, 'seat')) === '2'
+    && (await p2.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).some((l) => /while the host is gone: joining it/.test(l))))
+    && /P2 online/.test(String(await d.locator('#presence').textContent())) && (await strip(p2, 'seq')) === (await strip(d, 'seq')) && (await strip(d, 'seq')) === seqAtLeave && (await strip(p2, 'desyncs')) === '0',
+    `the new invite opened in the same tab rejoins: phone P${await strip(p2, 'seat')} at #${await strip(p2, 'seq')}, host #${await strip(d, 'seq')} (left at #${seqAtLeave}), host sees "${String(await d.locator('#presence').textContent())}", desyncs ${await strip(p2, 'desyncs')}`);
+  await shot(p2, 'phone-1c-rejoined-same-tab');
   // the phone surrenders
   await p2.click('#btn-surrender');
   await p2.click('#surrender-dialog button[data-act="surrender-yes"]');
   await p2.waitForSelector('#game-over', { timeout: 15000 });
   await d.waitForSelector('#game-over', { timeout: 15000 });
   check(/Defeat/.test(String(await p2.locator('#game-over').textContent())) && /Victory/.test(String(await d.locator('#game-over').textContent())), 'surrender over the relay: Defeat on the phone, Victory on the host');
+  for (const [who, pg] of [['host', d], ['phone', p2]] as const) {
+    const o = await overHud(pg);
+    check(o.ok, `online game over (${who}): the header reads "${o.info}", timer shown ${o.timer}, Surrender shown ${o.surrender}`);
+  }
   await shot(p2, 'phone-2-game-over');
   await shot(d, 'desktop-10-game-over');
   await p2.click('#game-over button[data-act="menu"]');

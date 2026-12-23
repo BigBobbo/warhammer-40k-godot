@@ -13,6 +13,7 @@
 // one is in that helper's ENGINE set, and `tree` appears only as the
 // `var main = tree.current_scene` header line with `main` unused.
 
+import { pileInInches as custodesPileInInches } from '../../../src/codex/custodes/stratagems/fight.ts';
 import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
@@ -33,14 +34,21 @@ import * as orkArmy from '../../../src/codex/orks/army-rules.ts';
 import * as orkEnh from '../../../src/codex/orks/enhancements.ts';
 import * as orkMove from '../../../src/codex/orks/stratagems/movement.ts';
 import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
+import { groupWithinObjectiveRange, modelToUnitInches } from '../../../src/rules/reactive-move.ts';
+import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
 import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
 import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
-import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus } from '../../../src/codex/custodes/stratagems/shooting.ts';
+import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus, singleRerollAvailable as custodesSingleRerollAvailable } from '../../../src/codex/custodes/stratagems/shooting.ts';
 import { ignoresMovePenalties as custodesIgnoresMovePenalties } from '../../../src/codex/custodes/stratagems/movement.ts';
 import { meleeLethalHits as custodesMeleeLethalHits } from '../../../src/codex/custodes/stratagems/fight.ts';
 import { isReadied as custodesIsReadied } from '../../../src/codex/custodes/katah.ts';
-import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot } from '../../../src/effects/query.ts';
+import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot, hasEffectFallBackAndCharge, hasEffectFallBackAndShoot } from '../../../src/effects/query.ts';
+import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
+import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
+import { fightMoveEnv } from '../../../src/phases/fight/preview.ts';
+import * as CustodesDet from '../../../src/codex/custodes/detachments.ts';
+import * as CustodesEnh from '../../../src/codex/custodes/enhancements.ts';
 import { UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 
@@ -54,6 +62,26 @@ export interface HelperRun {
   phaseProperty(name: string): unknown;
   /** The phase instance host object (PhaseManager.get_current_phase_instance()). */
   phaseObject(): HostObject;
+  /** AIDecisionMaker._compute_charge_move, injected (ScenarioUiHooks.chargeMove; the engine cannot import @w40k/ai). */
+  chargeMove?: ChargeMoveHook;
+}
+
+export type ChargeMoveHook = (ctx: EngineContext, snapshot: State, unitId: string, rolled: number, targets: string[], player: number, actionType: string) => Dict;
+
+/**
+ * AIDecisionMaker (the autoload and res://scripts/AIDecisionMaker.gd): only the static _compute_charge_move(snapshot,
+ * unit_id, rolled, targets, player, action_type = "APPLY_CHARGE_MOVE") the scenarios use for the charge tools' move.
+ */
+export function aiDecisionMakerHost(run: Pick<HelperRun, 'ctx' | 'chargeMove'>): HostObject {
+  return {
+    __host: 'AIDecisionMaker',
+    getMember: (n) => { throw new UnsupportedScript(`AIDecisionMaker.${n}`); },
+    callMethod: (n, a) => {
+      if (n !== '_compute_charge_move') throw new UnsupportedScript(`AIDecisionMaker.${n}()`);
+      if (!run.chargeMove) throw new UnsupportedScript('AIDecisionMaker._compute_charge_move: no AI charge-move solver injected (run-all injects @w40k/ai/move/charge-move)');
+      return run.chargeMove(run.ctx, a[0] as State, String(a[1]), Number(a[2]), ((a[3] ?? []) as unknown[]).map(String), Number(a[4]), a.length > 5 ? String(a[5]) : 'APPLY_CHARGE_MOVE');
+    },
+  };
 }
 
 const PX = 40.0;
@@ -278,11 +306,13 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
  * ported groups (src/codex/custodes/stratagems), each the façade CustodesCodex11e.gd has, and its HIT_ / WOUND_ bits.
  * `board` arguments (GameState.state) are the live state the env carries.
  */
-const CUSTODES_CODEX_METHODS = ['modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties'];
+const CUSTODES_CODEX_METHODS = ['pile_in_inches', 'modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties', 'grants'];
 const CUSTODES_CODEX_CONSTANTS: { readonly [n: string]: number } = { HIT_REROLL_ONES: CustodesCodex.HIT_REROLL_ONES, HIT_PLUS_ONE: CustodesCodex.HIT_PLUS_ONE, HIT_MINUS_ONE: CustodesCodex.HIT_MINUS_ONE, WOUND_PLUS_ONE: CustodesCodex.WOUND_PLUS_ONE, WOUND_MINUS_ONE: CustodesCodex.WOUND_MINUS_ONE };
 function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
   const env = () => ({ ctx: run.ctx, state: run.state as Dict });
   const methods: { [m: string]: Fn } = {
+    // grants(unit, what) (AI3): the turn-long stratagem grants (GroupMovement.grants / GroupShooting.grants_ranged_assault).
+    grants: (u: Dict, what: string) => CustodesCodex.grants(u, String(what)),
     // modify_ap(ap, attacker, target) -> GroupShooting.modify_ap (the attacker is unused there)
     modify_ap: (ap: number, _attacker: Dict, target: Dict) => custodesModifyAp(env(), Math.trunc(Number(ap)), target),
     hit_roll_effects: (attacker: Dict, target: Dict, melee: boolean) => CustodesCodex.hitRollEffects(env(), attacker, target, !!melee),
@@ -295,6 +325,10 @@ function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
     ignores_bs_worsening: (attacker: Dict, melee: boolean) => custodesIgnoresBsWorsening(attacker, !!melee),
     ranged_strength_bonus: (attacker: Dict, target: Dict, _board: Dict = {}) => custodesRangedStrengthBonus(run.state as Dict, attacker, target),
     ignores_move_penalties: (u: Dict) => custodesIgnoresMovePenalties(run.state as Dict, u),
+    // single_reroll_available(attacker, stage, is_melee = false) (CustodesCodex11e.gd:293) -> GroupShooting.single_reroll_available (PRIME TARGET)
+    single_reroll_available: (attacker: Dict, stage: string, melee = false) => custodesSingleRerollAvailable(attacker ?? {}, String(stage), !!melee),
+    // pile_in_inches(unit_id) -> GroupFight.pile_in_inches (LIGHTNING WRATH's rolled D3+3")
+    pile_in_inches: (unitId: string) => custodesPileInInches(run.state as Dict, String(unitId)),
   };
   return {
     __host: 'CustodesCodex11e.gd',
@@ -346,8 +380,23 @@ function cus11eC5(run: HelperRun): HostObject {
     return best;
   };
   const codex = custodesCodexHost(run);
+  // main() = Main (cus11e_c5_scen.gd main(): tree.current_scene): only its set_meta / get_meta / has_meta, the scripts'
+  // scratch storage across steps (a Godot Object's metadata on the Main node); no game state.
+  const meta = new Map<string, unknown>();
+  const main: HostObject = {
+    __host: 'Main',
+    getMember: (n: string) => { throw new UnsupportedScript(`Main.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      const k = String(a[0]);
+      if (n === 'set_meta') { meta.set(k, structuredClone(a[1])); return null; }
+      if (n === 'get_meta') return meta.has(k) ? structuredClone(meta.get(k)) : a.length > 1 ? a[1] : null;
+      if (n === 'has_meta') return meta.has(k);
+      throw new UnsupportedScript(`Main.${n}()`);
+    },
+  };
   return hostOf(name, {
     ...b,
+    main: () => main,
     // codex() = load("res://scripts/codex/custodes/CustodesCodex11e.gd"); hit_fx / wound_fx: its hit / wound roll effects on one batch.
     codex: () => codex,
     hit_fx: (attacker: string, target: string, melee: boolean) => codex.callMethod!('hit_roll_effects', [unit(attacker), unit(target), melee, run.state]),
@@ -500,7 +549,7 @@ const UI_READS = ['log_count', 'frame', 'error_lines', 'dialog_by_script', 'show
 const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpec => ({ engine: new Set([...BASE_ENGINE, ...engine]), uiRead: new Set(UI_READS), make });
 
 export const HELPERS: { readonly [file: string]: HelperSpec } = {
-  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx']),
+  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx', 'main']),
   'sm11e_m3a_scen.gd': spec(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation']),
   'sm11e_m3b_scen.gd': spec(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window']),
   'sw11e_s3_scen.gd': spec(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others']),
@@ -509,8 +558,32 @@ export const HELPERS: { readonly [file: string]: HelperSpec } = {
 
 /** Codex scripts the setup scripts load for one static call (Y2 batch 3): path -> methods ported. */
 const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
+  'res://scripts/AIDecisionMaker.gd': { methods: new Set(['_compute_charge_move']), make: (run) => aiDecisionMakerHost(run) },
   // CustodesCodex11e.gd: its read queries (custodesCodexHost).
   'res://scripts/codex/custodes/CustodesCodex11e.gd': { methods: new Set(CUSTODES_CODEX_METHODS), make: (run) => custodesCodexHost(run) },
+  // CustodesDetachments.gd (Z4): the detachment-rule queries the cus11e_det_* / cus11e_enh_* setup scripts call once the
+  // script has set factions[p].detachment (src/codex/custodes/detachments.ts, the functions its codex hooks wrap).
+  // `board` (GameState.state or {}) is the live state the env carries.
+  'res://scripts/codex/custodes/CustodesDetachments.gd': {
+    methods: new Set(['within_objective_range', 'invuln_save', 'oc_bonus', 'charge_reroll_source', 'fall_back_allows_charge', 'fight_move_cap', 'any_consolidation_mode', 'below_starting_strength', 'below_half_strength']),
+    make: (run) => hostOf('CustodesDetachments.gd', {
+      within_objective_range: (u: Dict, board?: Dict) => CustodesDet.withinObjectiveRange(run.state as Dict, u, boardOr(run, board)),
+      invuln_save: (t: Dict, melee: boolean, board?: Dict) => CustodesDet.invulnSave(run.state as Dict, t, melee === true, boardOr(run, board)),
+      oc_bonus: (u: Dict) => CustodesDet.ocBonus(run.state as Dict, u),
+      charge_reroll_source: (u: Dict) => CustodesDet.chargeRerollSource(run.state as Dict, u),
+      fall_back_allows_charge: (u: Dict) => CustodesDet.fallBackAllowsCharge(run.state as Dict, u),
+      fight_move_cap: (uid: string, cap: number) => CustodesDet.fightMoveCap(envOf(run), String(uid), Number(cap)),
+      any_consolidation_mode: (uid: string) => String(uid) !== '' && CustodesEnh.anyConsolidationMode(run.state as Dict, String(uid)),
+      below_starting_strength: (u: Dict) => CustodesDet.belowStartingStrength(u),
+      below_half_strength: (u: Dict) => CustodesDet.belowHalfStrength(u),
+    }),
+  },
+  // CustodesEnhancements.apply_list_build(unit_id, unit) (Z4): the list-build stat / weapon / ability grants, written into
+  // the unit in place as Godot does (the setup script reads the same `u` back).
+  'res://scripts/codex/custodes/CustodesEnhancements.gd': {
+    methods: new Set(['apply_list_build']),
+    make: () => hostOf('CustodesEnhancements.gd', { apply_list_build: (uid: string, u: Dict) => CustodesEnh.applyListBuild(String(uid), u) }),
+  },
   // CustodesKatah.is_readied(unit_id): the unit (or its attached group) carries cus11e_readied.
   'res://scripts/codex/custodes/CustodesKatah.gd': {
     methods: new Set(['is_readied']),
@@ -518,10 +591,31 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   },
   // EffectPrimitives.has_effect_advance_and_charge / _shoot(unit): the effect flags plus the codex grants (src/effects/query.ts).
   'res://autoloads/EffectPrimitives.gd': {
-    methods: new Set(['has_effect_advance_and_charge', 'has_effect_advance_and_shoot']),
+    methods: new Set(['has_effect_advance_and_charge', 'has_effect_advance_and_shoot', 'has_effect_fall_back_and_shoot', 'has_effect_fall_back_and_charge']),
     make: (run) => hostOf('EffectPrimitives.gd', {
+      has_effect_fall_back_and_charge: (u: Dict) => hasEffectFallBackAndCharge(u, { ctx: run.ctx, state: run.state as Dict }),
+      has_effect_fall_back_and_shoot: (u: Dict) => hasEffectFallBackAndShoot(u, { ctx: run.ctx, state: run.state as Dict }),
       has_effect_advance_and_charge: (u: Dict) => hasEffectAdvanceAndCharge(u, { ctx: run.ctx, state: run.state as Dict }),
       has_effect_advance_and_shoot: (u: Dict) => hasEffectAdvanceAndShoot(u, { ctx: run.ctx, state: run.state as Dict }),
+    }),
+  },
+  // CustodesCommon.objective_controller / objective_secured_by(obj_id) (AI3): MissionManager's control state and
+  // is_objective_secured, read off the game state (src/codex/custodes/stratagems/common.ts).
+  'res://scripts/codex/custodes/CustodesCommon.gd': {
+    methods: new Set(['objective_controller', 'objective_secured_by']),
+    make: (run) => hostOf('CustodesCommon.gd', {
+      objective_controller: (oid: string) => custodesObjectiveController(run.state as Dict, String(oid)),
+      objective_secured_by: (oid: string) => custodesObjectiveSecuredBy(run.state as Dict, String(oid)),
+    }),
+  },
+  // ConsolidationMove.new().select_mode(unit_id, board, context) (AI3): the 12.08 mode pick (src/rules/movetypes/fight-moves.ts)
+  // over the Fight phase's move env (engagement deps); the result as the Dictionary Godot returns.
+  'res://scripts/rules/movetypes/ConsolidationMove.gd': {
+    methods: new Set(['new']),
+    make: (run) => hostOf('ConsolidationMove.gd', {
+      new: () => hostOf('ConsolidationMove', {
+        select_mode: (uid: string, board?: Dict, context?: Dict) => ({ ...new ConsolidationMove().selectMode(fightMoveEnv(run.ctx, run.state as State), String(uid), (board ?? run.state) as Dict, context ?? {}) }),
+      }),
     }),
   },
   // OrkDetachments11e.apply_keyword_grants(player): Godot writes the BATTLELINE grants in place; here the diffs are applied.
@@ -549,10 +643,10 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   'res://scripts/codex/orks/OrkAbilities11e.gd': {
     methods: new Set(['attack_mods', 'blocks_fire_overwatch', 'cannot_take_to_skies', 'detection_range_bonus', 'dist_in', 'engine_of', 'leadership_penalty', 'move_modifier', 'shokk_boosta_active', 'used_in_battle', 'used_this_turn', 'has']),
     make: (run) => hostOf('OrkAbilities11e.gd', {
-      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822); the engine
-      // splits that into the merge_attack_mods hook, so the binding composes both.
+      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822); so does
+      // orkCombat.attackMods (Z1 enhancement fix), so the binding must not merge a second time.
       attack_mods: (a: Dict, t: Dict, w: Dict, melee: boolean, board?: Dict, bearers?: unknown[]) =>
-        orkEnh.mergeAttackMods(run.state, orkCombat.attackMods(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []), a, t, w, melee === true, board ?? {}, bearers ?? []),
+        orkCombat.attackMods(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []),
       blocks_fire_overwatch: (uid: string) => orkCombat.blocksFireOverwatch(run.state, String(uid)),
       cannot_take_to_skies: (uid: string) => orkCombat.cannotTakeToSkies(run.state, String(uid)),
       detection_range_bonus: (u: Dict) => orkCombat.detectionRangeBonus(envOf(run), u),
@@ -583,6 +677,15 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
       has: (u: Dict, slug: string, det?: unknown) => orkEnh.has(run.state, u, String(slug), det ?? ''),
     }),
   },
+  // ReactiveMove11e.group_within_objective_range(board, unit_id) (Z1, src/rules/reactive-move.ts): GRAB IT! / the
+  // reactive moves' end condition. It reads only the board / state (no engagement deps).
+  'res://scripts/rules/ReactiveMove11e.gd': {
+    methods: new Set(['group_within_objective_range', 'model_to_unit_inches']),
+    make: (run) => hostOf('ReactiveMove11e.gd', {
+      model_to_unit_inches: (m: Dict, uid: string, board?: Dict) => modelToUnitInches(m, String(uid), (board ?? run.state) as Dict),
+      group_within_objective_range: (board: Dict, uid: string) => groupWithinObjectiveRange(envOf(run) as MoveEnv, (board ?? run.state) as Dict, String(uid)),
+    }),
+  },
   // OrkCodexMovement read queries (the Ork stratagem module, src/codex/orks/stratagems/movement.ts).
   'res://scripts/stratagems/ork_codex/OrkCodexMovement.gd': {
     methods: new Set(['delicious_squigs_targets', 'is_attached_unit_engaged', 'units_engaged_with_each_other']),
@@ -594,6 +697,8 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   },
 };
 const envOf = (run: HelperRun): HookEnv => ({ ctx: run.ctx, state: run.state });
+/** A codex `board` argument: GameState.state (or an empty / missing board) is the live state; a copy board is used as is. */
+const boardOr = (run: HelperRun, board?: Dict): Dict | undefined => (board === undefined || board === null || board === run.state || Object.keys(board).length === 0 ? undefined : board);
 
 /** The `load` global: a ported helper script as a host object, anything else unsupported. */
 export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
@@ -615,7 +720,12 @@ export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
 export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
   const main: HostObject = {
     __host: 'Main',
-    getMember: (m: string) => { throw new UnsupportedScript(`main.${m} (UI)`); },
+    getMember: (m: string) => {
+      // ChargeController._refresh_ui (ChargeController.gd:1267, Z1): rebuilds the panel's unit list from the phase's
+      // queries; no game write (a setup script's redraw after it moves units).
+      if (m === 'charge_controller') return { __host: 'ChargeController', getMember: (n: string) => { throw new UnsupportedScript(`charge_controller.${n} (UI)`); }, callMethod: (n: string) => { if (n === '_refresh_ui') return null; throw new UnsupportedScript(`charge_controller.${n}() (UI)`); } } as HostObject;
+      throw new UnsupportedScript(`main.${m} (UI)`);
+    },
     callMethod: (m: string) => {
       if (m === '_recreate_unit_visuals') {
         applyTokenLoadoutStamping(run.state, run.ctx.data.loadout as LoadoutContext | undefined);
@@ -665,7 +775,7 @@ export function sceneRefsHost(tree: HostObject): HostObject {
  * Windows" loop (Z1: Window.hide() / queue_free() emit no dialog signal, so no game effect; the harness opens no
  * popup, treeHost's root.get_children() is empty).
  */
-const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
+const REDRAWS = [/\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
   /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
 
 /**
@@ -675,7 +785,8 @@ const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.
 export function onlyRedrawTreeUses(src: string): boolean {
   let rest = src.replace(MAIN_HEADER, '');
   for (const r of REDRAWS) rest = rest.replace(r, '');
-  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest) && !/\bSceneRefs\b/.test(rest);
+  // (Z5) `X.main` is a member (a helper's main(), e.g. cus11e_c5_scen.gd), not the Main header's local.
+  return !/\btree\b/.test(rest) && !/(?<!\.)\bmain\b/.test(rest) && !/\bSceneRefs\b/.test(rest);
 }
 
 const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene[ \t]*$/m;

@@ -1,0 +1,56 @@
+// The scenario harness's Game Log (Z1, test/support/scenarios/game-event-log.ts): GameEventLog._format_action over the
+// recorded action, add_player_entry for the engine's game_log events, AIPlayer's add_ai_entry for an AI submission and
+// its window uses; the classifier binds only the "at least N" waits on it (the log is a subset of Godot's).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { formatGodotLogAction, godotAiSubmissionLines, godotLogLines } from './support/scenarios/game-event-log.ts';
+import { classifyStep, eventLogClauses } from './support/scenarios/classify.ts';
+
+const state = { units: { U_A: { meta: { name: 'Deff Dread' }, models: [{ alive: true }, { alive: false }] }, U_B: { meta: { name: 'Custodian Guard' }, models: [] } } };
+
+test('GameEventLog._format_action: filtered, AI description, _log_text first where Godot prefers it, the fallbacks', () => {
+  assert.equal(formatGodotLogAction(state, { type: 'SELECT_SHOOTER', player: 1, actor_unit_id: 'U_A', _ai_description: 'x' }), '');
+  assert.equal(formatGodotLogAction(state, { type: 'SHOOT', player: 1, actor_unit_id: 'U_A', _ai_description: 'Deff Dread shoots at Custodian Guard', _log_text: 'Deff Dread → Custodian Guard: 2 hits' }), 'P1: Deff Dread → Custodian Guard: 2 hits');
+  assert.equal(formatGodotLogAction(state, { type: 'SHOOT', player: 2, actor_unit_id: 'U_A', payload: { assignments: [{ target_unit_id: 'U_B' }] } }), 'P2: Deff Dread shot at Custodian Guard');
+  assert.equal(formatGodotLogAction(state, { type: 'DEPLOY_UNIT', player: 1, unit_id: 'U_A' }), 'P1: Deployed Deff Dread (1 model)');
+  assert.equal(formatGodotLogAction(state, { type: 'END_MOVEMENT', player: 1, _ai_description: 'ignored' }), 'P1: Ended Movement Phase');
+  assert.equal(formatGodotLogAction(state, { type: 'DECLARE_CHARGE', player: 1 }), '');
+  assert.equal(formatGodotLogAction(state, { type: 'CONSOLIDATE', player: 1, unit_id: 'U_A', chosen_objective: 'obj_nml_1' }), 'P1: Deff Dread consolidated toward NML 1');
+  // A line Godot builds from what the harness does not model is left out (null), never guessed.
+  assert.equal(formatGodotLogAction(state, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_A' }), null);
+  assert.equal(formatGodotLogAction(state, { type: 'SOMETHING_ELSE', player: 2, _log_text: 'hello' }), 'P2: hello');
+  assert.equal(formatGodotLogAction(state, { type: 'SOMETHING_ELSE', player: 2 }), '');
+});
+
+test('a dispatch: the player entries, the AI window use, then the action line; a failed dispatch logs nothing', () => {
+  const events = [
+    { type: 'ai_window_decision', player: 1, windowId: 'unit_selected_to_shoot', offers: [{ stratagem_id: 's_dh', name: 'Dreadherder' }], decision: { use: true, stratagem_id: 's_dh', target_unit_id: 'U_B', context: { secondary_id: 'U_A' } } },
+    { type: 'game_log', player: 1, text: "Dreadherder — Deff Dread's attacks can re-roll hit rolls of 1" },
+    { type: 'stratagem_window_closed', player: 1, windowId: 'unit_selected_to_shoot', used: true },
+    { type: 'ai_window_decision', player: 2, windowId: 'w', offers: [{ stratagem_id: 'x', name: 'X' }], decision: { use: true, stratagem_id: 'x', target_unit_id: '' } },
+    { type: 'stratagem_window_closed', player: 2, windowId: 'w', used: false },
+  ];
+  assert.deepEqual(godotLogLines(state, { success: true, events, action: { type: 'END_SHOOTING', player: 1 } }), [
+    "P1: Dreadherder — Deff Dread's attacks can re-roll hit rolls of 1",
+    'P1: AI uses Dreadherder with Custodian Guard at Deff Dread',
+    'P1: Ended Shooting Phase',
+  ]);
+  assert.deepEqual(godotLogLines(state, { success: false, events, action: { type: 'END_SHOOTING', player: 1 } }), []);
+  assert.deepEqual(godotAiSubmissionLines({ success: true, action: { type: 'SHOOT', player: 1, _ai_description: 'Deff Dread shoots at Custodian Guard' } }), ['P1: Deff Dread shoots at Custodian Guard']);
+  assert.deepEqual(godotAiSubmissionLines({ success: true, action: { type: 'REMAIN_STATIONARY', player: 1, _ai_description: 'x' } }), []);
+});
+
+test('classifier: only the "at least N" waits on ScenarioRunner.event_log_count_containing are bound', () => {
+  const wait = (script: string, extra: Record<string, unknown> = {}) => ({ act: 'wait_for_script', script, equals: true, timeout_s: 180, ...extra });
+  const a = 'return ScenarioRunner.event_log_count_containing("Deff Dread shoots at") >= 1';
+  assert.deepEqual(eventLogClauses(wait(a)), { mode: 'all', clauses: [{ needle: 'Deff Dread shoots at', min: 1 }] });
+  const both = 'return ScenarioRunner.event_log_count_containing("Used CLOSE-RANGE DAKKA") >= 1 and ScenarioRunner.event_log_count_containing(" → ") >= 2';
+  assert.deepEqual(eventLogClauses(wait(both))?.clauses, [{ needle: 'Used CLOSE-RANGE DAKKA', min: 1 }, { needle: ' → ', min: 2 }]);
+  assert.equal(classifyStep(wait(a)).map, 'event_log_count');
+  // Not bound: a count read (an assertion), "== 0", ">= 0", a false expectation, other code around it.
+  assert.equal(eventLogClauses({ act: 'execute_script', script: 'ScenarioRunner.event_log_count_containing("X")', expect_min: 1 }), null);
+  assert.equal(eventLogClauses(wait('return ScenarioRunner.event_log_count_containing("X") == 0')), null);
+  assert.equal(eventLogClauses(wait('return ScenarioRunner.event_log_count_containing("X") >= 0')), null);
+  assert.equal(eventLogClauses(wait(a, { equals: false })), null);
+  assert.equal(eventLogClauses(wait(`${a} or true`)), null);
+});
