@@ -1683,7 +1683,7 @@
   "cut": {
    "index": 5,
    "act": "execute_script",
-   "why": "UI script (reaches JSON, AIDecisionMaker), mutates"
+   "why": "UI script (reaches AIDecisionMaker), mutates"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
@@ -18063,10 +18063,21 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 31,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -18083,13 +18094,167 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description): the C3 Caladius joins P2",
+    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Grav-Assault Force\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar txt := StateSerializer._decompress_json(FileAccess.get_file_as_string(\"res://tests/saves/cus11e_c3_custodes_active.w40ksave\"))\nvar save = JSON.parse_string(txt)\nvar gs = save.get(\"game_state\", save)\nvar cal: Dictionary = gs[\"units\"][\"U_CALADIUS_GRAV-TANK_E\"].duplicate(true)\ncal[\"owner\"] = 2\ncal[\"flags\"] = {}\ncal[\"models\"][0][\"position\"] = {\"x\": 320.0, \"y\": 1800.0}\nGameState.state.units[\"U_CALADIUS_GRAV-TANK_E\"] = cal\ntree.current_scene._recreate_unit_visuals()\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nreturn \"%d %d\" % [D.invuln_save(cal, false), D.invuln_save(cal, true)]",
+    "equals": "4 0",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(42)",
+    "_i": 4
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 5,
+    "unit_id": "U_MEK_GUNZ_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 6
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 7,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 8
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 9,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_MEK_GUNZ_A",
+    "_i": 11
+   },
+   {
+    "act": "quick_assign",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CALADIUS_GRAV-TANK_E"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 14
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 15,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 18
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 20
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 22
+   },
+   {
+    "act": "saves_done",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Smasha Gun (AP-3) save block rolled against the 4+ invulnerable save, not the 5+ armour",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")).begins_with(\"save\"):\n\t\tprint(\"[cus11e flare] save block: threshold=\", d.get(\"threshold\", \"\"), \" invuln=\", d.get(\"using_invuln\", false), \" ap=\", d.get(\"ap\", 0))\n\t\tif bool(d.get(\"using_invuln\", false)) and str(d.get(\"threshold\", \"\")) == \"4+\":\n\t\t\treturn true\nreturn false",
+    "equals": true,
+    "_i": 29
+   },
+   {
+    "act": "game_log_tab",
+    "_i": 31,
+    "tab": "dice",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 32
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches StateSerializer, FileAccess, JSON, tree, load), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_det_guardians_of_the_throne",

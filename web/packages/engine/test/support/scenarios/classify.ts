@@ -38,7 +38,11 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
   // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
   DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
-  FileAccess: new Set(['open', 'READ']),
+  FileAccess: new Set(['open', 'READ', 'get_file_as_string']),
+  // A test save read as Godot reads it (Z4: cus11e_det_grav_assault_force copies a unit from another fixture):
+  // FileAccess.get_file_as_string(res://tests/saves/*.w40ksave) -> StateSerializer._decompress_json -> JSON.parse_string.
+  StateSerializer: new Set(['_decompress_json']),
+  JSON: new Set(['parse_string']),
   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
   AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset']),
   // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
