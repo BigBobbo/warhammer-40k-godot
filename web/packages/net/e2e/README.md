@@ -108,3 +108,17 @@ First runs, Orks vs Custodes (`--bundle replay-extra/g68_cvo_purge_the_foe_vs_pu
   - a desktop pile-in that moves two models by different amounts (g83 seq 485) is not one drag:
     board gap (Z2);
   - CONTINUE_SEQUENCE at a staged hit pause is a policy loop.
+- **Both Orks vs Custodes recordings to the end (2026-12-23, af7dc076c, with Z2 3022349c and AI4 5b51f851f
+  merged, no patches):**
+  - g68 Custodes human P1: 11/11, round 5, 498 results.
+  - g70 Custodes human P2: 11/11, round 5, 777–820 results; Unleash the Lions used at R3.
+  - g83: 12/12.
+  - All with 0 desyncs, reload and SQLite restart.
+- Room rules these runs needed (room-decisions tests), for the copied Godot defect Y6-7 (a fighter selected
+  in the Consolidate step):
+  - an AI seat's decision the engine offers it nothing for passes the turn to the seat that is offered;
+  - a human seat's open (modal) decision goes before an AI seat's.
+- Open:
+  - board gaps (Z2): Deep Strike set-up for a Strategic-Reserves unit with Deep Strike (the AI's P2-80);
+    PERFORM_SECONDARY_ACTION for a unit that cannot shoot;
+  - runner: one uniform one-model pile-in (g70 R5 seq 642) finds no legal spot along the AI's line.
