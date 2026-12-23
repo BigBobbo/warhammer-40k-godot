@@ -182,6 +182,7 @@ export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; claus
   if (clauses.some((c) => c.min < 1)) return null;
   return { mode: 'all', clauses };
 }
+const CAMERA_FRAME = /^var m = tree\.root\.get_node\("Main"\)\nvar focus := Vector2\(-?[\d.]+, -?[\d.]+\)\nvar z := [\d.]+\nvar vp: Vector2 = m\.get_viewport\(\)\.get_visible_rect\(\)\.size\nm\.camera\.position = focus\nm\.camera\.zoom = Vector2\(z, z\)\nm\.view_zoom = z\nm\.view_offset = focus - vp \/ \(2\.0 \* z\)\nm\.update_view_transform\(\)\nreturn true$/;
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
   'var n = 0\nfor w in tree.root.find_children("*", "AcceptDialog", true, false):\n\tif w.visible and w.get_script() != null and str(w.get_script().resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tw._on_decline_pressed()\n\t\tn += 1\nreturn n': 'count',
@@ -324,6 +325,9 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (sp) return { what: 'AIPlayer speed preset', map: 'ai_speed_preset', args: { preset: Number(sp[1]) } };
   // Hides every popup Window (setup privilege before a screenshot): no game effect.
   if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
+  // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
+  // drag_board / click coordinates are board px, so later steps do not depend on it.
+  if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
   const sg = suggestionRead(src);
   if (sg) return { what: `AI suggestion card read (${String(sg.read)})`, map: 'suggest_read', args: sg };
   const fd = fightDockScript(src.replace(HELPER_PREAMBLE, ''));

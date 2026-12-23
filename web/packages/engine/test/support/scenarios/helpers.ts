@@ -43,7 +43,10 @@ import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesM
 import { ignoresMovePenalties as custodesIgnoresMovePenalties } from '../../../src/codex/custodes/stratagems/movement.ts';
 import { meleeLethalHits as custodesMeleeLethalHits } from '../../../src/codex/custodes/stratagems/fight.ts';
 import { isReadied as custodesIsReadied } from '../../../src/codex/custodes/katah.ts';
-import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot } from '../../../src/effects/query.ts';
+import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot, hasEffectFallBackAndCharge, hasEffectFallBackAndShoot } from '../../../src/effects/query.ts';
+import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
+import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
+import { fightMoveEnv } from '../../../src/phases/fight/preview.ts';
 import { UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 
@@ -301,11 +304,13 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
  * ported groups (src/codex/custodes/stratagems), each the façade CustodesCodex11e.gd has, and its HIT_ / WOUND_ bits.
  * `board` arguments (GameState.state) are the live state the env carries.
  */
-const CUSTODES_CODEX_METHODS = ['pile_in_inches', 'modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties'];
+const CUSTODES_CODEX_METHODS = ['pile_in_inches', 'modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties', 'grants'];
 const CUSTODES_CODEX_CONSTANTS: { readonly [n: string]: number } = { HIT_REROLL_ONES: CustodesCodex.HIT_REROLL_ONES, HIT_PLUS_ONE: CustodesCodex.HIT_PLUS_ONE, HIT_MINUS_ONE: CustodesCodex.HIT_MINUS_ONE, WOUND_PLUS_ONE: CustodesCodex.WOUND_PLUS_ONE, WOUND_MINUS_ONE: CustodesCodex.WOUND_MINUS_ONE };
 function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
   const env = () => ({ ctx: run.ctx, state: run.state as Dict });
   const methods: { [m: string]: Fn } = {
+    // grants(unit, what) (AI3): the turn-long stratagem grants (GroupMovement.grants / GroupShooting.grants_ranged_assault).
+    grants: (u: Dict, what: string) => CustodesCodex.grants(u, String(what)),
     // modify_ap(ap, attacker, target) -> GroupShooting.modify_ap (the attacker is unused there)
     modify_ap: (ap: number, _attacker: Dict, target: Dict) => custodesModifyAp(env(), Math.trunc(Number(ap)), target),
     hit_roll_effects: (attacker: Dict, target: Dict, melee: boolean) => CustodesCodex.hitRollEffects(env(), attacker, target, !!melee),
@@ -544,10 +549,31 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   },
   // EffectPrimitives.has_effect_advance_and_charge / _shoot(unit): the effect flags plus the codex grants (src/effects/query.ts).
   'res://autoloads/EffectPrimitives.gd': {
-    methods: new Set(['has_effect_advance_and_charge', 'has_effect_advance_and_shoot']),
+    methods: new Set(['has_effect_advance_and_charge', 'has_effect_advance_and_shoot', 'has_effect_fall_back_and_shoot', 'has_effect_fall_back_and_charge']),
     make: (run) => hostOf('EffectPrimitives.gd', {
+      has_effect_fall_back_and_charge: (u: Dict) => hasEffectFallBackAndCharge(u, { ctx: run.ctx, state: run.state as Dict }),
+      has_effect_fall_back_and_shoot: (u: Dict) => hasEffectFallBackAndShoot(u, { ctx: run.ctx, state: run.state as Dict }),
       has_effect_advance_and_charge: (u: Dict) => hasEffectAdvanceAndCharge(u, { ctx: run.ctx, state: run.state as Dict }),
       has_effect_advance_and_shoot: (u: Dict) => hasEffectAdvanceAndShoot(u, { ctx: run.ctx, state: run.state as Dict }),
+    }),
+  },
+  // CustodesCommon.objective_controller / objective_secured_by(obj_id) (AI3): MissionManager's control state and
+  // is_objective_secured, read off the game state (src/codex/custodes/stratagems/common.ts).
+  'res://scripts/codex/custodes/CustodesCommon.gd': {
+    methods: new Set(['objective_controller', 'objective_secured_by']),
+    make: (run) => hostOf('CustodesCommon.gd', {
+      objective_controller: (oid: string) => custodesObjectiveController(run.state as Dict, String(oid)),
+      objective_secured_by: (oid: string) => custodesObjectiveSecuredBy(run.state as Dict, String(oid)),
+    }),
+  },
+  // ConsolidationMove.new().select_mode(unit_id, board, context) (AI3): the 12.08 mode pick (src/rules/movetypes/fight-moves.ts)
+  // over the Fight phase's move env (engagement deps); the result as the Dictionary Godot returns.
+  'res://scripts/rules/movetypes/ConsolidationMove.gd': {
+    methods: new Set(['new']),
+    make: (run) => hostOf('ConsolidationMove.gd', {
+      new: () => hostOf('ConsolidationMove', {
+        select_mode: (uid: string, board?: Dict, context?: Dict) => ({ ...new ConsolidationMove().selectMode(fightMoveEnv(run.ctx, run.state as State), String(uid), (board ?? run.state) as Dict, context ?? {}) }),
+      }),
     }),
   },
   // OrkDetachments11e.apply_keyword_grants(player): Godot writes the BATTLELINE grants in place; here the diffs are applied.

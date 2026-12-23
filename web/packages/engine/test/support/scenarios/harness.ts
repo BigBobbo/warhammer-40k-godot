@@ -80,7 +80,7 @@ import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
-import { add, dist, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
+import { add, dist, divS, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
 import type { V } from '../../../src/compat/f32.ts';
 import { modelDistancePxState } from '../../../src/rules/state-geometry.ts';
 import { clampDragToBudget } from '../../../src/preview/movement.ts';
@@ -1293,6 +1293,7 @@ export class ScenarioRun {
   private dragBoard(s: ScenarioStep): StepOutcome {
     const ph = Number(this.state.meta.phase);
     if (ph === Phase.FIGHT && this.sweepingDialog() !== null) return this.dragSweeping(s);
+    if (ph === Phase.SHOOTING && Object.keys((((this.state.phase_state ?? {}) as Dict).shooting as Dict | undefined)?._ork11e_followup ?? {}).length > 0) return this.dragOrkReactiveMove(s);
     if (ph !== Phase.MOVEMENT) throw new UnsupportedScript(`drag_board in phase ${ph} (only MovementController's group drag is emulated)`);
     if (s.shift) throw new UnsupportedScript('drag_board with Shift (MovementController drag-box selection)');
     if (Array.isArray(s.keys) && s.keys.length > 0) throw new UnsupportedScript('drag_board with mid-drag keys');
@@ -1965,6 +1966,45 @@ export class ScenarioRun {
     sw.current.set(key, pos);
     this.ctx.logger.info(`[scenario harness] Sweeping Advance drag ${what} -> (${pos.x}, ${pos.y})`);
     return { status: 'pass' };
+  }
+
+  /**
+   * drag_board during a human's Codex: Orks (11e) reactive move in the Shooting phase (GRAB IT / GOADED INTO ACTION /
+   * the Custodes reactive moves on the same panel): ShootingController._input -> _ork11e_handle_move_input. Only the
+   * left press and release count (motion is ignored): the press is "on the unit" when one of the move's origin models
+   * stands within its base radius + 4 px of it; the release sends ORK11E_REACTIVE_MOVE_STAGE {player, payload:
+   * {translation}}: the current translation + the drag vector (on the unit), else the release point minus the origin
+   * centroid. A refusal is a toast. Not modelled: Shift / keys, a press or release over a GUI control
+   * (gui_get_hovered_control), networked play.
+   */
+  private dragOrkReactiveMove(s: ScenarioStep): StepOutcome {
+    if (s.shift) throw new UnsupportedScript('drag_board with Shift during an Orks reactive move');
+    if (Array.isArray(s.keys) && s.keys.length > 0) throw new UnsupportedScript('drag_board with mid-drag keys during an Orks reactive move');
+    if (this.ctx.seats.networked) throw new UnsupportedScript('drag_board in networked play');
+    const fu = (((this.state.phase_state ?? {}) as Dict).shooting as Dict)._ork11e_followup as Dict;
+    const start = vec(Number(s.from_x), Number(s.from_y));
+    const end = vec(Number(s.to_x), Number(s.to_y));
+    const origin = (fu.origin ?? {}) as { [k: string]: { x: number; y: number } };
+    const units = (this.state.units ?? {}) as Dict;
+    let onUnit = false;
+    for (const key of Object.keys(origin)) {
+      const cut = key.lastIndexOf(':');
+      const m = (((units[key.slice(0, cut)]?.models ?? []) as Dict[])[Number(key.slice(cut + 1))] ?? {}) as Dict;
+      const mp = m.position;
+      if (mp === null || mp === undefined || typeof mp !== 'object') continue;
+      if (dist(vec(Number(mp.x), Number(mp.y)), start) <= baseRadiusPx(Number(m.base_mm ?? 32)) + 4.0) { onUnit = true; break; }
+    }
+    const cur = (fu.translation ?? { x: 0, y: 0 }) as { x: number; y: number };
+    let t: V;
+    if (onUnit) t = add(vec(cur.x, cur.y), sub(end, start));
+    else {
+      const keys = Object.keys(origin);
+      let c = vec(0, 0);
+      for (const k of keys) c = add(c, vec(origin[k].x, origin[k].y));
+      if (keys.length > 0) c = divS(c, keys.length);
+      t = sub(end, c);
+    }
+    return this.clickDispatch({ type: 'ORK11E_REACTIVE_MOVE_STAGE', player: Number(fu.player ?? 0), payload: { translation: { x: t.x, y: t.y } } }, String(fu.unit_id ?? ''));
   }
 
   /**
