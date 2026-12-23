@@ -25,11 +25,6 @@
    "at": 10,
    "cause": "Godot scenario defect (listed in 40k/tests/scenarios/_known_failures.txt; Z1 re-ran run_scenarios.sh: Godot fails identically, 'step 10/32 execute_script FAIL script[MissionManager.objective_control_state[\"obj_center\"]]: expected 2.0, got 1', 26 passed / 7 failed): both engines keep obj_center with player 1 after check_all_objectives; owner: scenario author"
   },
-  "ork11e_enh_dreadherder": {
-   "outcome": "fail",
-   "at": 83,
-   "cause": "Orks merge_attack_mods not registered: OrkEnhancements11e.merge_attack_mods (Dreadherder re-roll hit 1s) never reaches the attack path (attack/faction.ts ork11eAbMods); reported to Z1"
-  },
   "tier1_visual_polish": {
    "outcome": "unsupported",
    "at": 4,

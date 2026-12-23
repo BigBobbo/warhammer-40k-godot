@@ -56,5 +56,7 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
       if (r.outcome === 'pass') pass++;
     });
   }
-  assert.ok(pass >= 266, `${pass} scenarios pass`);
+  // 265 (was 266): iss064e_decoy_prompt_11e's pass was false. Its objective_control_state read was dropped as UI; it
+  // now plays and fails at step 10 exactly as Godot does (expected-y6.json: Godot scenario defect, _known_failures.txt).
+  assert.ok(pass >= 265, `${pass} scenarios pass`);
 });

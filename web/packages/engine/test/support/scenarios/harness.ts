@@ -370,6 +370,14 @@ export class ScenarioRun {
       initializeDispositions11e(this.ctx, state, new Tx(state), 'take_and_hold', 'take_and_hold');
       if (had) meta.dispositions_11e = before;
       else delete meta.dispositions_11e;
+      // The same _ready's initialize_mission -> _setup_objectives_for_deployment leaves objective_control_state
+      // {obj.id: 0} for every objective (MissionManager.gd:252-257); the save's load does not touch it. Only that
+      // map is carried over (a script reading .get(id, -1) sees 0, as in Godot): the init runs on a copy.
+      const boot = structuredClone(state);
+      initializeMission(this.ctx, boot, new Tx(boot), 'take_and_hold');
+      const control = structuredClone(missionState(boot).objective_control_state ?? {});
+      this.ctx.logger.info(`[scenario harness] no mission_manager section: MissionManager boot objective_control_state ${JSON.stringify(control)}`);
+      state.mission_manager = { objective_control_state: control };
     }
     const entered = startPhase(this.ctx, state).events;
     this.applyKatah(entered);

@@ -9500,6 +9500,11 @@
     "index": 30,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -9623,9 +9628,9 @@
    }
   ],
   "cut": {
-   "index": 31,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 33,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -26684,7 +26689,13 @@
   "status": "prefix",
   "keptSteps": 10,
   "asserts": 7,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -26768,7 +26779,7 @@
    }
   ],
   "cut": {
-   "index": 11,
+   "index": 12,
    "act": "execute_script",
    "why": "UI script (reaches tree), mutates"
   }
@@ -27778,6 +27789,11 @@
     "index": 18,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -27869,7 +27885,7 @@
    }
   ],
   "cut": {
-   "index": 19,
+   "index": 20,
    "act": "execute_script",
    "why": "UI script (reaches tree), mutates"
   }
@@ -28116,8 +28132,8 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 16,
+  "status": "converted",
+  "keptSteps": 23,
   "asserts": 1,
   "dropped": [
    {
@@ -28167,6 +28183,26 @@
    },
    {
     "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 37,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 38,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    }
@@ -28252,13 +28288,44 @@
     "act": "select_fighter",
     "_i": 20,
     "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 30,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 31,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 32
+   },
+   {
+    "act": "fight_dock",
+    "_i": 33,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 34
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 35,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 36
    }
-  ],
-  "cut": {
-   "index": 27,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "fight_ff_opponent_remaining_visible_11e",
@@ -28600,14 +28667,49 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 6,
   "dropped": [
    {
     "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches Engine)"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches Engine)"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches Engine)"
+   },
+   {
+    "index": 32,
+    "act": "execute_script",
+    "why": "UI script (reaches Engine)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches Engine)"
    }
   ],
   "steps": [
@@ -28738,13 +28840,56 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 17
+   },
+   {
+    "act": "aad_back",
+    "_i": 23,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/BackToSelectionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the CONTROL: a Boy gets round the back and engages the Champion (0.29\"). Nothing else on the board moves — only the Champion's own reach changes.",
+    "script": "var GS = GameState.state\nvar ms = GS[\"units\"][\"U_BOYZ_E\"][\"models\"]\nfor i in range(ms.size()):\n\tif ms[i].get(\"alive\", true) and float(ms[i][\"position\"][\"y\"]) > 10000.0:\n\t\tms[i][\"position\"] = {\"x\": 1266.0, \"y\": 860.0}\n\t\treturn \"U_BOYZ_E#%d moved behind the Champion\" % i\nreturn \"no spare Boy\"",
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Champion is now engaged — and RulesEngine says so for HIS component, with no change to the Guard's",
+    "script": "var GS = GameState.state\nvar g = RulesEngine.get_eligible_melee_model_indices(GS[\"units\"][\"U_CUSTODIAN_GUARD_B\"], GS)\nvar c = RulesEngine.get_eligible_melee_model_indices(GS[\"units\"][\"U_BLADE_CHAMPION_A\"], GS)\nreturn \"guard=%d champ=%d\" % [g.size(), c.size()]",
+    "equals": "guard=3 champ=1",
+    "_i": 26
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_FIGHTER",
+     "unit_id": "U_CUSTODIAN_GUARD_B",
+     "player": 1
+    },
+    "_i": 27
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLINE_EPIC_CHALLENGE",
+     "unit_id": "U_CUSTODIAN_GUARD_B",
+     "player": 1
+    },
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 29
    }
-  ],
-  "cut": {
-   "index": 19,
-   "act": "execute_script",
-   "why": "UI script (reaches Engine), mutates"
-  }
+  ]
  },
  {
   "id": "fight_loadout_groups_split_11e",
@@ -29427,6 +29572,11 @@
     "index": 19,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches Engine)"
    }
   ],
   "steps": [
@@ -29561,7 +29711,7 @@
    }
   ],
   "cut": {
-   "index": 20,
+   "index": 22,
    "act": "execute_script",
    "why": "UI script (reaches Engine), mutates"
   }
@@ -31850,9 +32000,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 12,
   "dropped": [
    {
     "index": 5,
@@ -31878,6 +32028,16 @@
     "index": 20,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -31980,13 +32140,48 @@
     "property": "heroic_intervention_player",
     "equals": 1,
     "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "USE_HEROIC_INTERVENTION",
+     "unit_id": "U_BLADE_CHAMPION_A",
+     "player": 1
+    },
+    "comment": "server-side gate: even a stale dialog or a remote client cannot push the attached leader through",
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 24
+   },
+   {
+    "act": "expect_action_result",
+    "path": "error",
+    "equals": "Attached CHARACTERs counter-charge with their unit, not on their own",
+    "comment": "and the rejection names the rule, not a generic 'Action not allowed'",
+    "_i": 25
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 26,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "comment": "declining still completes the Charge phase the window was holding open (_hi_pending_phase_complete)",
+    "_i": 29
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "hi_examine_board_no_autodecline_11e",
@@ -53203,6 +53398,21 @@
     "index": 9,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -53285,9 +53495,9 @@
    }
   ],
   "cut": {
-   "index": 17,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 21,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -53975,9 +54185,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 9,
   "dropped": [
    {
     "index": 15,
@@ -53991,6 +54201,16 @@
    },
    {
     "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 27,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -54128,13 +54348,77 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 24
+   },
+   {
+    "act": "aad_all",
+    "_i": 28,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 29,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 32
+   },
+   {
+    "act": "fight_dock",
+    "_i": 33,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 34
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 35,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BEAST_SNAGGA_BOYZ_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar ctx = []\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY:\n\t\tctx.append([str(d.get(\"context\", \"\")), str(d.get(\"weapon\", \"\")), str(d.get(\"ap\", \"\"))])\nprint(\"[O34 big hunt] dice log: \", ctx)\nreturn ctx.size()",
+    "multiline": true,
+    "expect_min": 1,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar w := \"\"\nvar ok := 0\nfor d in p.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY:\n\t\tcontinue\n\tvar c := str(d.get(\"context\", \"\"))\n\tif c == \"hit_roll_melee\":\n\t\tw = str(d.get(\"weapon\", \"\"))\n\telif \"save\" in c and d.has(\"ap\") and w != \"\":\n\t\tvar base := int(str(RulesEngine.get_weapon_profile(w, GameState.state).get(\"ap\", \"0\")))\n\t\tif int(d.ap) == base - 1:\n\t\t\tok += 1\nreturn ok",
+    "multiline": true,
+    "expect_min": 1,
+    "comment": "a melee save roll at the weapon's AP improved by 1 (vs the VEHICLE)",
+    "_i": 39
    }
-  ],
-  "cut": {
-   "index": 26,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_det_dread_mob",
@@ -56376,14 +56660,29 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 6,
+  "status": "converted",
+  "keptSteps": 7,
   "asserts": 2,
   "dropped": [
    {
     "index": 5,
     "act": "hover_unit",
     "why": "hover_unit"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 9,
+    "act": "hover_unit",
+    "why": "hover_unit"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -56420,13 +56719,13 @@
     "act": "wait_seconds",
     "seconds": 1.2,
     "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 10
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_blitzboss",
@@ -56724,7 +57023,13 @@
   "status": "prefix",
   "keptSteps": 7,
   "asserts": 4,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -56771,9 +57076,9 @@
    }
   ],
   "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 9,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -58177,6 +58482,21 @@
     "index": 7,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -58227,9 +58547,9 @@
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 13,
+   "act": "click_item_list",
+   "why": "click_item_list"
   }
  },
  {
@@ -58724,6 +59044,16 @@
     "index": 5,
     "act": "execute_script",
     "why": "UI script (reaches load)"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -58772,9 +59102,9 @@
    }
   ],
   "cut": {
-   "index": 8,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 11,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -72651,10 +72981,41 @@
    "disable_ai": true
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 9,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -72682,13 +73043,30 @@
     "act": "expect_phase",
     "equals": 6,
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({\"name\": \"Scouts 6\\\"\", \"type\": \"Core\"})\nGameState.state.units.U_WITCHSEEKERS_D.meta.abilities.append({\"name\": \"Scouts 6\\\"\", \"type\": \"Core\"})\nGameState.set_active_player(1)\nreturn GameState.get_scout_units_for_player(1).size()",
+    "equals": 2,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 10
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 11
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 12
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "scout_unit_list_selection_enables_drag",
@@ -73157,7 +73535,7 @@
    "disable_ai": true
   },
   "phase": 8,
-  "status": "prefix",
+  "status": "converted",
   "keptSteps": 5,
   "asserts": 2,
   "dropped": [
@@ -73170,6 +73548,31 @@
     "index": 6,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -73202,12 +73605,7 @@
     "seconds": 0.5,
     "_i": 5
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "shooting_phase_banner_icon",
@@ -76460,13 +76858,18 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 2,
+  "keptSteps": 10,
+  "asserts": 4,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches Allocation)"
    }
   ],
   "steps": [
@@ -76513,12 +76916,28 @@
     "comment": "Relic Shield: the Captain has 6 W (5 +1)",
     "equals": 6,
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var u = GameState.get_unit(\"U_VANGUARD_VETERAN_SQUAD_WITH_JUMP_PACKS_A\")\nvar n := 0\nfor m in u.models:\n\tif RulesEngine._get_model_effective_invuln(m, u, int(m.get(\"invuln\", 0))) == 5:\n\t\tn += 1\nreturn n",
+    "comment": "Combat Shield: every Vanguard Veteran has a 5+ invulnerable save",
+    "equals": 5,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var names := []\nfor mid in RulesEngine.get_unit_weapons(\"U_LAND_RAIDER_A\", GameState.state):\n\tfor wid in RulesEngine.get_unit_weapons(\"U_LAND_RAIDER_A\", GameState.state)[mid]:\n\t\tnames.append(str(wid))\nnames.sort()\nprint(\"[sm11e-m4a] land raider weapons \", names)\nreturn \"multi_melta_ranged\" in names or \"hunter_killer_missile_ranged\" in names",
+    "comment": "default kit: the Land Raider fires its printed loadout, not every option",
+    "equals": false,
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 9,
+   "index": 12,
    "act": "execute_script",
-   "why": "UI script (reaches Allocation), mutates"
+   "why": "UI script (reaches tree), no expectation (side effect)"
   }
  },
  {

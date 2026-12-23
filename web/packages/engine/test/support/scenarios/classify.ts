@@ -17,7 +17,7 @@
 // A scenario's converted steps are its prefix up to the first `cut`.
 
 import { assignsNonLocal, BUILTIN_NAMES, freeNames, parseScript, UnsupportedScript } from './gdscript.ts';
-import type { ParsedScript } from './gdscript.ts';
+import type { Expr, ParsedScript, Stmt } from './gdscript.ts';
 import { hasExpectation } from './harness.ts';
 import { onlyRedrawTreeUses, portableHelperScript } from './helpers.ts';
 import type { Scenario, ScenarioStep } from './harness.ts';
@@ -363,11 +363,72 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   return r('cut', s.act);
 }
 
+/** Array / Dictionary methods that change only the container they are called on. */
+const CONTAINER_MUTATORS = new Set(['append', 'append_array', 'push_back', 'push_front', 'pop_back', 'pop_front', 'pop_at', 'insert', 'erase', 'remove_at', 'resize', 'fill', 'sort', 'sort_custom', 'shuffle', 'reverse', 'merge', 'clear']);
+
+/**
+ * The member names a snippet uses, less container mutators called on its OWN containers: a local whose value is
+ * an array / dictionary literal the snippet built (`var q = [tree.root]`, `var out = []`) and that is only ever
+ * re-assigned literals. `q.pop_front()` / `found.append(t)` there change nothing outside the snippet, so a pure UI
+ * walk (a Label tree search, an ItemList read) is a read, not a "mutates" cut. The same method on anything else
+ * (a node, a game dictionary, a local alias of one) still counts.
+ */
+export function gameMembers(parsed: ParsedScript): Set<string> {
+  const out = new Set<string>();
+  const literal = (e: Expr | null): boolean => e !== null && (e.k === 'arr' || e.k === 'dict');
+  const fresh = new Set<string>();
+  const stale = new Set<string>();
+  const scan = (ss: Stmt[]): void => {
+    for (const st of ss) {
+      if (st.k === 'var') (literal(st.e) ? fresh : stale).add(st.n);
+      else if (st.k === 'assign' && st.target.k === 'name' && !literal(st.e)) stale.add(st.target.n);
+      else if (st.k === 'if') st.branches.forEach(([, b]) => scan(b));
+      else if (st.k === 'for') { stale.add(st.n); scan(st.body); }
+      else if (st.k === 'while') scan(st.body);
+    }
+  };
+  scan(parsed.body);
+  const own = (n: string): boolean => fresh.has(n) && !stale.has(n);
+  const walkE = (e: Expr): void => {
+    switch (e.k) {
+      case 'arr': e.items.forEach(walkE); return;
+      case 'dict': e.items.forEach(([a, b]) => { walkE(a); walkE(b); }); return;
+      case 'attr': out.add(e.n); walkE(e.o); return;
+      case 'idx': walkE(e.o); walkE(e.i); return;
+      case 'call':
+        if (e.f.k === 'attr' && e.f.o.k === 'name' && own(e.f.o.n) && CONTAINER_MUTATORS.has(e.f.n)) { /* its own container */ } else walkE(e.f);
+        e.args.forEach(walkE);
+        return;
+      case 'un': walkE(e.a); return;
+      case 'bin': walkE(e.a); walkE(e.b); return;
+      case 'tern': walkE(e.c); walkE(e.a); walkE(e.b); return;
+      case 'lambda': walkS(e.body); return;
+      default: return;
+    }
+  };
+  const walkS = (ss: Stmt[]): void => {
+    for (const st of ss) {
+      switch (st.k) {
+        case 'var': if (st.e) walkE(st.e); break;
+        case 'assign': walkE(st.target); walkE(st.e); break;
+        case 'expr': walkE(st.e); break;
+        case 'return': if (st.e) walkE(st.e); break;
+        case 'if': st.branches.forEach(([c, b]) => { if (c) walkE(c); walkS(b); }); break;
+        case 'for': walkE(st.e); walkS(st.body); break;
+        case 'while': walkE(st.c); walkS(st.body); break;
+        default: break;
+      }
+    }
+  };
+  walkS(parsed.body);
+  return out;
+}
+
 function scriptUi(s: ScenarioStep, why: string, parsed: ParsedScript | null, members: Set<string> = new Set()): ClassifiedStep & { index: -1 } {
   // Unparseable snippets are never trusted to be read-only; nor is a scenario helper script
   // (res://tests/helpers/*.gd) the engine does not run: its setup() etc. write the game.
   const helper = /\bload\(\s*"res:\/\/tests\/helpers\//.test(String(s.script ?? ''));
-  const mutates = parsed === null || helper || [...members].some((m) => MUTATOR.test(m)) || assignsNonLocal(parsed);
+  const mutates = parsed === null || helper || [...(parsed !== null ? gameMembers(parsed) : members)].some((m) => MUTATOR.test(m)) || assignsNonLocal(parsed);
   if (hasExpectation(s) && !mutates) return { index: -1, cls: 'ui_read', why: `UI script (${why})` };
   return { index: -1, cls: 'cut', why: `UI script (${why})${!hasExpectation(s) ? ', no expectation (side effect)' : parsed === null ? ', not parseable' : ', mutates'}` };
 }
