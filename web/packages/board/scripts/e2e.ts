@@ -765,6 +765,39 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `a tap on Custodian Guard Beta uses IMPENETRABLE BASTION (CP ${cp0} -> ${used.cp}): its objective NML 2 is secured (flag ${JSON.stringify(used.flag)})`);
   }
 
+  // Phase 5: VICTORY BEFORE DEATH (Grav-Assault Force) — the unit_destroyed card for a Custodes unit killed while it held an
+  // objective: that objective is secured. Godot save cus11e_vbd_pretrigger (Z4: built in Godot by
+  // tests/helpers/gen_cus11e_vbd_fixture.gd from test_custodes_codex_other _section_vbd): the Caladius (1 W, Sv 7) on
+  // HOME 2. Setup (not under test): the Gretchin shoot it (seed 1 kills).
+  {
+    await page.goto(`${url}?save=cus11e_vbd_pretrigger&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const shot = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: 'U_GRETCHIN_C' });
+      decl();
+      const ok = ui.run({ type: 'SHOOT', actor_unit_id: 'U_GRETCHIN_C', payload: { assignments: F.shootingAssignActions(s.ctx, s.state, 'U_GRETCHIN_C', 'U_CALADIUS_A').map((a: any) => a.payload) } });
+      decl();
+      return { ok, saves: ui.available().actions.some((a: any) => a.type === 'APPLY_SAVES') };
+    });
+    check(shot.ok && shot.saves, `setup: the Gretchin shot the Caladius; P2 owes the saves (${JSON.stringify(shot)})`);
+    // P2 rolls the saves (the board's engine-allocation button), the Caladius dies on HOME 2
+    await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
+    const dead = await page.evaluate(() => { const s = (window as any).__board.session; return { alive: s.state.units.U_CALADIUS_A.models.filter((m: any) => m.alive !== false).length, w: (window as any).__board.F.pendingWindow(s.state) }; });
+    check(dead.alive === 0 && dead.w?.windowId === 'unit_destroyed' && dead.w?.player === 2, `the saves fail: the Caladius is destroyed; P2's unit_destroyed window (${dead.w?.windowId})`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ac_grav_assault_force_victory_before_death"]');
+    check((await card.count()) > 0 && (await card.first().getAttribute('data-target')) === 'U_CALADIUS_A', 'the window offers VICTORY BEFORE DEATH on the destroyed Caladius');
+    await page.screenshot({ path: join(out, `board-p5-cus-victory-before-death${SFX}.png`), fullPage: true });
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+    await card.first().click();
+    const used = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['2'].cp), sticky: s.state.mission_manager?.sticky_objectives?.obj_home_2 ?? null, win: !!(window as any).__board.F.pendingWindow(s.state) }; });
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /victory_before_death/.test(String(used.last.stratagem_id)) && used.cp === cp0 - 1 && used.sticky?.player === 2 && !used.win,
+      `VICTORY BEFORE DEATH used (CP ${cp0} -> ${used.cp}): HOME 2 is secured by P2 (${JSON.stringify(used.sticky)})`);
+  }
+
   // Phase 5: Z4 U3 — a card whose secondary is an OBJECTIVE is answered by a tap on the marker (the board rings the
   // markers it can answer). The codex hooks spell the objective three ways; one SM save each:
   for (const [save, sid, obj, sec] of [
