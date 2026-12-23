@@ -6,7 +6,7 @@ export type { LuckSummary } from './adapt.ts';
 export { loadRootFile, browserGunzip } from './load.ts';
 export type { LoadedRoot, Gunzip } from './load.ts';
 export type { WhatIfView, OptionRow, Diff, Range, UnitRisk } from './adapt.ts';
-export { describeAction, stateAfter, legalIn, whereOf, nextOptionId, defaultLabel, BASELINE } from './options.ts';
+export { describeAction, describeActions, stateAfter, legalIn, whereOf, nextOptionId, defaultLabel, BASELINE } from './options.ts';
 export type { Legal, Replayed } from './options.ts';
 export { stateSource, recordedSource, recordGame } from './sources.ts';
 export type { RootSource, TimelinePoint, RecordedGame } from './sources.ts';

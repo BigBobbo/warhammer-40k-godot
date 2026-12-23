@@ -5,7 +5,7 @@
 import type { Action } from '@w40k/engine/core';
 import type { Choice } from '@w40k/sim';
 import type { Diff, OptionRow, WhatIfView } from './adapt.ts';
-import { describeAction } from './options.ts';
+import { describeAction, describeActions } from './options.ts';
 import { actionKind, KIND_LABEL, KIND_ORDER, mentionsUnit } from './board.ts';
 import type { ActionKind } from './board.ts';
 import type { RunSettings } from './session.ts';
@@ -42,7 +42,7 @@ ${canLuck ? `<button class="btn ghost small" data-wi="luck" id="whatif-luck-run"
 
 function actionLines(actions: readonly Action[]): string {
   if (actions.length === 0) return '<span class="muted">no actions: the AI plays from here</span>';
-  return actions.map((a) => esc(describeAction(a))).join(' → ');
+  return describeActions(actions).map(esc).join(' → ');
 }
 
 export interface BuilderView {

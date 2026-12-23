@@ -160,9 +160,14 @@ export function moveActions(state: State, uid: string, to: Pt, mode: MoveMode, p
   for (const m of models) {
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player, payload: { model_id: m.id, dest: [Math.round((m.pos.x + dx) * 10) / 10, Math.round((m.pos.y + dy) * 10) / 10] } });
   }
-  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player, payload: {} });
+  // The option's line in the what-if, as the game log would say it (the move as a whole: describeActions shows
+  // BEGIN … STAGE … CONFIRM as this one line). `description` is a panel-only field: the engine ignores it.
+  const unit = (isDict(state.units) ? state.units[uid] : undefined) as Dict | undefined;
+  const inches = Math.hypot(dx, dy) / PX;
+  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player, payload: {}, description: `${unitName(unit ?? {}, uid)}: ${MODE_WORD[mode]} ${inches.toFixed(1)}"` });
   return out;
 }
+const MODE_WORD: Record<MoveMode, string> = { NORMAL: 'normal move', ADVANCE: 'advance', FALL_BACK: 'fall back' };
 
 /** The longest distance (inches) any model of `uid` is from where it was in `before`. */
 export function movedInches(before: State, after: State, uid: string): number {

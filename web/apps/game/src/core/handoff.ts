@@ -5,7 +5,8 @@
 // Room takes the state as it is, with no START_GAME).
 //
 // Record format v1 (the writer is web/packages/whatif/src/handoff.ts; keep the two in step):
-//   { v: 1, state: <engine state after the option>, label: string, stateHash: string (computeStateHash), createdAt: ms }
+//   { v: 1, state: <engine state after the option>, label: string, stateHash: string (computeStateHash), createdAt: ms,
+//     steps?: string[] (the option's actions as the what-if showed them) }
 
 export const HANDOFF_PREFIX = 'w40k_whatif_handoff_';
 const KEY_RE = /^[A-Za-z0-9_-]{4,64}$/;
@@ -19,6 +20,8 @@ export interface WhatIfHandoff {
   label: string;
   stateHash: string;
   createdAt: number;
+  /** The option's actions as the what-if showed them ("End Command Phase", "Battlewagon: normal move 4.0\""). */
+  steps: string[];
 }
 
 export interface HandoffStorage {
@@ -50,7 +53,8 @@ export function takeHandoff(storage: HandoffStorage, key: string): { ok: true; r
   if (r?.v !== 1) return { ok: false, error: `The branch was written by another version of the what-if (format ${String(r?.v)}).` };
   const st = r.state as Dict | undefined;
   if (!st || typeof st !== 'object' || !st.meta || !st.units) return { ok: false, error: 'The branch has no game state.' };
-  return { ok: true, rec: { v: 1, state: st, label: String(r.label ?? 'What-if branch'), stateHash: String(r.stateHash ?? ''), createdAt: Number(r.createdAt) || 0 } };
+  const steps = Array.isArray(r.steps) ? r.steps.map(String) : [];
+  return { ok: true, rec: { v: 1, state: st, label: String(r.label ?? 'What-if branch'), stateHash: String(r.stateHash ?? ''), createdAt: Number(r.createdAt) || 0, steps } };
 }
 
 /** "Round 2 · Player 1 · Movement" for the start screen (phase names: the engine's PHASE_NAMES, passed in). */
@@ -72,4 +76,9 @@ export function withSeats(state: Dict, aiPlayer: 1 | 2 | null): Dict {
   const meta = (out.meta ??= {}) as Meta;
   meta.game_config = { ...(meta.game_config ?? {}), player1_type: aiPlayer === 1 ? 'AI' : 'HUMAN', player2_type: aiPlayer === 2 ? 'AI' : 'HUMAN' };
   return out;
+}
+
+/** The game log's first line for a game started from a branch (GameConfig.origin, mount.ts pins it). */
+export function originNote(rec: WhatIfHandoff): string {
+  return `Started from what-if: ${rec.label}${rec.steps.length ? ` — ${rec.steps.join(' → ')}` : ''}`;
 }

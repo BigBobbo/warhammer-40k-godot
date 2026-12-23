@@ -15,6 +15,7 @@ import type { CalcLiveTable, CalcTableDeps } from './calc-table.ts';
 import { createScenario } from './w40k-scenario.ts';
 import { BUNDLED, bundledFetch, bundledJson } from './engine-data-bundled.ts';
 import { writeHandoff } from './handoff.ts';
+import { describeActions } from './options.ts';
 
 /** The engine data: the bundled JSON chunks (engine-data-bundled.ts), named by URL for the worker. */
 export const ENGINE_DATA_URLS = BUNDLED;
@@ -56,7 +57,7 @@ export function playInGame(startLabel: string, open: (url: string) => unknown = 
   return (state, option) => {
     const label = `${option.label ?? option.id} · ${startLabel}`;
     try {
-      const { url, stateHash } = writeHandoff(localStorage, state, label);
+      const { url, stateHash } = writeHandoff(localStorage, state, label, { steps: describeActions(option.actions) });
       console.log(`[whatif] play this branch: "${label}" -> ${url} (hash ${stateHash})`);
       open(url);
     } catch (e) {

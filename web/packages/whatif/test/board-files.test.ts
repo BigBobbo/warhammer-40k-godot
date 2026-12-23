@@ -140,3 +140,23 @@ test('board: an attached character is not pickable (it moves with its bodyguard 
     }
   }
 });
+
+test('describeActions: an option as the player reads it: descriptions, and a unit\'s move as one line ("<unit>: normal move N\\"")', async () => {
+  const { describeActions } = await import('../src/options.ts');
+  const scenario = await createScenario({ policy: 'legal' });
+  const root = calcRoot('orks-vs-custodes');
+  const entered = stateAfter(scenario, root, [], 11, { startPhase: true });
+  const end = legalIn(scenario, entered.state, 11).actions.find((a) => a.type === 'END_COMMAND')!;
+  const inMove = stateAfter(scenario, root, [end], 11, { startPhase: true }).state;
+  const uid = 'U_BATTLEWAGON_A';
+  const c = centroid(placedModels(inMove, uid).map((m) => m.pos))!;
+  const acts = moveActions(inMove, uid, { x: c.x, y: c.y + 160 }, 'NORMAL', Number(inMove.meta.active_player))!;
+  assert.deepEqual(describeActions([end, ...acts]), ['End Command Phase', 'Battlewagon: normal move 4.0"']);
+  const r = stateAfter(scenario, root, [end, ...acts], 11, { startPhase: true });
+  assert.ok(r.ok, `the engine takes the described move (the description is a panel field): ${r.error ?? ''}`);
+  // a move with no description (an option saved before): the unit and its models
+  const bare = acts.map(({ description: _d, ...a }) => a);
+  assert.deepEqual(describeActions(bare), [`Battlewagon A: move (${acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length} model${acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length === 1 ? '' : 's'})`]);
+  // an unfinished move (no CONFIRM) stays as its raw steps
+  assert.equal(describeActions(acts.slice(0, 1))[0].startsWith('BEGIN_NORMAL_MOVE'), true);
+});

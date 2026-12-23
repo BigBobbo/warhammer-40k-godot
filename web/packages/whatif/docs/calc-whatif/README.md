@@ -17,6 +17,8 @@
 | calc_whatif_2_compare.png | 3 options, the comparison table and verdict |
 | calc_whatif_3_game_start.png | the game's "Play this branch" screen |
 | calc_whatif_4_game_playing.png | the game at the branch (hash 2281560959, 0 actions) |
+| calc_whatif_5_game_log.png | the game log's first line: "Started from what-if: <option> — End Command Phase → Battlewagon: normal move 4.0"" |
+| calc_whatif_6_vs_ai.png | the same branch versus the AI (you P1, the AI P2): the AI seat acts |
 
 Handoff format: a one-time localStorage record `w40k_whatif_handoff_<key>`, opened with
 `/game/#whatif=<key>`.

@@ -13,7 +13,7 @@ import type { OnlineGame } from '../core/lobby.ts';
 import { RELEASES, armyList, armyText, loadTables } from './data.ts';
 import { PlayScreen } from './play.ts';
 import { PHASE_NAMES } from '@w40k/engine/state';
-import { branchWhere, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
+import { branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
 import type { WhatIfHandoff } from '../core/handoff.ts';
 import type { GameConfig } from './play.ts';
 
@@ -79,31 +79,31 @@ export class App {
     return true;
   }
 
-  /** "Play this branch": where it starts, hot-seat or versus the AI (which seat), Start. */
+  /** "Play this branch": where it starts, hot-seat or versus the AI (you P1, the AI P2), Start. */
   private whatIfScreen(rec: WhatIfHandoff): void {
-    const active = Number((rec.state.meta as { active_player?: unknown } | undefined)?.active_player) === 2 ? 2 : 1;
     this.screen('whatif-start', `<h2>Play this branch</h2>
       <p id="whatif-label"><b>${esc(rec.label)}</b></p>
+      ${rec.steps.length ? `<p id="whatif-steps" class="small">${rec.steps.map(esc).join(' → ')}</p>` : ''}
       <p id="whatif-where" data-hash="${esc(rec.stateHash)}">Starts at ${esc(branchWhere(rec.state, PHASE_NAMES))}, exactly as the what-if left it.</p>
       <form id="whatif-form" onsubmit="return false">
         <label>Mode <select id="whatif-mode"><option value="hotseat">${esc(MODE_LABELS.hotseat)}</option><option value="vs_ai">${esc(MODE_LABELS.vs_ai)}</option></select></label>
-        <label id="whatif-you-row" style="display:none">You play <select id="whatif-you"><option value="1"${active === 1 ? ' selected' : ''}>Player 1</option><option value="2"${active === 2 ? ' selected' : ''}>Player 2</option></select></label>
+        <p class="small" id="whatif-vs-ai-note" style="display:none">Versus the AI: you play Player 1, the AI plays Player 2 (as in New game).</p>
         <div class="row"><button id="btn-back" type="button">Main menu</button><button id="btn-whatif-start" class="primary" type="button">Start</button></div>
         <p id="whatif-problem" class="problem"></p>
       </form>`);
     const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
-    // (the form's label CSS sets display, so `hidden` would not hide the row)
-    $('whatif-mode').addEventListener('change', () => { (document.getElementById('whatif-you-row') as HTMLElement).style.display = $('whatif-mode').value === 'vs_ai' ? '' : 'none'; });
+    // (the app's vs-AI mode is human P1, AI P2: play.ts HUMAN_SEATS / AI_SEATS; Y1 review)
+    $('whatif-mode').addEventListener('change', () => { (document.getElementById('whatif-vs-ai-note') as HTMLElement).style.display = $('whatif-mode').value === 'vs_ai' ? '' : 'none'; });
     $('btn-back').addEventListener('click', () => this.menu());
     $('btn-whatif-start').addEventListener('click', async () => {
       ($('btn-whatif-start') as unknown as HTMLButtonElement).disabled = true;
       try {
         await this.getTables();
         const mode = $('whatif-mode').value === 'vs_ai' ? 'vs_ai' : 'hotseat';
-        const ai = mode === 'vs_ai' ? ((3 - Number($('whatif-you').value)) as 1 | 2) : null;
+        const ai = mode === 'vs_ai' ? 2 : null;
         // the dice of the game go on from the room's own seed (a played branch rolls its own; Y1)
         const seed = Math.floor(Math.random() * 1e9);
-        const cfg: GameConfig = { mode, label: `What-if: ${rec.label}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+        const cfg: GameConfig = { mode, label: `What-if: ${rec.label}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2, origin: originNote(rec) };
         const roomId = `g-${randomToken(9)}`;
         this.play = new PlayScreen(this.deps(), cfg, roomId);
         this.log(`what-if branch: start ${mode}${ai ? ` (AI player ${ai})` : ''}, seed ${seed}`);

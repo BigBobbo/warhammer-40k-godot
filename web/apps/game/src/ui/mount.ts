@@ -23,7 +23,8 @@ export interface Mounted {
   refresh(): void;
 }
 
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string): Mounted {
+/** origin: a line pinned at the top of the game log (a game started from a what-if branch: GameConfig.origin). */
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, origin?: string): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
@@ -35,6 +36,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
   const syncLog = (): void => {
     log.length = 0;
+    if (origin) log.push({ seq: 0, round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0), player: Number(s.state.meta?.active_player ?? 0), type: 'NOTE', text: origin });
     s.history.forEach((h, i) => {
       const r = h.recorded as Dict;
       log.push({ seq: i + 1, round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0), player: Number(r.player ?? 0), type: String(r.type ?? ''), text: named.get(i + 1) ?? String(r._log_text ?? r.type ?? ''), actorUnitId: String(r.actor_unit_id ?? r.unit_id ?? '') || undefined });

@@ -3,7 +3,7 @@
 // the start screen's "where", and the seats typed for hot-seat / vs AI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HANDOFF_PREFIX, branchWhere, parseWhatIfHash, takeHandoff, withSeats } from '../src/core/handoff.ts';
+import { HANDOFF_PREFIX, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../src/core/handoff.ts';
 import { PHASE_NAMES, Phase } from '@w40k/engine/state';
 
 const mem = () => {
@@ -23,13 +23,15 @@ test('parseWhatIfHash: #whatif=<key> only, a sane key', () => {
 
 test('takeHandoff: read once and deleted; missing, broken and other-version records are errors', () => {
   const s = mem();
-  s.setItem(`${HANDOFF_PREFIX}k1k1`, JSON.stringify({ v: 1, state, label: 'Push one unit 4"', stateHash: 'h', createdAt: 5 }));
+  s.setItem(`${HANDOFF_PREFIX}k1k1`, JSON.stringify({ v: 1, state, label: 'Push one unit 4"', stateHash: 'h', createdAt: 5, steps: ['End Command Phase', 'Battlewagon: normal move 4.0"'] }));
   const r = takeHandoff(s, 'k1k1');
   assert.ok(r.ok);
   if (r.ok) {
     assert.equal(r.rec.label, 'Push one unit 4"');
     assert.equal(r.rec.stateHash, 'h');
     assert.deepEqual(r.rec.state, state);
+    assert.deepEqual(r.rec.steps, ['End Command Phase', 'Battlewagon: normal move 4.0"']);
+    assert.equal(originNote(r.rec), 'Started from what-if: Push one unit 4" — End Command Phase → Battlewagon: normal move 4.0"');
   }
   assert.equal(s.m.size, 0, 'the record is gone after one read');
   const again = takeHandoff(s, 'k1k1');
@@ -59,4 +61,12 @@ test('withSeats: hot-seat = both HUMAN, vs AI = that seat AI; a copy (the record
   assert.deepEqual([ai2.meta.game_config.player1_type, ai2.meta.game_config.player2_type], ['HUMAN', 'AI']);
   assert.equal(state.meta.game_config.player1_type, 'AI', 'the input is not changed');
   assert.notEqual(hs.units, state.units);
+});
+
+test('originNote: no steps (an older record) -> the label alone', () => {
+  const s = mem();
+  s.setItem(`${HANDOFF_PREFIX}old1`, JSON.stringify({ v: 1, state, label: 'Let the AI play', stateHash: 'h', createdAt: 1 }));
+  const r = takeHandoff(s, 'old1');
+  assert.ok(r.ok);
+  if (r.ok) assert.equal(originNote(r.rec), 'Started from what-if: Let the AI play');
 });
