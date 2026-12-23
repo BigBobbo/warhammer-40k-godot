@@ -179,3 +179,20 @@ describe('fixed: Y3-5', () => {
     assert.equal(movementPhase.validate(ctx, st, { type: 'DECLINE_RAPID_INGRESS', player: 1 } as Action).valid, false);
   });
 });
+
+describe('fixed: AI4-AIRCRAFT-MOVE', () => {
+  // 23.02 (Godot B7, MovementPhase._validate_begin_normal_move / _validate_begin_advance): an AIRCRAFT unit can only
+  // make ingress moves — so the phase does not offer it a Normal move or an Advance it would refuse.
+  test('the Wazbom Blastajet (AIRCRAFT) is offered only REMAIN_STATIONARY (faithful: Normal / Advance offered and refused)', () => {
+    for (const fixed of [false, true]) {
+      const st = save('asym_orks_vs_custodes_postdeploy');
+      st.meta.phase = Phase.MOVEMENT;
+      st.meta.active_player = 2;
+      const ctx = makeCtx(fixed ? ['AI4-AIRCRAFT-MOVE'] : []);
+      const offered = movementAvailableActions(ctx, st).filter((a) => a.actor_unit_id === 'U_WAZBOM_BLASTAJET').map((a) => String(a.type)).sort();
+      if (fixed) assert.deepEqual(offered, ['REMAIN_STATIONARY'], 'fixed: only Remain Stationary');
+      else assert.deepEqual(offered, ['BEGIN_ADVANCE', 'BEGIN_NORMAL_MOVE', 'REMAIN_STATIONARY'], 'faithful: Godot offers all three');
+      for (const t of ['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE']) assert.equal(movementPhase.validate(ctx, st, { type: t, actor_unit_id: 'U_WAZBOM_BLASTAJET', player: 2 } as Action).valid, false, `${t} refused either way`);
+    }
+  });
+});

@@ -21,7 +21,7 @@ import { str as gdStr, fixedExact } from '../../compat/format.ts';
 import { availableMoveTypes, getMoveType } from '../../rules/movetypes/registry.ts';
 import { canDisembark } from '../../rules/transports.ts';
 import { currentPlayer, getUnit, unitsForPlayer } from '../base.ts';
-import { unitHasDeepStrike } from '../setup/queries.ts';
+import { unitHasDeepStrike, unitIsAircraft } from '../setup/queries.ts';
 import { mctx, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
 import { isUnitEngagedMp } from './geometry.ts';
@@ -221,6 +221,19 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       if (offered.has(`${uid}:${mt}`)) continue;
       filtered.push({ type: TYPE_FOR_MT[mt], actor_unit_id: uid, description: `${LABEL_FOR_MT[mt]} ${uName}` });
       ctx.logger.info(() => `MovementPhase: [11e] top-up offering ${TYPE_FOR_MT[mt]} for ${uid}`);
+    }
+  }
+  // GODOT DEFECT AI4-AIRCRAFT-MOVE (fixed, 23.02 via Godot B7): an AIRCRAFT unit can only make ingress moves, which
+  // _validate_begin_normal_move / _validate_begin_advance enforce, so neither is offered to it (REMAIN_STATIONARY stays).
+  if (!godotDefect(ctx, 'AI4-AIRCRAFT-MOVE')) {
+    const aircraft = new Map<string, boolean>();
+    const isAc = (uid: string): boolean => {
+      if (!aircraft.has(uid)) aircraft.set(uid, unitIsAircraft(state, uid));
+      return aircraft.get(uid)!;
+    };
+    for (let i = filtered.length - 1; i >= 0; i--) {
+      const a = filtered[i];
+      if ((a.type === 'BEGIN_NORMAL_MOVE' || a.type === 'BEGIN_ADVANCE') && isAc(gdStr(a.actor_unit_id ?? ''))) filtered.splice(i, 1);
     }
   }
   // GODOT DEFECT Y3-4 (fixed, 15.02): while the Advance roll waits for its Command Re-roll decision the phase's validate
