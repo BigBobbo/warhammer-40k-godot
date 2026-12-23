@@ -14,7 +14,9 @@ const rows: Row[] = [];
 const norm = (s: string): string => s.replace(/\s+/g, ' ').replace(/\|/g, '\\|');
 function owner(kind: string, need: string, fac: string): string {
   const n = need;
-  if (/ResolutionDock|Fast Roll|shooting_dock|ShootingResolutionDock|AllocationGroupOverlay/.test(n)) return 'Y4';
+  if (/ResolutionDock|Fast Roll|shooting_dock|ShootingResolutionDock|AllocationGroupOverlay|ShootingPanel|ConfirmTargetsButton|Confirm \(\d+ weapons?\)/.test(n)) return 'Y4';
+  if (/KatahStance/.test(n)) return 'Z4';
+  if (/MissionDiscardDialog|SecondaryMission|TemptingTargetDialog/.test(n)) return fac === 'orks' && /TemptingTarget/.test(n) ? 'Z1' : 'Y1';
   if (/CounterOffensive/.test(n)) return 'Y6';
   if (kind === 'drag' || /ctrl\+A|Ctrl\+A|KEY_CTRL|InputEventKey/.test(n) || /ChargePanel|charge_controller|ChargeController|ChargeScroll/.test(n)) return 'Z2';
   if (/TankShock|ensure_control_visible|DontOfferAgain|DisembarkDialog|Ork11eReactiveMove|event_log_count_containing/.test(n)) return 'Z1';

@@ -61,7 +61,7 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 |---|---|---|---|
 | ork11e_ab_thatll_learn_ya | 16 | /root/BattleShockSequenceDialog/Content/ButtonBar/RollButton | Y2 |
 | ork11e_readied_brawlers | 7 | /root/DisembarkDialog | Z1 |
-| ork11e_det_brute_bosses | 22 | /root/KatahStanceDialog/Content/Buttons/DacataraiButton | Y2 |
+| ork11e_det_brute_bosses | 22 | /root/KatahStanceDialog/Content/Buttons/DacataraiButton | Z4 |
 | cus11e_gilded_champion | 9 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
 | cus11e_honoured_interred | 9 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
 | cus11e_unleash_the_lions | 5 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
@@ -70,31 +70,31 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 | ork11e_dread_power | 4 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
 | ork11e_hit_em_harder_own_turn | 8 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
 | ork11e_no_stale_boot_stratagems | 6 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| ork11e_autoselect_first_shooter | 22 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_close_range_dakka | 40 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_dakkastorm | 37 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_deferred_window_panel_refresh | 21 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_det_flyboyz | 40 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_det_madcap_meks | 12 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_det_shoota_boyz | 44 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_det_wreckas | 12 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_det_wurrband | 24 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_drive_by_bustin | 39 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_flyin_headbutt_defender_saves | 13 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_glowin_dakka | 40 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_infested_war_zone_defender_saves | 13 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_kustom_dakka | 37 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_long_uncontrolled_bursts | 38 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_never_enough_dakka | 37 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
-| ork11e_vindictive_artillerists | 52 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y2 |
+| ork11e_autoselect_first_shooter | 22 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_close_range_dakka | 40 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_dakkastorm | 37 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_deferred_window_panel_refresh | 21 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_det_flyboyz | 40 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_det_madcap_meks | 12 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_det_shoota_boyz | 44 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_det_wreckas | 12 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_det_wurrband | 24 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_drive_by_bustin | 39 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_flyin_headbutt_defender_saves | 13 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_glowin_dakka | 40 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_infested_war_zone_defender_saves | 13 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_kustom_dakka | 37 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_long_uncontrolled_bursts | 38 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_never_enough_dakka | 37 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
+| ork11e_vindictive_artillerists | 52 | /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton | Y4 |
 | ork11e_flyin_headbutt_ai_attacker_defender_saves | 24 | /root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle | Y2 |
-| cus11e_det_null_maiden_vigil | 5 | /root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center | Y2 |
-| ork11e_mob_mentality | 12 | /root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center | Y2 |
+| cus11e_det_null_maiden_vigil | 5 | /root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center | Y1 |
+| ork11e_mob_mentality | 12 | /root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center | Z1 |
 | ork11e_unstable_energies_budget | 8 | button_text "[Enter] End Movement Phase" | Y2 |
 | cus11e_vigil_unending | 44 | button_text "Complete Shooting" | Y2 |
-| ork11e_enh_da_krunch | 9 | button_text "Confirm (1 weapons)" | Y2 |
-| ork11e_enh_temperamental_shokka | 8 | button_text "Confirm (1 weapons)" | Y2 |
-| ork11e_enh_targetin_squigs | 11 | button_text "Confirm (4 weapons)" | Y2 |
+| ork11e_enh_da_krunch | 9 | button_text "Confirm (1 weapons)" | Y4 |
+| ork11e_enh_temperamental_shokka | 8 | button_text "Confirm (1 weapons)" | Y4 |
+| ork11e_enh_targetin_squigs | 11 | button_text "Confirm (4 weapons)" | Y4 |
 | ork11e_det_war_horde | 15 | button_text "Decline" | Y2 |
 | ork11e_enh_kaptins_hat | 16 | button_text "End Redeployment" | Y2 |
 | cus11e_ab_captain_general | 18 | button_text "Fast Roll ⏩" | Y4 |
@@ -198,8 +198,8 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 
 | id | step | needs | owner |
 |---|---|---|---|
-| cus11e_aquila_commander_cp | 16 | PhaseActionButton: MissionDiscardDialog (active secondary missions) is not emulated | Y2 |
-| ork11e_enh_surly_as_a_squiggoth | 215 | PhaseActionButton: MissionDiscardDialog (active secondary missions) is not emulated | Y2 |
+| cus11e_aquila_commander_cp | 16 | PhaseActionButton: MissionDiscardDialog (active secondary missions) is not emulated | Y1 |
+| ork11e_enh_surly_as_a_squiggoth | 215 | PhaseActionButton: MissionDiscardDialog (active secondary missions) is not emulated | Y1 |
 
 ### click_item_list — 2
 
