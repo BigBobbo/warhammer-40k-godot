@@ -15,8 +15,8 @@
 //
 // Godot's in-place expiry (clear) and ARMOUR OF CONTEMPT's end
 // (on_unit_has_attacked) return their writes as diffs. Godot's
-// GameEventLog.add_player_entry lines (_log's Common.game_log) are UI
-// (Phase 5); the DebugLogger lines are kept as ctx.logger calls.
+// GameEventLog.add_player_entry lines (_log's Common.game_log) go through
+// core gameLog (a game_log event; the logger line is the DebugLogger line).
 
 import type { Change } from '../../core/diff.ts';
 import { createAttackEnv } from '../../attack/env.ts';
@@ -43,6 +43,7 @@ import {
   logInfo,
 } from '../astartes/common.ts';
 import type { SmCodexGroup } from './group-api.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -101,8 +102,8 @@ const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
 /** SMCodexACombat._log: DebugLogger line (+ the Game Log line, UI). */
-function log(env: HookEnv, _player: number, msg: string): void {
-  logInfo(env, `SMCodexACombat: ${msg}`);
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SMCodexACombat: ${msg}`);
 }
 
 /** Godot str(Array) of Strings: ["a", "b"]. */
