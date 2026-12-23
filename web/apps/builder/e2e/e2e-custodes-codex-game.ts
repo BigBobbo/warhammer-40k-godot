@@ -105,6 +105,8 @@ async function info(page: Page): Promise<any> {
       phase: Number(st?.meta?.phase ?? -1),
       active: Number(st?.meta?.active_player ?? 0),
       cp1: Number(st?.players?.['1']?.cp ?? 0),
+      vp1: Number(st?.players?.['1']?.vp ?? 0),
+      vp2: Number(st?.players?.['2']?.vp ?? 0),
       turn: (document.getElementById('turn-info')?.textContent ?? '').trim(),
       mine: /your move/.test(document.getElementById('turn-info')?.textContent ?? ''),
       over: !!document.getElementById('game-over'),
@@ -331,11 +333,12 @@ async function gameHalf(): Promise<void> {
     const actLog: string[] = [];
     let stuck = 0;
     let lastPhaseKey = '';
+    let vpRound = 0;
     for (let step = 0; step < 3000; step++) {
       const ho = page.locator('#handoff button[data-act="handoff"]').first();
       if (await ho.count()) { await ho.click().catch(() => undefined); await page.waitForTimeout(100); continue; }
       const s = await info(page);
-      if (s.over) { note(`game over (${s.turn})`); break; }
+      if (s.over) { note(`VP after battle round ${s.round} (final): P1 ${s.vp1} · P2 ${s.vp2}`); note(`game over (${s.turn}): ${(await page.locator('#game-over').textContent().catch(() => '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)}`); await shot('game-over'); break; }
       if (s.history > logged) {
         const add = await page.evaluate((from: number) => {
           const ui = (window as any).__game.play.mounted.ui; const st = ui.session.state;
@@ -347,7 +350,8 @@ async function gameHalf(): Promise<void> {
       }
       if (s.round > ROUNDS && s.phase === PH.COMMAND) break;
       const pk = `R${s.round} P${s.active} ${PHASE_NAME[s.phase] ?? s.phase}`;
-      if (pk !== lastPhaseKey) { phaseH0 = s.history; lastPhaseKey = pk; say(`== ${pk} (CP P1 ${s.cp1})`); if (s.active === 1) await shot(`phase-${pk.replace(/ /g, '-')}`); }
+      if (s.round !== vpRound && s.round > 0) { if (vpRound > 0) note(`VP after battle round ${vpRound}: P1 ${s.vp1} · P2 ${s.vp2}`); vpRound = s.round; }
+      if (pk !== lastPhaseKey) { phaseH0 = s.history; lastPhaseKey = pk; say(`== ${pk} (CP P1 ${s.cp1} · VP ${s.vp1}-${s.vp2})`); if (s.active === 1) await shot(`phase-${pk.replace(/ /g, '-')}`); }
       if (s.window && s.window.player === 1) {
         const set = windowsSeen.get(s.window.id) ?? new Set<string>();
         for (const o of s.window.offers) set.add(o.sid);

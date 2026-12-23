@@ -140,3 +140,29 @@ driver steps (pile-in / consolidate with no model moved through the panel's PILE
    - Observation: the board's Confirm for a pile-in stays disabled until a model is dragged. A
      player who wants to pile in without moving uses the unit panel's PILE_IN button (accepted by
      the engine).
+
+### Full games, all three seeds (2026-12-23, on Y1 9e5cb6611)
+
+Tree: the wave 9 merge above + Y1 9e5cb6611 (Z4-13 room fix e82abacd1, SWIFT reactive-move owner) +
+the Z4-14 ui-kit patch. Hot-seat vs `tutorial_orks`, ROUNDS=6 (played to the game-over overlay).
+VP is read at the start of the next battle round, and at the game-over overlay for round 5.
+
+| Seed | First turn | VP after R1 | R2 | R3 | R4 | R5 (final) | Result |
+|---|---|---|---|---|---|---|---|
+| 23 | Custodes | 5-5 | 16-5 | 27-5 | 31-5 | 37-5 | Player 1 wins on victory points |
+| 24 `DEPLOY=second` | Orks | 4-5 | 7-5 | 12-5 | 15-5 | 35-5 | Player 1 wins on victory points |
+| 25 `DEPLOY=second` | Orks | 4-5 | 12-5 | 15-5 | 23-5 | 26-10 | Player 1 wins on victory points |
+
+Every run: RC=0, no page errors, no hidden room decision answered through session.decide, ka'tah
+stances 17-21 per game, Guardians of the Throne stratagems used.
+
+Game-over screenshots (scratchpad, this session):
+- `/tmp/claude-0/s/109300740520/scratchpad/pt9-s23full2/game-over.png`
+- `/tmp/claude-0/s/109300740520/scratchpad/pt9-s24full/game-over.png`
+- `/tmp/claude-0/s/109300740520/scratchpad/pt9-s25full/game-over.png`
+
+Z4-13 is fixed: SEED=24 gets past R1 Orks Command; P1 is handed the Sword of the Throne window first,
+then P2 the Beacon pick.
+
+Observation (not routed): behind the game-over overlay the side panel still lists the scoring step's
+DISCARD_SECONDARY / END_SCORING buttons.
