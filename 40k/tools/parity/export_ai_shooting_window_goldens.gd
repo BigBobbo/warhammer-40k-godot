@@ -8,8 +8,8 @@ extends SceneTree
 #             for w = unit_selected_to_shoot ({phase, unit_id}) and
 #             unit_has_shot ({phase, unit_id, hit_unit_ids, wounded_unit_ids,
 #             hit_by_weapon}), per own alive unit of the active player, and
-#             decide_window_stratagem(defender, enemy_has_shot, ...) per attacker
-#             (the first 3 alive), with
+#             decide_window_stratagem(defender, enemy_has_shot, ...) per alive
+#             attacker, with
 #             StratagemManager.get_all_window_offers' own offers (stratagems,
 #             detachment-rule cards, datasheet abilities); the whole list, then
 #             each offer alone when there are several.
@@ -27,7 +27,8 @@ extends SceneTree
 # replay bundles, each with pokes (recorded as state diffs; the TS test applies
 # the same): factions.<p>.detachment set to one detachment of that player's
 # codex (all detachments are cycled over the samples' variants); in the "cp"
-# variant both players at 6 CP; in the "kw" variant 6 CP and the KW_POKE keywords. The AI statics are reset before every
+# variant both players at 6 CP; in the "kw" variant 6 CP and the KW_POKE keywords; in
+# "kw2" also the KW2 pokes (see KW2_POKE). The AI statics are reset before every
 # call (reset_caches, plans, profiles, archetype cache): each answer is a fresh
 # memory's, as the TS test asks it.
 #
@@ -50,6 +51,12 @@ const FACTIONS := ["Orks", "Adeptus Custodes"]
 # BREAKA BOYZ), so every detachment's row can be offered.
 const KW_POKE := ["GRAV-ASSAULT", "PROSECUTOR SQUAD", "WITCHSEEKER SQUAD", "TERMINATOR", "MEK GUNZ", "AIRCRAFT",
 	"DEFFKOPTAS", "MEGANOBZ", "NOBZ", "SPEED FREEKS", "FLASH GITZ", "TANKBUSTAS", "BREAKA BOYZ"]
+# "kw2" variant: the kw pokes plus what the remaining rows need: BEAST SNAGGA (GOADED INTO
+# ACTION), a [TORRENT] first ranged weapon on every unit (PURGATION SWEEP), every TRANSPORT
+# with Firing Deck 3 and one friendly unit embarked (DRIVE-BY BUSTIN'), and a spent
+# once-per-battle ability on every CHARACTER (GILDED CHAMPION).
+const KW2_POKE := ["BEAST SNAGGA"]
+const VARIANTS := ["base", "cp", "kw", "kw2"]
 
 var _out_path := ""
 var _bundles: PackedStringArray = []
@@ -144,8 +151,8 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 				if k % _stride == 0:
 					var at := {"file": file, "actions": ai, "events": ei}
 					var saved: Dictionary = _gs.state.duplicate(true)
-					for variant in ["base", "cp", "kw"]:
-						var rot := (k / _stride) * 3 + ["base", "cp", "kw"].find(variant)
+					for variant in VARIANTS:
+						var rot := (k / _stride) * VARIANTS.size() + VARIANTS.find(variant)
 						var reps := _max_dets(saved)
 						for r in range(reps):
 							samples.append(_sample(at, variant, saved, rot + r))
@@ -184,18 +191,51 @@ func _pokes(st: Dictionary, variant: String, rot: int) -> Array:
 		if _dets.has(f) and not _dets[f].is_empty():
 			var names: Array = _dets[f]
 			out.append({"op": "set", "path": "factions.%s.detachment" % p, "value": names[rot % names.size()]})
-		if variant == "cp" or variant == "kw":
+		if variant != "base":
 			out.append({"op": "set", "path": "players.%s.cp" % p, "value": 6})
-	if variant == "kw":
+	if variant == "kw" or variant == "kw2":
 		var ids: Array = st.get("units", {}).keys()
 		ids.sort()
+		var embarked := {}
 		for uid in ids:
-			var kws: Array = st.units[uid].get("meta", {}).get("keywords", []).duplicate()
-			for kw in KW_POKE:
+			var u: Dictionary = st.units[uid]
+			var kws: Array = u.get("meta", {}).get("keywords", []).duplicate()
+			for kw in KW_POKE + (KW2_POKE if variant == "kw2" else []):
 				if not kw in kws:
 					kws.append(kw)
 			out.append({"op": "set", "path": "units.%s.meta.keywords" % uid, "value": kws})
+			if variant != "kw2":
+				continue
+			var weapons: Array = u.get("meta", {}).get("weapons", [])
+			for wi in range(weapons.size()):
+				if str(weapons[wi].get("type", "")).to_lower() == "ranged":
+					out.append({"op": "set", "path": "units.%s.meta.weapons.%d.special_rules" % [uid, wi],
+						"value": (str(weapons[wi].get("special_rules", "")) + ", torrent").trim_prefix(", ")})
+					break
+			if "CHARACTER" in kws:
+				out.append({"op": "set", "path": "unit_ability_manager.once_per_battle_used.%s:Test Once Ability" % uid, "value": true})
+		if variant == "kw2":
+			for tid in ids:
+				var t: Dictionary = st.units[tid]
+				if not t.has("transport_data") or t.get("embarked_in", null) != null or not _alive_in(t):
+					continue
+				for eid in ids:
+					var e: Dictionary = st.units[eid]
+					if eid == tid or embarked.has(eid) or int(e.get("owner", 0)) != int(t.get("owner", 0)) or e.has("transport_data") \
+							or e.get("embarked_in", null) != null or not _alive_in(e) or "CHARACTER" in e.get("meta", {}).get("keywords", []):
+						continue
+					embarked[eid] = true
+					out.append({"op": "set", "path": "units.%s.transport_data.firing_deck" % tid, "value": 3})
+					out.append({"op": "set", "path": "units.%s.transport_data.embarked_units" % tid, "value": [eid]})
+					out.append({"op": "set", "path": "units.%s.embarked_in" % eid, "value": tid})
+					break
 	return out
+
+func _alive_in(u: Dictionary) -> bool:
+	for m in u.get("models", []):
+		if m.get("alive", true):
+			return true
+	return false
 
 func _load(st: Dictionary, pokes: Array) -> void:
 	_gs.state = st.duplicate(true)
@@ -250,7 +290,7 @@ func _sample(at: Dictionary, variant: String, saved: Dictionary, rot: int) -> Di
 	# Defender reactive fold-in, and its enemy_has_shot window.
 	var attackers: Array = _units(defender, false).slice(0, 3)
 	var own_d: Array = _units(defender, true)
-	for att in attackers:
+	for att in _units(defender, false):
 		var hit_d: Array = own_d.slice(0, 2)
 		_window(s.calls, defender, "enemy_has_shot", {"phase": "shooting", "attacker_unit_id": att,
 			"hit_unit_ids": hit_d, "wounded_unit_ids": hit_d.slice(0, 1), "targeted_unit_ids": hit_d,
