@@ -63,6 +63,7 @@ import { liveStratagemRules } from '../../../src/stratagems/live-rules.ts';
 import { canUseStratagem } from '../../../src/stratagems/validate.ts';
 import { useStratagem } from '../../../src/stratagems/use.ts';
 import { getStratagem, registry as stratagemRegistry } from '../../../src/stratagems/registry.ts';
+import { activeEffects } from '../../../src/stratagems/registry.ts';
 import { isLastTurnOfRound } from '../../../src/phases/scoring/scoring.ts';
 import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
@@ -260,7 +261,19 @@ export interface ScenarioUiHooks {
    * `${attached unit}:${model}`) — the board's flows snapToContact; null when no model could move.
    */
   snapToContact?: (ctx: EngineContext, state: State, unitId: string) => Dict | null;
+  /**
+   * Main._on_stratagem_panel_use_requested (the S panel's Use, Main.gd:15968-16300): Y5's @w40k/ui-kit stratagem-panel.ts
+   * stratagemPanelRoute (the prompt chain: StratagemTargetDialog / StratagemChoiceDialog / ReviveSetupDialog, a refusal,
+   * or the use) and stratagemPanelNext (a step option's next route).
+   */
+  stratagemPanel?: { route: (ctx: EngineContext, state: State, player: number, stratagemId: string) => PanelRoute; next: (action: Dict) => PanelRoute | null };
 }
+
+/** @w40k/ui-kit StratagemPanelRoute, structurally (the engine package does not import ui-kit). */
+export type PanelRoute =
+  | { kind: 'refused' | 'none'; text: string }
+  | { kind: 'prompt'; request: { dialog: string; options: Array<{ id: string; action: Dict }> } }
+  | { kind: 'use'; action: Dict };
 
 /**
  * Engine.set_meta / get_meta / has_meta (Z1): the scenario scripts' scratch storage across steps (a Godot Object's
@@ -2219,8 +2232,91 @@ export class ScenarioRun {
     return this.windowDispatch(action, `reactive StratagemDialog ${button}`);
   }
 
+  // ── The S (Stratagem) panel (Y5): StratagemPanelButton -> Use_<sid> -> Main's prompt chain -> StratagemManager.use_stratagem ──
+
+  /** Main._stratagem_panel: open / closed (StratagemPanelButton toggles it; the ReviveSetupDialog closes it). */
+  private sPanelOpen = false;
+  /** The prompt Main has open for a panel Use (StratagemTargetDialog / StratagemChoiceDialog / ReviveSetupDialog). */
+  private sPanelPrompt: { dialog: string; options: Array<{ id: string; action: Dict }> } | null = null;
+
+  /** Main._stratagem_panel_player: the active player, or the human seat while the AI takes its turn (not networked). */
+  private sPanelPlayer(): number {
+    const active = Number(this.state.meta.active_player ?? 1);
+    const other = active === 1 ? 2 : 1;
+    return this.ctx.seats.isAi(active) && !this.ctx.seats.networked && !this.ctx.seats.isAi(other) ? other : active;
+  }
+
+  /** Main._toggle_stratagem_panel. */
+  private sPanelToggle(): StepOutcome {
+    this.sPanelOpen = !this.sPanelOpen;
+    return { status: 'pass' };
+  }
+
+  /**
+   * StratagemPanel .../Strat_<sid>/Row/Use_<sid> -> Main._on_stratagem_panel_use_requested. A disabled Use (StratagemPanel:
+   * can_use_stratagem false) does nothing, as the Godot button.
+   */
+  private sPanelUse(node: string, optional: boolean): StepOutcome {
+    const hook = this.ui.stratagemPanel;
+    if (!hook) throw new UnsupportedScript('StratagemPanel Use: no panel model injected (run-all injects @w40k/ui-kit stratagemPanelRoute)');
+    const name = (node.split('/').pop() ?? '').replace(/^Use_/, '');
+    const sid = Object.keys(stratagemRegistry(this.ctx, this.state).stratagems).find((id) => validateNodeName(id) === name);
+    if (!this.sPanelOpen || sid === undefined) return optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: ${sid === undefined ? 'no such panel row' : 'the S panel is closed'}` };
+    const player = this.sPanelPlayer();
+    if (canUseStratagem(this.ctx, this.state, player, sid, '').can_use !== true) return { status: 'pass' };
+    return this.sPanelApply(hook.route(this.ctx, this.state, player, sid), `S panel ${sid}`);
+  }
+
+  /** A panel route: a prompt opens; a refusal / no target is Main's toast (nothing happens); a use is StratagemManager.use_stratagem. */
+  private sPanelApply(route: PanelRoute, what: string): StepOutcome {
+    this.sPanelPrompt = null;
+    if (route.kind === 'prompt') {
+      this.sPanelPrompt = route.request;
+      // Main._show_revive_setup_confirm closes the S panel so the marked spots show.
+      if (route.request.dialog === 'ReviveSetupDialog') this.sPanelOpen = false;
+      return { status: 'pass' };
+    }
+    if (route.kind !== 'use') return { status: 'pass' };
+    // StratagemManager.use_stratagem(player, id, target, context), called by Main directly: no phase action.
+    const a = route.action;
+    const sid = String(a.stratagem_id ?? '');
+    const r = useStratagem(this.ctx, this.state, new Tx(this.state), Number(a.player), sid, String(a.target_unit_id ?? ''), (a.context ?? {}) as Dict);
+    if (!r.success) return { status: 'fail', error: `${what}: ${String(r.error ?? 'use_stratagem failed')}` };
+    // UNLEASH THE LIONS adds one-model units: Main._recreate_unit_visuals stamps their loadouts.
+    if (String((getStratagem(this.ctx, this.state, sid) as Dict).csv_id ?? '') === 'unleash-the-lions-lions-of-the-emperor') applyTokenLoadoutStamping(this.state, this.ctx.data.loadout as never);
+    this.endOfFrame();
+    return { status: 'pass' };
+  }
+
+  /** A Pick_ / Choice_ button of the panel's prompt: the option's next route. */
+  private sPanelPick(node: string, optional: boolean): StepOutcome {
+    const p = this.sPanelPrompt;
+    const name = node.split('/').pop() ?? '';
+    const opt = p?.options.find((o) => {
+      const id = o.id.replace(/^(pick|choice):/, '');
+      return name === `Pick_${validateNodeName(id)}` || name === `Choice_${validateNodeName(id)}`;
+    });
+    if (!p || !opt) return optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: no such pick is open` };
+    const next = this.ui.stratagemPanel!.next(opt.action);
+    return next === null ? { status: 'fail', error: `click_node ${node}: the pick leads nowhere` } : this.sPanelApply(next, `S panel ${name}`);
+  }
+
+  /** ReviveSetupDialog Content/ConfirmButton (uses the stratagem) / CancelButton (spends nothing). */
+  private sPanelRevive(confirm: boolean, node: string, optional: boolean): StepOutcome {
+    const p = this.sPanelPrompt;
+    if (!p || p.dialog !== 'ReviveSetupDialog') return optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: no ReviveSetupDialog is open` };
+    if (!confirm) {
+      this.sPanelPrompt = null;
+      return { status: 'pass' };
+    }
+    const next = this.ui.stratagemPanel!.next(p.options[0].action);
+    return next === null ? { status: 'fail', error: `click_node ${node}: Confirm leads nowhere` } : this.sPanelApply(next, 'ReviveSetupDialog Confirm');
+  }
+
   /** StratagemTargetDialog Pick_<id> / StratagemChoiceDialog Choice_<id>: the Use click's secondary pick. */
   private pickWindowSecondary(node: string, optional: boolean): StepOutcome {
+    // The same dialogs Main raises for an S panel Use (Main._show_stratagem_pick_dialog / _show_stratagem_choice_dialog).
+    if (this.sPanelPrompt !== null && this.pendingSecondary === null) return this.sPanelPick(node, optional);
     const p = this.pendingSecondary;
     const name = node.split('/').pop() ?? '';
     const id = p?.options.find((o) => name === `Pick_${validateNodeName(o)}` || name === `Choice_${validateNodeName(o)}`);
@@ -3113,6 +3209,8 @@ export class ScenarioRun {
       getMember: (n) => {
         // StratagemManager.stratagems: every registered definition (core + both armies' faction rows; Z1).
         if (n === 'stratagems') return structuredClone(stratagemRegistry(run.ctx, run.state).stratagems);
+        // StratagemManager.active_effects (Y5): state.stratagem_manager.active_effects (registry.ts activeEffects).
+        if (n === 'active_effects') return structuredClone(activeEffects(run.state));
         throw new UnsupportedScript(`StratagemManager.${n}`);
       },
       callMethod: (n, a) => {
@@ -3578,6 +3676,16 @@ export class ScenarioRun {
           return this.useWindowOffer(String(s.node ?? ''), !!s.optional);
         case 'pick_window_secondary':
           return this.pickWindowSecondary(String(s.node ?? ''), !!s.optional);
+        case 's_panel_toggle':
+          return this.sPanelToggle();
+        case 's_panel_hide':
+          this.sPanelOpen = false;
+          return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+        case 's_panel_use':
+          return this.sPanelUse(String(s.node ?? ''), !!s.optional);
+        case 's_panel_revive_confirm':
+        case 's_panel_revive_cancel':
+          return this.sPanelRevive(s.act === 's_panel_revive_confirm', String(s.node ?? ''), !!s.optional);
         case 'expect_state':
           return compare(s, walk(this.state, String(s.path ?? '')), `state[${s.path}]`);
         case 'expect_phase':

@@ -21426,14 +21426,44 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 19,
+  "asserts": 7,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -21483,13 +21513,73 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 8
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 9,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 15,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ac_auric_champions_gilded_champion/Row/Use_faction_ac_auric_champions_gilded_champion"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 16
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 19,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_TRAJANN_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.unit(\"U_TRAJANN_A\").flags.has(\"moment_shackle_used\")",
+    "comment": "Moment Shackle restored",
+    "equals": false,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.unit(\"U_TRAJANN_A\").flags.has(\"cus11e_gilded_champion\")",
+    "comment": "once per battle per model",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nPhaseManager.transition_to_phase(10)\nvar ph = H.phase()\nreturn ph.has_pending_stratagem_window() and str(ph.get_pending_stratagem_window().get(\"window_id\", \"\")) == \"phase_start\"",
+    "comment": "setup privilege: on to the Fight phase — Moment Shackle is offered again (WP-C7: the start-of-phase window)",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_golden_light",
@@ -22161,14 +22251,39 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 24,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -22218,13 +22333,105 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 8
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 9,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 15,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ac_might_of_the_moritoi_honoured_interred/Row/Use_faction_ac_might_of_the_moritoi_honoured_interred"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 16
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 19,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CONTEMPTOR_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_CONTEMPTOR_A\", \"cus11e_honoured_interred\")",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.hit_fx(\"U_CUSTODIAN_GUARD_B\", \"U_NOBZ_A\", false).reroll_ones",
+    "comment": "within 6\": re-roll 1s",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.hit_fx(\"U_PROSECUTORS_A\", \"U_GRETCHIN_C\", false).reroll_ones",
+    "comment": "outside the aura: no",
+    "equals": false,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_NOBZ_A\" in RulesEngine.get_eligible_targets(\"U_CUSTODIAN_GUARD_B\", GameState.state)",
+    "equals": true,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.shoot(1, \"U_CUSTODIAN_GUARD_B\", \"U_NOBZ_A\")",
+    "comment": "Custodian Guard B shoots the Nobz (the shooting panel's SHOOT)",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 29
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_CUSTODIAN_GUARD_B\" in H.phase().units_that_shot",
+    "equals": true,
+    "_i": 32
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_impenetrable_bastion",
@@ -28742,14 +28949,39 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 13,
+  "asserts": 4,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 7,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 8,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 9,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -28775,13 +29007,57 @@
     "comment": "setup privileges (see description)",
     "equals": "Lions of the Emperor",
     "_i": 4
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 5,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 6
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 11,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ac_lions_of_the_emperor_unleash_the_lions/Row/Use_faction_ac_lions_of_the_emperor_unleash_the_lions"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 12
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 15,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_ALLARUS_CUSTODIANS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 16
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nvar ids = []\nfor uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif str(uid) == \"U_ALLARUS_CUSTODIANS_A\" or str(u.get(\"flags\", {}).get(\"cus11e_unleashed_from\", \"\")) == \"U_ALLARUS_CUSTODIANS_A\":\n\t\tif u.models.size() != 1 or int(u.owner) != 1:\n\t\t\treturn \"bad unit \" + str(uid)\n\t\tids.append(str(uid))\nreturn ids.size()",
+    "comment": "three one-model P1 units",
+    "equals": 3,
+    "_i": 18
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 20
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_unlimited_endurance",
@@ -59562,10 +59838,61 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 11,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 9,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -59598,13 +59925,98 @@
     "act": "wait_frames",
     "frames": 3,
     "_i": 4
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 5,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 8
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 11,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ork_kult_of_speed_delicious_eating_squigs/Row/Use_faction_ork_kult_of_speed_delicious_eating_squigs"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 17,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_RUKKATRUKK_SQUIGBUGGIES_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 18
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "nothing is spent before the player confirms",
+    "_i": 20
+   },
+   {
+    "act": "s_panel_revive_confirm",
+    "_i": 24,
+    "node": "/root/ReviveSetupDialog/Content/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 25
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 26
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_TANKBUSTAS_A.models.0.current_wounds",
+    "equals": 3,
+    "_i": 27
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_TANKBUSTAS_A.models.1.current_wounds",
+    "equals": 2,
+    "_i": 28
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.models.0.alive",
+    "equals": true,
+    "_i": 29
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.models.1.alive",
+    "equals": true,
+    "_i": 30
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.models.0.current_wounds",
+    "equals": 1,
+    "_i": 31
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BREAKA_BOYZ_A.models.0.current_wounds",
+    "equals": 1,
+    "comment": "beyond 3\": not healed",
+    "_i": 32
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_delicious_eating_squigs_after_move",
@@ -59619,10 +60031,81 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 6,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 45,
+  "asserts": 14,
+  "dropped": [
+   {
+    "index": 22,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 42,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 43,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 49,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 56,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 58,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 59,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -59750,13 +60233,141 @@
     ],
     "comment": "now within 3\"",
     "_i": 20
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 21,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 24
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 25,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ork_kult_of_speed_delicious_eating_squigs/Row/Use_faction_ork_kult_of_speed_delicious_eating_squigs"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 28,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_RUKKATRUKK_SQUIGBUGGIES_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 29
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "nothing spent before the player confirms",
+    "_i": 31
+   },
+   {
+    "act": "s_panel_revive_cancel",
+    "_i": 36,
+    "node": "/root/ReviveSetupDialog/Content/CancelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 37
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "Cancel: the stratagem was not used",
+    "_i": 39
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.models.9.alive",
+    "equals": false,
+    "_i": 40
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 41,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 44
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 45,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ork_kult_of_speed_delicious_eating_squigs/Row/Use_faction_ork_kult_of_speed_delicious_eating_squigs"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 46
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 47,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_RUKKATRUKK_SQUIGBUGGIES_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 48
+   },
+   {
+    "act": "s_panel_revive_confirm",
+    "_i": 50,
+    "node": "/root/ReviveSetupDialog/Content/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 51
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 52
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.models.9.alive",
+    "equals": true,
+    "_i": 53
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.models.9.current_wounds",
+    "equals": 1,
+    "_i": 54
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units[\"U_KOMMANDOS_A\"].models[9].position.y) > 2000.0",
+    "equals": true,
+    "comment": "set up next to its moved unit, not where it died",
+    "_i": 55
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var rv = GameState.state.units[\"U_KOMMANDOS_A\"].models[9]\nfor uid in GameState.state.units:\n\tfor m in GameState.state.units[uid].models:\n\t\tif m == rv or not m.get(\"alive\", true) or m.get(\"position\") == null:\n\t\t\tcontinue\n\t\tif Measurement.models_overlap(rv, m):\n\t\t\treturn false\nreturn true",
+    "equals": true,
+    "comment": "overlaps no model",
+    "_i": 57
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_blitz_brigade",
@@ -64062,10 +64673,81 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 8,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 32,
+    "act": "hover_unit",
+    "why": "hover_unit"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 36,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -64090,13 +64772,104 @@
     "equals": true,
     "comment": "setup privilege: Dread Mob",
     "_i": 3
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 4,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 7
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 10,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_ork_dread_mob_dread_power/Row/Use_faction_ork_dread_mob_dread_power"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 11
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 16
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 18,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_DEFF_DREAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 20
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.ork11e_riled_up",
+    "equals": true,
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.waaagh_active",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.effect_invuln",
+    "equals": 5,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.effect_advance_and_charge",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.effect_advance_and_shoot",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KILLA_KANS_A.flags.ork11e_riled_up",
+    "equals": null,
+    "comment": "only the picked walker",
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "for e in StratagemManager.active_effects:\n\tif str(e.get(\"stratagem_id\", \"\")) == \"faction_ork_dread_mob_dread_power\":\n\t\treturn str(e.get(\"expires\", \"\"))\nreturn \"none\"",
+    "equals": "next_own_command_phase",
+    "comment": "until the start of your next Command phase",
+    "_i": 27
+   },
+   {
+    "act": "s_panel_hide",
+    "_i": 30
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_drive_by_bustin",
@@ -73990,10 +74763,81 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 6,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 38,
+  "asserts": 14,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 10,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 45,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -74042,13 +74886,175 @@
     "script": "StratagemManager.can_use_stratagem(1, \"faction_ork_war_horde_hit_em_harder\", \"U_BOYZ_B\").reason",
     "equals": "Offered automatically when one of your units is selected to fight",
     "_i": 7
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 8,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 13
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 15,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 16
+   },
+   {
+    "act": "s_panel_hide",
+    "_i": 17,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 19,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 20
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 22
+   },
+   {
+    "act": "select_fighter",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 28
+   },
+   {
+    "act": "window_header",
+    "_i": 29,
+    "lower": false,
+    "equals": "Boyz has been selected to fight"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT",
+     "player": 1
+    },
+    "_i": 35
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 36
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_war_horde_hit_em_harder/Buttons/Use_faction_ork_war_horde_hit_em_harder_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 40
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.effect_lethal_hits_melee",
+    "equals": true,
+    "_i": 41
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_A.flags.effect_lethal_hits_melee",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 43
+   },
+   {
+    "act": "aad_all",
+    "_i": 47,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 48,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 49
+   },
+   {
+    "act": "fight_dock",
+    "_i": 50,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 51
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 52,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar n = 0\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and d.get(\"lethal_hits_weapon\", false):\n\t\tn += 1\nreturn n",
+    "expect_min": 1,
+    "_i": 54
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BOYZ_B\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 55
    }
-  ],
-  "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_hulking_brutes",
@@ -77925,10 +78931,26 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 6,
+  "status": "converted",
+  "keptSteps": 8,
   "asserts": 5,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 7,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -77965,13 +78987,18 @@
     "script": "StratagemManager.stratagems.has(\"faction_ork_kult_of_speed_delicious_eating_squigs\")",
     "equals": false,
     "_i": 5
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 6,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 8
    }
-  ],
-  "cut": {
-   "index": 6,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_orks_is_never_beaten",
@@ -103212,7 +104239,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 12,
   "asserts": 3,
   "dropped": [
    {
@@ -103224,6 +104251,26 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -103273,12 +104320,32 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 8
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 10,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 11
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 16,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_sm_ironstorm_spearhead_layered_ceramite/Row/Use_faction_sm_ironstorm_spearhead_layered_ceramite"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 19,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -115360,7 +116427,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 12,
   "asserts": 3,
   "dropped": [
    {
@@ -115372,6 +116439,26 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -115421,12 +116508,32 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 8
+   },
+   {
+    "act": "s_panel_toggle",
+    "_i": 10,
+    "node": "/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 11
+   },
+   {
+    "act": "s_panel_use",
+    "_i": 16,
+    "node": "/root/Main/StratagemPanel/Scroll/List/Strat_faction_sw_saga_of_the_great_wolf_wolf_totems/Row/Use_faction_sw_saga_of_the_great_wolf_wolf_totems"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 19,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {

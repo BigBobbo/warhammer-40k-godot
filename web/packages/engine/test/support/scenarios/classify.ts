@@ -156,6 +156,14 @@ export function windowDialogClick(node: string): string | null {
   }
   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
   if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
+  // The S (Stratagem) panel (Y5; harness.ts sPanel*): StratagemPanelButton (Main._toggle_stratagem_panel), a row's Use
+  // (Main._on_stratagem_panel_use_requested: the prompt chain, then StratagemManager.use_stratagem) and the
+  // DELICIOUS EATING SQUIGS revive set-up's Confirm / Cancel (Main._show_revive_setup_confirm). The pickers' Pick_ /
+  // Choice_ buttons are the window ones above (the harness routes them to the open panel prompt).
+  if (node === '/root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton') return 's_panel_toggle';
+  if (/^\/root\/Main\/StratagemPanel\/Scroll\/List\/Strat_[^/]+\/Row\/Use_[^/]+$/.test(node)) return 's_panel_use';
+  if (node === '/root/ReviveSetupDialog/Content/ConfirmButton') return 's_panel_revive_confirm';
+  if (node === '/root/ReviveSetupDialog/Content/CancelButton') return 's_panel_revive_cancel';
   return null;
 }
 
@@ -349,6 +357,9 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };
   const u = DECLINE_UNLESS_CARD.exec(src);
   if (u) return { what: `StratagemDialog Decline unless ${u[1]} is offered`, map: 'decline_pending_window', args: { unless_card: u[1], returns: true } };
+  // The S panel hidden by script (StratagemPanel.hide(), Y5): harness.ts sPanelOpen = false.
+  if (src.trim() === 'var p = tree.root.get_node_or_null("Main/StratagemPanel")\nif p and p.visible:\n\tp.hide()\nreturn true') return { what: 'StratagemPanel.hide()', map: 's_panel_hide', args: { returns: true } };
+  if (src.trim() === 'main.get_node("StratagemPanel").hide()') return { what: 'StratagemPanel.hide()', map: 's_panel_hide' };
   // Main._recreate_unit_visuals: the board's tokens are rebuilt and stamp their resolved loadout (TokenVisual).
   if (/^(main|tree\.current_scene)\._recreate_unit_visuals\(\)$/.test(src.trim())) return { what: 'Main._recreate_unit_visuals (loadout stamping)', map: 'recreate_unit_visuals' };
   // AIPlayer.configure with every seat HUMAN / AIPlayer.enabled = false: no seat is played by the AI from here on.

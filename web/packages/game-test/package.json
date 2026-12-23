@@ -25,6 +25,7 @@
   "devDependencies": {
     "@w40k/ai": "*",
     "@w40k/board": "*",
-    "@w40k/net": "*"
+    "@w40k/net": "*",
+    "@w40k/ui-kit": "*"
   }
 }

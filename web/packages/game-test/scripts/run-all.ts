@@ -27,11 +27,14 @@ import { harnessHost } from '../src/harness-host.ts';
 import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
 import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
 import { snapToContact } from '@w40k/board/flows';
+import { stratagemPanelNext, stratagemPanelRoute } from '@w40k/ui-kit';
 import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 
 /** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
 const UI_HOOKS: ScenarioUiHooks = {
   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
+  // Main._on_stratagem_panel_use_requested: the S panel's prompt chain (Y5's ui-kit port).
+  stratagemPanel: { route: (ctx, state, player, sid) => stratagemPanelRoute(ctx, state, player, sid) as never, next: (a) => stratagemPanelNext(a as never) as never },
   // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
   groupDragClamp: (state, unitId, members, dx, dy) => {
     const p = groupDragPreview(state as never, unitId, members, dx, dy, true);
