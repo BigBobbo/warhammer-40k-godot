@@ -56,8 +56,9 @@ function wrapped(ctx: EngineContext, log: Array<{ action: Dict; round: number }>
   return ctx;
 }
 
-export function loadOpening(): Opening {
-  const source = fromBundle(JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(fileURLToPath(BUNDLE_FILE))))), 'cf_g01');
+/** The opening of a recorded game (default: cf_g01, BUNDLE_FILE). */
+export function loadOpening(file: URL = BUNDLE_FILE, name = 'cf_g01'): Opening {
+  const source = fromBundle(JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(fileURLToPath(file))))), name);
   const log: Array<{ action: Dict; round: number }> = [];
   const ctx = wrapped(engineContextFor(source), log);
   const report = replay(source, { mode: 'engine', ctx, beforeAction: localEffect });
