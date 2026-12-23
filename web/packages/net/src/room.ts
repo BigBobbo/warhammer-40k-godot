@@ -36,7 +36,7 @@ import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { reactiveMoveOwner, stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
-import { asDecisionEvent, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
+import { decisionEvents, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -589,9 +589,7 @@ export class Room {
     });
     const opened: Decision[] = [];
     let n = 0;
-    for (const raw of r.events as Dict[]) {
-      const ev = asDecisionEvent(raw);
-      if (ev === null) continue;
+    for (const ev of (r.events as Dict[]).flatMap((raw) => decisionEvents(raw))) {
       const base = decisionFromEvent(ev, r.phase, r.seq);
       const key = decisionKey(base);
       if (this.decisions.some((d) => decisionKey(d) === key)) continue;

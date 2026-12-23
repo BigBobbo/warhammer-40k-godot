@@ -605,3 +605,56 @@ test("the opponent's reactive Normal move holds the turn while it is open (Z3: S
   room.state.phase_state.movement._reactive_move_owner = 1;
   assert.equal(room.waitingOn(), 1);
 });
+
+test("03.03 coherency removal: each seat decides for its OWN out-of-coherency units (Godot ScoringController filters by entry.player); hash-equal", () => {
+  // the engine raises ONE coherency_removal event for the active player listing every human-owned offender; the room
+  // splits it per owner: P1 and P2 each get a decision with only their entries, answer it with their own removal
+  // (P2 out of turn: REMOVE_MODEL_FOR_COHERENCY is turn-exempt), and may not remove the other seat's models
+  const sc: PhaseHandler = {
+    phase: Phase.SCORING,
+    actionTypes: new Set(['END_TURN', 'REMOVE_MODEL_FOR_COHERENCY']),
+    validate: (_c, state, a: Action) => (a.type === 'REMOVE_MODEL_FOR_COHERENCY' && !(state.phase_state.scoring._coherency_removal_pending as Dict[]).some((e) => e.unit_id === a.unit_id && (e.offenders as string[]).includes(String(a.model_id)))
+      ? { valid: false, errors: [`Model ${String(a.model_id)} of ${String(a.unit_id)} is not an out-of-coherency offender`] } : { valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      if (a.type === 'END_TURN') {
+        const pending = [{ unit_id: 'U1', unit_name: 'Boyz', player: 1, offenders: ['m2'] }, { unit_id: 'U2', unit_name: 'Guard', player: 2, offenders: ['m3'] }];
+        tx.emit({ type: 'decision_required', kind: 'coherency_removal', player: Number(a.player), data: { pending } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.scoring', value: { _awaiting_coherency_removal: true, _coherency_removal_pending: pending } }] };
+      }
+      const left = (state.phase_state.scoring._coherency_removal_pending as Dict[]).filter((e) => e.unit_id !== a.unit_id);
+      return { success: true, changes: [
+        { op: 'set', path: `units.${String(a.unit_id)}.removed`, value: a.model_id },
+        { op: 'set', path: 'phase_state.scoring._coherency_removal_pending', value: left },
+        { op: 'set', path: 'phase_state.scoring._awaiting_coherency_removal', value: left.length > 0 },
+      ] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([sc]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: true } });
+  const state: State = { meta: { phase: Phase.SCORING, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: { U1: { owner: 1 }, U2: { owner: 2 } }, factions: {}, board: {}, phase_log: [], history: [], phase_state: { scoring: { _awaiting_coherency_removal: false, _coherency_removal_pending: [] } } };
+  const room = Room.create({ room: 'coh', ctx, state, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
+  const { a, b } = join(room);
+  a.client.submit({ type: 'END_TURN' });
+  const open = room.openDecisions();
+  assert.deepEqual(open.map((d) => `${d.kind}/P${d.player}/${(d.data.pending as Dict[]).map((e) => e.unit_id).join(',')}`), ['coherency_removal/P1/U1', 'coherency_removal/P2/U2'], 'one decision per owner, with only its entries');
+  const [d1, d2] = open;
+  assert.deepEqual([...a.client.decisions.keys()], [d1.id]);
+  assert.deepEqual([...b.client.decisions.keys()], [d2.id]);
+  assert.deepEqual(b.client.decisions.get(d2.id)!.data.pending, [{ unit_id: 'U2', unit_name: 'Guard', player: 2, offenders: ['m3'] }]);
+  // cross-owner removals are refused: P1 may not answer P2's decision nor pick P2's model as a plain action
+  a.client.decide(d2.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.match(a.client.rejections.at(-1)!.reason, /Player 2's/);
+  a.client.submit({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.match(a.client.rejections.at(-1)!.reason, /Player 2's unit/);
+  assert.equal(room.state.units.U2.removed, undefined);
+  // P2 removes its own model out of turn; its decision closes, P1's stays open
+  b.client.decide(d2.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.equal(room.state.units.U2.removed, 'm3');
+  assert.deepEqual(room.openDecisions().map((d) => d.id), [d1.id]);
+  assert.equal(room.waitingOn(), 1);
+  a.client.decide(d1.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U1', model_id: 'm2' });
+  assert.equal(room.state.units.U1.removed, 'm2');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, false);
+  assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
+  for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
+});

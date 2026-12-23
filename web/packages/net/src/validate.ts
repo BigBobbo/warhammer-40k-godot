@@ -136,6 +136,14 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
     const owner = UNIT_OWNED_FIGHT_ACTIONS.has(type) ? (uid === '' ? -1 : unitOwner(state, uid)) : activeFighterOwner(state);
     if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
   }
+  // Unit-coherency removal (end of turn): each seat removes models from its OWN units (Godot networked
+  // ScoringController filters _coherency_removal_pending by entry.player; the action is turn-exempt).
+  // A human owner's units are refused to the other seat; AI-owned units stay open, as for the fight.
+  if (type === 'REMOVE_MODEL_FOR_COHERENCY') {
+    const uid = String(a.unit_id ?? '');
+    const owner = uid === '' ? -1 : unitOwner(state, uid);
+    if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s unit`, action: a };
+  }
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
   if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && (claimed === activeFighterOwner(state) || claimed === stagedRevealDefender(ctx, state))) return { valid: true, action: a };
   const active = Math.trunc(Number(state.meta?.active_player ?? -1));
