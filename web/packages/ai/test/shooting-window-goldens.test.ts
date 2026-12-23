@@ -13,12 +13,14 @@
 //
 // The proactive Shooting-phase pass (evaluateProactiveFactionStratagems: GILDED
 // CHAMPION, HONOURED INTERRED) is asked once per sample; Godot holds in all of
-// them here, and so must the TS AI.
+// them, and so must the TS AI. Neither can be used by Godot's AI at all: the
+// codex scorer takes precedence over the named heuristic, and it returns 0 for
+// GILDED CHAMPION (CustodesCodexOther.ai_score) and at most 1.5 for HONOURED
+// INTERRED (CustodesCodexFight.ai_score), below the 2.0 use threshold.
 //
-// Not offered by Godot on these states (so not covered here): PURGATION SWEEP
-// (Null Maiden Vigil), DRIVE-BY BUSTIN' (Wreckas: a TRANSPORT with Firing Deck
-// and an embarked unit that can shoot), GUN-CRAZY SHOW-OFFS (Wreckas) and
-// GOADED INTO ACTION (Da Big Hunt) in enemy_has_shot.
+// Not reachable here: PURGATION SWEEP (Null Maiden Vigil) needs a WITCHSEEKER
+// unit with a [TORRENT] weapon; these lists have none, and a weapon poke is
+// overwritten by the loadout re-stamp when Godot loads the state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadShootingWindowGoldens, runShootingWindowGoldens, type ShootingWindowCheck } from './support/shooting-window-goldens.ts';
@@ -55,6 +57,7 @@ test('every reachable Ork / Custodes shooting-window row is checked alone, used 
     'faction_ork_kult_of_speed_dakkastorm', 'faction_ork_kult_of_speed_speediest_freeks', 'faction_ork_madcap_meks_vindictive_artillerists',
     'faction_ork_runt_swarm_grot_shields', 'faction_ork_shoota_boyz_glowin_dakka', 'faction_ork_shoota_boyz_kustom_dakka',
     'faction_ork_shoota_boyz_never_enough_dakka', 'faction_ork_war_horde_close_range_dakka', 'faction_ork_wreckas_grab_it',
+    'faction_ork_wreckas_drive_by_bustin', 'faction_ork_wreckas_gun_crazy_show_offs', 'faction_ork_da_big_hunt_goaded_into_action',
     // Custodes
     'faction_ac_aquilan_shield_tip_of_the_talon', 'faction_ac_emperor’s_chosen_in_auramite_clad', 'faction_ac_grav_assault_force_advanced_stabilisers',
     'faction_ac_grav_assault_force_inevitable_annihilation', 'faction_ac_guardians_of_the_throne_in_auramite_clad', 'faction_ac_guardians_of_the_throne_prime_target',
@@ -62,10 +65,13 @@ test('every reachable Ork / Custodes shooting-window row is checked alone, used 
     // core
     'smokescreen_11e',
   ];
-  for (const id of expected) assert.ok((alone.get(id)?.n ?? 0) >= 50, `${id}: ${alone.get(id)?.n ?? 0} single-offer calls`);
+  // The kw2-only rows are rarer (a Firing Deck transport, a hit FLASH GITZ / TANKBUSTAS unit in range of its attacker).
+  const min: { [id: string]: number } = { faction_ork_wreckas_drive_by_bustin: 10, faction_ork_wreckas_gun_crazy_show_offs: 20 };
+  for (const id of expected) assert.ok((alone.get(id)?.n ?? 0) >= (min[id] ?? 50), `${id}: ${alone.get(id)?.n ?? 0} single-offer calls`);
   // Both answers occur for the rows Godot's AI sometimes takes and sometimes holds.
   for (const id of ['faction_ork_kult_of_speed_dakkastorm', 'faction_ork_bully_boyz_armed_to_da_teef', 'faction_ac_guardians_of_the_throne_prime_target',
-    'faction_ac_aquilan_shield_tip_of_the_talon', 'faction_ork_kult_of_speed_speediest_freeks', 'faction_ac_guardians_of_the_throne_in_auramite_clad']) {
+    'faction_ac_aquilan_shield_tip_of_the_talon', 'faction_ork_kult_of_speed_speediest_freeks', 'faction_ac_guardians_of_the_throne_in_auramite_clad',
+    'faction_ork_da_big_hunt_goaded_into_action']) {
     const t = alone.get(id)!;
     assert.ok(t.used > 0 && t.used < t.n, `${id}: used ${t.used} of ${t.n}`);
   }
