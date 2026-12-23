@@ -57,6 +57,8 @@ export interface UiEvents {
   onNote?(text: string): void;
   /** "Examine Board" on a reactive window (ReactiveDecisionUI): the window is folded to its "Back to the … decision" bar; the host keeps board clicks blocked (looking is not acting). */
   onExamine?(on: boolean, decision: string | null): void;
+  /** A short notice (Main._show_toast: "Finish the open stratagem decision first (Player 2)"). */
+  onNotice?(text: string): void;
 }
 
 export interface Panel {

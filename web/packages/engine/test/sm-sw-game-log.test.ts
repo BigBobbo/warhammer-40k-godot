@@ -4,7 +4,7 @@
 // module's debug logger line stays byte-identical.
 //
 //   SMCodexAMovement._log (AGGRESSIVE DISEMBARKATION, SMCodexAMovement.gd:186):
-//     the real Movement phase (DISEMBARK_UNIT -> USE_WINDOW_STRATAGEM).
+//     the real Movement phase (DISEMBARK_UNIT -> USE_WINDOW_STRATAGEM), after use_stratagem's "Used X" line.
 //   SWCodexMovement._log (IMPETUOSITY, SWCodexMovement.gd:98): the module call
 //     inside a pipeline run (withGameLogSink, as dispatch does) and outside one.
 
@@ -50,7 +50,11 @@ test('AGGRESSIVE DISEMBARKATION (SMCodexAMovement._log): a game_log event with G
   const r = act(ctx, S, { type: 'USE_WINDOW_STRATAGEM', player: 1, window_id: 'unit_selected_to_move', stratagem_id: String(ag?.id), target_unit_id: 'U_INTERCESSOR_SQUAD_A' });
   assert.ok(r.success, String(r.error ?? ''));
   const text = "AGGRESSIVE DISEMBARKATION: Intercessor Squad's models can be set up within (not wholly within) the set-up distance of its TRANSPORT";
-  assert.deepEqual(gameLogs(r.events), [{ type: 'game_log', player: 1, text }]);
+  // StratagemManager.use_stratagem's own add_player_entry ("Used X (N CP) on Y", StratagemManager.gd:1449-1474) comes
+  // first, then the codex module's _log line (exactly one).
+  const uses = gameLogs(r.events).filter((e) => String(e.text).startsWith('Used '));
+  assert.deepEqual(uses, [{ type: 'game_log', player: 1, text: `Used ${String(ag?.name)} (1 CP) on Intercessor Squad` }]);
+  assert.deepEqual(gameLogs(r.events), [...uses, { type: 'game_log', player: 1, text }]);
   assert.equal(logger.lines.filter((l) => l === `SMCodexAMovement: ${text}`).length, 1, 'the module logger line, as before');
   assert.ok(!logger.lines.some((l) => l.startsWith('[GameEventLog')), 'no second logger line for a _log site');
   assert.ok(!('game_log' in S), 'not state');

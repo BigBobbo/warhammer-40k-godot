@@ -36,13 +36,16 @@
 // Phase hooks (duck-typed on the registered PhaseHandler, for phases whose
 // waiting rules are richer, e.g. the Fight phase's alternating selection):
 //   afkPlayer?(ctx, state): number           — who is being waited on (0 = default)
+//   pendingStratagemWindowDecider?(ctx, state): number — the window / follow-up decider (validate.ts windowDecider)
 //   timeoutAction?(ctx, state): Dict | null  — the auto action (null = re-arm only)
 
-import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { PHASE_NAMES, Phase, UnitStatus } from '@w40k/engine/state';
 import type { Dict, ResultMessage } from './protocol.ts';
 import type { Room } from './room.ts';
 import { timeoutAnswer } from './decisions.ts';
+import { windowDecider } from './validate.ts';
+import type { State } from '@w40k/engine/core';
 
 export const TURN_TIMEOUT_MS = 90_000;
 export const MAX_CONSECUTIVE_TIMEOUTS = 2;
@@ -215,8 +218,8 @@ export class TurnTimer {
       } else if (hasPendingStratagemWindow(state)) {
         rec.outcome = 'declined_window';
         const pw = getPendingStratagemWindow(state);
-        this.submit(rec, { type: 'DECLINE_WINDOW_STRATAGEM', player: getPendingStratagemWindowDecider(state), window_id: String(pw?.window_id ?? ''), auto_timeout: true });
-      } else if (getPendingStratagemWindowDecider(state) > 0) {
+        this.submit(rec, { type: 'DECLINE_WINDOW_STRATAGEM', player: windowDecider(this.room.ctx, state as State), window_id: String(pw?.window_id ?? ''), auto_timeout: true });
+      } else if (windowDecider(this.room.ctx, state as State) > 0) {
         rec.outcome = 'rearm'; // a human follow-up has no generic answer
       } else {
         const hooks = this.hooks();
