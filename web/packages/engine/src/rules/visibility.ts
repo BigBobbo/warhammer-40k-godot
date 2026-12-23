@@ -812,14 +812,38 @@ export interface VisibilityVerdict {
  * model order (which returns at its first passing pair within range), fewer tests.
  */
 interface PairScan {
-  /** Positioned alive pairs with a comparable distance, nearest first. */
-  pairs: Array<{ am: Dict; tm: Dict; d: number }>;
-  /** pairs[0 .. next) were tested and failed. */
-  next: number;
-  /** Distance of the nearest pair that passed, if found. */
-  found: number | null;
+  /** The scan's content (pairs as model indices, progress, the hidden inputs it read): shared across epochs (sharedScanFor). */
+  s: SharedScan;
+  /** This epoch's alive, positioned actor / target model dicts, in model order (the indices of s.pairs). */
+  ams: Dict[];
+  tms: Dict[];
   /** The target's hidden inputs (same epoch, same context, same target dict: shared across actors). */
   hc: TargetHiddenCache;
+}
+
+/**
+ * Perf (not in Godot): a PairScan's content, kept across epochs of a content-tracked state. The
+ * pairs (sorted distances) are a function of the two units' alive, positioned models' geometry
+ * (modelKeyPart: id, px position, base, rotation, elevation) in model order; each tested pair's
+ * outcome is hidden-gate && LoS, where LoS is a function of that geometry and the terrain (the
+ * shared LoS table's key), and the hidden gate one of the geometry, the terrain and the target-side
+ * inputs (isModelHidden of the target model, detection base, codex detection bonus). The scan
+ * records every target-side input it read; an epoch reuses the content only when the key (terrain
+ * array + terrainVersion, both units' geometry) matches and every recorded input reads the same now
+ * (read with this epoch's state and codex context), so the tests already done would answer the
+ * same, and their order and stopping point (next, found) are those a fresh scan would reach.
+ * Otherwise the scan is rebuilt. The codex context is not in the key: only the recorded hidden
+ * inputs read it (cannot_be_hidden, detection_range_bonus), and those are re-read; distances and
+ * LoS do not (the shared LoS table is not keyed on it either). A new context per phase is common.
+ */
+interface SharedScan {
+  pairs: Array<{ a: number; t: number; d: number }>;
+  next: number;
+  found: number | null;
+  /** target model index -> isModelHidden, for each model a hidden test read */
+  hidden: Map<number, boolean>;
+  /** [detection base, codex bonus] when a hidden test read them */
+  range: [number, number] | null;
 }
 interface VisibilityEpochMemo {
   epoch: number;
@@ -827,8 +851,43 @@ interface VisibilityEpochMemo {
   byCtx: Map<unknown, WeakMap<Dict, WeakMap<Dict, PairScan>>>;
   /** The target-side hidden inputs, shared by every actor's scan of that target (they do not depend on the observer). */
   hiddenByCtx: Map<unknown, WeakMap<Dict, TargetHiddenCache>>;
+  /** Per unit dict: its alive, positioned models and their geometry key (this epoch). */
+  units: WeakMap<Dict, { models: Dict[]; key: string }>;
 }
 const visibilityEpochMemo = new WeakMap<object, VisibilityEpochMemo>();
+
+/** Cross-epoch scan contents per board: terrain array + version, then actor key, target key. */
+const sharedScans = new WeakMap<object, { raw: unknown[] | null; version: number; size: number; byActor: Map<string, Map<string, SharedScan>> }>();
+const SHARED_SCAN_CAP = 100000;
+
+/** Assertion mode (W40K_ASSERT_PAIRSCAN=1): every scan answer is checked against checkTargetVisibilityUncached. */
+const ASSERT_PAIR_SCAN = (globalThis as { process?: { env?: { [k: string]: string | undefined } } }).process?.env?.W40K_ASSERT_PAIRSCAN === '1';
+const pairScanStats = { builds: 0, reused: 0, rejected: 0, checked: 0 };
+/** The pair-scan counters (builds, cross-epoch reuses, refused reuses, asserted answers), for tests. */
+export function pairScanCounts(): { builds: number; reused: number; rejected: number; checked: number } {
+  return { ...pairScanStats };
+}
+if (ASSERT_PAIR_SCAN) {
+  (globalThis as { process?: { on?: (e: string, f: () => void) => void } }).process?.on?.('exit', () => console.error(`W40K_ASSERT_PAIRSCAN: ${pairScanStats.checked} scan answers == checkTargetVisibilityUncached; scans built ${pairScanStats.builds}, reused across epochs ${pairScanStats.reused}, reuse refused (hidden inputs changed) ${pairScanStats.rejected}`));
+}
+
+function unitScanModels(m: VisibilityEpochMemo, board: Dict, unit: Dict): { models: Dict[]; key: string } {
+  let u = m.units.get(unit);
+  if (u === undefined) {
+    const models: Dict[] = [];
+    const parts: string[] = [];
+    for (const md of get(unit, 'models', []) as Dict[]) {
+      if (!truthy(get(md, 'alive', true))) continue;
+      const p = modelPosPx(md);
+      if (isZero(p)) continue;
+      models.push(md);
+      parts.push(keyPartOf(board, md, p, true));
+    }
+    u = { models, key: parts.join('\n') };
+    m.units.set(unit, u);
+  }
+  return u;
+}
 
 function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDeps): PairScan | null {
   if (!isTrackedState(board)) return null;
@@ -836,7 +895,7 @@ function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDep
   const terrain = rawTerrain(board);
   let m = visibilityEpochMemo.get(board);
   if (m === undefined || m.epoch !== epoch || m.terrain !== terrain) {
-    m = { epoch, terrain, byCtx: new Map(), hiddenByCtx: new Map() };
+    m = { epoch, terrain, byCtx: new Map(), hiddenByCtx: new Map(), units: new WeakMap() };
     visibilityEpochMemo.set(board, m);
   }
   const ctxKey = deps.env?.ctx ?? null;
@@ -852,18 +911,6 @@ function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDep
   }
   let scan = byTarget.get(target);
   if (scan === undefined) {
-    const pairs: PairScan['pairs'] = [];
-    for (const am of get(actor, 'models', []) as Dict[]) {
-      if (!truthy(get(am, 'alive', true))) continue;
-      if (isZero(modelPosPx(am))) continue;
-      for (const tm of get(target, 'models', []) as Dict[]) {
-        if (!truthy(get(tm, 'alive', true))) continue;
-        if (isZero(modelPosPx(tm))) continue;
-        const d = modelDistancePxState(am, tm);
-        if (!Number.isNaN(d)) pairs.push({ am, tm, d }); // NaN is never <= a range
-      }
-    }
-    pairs.sort((x, y) => x.d - y.d);
     let hiddenByTarget = m.hiddenByCtx.get(ctxKey);
     if (hiddenByTarget === undefined) {
       hiddenByTarget = new WeakMap();
@@ -874,28 +921,118 @@ function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDep
       hc = newHiddenCache();
       hiddenByTarget.set(target, hc);
     }
-    scan = { pairs, next: 0, found: null, hc };
+    const au = unitScanModels(m, board, actor);
+    const tu = unitScanModels(m, board, target);
+    // The cross-epoch content: content-tracked states only (the pipeline's, inside it too), like the shared LoS table.
+    let shared: Map<string, SharedScan> | null = null;
+    let s: SharedScan | undefined;
+    if (isContentTracked(board)) {
+      const version = terrainVersion(board);
+      let e = sharedScans.get(board);
+      if (e === undefined || e.raw !== terrain || e.version !== version || e.size >= SHARED_SCAN_CAP) {
+        e = { raw: terrain, version, size: 0, byActor: new Map() };
+        sharedScans.set(board, e);
+      }
+      shared = e.byActor.get(au.key) ?? null;
+      if (shared === null) {
+        shared = new Map();
+        e.byActor.set(au.key, shared);
+      }
+      s = shared.get(tu.key);
+      if (s !== undefined) {
+        if (sameHiddenInputs(s, tu.models, target, board, deps, hc)) pairScanStats.reused++;
+        else {
+          pairScanStats.rejected++;
+          s = undefined;
+        }
+      }
+      if (s === undefined) e.size++;
+    }
+    if (s === undefined) {
+      const pairs: SharedScan['pairs'] = [];
+      for (let a = 0; a < au.models.length; a++) {
+        for (let t = 0; t < tu.models.length; t++) {
+          const d = modelDistancePxState(au.models[a], tu.models[t]);
+          if (!Number.isNaN(d)) pairs.push({ a, t, d }); // NaN is never <= a range
+        }
+      }
+      pairs.sort((x, y) => x.d - y.d);
+      s = { pairs, next: 0, found: null, hidden: new Map(), range: null };
+      pairScanStats.builds++;
+      if (shared !== null) shared.set(tu.key, s);
+    }
+    scan = { s, ams: au.models, tms: tu.models, hc };
     byTarget.set(target, scan);
   }
   return scan;
 }
 
+/** Whether every target-side hidden input `s` recorded reads the same in this epoch (hc: this epoch's). */
+function sameHiddenInputs(s: SharedScan, tms: Dict[], target: Dict, board: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): boolean {
+  for (const [t, h] of s.hidden) {
+    if (hiddenOf(tms[t], target, board, deps, hc) !== h) return false;
+  }
+  if (s.range !== null) {
+    rangeOf(target, deps, hc);
+    if (hc.base !== s.range[0] || hc.bonus !== s.range[1]) return false;
+  }
+  return true;
+}
+
+function hiddenOf(model: Dict, unit: Dict, board: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): boolean {
+  let hidden = hc.hidden.get(model);
+  if (hidden === undefined) {
+    hidden = isModelHidden(model, unit, board, deps);
+    hc.hidden.set(model, hidden);
+  }
+  return hidden;
+}
+
+function rangeOf(unit: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): void {
+  if (!hc.known) {
+    hc.base = detectionRangeBaseInches(unit);
+    hc.bonus = hookSum(deps.env, 'detection_range_bonus', unit);
+    hc.known = true;
+  }
+}
+
+/** = hiddenModelVisibleToCached(tms[t], unit, observer, ...), recording the target-side inputs it reads into s. */
+function hiddenVisibleRecorded(s: SharedScan, t: number, model: Dict, unit: Dict, observerModel: Dict, board: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): boolean {
+  const hidden = hiddenOf(model, unit, board, deps, hc);
+  s.hidden.set(t, hidden);
+  if (!hidden) return true;
+  rangeOf(unit, deps, hc);
+  s.range = [hc.base, hc.bonus];
+  return hiddenModelVisibleToCached(model, unit, observerModel, board, deps, hc);
+}
+
 function scanVisible(scan: PairScan, rangePx: number, target: Dict, board: Dict, deps: VisibilityDeps): boolean {
-  if (scan.found !== null) return scan.found <= rangePx;
-  while (scan.next < scan.pairs.length && scan.pairs[scan.next].d <= rangePx) {
-    const { am, tm, d } = scan.pairs[scan.next];
-    if (hiddenModelVisibleToCached(tm, target, am, board, deps, scan.hc) && losLookup(am, tm, board, deps, true)) {
-      scan.found = d;
+  const s = scan.s;
+  if (s.found !== null) return s.found <= rangePx;
+  while (s.next < s.pairs.length && s.pairs[s.next].d <= rangePx) {
+    const { a, t, d } = s.pairs[s.next];
+    const am = scan.ams[a];
+    const tm = scan.tms[t];
+    if (hiddenVisibleRecorded(s, t, tm, target, am, board, deps, scan.hc) && losLookup(am, tm, board, deps, true)) {
+      s.found = d;
       return true;
     }
-    scan.next++;
+    s.next++;
   }
   return false;
 }
 
 export function checkTargetVisibilityCore(actor: Dict, target: Dict, rangeIn: number, isIndirect: boolean, weaponName: unknown, board: Dict, deps: VisibilityDeps): VisibilityVerdict {
   const scan = isIndirect ? null : pairScanFor(board, actor, target, deps);
-  if (scan !== null) return scanVisible(scan, rangeIn * 40, target, board, deps) ? { visible: true, reason: '' } : { visible: false, reason: 'No valid targets in range and LoS' };
+  if (scan !== null) {
+    const visible = scanVisible(scan, rangeIn * 40, target, board, deps);
+    if (ASSERT_PAIR_SCAN) {
+      const want = checkTargetVisibilityUncached(actor, target, rangeIn, false, weaponName, board, deps).visible;
+      if (want !== visible) throw new Error(`pair scan ${String(get(actor, 'id', '?'))} -> ${String(get(target, 'id', '?'))} at ${rangeIn}": ${visible}, uncached ${want}`);
+      pairScanStats.checked++;
+    }
+    return visible ? { visible: true, reason: '' } : { visible: false, reason: 'No valid targets in range and LoS' };
+  }
   return checkTargetVisibilityUncached(actor, target, rangeIn, isIndirect, weaponName, board, deps);
 }
 
