@@ -36,6 +36,16 @@ export type NetMessage =
   | { t: 'rejected'; actionType: string; reason: string; ref?: string }
   | { t: 'snapshot' | 'catch_up' | string; [k: string]: unknown };
 
+/**
+ * The seeds of this page's own engine contexts: previews and trials only (the room rolls every die
+ * that counts). A trial that crosses into a phase whose onEnter seeds its RNG (the deployment-ending
+ * placement enters FIRST_TURN_ROLLOFF: initRng -> ctx.seeds.make()) needs a seed; without one the
+ * trial threw "SeedSource: no seed available" and the board refused the last unit's placement.
+ */
+function previewSeeds(): SeedSource {
+  return new SeedSource({ testModeSeed: 0n, counter: 0 });
+}
+
 export class NetBoardSession implements BoardSession {
   readonly canUndo = false;
   readonly client: NetClientLike;
@@ -67,7 +77,7 @@ export class NetBoardSession implements BoardSession {
   get ctx(): EngineContext {
     const st = this.state;
     if (this.#ctx === null || this.#ctxFor !== st) {
-      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
       this.#ctxFor = st;
     }
     return this.#ctx;
@@ -113,7 +123,7 @@ export class NetBoardSession implements BoardSession {
 
   trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
-    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
     let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);

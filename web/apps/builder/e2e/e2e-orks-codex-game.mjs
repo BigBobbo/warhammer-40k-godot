@@ -18,6 +18,10 @@
 //        Kommandos. (The web game lists the FORMATIONS offers as phase-panel buttons; Godot's
 //        FormationsDeclarationDialog form, ui-kit formationsRequest, is not mounted by the game app.)
 //
+// After Formations it plays on by clicks (both seats, hot-seat): deployment of every unit (the last placement
+// ends the phase), the first-turn roll-off, to Player 1's Movement phase, where the Kommandos Advance and the
+// Taktikal Brigade stratagem MIND MOSTLY ON THE MISSION is used from its window (1 CP).
+//
 // The relay's army GETs are shared across players (relay-server.js handleArmies), so the game lists the
 // builder's army whatever player id each page has.
 //
@@ -35,6 +39,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, '../../..');
 const ARMY_NAME = process.env.E2E_ARMY_NAME || 'WPO5_E2E_Orks';
 const ARMY_LABEL = 'WPO5 E2E Orks (Cloud)';
+// Player 2: a small bundled Custodes list (two Custodian Guard units), so the deployment by clicks is short.
+const P2_ARMY = 'custodes_web_built_repro';
 const SHOT_DIR = process.env.E2E_SHOT_DIR || join(web, 'test-results', 'screenshots', 'e2e-orks-codex-game');
 mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -46,6 +52,188 @@ function check(label, cond, detail = '') {
     failures++;
     console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`);
   }
+}
+
+/** Board inches → page coordinates (the board svg is in px, 40 px per inch). */
+async function toScreen(page, xIn, yIn) {
+  return page.evaluate(([x, y]) => {
+    const svg = document.querySelector('#board-host svg');
+    const pt = svg.createSVGPoint();
+    pt.x = x * 40;
+    pt.y = y * 40;
+    const sp = pt.matrixTransform(svg.getScreenCTM());
+    return { x: sp.x, y: sp.y };
+  }, [xIn, yIn]);
+}
+const insidePoly = (poly, x, y) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+};
+async function takeHandoff(page) {
+  const b = page.locator('#handoff button');
+  if (await b.count()) {
+    await b.click();
+    await page.waitForTimeout(300);
+  }
+}
+/**
+ * A prompt the HUD shows (it covers the phase panel on a phone): its decline ("No stratagem" / "Decline"),
+ * else (`actions`: the roll-off phases) its first action button (the roll, "deploy first"...). True when clicked.
+ */
+async function answerPrompt(page, actions = false) {
+  const no = page.locator('.uk-prompt:visible button', { hasText: /^(No stratagem|Decline|Skip\b.*)$/ }).first();
+  if (await no.count()) {
+    await no.click();
+    await page.waitForTimeout(500);
+    return true;
+  }
+  const acts = page.locator('.uk-prompt:visible button[data-uk-action]');
+  if (actions && (await acts.count()) >= 1) {
+    await acts.first().click();
+    await page.waitForTimeout(500);
+    return true;
+  }
+  return false;
+}
+const phaseOf = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__game.phase())));
+const availOf = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__game.availableActions())));
+
+/**
+ * After Formations, by clicks only (hot-seat, both seats): P2 confirms its formations; the deployment
+ * roll-off; every unit placed on the board by "Place on the board" + a click in its zone — the last one
+ * ends the phase (its preview crosses into FIRST_TURN_ROLLOFF, which needed a seeded trial context);
+ * the first-turn roll-off; phases ended / windows declined until Player 1's Movement phase; then the
+ * Kommandos Advance and the Taktikal Brigade card MIND MOSTLY ON THE MISSION (1 CP) is used from the
+ * "Unit Selected To Move" window. Faction stratagems are registered by the new game now (Godot's
+ * load_faction_stratagems_for_player), so the card is offered and accepted.
+ */
+async function playToOrkStratagem(page, name, errors, stateOf, ko) {
+  const errorsBefore = errors.length;
+  await takeHandoff(page);
+  const p2conf = page.locator('#game button[data-action-type="CONFIRM_FORMATIONS"]:visible').first();
+  if (await p2conf.count()) await p2conf.click();
+  await page.waitForTimeout(500);
+  let placed = 0;
+  let lastPlaced = '';
+  for (let i = 0; i < 40; i++) {
+    await takeHandoff(page);
+    const ph = await phaseOf(page);
+    if (ph.name === 'ROLL_OFF') {
+      if (await answerPrompt(page, true)) continue;
+      const b = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type^="CHOOSE"]:visible').first();
+      if (await b.count()) {
+        await b.click();
+        await page.waitForTimeout(500);
+        continue;
+      }
+    }
+    if (ph.name !== 'DEPLOYMENT') break;
+    const dep = (await availOf(page)).find((a) => a.type === 'DEPLOY_UNIT');
+    if (!dep) break;
+    const s = await stateOf();
+    const uid = String(dep.unit_id);
+    const p = Number(s.units[uid].owner);
+    await page.locator(`#offboard-units button[data-unit="${uid}"]`).click();
+    await page.waitForTimeout(200);
+    await page.click('#place');
+    const poly = s.board.deployment_zones.find((z) => z.player === p).poly;
+    let ok = false;
+    for (let y = 3; y < 58 && !ok; y += 2.5) {
+      for (let x = 2; x < 43 && !ok; x += 2.5) {
+        if (!insidePoly(poly, x, y)) continue;
+        const sp = await toScreen(page, x, y);
+        await page.mouse.move(sp.x, sp.y);
+        await page.mouse.click(sp.x, sp.y);
+        await page.waitForTimeout(120);
+        if ((await page.evaluate((id) => window.__game.getState().units[id].status, uid)) !== 0) ok = true;
+      }
+    }
+    if (!ok) break;
+    placed++;
+    lastPlaced = uid;
+  }
+  const afterDeploy = await phaseOf(page);
+  const s1 = await stateOf();
+  const undeployed = Object.values(s1.units).filter((u) => u.status === 0).length;
+  check(`${name}: every unit deployed by clicks (${placed} placements; an attached CHARACTER comes with its bodyguard), the last one (${lastPlaced}) ending the phase`, placed >= 2 && undeployed === 0 && afterDeploy.name === 'FIRST_TURN_ROLLOFF', `${placed} placed, ${undeployed} left, phase ${afterDeploy.name}`);
+  check(`${name}: no page error while deploying (no "SeedSource: no seed available")`, errors.length === errorsBefore, errors.slice(errorsBefore).join(' | '));
+  await page.screenshot({ path: join(SHOT_DIR, `${name}-4-deployed-by-clicks.png`) });
+
+  // First-turn roll-off, then end phases / decline windows until Player 1's Movement phase.
+  let reached = false;
+  for (let i = 0; i < 60 && !reached; i++) {
+    await takeHandoff(page);
+    const ph = await phaseOf(page);
+    const seat = Number(await page.locator('#game').evaluate((g) => (g.textContent.match(/You: P(\d)/) ?? [])[1]));
+    if (ph.name === 'MOVEMENT' && ph.activePlayer === 1 && seat === 1 && !(await page.locator('button:visible', { hasText: /^No stratagem$/ }).count())) {
+      reached = true;
+      break;
+    }
+    if (await answerPrompt(page, ph.name === 'FIRST_TURN_ROLLOFF')) continue;
+    const roll = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type="CONFIRM_FIRST_TURN"]:visible').first();
+    if (await roll.count()) {
+      await roll.click();
+      await page.waitForTimeout(500);
+      continue;
+    }
+    const skip = (await availOf(page)).find((a) => /^SKIP_/.test(a.type) && a.unit_id);
+    if (skip) {
+      await page.evaluate((id) => window.__game.selectUnit(id), skip.unit_id);
+      await page.waitForTimeout(200);
+      const b = page.locator(`#game button[data-action-type="${skip.type}"]:visible`).first();
+      if (await b.count()) {
+        await b.click();
+        await page.waitForTimeout(400);
+        continue;
+      }
+    }
+    const end = page.locator('button:visible', { hasText: /^End .*Phase$|^End Turn$/ }).first();
+    if (await end.count()) {
+      await end.click();
+      await page.waitForTimeout(400);
+      const ep = page.locator('button:visible', { hasText: /^End phase$/ }).first();
+      if (await ep.count()) await ep.click();
+      await page.waitForTimeout(600);
+      continue;
+    }
+    const es = page.locator('#game button[data-action-type="END_SCORING"]:visible').first();
+    if (await es.count()) {
+      await es.click();
+      await page.waitForTimeout(600);
+      continue;
+    }
+    const diag = await page.evaluate(() => ({ prompts: [...document.querySelectorAll('.uk-prompt')].map((x) => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 300)), buttons: [...document.querySelectorAll('#game button')].filter((b) => b.offsetParent).map((b) => b.textContent.trim().slice(0, 60)).slice(0, 25), avail: window.__game.availableActions().map((a) => a.type) }));
+    console.log(`  stuck at ${JSON.stringify(ph)} seat P${seat}: ${JSON.stringify(diag)}`);
+    break;
+  }
+  check(`${name}: Player 1's Movement phase reached by clicks`, reached, JSON.stringify(await phaseOf(page)));
+  if (!reached) return;
+  // The stratagem panel lists the Taktikal Brigade cards (Faction) next to Core.
+  const panel = await page.locator('#game').evaluate((g) => g.textContent);
+  check(`${name}: the stratagem panel lists the Taktikal Brigade cards`, /MIND MOSTLY ON THE MISSION/.test(panel) && /DUBIOUS RESTRAINT/.test(panel) && /WHILE THEIR BACKS ARE TURNED/.test(panel));
+  const before = await stateOf();
+  await page.evaluate((id) => window.__game.selectUnit(id), ko);
+  await page.waitForTimeout(300);
+  await page.locator('#game button[data-action-type="BEGIN_ADVANCE"]:visible').first().click();
+  await page.waitForTimeout(800);
+  await takeHandoff(page);
+  const prompt = page.locator('.uk-prompt:visible', { hasText: 'MIND MOSTLY ON THE MISSION' }).first();
+  const offered = (await prompt.count()) > 0;
+  check(`${name}: "Unit Selected To Move" window offers MIND MOSTLY ON THE MISSION (1 CP) for the Kommandos`, offered && /MIND MOSTLY ON THE MISSION · 1 CP/.test((await prompt.textContent()) ?? ''));
+  if (!offered) return;
+  await page.screenshot({ path: join(SHOT_DIR, `${name}-5-taktikal-stratagem-offered.png`) });
+  await prompt.locator('button', { hasText: /^Kommandos$/ }).first().click();
+  await page.waitForTimeout(900);
+  await takeHandoff(page);
+  const after = await stateOf();
+  const used = (after.stratagem_manager?.usage_history?.['1'] ?? []).some((u) => u.stratagem_id === 'faction_ork_taktikal_brigade_mind_mostly_on_the_mission' && u.target_unit_id === ko);
+  check(`${name}: MIND MOSTLY ON THE MISSION used on the Kommandos (1 CP spent, flag set)`, used && Number(after.players['1'].cp) === Number(before.players['1'].cp) - 1 && after.units[ko].flags?.ork11e_mind_on_mission === true,
+    `used=${used} cp ${before.players['1'].cp}->${after.players['1'].cp} flags ${JSON.stringify(after.units[ko].flags)}`);
+  await page.screenshot({ path: join(SHOT_DIR, `${name}-6-taktikal-stratagem-used.png`) });
 }
 
 const server = await startRelay();
@@ -112,7 +300,7 @@ try {
     check(`${name}: a cloud army is listed, not auto-selected`, (await page.inputValue('#p1-army')) !== ARMY_NAME);
     await page.selectOption('#mode', 'hotseat');
     await page.selectOption('#p1-army', ARMY_NAME);
-    await page.selectOption('#p2-army', 'adeptus_custodes');
+    await page.selectOption('#p2-army', P2_ARMY);
     await page.screenshot({ path: join(SHOT_DIR, `${name}-1-new-game-cloud-army-selected.png`), fullPage: true });
     await page.click('#btn-start');
     await page.waitForSelector('#game #board-host svg', { timeout: 60000 }).catch(() => undefined);
@@ -163,6 +351,7 @@ try {
       const la = after?.phase_state?.formations?.player_formations?.['1']?.leader_attachments ?? {};
       check(`${name}: FormationsPhase recorded P1's leader attachment Warboss -> Kommandos`, String(la[wb] ?? '') === ko, JSON.stringify(la));
       await page.screenshot({ path: join(SHOT_DIR, `${name}-3-game-started-with-cloud-army.png`) });
+      await playToOrkStratagem(page, name, errors, stateOf, ko);
     } else {
       await page.screenshot({ path: join(SHOT_DIR, `${name}-2-no-formations-offer.png`) });
     }
