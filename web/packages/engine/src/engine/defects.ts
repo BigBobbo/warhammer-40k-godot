@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['Y2-1'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Y2-1'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
@@ -68,6 +68,15 @@ export function godotDefectsWithout(...ids: GodotDefectId[]): ReadonlySet<GodotD
   return out;
 }
 
+/**
+ * Set `ctx.settings.godotDefects` to GODOT_FAITHFUL minus `ids` on an existing context and return it
+ * (a fixed-mode test's context; a host building a game context should use the state's profile instead).
+ */
+export function withGodotDefectsFixed<C extends { settings: { godotDefects?: ReadonlySet<GodotDefectId> } }>(ctx: C, ...ids: GodotDefectId[]): C {
+  ctx.settings = { ...ctx.settings, godotDefects: godotDefectsWithout(...ids) };
+  return ctx;
+}
+
 /** The stored form of a game's rules: the defects it plays fixed, sorted (meta.rules_profile). */
 export interface RulesProfile {
   fixed: GodotDefectId[];
@@ -80,12 +89,22 @@ export function rulesProfileFixed(profile: unknown): string[] {
   return Array.isArray(fixed) ? fixed.map((x) => String(x)) : [];
 }
 
+/** Per profile object: its set (hot rules helpers ask godotDefectOn per call). */
+const SETS = new WeakMap<object, ReadonlySet<GodotDefectId>>();
+
 /** The defects a game with this meta.rules_profile reproduces: every copied defect but its fixed ones. */
 export function godotDefectsFor(profile: unknown): ReadonlySet<GodotDefectId> {
+  if (profile === null || typeof profile !== 'object') return GODOT_FAITHFUL;
+  const hit = SETS.get(profile);
+  if (hit !== undefined) return hit;
   const fixed = rulesProfileFixed(profile);
-  if (fixed.length === 0) return GODOT_FAITHFUL;
-  const out = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
-  for (const id of fixed) if (isGodotDefectId(id)) out.delete(id);
+  let out: ReadonlySet<GodotDefectId> = GODOT_FAITHFUL;
+  if (fixed.length > 0) {
+    const s = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
+    for (const id of fixed) if (isGodotDefectId(id)) s.delete(id);
+    out = s;
+  }
+  SETS.set(profile, out);
   return out;
 }
 

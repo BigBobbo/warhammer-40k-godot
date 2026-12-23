@@ -6,6 +6,7 @@
 // through ctx.stratagemRules (make_rng: the shared test-seed counter;
 // apply_mortal_wounds: 2.4).
 
+import { godotDefect } from '../../engine/defects.ts';
 import type { Tx } from '../../core/tx.ts';
 import type { EngineContext } from '../../engine/context.ts';
 import { addActionToPhaseLog } from '../../core/history.ts';
@@ -120,12 +121,16 @@ export function grenadeEligibleUnits(ctx: EngineContext, state: State, player: n
 export function executeGrenade(ctx: EngineContext, state: State, tx: Tx, player: number, grenadeUnitId: string, targetUnitId: string): Dict {
   const v = canUseStratagem(ctx, state, player, 'grenade', grenadeUnitId);
   if (!v.can_use) return { success: false, error: v.reason, diffs: [], dice_rolls: [], mortal_wounds: 0, casualties: 0 };
-  const strat = registry(ctx, state).stratagems.grenade as Dict;
-  const diffs: Dict[] = [{ op: 'set', path: `players.${player}.cp`, value: playerCp(state, player) - gdInt(strat.cp_cost) }];
+  const reg = registry(ctx, state).stratagems;
+  const strat = reg.grenade as Dict;
   const resolved = resolveCoreId(ctx, state, 'grenade');
+  // GODOT DEFECT D-STRAT-4: Godot pays the retired 10e GRENADE entry's cp_cost; a game that plays it fixed pays
+  // the EXPLOSIVES (15.05) entry it validated and records the use under (the "grenade" log / effect id stays).
+  const paid = godotDefect(ctx, 'D-STRAT-4') ? strat : ((reg[resolved] as Dict | undefined) ?? strat);
+  const diffs: Dict[] = [{ op: 'set', path: `players.${player}.cp`, value: playerCp(state, player) - gdInt(paid.cp_cost) }];
   tx.apply('mid_action', appendUsageDiffs(state, player, { stratagem_id: resolved, player, target_unit_id: grenadeUnitId, turn: battleRound(state), phase: currentPhase(state), active_player: activePlayer(state) }));
   tx.apply('mid_action', diffs as never);
-  addActionToPhaseLog(state, tx, { type: 'STRATAGEM_USED', stratagem_id: 'grenade', stratagem_name: strat.name, player, target_unit_id: grenadeUnitId, enemy_target_unit_id: targetUnitId, cp_cost: strat.cp_cost, turn: battleRound(state) });
+  addActionToPhaseLog(state, tx, { type: 'STRATAGEM_USED', stratagem_id: 'grenade', stratagem_name: strat.name, player, target_unit_id: grenadeUnitId, enemy_target_unit_id: targetUnitId, cp_cost: paid.cp_cost, turn: battleRound(state) });
   const rules = stratagemRules(ctx);
   const rng = rules.make_rng();
   const rolls = rng.roll_d6(6);

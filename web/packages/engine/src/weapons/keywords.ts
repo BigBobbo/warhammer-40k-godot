@@ -30,6 +30,7 @@ import { WS } from '../data/army/godot.ts';
 import { getUnitWeapons } from '../data/loadout/index.ts';
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { fromWeapon } from './ability-registry.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { getWeaponProfile, isEmptyProfile, isOneShotProfile } from './catalog.ts';
 import type { AnyWeaponProfile, WeaponTables } from './catalog.ts';
 import type { SustainedData } from '../rules/dice.ts';
@@ -40,11 +41,25 @@ const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
 const specialRulesLower = (p: AnyWeaponProfile): string => toLower(get<string>(p, 'special_rules', ''));
 const keywordsOf = (p: AnyWeaponProfile): string[] => get<string[]>(p, 'keywords', []);
 
-/** special_rules contains `needle` (lower case), or a keyword satisfies `kwTest`. */
-function profileHas(p: AnyWeaponProfile, needle: string, kwTest: (kw: string) => boolean): boolean {
+/**
+ * special_rules contains `needle` (lower case), or a keyword satisfies `kwTest`.
+ * GODOT DEFECT D-KW-1: a SUBSTRING test ("blasting", "balance" match "blast", "lance"). A game that plays it
+ * fixed compares whole rules: special_rules split on ',' / ';' (brackets dropped) and the keywords, each equal
+ * to `needle` (02.05 keywords / 24 weapon abilities are named, not substrings).
+ */
+function profileHas(p: AnyWeaponProfile, needle: string, kwTest: (kw: string) => boolean, board: Dict): boolean {
   if (isEmptyProfile(p)) return false;
+  if (!godotDefectOn(board, 'D-KW-1')) return wholeRuleHas(get<string>(p, 'special_rules', ''), keywordsOf(p), needle);
   if (specialRulesLower(p).includes(needle)) return true;
   for (const kw of keywordsOf(p)) if (kwTest(kw)) return true;
+  return false;
+}
+
+/** Fixed D-KW-1: a whole special rule or keyword equal to `needle` (lower case; "[BLAST]" reads as "blast"). */
+export function wholeRuleHas(specialRules: unknown, keywords: readonly unknown[], needle: string): boolean {
+  const norm = (t: unknown): string => toLower(stripEdges(String(t ?? ''))).replace(/^\[/, '').replace(/\]$/, '');
+  for (const part of String(specialRules ?? '').split(/[,;]/)) if (norm(part) === needle) return true;
+  for (const kw of keywords) if (norm(kw) === needle) return true;
   return false;
 }
 
@@ -77,11 +92,11 @@ export function isOneShotWeapon(weaponId: string, board: Dict, tables: WeaponTab
 }
 
 export function isLanceWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'lance', (kw) => toUpper(kw) === 'LANCE');
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'lance', (kw) => toUpper(kw) === 'LANCE', board);
 }
 
 export function hasExtraAttacks(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'extra attacks', (kw) => toLower(kw).includes('extra attacks'));
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'extra attacks', (kw) => toLower(kw).includes('extra attacks'), board);
 }
 
 /** RulesEngine.weapon_data_has_extra_attacks: the same test on a raw weapon dict. */
@@ -93,23 +108,23 @@ export function weaponDataHasExtraAttacks(weaponData: Dict): boolean {
 
 // GODOT DEFECT D-KW-1 (copied; fix plan .llm/defect-fix-plan.md): keyword predicates are substring tests on special_rules (also #3).
 export function isBlastWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'blast', (kw) => toUpper(kw) === 'BLAST');
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'blast', (kw) => toUpper(kw) === 'BLAST', board);
 }
 
 export function hasIgnoresCover(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'ignores cover', (kw) => toLower(kw).includes('ignores cover'));
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'ignores cover', (kw) => toLower(kw).includes('ignores cover'), board);
 }
 
 export function isTorrentWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'torrent', (kw) => toUpper(kw) === 'TORRENT');
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'torrent', (kw) => toUpper(kw) === 'TORRENT', board);
 }
 
 export function isHazardousWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'hazardous', (kw) => toUpper(kw) === 'HAZARDOUS');
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'hazardous', (kw) => toUpper(kw) === 'HAZARDOUS', board);
 }
 
 export function hasPrecision(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'precision', (kw) => toLower(kw) === 'precision');
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'precision', (kw) => toLower(kw) === 'precision', board);
 }
 
 // ---------------------------------------------------------------- X-valued keywords
@@ -332,17 +347,17 @@ export function abilitySuppressedByScope(weaponId: string, board: Dict, token: s
 
 export function hasLethalHits(weaponId: string, board: Dict, targetUnit: Dict = {}, tables: WeaponTables = {}): boolean {
   if (abilitySuppressedByScope(weaponId, board, 'lethal hits', targetUnit, tables)) return false;
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'lethal hits', (kw) => toLower(kw) === 'lethal hits');
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'lethal hits', (kw) => toLower(kw) === 'lethal hits', board);
 }
 
 export function hasDevastatingWounds(weaponId: string, board: Dict, targetUnit: Dict = {}, tables: WeaponTables = {}): boolean {
   if (abilitySuppressedByScope(weaponId, board, 'devastating wounds', targetUnit, tables)) return false;
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'devastating wounds', (kw) => toLower(kw).includes('devastating wounds'));
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'devastating wounds', (kw) => toLower(kw).includes('devastating wounds'), board);
 }
 
 export function hasTwinLinked(weaponId: string, board: Dict, targetUnit: Dict = {}, tables: WeaponTables = {}): boolean {
   if (abilitySuppressedByScope(weaponId, board, 'twin-linked', targetUnit, tables)) return false;
-  return profileHas(getWeaponProfile(weaponId, board, tables), 'twin-linked', (kw) => toLower(kw).includes('twin-linked'));
+  return profileHas(getWeaponProfile(weaponId, board, tables), 'twin-linked', (kw) => toLower(kw).includes('twin-linked'), board);
 }
 
 // ---------------------------------------------------------------- sustained hits (24.33)
