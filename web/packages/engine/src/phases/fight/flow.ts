@@ -958,6 +958,8 @@ export function finishFightActivation(rt: FightRt, final: Result): Result {
   eraseFlag(rt, uid, 'selected_for_overrun_fight');
   stampFightEligibility(rt);
   // VIGIL UNENDING / IN AURAMITE CLAD (Custodes), HEROIC RESOLVE (SW), ARMOUR OF CONTEMPT (SM): "until that enemy unit has attacked".
+  // GODOT DEFECT Y6-8: CustodesCodexShooting.on_unit_has_attacked erases VIGIL UNENDING / IN AURAMITE CLAD in place here, but the
+  // window USE's diffs (BasePhase.gd:901-911, 938-940) are applied again after the resumed attack, so both outlive the attack.
   if (rt.ctx.codex.has('on_unit_has_attacked')) rt.apply(rt.ctx.codex.each('on_unit_has_attacked', rt.env, uid));
   const foughtOwner = gdInt(get(rt.unit(uid), 'owner', 0));
   let swUhf: WindowEntry[] = [];
