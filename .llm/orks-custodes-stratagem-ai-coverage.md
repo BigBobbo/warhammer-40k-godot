@@ -71,8 +71,8 @@ No port gap: on every call (191,936) the web AI answers as Godot's AI does, and 
 
 | stratagem | why |
 |---|---|
-| GILDED CHAMPION (Auric Champions) | Proactive; Godot's AI never uses it: its codex `ai_score` is 0 (`.llm/godot-defects-copied.md` AI1-7). Asked proactively; Godot holds, TS holds. |
-| HONOURED INTERRED (Might of the Moritoi) | Proactive; max score 1.5 < the 2.0 threshold (AI1-8). Godot holds, TS holds. |
+| GILDED CHAMPION (Auric Champions) | Proactive; no state can make Godot's AI use it: its codex `ai_score` is the constant 0 (AI1-7). Pinned at the named heuristic's best case (case `gilded_champion_max`: score 0 on every unit, Godot holds, TS == Godot). |
+| HONOURED INTERRED (Might of the Moritoi) | Proactive; no state can make Godot's AI use it: the score is 1.5 or 0, the threshold 2.0 / 3.0 (AI1-8). Pinned at the maximum (case `honoured_interred_max`: 1.5 on eight units, Godot holds, TS == Godot on the decision and every unit's score). |
 | UNLEASH THE LIONS (Lions) | Its own action (USE_UNLEASH_THE_LIONS), not a window / proactive stratagem; it fires in the recordings and the replay parity tests cover it. |
 | INDOMITABLE GUARDIANS (Shadowkeepers) | Offered only inside a running Fight phase: "eligible to fight" comes from the live FightPhase sequencer (Godot `_eligible_to_fight`, the engine's injected `group_eligible_to_fight`), false in a static state on both sides (their offers agree on every enemy_has_fought call). An AI probe in Y6's live fight oracle would cover it. |
 

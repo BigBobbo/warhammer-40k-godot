@@ -16,14 +16,14 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { applyStateChanges, cloneValue, type EngineContext, type State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle, nodeLoadoutContext, type ReplaySource } from '@w40k/engine/replay';
-import { getAllWindowOffers, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { getAllWindowOffers, getStratagem, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { createAiContext } from '../../src/context.ts';
 import { configLayers, type AiData } from '../../src/data.ts';
 import { createAiMemory } from '../../src/memory.ts';
 import { loadConfigOverrides } from '../../src/params.ts';
 import { enginePorts } from '../../src/ports/engine.ts';
 import { decideWindowStratagem } from '../../src/reactive/window.ts';
-import { evaluateProactiveFactionStratagems } from '../../src/eval/stratagems.ts';
+import { codexForStrat, evaluateProactiveFactionStratagems } from '../../src/eval/stratagems.ts';
 import { ABILITY_EFFECTS, loadAiData } from './setup-oracle.ts';
 import { engineDataTables } from './engine-data.ts';
 import { diffDecision } from './window-oracle.ts';
@@ -181,6 +181,15 @@ export function runCoverageGoldens(golden: Obj, bundle: string, data: AiData = l
         } else {
           const mine = evaluateProactiveFactionStratagems(c, cloneValue(state) as Obj, Number(call.player), String(call.phase_name));
           detail = diffProactive(mine, call.decision ?? {});
+          // --mode=cases proactive cases: the codex ai_score of call.stratagem_id for every own unit too.
+          if (detail === '' && call.codex_scores !== undefined) {
+            const strat = getStratagem(engCtx, state, String(call.stratagem_id)) as Obj;
+            const panel = codexForStrat(c, strat);
+            const env = { ctx: engCtx, state: c.gameState.state };
+            const mineScores: Obj = {};
+            for (const uid of Object.keys(call.codex_scores as Obj)) mineScores[uid] = panel === null ? -1 : panel.aiScore(env, strat, Number(call.player), uid, '', { phase: String(call.phase_name) });
+            if (canon(mineScores) !== canon(call.codex_scores)) detail = `codex scores: ts ${canon(mineScores)} vs godot ${canon(call.codex_scores)}`;
+          }
         }
         out.push({ ...head, ok: detail === '', detail, offersDetail });
       } catch (e) {
