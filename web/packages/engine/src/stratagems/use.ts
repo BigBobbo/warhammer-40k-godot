@@ -13,6 +13,7 @@ import type { Tx } from '../core/tx.ts';
 import type { EngineContext } from '../engine/context.ts';
 import { str as gdStr } from '../compat/format.ts';
 import { addActionToPhaseLog } from '../core/history.ts';
+import { gameLog } from '../core/game-log.ts';
 import { applyStratagemEffects } from './apply.ts';
 import { addActiveEffect } from './effects.ts';
 import {
@@ -143,6 +144,15 @@ export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: n
   if (get(ov, 'applies', false)) record.cus11e_free_use = true;
   tx.apply('mid_action', appendUsageDiffs(state, player, record));
   tx.apply('mid_action', diffs);
+
+  // GameEventLog.add_player_entry(player, "Used X (N CP)[ on Y][ — variant]") (StratagemManager.gd:1449-1474): the
+  // player's Game Log line (not state); the logger line is GameEventLog._add_entry's DebugLogger line.
+  {
+    const tu = targetUnitId !== '' ? ((state.units ?? {}) as Dict)[targetUnitId] : undefined;
+    const targetName = targetUnitId === '' ? '' : gdStr(tu?.meta?.display_name ?? tu?.meta?.name ?? targetUnitId);
+    const line = useLogText(ctx, state, strat, cost, swiftRuin, targetName, context);
+    gameLog(ctx, player, line, () => `GameEventLog: P${player}: ${line}`);
+  }
 
   addActionToPhaseLog(state, tx, {
     type: 'STRATAGEM_USED',

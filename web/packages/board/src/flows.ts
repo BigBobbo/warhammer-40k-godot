@@ -847,8 +847,8 @@ export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): 
       else out.unplaced.push(row.key);
     }
     if (at) {
-      paths[row.key] = [[from.x, from.y], [Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100]];
-      m.position = { ...m.position, x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+      paths[row.key] = [[from.x, from.y], [at.x, at.y]];
+      m.position = { ...m.position, x: at.x, y: at.y };
     }
   }
   if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];

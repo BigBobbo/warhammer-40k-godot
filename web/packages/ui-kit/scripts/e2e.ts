@@ -305,6 +305,27 @@ try {
     check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Fire Overwatch used through the window (${st.text})`);
     await shot('movement_window-answered');
 
+    // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested), Godot scenario ork11e_dread_power:
+    // Stratagems tab -> DREAD POWER Use -> "DREAD POWER / Select your unit" -> Deff Dread -> USE_STRATAGEM accepted.
+    await page.goto(`${url}#s_panel`);
+    await page.waitForFunction('window.__ukReady === true');
+    // Phones reach the pane by its tab; desktop shows it in the right column.
+    if (await page.locator('[data-uk-hud-tab="stratagems"]').first().isVisible()) await page.locator('[data-uk-hud-tab="stratagems"]').first().click();
+    const dread = page.locator('[data-uk-tabpane="stratagems"] [data-uk-strat="faction_ork_dread_mob_dread_power"]');
+    await dread.scrollIntoViewIfNeeded();
+    const cpBefore = await page.locator('[data-uk-tabpane="stratagems"] .uk-cpbadge').getAttribute('data-uk-cp');
+    await shot('s-panel-open');
+    await dread.locator('[data-uk-action]').click();
+    const picker = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="StratagemTargetDialog"]');
+    const pickNames = (await picker.locator('[data-uk-action]').allTextContents()).map((t) => t.trim());
+    check((await picker.locator('h3').textContent()) === 'DREAD POWER' && pickNames.includes('Deff Dread') && pickNames.includes('Killa Kans') && !pickNames.some((n) => /Battlewagon/.test(n)), `${vp.name} S panel: DREAD POWER asks for your WALKER (${pickNames.join(' / ')})`);
+    await shot('s-panel-picker');
+    await picker.locator('[data-uk-action]', { hasText: 'Deff Dread' }).click();
+    st = await status();
+    const cpAfter = await page.locator('[data-uk-tabpane="stratagems"] .uk-cpbadge').getAttribute('data-uk-cp');
+    check(st.ok === 'true' && /USE_STRATAGEM: ok/.test(st.text) && Number(cpAfter) === Number(cpBefore) - 1, `${vp.name} S panel: DREAD POWER used on the Deff Dread, 1 CP (${st.text}; CP ${cpBefore} -> ${cpAfter})`);
+    await shot('s-panel-used');
+
     // charge_hi: answer heroic intervention with the first unit.
     await page.goto(`${url}#charge_hi`);
     await page.waitForFunction('window.__ukReady === true');
