@@ -404,6 +404,12 @@ export class BoardUI {
     const v = m.spec.validate(draft);
     const colour = v.valid ? '#1ea84a' : '#e01e1e';
     const parts: string[] = [];
+    // a reserves set-up (Main._begin_rapid_ingress_placement -> _show_deep_strike_exclusion): the no-go discs, as the board's own reserves placement
+    if (m.spec.kind === 'reinforcement') {
+      for (const b of reinforcementExclusionBubbles(this.state as never, m.spec.unitId)) {
+        parts.push(`<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`);
+      }
+    }
     for (const k of keys) {
       const sep = k.indexOf(':');
       const uid = sep < 0 ? m.spec.unitId : k.slice(0, sep);

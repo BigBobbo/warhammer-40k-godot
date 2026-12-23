@@ -3036,6 +3036,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y] as [number, number]);
       await page.mouse.move(sp.x, sp.y, { steps: 6 });
       check((await page.locator('#board svg g.ghost.draft').count()) === 1, "'reinforcement' BoardMove: the formation follows the pointer (draft ghost)");
+      check((await page.locator('#board svg g.ghost.draft circle.exclusion[data-kind="enemy"]').count()) > 0, "'reinforcement' BoardMove: the 8\" exclusion discs around enemy models (Godot _show_deep_strike_exclusion)");
       await page.mouse.down();
       await page.mouse.up();
       const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null }; });
