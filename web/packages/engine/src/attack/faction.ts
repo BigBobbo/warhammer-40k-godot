@@ -36,7 +36,6 @@ import { log, applyDiffToBoard } from './env.ts';
 import { cloneValue } from '../core/diff.ts';
 import { applyStateChanges } from '../core/index.ts';
 
-const FAM = '2.8 FactionAbilityManager';
 
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
 const metaOf = (u: Dict): Dict => (isDict(get(u, 'meta', {})) ? get(u, 'meta', {}) : {});
@@ -248,16 +247,81 @@ function lootObjectiveId(attacker: Dict, board: Dict): string {
   return str(get(get(get(board, 'board', {}), 'loot_objective', {}), str(owner), ''));
 }
 
-/** FactionAbilityManager.check_here_be_loot_sustained_hits: false without a loot objective; past that, unported (Freebooter Krew). */
-export function checkHereBeLootSustainedHits(attacker: Dict, _target: Dict, board: Dict): boolean {
-  if (lootObjectiveId(attacker, board) === '') return false;
-  return unported(FAM, 'FactionAbilityManager.check_here_be_loot_sustained_hits', 'loot objective set (Freebooter Krew)');
+/** The attacker's loot objective (board.objectives entry with that id) and its position, or null. */
+function lootObjective(attacker: Dict, board: Dict): { pos: Dict } | null {
+  const lootId = lootObjectiveId(attacker, board);
+  if (lootId === '') return null;
+  for (const obj of get(get(board, 'board', {}), 'objectives', []) as Dict[]) {
+    if (get(obj, 'id', '') === lootId) {
+      const pos = get<unknown>(obj, 'position', null);
+      return isDict(pos) ? { pos } : null;
+    }
+  }
+  return null;
 }
 
-/** FactionAbilityManager.check_bash_and_grab_reroll_wounds */
-export function checkBashAndGrabRerollWounds(attacker: Dict, _target: Dict, board: Dict): boolean {
-  if (lootObjectiveId(attacker, board) === '') return false;
-  return unported(FAM, 'FactionAbilityManager.check_bash_and_grab_reroll_wounds', 'loot objective set (Freebooter Krew)');
+/** FactionAbilityManager._unit_has_ork_loot_keyword: ORKS and INFANTRY / MOUNTED / WALKER. */
+function unitHasOrkLootKeyword(unit: Dict): boolean {
+  let orks = false;
+  let type = false;
+  for (const kw of get(get(unit, 'meta', {}), 'keywords', []) as unknown[]) {
+    if (typeof kw !== 'string') continue;
+    const up = kw.toUpperCase();
+    if (up === 'ORKS') orks = true;
+    if (up === 'INFANTRY' || up === 'MOUNTED' || up === 'WALKER') type = true;
+  }
+  return orks && type;
+}
+
+/**
+ * FactionAbilityManager._is_any_model_near_objective(unit, objective_pos, board): MissionManager's
+ * terrain-aware model_in_objective_range for the objective at that position (OBJ-GAP-2); the
+ * marker-radius test (3" + 20 mm edge to edge) only when no objective sits there.
+ */
+function anyModelNearObjective(unit: Dict, objPos: Dict, board: Dict): boolean {
+  const ox = Number(get(objPos, 'x', 0));
+  const oy = Number(get(objPos, 'y', 0));
+  for (const obj of get(get(board, 'board', {}), 'objectives', []) as Dict[]) {
+    const op = get<unknown>(obj, 'position', null);
+    if (!isDict(op)) continue;
+    if (Math.hypot(Number(get(op, 'x', 0)) - ox, Number(get(op, 'y', 0)) - oy) < 1.0) {
+      for (const model of get(unit, 'models', []) as Dict[]) {
+        if (truthy(get(model, 'alive', true)) && get<unknown>(model, 'position', null) !== null && modelInObjectiveRange(model, obj, stateTerrainPieces(board))) return true;
+      }
+      return false;
+    }
+  }
+  const controlRadiusPx = 3.78740157 * 40.0;
+  for (const model of get(unit, 'models', []) as Dict[]) {
+    if (!truthy(get(model, 'alive', true))) continue;
+    const mp = get<unknown>(model, 'position', null);
+    if (!isDict(mp)) continue;
+    const baseRadiusPx = ((Number(get(model, 'base_mm', 32)) / 25.4) * 40.0) / 2.0;
+    const center = Math.hypot(Number(get(mp, 'x', 0)) - ox, Number(get(mp, 'y', 0)) - oy);
+    if (Math.max(0.0, center - baseRadiusPx) <= controlRadiusPx) return true;
+  }
+  return false;
+}
+
+/**
+ * FactionAbilityManager.check_here_be_loot_sustained_hits (Freebooter Krew, a 10e detachment: no
+ * 11e army selects it, so board.loot_objective stays empty): the ORKS INFANTRY / MOUNTED / WALKER
+ * attacker, or the target, within range of the attacker's loot objective.
+ */
+export function checkHereBeLootSustainedHits(attacker: Dict, target: Dict, board: Dict): boolean {
+  if (gdIntOf(get(attacker, 'owner', 0)) === 0) return false;
+  const loot = lootObjective(attacker, board);
+  if (loot === null) return false;
+  if (unitHasOrkLootKeyword(attacker) && anyModelNearObjective(attacker, loot.pos, board)) return true;
+  return anyModelNearObjective(target, loot.pos, board);
+}
+
+/** FactionAbilityManager.check_bash_and_grab_reroll_wounds: the target within range of the attacker's loot objective. */
+export function checkBashAndGrabRerollWounds(attacker: Dict, target: Dict, board: Dict): boolean {
+  if (gdIntOf(get(attacker, 'owner', 0)) === 0) return false;
+  const loot = lootObjective(attacker, board);
+  if (loot === null) return false;
+  return anyModelNearObjective(target, loot.pos, board);
 }
 
 function unitOrAttachedHasEnhancement(unit: Dict, name: string, units: Dict): boolean {

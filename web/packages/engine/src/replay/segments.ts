@@ -559,6 +559,79 @@ function rebuildFromAfterEntry(source: ReplaySource, L: number, prevStep: number
   return { phaseState: null, stop: wrep.stop };
 }
 
+/** warmEntryBeforeAction's result: the engine's way into a recorded game just before one action. */
+export interface WarmEntry {
+  /** Godot's state before the action (its recorded writes, hash-checked) with the running phase's members (phase_state, incl. the pending stratagem-window stack) rebuilt. */
+  state: State;
+  /** The context to continue with: the recorded RNG counter and AI window-decision cursor before the action. */
+  ctx: EngineContext;
+  /**
+   * Where to continue in source.steps: the action's step, or (exporter 2.1.0) for an action that
+   * completed its phase, recorded after the phase step(s) its completion entered, the first of those
+   * phase steps: Godot ran the action before them, so the state is the one before them.
+   */
+  step: number;
+  /** step is such a phase step (continue with drive(..., start: step, entry: 'complete'): it dispatches the recorded completion first). */
+  completionPending: boolean;
+  entry: SegmentEntry;
+  /** Whether `state` hashes like Godot's state before the action (both hashes the source records). */
+  hashOk: boolean;
+  /** Why the phase members could not be rebuilt (state.phase_state is then Godot's: none), else null. */
+  stop: ReplayStop | null;
+}
+
+/**
+ * Enter a recorded game warm, mid-phase, before action `actionIndex` (0-based over the action
+ * steps), the way a segment entry does (rebuildLeavingPhaseState: the running phase re-entered from
+ * Godot's state at its entry step, its windows answered once from the recording, its actions up to
+ * here replayed), so that the windows Godot already answered are not offered again. For hosts that
+ * open a recorded game at an action (the board's live session) and for tests.
+ */
+export function warmEntryBeforeAction(source: ReplaySource, actionIndex: number, opts: SegmentOptions = {}): WarmEntry {
+  const steps = source.steps;
+  let s = -1;
+  for (let i = 0, n = 0; i < steps.length; i++) {
+    if (steps[i].kind !== 'action') continue;
+    if (n === actionIndex) {
+      s = i;
+      break;
+    }
+    n++;
+  }
+  if (s < 0) throw new Error(`${source.label}: no action ${actionIndex}`);
+  let completionPending = false;
+  if (steps[s].phaseCompleting === true && steps[s].processedInPhase !== Number(steps[s].phase)) {
+    let p = s - 1;
+    while (p >= 0 && steps[p].kind === 'phase') p--;
+    if (p + 1 < s) {
+      s = p + 1;
+      completionPending = true;
+    }
+  }
+  let L = s - 1;
+  while (L >= 0 && steps[L].kind !== 'phase') L--;
+  const godot = cloneValue(source.initialState);
+  let beforeL: State | undefined;
+  let afterL: State | undefined;
+  for (let i = 0; i < s; i++) {
+    if (i === L) beforeL = cloneValue(godot);
+    if (applyRecorded(godot, steps[i]) > 0) throw new Error(`${source.label}: step ${i}: recorded change(s) did not apply`);
+    if (i === L) afterL = cloneValue(godot);
+  }
+  const prev = s > 0 ? steps[s - 1] : undefined;
+  const ext = opts.checkExtendedHash ?? true;
+  const hashOk = prev === undefined || prev.kind === 'tail' || ((prev.hashAfter === undefined || stateHash(godot) === prev.hashAfter) && (!ext || prev.extendedHashAfter === undefined || extendedStateHash(godot) === prev.extendedHashAfter));
+  const fromPhase = Number(godot.meta?.phase);
+  const entry: SegmentEntry = { enterStep: s, prevStep: s - 1, fromPhase, rngCounter: prev === undefined ? source.rng?.counter : prev.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, s - 1) };
+  let stop: ReplayStop | null = null;
+  if (L >= 1 && afterL !== undefined && Number(steps[L].phase) === fromPhase && ctx0().registry.get(fromPhase) !== undefined && (godot.phase_state === undefined || godot.phase_state === null)) {
+    const r = rebuildLeavingPhaseState(source, L, s - 1, afterL, opts, beforeL);
+    if (r.phaseState !== null) godot.phase_state = r.phaseState as State['phase_state'];
+    else stop = r.stop;
+  }
+  return { state: godot, ctx: (opts.ctxFor ?? segmentContext)(source, entry), step: s, completionPending, entry, hashOk, stop };
+}
+
 let registryMemo: EngineContext['registry'] | null = null;
 /** The engine registry (only `get` is used: which phases have a handler). */
 function ctx0(): { registry: EngineContext['registry'] } {
