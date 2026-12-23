@@ -1507,7 +1507,7 @@
   "cut": {
    "index": 6,
    "act": "execute_script",
-   "why": "UI script (reaches CasualtyPreference, node, INF), mutates"
+   "why": "UI script (reaches CasualtyPreference, node), mutates"
   }
  },
  {
@@ -4236,7 +4236,7 @@
   "cut": {
    "index": 1,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager, Engine, SecondaryMissionData, AIDecisionMaker), mutates"
+   "why": "UI script (reaches SecondaryMissionManager, SecondaryMissionData, AIDecisionMaker), mutates"
   }
  },
  {
@@ -27978,7 +27978,7 @@
   "cut": {
    "index": 16,
    "act": "execute_script",
-   "why": "UI script (reaches Engine, Time), mutates"
+   "why": "UI script (reaches Time), mutates"
   }
  },
  {
@@ -29415,9 +29415,20 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 18,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -29444,12 +29455,115 @@
     "equals": "U_CUSTODIAN_GUARD_B",
     "comment": "19.03: Blade Champion + Custodian Guard are ONE Attached unit, ONE activation",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var GS = GameState.state\n# 40px = 1\". Engagement Range is 2\" at 11e.\n# Custodian Guard line, locked with Boyz E only.\nvar guard = GS[\"units\"][\"U_CUSTODIAN_GUARD_B\"][\"models\"]\nvar gx = 1200.0\nfor i in range(guard.size()):\n\tguard[i][\"alive\"] = true\n\tguard[i][\"position\"] = {\"x\": gx + float(i) * 50.0, \"y\": 700.0}\n# The Blade Champion stands 10\" behind them, locked with Boyz F only.\nGS[\"units\"][\"U_BLADE_CHAMPION_A\"][\"models\"][0][\"alive\"] = true\nGS[\"units\"][\"U_BLADE_CHAMPION_A\"][\"models\"][0][\"position\"] = {\"x\": gx, \"y\": 1100.0}\n# One LIVE Boy from each mob in contact with its own half; the rest stay\n# parked. The fixture already has casualties in these mobs, so index 0 is not\n# necessarily alive — and a dead model is skipped by every range check.\nvar placed = []\nfor pair in [[\"U_BOYZ_E\", 770.0], [\"U_BOYZ_F\", 1180.0]]:\n\tvar ms = GS[\"units\"][str(pair[0])][\"models\"]\n\tfor i in range(ms.size()):\n\t\tms[i][\"position\"] = {\"x\": 25000.0 + float(i) * 60.0, \"y\": 25000.0}\n\tfor i in range(ms.size()):\n\t\tif ms[i].get(\"alive\", true):\n\t\t\tms[i][\"position\"] = {\"x\": gx, \"y\": float(pair[1])}\n\t\t\tplaced.append(\"%s#%d\" % [str(pair[0]), i])\n\t\t\tbreak\n# Remember how many models each mob still has, so the post-fight step can\n# prove BOTH of them actually took hits.\nvar base = {}\nfor uid in [\"U_BOYZ_E\", \"U_BOYZ_F\"]:\n\tvar n = 0\n\tfor m in GS[\"units\"][uid][\"models\"]:\n\t\tif m.get(\"alive\", true):\n\t\t\tn += 1\n\tbase[uid] = n\nEngine.set_meta(\"scn_alive_baseline\", base)\nreturn \" \".join(placed)",
+    "comment": "the reported geometry: each component of the Attached unit locked with a DIFFERENT mob",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "PhaseManager.transition_to_phase(10)\nreturn \"re-entered\"",
+    "comment": "re-enter the Fight phase so it stamps eligibility against the new geometry",
+    "_i": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var fp = PhaseManager.get_current_phase_instance()\nvar t = fp._get_eligible_melee_targets(\"U_CUSTODIAN_GUARD_B\").keys()\nt.sort()\nreturn str(t)",
+    "equals": "[\"U_BOYZ_E\", \"U_BOYZ_F\"]",
+    "comment": "19.03: the ACTIVATION may attack both mobs (one reached by each component)",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var fp = PhaseManager.get_current_phase_instance()\nreturn str(fp.melee_targets_for_component(\"U_CUSTODIAN_GUARD_B\", [])) + \" | \" + str(fp.melee_targets_for_component(\"U_BLADE_CHAMPION_A\", []))",
+    "equals": "[\"U_BOYZ_E\"] | [\"U_BOYZ_F\"]",
+    "comment": "...but neither COMPONENT may attack both — this is the narrowing the plan-builders now do",
+    "_i": 8
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_PILE_IN",
+     "player": 1
+    },
+    "_i": 9
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_PILE_IN",
+     "player": 2
+    },
+    "_i": 10
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_PILE_IN",
+     "player": 1
+    },
+    "comment": "12.02 halves are dispatched in both orders — the active player goes first and a rejected duplicate is a harmless no-op",
+    "_i": 11
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_PILE_IN",
+     "player": 2
+    },
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pile_in_step_11e",
+    "equals": 2,
+    "comment": "PileInStep11e.DONE — the Pile In step is finished, so units may now be selected to fight",
+    "_i": 13
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 14
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_FIGHTER",
+     "unit_id": "U_CUSTODIAN_GUARD_B",
+     "player": 1
+    },
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLINE_EPIC_CHALLENGE",
+     "unit_id": "U_CUSTODIAN_GUARD_B",
+     "player": 1
+    },
+    "_i": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 20,
    "act": "execute_script",
-   "why": "UI script (reaches Engine), no expectation (side effect)"
+   "why": "UI script (reaches Engine), mutates"
   }
  },
  {
@@ -61865,7 +61979,7 @@
   "cut": {
    "index": 36,
    "act": "execute_script",
-   "why": "UI script (reaches tree, Engine, MissionManager), mutates"
+   "why": "UI script (reaches tree, MissionManager), mutates"
   }
  },
  {
@@ -64034,9 +64148,15 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 6,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 4,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -64053,12 +64173,32 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"factions\"][\"1\"].merge({\"detachment\": \"Blitz Brigade\"}, true)\nStratagemManager.load_faction_stratagems_for_player(1)\nTransportManager.embark_unit(\"U_FLASH_GITZ_A\", \"U_BATTLEWAGON_A\")\nTransportManager.embark_unit(\"U_TANKBUSTAS_A\", \"U_BATTLEWAGON_A\")\ntree.current_scene._recreate_unit_visuals()\nreturn \"%s|%s\" % [str(GameState.get_unit(\"U_FLASH_GITZ_A\").get(\"embarked_in\")), str(GameState.get_unit(\"U_TANKBUSTAS_A\").get(\"embarked_in\"))]",
+    "equals": "U_BATTLEWAGON_A|U_BATTLEWAGON_A",
+    "comment": "setup privilege: Blitz Brigade; Flash Gitz + Tankbustas embarked in the Battlewagon",
+    "_i": 3
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 5,
+    "unit_id": "U_BATTLEWAGON_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 6
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TransportManager, tree), mutates"
+   "index": 7,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/DisembarkDialog"
   }
  },
  {
@@ -71805,7 +71945,7 @@
   "cut": {
    "index": 1,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager, Engine, SecondaryMissionData, Geometry2D), mutates"
+   "why": "UI script (reaches SecondaryMissionManager, SecondaryMissionData, Geometry2D), mutates"
   }
  },
  {

@@ -68,6 +68,7 @@ import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../.
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
+import { embarkUnit } from '../../../src/rules/transports.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
@@ -216,6 +217,40 @@ export interface ScenarioUiHooks {
   chargeMove?: ChargeMoveHook;
   /** AIPlayer.request_suggestion over the live state + the card's breakdown (the board's suggest.ts requestSuggestion / buildBreakdown). */
   suggest?: (ctx: EngineContext, state: State, focus: string) => SuggestionCard;
+}
+
+/**
+ * Engine.set_meta / get_meta / has_meta (Z1): the scenario scripts' scratch storage across steps (a Godot Object's
+ * metadata on the Engine singleton); no game state.
+ */
+function engineMetaHost(): HostObject {
+  const meta = new Map<string, unknown>();
+  return {
+    __host: 'Engine',
+    getMember: (n: string) => { throw new UnsupportedScript(`Engine.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      const k = String(a[0]);
+      if (n === 'set_meta') { meta.set(k, structuredClone(a[1])); return null; }
+      if (n === 'get_meta') return meta.has(k) ? structuredClone(meta.get(k)) : a.length > 1 ? a[1] : null;
+      if (n === 'has_meta') return meta.has(k);
+      throw new UnsupportedScript(`Engine.${n}()`);
+    },
+  };
+}
+
+/** TransportManager.embark_unit(unit_id, transport_id) (TransportManager.gd:203; Z1, src/rules/transports.ts embarkUnit). */
+function transportManagerHost(run: ScenarioRun): HostObject {
+  return {
+    __host: 'TransportManager',
+    getMember: (n: string) => { throw new UnsupportedScript(`TransportManager.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      if (n === 'embark_unit') {
+        applyStateChanges(run.state, embarkUnit({ ctx: run.ctx, state: run.state }, String(a[0]), String(a[1])).diffs as never);
+        return null;
+      }
+      throw new UnsupportedScript(`TransportManager.${n}()`);
+    },
+  };
 }
 
 /** ResourceLoader.load(path) (Z1): the `load` global under its ResourceLoader name. */
@@ -2023,7 +2058,7 @@ export class ScenarioRun {
         return file;
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load) };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
   }
 
   /** Run one step. */

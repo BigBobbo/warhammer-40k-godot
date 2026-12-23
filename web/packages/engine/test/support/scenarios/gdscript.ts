@@ -848,6 +848,7 @@ const BUILTINS: Record<string, unknown> = {
   minf: (...v: number[]) => Math.min(...v),
   maxf: (...v: number[]) => Math.max(...v),
   // lerpf / lerp (scalar) and snappedf (Math::snapped: floor(v / step + 0.5) * step) (Z1).
+  INF: Infinity,
   lerpf: (a: number, b: number, t: number) => a + (b - a) * t,
   lerp: (a: number, b: number, t: number) => a + (b - a) * t,
   snappedf: (v: number, step: number) => (step === 0 ? v : Math.floor(v / step + 0.5) * step),

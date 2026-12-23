@@ -87,3 +87,31 @@ test('CommandPanel CALL DA WAAAGH!: CALL_WAAAGH for the active player, then the 
   assert.equal(again.status, 'fail', 'the active Waaagh! shows WAAAGH! IS ACTIVE instead of the button');
   assert.equal(r.step({ act: 'call_waaagh', node: BTN, optional: true }).status, 'pass');
 });
+
+test('Engine.set_meta / get_meta / has_meta: scratch storage across steps; INF', () => {
+  const r = fresh('ork11e_grab_it');
+  assert.equal(classifyStep(script('Engine.set_meta("k", 3)\nreturn true', true)).cls, 'engine');
+  assert.equal(r.step(script('Engine.set_meta("ork11e_x", [1, 2])\nreturn Engine.has_meta("ork11e_x")', true)).status, 'pass');
+  assert.equal(r.step(script('return Engine.get_meta("ork11e_x", []).size()', 2)).status, 'pass');
+  assert.equal(r.step(script('return Engine.get_meta("absent", 7)', 7)).status, 'pass');
+  assert.equal(r.step(script('var d := INF\nd = minf(d, 4.5)\nreturn d', 4.5)).status, 'pass');
+  assert.notEqual(classifyStep(script('Engine.time_scale = 2.0\nreturn true', true)).cls, 'engine');
+});
+
+test('TransportManager.embark_unit: the READIED BRAWLERS setup embarks both units (ork11e_readied_brawlers)', () => {
+  const sc = scenario('ork11e_readied_brawlers');
+  const i = sc.steps.findIndex((s) => /TransportManager\.embark_unit/.test(String(s.script ?? '')));
+  assert.equal(classifyStep(sc.steps[i]).cls, 'engine');
+  const r = fresh('ork11e_readied_brawlers');
+  assert.equal(r.step(sc.steps[i]).status, 'pass', 'Godot: "U_BATTLEWAGON_A|U_BATTLEWAGON_A"');
+  const bw = (r.state.units as Dict).U_BATTLEWAGON_A as Dict;
+  assert.deepEqual([...(bw.transport_data.embarked_units as string[])].sort(), ['U_FLASH_GITZ_A', 'U_TANKBUSTAS_A']);
+  assert.ok(((r.state.units as Dict).U_FLASH_GITZ_A.models as Dict[]).every((m) => m.position === null), 'embarked models leave the board');
+});
+
+test('ReactiveMove11e.model_to_unit_inches: edge to edge to the closest model, INF for none', () => {
+  const r = fresh('ork11e_grab_it');
+  const RM = 'load("res://scripts/rules/ReactiveMove11e.gd")';
+  assert.equal(r.step(script(`return ${RM}.model_to_unit_inches(GameState.state.units["U_FLASH_GITZ_A"].models[0], "NO_SUCH_UNIT", GameState.state) == INF`, true)).status, 'pass');
+  assert.equal(r.step(script(`var d = ${RM}.model_to_unit_inches(GameState.state.units["U_FLASH_GITZ_A"].models[0], "U_PROSECUTORS_A", GameState.state)\nreturn d > 0.0 and d < 200.0`, true)).status, 'pass');
+});

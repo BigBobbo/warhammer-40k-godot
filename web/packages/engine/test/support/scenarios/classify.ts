@@ -41,6 +41,9 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FileAccess: new Set(['open', 'READ']),
   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
   AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation']),
+  // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
+  Engine: new Set(['set_meta', 'get_meta', 'has_meta']),
+  TransportManager: new Set(['embark_unit']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));

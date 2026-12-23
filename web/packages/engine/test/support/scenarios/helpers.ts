@@ -33,7 +33,7 @@ import * as orkArmy from '../../../src/codex/orks/army-rules.ts';
 import * as orkEnh from '../../../src/codex/orks/enhancements.ts';
 import * as orkMove from '../../../src/codex/orks/stratagems/movement.ts';
 import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
-import { groupWithinObjectiveRange } from '../../../src/rules/reactive-move.ts';
+import { groupWithinObjectiveRange, modelToUnitInches } from '../../../src/rules/reactive-move.ts';
 import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
 import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
@@ -609,8 +609,9 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   // ReactiveMove11e.group_within_objective_range(board, unit_id) (Z1, src/rules/reactive-move.ts): GRAB IT! / the
   // reactive moves' end condition. It reads only the board / state (no engagement deps).
   'res://scripts/rules/ReactiveMove11e.gd': {
-    methods: new Set(['group_within_objective_range']),
+    methods: new Set(['group_within_objective_range', 'model_to_unit_inches']),
     make: (run) => hostOf('ReactiveMove11e.gd', {
+      model_to_unit_inches: (m: Dict, uid: string, board?: Dict) => modelToUnitInches(m, String(uid), (board ?? run.state) as Dict),
       group_within_objective_range: (board: Dict, uid: string) => groupWithinObjectiveRange(envOf(run) as MoveEnv, (board ?? run.state) as Dict, String(uid)),
     }),
   },
