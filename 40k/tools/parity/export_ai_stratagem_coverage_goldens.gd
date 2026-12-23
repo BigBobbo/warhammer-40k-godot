@@ -32,7 +32,8 @@ extends SceneTree
 # to that phase. --windows=a,b restricts recorded mode to those window ids (no proactive passes).
 #
 # Variants per sample: "base" (the detachment swap only) and "kw" (both players at 6 CP and every
-# unit given the keywords the Orks / Custodes stratagems gate on: KW_POKE). The swaps
+# unit given the keywords the Orks / Custodes stratagems gate on: KW_POKE); --variants=base,kw,kw2
+# adds "kw2" (also KW2_POKE). The swaps
 # and pokes are recorded as state diffs; the TS test applies the same. The AI statics are reset
 # before every call (a fresh memory, as the TS test asks it).
 #
@@ -59,7 +60,11 @@ const KW_POKE := ["GRAV-ASSAULT", "PROSECUTOR SQUAD", "WITCHSEEKER SQUAD", "VIGI
 	"AIRCRAFT", "DEFFKOPTAS", "MEGANOBZ", "NOBZ", "SPEED FREEKS", "FLASH GITZ", "TANKBUSTAS", "BREAKA BOYZ",
 	"BEAST SNAGGA", "GRETCHIN", "GROTS", "BIG MEK", "WARBOSS", "MOUNTED", "BATTLELINE", "WARTRAKKS", "WAGON",
 	"KILL RIG", "CUSTODIAN WARDENS", "ANATHEMA PSYKANA", "TRUSTED SENTINEL", "PSYKER", "WALKER", "DREADNOUGHT"]
-const VARIANTS := ["base", "kw"]
+# "kw2" variant: the kw pokes plus the keywords the rest gate on (BOYZ: UNBRIDLED CARNAGE, 'ERE WE GO,
+# WHILE THEIR BACKS ARE TURNED; VEHICLE: MOW 'EM DOWN; RUKKATRUKK SQUIGBUGGIES: DELICIOUS EATING SQUIGS; ...).
+const KW2_POKE := ["BOYZ", "KOMMANDOS", "STORMBOYZ", "VEHICLE", "RUKKATRUKK SQUIGBUGGIES", "INFANTRY", "MOUNTED", "ORKS"]
+const ALL_VARIANTS := ["base", "kw", "kw2"]
+var VARIANTS := ["base", "kw"]  # --variants=a,b
 const CHARGE := 9
 const SYNTH_PHASES := [COMMAND, MOVEMENT, CHARGE, FIGHT]
 
@@ -89,6 +94,10 @@ func _initialize() -> void:
 			_stride = max(1, int(s.split("=", true, 1)[1]))
 		elif s.begins_with("--windows="):
 			_only_windows = s.split("=", true, 1)[1].split(",", false)
+		elif s.begins_with("--variants="):
+			VARIANTS = Array(s.split("=", true, 1)[1].split(",", false))
+			for v in VARIANTS:
+				assert(v in ALL_VARIANTS, "unknown variant %s" % v)
 		elif s.begins_with("--mode="):
 			_mode = s.split("=", true, 1)[1]
 		elif s == "--allow-dirty":
@@ -266,12 +275,12 @@ func _pokes(st: Dictionary, p: int, det: String, variant: String) -> Array:
 	if variant != "base":
 		for q in ["1", "2"]:
 			out.append({"op": "set", "path": "players.%s.cp" % q, "value": 6})
-	if variant == "kw":
+	if variant == "kw" or variant == "kw2":
 		var ids: Array = st.get("units", {}).keys()
 		ids.sort()
 		for uid in ids:
 			var kws: Array = st.units[uid].get("meta", {}).get("keywords", []).duplicate()
-			for kw in KW_POKE:
+			for kw in KW_POKE + (KW2_POKE if variant == "kw2" else []):
 				if not kw in kws:
 					kws.append(kw)
 			out.append({"op": "set", "path": "units.%s.meta.keywords" % uid, "value": kws})
