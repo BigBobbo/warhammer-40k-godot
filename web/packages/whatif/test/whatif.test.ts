@@ -6,7 +6,7 @@ import type { BranchReport, Choice, PairedMetric, PlayoutResult } from '@w40k/si
 import { createMiniScenario, miniState } from '@w40k/sim/testing/mini';
 import { adaptReport, margins, pairedVerdict } from '../src/adapt.ts';
 import { BASELINE, defaultLabel, describeAction, legalIn, nextOptionId, stateAfter, whereOf } from '../src/options.ts';
-import { DEFAULT_HORIZON, loadSession, saveSession, STORAGE_KEY } from '../src/session.ts';
+import { applyDefaultHorizon, DEFAULT_HORIZON, loadSession, saveSession, STORAGE_KEY } from '../src/session.ts';
 import type { WhatIfSession } from '../src/session.ts';
 import { effectiveHorizon, esc, histogramHtml, optionsHtml, runHtml, statsHtml } from '../src/render.ts';
 import { recordGame, recordedSource, stateSource } from '../src/sources.ts';
@@ -209,4 +209,17 @@ test('default horizon (user decision): the end of battle round 1, i.e. the end o
     assert.match(h, /<option value="">Full game \(slowest\)/);
     assert.equal(effectiveHorizon(DEFAULT_HORIZON, from), from);
   }
+});
+
+test('a saved session keeps a horizon the user picked; one saved before the default horizon (null = full game, not chosen) takes the default', () => {
+  const base: WhatIfSession = { format: 'w40k-whatif/1', sourceId: 'x', point: null, options: [{ ...BASELINE }], baseline: 'ai', run: { n: 200, seedBase: null, untilRound: null, policy: 'ai' }, report: null, reportRoot: null } as unknown as WhatIfSession;
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  saveSession(storage, base);
+  assert.equal(applyDefaultHorizon(loadSession(storage)!, DEFAULT_HORIZON).run.untilRound, 1, 'old saved full game, never chosen -> the default');
+  saveSession(storage, { ...base, run: { ...base.run, untilRound: null, horizonChosen: true } });
+  assert.equal(applyDefaultHorizon(loadSession(storage)!, DEFAULT_HORIZON).run.untilRound, null, 'full game picked by the user -> kept');
+  saveSession(storage, { ...base, run: { ...base.run, untilRound: 3, horizonChosen: true } });
+  assert.equal(applyDefaultHorizon(loadSession(storage)!, DEFAULT_HORIZON).run.untilRound, 3);
+  assert.equal(applyDefaultHorizon(loadSession(storage)!, null).run.untilRound, 3, 'a chosen horizon beats any mount default');
 });

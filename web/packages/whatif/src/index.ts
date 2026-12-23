@@ -10,7 +10,7 @@ export { describeAction, stateAfter, legalIn, whereOf, nextOptionId, defaultLabe
 export type { Legal, Replayed } from './options.ts';
 export { stateSource, recordedSource, recordGame } from './sources.ts';
 export type { RootSource, TimelinePoint, RecordedGame } from './sources.ts';
-export { saveSession, loadSession, STORAGE_KEY, DEFAULT_HORIZON, saveLoadedFile, loadLoadedFile, ROOT_KEY } from './session.ts';
+export { saveSession, loadSession, applyDefaultHorizon, STORAGE_KEY, DEFAULT_HORIZON, saveLoadedFile, loadLoadedFile, ROOT_KEY } from './session.ts';
 export type { WhatIfSession, RunSettings, StorageLike, LoadedFile } from './session.ts';
 export { effectiveHorizon, esc, luckHtml, statsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, errorsHtml } from './render.ts';
 export { calcTableToState, calcTableSource, longAxisTurn } from './calc-table.ts';

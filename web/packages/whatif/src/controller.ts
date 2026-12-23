@@ -14,7 +14,7 @@ import type { CalcTableDeps } from './calc-table.ts';
 import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
 import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
-import { DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
+import { applyDefaultHorizon, DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
 import { stateSource } from './sources.ts';
 import { boardHtml, moveActions, movedInches, ownPlacedUnits, placedModels, svgPoint } from './board.ts';
@@ -89,7 +89,8 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   const saved = o.storage ? loadLoadedFile(o.storage) : null;
   if (saved) fileSource = stateSource(FILE_ID, `File: ${saved.name}`, saved.state as State, saved.startPhase === true);
   const sources = (): RootSource[] => (fileSource ? [...o.sources, fileSource] : o.sources);
-  let s: WhatIfSession = (o.storage ? loadSession(o.storage) : null) ?? fresh();
+  const loaded = o.storage ? loadSession(o.storage) : null;
+  let s: WhatIfSession = loaded ? applyDefaultHorizon(loaded, o.defaultHorizon === undefined ? DEFAULT_HORIZON : o.defaultHorizon) : fresh();
   if (!sources().some((x) => x.id === s.sourceId)) s = fresh();
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
@@ -539,6 +540,7 @@ ${luck}
         break;
       case 'horizon':
         s.run.untilRound = t.value === '' ? null : Number(t.value);
+        s.run.horizonChosen = true;
         break;
       case 'policy':
         s.run.policy = t.value;
