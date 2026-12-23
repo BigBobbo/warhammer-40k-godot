@@ -92,11 +92,52 @@ Distributions then follow trivially from the per-game agreement.
 | mean abs. difference of VP margin (TS − Godot) | 0.00 VP | |
 | stratagem windows used Godot / TS | 352 / 352 | |
 
+### Space Marines / Space Wolves (out of sample, added 2026-12-22)
+
+R1's 16 SM / SW AI-vs-AI games (`claude/w40k-r1-recordings` @ `a6eb359a1`,
+`web/packages/engine/test/fixtures/replay-ai-parity/`, batch-matrix rows g50–g65, fresh seeds
+5050–5065, layouts across the 45 maps, exporter 2.1.0, each exported twice with identical results).
+Pairings, 2 games each: SM v SW, SW v SM, SM v Orks, SW v Custodes, SM v SM, SW v SW, Orks v SW and
+Custodes v SM. TS build: SIM perf tree 6 (`57c9dd65`) + AI1's geometry / visibility commits on
+it + Z5 `a960d639f` (the SMCodex11e / SWCodex11e AI scorers). Before a960d639f, all 16 stopped
+within their first 30–129 actions at that owned NotPortedError.
+
+| game | complete | final hash | VP Godot | VP TS | winner G/TS | windows used G/TS | first divergence |
+|---|---|---|---|---|---|---|---|
+| g50_mvw_take_and_hold_vs_disruption_3_5050 | yes | MATCH | 68-60 | 68-60 | P1/P1 | 33/33 |  |
+| g51_wvm_take_and_hold_vs_reconnaissance_1_5051 | yes | MATCH | 47-77 | 47-77 | P2/P2 | 38/38 |  |
+| g52_mvo_disruption_vs_priority_assets_2_5052 | yes | MATCH | 43-39 | 43-39 | P1/P1 | 41/41 |  |
+| g53_wvc_disruption_vs_reconnaissance_3_5053 | yes | MATCH | 52-60 | 52-60 | P2/P2 | 30/30 |  |
+| g54_mvm_purge_the_foe_vs_priority_assets_1_5054 | yes | MATCH | 42-65 | 42-65 | P2/P2 | 44/44 |  |
+| g55_wvw_purge_the_foe_vs_reconnaissance_2_5055 | yes | MATCH | 33-78 | 33-78 | P2/P2 | 13/13 |  |
+| g56_ovw_take_and_hold_mirror_3_5056 | yes | MATCH | 48-83 | 48-83 | P2/P2 | 28/28 |  |
+| g57_cvm_take_and_hold_vs_purge_the_foe_1_5057 | yes | MATCH | 67-81 | 67-81 | P2/P2 | 48/48 |  |
+| g58_mvw_disruption_vs_priority_assets_2_5058 | yes | MATCH | 52-65 | 52-65 | P2/P2 | 37/37 |  |
+| g59_wvm_disruption_vs_reconnaissance_3_5059 | yes | MATCH | 59-66 | 59-66 | P2/P2 | 40/40 |  |
+| g60_mvo_purge_the_foe_vs_priority_assets_1_5060 | yes | MATCH | 60-65 | 60-65 | P2/P2 | 30/30 |  |
+| g61_wvc_purge_the_foe_vs_reconnaissance_2_5061 | yes | MATCH | 68-62 | 68-62 | P1/P1 | 30/30 |  |
+| g62_mvm_take_and_hold_mirror_3_5062 | yes | MATCH | 56-90 | 56-90 | P2/P2 | 39/39 |  |
+| g63_wvw_take_and_hold_vs_purge_the_foe_1_5063 | yes | MATCH | 36-82 | 36-82 | P2/P2 | 23/23 |  |
+| g64_ovw_disruption_vs_disruption_2_5064 | yes | MATCH | 46-83 | 46-83 | P2/P2 | 28/28 |  |
+| g65_cvm_disruption_vs_purge_the_foe_3_5065 | yes | MATCH | 62-68 | 62-68 | P2/P2 | 38/38 |  |
+
+| aggregate | value | 95% interval |
+|---|---|---|
+| games complete (TS) | 16/16 | |
+| final state hash identical | 16/16 (100.0%) | 79.4% – 100.0% (Clopper-Pearson) |
+| same winner | 16/16 | 79.4% – 100.0% |
+| P1 win rate Godot / TS | 3/16 / 3/16 | |
+| mean abs. difference of VP margin (TS − Godot) | 0.00 VP | |
+| stratagem windows used Godot / TS | 540 / 540 | |
+
+The TS action counts of g51 and g63 are 2 lower than the bundle's (1089 / 1091, 1014 / 1016). The
+counts are informational: the final state, VP, winner and windows used are identical.
+
 ### Combined
 
-42/42 full games (24 out of sample + 18 in sample) end in the identical final state:
-same VP, winner, and stratagem-window decisions (801 windows used, all identical).
-95% Clopper-Pearson interval for the per-game identity rate: 91.6% – 100%.
+58/58 full games (24 + 16 out of sample, 18 in sample) end in the identical final state: same VP,
+winner and stratagem-window decisions (1341 windows used, all identical). 95% Clopper-Pearson
+interval for the per-game identity rate: 93.8% – 100%.
 
 ## Divergences
 
@@ -109,8 +150,8 @@ mission set-up, which always carry 11e cards.
 
 - **Same-version comparison:** the TS port is measured against the Godot commit it was ported from. A
   later Godot AI change needs new bundles: re-run the two commands above.
-- **Army coverage:** all games use the Orks / Custodes 2000-point fixtures of the batch
-  matrix. Space Wolves / Space Marines AI games are not covered (no bundles yet).
+- **Army coverage:** Orks / Custodes (42 games) and Space Marines / Space Wolves, including the
+  mixed pairings (16 games).
 - **Decision rates:** with every game identical, every per-decision rate (charges declared,
   targets chosen, overwatch used, ...) is identical too; they are not tabulated separately.
 - **Speed:** TS replays take 6–15 s per game on one core with this build

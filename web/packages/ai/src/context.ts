@@ -23,7 +23,9 @@ import { setupQueries, placement } from '@w40k/engine/phases/setup';
 import { modelOverlapsAnyWallMemo } from '@w40k/engine/rules/wall-overlap';
 import { gapToObjectiveRangePx, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import {
-  modelInObjectiveRange,
+  modelInRangeOfHosts,
+  objectivePosPx,
+  type HostArea,
   modelWithinInchesOfObjective,
   modelOc,
   modelEdgeToPointPx,
@@ -311,6 +313,13 @@ export function engineGameState(engine: EngineContext, state: State): GameStateP
   };
 }
 
+function sameItems(a: readonly unknown[] | null, b: readonly unknown[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
 export function engineMissions(engine: EngineContext, state: State): MissionPort {
   // stateTerrainPieces converts every piece (px -> in) on each call; the objective queries ask
   // it per model. Memoized per terrain array (the board's terrain is never edited in place:
@@ -325,8 +334,25 @@ export function engineMissions(engine: EngineContext, state: State): MissionPort
     }
     return memoPieces;
   };
+  // objectiveHostAreas11e per objective: the objective queries ask it once per model. It reads
+  // only the features and the objective's id, position and source_pieces, which a hit re-checks.
+  interface HostMemo { features: readonly TerrainPiece[]; id: unknown; x: number; y: number; sp: unknown[] | null; hosts: HostArea[] }
+  const hostMemo = new WeakMap<object, HostMemo>();
+  const hosts = (objective: Dict): HostArea[] => {
+    const f = features();
+    const p = objectivePosPx(objective);
+    const id = objective.id;
+    const raw = objective.source_pieces;
+    const sp = Array.isArray(raw) ? raw : null;
+    const hit = hostMemo.get(objective);
+    if (hit !== undefined && hit.features === f && Object.is(hit.id, id) && Object.is(hit.x, p.x) && Object.is(hit.y, p.y) && sameItems(hit.sp, sp)) return hit.hosts;
+    const out = objectiveHostAreas11e(objective, f);
+    hostMemo.set(objective, { features: f, id, x: p.x, y: p.y, sp: sp === null ? null : sp.slice(), hosts: out });
+    return out;
+  };
   return {
-    modelInObjectiveRange: (model, objective) => modelInObjectiveRange(model, objective, features()),
+    // = missions.modelInObjectiveRange(model, objective, features()) with the host areas hoisted per objective.
+    modelInObjectiveRange: (model, objective) => modelInRangeOfHosts(model, objectivePosPx(objective), hosts(objective)),
     // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
     modelGapToObjectiveRangePx: (model, objective) => gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features(), 11),
     modelWithinInchesOfObjective: (model, objective, inches) => modelWithinInchesOfObjective(model, objective, inches, features()),

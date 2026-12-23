@@ -35,7 +35,9 @@ import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
 import { rollDiceCodex } from '../rules/dice.ts';
 import type { DiceRng } from '../rules/dice.ts';
-import { modelDistancePxState } from '../rules/state-geometry.ts';
+import { pxModelFromState } from '../rules/state-geometry.ts';
+import { modelDistancePxPrepared } from '../geometry/measure.ts';
+import type { PxModel } from '../geometry/bases.ts';
 import { UnitStatus } from '../state/schema.ts';
 
 export type Dict = { [key: string]: any };
@@ -252,16 +254,35 @@ export function attachedGroupIds(state: Dict, unitId: string): string[] {
 /** Closest edge-to-edge distance between any two alive, placed models (Infinity when none). */
 export function unitDistanceInches(a: Dict, b: Dict): number {
   if (!isDict(a) || !isDict(b) || Object.keys(a).length === 0 || Object.keys(b).length === 0) return Infinity;
+  // Perf (not in Godot): each alive, placed model's px geometry is prepared once (not per pair), and a
+  // pair whose lower bound is already past the running best is not measured (rules/charge.ts boundedPx
+  // proof, Y5: every closestEdgePointPx point lies within its base's circumradius, so centre distance
+  // minus both circumradii never exceeds the measured distance; a 0.05 px margin keeps f32 rounding out).
+  // `d < best` keeps the smallest value whatever the pair order, so the result is bit-identical.
+  const as: CodexBoundedPx[] = [];
+  for (const ma of a.models ?? []) if (gbool(ma.alive ?? true) && ma.position !== null && ma.position !== undefined) as.push(codexBoundedPx(ma));
+  if (as.length === 0) return Infinity;
+  const bs: CodexBoundedPx[] = [];
+  for (const mb of b.models ?? []) if (gbool(mb.alive ?? true) && mb.position !== null && mb.position !== undefined) bs.push(codexBoundedPx(mb));
   let best = Infinity;
-  for (const ma of a.models ?? []) {
-    if (!gbool(ma.alive ?? true) || ma.position === null || ma.position === undefined) continue;
-    for (const mb of b.models ?? []) {
-      if (!gbool(mb.alive ?? true) || mb.position === null || mb.position === undefined) continue;
-      const d = modelDistancePxState(ma, mb) / PX_PER_INCH;
+  for (const pa of as) {
+    for (const pb of bs) {
+      if (Math.hypot(pa.px.pos.x - pb.px.pos.x, pa.px.pos.y - pb.px.pos.y) - pa.r - pb.r > best * PX_PER_INCH + CODEX_PRUNE_MARGIN_PX) continue;
+      const d = modelDistancePxPrepared(pa.px, pb.px) / PX_PER_INCH;
       if (d < best) best = d;
     }
   }
   return best;
+}
+
+/** A state model's prepared px geometry and its base's circumradius (rules/charge.ts boundedPx, local copy). */
+interface CodexBoundedPx { px: PxModel; r: number }
+const CODEX_PRUNE_MARGIN_PX = 0.05;
+function codexBoundedPx(m: Dict): CodexBoundedPx {
+  const px = pxModelFromState(m);
+  const s = px.shape;
+  const r = s.type === 'circular' ? s.radius : s.type === 'oval' ? Math.max(s.a, s.b) : Math.hypot(s.length / 2, s.width / 2);
+  return { px, r };
 }
 
 /** OrkCodexCommon.unit_distance_inches(a_id, b_id). */
