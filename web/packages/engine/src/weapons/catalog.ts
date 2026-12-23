@@ -19,8 +19,10 @@
 //   D-CAT-3  A weapon that has a `keywords` array that is EMPTY gets the keywords
 //            derived from special_rules appended IN PLACE (a query mutates the
 //            board); the profile's `keywords` is that same array.
+// GODOT DEFECT D-CAT-4 (copied; fix plan .llm/defect-fix-plan.md): variable attacks / damage ints via _parse_damage ("2D6+2" -> 262).
 //   D-CAT-4  Integer `attacks`/`damage` of a variable stat use _parse_damage, so
 //            "2D6+2" -> 262, "2D6" -> 26 (D-DICE-1). Rolling uses the *_raw string.
+// GODOT DEFECT D-CAT-5 (copied; fix plan .llm/defect-fix-plan.md): unsigned AP "2" is +2 here, -2 in _parse_ap_value.
 //   D-CAT-5  An AP string without '-' is taken as written ("2" -> +2), unlike
 //            _parse_ap_value ("2" -> -2).
 //   D-CAT-6  get_unit_melee_weapons keys models as "m<index>", not by model id.
@@ -171,6 +173,7 @@ function profileFromWeaponUncached(weapon: Dict): WeaponProfile {
   const abilities = fromWeapon(weapon);
   const rawAbilities = get<unknown>(weapon, 'abilities', []);
   if (Array.isArray(rawAbilities) && rawAbilities.length > 0) specialRules = toDisplayString(abilities);
+  // GODOT DEFECT D-CAT-3 (copied; fix plan .llm/defect-fix-plan.md): a query appends keywords into the weapon's own empty keywords array.
   // D-CAT-3: the weapon's own array when it has one (appended to in place).
   const keywords = get<unknown[]>(weapon, 'keywords', []);
   if (keywords.length === 0 && specialRules !== '') {
@@ -210,6 +213,7 @@ function profileFromWeaponUncached(weapon: Dict): WeaponProfile {
  * "__fd<i>" aliases resolve to the base id; then the legacy table (D-CAT-1);
  * then the first matching datasheet weapon on the board (D-CAT-2); else {}.
  */
+// GODOT DEFECT D-CAT-1 (copied; fix plan .llm/defect-fix-plan.md): legacy WEAPON_PROFILES ids shadow datasheet weapons of the same id.
 export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTables = {}): AnyWeaponProfile {
   const fd = weaponId.indexOf('__fd');
   if (fd > 0) return getWeaponProfile(weaponId.substring(0, fd), board, tables);
@@ -233,6 +237,7 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
  */
 const boardWeaponMemo = new WeakMap<object, { epoch: number; byId: Map<string, Dict | null> }>();
 
+// GODOT DEFECT D-CAT-2 (copied; fix plan .llm/defect-fix-plan.md): the first matching weapon of the first unit on the board wins (same-named weapons collide).
 function boardWeaponFor(weaponId: string, board: Dict): Dict | null {
   let byId: Map<string, Dict | null> | null = null;
   if (isTrackedState(board)) {

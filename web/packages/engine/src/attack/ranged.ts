@@ -131,6 +131,8 @@ export interface HitStageResult {
  * _resolve_assignment_hits (staged). Returns the hit_context the wound stage
  * reads (both paths; Godot's auto body keeps the same values in locals).
  */
+// GODOT DEFECT Y4-17 (copied; fix plan .llm/defect-fix-plan.md): PRIME TARGET's free hit re-roll is never applied on the atomic SHOOT path.
+// GODOT DEFECT B-8 (copied; fix plan .llm/defect-fix-plan.md): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
 export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
   const staged = path === 'staged';
   const result: HitStageResult = { dice: [], log_text: '', diffs: [], no_hits: true, hit_context: {} };
@@ -197,6 +199,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
     let modelAttacks = attacksResult.value;
     // staged: `if int(ork6.attacks) > 0:` guard around the same add.
     modelAttacks += gdIntOf(get(ork6, 'attacks', 0));
+    // GODOT DEFECT I-2 (copied; fix plan .llm/defect-fix-plan.md): the 9e Blast minimum (3 attacks vs 6+ models) at 11e (#2).
     let effective = calculateBlastMinimum(weaponId, modelAttacks, target, board, tables);
     if (deckFraggersBlast) {
       if (countAliveModels(target) >= 6 && modelAttacks < 3) effective = Math.max(effective, 3);

@@ -70,6 +70,7 @@ export function availableActions(sp: ShootingPhase): Dict[] {
 
   // If we have confirmed assignments ready to resolve
   if (arrOf(L.confirmed_assignments).length > 0) {
+    // GODOT DEFECT Y4-13 (copied; fix plan .llm/defect-fix-plan.md): RESOLVE_SHOOTING offered and accepted at the sequential pause.
     actions.push({ type: 'RESOLVE_SHOOTING', actor_unit_id: L.active_shooter_id, description: 'Resolve shooting' });
   }
 
@@ -112,6 +113,7 @@ export function availableActions(sp: ShootingPhase): Dict[] {
     if (idx < order.length) {
       actions.push({ type: 'CONTINUE_SEQUENCE', description: 'Continue to next weapon' });
     } else if (L.active_shooter_id !== '') {
+      // GODOT DEFECT Y4-9 (copied; fix plan .llm/defect-fix-plan.md): COMPLETE_SHOOTING_FOR_UNIT can be listed twice.
       actions.push({ type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: L.active_shooter_id, description: 'Complete shooting for unit' });
     }
   }
