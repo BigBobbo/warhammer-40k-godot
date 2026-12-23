@@ -1,6 +1,5 @@
 // Mathhammer (session Z3b, for Y5): the in-game panel as an ADAPTER onto the web
-// Combat Calc's attack math (server/public/calc/engine.mjs, web/apps/calc after
-// the app move) — not a port of Godot's Mathhammer.gd simulator. It reads the
+// Combat Calc's attack math (web/apps/calc/src/engine.mjs) — not a port of Godot's Mathhammer.gd simulator. It reads the
 // live game from the engine state and builds the calc's scenario:
 //   attacker  the selected unit + its attached characters: each weapon of the phase
 //             (ranged for shooting, melee for the fight) with its carriers among the

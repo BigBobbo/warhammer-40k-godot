@@ -72,6 +72,7 @@ import type { MoveEnv } from '../../rules/movetypes/common.ts';
 import { add as f32add, dist as f32dist, length as f32length, mulS, normalized, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
+import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
@@ -2162,7 +2163,8 @@ export class ShootingPhase {
         if (!truthy(m.alive ?? true)) continue;
         const pos = m.position;
         if (pos === null || pos === undefined) continue;
-        if (pointInPolygon({ x: Number(pos.x ?? 0), y: Number(pos.y ?? 0) }, polygon)) return terrain;
+        // Geometry2D.is_point_in_polygon (float32 ray cast, on-edge counts as inside), not a plain even-odd test.
+        if (isPointInPolygonPx(vec(Number(pos.x ?? 0), Number(pos.y ?? 0)), polygon.map((q: Dict) => vec(Number(q.x ?? 0), Number(q.y ?? 0))))) return terrain;
       }
     }
     return {};
@@ -2289,10 +2291,32 @@ export class ShootingPhase {
  */
 const WORK_UNITS_SOURCE = new WeakMap<object, Dict>();
 
+/**
+ * A third kind of write reaches the board: the codex single re-roll grant (Custodes PRIME TARGET,
+ * SM AQUILON OPTICS riding it) is spent IN PLACE on the attacker's flags during the damage roll
+ * (CustodesCodex11e.auto_single_reroll_damage -> take_single_reroll, GODOT DEFECT Z4-1 copied),
+ * and the attacker is read from the board. In Godot that board unit is a copy, so the live unit
+ * keeps the grant (g54 SHOOTING#2: Gladiator Lancer's cus11e_prime_target.damage stays true).
+ * A unit carrying the grant therefore gets its own flags dict on the board too.
+ */
+const SINGLE_REROLL_GRANT_FLAG = 'cus11e_prime_target';
+
+function carriesSingleRerollGrant(unit: unknown): boolean {
+  const flags = isDict(unit) ? (unit as Dict).flags : undefined;
+  return isDict(flags) && isDict((flags as Dict)[SINGLE_REROLL_GRANT_FLAG]);
+}
+
 export function unitsWorkBoard(state: Dict): Dict {
   const units = dictOf(state.units);
   const copy: Dict = { ...units };
-  for (const id of Object.keys(units)) if (unitNeedsLoadoutStamp(units[id])) copy[id] = stampAbsorbingCopy(units[id]);
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    const grant = carriesSingleRerollGrant(u);
+    if (!grant && !unitNeedsLoadoutStamp(u)) continue;
+    const c = stampAbsorbingCopy(u) as Dict;
+    if (grant) c.flags = { ...dictOf(c.flags) };
+    copy[id] = c;
+  }
   const work: Dict = { ...state, units: copy };
   WORK_UNITS_SOURCE.set(work, units);
   return work;
@@ -2322,17 +2346,6 @@ export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): voi
     const mi = gdInt(parts[3]);
     if (mi >= 0 && mi < models.length) models[mi][parts[4]] = d.value;
   }
-}
-
-/** Geometry2D.is_point_in_polygon (even-odd, Godot's edge rule). */
-function pointInPolygon(p: { x: number; y: number }, poly: Dict[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = { x: Number(poly[i].x), y: Number(poly[i].y) };
-    const b = { x: Number(poly[j].x), y: Number(poly[j].y) };
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
 }
 
 /** The window framework's view of the Shooting phase (BasePhase overrides in ShootingPhase.gd). */

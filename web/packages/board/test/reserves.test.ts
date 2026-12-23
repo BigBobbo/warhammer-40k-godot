@@ -9,7 +9,7 @@ import { arrivalPositions } from '../src/setup.ts';
 import { availableActionsFor } from '../src/actions.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 const U = 'U_DEFFKOPTAS_B';
 
 test('reserves anchor: R2 P2 MOVEMENT, the Strategic Reserves units are offered PLACE_REINFORCEMENT', () => {

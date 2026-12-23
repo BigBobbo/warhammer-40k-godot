@@ -51,6 +51,7 @@ import {
   isSwArmy,
 } from '../astartes/common.ts';
 import { arrOr, dictOr, gdStr, isDict } from '../custodes/common.ts';
+import { gameLog as coreGameLog } from '../../core/game-log.ts';
 
 // ---------------------------------------------------------------------------
 // Constants (:38-191)
@@ -150,6 +151,15 @@ const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
 /** Common.log_info. */
 export function logInfo(env: HookEnv | null | undefined, msg: string): void {
   env?.ctx.logger.info(msg);
+}
+
+/**
+ * Common.game_log(player, text) (SWCommon.gd:61-64): GameEventLog.add_player_entry — the Game Log (core gameLog: a
+ * game_log event for the run in progress). `line` is the debug line written with it, default `text` (the line this
+ * port wrote for the entry), so the debug log is unchanged.
+ */
+export function gameLog(env: HookEnv | null | undefined, player: number, text: string, line: string = text): void {
+  if (env) coreGameLog(env.ctx, player, text, line);
 }
 
 // ---------------------------------------------------------------------------
@@ -723,7 +733,7 @@ export function recordCpDiscount(env: HookEnv, player: number, targetUnitId: str
   const diffs = [armyUseDiff(env.state, player, 'ancient_tactician')];
   const msg = `Ancient Tactician: ${stratName} on ${unitName(env.state, targetUnitId)} is -1 CP (once per turn)`;
   logInfo(env, 'SWAbilities11e: ' + msg);
-  logInfo(env, msg);
+  gameLog(env, player, msg); // _event_log (:859)
   return diffs;
 }
 
