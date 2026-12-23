@@ -10,9 +10,8 @@
 // The "enemy unit that targeted …" is ctx.targeted_unit_ids of the
 // enemy_has_shot window, falling back to hit_unit_ids. Dice come from
 // env.ctx.seeds (RulesEngine.make_rng()); Godot's in-place clear is a diff
-// list; the Game Log line (Common.game_log, UI) is kept only as the logger line.
+// list; the Game Log line (Common.game_log) is core gameLog, keeping the module's logger line.
 
-import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
@@ -42,6 +41,7 @@ import {
   objectives,
   pos,
 } from '../astartes/common.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -72,7 +72,7 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-/** SWCodexMovement._log (Common.log_info + Common.game_log): the debug line as before, and the Game Log entry (core gameLog). */
+/** SWCodexMovement._log (Common.log_info + Common.game_log). */
 function log(env: HookEnv, player: number, msg: string): void {
   gameLog(env.ctx, player, msg, `SWCodexMovement: ${msg}`);
 }

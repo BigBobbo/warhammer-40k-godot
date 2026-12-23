@@ -10,7 +10,6 @@
 // Expiry: StratagemManager's next_own_command_phase active effect -> clear()
 // (Godot writes in place; here a diff list).
 
-import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { getFactionStratagemsForPlayer } from '../../stratagems/registry.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -34,6 +33,7 @@ import {
   logInfo,
   nearestEnemyInches,
 } from '../astartes/common.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -58,7 +58,7 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-/** SWCodexCommand._log (Common.log_info + Common.game_log): the debug line as before, and the Game Log entry (core gameLog). */
+/** SWCodexCommand._log (Common.log_info + Common.game_log). */
 function log(env: HookEnv, player: number, msg: string): void {
   gameLog(env.ctx, player, msg, `SWCodexCommand: ${msg}`);
 }

@@ -12,9 +12,8 @@
 // Flags (sw11e_ prefix; they expire through StratagemManager's active-effect
 // expiry): see SWCodexCombat.gd:28-38. Godot's in-place writes (clear,
 // on_unit_has_attacked) return diffs here; Common.game_log (the player-facing
-// Game Log, GameEventLog) is core gameLog: a game_log event plus the same logger line.
+// Game Log, GameEventLog) is core gameLog, keeping the module's logger line.
 
-import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { isValidFloat, toFloat } from '../../compat/strings.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -38,6 +37,7 @@ import {
   logInfo,
   nearestEnemyInches,
 } from '../astartes/common.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -75,7 +75,7 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-/** SWCodexCombat._log (Common.log_info + Common.game_log): the debug line as before, and the Game Log entry (core gameLog). */
+/** SWCodexCombat._log (Common.log_info + Common.game_log). */
 function log(env: HookEnv, player: number, msg: string): void {
   gameLog(env.ctx, player, msg, `SWCodexCombat: ${msg}`);
 }
