@@ -33,6 +33,7 @@ import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/strata
 import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
 import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
 import { chargeTargetsWithin12 } from '../../../src/rules/charge.ts';
+import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
 import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
@@ -233,6 +234,11 @@ export interface ScenarioUiHooks {
    * '' = legal) — the board's move-preview movePreview. `from` = _drag_leg_start, `cursor` = the release point.
    */
   modelDragDrop?: (ctx: EngineContext, state: State, unitId: string, sourceUnitId: string, modelId: string, from: { x: number; y: number }, cursor: { x: number; y: number }) => { dest: { x: number; y: number }; rejection: string };
+  /**
+   * ChargeController._on_auto_path_charge (Snap to Contact): the moved models' per_model_paths (`${model}` /
+   * `${attached unit}:${model}`) — the board's flows snapToContact; null when no model could move.
+   */
+  snapToContact?: (ctx: EngineContext, state: State, unitId: string) => Dict | null;
 }
 
 /**
@@ -1324,10 +1330,10 @@ export class ScenarioRun {
    * active_unit_id, the ELIGIBLE TARGETS rows (RulesEngine.charge_targets_within_12 at _on_unit_selected), the
    * selected rows (selected_targets, in row order), awaiting_roll / awaiting_movement.
    */
-  private chargeCtl: { key: string; active: string; targets: string[]; selected: string[]; awaitingRoll: boolean; awaitingMovement: boolean } = { key: '', active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false };
+  private chargeCtl: { key: string; active: string; targets: string[]; selected: string[]; awaitingRoll: boolean; awaitingMovement: boolean; staged: Dict; pendingComplete: string } = { key: '', active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false, staged: {}, pendingComplete: '' };
   private chargeCtlState(): ScenarioRun['chargeCtl'] {
     const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
-    if (this.chargeCtl.key !== key) this.chargeCtl = { key, active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false };
+    if (this.chargeCtl.key !== key) this.chargeCtl = { key, active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false, staged: {}, pendingComplete: '' };
     return this.chargeCtl;
   }
 
@@ -1348,17 +1354,34 @@ export class ScenarioRun {
     c.selected = c.targets.filter((t) => on.has(t));
   }
 
-  /** ChargeController._reset_unit_selection (after charge_resolved, ChargeController._on_charge_resolved). */
-  private chargeTrack(events: ReadonlyArray<{ type: string }>): void {
-    if (Number(this.state.meta.phase) !== Phase.CHARGE) return;
-    if (events.some((e) => e.type === 'charge_resolved')) {
-      const c = this.chargeCtlState();
-      c.active = '';
-      c.targets = [];
-      c.selected = [];
-      c.awaitingRoll = false;
-      c.awaitingMovement = false;
+  /**
+   * ChargeController's phase signals: charge_path_tools_enabled (a roll that reaches: _on_charge_roll_made sets
+   * awaiting_movement), charge_resolved (_on_charge_resolved: COMPLETE_UNIT_CHARGE for the unit its Confirm left
+   * pending — never after a Heroic Intervention — then _reset_unit_selection).
+   */
+  private chargeTrack(events: ReadonlyArray<{ type: string; name?: string; data?: unknown; unitId?: string; result?: unknown }>): void {
+    if (Number(this.state.meta.phase) !== Phase.CHARGE || this.ctx.seats.networked) return;
+    const c = this.chargeCtlState();
+    for (const e of events) {
+      if (e.type === 'phase_signal' && e.name === 'charge_path_tools_enabled' && c.active !== '' && String((e.data as Dict | undefined)?.unit_id ?? '') === c.active) {
+        c.awaitingRoll = false;
+        c.awaitingMovement = true;
+        c.staged = {};
+      }
     }
+    const resolved = events.find((e) => e.type === 'charge_resolved');
+    if (!resolved) return;
+    const uid = String(resolved.unitId ?? '');
+    if ((resolved.result as Dict | undefined)?.heroic_intervention === true) c.pendingComplete = '';
+    const complete = c.pendingComplete !== '' && c.pendingComplete === uid ? c.pendingComplete : '';
+    c.pendingComplete = '';
+    c.active = '';
+    c.targets = [];
+    c.selected = [];
+    c.awaitingRoll = false;
+    c.awaitingMovement = false;
+    c.staged = {};
+    if (complete !== '') this.clickDispatch({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: complete }, complete);
   }
 
   /**
@@ -1414,8 +1437,60 @@ export class ScenarioRun {
         if (c.active === '') return { status: 'pass' };
         return this.clickDispatch({ type: 'CHARGE_ROLL', actor_unit_id: c.active }, c.active);
       }
+      case 'snap': {
+        // _on_auto_path_charge: every model still to move is staged at the snap position (models_to_move empties)
+        if (c.active === '' || !c.awaitingMovement) return { status: 'pass' };
+        if (!this.ui.snapToContact) throw new UnsupportedScript('SnapToContactButton: no snap model injected (run-all injects @w40k/board/flows snapToContact)');
+        // (the staged models are only ever snapped ones, so a second press re-tries the unplaced: the same answer)
+        const paths = this.ui.snapToContact(this.ctx, this.state, c.active) ?? {};
+        for (const [k, v] of Object.entries(paths)) if (!(k in c.staged)) c.staged[k] = v;
+        return { status: 'pass' };
+      }
+      case 'confirm': return this.chargeConfirm();
     }
     throw new Error(`chargePanel: ${op}`);
+  }
+
+  /**
+   * ChargeController._on_confirm_charge_moves: APPLY_CHARGE_MOVE {per_model_paths, per_model_rotations, and (11e) the
+   * target_unit_ids _infer_11e_targets_from_moves derives}; COMPLETE_UNIT_CHARGE waits for charge_resolved
+   * (_pending_complete_unit_id, chargeTrack). A rejected move puts every model back to move (awaiting_movement).
+   * Not modelled: the staged positions in GameState between Snap and Confirm (Godot writes them and restores the
+   * origins before the APPLY), per-model drags, Heroic Intervention moves (APPLY_HEROIC_INTERVENTION_MOVE).
+   */
+  private chargeConfirm(): StepOutcome {
+    const c = this.chargeCtlState();
+    if (c.active === '' || !c.awaitingMovement) return { status: 'pass' };
+    const l = ((this.state.phase_state as Dict | undefined)?.charge ?? {}) as Dict;
+    if (String(l.heroic_intervention_unit_id ?? '') === c.active) throw new UnsupportedScript('ConfirmChargeButton: a Heroic Intervention move');
+    const paths = { ...c.staged };
+    const rotations: Dict = {};
+    for (const k of Object.keys(paths)) rotations[k] = this.chargeModelRotation(c.active, k);
+    const payload: Dict = { per_model_paths: paths, per_model_rotations: rotations };
+    const inferred = chargeTargetsFromMoves(this.state, c.active, paths); // the engine is 11e only
+    if (inferred.length > 0) payload.target_unit_ids = inferred;
+    const uid = c.active;
+    c.pendingComplete = uid;
+    const r = dispatch(this.ctx, this.state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: uid, payload } as Action);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+    if (!r.success) {
+      this.ctx.logger.info(`[scenario harness] Confirm Charge Moves: APPLY_CHARGE_MOVE refused (${r.error ?? ''}) — the models go back to move`);
+      c.staged = {};
+      c.pendingComplete = '';
+      return { status: 'pass' };
+    }
+    if (c.active === uid) c.staged = {};
+    this.shootingControllerFrame(r.events);
+    return { status: 'pass' };
+  }
+
+  /** The rotation a charge path key's model has now (`${model}` of the charger, `${attached unit}:${model}`). */
+  private chargeModelRotation(unitId: string, key: string): number {
+    const [src, mid] = key.includes(':') ? key.split(':', 2) : [unitId, key];
+    const models = (((this.state.units ?? {}) as Dict)[src]?.models ?? []) as Dict[];
+    return Number(models.find((m) => String(m.id) === mid)?.rotation ?? 0);
   }
 
   /**

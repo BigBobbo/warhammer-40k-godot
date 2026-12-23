@@ -56466,12 +56466,27 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 56,
+  "asserts": 6,
   "dropped": [
    {
     "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 40,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 45,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 50,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -56611,13 +56626,192 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 23
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 26
+   },
+   {
+    "act": "charge_panel",
+    "_i": 27,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 29
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_CHARGE",
+     "player": 1
+    },
+    "_i": 31
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 34,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 36,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 37,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "expect_phase",
+    "equals": 10,
+    "_i": 39
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 42
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 43,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 44
+   },
+   {
+    "act": "select_fighter",
+    "_i": 46,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_KOMMANDOS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 47
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 49
+   },
+   {
+    "act": "aad_all",
+    "_i": 51,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 52,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 55
+   },
+   {
+    "act": "fight_dock",
+    "_i": 56,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 57
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 58,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 59
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_KOMMANDOS_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 60
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and bool(d.get(\"lethal_hits_weapon\", false))):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "Mob-handed Brutality: [LETHAL HITS] after the charge",
+    "_i": 61
    }
-  ],
-  "cut": {
-   "index": 25,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_kult_of_speed",
@@ -56632,9 +56826,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 64,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 69,
+  "asserts": 8,
   "dropped": [
    {
     "index": 28,
@@ -57018,13 +57212,36 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 66
+   },
+   {
+    "act": "charge_panel",
+    "_i": 68,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 69
+   },
+   {
+    "act": "charge_panel",
+    "_i": 70,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 71
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBIKERS_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 72
    }
-  ],
-  "cut": {
-   "index": 68,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_madcap_meks",
@@ -57678,9 +57895,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 56,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 61,
+  "asserts": 9,
   "dropped": [
    {
     "index": 58,
@@ -58016,13 +58233,36 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 57
+   },
+   {
+    "act": "charge_panel",
+    "_i": 59,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 60
+   },
+   {
+    "act": "charge_panel",
+    "_i": 61,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 62
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.charged_this_turn",
+    "equals": true,
+    "_i": 63
    }
-  ],
-  "cut": {
-   "index": 59,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_war_horde",

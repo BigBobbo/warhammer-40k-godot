@@ -26,6 +26,7 @@ import type { GameTestApi } from '../src/api.ts';
 import { harnessHost } from '../src/harness-host.ts';
 import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
 import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
+import { snapToContact } from '@w40k/board/flows';
 import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 
 /** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
@@ -40,6 +41,11 @@ const UI_HOOKS: ScenarioUiHooks = {
   modelDragDrop: (ctx, state, unitId, sourceUnitId, modelId, from, cursor) => {
     const p = movePreview({ ctx, state: state as never, unitId, sourceUnitId, modelId, from, cursor, clamp: true });
     return { dest: p.dest, rejection: p.rejection };
+  },
+  // ChargeController._on_auto_path_charge (the board's port, Z2): SnapToContactButton
+  snapToContact: (ctx, state, unitId) => {
+    const r = snapToContact(ctx, state as never, unitId);
+    return (r.actions?.[0]?.payload as { per_model_paths?: Record<string, unknown> } | undefined)?.per_model_paths ?? null;
   },
 };
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';

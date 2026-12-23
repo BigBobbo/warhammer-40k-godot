@@ -358,13 +358,16 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     const which = s.act === 'click_node' ? (s.node ? byNode[String(s.node)] : byText[String(s.button_text ?? '')]) : undefined;
     if (which) return r('mapped', `MovementController ${which}`, 'move_panel', { button: which });
   }
-  // ChargeController's panel (Z2): the UNITS THAT CAN CHARGE / ELIGIBLE TARGETS rows, Declare Charge, Roll Charge (harness.ts chargePanel).
+  // ChargeController's panel (Z2): the UNITS THAT CAN CHARGE / ELIGIBLE TARGETS rows, Declare Charge, Roll Charge,
+  // Snap to Contact, Confirm Charge Moves (harness.ts chargePanel / chargeConfirm).
   {
     const CP = '/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/';
     if (s.act === 'click_item_list' && s.node === `${CP}ChargeUnitSelector` && !s.empty) return r('mapped', 'ChargeUnitSelector row', 'charge_panel', { op: 'unit_row', index: s.index });
     if (s.act === 'click_item_list' && s.node === `${CP}ChargeTargetList` && !s.empty) return r('mapped', 'ChargeTargetList row', 'charge_panel', { op: 'target_row', index: s.index, ctrl: !!s.ctrl });
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/DeclareChargeButton`) return r('mapped', 'DeclareChargeButton', 'charge_panel', { op: 'declare' });
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/RollChargeButton`) return r('mapped', 'RollChargeButton', 'charge_panel', { op: 'roll' });
+    if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/ConfirmRow/SnapToContactButton`) return r('mapped', 'SnapToContactButton', 'charge_panel', { op: 'snap' });
+    if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/ConfirmRow/ConfirmChargeButton`) return r('mapped', 'ConfirmChargeButton', 'charge_panel', { op: 'confirm' });
   }
   // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
   // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
