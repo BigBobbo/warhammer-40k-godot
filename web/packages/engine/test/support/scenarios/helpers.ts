@@ -13,6 +13,7 @@
 // one is in that helper's ENGINE set, and `tree` appears only as the
 // `var main = tree.current_scene` header line with `main` unused.
 
+import { pileInInches as custodesPileInInches } from '../../../src/codex/custodes/stratagems/fight.ts';
 import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
@@ -300,7 +301,7 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
  * ported groups (src/codex/custodes/stratagems), each the façade CustodesCodex11e.gd has, and its HIT_ / WOUND_ bits.
  * `board` arguments (GameState.state) are the live state the env carries.
  */
-const CUSTODES_CODEX_METHODS = ['modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties'];
+const CUSTODES_CODEX_METHODS = ['pile_in_inches', 'modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties'];
 const CUSTODES_CODEX_CONSTANTS: { readonly [n: string]: number } = { HIT_REROLL_ONES: CustodesCodex.HIT_REROLL_ONES, HIT_PLUS_ONE: CustodesCodex.HIT_PLUS_ONE, HIT_MINUS_ONE: CustodesCodex.HIT_MINUS_ONE, WOUND_PLUS_ONE: CustodesCodex.WOUND_PLUS_ONE, WOUND_MINUS_ONE: CustodesCodex.WOUND_MINUS_ONE };
 function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
   const env = () => ({ ctx: run.ctx, state: run.state as Dict });
@@ -317,6 +318,8 @@ function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
     ignores_bs_worsening: (attacker: Dict, melee: boolean) => custodesIgnoresBsWorsening(attacker, !!melee),
     ranged_strength_bonus: (attacker: Dict, target: Dict, _board: Dict = {}) => custodesRangedStrengthBonus(run.state as Dict, attacker, target),
     ignores_move_penalties: (u: Dict) => custodesIgnoresMovePenalties(run.state as Dict, u),
+    // pile_in_inches(unit_id) -> GroupFight.pile_in_inches (LIGHTNING WRATH's rolled D3+3")
+    pile_in_inches: (unitId: string) => custodesPileInInches(run.state as Dict, String(unitId)),
   };
   return {
     __host: 'CustodesCodex11e.gd',

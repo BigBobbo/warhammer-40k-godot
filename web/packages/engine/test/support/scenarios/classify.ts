@@ -112,6 +112,16 @@ export function windowDialogClick(node: string): string | null {
   // DisembarkDialog Cancel (Z1): the dialog opens only for an embarked unit selected in the Movement phase, which the
   // harness never models (selecting one is unsupported), so the button is never shown here.
   if (node === '/root/DisembarkDialog/VBox/Buttons/CancelButton') return 'disembark_dialog_cancel';
+  // CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE for the offer's player.
+  if (node === '/root/CounterOffensiveDialog/Content/Buttons/DeclineButton') return 'decline_counter_offensive';
+  // FightResolutionDock Fast (FightResolutionDock._on_fast_pressed): auto-continue this and every later staged pause.
+  if (node === `${FIGHT}FightResolutionDock/DockFastButton`) return 'fight_dock_fast';
+  // The 11e global steps' unit rows (FightController._on_pile_in_step_unit_chosen / the consolidation twin).
+  if (node.startsWith(`${FIGHT}PileInStepPanel/UnitList/PileIn_`)) return 'pile_in_step_unit';
+  if (node.startsWith(`${FIGHT}ConsolidationStepPanel/UnitList/Consolidate_`)) return 'consolidation_step_unit';
+  // PileInDialog / ConsolidateDialog Confirm (FightController._on_pile_in_confirmed / _on_consolidate_confirmed): PILE_IN / CONSOLIDATE.
+  if (node === '/root/PileInDialog/Content/Buttons/ConfirmButton') return 'pile_in_dialog_confirm';
+  if (node === '/root/ConsolidateDialog/Content/Buttons/ConfirmButton') return 'consolidate_dialog_confirm';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
@@ -243,7 +253,16 @@ const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: st
  */
 const WINDOW_HEADER = /^(?:var main = tree\.current_scene\nvar H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\nreturn )?(?:main\.get_tree\(\)|tree)\.root\.get_node\("StratagemDialog\/Content\/Header"\)\.text(\.to_lower\(\))?(?:\.contains\("([^"\\]*)"\))?$/;
 
+/** A tree walk that presses the first visible, enabled Button whose text is in `want` and returns that text, else "none". */
+const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[tree\.root\]\nwhile not q\.is_empty\(\):\n\tvar c = q\.pop_front\(\)\n\tif c is Button and c\.is_visible_in_tree\(\) and not c\.disabled and str\(c\.text\) in want:\n\t\tc\.pressed\.emit\(\)\n\t\treturn str\(c\.text\)\n\tfor ch in c\.get_children\(\):\n\t\tq\.append\(ch\)\nreturn "none"$/;
+
 export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
+  // The FightPanel step's end button by its text ("End Pile In (Player N)" / "End Consolidation (Player N)", FightController).
+  {
+    const pb = PRESS_BUTTON_BY_TEXT.exec(src);
+    const labels = pb ? [...pb[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+    if (labels.length > 0 && labels.every((l) => /^End (Pile In|Consolidation) \(Player [12]\)$/.test(l))) return { what: `press ${labels.join(' / ')}`, map: 'press_step_end_text', args: { labels } };
+  }
   const wh = WINDOW_HEADER.exec(src);
   if (wh) return { what: 'StratagemDialog Header text', map: 'window_header', args: { lower: wh[1] !== undefined, ...(wh[2] !== undefined ? { contains: wh[2] } : {}) } };
   const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
@@ -316,6 +335,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
   // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
   if (s.act === 'click_node' && !s.node && /^End [A-Z][a-z]+ Phase$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });
+  // click_node {button_text: "End Pile In (Player N)" / "End Consolidation (Player N)"}: the FightPanel step's end button
+  // (FightController sets that text: _on_end_pile_in_button_pressed / _on_end_consolidation_button_pressed).
+  if (s.act === 'click_node' && !s.node && /^End Pile In \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_pile_in');
+  if (s.act === 'click_node' && !s.node && /^End Consolidation \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_consolidation');
   if (s.act === 'click_if_visible' || s.act === 'click_node') {
     const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
     if (m) return r('mapped', String(s.node), m);

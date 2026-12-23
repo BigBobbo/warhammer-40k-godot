@@ -36,7 +36,7 @@ import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/strat
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
 import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
-import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
+import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
@@ -1207,12 +1207,100 @@ export class ScenarioRun {
     return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_EPIC_CHALLENGE', unit_id: String(pending.unit_id), player: Number(pending.player) }, 'Epic Challenge Decline'), value(true));
   }
 
+  /**
+   * CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE {player}.
+   * FightPhase shows the dialog (counter_offensive_opportunity) while it awaits the offer's answer
+   * (fight.awaiting_counter_offensive), for the offer's player (fight.counter_offensive_player).
+   */
+  private declineCounterOffensive(optional: boolean): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    const open = Number(this.state.meta.phase) === Phase.FIGHT && L?.awaiting_counter_offensive === true;
+    if (!open) return optional ? { status: 'pass' } : { status: 'fail', error: 'CounterOffensiveDialog not shown (no COUNTER-OFFENSIVE offer open)' };
+    return this.windowDispatch({ type: 'DECLINE_COUNTER_OFFENSIVE', player: Number(L!.counter_offensive_player) }, 'Counter-Offensive Decline');
+  }
+
+  /**
+   * FightResolutionDock Fast (_on_fast_pressed): only in a staged pause (staged_hits / staged_wounds); it answers this and
+   * every later pause of the activation at once, the same actions as pressing the primary each time (_auto_continue_stage).
+   */
+  private fightDockFast(optional: boolean): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.FIGHT) return optional ? { status: 'pass' } : { status: 'fail', error: 'FightResolutionDock not shown outside the Fight phase' };
+    const staged = (): boolean => this.fightDock.state === 'staged_hits' || this.fightDock.state === 'staged_wounds';
+    if (!staged()) return optional ? { status: 'pass' } : { status: 'fail', error: `DockFastButton hidden (dock state ${this.fightDock.state})` };
+    for (let i = 0; i < 12 && staged(); i++) this.fightDockPress();
+    return { status: 'pass' };
+  }
+
+  /**
+   * The 11e Pile In / Consolidate step's unit row (FightController._on_pile_in_step_unit_chosen / _on_consolidation_step_unit_chosen):
+   * when the owner has a stratagem for the step window (Custodes / Space Marines: _cus11e_route_step_unit) the click sends
+   * CUS11E_SELECT_PILE_IN_UNIT / CUS11E_SELECT_CONSOLIDATION_UNIT and the window opens first; otherwise it opens the
+   * PileInDialog / ConsolidateDialog for interactive movement, which is not emulated (unsupported, not a silent no-op).
+   */
+  private stepUnitRow(which: 'pile_in' | 'consolidation', node: string, optional: boolean): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    const active = Number(this.state.meta.phase) === Phase.FIGHT && L !== undefined && Number(L[`${which}_step_11e`]) === 1;
+    const prefix = which === 'pile_in' ? 'PileIn_' : 'Consolidate_';
+    const uid = node.split('/').pop()!.replace(new RegExp(`^${prefix}`), '');
+    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict | undefined;
+    if (!active || unit === undefined) return optional ? { status: 'pass' } : { status: 'fail', error: `${prefix}${uid} not shown (the ${which} step is not active)` };
+    const owner = Number(unit.owner ?? this.state.meta.active_player);
+    const windowId = which === 'pile_in' ? 'unit_selected_to_pile_in' : 'unit_selected_to_consolidate';
+    const env = { ctx: this.ctx, state: this.state };
+    const routed = this.ctx.codex.anyOf('player_has_window_stratagem', ['CustodesCodex11e', 'SMCodex11e'], env, owner, windowId);
+    if (!routed) throw new UnsupportedScript(`${prefix}${uid}: the ${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} + interactive movement (no step window for P${owner}) is not emulated`);
+    return this.windowDispatch({ type: which === 'pile_in' ? 'CUS11E_SELECT_PILE_IN_UNIT' : 'CUS11E_SELECT_CONSOLIDATION_UNIT', unit_id: uid, player: owner }, `${prefix}${uid}`);
+  }
+
+  /**
+   * The PileInDialog / ConsolidateDialog FightController opens for a step unit once its step window closed
+   * (FightPhase._cus11e_step_unit_ready -> cus11e_step_unit_ready -> _on_pile_in_required / _on_consolidate_required):
+   * the engine raises it as the codex_reactive_move decision {kind, unit_id, max_inches}.
+   */
+  private moveDialog: { kind: string; unitId: string } | null = null;
+
+  private noteMoveDialog(events: Array<{ type: string; kind?: string; data?: Dict }> | undefined): void {
+    for (const e of events ?? []) {
+      if (e.type === 'decision_required' && e.kind === 'codex_reactive_move' && e.data !== undefined) this.moveDialog = { kind: String(e.data.kind ?? ''), unitId: String(e.data.unit_id ?? '') };
+    }
+  }
+
+  /**
+   * PileInDialog / ConsolidateDialog Confirm with no model dragged (FightController._on_pile_in_confirmed /
+   * _on_consolidate_confirmed): PILE_IN / CONSOLIDATE {unit_id, movements: {}, rotations: {}, player: the unit's owner}.
+   * Only the dialog a step window opened (moveDialog) is modelled; a moved model or a picked consolidation mode is not.
+   */
+  private moveDialogConfirm(which: 'pile_in' | 'consolidation', optional: boolean): StepOutcome {
+    const d = this.moveDialog;
+    const kindOk = d !== null && (which === 'pile_in' ? d.kind === 'pile_in' : d.kind !== 'pile_in');
+    if (!kindOk || Number(this.state.meta.phase) !== Phase.FIGHT) return optional ? { status: 'pass' } : { status: 'fail', error: `${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} not shown` };
+    this.moveDialog = null;
+    const owner = Number(((this.state.units ?? {}) as Dict)[d!.unitId]?.owner ?? this.state.meta.active_player);
+    return this.windowDispatch({ type: which === 'pile_in' ? 'PILE_IN' : 'CONSOLIDATE', unit_id: d!.unitId, movements: {}, rotations: {}, player: owner }, `${which} dialog Confirm`);
+  }
+
+  /** The FightPanel step's end button pressed by its text (a visible "End Pile In / End Consolidation (Player N)"), else "none". */
+  private pressStepEndText(s: ScenarioStep): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    for (const label of (s.labels ?? []) as string[]) {
+      const m = /^End (Pile In|Consolidation) \(Player ([12])\)$/.exec(label);
+      if (m === null || L === undefined || Number(this.state.meta.phase) !== Phase.FIGHT) continue;
+      const which = m[1] === 'Pile In' ? 'pile_in' : 'consolidation';
+      const player = Number(which === 'pile_in' ? L.piling_in_player_11e : L.consolidating_player_11e);
+      if (Number(L[`${which}_step_11e`]) !== 1 || player !== Number(m[2])) continue;
+      const out = this.endFightStep(which, false);
+      return this.mappedOutcome(s, out, out.status === 'pass' ? label : 'none');
+    }
+    return this.mappedOutcome(s, { status: 'pass' }, 'none');
+  }
+
   /** A Use click whose offer has a secondary pick (StratagemTargetDialog / StratagemChoiceDialog open). */
   private pendingSecondary: { action: Dict; options: string[] } | null = null;
 
   /** The window dialog's action (Main._dispatch_window_action), as the Decline mapping dispatches it. */
   private windowDispatch(action: Dict, what: string): StepOutcome {
     const r = dispatch(this.ctx, this.state, action as Action);
+    this.noteMoveDialog(r.events as Array<{ type: string; kind?: string; data?: Dict }>);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (r.success) this.shootingControllerFrame(r.events);
@@ -1726,6 +1814,9 @@ export class ScenarioRun {
             case 'get_eligible_melee_targets':
             case '_get_eligible_melee_targets': return fightEligibleMeleeTargets(run.ctx, run.state, String(a[0]));
             case 'fight_activation_will_stage': return fightActivationWillStage(run.ctx, run.state);
+            // FightController's caps (FightPhase._get_consolidation_distance / _fight_effective_move_cap, src/phases/fight/preview.ts).
+            case '_get_consolidation_distance': return fightConsolidationDistance(run.ctx, run.state, String(a[0]));
+            case '_fight_effective_move_cap': return fightEffectiveMoveCap(run.ctx, run.state, (a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, (a[2] ?? {}) as Dict, String(a[3] ?? ''), a.length > 4 ? Number(a[4]) : 3.0);
             // A scenario's setup privilege (FightPhase._begin_consolidation_step_11e called directly): the members it
             // sets persist and its in-place writes land, the returned result's changes are not applied (as in Godot).
             case '_begin_consolidation_step_11e': {
@@ -2317,6 +2408,18 @@ export class ScenarioRun {
           return this.phaseEndStep(s);
         case 'decline_epic_challenge':
           return this.declineEpicChallenge(s);
+        case 'decline_counter_offensive':
+          return this.declineCounterOffensive(!!s.optional);
+        case 'fight_dock_fast':
+          return this.fightDockFast(!!s.optional);
+        case 'pile_in_dialog_confirm':
+        case 'consolidate_dialog_confirm':
+          return this.moveDialogConfirm(s.act === 'pile_in_dialog_confirm' ? 'pile_in' : 'consolidation', !!s.optional);
+        case 'press_step_end_text':
+          return this.pressStepEndText(s);
+        case 'pile_in_step_unit':
+        case 'consolidation_step_unit':
+          return this.stepUnitRow(s.act === 'pile_in_step_unit' ? 'pile_in' : 'consolidation', String(s.node ?? ''), !!s.optional);
         case 'select_fighter': {
           // FightController._on_fight_selection_unit_chosen: SELECT_FIGHTER {unit_id, player: the unit's owner}.
           const uid = String(s.node ?? '').split('/').pop()!.replace(/^Fight_/, '');
