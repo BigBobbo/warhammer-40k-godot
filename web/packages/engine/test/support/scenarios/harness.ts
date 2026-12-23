@@ -11,7 +11,7 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
-import { ork11eAbMods } from '../../../src/attack/faction.ts';
+import { ork11eAbMods, ork11eGlowinDakkaApBonus } from '../../../src/attack/faction.ts';
 import { isAssaultDisembarkPending, ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
 import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
@@ -67,6 +67,7 @@ import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.t
 import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
+import { missionState } from '../../../src/missions/state.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
@@ -215,6 +216,18 @@ export interface ScenarioUiHooks {
   chargeMove?: ChargeMoveHook;
   /** AIPlayer.request_suggestion over the live state + the card's breakdown (the board's suggest.ts requestSuggestion / buildBreakdown). */
   suggest?: (ctx: EngineContext, state: State, focus: string) => SuggestionCard;
+}
+
+/** ResourceLoader.load(path) (Z1): the `load` global under its ResourceLoader name. */
+function resourceLoaderHost(load: (p: unknown) => HostObject): HostObject {
+  return {
+    __host: 'ResourceLoader',
+    getMember: (n: string) => { throw new UnsupportedScript(`ResourceLoader.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      if (n === 'load') return load(a[0]);
+      throw new UnsupportedScript(`ResourceLoader.${n}()`);
+    },
+  };
 }
 
 export class ScenarioRun {
@@ -1744,6 +1757,8 @@ export class ScenarioRun {
           return null;
         }
         // RulesEngine.ork11e_ab_mods(actor, target, weapon, is_melee, board, bearer_ids) (:10501; Z1, src/attack/faction.ts)
+        // RulesEngine.ork11e_glowin_dakka_ap_bonus(actor, target, board) (:10648; Z1, src/attack/faction.ts)
+        if (n === 'ork11e_glowin_dakka_ap_bonus') return ork11eGlowinDakkaApBonus(a[0] as Dict, a[1] as Dict, (a[2] ?? {}) as Dict);
         if (n === 'ork11e_ab_mods') return ork11eAbMods({ ctx: run.ctx, state: run.state }, a[0] as Dict, a[1] as Dict, a[2] as Dict, a[3] === true, (a[4] ?? run.state) as Dict, (a[5] ?? []) as unknown[]);
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
       },
@@ -1893,7 +1908,17 @@ export class ScenarioRun {
     // MissionManager.initialize_mission(id) (Y1, src/missions/init.ts initializeMission: exact against Godot goldens).
     const missionManager: HostObject = {
       __host: 'MissionManager',
-      getMember: (n) => { throw new UnsupportedScript(`MissionManager.${n}`); },
+      getMember: (n) => {
+        // MissionManager.objective_control_state (Z1): the controller per objective, as the engine's mission state keeps it.
+        // A read view: a script writing to it (Godot would change the manager in place) is not an engine script here.
+        if (n === 'objective_control_state') {
+          return new Proxy(structuredClone(missionState(run.state).objective_control_state ?? {}) as Dict, {
+            set: () => { throw new UnsupportedScript('MissionManager.objective_control_state is read-only in the harness'); },
+            deleteProperty: () => { throw new UnsupportedScript('MissionManager.objective_control_state is read-only in the harness'); },
+          });
+        }
+        throw new UnsupportedScript(`MissionManager.${n}`);
+      },
       callMethod: (n, a) => {
         if (n === 'initialize_mission') {
           initializeMission(run.ctx, run.state, new Tx(run.state), String(a[0]));
@@ -1998,7 +2023,7 @@ export class ScenarioRun {
         return file;
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }) };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load) };
   }
 
   /** Run one step. */
@@ -2086,6 +2111,16 @@ export class ScenarioRun {
           return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');
         case 'decline_heroic_intervention':
           return this.declineHeroicIntervention(!!s.optional);
+        case 'call_waaagh': {
+          // CommandController._build_faction_abilities_section (:767-795): CallWaaaghButton while the Waaagh! is available
+          // and not active, else BossWatchinWaaaghButton while Da Boss Is Watchin' is; both send CALL_WAAAGH (:830).
+          const p = Number(this.state.meta.active_player);
+          const boss = String(s.node ?? '').endsWith('/BossWatchinWaaaghButton');
+          const shown = Number(this.state.meta.phase) === Phase.COMMAND && !isWaaaghActive(this.state, p)
+            && (boss ? !isWaaaghAvailable(this.state, p) && isBossWatchinWaaaghAvailable(this.state, p) : isWaaaghAvailable(this.state, p));
+          if (!shown) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
+          return this.windowDispatch({ type: 'CALL_WAAAGH', player: p }, boss ? 'BossWatchinWaaaghButton' : 'CallWaaaghButton');
+        }
         case 'phase_action':
         case 'phase_end_ok':
         case 'phase_end_read':

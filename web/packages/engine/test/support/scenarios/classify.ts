@@ -32,7 +32,7 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
-  MissionManager: new Set(['initialize_mission', 'check_all_objectives']),
+  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state']),
   SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck']),
   AIDecisionMaker: new Set(['_compute_charge_move']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
@@ -98,6 +98,9 @@ export function windowDialogClick(node: string): string | null {
   if (/^\/root\/Main\/HUD_Right\/VBoxContainer\/ShootingScrollContainer\/ShootingPanel\/DeclarationBox\/QuickAssignContainer\/QuickAssign_[^/]+$/.test(node)) return 'quick_assign';
   if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton') return 'fight_dock_button';
   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton') return 'shooting_dock_button';
+  // CommandPanel CALL DA WAAAGH! / DA BOSS IS WATCHIN' (CommandController._on_call_waaagh_pressed, Z1): CALL_WAAAGH for the active player.
+  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton') return 'call_waaagh';
+  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/BossWatchinWaaaghButton') return 'call_waaagh';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
@@ -311,6 +314,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && (s.keycode === 'K' || s.keycode === 'Escape')) return r('mapped', `simulate_key ${String(s.keycode)}`, s.keycode === 'K' ? 'key_suggest' : 'key_escape');
   // ScenarioRunner._do_click_unit: a left click on the unit's token, read by the phase's controller (harness.ts clickUnit).
   if (s.act === 'click_unit') return r('mapped', `click_unit ${String(s.unit_id ?? '')}`, 'click_unit_board', { unit_id: s.unit_id, ctrl: !!s.ctrl, shift: !!s.shift });
+  // ResourceLoader.load(path) is load(path) (Z1): a script reaching ResourceLoader only through .load( classifies as its load() form.
+  if ((s.act === 'execute_script' || s.act === 'wait_for_script') && /\bResourceLoader\.load\(/.test(String(s.script ?? '')) && !/\bResourceLoader\b(?!\.load\()/.test(String(s.script ?? ''))) {
+    return classifyStep({ ...s, script: String(s.script).replace(/\bResourceLoader\.load\(/g, 'load(') });
+  }
   if (s.act === 'execute_script' || s.act === 'wait_for_script') {
     const known = knownScript(String(s.script ?? ''));
     if (known) return r('mapped', `known UI script: ${known.what}`, known.map, known.args);

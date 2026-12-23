@@ -5170,6 +5170,16 @@
     "index": 18,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
    }
   ],
   "steps": [
@@ -5283,9 +5293,9 @@
    }
   ],
   "cut": {
-   "index": 20,
+   "index": 22,
    "act": "execute_script",
-   "why": "UI script (reaches ResourceLoader), mutates"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -35188,16 +35198,11 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 2,
+  "keptSteps": 10,
+  "asserts": 3,
   "dropped": [
    {
     "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches MissionManager)"
-   },
-   {
-    "index": 10,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
    }
@@ -35249,6 +35254,12 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.objective_control_state[\"obj_center\"]",
+    "equals": 2,
+    "_i": 10
    }
   ],
   "cut": {
@@ -36998,7 +37009,7 @@
   "cut": {
    "index": 3,
    "act": "execute_script",
-   "why": "UI script (reaches SceneRefs, ResourceLoader), no expectation (side effect)"
+   "why": "UI script (reaches SceneRefs, load), no expectation (side effect)"
   }
  },
  {
@@ -37582,10 +37593,26 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 17,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -37608,13 +37635,97 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_BOYZ_K\")[\"meta\"][\"keywords\"].append(\"SMOKE\")",
     "_i": 4
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+    },
+    "_i": 6
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 7
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ASSIGN_TARGET",
+     "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+     "payload": {
+      "weapon_id": "Infernus incinerator",
+      "target_unit_id": "U_BOYZ_K",
+      "model_ids": [
+       "m1"
+      ]
+     }
+    },
+    "_i": 8
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 9
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_TARGETS"
+    },
+    "_i": 10
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "window_header",
+    "_i": 13,
+    "lower": false,
+    "contains": "being targeted by ",
+    "equals": true
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_smokescreen_11e/Buttons/Use_smokescreen_11e_U_BOYZ_K"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_K.flags.stratagem_cover",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_K.flags.effect_cover",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
+    "equals": false,
+    "_i": 21
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches ResourceLoader), mutates"
-  }
+  ]
  },
  {
   "id": "iss_beacon_names_and_board_pick_11e",
@@ -39341,7 +39452,7 @@
   "cut": {
    "index": 1,
    "act": "execute_script",
-   "why": "UI script (reaches main, ResourceLoader), no expectation (side effect)"
+   "why": "UI script (reaches main, load), no expectation (side effect)"
   }
  },
  {
@@ -40007,18 +40118,13 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 12,
-  "asserts": 1,
+  "keptSteps": 13,
+  "asserts": 2,
   "dropped": [
    {
     "index": 9,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
-   },
-   {
-    "index": 12,
-    "act": "execute_script",
-    "why": "UI script (reaches MissionManager)"
    },
    {
     "index": 13,
@@ -40087,6 +40193,12 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.objective_control_state.get(\"obj_center\", -1)",
+    "equals": 0,
+    "_i": 12
    },
    {
     "act": "wait_for_tweens",
@@ -53183,8 +53295,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "keptSteps": 5,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -53196,12 +53308,32 @@
     "act": "expect_phase",
     "equals": 9,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Blitz Brigade\"\nStratagemManager.load_faction_stratagems_for_player(1)\nFactionAbilityManager.detect_player_detachment(1)\nload(\"res://scripts/codex/orks/OrkDetachments11e.gd\").apply_keyword_grants(1)\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar _ms_U_BATTLEWAGON_A = GameState.state.units[\"U_BATTLEWAGON_A\"].models\nfor _i in range(_ms_U_BATTLEWAGON_A.size()):\n\t_ms_U_BATTLEWAGON_A[_i][\"position\"] = {\"x\": (42.000000 + (float(_i) - float(_ms_U_BATTLEWAGON_A.size() - 1) / 2.0) * 1.600000) * 40.0, \"y\": 22.000000 * 40.0}\nvar _ms_U_CUSTODIAN_GUARD_D = GameState.state.units[\"U_CUSTODIAN_GUARD_D\"].models\nfor _i in range(_ms_U_CUSTODIAN_GUARD_D.size()):\n\t_ms_U_CUSTODIAN_GUARD_D[_i][\"position\"] = {\"x\": (42.000000 + (float(_i % 1) - float(1 - 1) / 2.0) * 1.800000) * 40.0, \"y\": (30.000000 + float(_i / 1) * 1.800000) * 40.0}\nGameState.state.players[\"2\"][\"cp\"] = 0\ntree.root.get_node(\"Main\").charge_controller._refresh_ui()\ntree.current_scene._recreate_unit_visuals()\nreturn FactionAbilityManager.get_player_detachment(1)",
+    "multiline": true,
+    "equals": "Blitz Brigade",
+    "comment": "setup privilege: the fixture's Ork detachment is switched to Blitz Brigade (stratagems + detachment rules reloaded)",
+    "_i": 2
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").charge_reroll_source(GameState.state.units[\"U_BATTLEWAGON_A\"])\n",
+    "multiline": true,
+    "equals": "Unstoppable Momentum",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 5,
    "act": "execute_script",
-   "why": "UI script (reaches load, tree), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -53989,8 +54121,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "keptSteps": 4,
+  "asserts": 2,
   "dropped": [],
   "steps": [
    {
@@ -54002,12 +54134,25 @@
     "act": "expect_phase",
     "equals": 9,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Green Tide\"\nStratagemManager.load_faction_stratagems_for_player(1)\nFactionAbilityManager.detect_player_detachment(1)\nload(\"res://scripts/codex/orks/OrkDetachments11e.gd\").apply_keyword_grants(1)\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar _ms_U_CUSTODIAN_GUARD_D = GameState.state.units[\"U_CUSTODIAN_GUARD_D\"].models\nfor _i in range(_ms_U_CUSTODIAN_GUARD_D.size()):\n\t_ms_U_CUSTODIAN_GUARD_D[_i][\"position\"] = {\"x\": (20.400000 + (float(_i) - float(_ms_U_CUSTODIAN_GUARD_D.size() - 1) / 2.0) * 1.800000) * 40.0, \"y\": 21.300000 * 40.0}\nGameState.state.players[\"2\"][\"cp\"] = 0\ntree.root.get_node(\"Main\").charge_controller._refresh_ui()\ntree.current_scene._recreate_unit_visuals()\nreturn FactionAbilityManager.get_player_detachment(1)",
+    "multiline": true,
+    "equals": "Green Tide",
+    "comment": "setup privilege: the fixture's Ork detachment is switched to Green Tide (stratagems + detachment rules reloaded)",
+    "_i": 2
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 3
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 4,
    "act": "execute_script",
-   "why": "UI script (reaches load, tree), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -55303,10 +55448,71 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 32,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -55323,13 +55529,124 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"factions\"][\"1\"].merge({\"detachment\": \"Taktikal Brigade\"}, true)\nStratagemManager.load_faction_stratagems_for_player(1)\nvar u = GameState.state.units\nvar ko: Array = u[\"U_KOMMANDOS_A\"].models\nfor i in range(ko.size()):\n\tvar t := float(i) / float(ko.size() - 1)\n\tko[i][\"position\"] = {\"x\": lerpf(11.0, 20.8, t) * 40.0, \"y\": lerpf(22.8, 29.2, t) * 40.0}\nfor uid in [\"U_BOYZ_B\", \"U_WARBOSS_A\"]:\n\tfor m in u[uid].models:\n\t\tm[\"position\"] = {\"x\": float(m.position.x), \"y\": float(m.position.y) - 320.0}\nvar i := 0\nfor m in u[\"U_CUSTODIAN_GUARD_A\"].models:\n\tm[\"position\"] = {\"x\": 1040.0 + i * 72.0, \"y\": 1760.0}\n\ti += 1\ni = 0\nfor m in u[\"U_PROSECUTORS_A\"].models:\n\tm[\"position\"] = {\"x\": 1080.0 + i * 56.0, \"y\": 2000.0}\n\ti += 1\ntree.current_scene._recreate_unit_visuals()\nMissionManager.check_all_objectives()\nreturn \"%s|%s\" % [str(MissionManager.objective_control_state.get(\"obj_nml_1\", 0)), str(MissionManager.objective_control_state.get(\"obj_center\", 0))]",
+    "equals": "1|1",
+    "comment": "setup privilege: Taktikal Brigade; the Kommandos line up from obj_nml_1 to obj_center and control both",
+    "_i": 3
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 4
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_COMMAND",
+     "player": 1
+    },
+    "_i": 6
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 7
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 8
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "movement_phase_start",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 12
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_NORMAL_MOVE",
+     "actor_unit_id": "U_BOYZ_B",
+     "player": 1
+    },
+    "_i": 15
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 16
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 18,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_taktikal_brigade_dubious_restraint/Buttons/Use_faction_ork_taktikal_brigade_dubious_restraint_U_KOMMANDOS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "nothing spent until the objective is picked",
+    "_i": 25
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 27,
+    "node": "/root/StratagemChoiceDialog/Content/Choice_obj_nml_1"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var ko: Array = GameState.state.units[\"U_KOMMANDOS_A\"].models\nfor i in range(ko.size()):\n\tko[i][\"position\"] = {\"x\": 760.0 + i * 52.0, \"y\": 640.0}\ntree.current_scene._recreate_unit_visuals()\nMissionManager.check_all_objectives()\nreturn \"%s|%s\" % [str(MissionManager.objective_control_state.get(\"obj_nml_1\", 0)), str(MissionManager.objective_control_state.get(\"obj_center\", 0))]",
+    "equals": "1|0",
+    "comment": "14.03: with no Kommando in range any more, the secured obj_nml_1 stays Ork-controlled; obj_center does not",
+    "_i": 35
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 36
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches lerpf, tree, MissionManager), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_ai_dreadherder",
@@ -59277,9 +59594,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 4,
-  "dropped": [],
+  "keptSteps": 20,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -59335,12 +59658,86 @@
     "script": "StratagemManager.find_faction_stratagem_by_name(1, \"GRAB IT\")",
     "equals": "faction_ork_wreckas_grab_it",
     "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "ResourceLoader.load(\"res://scripts/rules/ReactiveMove11e.gd\").group_within_objective_range(GameState.state, \"U_FLASH_GITZ_A\")",
+    "equals": false,
+    "_i": 10
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 11,
+    "unit_id": "U_FLASH_GITZ_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_FLASH_GITZ_A",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "comment": "WP-O6: the 10e Ammo Runt prompt (DECLINE_AMMO_RUNT) is gone — the codex Ammo Runts is a once-per-battle unit_selected_to_shoot ability offer (OrkAbilities11e), and this fixture's Flash Gitz carry no ammo runt, so nothing waits here",
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ASSIGN_TARGET",
+     "actor_unit_id": "U_FLASH_GITZ_A",
+     "payload": {
+      "weapon_id": "snazzgun___kill_shot_ranged",
+      "target_unit_id": "U_CUSTODIAN_GUARD_C",
+      "model_ids": [
+       "m1",
+       "m2",
+       "m3",
+       "m4",
+       "m5"
+      ]
+     }
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_TARGETS"
+    },
+    "_i": 18
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 20
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches ResourceLoader), mutates"
+   "index": 21,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -59357,9 +59754,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 3,
-  "dropped": [],
+  "keptSteps": 18,
+  "asserts": 8,
+  "dropped": [
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -59397,12 +59800,93 @@
     "script": "StratagemManager.find_faction_stratagem_by_name(1, \"GRAB IT\")",
     "equals": "faction_ork_wreckas_grab_it",
     "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "ResourceLoader.load(\"res://scripts/rules/ReactiveMove11e.gd\").group_within_objective_range(GameState.state, \"U_FLASH_GITZ_A\")",
+    "equals": false,
+    "_i": 7
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 8,
+    "unit_id": "U_FLASH_GITZ_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_FLASH_GITZ_A",
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privilege: every other P1 unit has already shot -> the Flash Gitz are the LAST shooter",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar n = 0\nfor uid in GameState.state[\"units\"]:\n\tif int(GameState.state[\"units\"][uid].get(\"owner\", 0)) == 1 and str(uid) != \"U_FLASH_GITZ_A\" and not str(uid) in ph.units_that_shot:\n\t\tph.units_that_shot.append(str(uid))\n\t\tn += 1\nreturn n",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "comment": "WP-O6: the 10e Ammo Runt prompt (DECLINE_AMMO_RUNT) is gone — the codex Ammo Runts is a once-per-battle unit_selected_to_shoot ability offer (OrkAbilities11e), and this fixture's Flash Gitz carry no ammo runt, so nothing waits here",
+    "_i": 13
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ASSIGN_TARGET",
+     "actor_unit_id": "U_FLASH_GITZ_A",
+     "payload": {
+      "weapon_id": "snazzgun___kill_shot_ranged",
+      "target_unit_id": "U_CUSTODIAN_GUARD_C",
+      "model_ids": [
+       "m1",
+       "m2",
+       "m3",
+       "m4",
+       "m5"
+      ]
+     }
+    },
+    "_i": 14
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_TARGETS"
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 18
    }
   ],
   "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches ResourceLoader), mutates"
+   "index": 19,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -66323,7 +66807,7 @@
   "cut": {
    "index": 1,
    "act": "execute_script",
-   "why": "UI script (reaches main, ResourceLoader), no expectation (side effect)"
+   "why": "UI script (reaches main, load), no expectation (side effect)"
   }
  },
  {
@@ -84945,8 +85429,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 9,
+  "keptSteps": 19,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
@@ -85092,12 +85576,20 @@
     "comment": "a normal move of up to 5\" that must end within range of an objective",
     "equals": true,
     "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn ResourceLoader.load(\"res://scripts/rules/ReactiveMove11e.gd\").group_within_objective_range(GameState.state, \"U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A\")",
+    "comment": "not within range of an objective yet",
+    "equals": false,
+    "_i": 25
    }
   ],
   "cut": {
-   "index": 25,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load, ResourceLoader), mutates"
+   "index": 27,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -91556,8 +92048,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 3,
+  "keptSteps": 8,
+  "asserts": 5,
   "dropped": [
    {
     "index": 1,
@@ -91568,11 +92060,6 @@
     "index": 5,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager, load)"
-   },
-   {
-    "index": 6,
-    "act": "execute_script",
-    "why": "UI script (reaches MissionManager)"
    },
    {
     "index": 7,
@@ -91586,11 +92073,6 @@
    },
    {
     "index": 12,
-    "act": "execute_script",
-    "why": "UI script (reaches MissionManager)"
-   },
-   {
-    "index": 13,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
    },
@@ -91625,6 +92107,13 @@
    {
     "act": "execute_script",
     "multiline": true,
+    "script": "return int(MissionManager.objective_control_state.get(\"obj_nml_1\", 0))",
+    "equals": 1,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
     "comment": "setup privilege: the Battle Leader steps 10\" away; objective control re-checked",
     "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nH.move_to(\"U_WOLF_GUARD_BATTLE_LEADER_A\", 24.0, 16.0)\nMissionManager.check_all_objectives()\nreturn true",
     "equals": true,
@@ -91634,6 +92123,13 @@
     "act": "wait_seconds",
     "seconds": 1.2,
     "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return int(MissionManager.objective_control_state.get(\"obj_nml_1\", 0))",
+    "equals": 0,
+    "_i": 13
    }
   ],
   "cut": {
@@ -95067,18 +95563,13 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 3,
-  "asserts": 1,
+  "keptSteps": 4,
+  "asserts": 2,
   "dropped": [
    {
     "index": 4,
     "act": "execute_script",
     "why": "UI script (reaches TerrainManager)"
-   },
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches MissionManager)"
    }
   ],
   "steps": [
@@ -95097,6 +95588,12 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.objective_control_state.get(\"obj_center\", -1)",
+    "equals": 1,
+    "_i": 5
    }
   ],
   "cut": {
@@ -95220,7 +95717,7 @@
    "fixture": "End of movement phase"
   },
   "phase": 1,
-  "status": "prefix",
+  "status": "converted",
   "keptSteps": 12,
   "asserts": 3,
   "dropped": [
@@ -95248,6 +95745,26 @@
     "index": 10,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
    }
   ],
   "steps": [
@@ -95314,12 +95831,7 @@
     "seconds": 0.5,
     "_i": 20
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "execute_script",
-   "why": "UI script (reaches ResourceLoader), mutates"
-  }
+  ]
  },
  {
   "id": "tier2_asset_polish",
@@ -95349,7 +95861,7 @@
   "cut": {
    "index": 4,
    "act": "execute_script",
-   "why": "UI script (reaches ResourceLoader, main), mutates"
+   "why": "UI script (reaches load, main), mutates"
   }
  },
  {

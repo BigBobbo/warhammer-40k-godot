@@ -33,6 +33,8 @@ import * as orkArmy from '../../../src/codex/orks/army-rules.ts';
 import * as orkEnh from '../../../src/codex/orks/enhancements.ts';
 import * as orkMove from '../../../src/codex/orks/stratagems/movement.ts';
 import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
+import { groupWithinObjectiveRange } from '../../../src/rules/reactive-move.ts';
+import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
 import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
 import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
@@ -604,6 +606,14 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
       has: (u: Dict, slug: string, det?: unknown) => orkEnh.has(run.state, u, String(slug), det ?? ''),
     }),
   },
+  // ReactiveMove11e.group_within_objective_range(board, unit_id) (Z1, src/rules/reactive-move.ts): GRAB IT! / the
+  // reactive moves' end condition. It reads only the board / state (no engagement deps).
+  'res://scripts/rules/ReactiveMove11e.gd': {
+    methods: new Set(['group_within_objective_range']),
+    make: (run) => hostOf('ReactiveMove11e.gd', {
+      group_within_objective_range: (board: Dict, uid: string) => groupWithinObjectiveRange(envOf(run) as MoveEnv, (board ?? run.state) as Dict, String(uid)),
+    }),
+  },
   // OrkCodexMovement read queries (the Ork stratagem module, src/codex/orks/stratagems/movement.ts).
   'res://scripts/stratagems/ork_codex/OrkCodexMovement.gd': {
     methods: new Set(['delicious_squigs_targets', 'is_attached_unit_engaged', 'units_engaged_with_each_other']),
@@ -636,7 +646,12 @@ export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
 export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
   const main: HostObject = {
     __host: 'Main',
-    getMember: (m: string) => { throw new UnsupportedScript(`main.${m} (UI)`); },
+    getMember: (m: string) => {
+      // ChargeController._refresh_ui (ChargeController.gd:1267, Z1): rebuilds the panel's unit list from the phase's
+      // queries; no game write (a setup script's redraw after it moves units).
+      if (m === 'charge_controller') return { __host: 'ChargeController', getMember: (n: string) => { throw new UnsupportedScript(`charge_controller.${n} (UI)`); }, callMethod: (n: string) => { if (n === '_refresh_ui') return null; throw new UnsupportedScript(`charge_controller.${n}() (UI)`); } } as HostObject;
+      throw new UnsupportedScript(`main.${m} (UI)`);
+    },
     callMethod: (m: string) => {
       if (m === '_recreate_unit_visuals') {
         applyTokenLoadoutStamping(run.state, run.ctx.data.loadout as LoadoutContext | undefined);
@@ -686,7 +701,7 @@ export function sceneRefsHost(tree: HostObject): HostObject {
  * Windows" loop (Z1: Window.hide() / queue_free() emit no dialog signal, so no game effect; the harness opens no
  * popup, treeHost's root.get_children() is empty).
  */
-const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
+const REDRAWS = [/\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
   /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
 
 /**

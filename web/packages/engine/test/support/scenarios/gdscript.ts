@@ -847,6 +847,10 @@ const BUILTINS: Record<string, unknown> = {
   maxi: (...v: number[]) => Math.max(...v),
   minf: (...v: number[]) => Math.min(...v),
   maxf: (...v: number[]) => Math.max(...v),
+  // lerpf / lerp (scalar) and snappedf (Math::snapped: floor(v / step + 0.5) * step) (Z1).
+  lerpf: (a: number, b: number, t: number) => a + (b - a) * t,
+  lerp: (a: number, b: number, t: number) => a + (b - a) * t,
+  snappedf: (v: number, step: number) => (step === 0 ? v : Math.floor(v / step + 0.5) * step),
   is_equal_approx: (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-5, Math.abs(a) * 1e-5),
   range: (a: number, b?: number, s = 1) => {
     const [lo, hi] = b === undefined ? [0, a] : [a, b];
