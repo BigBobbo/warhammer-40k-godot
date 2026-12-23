@@ -255,6 +255,12 @@ export interface ScenarioUiHooks {
    */
   groupDragClamp?: (state: State, unitId: string, members: readonly string[], dx: number, dy: number) => { dx: number; dy: number };
   /**
+   * Main's BoardRoot/TokenLayer as the board draws it: one entry per token (live model on the board) with what its
+   * TokenVisual shows — katah_readied_marker (Codex: Adeptus Custodes Martial Ka'tah, the gold K badge). The board's
+   * view (boardView) as run-all injects it.
+   */
+  boardTokens?: (state: State) => Array<{ unitId: string; modelId: string; katahReadied: boolean }>;
+  /**
    * MovementController._commit_model_drag_at for a single model (drag_clamp_to_max_range on by default): the release
    * point clamped to the model's budget (_clamp_move_to_budget) and the controller's rejection (_compute_move_rejection,
    * '' = legal) — the board's move-preview movePreview. `from` = _drag_leg_start, `cursor` = the release point.
@@ -2098,6 +2104,39 @@ export class ScenarioRun {
   }
 
   /**
+   * Reads of TokenVisual.katah_readied_marker over Main's TokenLayer (Z2): the board's tokens (ui.boardTokens), evaluated
+   * as the scenario's GDScript does — 'katah_units': the units with a badged token not owned by `owner`, and the badges on
+   * `owner`'s tokens; 'katah_unit': `unit`'s tokens and badges, and `other`'s badges.
+   */
+  private tokenBadges(s: ScenarioStep): StepOutcome {
+    if (!this.ui.boardTokens) throw new UnsupportedScript('TokenLayer read: no board token model injected (run-all injects @w40k/board/view boardView)');
+    const tokens = this.ui.boardTokens(this.state);
+    const units = (this.state.units ?? {}) as Dict;
+    if (s.op === 'katah_units') {
+      const marked = new Set<string>();
+      let ownerBadges = 0;
+      for (const t of tokens) {
+        if (!t.katahReadied) continue;
+        if (Number(units[t.unitId]?.owner ?? 0) === Number(s.owner)) ownerBadges++;
+        else marked.add(t.unitId);
+      }
+      this.ctx.logger.info(`[scenario harness] TokenLayer katah badges: units ${[...marked].join(',')}; owner ${String(s.owner)} badges ${ownerBadges}`);
+      return this.mappedOutcome(s, { status: 'pass' }, marked.size === Number(s.units) && ownerBadges === Number(s.ownerBadges));
+    }
+    let tok = 0;
+    let marks = 0;
+    let other = 0;
+    for (const t of tokens) {
+      if (t.unitId === s.unit) {
+        tok++;
+        if (t.katahReadied) marks++;
+      } else if (t.unitId === s.other && t.katahReadied) other++;
+    }
+    this.ctx.logger.info(`[scenario harness] TokenLayer ${String(s.unit)}: tokens ${tok}, badges ${marks}; ${String(s.other)} badges ${other}`);
+    return this.mappedOutcome(s, { status: 'pass' }, tok === Number(s.tokens) && marks === Number(s.badges) && other === Number(s.otherBadges));
+  }
+
+  /**
    * ShootingController._handle_board_click (Z2): a click _try_click_select_shooter declines — on the active shooter's own
    * token (the controller's active_shooter_id is the phase's: a loaded save's shooter is re-selected by set_phase's
    * auto-select, SELECT_SHOOTER {auto_selected}), or on a unit that shot / cannot shoot — aims at the enemy model
@@ -3889,6 +3928,8 @@ export class ScenarioRun {
           return this.clickUnit(s);
         case 'select_all_models':
           return this.selectAllModels();
+        case 'token_badges':
+          return this.tokenBadges(s);
         case 'charge_panel':
           return this.chargePanel(s);
         case 'drag_board_controller':

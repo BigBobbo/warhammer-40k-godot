@@ -28,10 +28,13 @@ import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
 import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
 import { snapToContact } from '@w40k/board/flows';
 import { stratagemPanelNext, stratagemPanelRoute } from '@w40k/ui-kit';
+import { boardView } from '@w40k/board/view';
 import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 
 /** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
 const UI_HOOKS: ScenarioUiHooks = {
+  // Main's TokenLayer as the board draws it (Z2): one token per live model on the board, with its ka'tah readied badge
+  boardTokens: (state) => boardView(state as never).units.flatMap((u) => u.models.filter((m) => m.alive).map((m) => ({ unitId: u.id, modelId: m.modelId, katahReadied: u.katahReadied }))),
   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
   // Main._on_stratagem_panel_use_requested: the S panel's prompt chain (Y5's ui-kit port).
   stratagemPanel: { route: (ctx, state, player, sid) => stratagemPanelRoute(ctx, state, player, sid) as never, next: (a) => stratagemPanelNext(a as never) as never },

@@ -365,6 +365,15 @@ const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[
 const PHASE_ACTION_LABELS: ReadonlySet<string> = new Set(['End Deployment', 'End Redeployment', 'End Scout Moves', 'End Command Phase', 'End Movement Phase', 'End Shooting Phase', 'End Charge Phase', 'Finish Pile Ins', 'Finish Consolidations', 'Pass (Unable to Fight)', 'End Fight Phase', 'End Turn']);
 
 export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
+  // TokenVisual.katah_readied_marker over the TokenLayer's tokens (Z2, cus11e_katah_readied_marker): the badged units
+  // (and the badges on an owner's models) / one unit's tokens + badges against another unit's badges.
+  {
+    const KL = 'var layer = tree\\.root\\.get_node\\("Main"\\)\\.get_node\\("BoardRoot/TokenLayer"\\)\\n';
+    const a = new RegExp(`^${KL}var marked := \\{\\}\\nvar ork_marked := 0\\nfor c in layer\\.get_children\\(\\):\\n\\tif not c\\.has_meta\\("unit_id"\\):\\n\\t\\tcontinue\\n\\tvar uid := str\\(c\\.get_meta\\("unit_id"\\)\\)\\n\\tvar u = GameState\\.get_unit\\(uid\\)\\n\\tif bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\tif int\\(u\\.get\\("owner", 0\\)\\) == (\\d)\\:\\n\\t\\t\\tork_marked \\+= 1\\n\\t\\telse:\\n\\t\\t\\tmarked\\[uid\\] = true\\n(?:print\\([^\\n]*\\)\\n)?return marked\\.size\\(\\) == (\\d+) and ork_marked == (\\d+)$`).exec(src);
+    if (a) return { what: 'TokenLayer katah_readied_marker: badged units / the other owner\'s badges', map: 'token_badges', args: { op: 'katah_units', owner: Number(a[1]), units: Number(a[2]), ownerBadges: Number(a[3]) } };
+    const b = new RegExp(`^${KL}var cg_marked := 0\\nvar cg_tokens := 0\\nvar sc_marked := 0\\nfor c in layer\\.get_children\\(\\):\\n\\tif not c\\.has_meta\\("unit_id"\\):\\n\\t\\tcontinue\\n\\tvar uid := str\\(c\\.get_meta\\("unit_id"\\)\\)\\n\\tif uid == "([A-Z0-9_\\-]+)":\\n\\t\\tcg_tokens \\+= 1\\n\\t\\tif bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\t\\tcg_marked \\+= 1\\n\\telif uid == "([A-Z0-9_\\-]+)" and bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\tsc_marked \\+= 1\\n(?:print\\([^\\n]*\\)\\n)?return cg_tokens == (\\d+) and cg_marked == (\\d+) and sc_marked == (\\d+)$`).exec(src);
+    if (b) return { what: 'TokenLayer katah_readied_marker: one unit\'s tokens / badges, another\'s badges', map: 'token_badges', args: { op: 'katah_unit', unit: b[1], other: b[2], tokens: Number(b[3]), badges: Number(b[4]), otherBadges: Number(b[5]) } };
+  }
   // The FightPanel step's end button by its text ("End Pile In (Player N)" / "End Consolidation (Player N)", FightController).
   {
     const pb = PRESS_BUTTON_BY_TEXT.exec(src);
