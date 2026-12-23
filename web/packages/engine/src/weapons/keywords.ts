@@ -91,6 +91,7 @@ export function weaponDataHasExtraAttacks(weaponData: Dict): boolean {
   return false;
 }
 
+// GODOT DEFECT D-KW-1 (copied; fix plan .llm/defect-fix-plan.md): keyword predicates are substring tests on special_rules (also #3).
 export function isBlastWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
   return profileHas(getWeaponProfile(weaponId, board, tables), 'blast', (kw) => toUpper(kw) === 'BLAST');
 }

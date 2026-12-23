@@ -85,6 +85,7 @@ export const custodesPlayerDetachments = K.custodesPlayerDetachments;
  * the result, so the ledger write is applied to the live state here as well
  * as returned (idempotent if a site also applies it).
  */
+// GODOT DEFECT Z3-2 (copied; fix plan .llm/defect-fix-plan.md): Magna Imperator / Auriferous Orb ledgers written mid-resolution, not returned as diffs.
 function ledgerWriteNow(env: HookEnv, diffs: Change[]): Change[] {
   if (diffs.length > 0) applyChanges(env.state, diffs);
   return diffs;

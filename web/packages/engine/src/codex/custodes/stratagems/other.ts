@@ -251,6 +251,7 @@ export function aiScore(env: HookEnv, strat: Dict, player: number, targetUnitId:
       return nearestEnemyInches(s, groupUnion(s, uid)) <= 6.0 ? 2.1 : 0.0;
     case 'victory-before-death-grav-assault-force': return vbdObjectives(s, uid, player).length > 0 ? 2.5 : 0.0;
     case 'unleash-the-lions-lions-of-the-emperor':
+    // GODOT DEFECT AI1-7 (copied; fix plan .llm/defect-fix-plan.md): the AI never uses GILDED CHAMPION.
     case 'gilded-champion-auric-champions':
       return 0.0;
   }
@@ -492,6 +493,7 @@ function gildedApply(env: HookEnv, unitId: string): Change[] {
 // --- UNLEASH THE LIONS ------------------------------------------------------------------
 
 /** Split the unit into one-model units "<id>_L<n>" (n from 2, skipping taken ids), as Godot. */
+// GODOT DEFECT SIM-1 (copied; fix plan .llm/defect-fix-plan.md): each split unit keeps the whole unit's meta.points (src.duplicate(true)).
 export function unleashApply(env: HookEnv, unitId: string): Change[] {
   const s = env.state;
   const all = units(s);

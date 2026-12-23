@@ -76,6 +76,7 @@ const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
   drv.submitReactive(dp, d);
 };
 
+// GODOT DEFECT AI4-RI-PLACE (copied; fix plan .llm/defect-fix-plan.md): a Rapid Ingress placement refused after USE (CP spent, unit stays in reserves).
 const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
