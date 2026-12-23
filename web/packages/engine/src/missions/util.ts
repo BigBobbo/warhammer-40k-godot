@@ -7,7 +7,7 @@ import { GodotPackedVector2Array } from '../state/schema.ts';
 import type { GeomModel } from '../geometry/bases.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { vec } from '../compat/f32.ts';
-import * as epoch from '../core/epoch.ts';
+import { isPipelineState, terrainVersion } from '../core/epoch.ts';
 import { ownedFreezeEnabled } from '../core/diff.ts';
 import type { Point, V } from '../compat/f32.ts';
 
@@ -150,14 +150,7 @@ export function terrainPiecesFromPx(features: unknown): TerrainPiece[] {
  * nobody writes into them (deep-frozen under W40K_OWNED_FREEZE=1). Other states (tests, tools)
  * convert on every call, as before.
  */
-// core/epoch.ts isPipelineState (any state the pipeline has run on, running now or not: right for
-// caches keyed on terrain content) where the engine has it, else isTrackedState (the same states,
-// outside a running pipeline only): either keeps the cache exact; the first also hits during dispatch.
-const cacheableState: (state: unknown) => boolean =
-  (epoch as { isPipelineState?: (s: unknown) => boolean }).isPipelineState ?? epoch.isTrackedState;
 const piecesByState = new WeakMap<object, { raw: unknown; version: number; pieces: TerrainPiece[] }>();
-/** The shared piece arrays stateTerrainPieces hands out (objectiveRange.ts caches host areas on them). */
-export const SHARED_TERRAIN_PIECES = new WeakSet<object>();
 
 function freezePieces(pieces: TerrainPiece[]): void {
   for (const p of pieces) {
@@ -171,13 +164,12 @@ function freezePieces(pieces: TerrainPiece[]): void {
 /** The terrain features the mission core measures against: TerrainManager.terrain_features, mirrored in `state.board.terrain_features` (GameState.gd:1760). */
 export function stateTerrainPieces(state: Dict): TerrainPiece[] {
   const raw = get(dictOf(get(state, 'board', {})), 'terrain_features', []);
-  if (!cacheableState(state)) return terrainPiecesFromPx(raw);
-  const version = epoch.terrainVersion(state);
+  if (!isPipelineState(state)) return terrainPiecesFromPx(raw);
+  const version = terrainVersion(state);
   const hit = piecesByState.get(state);
   if (hit !== undefined && hit.raw === raw && hit.version === version) return hit.pieces;
   const pieces = terrainPiecesFromPx(raw);
   if (ownedFreezeEnabled()) freezePieces(pieces);
-  SHARED_TERRAIN_PIECES.add(pieces);
   piecesByState.set(state, { raw, version, pieces });
   return pieces;
 }

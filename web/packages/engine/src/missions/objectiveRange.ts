@@ -14,7 +14,8 @@ import { edgeToPointDistancePx } from '../geometry/measure.ts';
 import { baseOverlapsPolygonPx } from '../geometry/polygon.ts';
 import { polyToPx } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
-import { SHARED_TERRAIN_PIECES, geomModel, get, gdStr, posPx, pxToInPoint } from './util.ts';
+import { geomModel, get, gdStr, posPx, pxToInPoint } from './util.ts';
+import { ownedFreezeEnabled } from '../core/diff.ts';
 import type { Dict } from './util.ts';
 
 /** MissionManager.gd:524 — 3" + the 20 mm radius of a 40 mm marker, in px. */
@@ -46,20 +47,46 @@ export interface HostArea {
  * whose polygon contains the marker (TerrainManager.area_at).
  */
 export function objectiveHostAreas11e(objective: Dict, features: readonly TerrainPiece[]): HostArea[] {
-  // the shared pieces of a pipeline state (util.ts stateTerrainPieces) are a new array whenever the
-  // terrain may have changed; an objective dict is replaced (never written in place) by a board write
-  const byObj = HOSTS.get(features);
+  // Cached per features array, per objective dict. The lookup reads only the features and the
+  // objective's id, position and source_pieces; a hit re-checks those (and the features' length),
+  // so the answer is exact for any caller, whether the pieces are shared (util.ts stateTerrainPieces,
+  // per terrain version) or a caller's own (the AI's memoized pieces). Callers never write into the
+  // returned areas (frozen under W40K_OWNED_FREEZE=1). From AI3's engineMissions memo (926ea1ab1).
+  const p = objectivePosPx(objective);
+  const id = objective.id;
+  const raw = get<unknown>(objective, 'source_pieces', undefined);
+  const sp = Array.isArray(raw) ? raw : null;
+  let byObj = HOSTS.get(features);
   const hit = byObj?.get(objective);
-  if (hit !== undefined) return hit;
+  if (hit !== undefined && hit.n === features.length && Object.is(hit.id, id) && Object.is(hit.x, p.x) && Object.is(hit.y, p.y) && sameItems(hit.sp, sp)) return hit.hosts;
   const hosts = objectiveHostAreas(geomObjective(objective), features, 11).map((piece) => ({ piece, poly: polyToPx(piece.polygon ?? []) }));
-  if (SHARED_TERRAIN_PIECES.has(features)) {
-    if (byObj === undefined) HOSTS.set(features, new WeakMap([[objective, hosts]]));
-    else byObj.set(objective, hosts);
+  if (ownedFreezeEnabled()) {
+    for (const h of hosts) Object.freeze(h.poly);
+    Object.freeze(hosts);
   }
+  if (byObj === undefined) {
+    byObj = new WeakMap();
+    HOSTS.set(features, byObj);
+  }
+  byObj.set(objective, { n: features.length, id, x: p.x, y: p.y, sp: sp === null ? null : sp.slice(), hosts });
   return hosts;
 }
-/** Host areas per shared pieces array, per objective dict (only for util.ts's shared pieces). */
-const HOSTS = new WeakMap<readonly TerrainPiece[], WeakMap<object, HostArea[]>>();
+interface HostMemo {
+  n: number;
+  id: unknown;
+  x: number;
+  y: number;
+  sp: unknown[] | null;
+  hosts: HostArea[];
+}
+/** Host areas per features array, per objective dict (objectiveHostAreas11e). */
+const HOSTS = new WeakMap<readonly TerrainPiece[], WeakMap<object, HostMemo>>();
+function sameItems(a: readonly unknown[] | null, b: readonly unknown[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
 
 /**
  * MissionManager._model_in_objective_range(model, objective, host_areas):
