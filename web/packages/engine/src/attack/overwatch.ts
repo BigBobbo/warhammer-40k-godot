@@ -29,6 +29,7 @@ import { unitSightLine } from '../rules/visibility.ts';
 import { modelDistancePxState } from '../rules/state-geometry.ts';
 import { pxToInches, baseExtentPx, makeShape } from '../geometry/bases.ts';
 import { attachedUnitComponentIds, getModelWeaponIds, getUnitWeapons } from '../data/loadout/stamping.ts';
+import { stampSafeViewSource } from '../data/loadout/view.ts';
 import { hasFiredOneShot } from '../weapons/catalog.ts';
 import { fromWeapon, hasAbility } from '../weapons/ability-registry.ts';
 import { isMonsterOrVehicle, isOneShotWeapon, isPistolWeapon, unitHasKeyword, weaponProfileCanTarget } from '../weapons/keywords.ts';
@@ -415,11 +416,14 @@ export function snapShootingTargets11e(env: AttackEnv, shooterUnitId: string, bo
   for (const d of near.values()) nearest = Math.min(nearest, d);
   if (nearest <= Math.max(ENGAGEMENT_RANGE_IN, BARRICADE_ENGAGEMENT_RANGE_IN) + 1.0 && isAttachedUnitEngaged(head, board)) return out;
   const b = snapBoardUnengaged(board, components);
+  // Visibility on the state a stamp-safe view was made from (data/loadout/view.ts stampSafeViewSource):
+  // the same model geometry, terrain and hidden inputs, and possibly the tracked state with its caches.
+  const vis = stampSafeViewSource(board);
   const candidates: string[] = [];
   for (const cid of components) {
     // Visibility on the board itself (b differs only in flags.in_engagement, which visibility never
     // reads, and in the copy's loadout stamps): the scans share the tracked state's epoch memo.
-    for (const tid of Object.keys(getEligibleTargets(cid, b, env.targeting, false, [...near.keys()], { keysOnly: true, visibilityBoard: board }))) if (!candidates.includes(tid)) candidates.push(tid);
+    for (const tid of Object.keys(getEligibleTargets(cid, b, env.targeting, false, [...near.keys()], { keysOnly: true, visibilityBoard: vis }))) if (!candidates.includes(tid)) candidates.push(tid);
   }
   for (const tid of candidates) {
     const target = get(units, tid, {}) as Dict;
@@ -431,7 +435,7 @@ export function snapShootingTargets11e(env: AttackEnv, shooterUnitId: string, bo
     let visible = false;
     for (const sid of components) {
       for (const t of tcs) {
-        if (unitSightLine(sid, t, board, env.targeting, false).has_los) {
+        if (unitSightLine(sid, t, vis, env.targeting, false).has_los) {
           visible = true;
           break;
         }
