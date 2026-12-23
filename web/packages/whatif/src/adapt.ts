@@ -152,6 +152,12 @@ function verdict(rows: OptionRow[], baseline: OptionRow): WhatIfView['verdict'] 
   if (others.length > 0 && others.every((r) => r.diff!.margin.tone === -1 || r.diff!.win.tone === -1)) {
     return { text: `${baseline.label} is best: every other option does worse in the same games.`, best: baseline.id, kind: 'baseline' };
   }
+  // Nothing beats the baseline but some options do worse: say which, not "within the dice" for all.
+  const worse = others.filter((r) => r.diff!.margin.tone === -1 || r.diff!.win.tone === -1);
+  if (worse.length > 0) {
+    const names = worse.map((r) => r.label).join(', ');
+    return { text: `No option beats ${baseline.label}: ${names} ${worse.length === 1 ? 'does' : 'do'} worse in the same games; the rest are within the dice.`, best: baseline.id, kind: 'baseline' };
+  }
   return { text: 'No clear difference: the options are within the dice.', best: null, kind: 'close' };
 }
 

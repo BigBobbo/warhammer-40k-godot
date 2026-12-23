@@ -85,6 +85,16 @@ test('adapt: report -> table rows, paired differences only when beyond the dice,
   assert.match(histogramHtml(rep.options.map((o) => ({ id: o.id, label: o.label ?? o.id, margins: margins(o.results, 1) }))), /<rect class="hbar"/);
 });
 
+test('adapt: nothing beats the baseline, one option does worse: the verdict names it (not "within the dice")', async () => {
+  const rep = await branch(root, [allTo('objective'), { ...allTo('objective'), id: 'same', label: 'Same again' }, { ...BASELINE }], { scenario, n: 120, seeds: { base: 5 }, policy: 'random' });
+  const v = adaptReport(rep, root);
+  assert.equal(v.rows[0].baseline, true);
+  assert.deepEqual(v.rows.slice(1).map((x) => x.paired.kind), ['close', 'worse']);
+  assert.equal(v.verdict.kind, 'baseline');
+  assert.equal(v.verdict.best, 'objective');
+  assert.equal(v.verdict.text, 'No option beats All to objective: Let the AI play does worse in the same games; the rest are within the dice.');
+});
+
 test('adapt: no verdict when play-outs fail', async () => {
   const rep = await branch(root, [{ ...BASELINE }, { id: 'bad', label: 'bad', actions: [{ type: 'MINI_MOVE', unit_id: 'U2_0', to: 'open' }] }], { scenario, n: 10, seeds: { base: 1 } });
   const v = adaptReport(rep, root);
