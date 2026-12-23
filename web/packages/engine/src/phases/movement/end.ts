@@ -192,26 +192,21 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
     const wctx = { phase: 'movement', engaged_at_phase_start: Object.keys(ml(m.state)._engagement_at_phase_start ?? {}) };
     if (openStratagemWindowBothPlayers(m.w, 'movement_phase_end', wctx, '_resume_after_movement_phase_end')) {
       logPhase(m, () => `Movement phase end waits for Player ${getPendingStratagemWindowDecider(m.state)}'s movement_phase_end stratagem decision`);
+      out.push(...consumeWindowDiffs(m.w));
       const paused = result(true, out);
       mergeMissing(paused, consumeWindowResultExtra(m.w));
       return paused;
     }
-    // out.append_array(consume_window_diffs()): what the synchronous (AI) uses applied goes into the result.
-    const sync = consumeWindowDiffs(m.w);
-    out.push(...sync);
+    // out.append_array(consume_window_diffs()) (MovementPhase.gd:5847 / :5851): what the synchronous (AI) uses applied
+    // goes into the result. GODOT DEFECT (Z1-M1): phase_completed is emitted inside the action, so the phase exit
+    // (StratagemManager.on_phase_end -> the codex clear) erases the effect flag before the result is applied again
+    // after the transition; the flag a synchronous movement_phase_end use set (DUBIOUS RESTRAINT, IMPENETRABLE
+    // BASTION) therefore stays. The pipeline re-applies the result the same way, so carrying the diffs is enough.
+    out.push(...consumeWindowDiffs(m.w));
     const extra = consumeWindowResultExtra(m.w);
     out.push(...snapEndOfPhaseCleanup(m));
     applyObjectiveCheck(m.ctx, m.state, m.tx, 'mid_action');
     completePhase(m.ctx, m.state, m.tx);
-    // GODOT DEFECT (MovementPhase._complete_movement_phase): Godot emits phase_completed here, so the phase exit
-    // (StratagemManager.on_phase_end -> the codex clear, erasing effect flags in place) runs BEFORE this action's
-    // result changes are applied; the flags a synchronous movement_phase_end use set (DUBIOUS RESTRAINT's
-    // ork11e_dubious_restraint, IMPENETRABLE BASTION's) therefore land after their own expiry and stay. The
-    // engine applied them first, so they are set again now (Godot's in-place MissionManager / StratagemManager
-    // writes are not result changes and are not repeated). A human's later decision (_resume_after_movement_phase_end)
-    // is applied before the exit, as in Godot.
-    const late = sync.filter((c) => c.op === 'set' && /^units\.[^.]+\.flags\./.test(String(c.path)));
-    if (late.length > 0) m.tx.apply('mid_action', late);
     const r = result(true, out);
     mergeMissing(r, extra);
     return r;
