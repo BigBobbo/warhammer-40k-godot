@@ -5,6 +5,11 @@
    "at": 1,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.board_style)"
   },
+  "charge_base_contact_enforced": {
+   "outcome": "fail",
+   "at": 17,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-23 by running the Godot scenario: it fails at the same step 17 with the same message, then at 18 and 21): APPLY_CHARGE_MOVE of the Battlewagon short of base contact is accepted (success true) where the scenario expects a refusal. Reached since the harness binds ChargePhase.get_charge_distance (Z1); before, step 15 was a run-time cut"
+  },
   "infantry_enters_ruin_wall": {
    "outcome": "fail",
    "at": 14,
