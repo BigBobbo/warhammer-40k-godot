@@ -204,7 +204,7 @@ export class BoardUI {
   /** A reactive move's press on the board (ShootingController._ork11e_handle_move_input): from one of its models = drag, elsewhere = click. */
   #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
   #drag: Drag | null = null;
-  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string } } | null = null;
+  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string }; objective?: string } | null = null;
   #raf = 0;
   #buttons: Dict[] = [];
   /** History lengths before each user step (one Undo = one step). */
@@ -758,6 +758,37 @@ export class BoardUI {
     for (const o of w.all) if (targetOf(o)) out.add(targetOf(o));
     if (this.windowPick) for (const o of w.options) if (secondaryOf(o) && this.state.units?.[secondaryOf(o)]) out.add(secondaryOf(o));
     return [...out];
+  }
+
+  /** The window options (narrowed to the picked unit, if any) whose secondary is objective `objectiveId`. */
+  #objectiveOptions(objectiveId: string): PromptOption[] {
+    const w = this.windowOptions();
+    if (!w) return [];
+    return (this.windowPick ? w.options : w.all).filter((o) => secondaryObjective(secondaryOf(o)) === objectiveId);
+  }
+
+  /** Objectives a tap can answer now (ringed on the board, as window-target units are). */
+  windowObjectiveTargets(): string[] {
+    const w = this.windowOptions();
+    if (!w || this.opts.windowTaps === false) return [];
+    const ids = new Set<string>();
+    for (const o of this.windowPick ? w.options : w.all) {
+      const id = secondaryObjective(secondaryOf(o));
+      if (id && this.#objectiveOptions(id).length === 1) ids.add(id);
+    }
+    return [...ids];
+  }
+
+  /**
+   * A tap on objective marker `objectiveId` while a window waits (Z4 U3): the one option whose secondary is that
+   * objective is used (true = handled); with several (more than one unit can use it), tap the unit first.
+   */
+  windowTapObjective(objectiveId: string): boolean {
+    if (this.opts.windowTaps === false) return false;
+    const m = this.#objectiveOptions(objectiveId);
+    if (m.length !== 1) return false;
+    this.run(m[0].action as Dict);
+    return true;
   }
 
   /**
@@ -1468,7 +1499,7 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    this.#down = { unitId: clicked, x: p.x, y: p.y };
+    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '' };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
       if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
@@ -1662,6 +1693,8 @@ export class BoardUI {
       this.placeAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
     }
+    // a card whose secondary is an objective (TELEPORT HOMER, SEEKER OF THE UNFOUND, IMPENETRABLE BASTION, …): tap the marker
+    if (down.unitId === '' && down.objective && this.windowTapObjective(down.objective)) return;
     if (down.unitId === '') {
       this.selected = '';
       this.last = null;
@@ -1833,6 +1866,7 @@ export class BoardUI {
     for (const t of targets) this.#unitGroup(svg, t)?.classList.add('target');
     for (const h of this.highlights) this.#unitGroup(svg, h)?.classList.add('highlight');
     if (this.opts.windowTaps !== false) for (const h of this.windowTapTargets()) this.#unitGroup(svg, h)?.classList.add('window-target');
+    for (const id of this.windowObjectiveTargets()) svg.querySelector(`circle.objective[data-objective="${CSS.escape(id)}"]`)?.classList.add('window-target');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
@@ -2229,7 +2263,7 @@ export class BoardUI {
     if (w && prompts && wo) {
       out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
       if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
-      else if (this.opts.windowTaps !== false && wo.all.some((o) => targetOf(o))) out.push('<div class="hint">Tap a highlighted unit on the board, or choose below.</div>');
+      else if (this.opts.windowTaps !== false && wo.all.some((o) => targetOf(o))) out.push(`<div class="hint">Tap a highlighted unit${this.windowObjectiveTargets().length ? ' or objective' : ''} on the board, or choose below.</div>`);
       const bySid = new Map<string, PromptOption[]>();
       for (const o of wo.options) {
         const sid = String((o.action as Dict).stratagem_id ?? '');
@@ -2473,6 +2507,17 @@ function cssEsc(s: string): string {
 /** A window option's card target (its action's target_unit_id). */
 function targetOf(o: PromptOption): string {
   return String((o.action as Dict | undefined)?.target_unit_id ?? '');
+}
+
+/**
+ * The objective id a card's secondary names, '' when it is not one: the codex hooks spell it `objective_<id>` (SM
+ * TELEPORT HOMER A), `obj:<id>` (TELEPORT HOMER B) or the bare `obj_<id>` (SEEKER OF THE UNFOUND); the board draws
+ * objectives with data-objective="<id>".
+ */
+function secondaryObjective(sec: string): string {
+  if (sec.startsWith('objective_')) return sec.slice('objective_'.length);
+  if (sec.startsWith('obj:')) return sec.slice('obj:'.length);
+  return sec.startsWith('obj_') ? sec : '';
 }
 
 /** A window option's secondary choice (context.secondary_id: a unit, an objective, …). */

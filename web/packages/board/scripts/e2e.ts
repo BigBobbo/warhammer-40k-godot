@@ -641,6 +641,64 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-cmd-cascade-mine${SFX}.png`), fullPage: true });
   }
 
+  // Phase 5: Space Marines ability cards through ui-kit's SM prompts (smCardOptions / variantDisplayLabel, Y5 842bf747):
+  // the board's window panel renders the options windowRequest builds — a doctrine VARIANT per button, a UNIT secondary
+  // by two taps on the board (the card's unit, then the enemy). Godot saves sm11e_m4b_command / sm11e_m3a_active.
+  {
+    await page.goto(`${url}?save=sm11e_m4b_command&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const sa = page.locator('#panel button[data-ui="use-window"][data-stratagem="sm11e_ab_b_strategic_acumen"]');
+    const variants = await sa.evaluateAll((els: Element[]) => els.map((e) => `${e.getAttribute('data-variant')}:${e.textContent}`));
+    check(variants.length === 3 && ['assault', 'devastator', 'tactical'].every((v) => variants.some((x: string) => x.startsWith(`${v}:`) && x.toLowerCase().includes(`${v} doctrine`))), `STRATEGIC ACUMEN: one button per doctrine (${variants.join(' | ')})`);
+    await page.screenshot({ path: join(out, `board-p5-sm-variant${SFX}.png`), fullPage: true });
+    await page.locator('#panel button[data-ui="use-window"][data-stratagem="sm11e_ab_b_strategic_acumen"][data-variant="tactical"]').click();
+    const va = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(va.type === 'USE_WINDOW_STRATAGEM' && va.stratagem_id === 'sm11e_ab_b_strategic_acumen' && va.context?.variant_id === 'tactical', `Tactical Doctrine: USE_WINDOW_STRATAGEM {context.variant_id: ${va.context?.variant_id}}`);
+
+    await page.goto(`${url}?save=sm11e_m3a_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const SID = 'sm11e_ab_a_omni_scramblers';
+    const ta = await page.evaluate((sid: string) => {
+      const { ui } = (window as any).__board;
+      const w = ui.windowOptions();
+      const os = (w?.all ?? []).filter((o: any) => o.action.stratagem_id === sid);
+      return { caster: String(os[0]?.action.target_unit_id ?? ''), victims: os.map((o: any) => String(o.action.context?.secondary_id ?? '')) };
+    }, SID);
+    check(ta.caster !== '' && ta.victims.length > 1, `OMNI-SCRAMBLERS offered on ${ta.caster} with ${ta.victims.length} enemy picks (${ta.victims.join(', ')})`);
+    const victim = ta.victims[ta.victims.length - 1];
+    await clickUnit(ta.caster);
+    check((await page.evaluate(() => (window as any).__board.ui.windowPick)) === ta.caster, 'a tap on the Infiltrators narrows the window to their card');
+    await page.screenshot({ path: join(out, `board-p5-sm-secondary-pick${SFX}.png`), fullPage: true });
+    await clickUnit(victim);
+    const tp = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(tp.type === 'USE_WINDOW_STRATAGEM' && tp.stratagem_id === SID && tp.target_unit_id === ta.caster && tp.context?.secondary_id === victim, `a tap on ${victim} uses OMNI-SCRAMBLERS on it (context.secondary_id)`);
+  }
+
+  // Phase 5: Z4 U3 — a card whose secondary is an OBJECTIVE is answered by a tap on the marker (the board rings the
+  // markers it can answer). The codex hooks spell the objective three ways; one SM save each:
+  for (const [save, sid, obj, sec] of [
+    ['sm11e_m4a_round1', 'sm11e_ab_a_teleport_homer', 'obj_nml_1', 'objective_obj_nml_1'],
+    ['sm11e_m4b_round1', 'sm11e_ab_b_teleport_homer', 'obj_center', 'obj:obj_center'],
+    ['sm11e_m4c_move', 'sm11e_abc_seeker_of_the_unfound', 'obj_nml_2', 'obj_nml_2'],
+  ] as const) {
+    await page.goto(`${url}?save=${save}&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const rings = await page.locator('#board svg circle.objective.window-target').count();
+    check(rings > 0 && (await page.locator(`#panel button[data-ui="use-window"][data-stratagem="${sid}"]`).count()) > 0, `${save}: ${sid} offered; ${rings} objective marker(s) ringed as tappable`);
+    if (save === 'sm11e_m4a_round1') await page.screenshot({ path: join(out, `board-p5-objective-secondary${SFX}.png`), fullPage: true });
+    const at = await page.evaluate((id: string) => {
+      const c = document.querySelector(`#board svg circle.objective[data-objective="${id}"]`) as SVGCircleElement;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    }, obj);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    const used = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1]?.action ?? null; });
+    check(used?.type === 'USE_WINDOW_STRATAGEM' && used.stratagem_id === sid && used.context?.secondary_id === sec, `a tap on objective ${obj} uses ${sid} with context.secondary_id ${JSON.stringify(used?.context?.secondary_id)}`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
