@@ -12,6 +12,7 @@ import { bumpStateEpoch, cloneValue, dispatch, startPhase } from '@w40k/engine/c
 import type { Action, DispatchResult, State } from '@w40k/engine/core';
 import type { EngineContext } from '@w40k/engine/engine';
 import { installAi } from '../driver/install.ts';
+import { decisionOwner } from '../driver/gates.ts';
 import { lockstepContext, rngOf, seededAiMemory, syncHash } from './lockstep.ts';
 import type { SeatEnv } from './lockstep.ts';
 import { SeatFloor } from './floor.ts';
@@ -107,6 +108,11 @@ export class LocalGame {
       this.resync(`${String(action.type ?? '?')} failed in process: ${String(r.error ?? '')}`);
     }
     return r;
+  }
+
+  /** The seat the game waits on (driver/gates decisionOwner): a UI lets the human act only when it is them. */
+  waitingOn(): number {
+    return decisionOwner(this.ctx, this.state, this.aiSeats);
   }
 
   /** The hash replicas compare (lockstep.syncHash). */
