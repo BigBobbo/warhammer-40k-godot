@@ -15,6 +15,13 @@ the 2.0.0 sha256 their manifests listed. Not scanned by the batch tests.
 | the 14 codex games committed in `replay/` (g03, g04, g09, g11–g16, g18–g21, g24) | b6275de (`replay/MANIFEST.json` `legacy_2_0`) | Godot goldens addressing their snapshots / actions by index (windows, targeting, movement-fight, …) |
 | `g25`–`g30`, `g32` (Space Marines / Space Wolves, milestone 1) | 7d8b168 / 2b14ff3 (blobs of 6061877) | SM / SW hook goldens, `godot-sw-stratagem-goldens.json.gz` |
 
+
+Also `g27` and `g29` (Space Marines), restored from 6061877 (sha256 as in that
+`replay-astartes/MANIFEST.json`: 617db7f3… / 8c93d947…): `godot-sm11e-hook-goldens.json.gz`
+was exported against the 2.0.0 recordings of g25-g30 / g32 (snapshot indices; `sm11e-hook-goldens.test.ts`
+and `sw11e-hook-goldens.test.ts` read them via `oracleBundleUrl`). g32's 2.1.0 re-recording
+holds the same states at the golden's snapshots; its 2.0.0 copy is kept here as well (see the table).
+
 Tests resolve these through `oracleBundleUrl` (`test/support/bundle-path.ts`),
 which prefers this directory. `movement-rapid-ingress-oracle.test.ts` runs on every
 2.0.0 copy here: it checks the inference of UNRECORDED Rapid Ingress set-ups, which

@@ -118,7 +118,8 @@ function reserveAttachedCharacters(state: State, unitId: string, player: number,
   return out;
 }
 
-function declaredReservesPoints(ctx: EngineContext, state: State, player: number): number {
+/** FormationsPhase._get_declared_reserves_points (FormationsPhase.gd:943): declared reserves + their riders, Skyborne Loons AIRCRAFT excluded. */
+export function declaredReservesPoints(ctx: EngineContext, state: State, player: number): number {
   let total = 0;
   for (const e of formationOf(state, player).reserves ?? []) {
     total += reservesPointsValue(ctx, state, getUnit(state, e.unit_id ?? ''));
@@ -127,7 +128,8 @@ function declaredReservesPoints(ctx: EngineContext, state: State, player: number
   return gdInt(total);
 }
 
-function declaredReservesCount(state: State, player: number): number {
+/** FormationsPhase._get_declared_reserves_count (FormationsPhase.gd:956): each declared unit plus its attached characters. */
+export function declaredReservesCount(state: State, player: number): number {
   return (formationOf(state, player).reserves ?? []).reduce((n, e) => n + 1 + reserveAttachedCharacters(state, e.unit_id ?? '', player, e).length, 0);
 }
 
@@ -674,6 +676,8 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
   }
   for (const e of f.reserves ?? []) out.push({ type: 'UNDECLARE_RESERVES', unit_id: e.unit_id, player: cur, attached_character_ids: [...(e.attached_character_ids ?? [])], description: `Undo: ${nameOf(state, e.unit_id)} reserves` });
   const chars = warlordEligible(ctx, state, allCharacters(state, cur), cur);
+  // GODOT DEFECT Y2-5 (copied): offered for every non-Warlord CHARACTER even when a Supreme Commander
+  // must be the Warlord (_validate_designate_warlord then refuses them).
   if (chars.length > 1) for (const c of chars) if (!getUnit(state, c).meta?.is_warlord) out.push({ type: 'DESIGNATE_WARLORD', unit_id: c, player: cur, description: `Designate ${nameOf(state, c)} as Warlord` });
   out.push({ type: 'CONFIRM_FORMATIONS', player: cur, description: 'Confirm Battle Formations' });
   return out;

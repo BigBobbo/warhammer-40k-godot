@@ -12,6 +12,7 @@ import type { GeomModel } from '../geometry/bases.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { get } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
+import { GodotPackedVector2Array } from '../state/schema.ts';
 
 /**
  * RulesEngine._get_model_position: null / missing -> Vector2.ZERO; a dict ->
@@ -39,8 +40,11 @@ function ptIn(p: unknown): { x: number; y: number } {
 /** One board terrain piece (px polygon / walls) as a geometry TerrainPiece (inches). */
 export function terrainPieceInches(piece: Dict): TerrainPiece {
   const out: Dict = { ...piece };
+  // Godot holds the polygon as a PackedVector2Array (GodotPackedVector2Array after loadSave / a layout
+  // load; its plain {data} once structured-cloned, e.g. GameState.create_snapshot); JSON bundles: [{x, y}].
   const poly = get(piece, 'polygon', []);
-  out.polygon = Array.isArray(poly) ? poly.map(ptIn) : [];
+  const pts = poly instanceof GodotPackedVector2Array ? poly.data : Array.isArray(poly) ? poly : poly !== null && typeof poly === 'object' && Array.isArray((poly as Dict).data) ? ((poly as Dict).data as unknown[]) : [];
+  out.polygon = pts.map(ptIn);
   const walls = get(piece, 'walls', null);
   if (Array.isArray(walls)) {
     out.walls = walls.map((w: Dict) => {
