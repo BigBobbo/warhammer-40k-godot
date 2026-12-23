@@ -207,7 +207,14 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
   // FightPhase offers the attack assignment as a template (ASSIGN_ATTACKS_UI {unit_id}): the
   // AttackAssignmentDialog's rows x targets, with CANCEL_FIGHTER_SELECTION as its way back.
   const ui = offers.find((a) => a.type === 'ASSIGN_ATTACKS_UI');
-  if (ui !== undefined) {
+  // FightController opens the dialog once, on the fighter's selection. FightPhase keeps offering the template
+  // while the activation runs on (attacks confirmed and ROLL_DICE owed — e.g. after the defender answered the
+  // enemy_targets_unit_fight window — the dice stages, the melee saves): re-raising it there re-sent ASSIGN +
+  // CONFIRM in a loop (Y6) and, on a phone, covered the Roll dice button.
+  const fl = (state.phase_state?.fight ?? {}) as Dict;
+  const staged = isDict(fl.staged_fight_state) && Object.keys(fl.staged_fight_state).length > 0;
+  const assigning = ((fl.confirmed_attacks ?? []) as unknown[]).length === 0 && !staged;
+  if (ui !== undefined && assigning && fl.awaiting_melee_saves !== true) {
     const r = attackAssignmentRequest(ctx, state, String(ui.unit_id ?? ''));
     const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
@@ -713,13 +720,18 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     model,
     events,
   );
-  const status = (v: { valid: boolean; errors: string[] } | null): void => {
+  // Pile in / consolidate without moving a model: the engine accepts empty movements (Y6, Z4-14); Confirm
+  // stays usable before any drag when it does.
+  const still = (): boolean => active !== null && (active.kind === 'pile_in' || active.kind === 'consolidate') && active.validate({}).valid;
+  const status = (v0: { valid: boolean; errors: string[] } | null): void => {
+    const stay = v0 === null && still();
+    const v = stay ? { valid: true, errors: [] } : v0;
     const st = p.el.querySelector('[data-uk-board-status]');
     const ok = p.el.querySelector('[data-uk-submit="board"]');
     const notes = p.el.querySelector('[data-uk-board-notes]');
     if (notes) notes.textContent = active ? active.notes.join(' · ') : '';
     if (st) {
-      st.textContent = v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
+      st.textContent = stay ? 'Drag the models on the board, or Confirm to stay where they are.' : v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
       st.setAttribute('data-uk-valid', v === null ? '' : String(v.valid));
     }
     if (ok) {
@@ -766,8 +778,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
     if (t.getAttribute('data-uk-submit') === 'board') {
-      if (active === null || draft === null || !active.validate(draft).valid) return;
-      events.onAction?.(active.action(draft));
+      if (active === null) return;
+      const d = draft ?? (still() ? {} : null);
+      if (d === null || !active.validate(d).valid) return;
+      events.onAction?.(active.action(d));
       return;
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {
