@@ -5,7 +5,8 @@
 //   2 settings persist (relay URL, turn timer) across a reload
 //   3 hot-seat game: board + HUD mounted, handoff cover between seats, a reload resumes
 //     it from the Resume list at the same result, surrender -> confirm -> game over
-//   4 vs AI: the AI seat plays in the page (results by P2 arrive)
+//   4 vs AI: the AI seat plays in the page (results by P2 arrive); the AI wins the deployment
+//     roll-off (Custodes vs tutorial Orks, seed 1): the human acknowledges, the AI deploys second
 //   5 online: desktop hosts (code + invite link), a PHONE joins from the invite link; the
 //     turn timer HUD counts; the phone closes -> the host gets the disconnect dialog with the
 //     60 s grace; the phone resumes from its menu -> the dialog closes; the phone
@@ -20,7 +21,7 @@ import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
 
 /** What the page exposes to tests (main.ts: window.__game = the App), as read inside page.evaluate. */
 interface GameWindow {
-  __game?: { lines?: string[]; play?: { local?: { room?: { lastResult(): { by?: number } | null | undefined; log?: Array<{ by?: number }> } } } };
+  __game?: { lines?: string[]; play?: { local?: { room?: { lastResult(): { by?: number } | null | undefined; log?: Array<{ by?: number; action?: { type?: string; choice?: string; player?: number } }>; state: { meta?: { phase?: number; roll_off_winner?: number } } } } } };
 }
 const here = fileURLToPath(new URL('.', import.meta.url));
 const app = resolve(here, '..');
@@ -165,6 +166,47 @@ try {
   }
   check(aiActed, 'vs AI: the AI seat (P2) acts in the page');
   await shot(d, 'desktop-6-vs-ai');
+  await d.click('#btn-menu');
+
+  // ── vs AI, the AI wins the deployment roll-off (Custodes vs tutorial Orks, seed 1) ──
+  // AIPlayer._ai_suppressed_for_roll_off: the AI stays out of the roll-offs while a human plays;
+  // Main.gd's roll-off dialog lets the human roll for it and acknowledge its choice (deploy second).
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'vs_ai');
+  await d.selectOption('#p1-army', 'adeptus_custodes');
+  await d.selectOption('#p2-army', 'tutorial_orks');
+  await d.fill('#seed', '1');
+  await d.click('#btn-start');
+  await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  const roomView = (): Promise<{ phase: number; winner: number; chose: string }> => d.evaluate(() => {
+    const r = (window as unknown as GameWindow).__game?.play?.local?.room;
+    const ch = r?.log?.find((e) => e.action?.type === 'CHOOSE_DEPLOYMENT');
+    return { phase: Number(r?.state.meta?.phase ?? -1), winner: Number(r?.state.meta?.roll_off_winner ?? 0), chose: ch ? `P${ch.by} ${ch.action?.choice}` : '' };
+  });
+  const dialogs: string[] = [];
+  let shotTaken = false;
+  for (let i = 0; i < 240; i++) {
+    const v = await roomView();
+    if (v.phase > 3 || v.chose !== '') break;
+    const dlg = d.locator('#rolloff-ai');
+    if (await dlg.count()) {
+      const type = (await dlg.getAttribute('data-type')) ?? '';
+      if (dialogs.at(-1) !== type) dialogs.push(type);
+      if (type === 'CHOOSE_DEPLOYMENT' && !shotTaken) {
+        shotTaken = true;
+        await shot(d, 'desktop-6b-vs-ai-rolloff');
+      }
+      await d.click('#rolloff-ai button[data-act="rolloff-ai"]').catch(() => undefined);
+    } else if ((await strip(d, 'waiting')) === '1') {
+      const roll = d.locator('button[data-action-type="ROLL_OFF_DEPLOYMENT"]:not([disabled])').first();
+      if (await roll.count()) await roll.click({ timeout: 3000 }).catch(() => undefined);
+      else await advance(d);
+    }
+    await d.waitForTimeout(250);
+  }
+  const ro = await roomView();
+  check(ro.winner === 2 && dialogs.includes('CHOOSE_DEPLOYMENT') && ro.chose === 'P2 second', `vs AI roll-off won by the AI: the human acknowledges, the AI deploys second (winner P${ro.winner}, dialogs ${dialogs.join(' > ') || 'none'}, choice ${ro.chose || 'none'}, phase ${ro.phase})`);
   await d.click('#btn-menu');
 
   // ── online: desktop hosts, a phone joins ───────────────────────────────
