@@ -331,6 +331,13 @@ export class BoardUI {
     this.#shootQueue = [];
     this.#shootAllPlan = null;
     this.#shootAllNote = '';
+    // SHOOTING: the phase's active shooter stays the selected unit across a session swap (the hot-seat handoff back
+    // from the defender's saves). Godot's ShootingController / ResolutionDock stay bound to active_shooter_id, so the
+    // attacker still sees its Complete Shooting (or next weapon); with nothing selected the board hid it and a tap on
+    // another unit re-selected past the unit, leaving it unshot (re-selectable).
+    const shooter = F.activeShooter(session.state as Dict);
+    const seat = Number(session.seat ?? 0);
+    if (session.phase === F.Phase.SHOOTING && shooter !== '' && (!seat || Number(session.state.units?.[shooter]?.owner ?? 0) === seat)) this.selected = shooter;
     this.render();
   }
 

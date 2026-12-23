@@ -65,6 +65,8 @@ function mount(req: Req, res: Res, next: () => void): void {
   res.end(readFileSync(file));
 }
 const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
+// the app installs window.__game only in dev or with the test hook (apps/game main.ts since AI4's be38c4e7b): this build is a test build
+process.env.VITE_W40K_TEST_HOOK = '1';
 const outDir = join(web, '.build', 'game-e2e-shooting');
 const configFile = join(app, 'vite.config.mjs');
 if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
@@ -194,7 +196,7 @@ async function actingPage(on: Online): Promise<Page | null> {
   return j >= 0 ? on.pages[j] : null;
 }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string } }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -441,7 +443,7 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     // not this seat's turn on the device: wait for the handoff
     // (FIGHT alternates: the active fighter's owner acts while not the active player)
     // (online: the page is the acting seat's already — actingPage)
-    if (!on && v.seat !== 0 && v.seat !== v.active && !v.window && opts.flow !== 'fight') { await page.waitForTimeout(200); continue; }
+    if (!on && v.seat !== 0 && v.seat !== v.active && !v.window && opts.flow !== 'fight' && !v.buttons.some((b: string) => b.startsWith('ORK11E_REACTIVE_MOVE_'))) { await page.waitForTimeout(200); continue; }
     // a card's reactive move follow-up (GRAB IT, ... : ShootingPhase._ork11e_start_reactive_move): auto-place, then confirm
     if (v.buttons.some((b: string) => b.startsWith('ORK11E_REACTIVE_MOVE_'))) {
       // the panel's own verdict (#reactive-move data-valid): a legal move is confirmed, else auto-placed once, else skipped
@@ -488,7 +490,9 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         if (v.buttons.includes(t)) { await shot(`fight-${t}`); await page.locator(`#board-host button[data-action-type="${t}"]`).first().click(); await page.waitForTimeout(300); break; }
       }
       if (v.history !== (await view(page))?.history) continue;
-      const fighter = fv.select[0] ?? (await page.evaluate(() => ((window as any).__game.play.mounted.ui.available().actions as any[]).find((a) => a.type === 'SELECT_FIGHTER')?.unit_id ?? ''));
+      const offered = [...fv.select, ...(await page.evaluate(() => ((window as any).__game.play.mounted.ui.available().actions as any[]).filter((a) => a.type === 'SELECT_FIGHTER').map((a) => String(a.unit_id ?? ''))))];
+      // the scenario's fighter first (the pairing its card needs)
+      const fighter = (opts.shooters ?? []).find((u: string) => offered.includes(u)) ?? offered[0] ?? '';
       if (fighter && !fv.fighter) {
         await tapUnit(page, String(fighter));
         await page.waitForTimeout(250);
@@ -541,6 +545,13 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         await page.waitForTimeout(300);
         continue;
       }
+      // the scenario's target for this shooter (its card's condition), when offered
+      const want = opts.targets?.[v.shooter];
+      if (want && v.targets.includes(want)) {
+        await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${want}"]`).first().click();
+        await page.waitForTimeout(300);
+        continue;
+      }
       if (!splitDone && v.weapons.length >= 2 && v.targets.length >= 2 && !splitTried.has(v.shooter)) {
         splitTried.add(v.shooter);
         await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${v.weapons[0]}"]`).first().click();
@@ -567,7 +578,16 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       continue;
     }
     // the next shooter: tap it on the board, then Select
-    const next = v.selectable.find((u: string) => !tried.has(u));
+    // the scenario's shooters first (the pairing its card needs), then the rest in list order
+    const next = (opts.shooters ?? []).find((u: string) => v.selectable.includes(u) && !tried.has(u)) ?? v.selectable.find((u: string) => !tried.has(u));
+    // the active shooter has resolved its weapons and waits for Complete Shooting (the engine offers it): moving on
+    // without it would leave the unit unshot (re-selectable) — the board must show the button
+    const waiting = await page.evaluate((u: string) => u !== '' && ((window as any).__game.play.mounted.ui.available().actions as any[]).some((a) => a.type === 'COMPLETE_SHOOTING_FOR_UNIT' && String(a.actor_unit_id ?? '') === u), v.shooter);
+    if (waiting && !run.notes.some((n) => n.startsWith(`${v.shooter}: waits for Complete Shooting`))) {
+      run.notes.push(`${v.shooter}: waits for Complete Shooting, board buttons [${v.buttons.join(', ')}]`);
+      await shot(`complete-missing-${v.shooter}`);
+      check(false, `${id}: ${v.shooter} resolved its weapons and waits for Complete Shooting, but the board shows no Complete button (buttons: ${v.buttons.join(', ')})`);
+    }
     if (next) {
       tried.add(next);
       await tapUnit(page, next);
@@ -680,7 +700,7 @@ async function runOnline(ids: string[]): Promise<void> {
     try {
       const sc = JSON.parse(readFileSync(join(SCEN, `${id}.json`), 'utf8'));
       const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
-      const r = await playShooting(null, id, dir, { split: sc.split_fire !== false, exclude, pass: 1, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), online: on });
+      const r = await playShooting(null, id, dir, { split: sc.split_fire !== false, exclude, pass: 1, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), online: on, shooters: sc.shooters, targets: sc.targets });
       if (on.pages.length === 2) {
         await syncCheck(on);
         check(on.steps > 0 && on.mismatches.length === 0, `${id}: both screens' state (room sync hash) equal after every step (${on.steps} step(s) compared${on.mismatches.length ? `; ${on.mismatches.join('; ')}` : ''})`);
@@ -715,7 +735,8 @@ try {
       const page = await ctx.newPage();
       const errors: string[] = [];
       page.on('pageerror', (e: Error) => errors.push(String(e)));
-      page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
+      const consoleLines: string[] = [];
+      page.on('console', (m: any) => { consoleLines.push(`[${m.type()}] ${m.text()}`); if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
       try {
         const sc = JSON.parse(readFileSync(join(SCEN, `${id}.json`), 'utf8'));
         // passes: each replays the scenario skipping the cards earlier passes used, until a pass uses no new card
@@ -723,7 +744,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8) });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);
@@ -736,10 +757,20 @@ try {
         say(`${id}: offered ${[...r.offered.values()].map((o) => `${o.name}(P${o.player} ${o.window})`).join(', ')}`);
         say(`${id}: used ${r.used.map((u) => u.card).join(', ')}; dialogs ${JSON.stringify([...r.dialogs])}; notes ${r.notes.join(' | ')}`);
         writeFileSync(join(dir, 'run.json'), JSON.stringify({ offered: [...r.offered], used: r.used, dialogs: [...r.dialogs], notes: r.notes }, null, 1));
+        // the cards the scenario exists for (its Godot set-up's card): offered AND used through the UI
+        for (const want of (sc.expect_used ?? []) as string[]) {
+          const u = r.used.find((x) => x.id === want);
+          check(!!u, `${id}: ${want} offered and used through the UI${u ? ` (${u.card})` : r.offered.has(want) ? ' — offered but not used' : ' — never offered'}`);
+        }
       } catch (e) {
         check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
       } finally {
         check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
+        // the app's console (engine [StratagemWindow] / phase logs): the run's debug log
+        writeFileSync(join(dir, 'console.log'), consoleLines.join('\n') + '\n');
+        // the end state's facts a card's conditions read (debugging a never-offered card)
+        const facts = await page.evaluate(() => { try { const ui = (window as any).__game.play.mounted.ui; const st = ui.session.state; return { phase: st.meta.phase, factions: Object.fromEntries(Object.entries(st.factions ?? {}).map(([k, f]: any) => [k, { detachment: f.detachment, detachments: f.detachments }])), cp: Object.fromEntries(Object.entries(st.players ?? {}).map(([k, p]: any) => [k, p.cp])), history: (ui.session.history ?? []).map((h: any) => `${h.action?.type ?? h.type ?? '?'}${h.action?.payload?.stratagem_id ? ' ' + h.action.payload.stratagem_id : ''}${h.action?.actor_unit_id ? ' ' + h.action.actor_unit_id : ''}`), }; } catch (e) { return { error: String(e) }; } }).catch((e: unknown) => ({ error: String(e) }));
+        writeFileSync(join(dir, 'facts.json'), JSON.stringify(facts, null, 1));
         await ctx.close();
       }
     }

@@ -216,7 +216,11 @@ export class Room {
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
     if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];
-    const decider = getPendingStratagemWindowDecider(this.state);
+    // the phase's decider (Godot's virtual get_pending_stratagem_window_decider, NetworkManager.gd:3176): ShootingPhase
+    // adds a human reactive move's player (_ork11e_followup: GRAB IT, GOADED INTO ACTION, ...) — duck-typed handler
+    // hook pendingStratagemWindowDecider, else BasePhase's (the pending window's owner)
+    const ph = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { pendingStratagemWindowDecider?: (ctx: unknown, state: State) => number } | undefined;
+    const decider = ph?.pendingStratagemWindowDecider?.(this.ctx, this.state) ?? getPendingStratagemWindowDecider(this.state);
     if (decider > 0) return decider;
     // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)
     const reveal = stagedRevealDefender(this.ctx, this.state);
