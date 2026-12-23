@@ -24,6 +24,8 @@
 //   memo             per-context caches (LoS, weapon ids, OC; §5.1): never serialised
 //   edition          GameConstants.edition: 11 only (plan §10.1)
 
+import { GODOT_FAITHFUL } from './defects.ts';
+import type { GodotDefectId } from './defects.ts';
 import { CodexHooks } from '../codex/hooks.ts';
 import type { HookEnv } from '../codex/hooks.ts';
 import type { Change } from '../core/diff.ts';
@@ -47,12 +49,18 @@ export interface EngineSettings {
   autoAllocateWounds: boolean;
   /** Codex "offer" prompts suppressed (the offers_suppressed test policy, CustodesAbilities.gd:864 and the SM/SW copies, §5.1). */
   offersSuppressed: boolean;
+  /**
+   * The copied Godot defects this context reproduces (src/engine/defects.ts; read with godotDefect).
+   * Absent = GODOT_FAITHFUL (every one). A game's own set comes from its meta.rules_profile.
+   */
+  godotDefects?: ReadonlySet<GodotDefectId>;
 }
 
 export const DEFAULT_SETTINGS: EngineSettings = Object.freeze({
   disableVehicleCollision: false,
   autoAllocateWounds: false,
   offersSuppressed: false,
+  godotDefects: GODOT_FAITHFUL,
 });
 
 export const DEFAULT_OPTIONS: EngineOptions = Object.freeze({ maxHistoryEntries: 200 });

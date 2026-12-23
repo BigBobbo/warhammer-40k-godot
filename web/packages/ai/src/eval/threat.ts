@@ -91,6 +91,7 @@ export function getPlayerCpFromSnapshot(_c: AiContext, snapshot: Dict, player: n
 // ---------------------------------------------------------------- unit value / volume
 
 /** _estimate_unit_ranged_strength */
+// GODOT DEFECT AI1-2 (copied; fix plan .llm/defect-fix-plan.md): reads `bs`, but weapons carry `ballistic_skill`.
 export function estimateUnitRangedStrength(_c: AiContext, unit: Dict): number {
   let total = 0.0;
   const modelCount = getAliveModels(unit).length;

@@ -29,6 +29,7 @@ import { dispatch, startPhase } from '@w40k/engine/core';
 import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
+import { canPlayRulesProfile, godotDefectsForState, GODOT_FAITHFUL } from '@w40k/engine/engine';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
 import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
@@ -128,6 +129,19 @@ export class Room {
     this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
     this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
     if (o.roomState?.seeds !== undefined) this.restoreSeeds(o.roomState.seeds as Dict);
+    // The game's rules (meta.rules_profile) and the context the room dispatches with must agree, or every
+    // peer replaying the state would play other rules than the room (defect fix plan §1).
+    const want = godotDefectsForState(this.state);
+    const have = this.ctx.settings.godotDefects ?? GODOT_FAITHFUL;
+    if (want.size !== have.size || [...want].some((id) => !have.has(id))) {
+      throw new Error(`Room ${this.id}: ctx.settings.godotDefects does not match the state's meta.rules_profile`);
+    }
+  }
+
+  /** A client whose build lacks a fix the game plays: the reason to refuse it, else null. */
+  private rulesRefusal(fixes: unknown): string | null {
+    const c = canPlayRulesProfile(this.state.meta?.rules_profile, Array.isArray(fixes) ? fixes.map((x) => String(x)) : []);
+    return c.ok ? null : `this game plays rules fixes your build does not have (${c.missing.join(', ')}): update the game`;
   }
 
   /** A new room: stores its record and the initial snapshot (seq 0). */
@@ -318,6 +332,8 @@ export class Room {
     if (hello.room !== this.id) return this.refuse(sink, `unknown room ${hello.room}`);
     if (this.spectate === null) return this.refuse(sink, 'this room has no spectators');
     if (this.spectate.token !== undefined && hello.token !== this.spectate.token) return this.refuse(sink, 'bad spectator token');
+    const rulesW = this.rulesRefusal(hello.fixes);
+    if (rulesW !== null) return this.refuse(sink, rulesW);
     const id = String(hello.id);
     if (!this.watchers.has(id) && this.watchers.size >= this.spectate.max) return this.refuse(sink, 'spectator limit reached');
     this.watchers.set(id, sink);
@@ -349,6 +365,8 @@ export class Room {
     if (hello.v !== PROTOCOL_VERSION) return this.refuse(sink, `protocol version ${hello.v} (room speaks ${PROTOCOL_VERSION})`);
     if (hello.room !== this.id) return this.refuse(sink, `unknown room ${hello.room}`);
     if (!Object.hasOwn(this.tokens, String(player)) || this.tokens[String(player)] !== hello.token) return this.refuse(sink, `bad seat or token for player ${player}`);
+    const rules = this.rulesRefusal(hello.fixes);
+    if (rules !== null) return this.refuse(sink, rules);
     const wasConnected = this.sinks.has(player);
     this.sinks.set(player, sink);
     for (const p of this.sinks.keys()) if (p !== player) this.send(player, { t: 'presence', player: p, connected: true });

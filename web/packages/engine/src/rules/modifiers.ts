@@ -79,6 +79,7 @@ export function applyHitModifiers(roll: number, modifiers: number, rng: D6Roller
  * REROLL_FAILED below the threshold, else REROLL_ONES_TWOS on a failing 1-2),
  * then the net ±1.
  */
+// GODOT DEFECT I-1 (copied; fix plan .llm/defect-fix-plan.md): REROLL_FAILED judges "failed" on the raw wound roll, ignoring the +/-1 (#1).
 export function applyWoundModifiers(roll: number, modifiers: number, woundThreshold: number, rng: D6Roller): ModifiedRoll {
   const result: ModifiedRoll = { original_roll: roll, modified_roll: roll, rerolled: false, reroll_value: 0, modifier_applied: 0 };
   if (modifiers & WoundModifier.REROLL_ONES && roll === 1) {
