@@ -239,6 +239,16 @@ function runCase(c: Obj): void {
   const entry = firstDiff(c.entry, digest(g));
   assert.equal(entry, '', `${c.name}: FIGHT entry`);
   (c.steps as Obj[]).forEach((step, i) => {
+    // AI1's probe (INDOMITABLE GUARDIANS: offerable only in a running Fight phase): the engine reaches the
+    // same window with the same offers and ctx as Godot when AIDecisionMaker.decide_window_stratagem ran.
+    // web/packages/ai's test feeds the recorded state / offers / ctx to decideWindowStratagem.
+    if (c.ai_probe !== undefined && Number(c.ai_probe.step) === i) {
+      assert.ok(hasPendingStratagemWindow(g.state), `${c.name} step ${i}: the AI probe's window is pending`);
+      const pend = getPendingStratagemWindow(g.state) as Obj;
+      const got = { player: pend.player, window_id: pend.window_id, offers: pend.offers, ctx: pend.ctx };
+      const want = { player: c.ai_probe.player, window_id: c.ai_probe.window_id, offers: c.ai_probe.offers, ctx: c.ai_probe.ctx };
+      assert.equal(firstDiff(want, got, 'ai_probe'), '', `${c.name} step ${i}: the AI probe's window`);
+    }
     const r = dispatch(g.ctx, g.state, structuredClone(step.action) as Action);
     note(g, r);
     const label = `${c.name} step ${i} ${String(step.action.type)}`;
