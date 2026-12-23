@@ -203,7 +203,7 @@ function processUseStratagem(rt: FightRt, action: Dict): F.Result {
   const player = Math.trunc(Number(get(action, 'player', rt.currentPlayer())));
   const r = useStratagem(rt.ctx, rt.state, rt.tx, player, sid, String(get(action, 'target_unit_id', '')));
   if (!r.success) return F.createResult(false, [], String(get(r, 'error', 'Stratagem use failed')));
-  rt.debug(`FightPhase: Stratagem ${String(get(r, 'stratagem_name', sid))} used (target=${String(get(action, 'target_unit_id', ''))})`);
+  rt.debug(() => `FightPhase: Stratagem ${String(get(r, 'stratagem_name', sid))} used (target=${String(get(action, 'target_unit_id', ''))})`);
   return F.createResult(true, (r.diffs ?? []) as Change[], '', { log_text: `Used ${String(get(r, 'stratagem_name', sid))}` });
 }
 
@@ -228,6 +228,8 @@ function cusProcessStepUnit(rt: FightRt, action: Dict): F.Result {
 }
 
 import { consumeWindowDiffs, openStratagemWindow } from '../../engine/windows/queue.ts';
+import { owned } from '../../core/diff.ts';
+import { cloneForState } from '../../core/structured-clone.ts';
 function openStratagemWindowWith(rt: FightRt, player: number, windowId: string, ctx: Dict, resume: string): { opened: boolean; diffs: Change[] } {
   const opened = openStratagemWindow(rt.w, player, windowId, ctx, resume);
   rt.reload();
@@ -237,7 +239,7 @@ function openStratagemWindowWith(rt: FightRt, player: number, windowId: string, 
 /** _cus11e_step_unit_ready */
 function cusStepUnitReady(rt: FightRt, kind: string, uid: string): F.Result {
   const inches = kind === 'pile_in' ? Math.max(3.0, Number(rt.ctx.codex.sum('pile_in_inches', rt.env, uid))) : 3.0;
-  rt.log(`${uid} is ready to ${kind === 'pile_in' ? 'pile in' : 'consolidate'} (up to ${inches.toFixed(0)}")`);
+  rt.log(() => `${uid} is ready to ${kind === 'pile_in' ? 'pile in' : 'consolidate'} (up to ${inches.toFixed(0)}")`);
   rt.tx.emit({ type: 'decision_required', kind: 'codex_reactive_move', player: Math.trunc(Number(get(rt.unit(uid), 'owner', 0))), data: { kind, unit_id: uid, max_inches: inches } });
   return F.createResult(true, [], '', { cus11e_step_unit_ready: { kind, unit_id: uid, max_inches: inches } });
 }
@@ -329,7 +331,7 @@ const inner: PhaseHandler = {
   phase: FIGHT,
   actionTypes: new Set(FIGHT_ACTIONS),
   enter(ctx: EngineContext, state: State, tx: Tx) {
-    tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: structuredClone(FIGHT_DEFAULT) }]);
+    tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(cloneForState(FIGHT_DEFAULT)) }]);
     baseEnter(ctx, state, tx, FIGHT);
     const rt = new FightRt(ctx, state, tx, SPEC);
     F.onPhaseEnter(rt);

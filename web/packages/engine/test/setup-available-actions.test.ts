@@ -39,6 +39,8 @@ import { Phase, PHASE_NAMES, UnitStatus } from '../src/state/schema.ts';
 import { engineContextFor, fromBundle, replay } from '../src/replay/index.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import {
+  declaredReservesCount,
+  declaredReservesPoints,
   deploymentPhase,
   deploymentUndeployedUnitNames,
   firstTurnRollOffPhase,
@@ -413,4 +415,17 @@ test('deployment: get_undeployed_unit_names (player filter, same skip rules as _
   s.units.A.status = UnitStatus.DEPLOYED;
   s.units.B.status = UnitStatus.DEPLOYED;
   assert.deepEqual(deploymentUndeployedUnitNames(s), []);
+});
+
+test('formations: _get_declared_reserves_points / _count exported (declared reserves + attached riders)', () => {
+  const ctx = makeCtx(formationsPhase);
+  const s = baseState(Phase.FORMATIONS);
+  const mk = (id: string, meta: Obj): Obj => ({ id, owner: 1, status: UnitStatus.UNDEPLOYED, flags: {}, meta: { name: id, keywords: ['INFANTRY'], ...meta }, models: [{ id: 'm1', alive: true, base_mm: 32, position: null }] });
+  s.units = { a: mk('a', { points: 90 }), cap: mk('cap', { points: 80, keywords: ['CHARACTER', 'INFANTRY'], leader_data: { can_lead: ['INFANTRY'] } }), b: mk('b', { points: 600 }), c: mk('c', { points: 50 }), d: mk('d', { points: 50 }) };
+  startPhase(ctx, s);
+  assert.equal(declaredReservesPoints(ctx, s, 1), 0);
+  assert.equal(dispatch(ctx, s, { type: 'DECLARE_LEADER_ATTACHMENT', character_id: 'cap', bodyguard_id: 'a', player: 1 }).success, true);
+  assert.equal(dispatch(ctx, s, { type: 'DECLARE_RESERVES', unit_id: 'a', reserve_type: 'strategic_reserves', player: 1 }).success, true);
+  assert.equal(declaredReservesPoints(ctx, s, 1), 170, 'the unit and its declared leader');
+  assert.equal(declaredReservesCount(s, 1), 2);
 });

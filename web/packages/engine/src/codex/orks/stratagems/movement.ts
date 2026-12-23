@@ -989,6 +989,8 @@ function aiScore(env: HookEnv, strat: Dict, player: number, id: string, windowId
 
 export const MOVEMENT_GROUP: CodexStratagemGroup = {
   ...REG,
+  // Every row Godot implements is ported (dispatcher guard: a Godot-implemented row missing here raises UnportedRuleError).
+  ported: ["fungus-fuel-injection-war-horde", "ere-we-go-green-tide", "stomping-juggernaut-dread-mob", "mind-mostly-on-the-mission-taktikal-brigade", "dubious-restraint-taktikal-brigade", "readied-brawlers-blitz-brigade", "scarper-runt-swarm", "whirligig-evasion-flyboyz", "where-dya-fink-youre-going-da-big-hunt", "while-their-backs-are-turned-taktikal-brigade", "dread-power-dread-mob", "delicious-eating-squigs-kult-of-speed"],
   eligibleTargets,
   validate,
   apply,
