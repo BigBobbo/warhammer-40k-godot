@@ -124,6 +124,11 @@ try {
     await go.locator('[data-uk-go-menu]').click();
     const gs = (await page.locator('#demo-status').textContent()) ?? '';
     check(/Return to Menu requested/.test(gs), `${vp.name} game over: Return to Menu`);
+    // Behind the dialog the HUD is inert: the strip says the game is over, End Turn is off, no stratagem is usable.
+    const turn = ((await page.locator('.uk-phase-bar .uk-bar-turn').first().textContent()) ?? '').trim();
+    const endOff = (await page.locator('.uk-phase-bar .uk-end').count()) === 0 || (await page.locator('.uk-phase-bar .uk-end').first().getAttribute('disabled')) !== null;
+    const stratOn = await page.locator('[data-uk-tabpane="stratagems"] [data-uk-action]:not([disabled])').count();
+    check(/^Game over — (Player [12] wins|draw)$/.test(turn) && endOff && stratOn === 0, `${vp.name} game over: strip "${turn}", End Turn off, no stratagem usable`);
 
     // 3. Settings (settings.ts / SettingsMenu.gd): tabs, a slider, a checkbox, a key rebind (desktop), Close / Esc.
     await page.goto(`${url}#command`);

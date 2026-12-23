@@ -8,6 +8,7 @@
 
 import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
+import { isGameOver } from './model.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
 import { mountPrompt, pendingRequests, shownTo } from './prompt.ts';
@@ -96,7 +97,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
   const skip = new Set<string>(opts.skipDialogs ?? []);
-  const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null;
+  // A host-ended game (UiModel.gameOver: concede, timeout) asks nothing more, as meta.game_ended does in phaseRequests.
+  const pickPrompt = (m: UiModel): DecisionRequest | null => (isGameOver(m) ? null : pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null);
   // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): a prompt chain, the use, or a toast.
   const runPanel = (route: StratagemPanelRoute): void => {
     if (route.kind === 'prompt') hud.prompt(route.request);
@@ -147,7 +149,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 ? pickPrompt(model) : undefined),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || isGameOver(model) ? pickPrompt(model) : undefined),
   };
   let promptReq: DecisionRequest | null | undefined;
   const sheetArmy = q('.uk-hud-army-sheet');
