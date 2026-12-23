@@ -107,6 +107,13 @@ export interface DriverOptions {
    * changed path throws LiveStateWrite (src/driver/snapshot.ts). Costs a state copy per region.
    */
   writeCheck?: boolean;
+  /**
+   * The host emulates Godot's AllocationGroupOverlay itself (the scenario harness: its auto mode rolls
+   * the AI defender's saves, APPLY_SAVES goes out on the human's Done, with the overlay's own seed
+   * draws): the driver then never rolls an AI defender's pending saves (#answerAiDefenderSaves).
+   * Default false: the web app has no such overlay for an AI seat, so the driver rolls them.
+   */
+  uiRollsDefenderSaves?: boolean;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -436,6 +443,7 @@ export class AiDriver implements ScoutDriver {
    * attacker's saves are rolled inside its action (ai_atomic), so AI-vs-AI is unchanged.
    */
   #answerAiDefenderSaves(active: number): boolean {
+    if (this.o.uiRollsDefenderSaves === true) return false; // the host's save overlay rolls them (scenario harness)
     const d = pendingSavesDefender(this.state);
     if (d <= 0 || d === active || !this.isAi(d)) return false;
     if (this.deferred.length > 0) return true;
