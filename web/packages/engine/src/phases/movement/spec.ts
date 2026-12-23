@@ -14,8 +14,8 @@ import { processBeginAdvanceAfterWindows } from './advance.ts';
 import { resolveSnapShootingFollowup, resumeAfterMovementPhaseEnd } from './end.ts';
 import { resumeAfterIngressWindow, sm11eResumeAfterDropPodWindow } from './reserves.ts';
 import { cus11eFollowupReactiveCharge, cus11eFollowupShoot } from './custodes.ts';
-import { processDisembarkUnitAfterWindows } from './transports.ts';
 import { beginReactiveNormalMove } from './reactive-normal.ts';
+import { processDisembarkUnitAfterWindows } from './transports.ts';
 
 export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
   phaseType: Phase.MOVEMENT,
@@ -23,8 +23,7 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
     _resume_after_selected_to_move: (w: WindowCtx, rctx: Dict): ProcessResult =>
       resumeAfterSelectedToMove(fromWindow(w), rctx, {
         advance: processBeginAdvanceAfterWindows,
-        // Codex: Space Marines (11e) AGGRESSIVE DISEMBARKATION (SMCodex11e.gd): MovementPhase.gd:5703.
-        disembark: processDisembarkUnitAfterWindows,
+        disembark: processDisembarkUnitAfterWindows, // Codex: Space Marines (11e) AGGRESSIVE DISEMBARKATION
       }),
     _resume_after_unit_ended_normal_move: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterUnitEndedNormalMove(fromWindow(w), rctx),
     _resume_after_enemy_ended_move: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterEnemyEndedMove(fromWindow(w), rctx),
