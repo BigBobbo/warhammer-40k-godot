@@ -13,6 +13,7 @@ import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
 import { Phase } from '@w40k/engine/state';
 import type { AiContext } from './context.ts';
 import type { AiMemory } from './memory.ts';
+import { logf } from './memory.ts';
 import { evaluateRules, type RuleContext } from './params.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from './gd.ts';
 import { getRoundStrategyModifiers, getArmyStrategyModifiers } from './eval/strategy.ts';
@@ -26,6 +27,7 @@ import { PIXELS_PER_INCH, getEnemyUnits, getObjectives, isMeleeFocusedUnit } fro
 import { phasePlugin } from './phases/registry.ts';
 import { PHASE_OWNERS, registerAll } from './phases/register.ts';
 import { AiNotPortedError } from './errors.ts';
+import { cloneStructured } from '@w40k/engine/core';
 
 export { AiNotPortedError };
 
@@ -236,8 +238,8 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
   const currentRound = get(get(snapshot, 'meta', {}), 'battle_round', get(snapshot, 'battle_round', 1)) as number;
   const strategy = getRoundStrategyModifiers(c, currentRound);
   const army = getArmyStrategyModifiers(c, snapshot, player);
-  c.log(gdFormat('AIDecisionMaker: Deciding for phase %d, player %d, %d available actions (round=%d, strategy=%s, archetype=%s)', [phase, player, available.length, currentRound, strategy.label, army.label]));
-  for (const a of available) c.log(`  Available: ${str(get(a, 'type', '?'))}`);
+  logf(c.log, () => gdFormat('AIDecisionMaker: Deciding for phase %d, player %d, %d available actions (round=%d, strategy=%s, archetype=%s)', [phase, player, available.length, currentRound, strategy.label, army.label]));
+  for (const a of available) logf(c.log, () => `  Available: ${str(get(a, 'type', '?'))}`);
 
   invalidatePhaseCaches(m, phase, snapshot, player);
 
@@ -274,9 +276,9 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
 
   attachMoveWaypoints(c, result);
   if (caches.thinkingSteps.length > 0 && !isEmpty(result)) result._ai_thinking_steps = caches.thinkingSteps.slice();
-  if (caches.decisionRecords.length > 0 && !isEmpty(result)) result._ai_decision_records = structuredClone(caches.decisionRecords);
+  if (caches.decisionRecords.length > 0 && !isEmpty(result)) result._ai_decision_records = cloneStructured(caches.decisionRecords);
   if (!isEmpty(m.persist.thinkingContext) && !isEmpty(result)) {
-    result._ai_thinking_context = structuredClone(m.persist.thinkingContext);
+    result._ai_thinking_context = cloneStructured(m.persist.thinkingContext);
     m.persist.thinkingContext = {};
   }
   caches.thinkingSteps.length = 0;

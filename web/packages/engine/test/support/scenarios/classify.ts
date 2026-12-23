@@ -19,6 +19,7 @@
 import { assignsNonLocal, BUILTIN_NAMES, freeNames, parseScript, UnsupportedScript } from './gdscript.ts';
 import type { ParsedScript } from './gdscript.ts';
 import { hasExpectation } from './harness.ts';
+import { portableHelperScript } from './helpers.ts';
 import type { Scenario, ScenarioStep } from './harness.ts';
 
 export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration', 'GameState', 'PhaseManager', 'GameConstants', 'RulesEngine', 'SettingsService', 'StratagemManager']);
@@ -42,6 +43,18 @@ export const MAPPED_CLICKS: { readonly [node: string]: 'decline_pending_window' 
   '/root/FireOverwatchDialog/Content/Buttons/DeclineButton': 'noop',
 };
 
+/**
+ * The generic stratagem window's buttons (Y2): their node names carry the offer they act on.
+ *   StratagemDialog .../Card_<sid>/Buttons/Use_<sid>_<uid|none>[_<variant>] -> Main._on_window_stratagem_selected:
+ *     USE_WINDOW_STRATAGEM for the pending window (a target with a secondary pick waits for it)
+ *   StratagemTargetDialog/Content/Pick_<id>, StratagemChoiceDialog/Content/Choice_<id> -> that secondary pick
+ */
+export function windowDialogClick(node: string): 'use_window_offer' | 'pick_window_secondary' | null {
+  if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
+  if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
+  return null;
+}
+
 /** Method names that change something when a UI script calls them (a UI script with an expectation is only dropped when it calls none). */
 const MUTATOR = /^(_?(select|click|confirm|press|emit|apply|set_|start|begin|end_|toggle|open|close|do_|execute|dispatch|place|move|drag|on_|show|hide|clear|reset|refresh|configure|load|queue|add|remove|use|decline|accept|cancel|commit|undo|_on_|_handle|handle|request|trigger|submit|finish|grab|warp|simulate|call|transition|enter|exit|advance|skip|roll|resolve|assign|perform|choose|pick|route|send|submit|spend|deal|kill|destroy|heal|damage|play|act|take|make|give|grant|spawn|deploy|redeploy|embark|disembark|attach|detach|charge|fight|shoot|fire))/;
 
@@ -54,9 +67,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (NEUTRAL.has(s.act)) return r('neutral');
   if (ENGINE_ACTS.has(s.act)) return r('engine');
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
-  if (s.act === 'click_if_visible') {
-    const m = MAPPED_CLICKS[String(s.node ?? '')];
+  if (s.act === 'click_if_visible' || s.act === 'click_node') {
+    const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
     if (m) return r('mapped', String(s.node), m);
+    if (s.act === 'click_node') return r('cut', s.act);
     return r('cut', `click_if_visible ${s.node}`);
   }
   if (s.act === 'execute_script' || s.act === 'wait_for_script') {
@@ -71,14 +85,22 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     const { names, members } = freeNames(parsed);
     const foreign = [...names].filter((n) => !ENGINE_GLOBALS.has(n) && !BUILTIN_NAMES.has(n));
     if (foreign.length === 0) return r('engine');
+    // A ported scenario helper (helpers.ts): load("res://tests/helpers/<x>_scen.gd") with only its game methods.
+    if (foreign.every((n) => n === 'load' || n === 'tree')) {
+      const h = portableHelperScript(String(s.script ?? ''));
+      if (h === 'engine') return r('engine');
+      if (h === 'ui_read' && hasExpectation(s)) return { index: -1, cls: 'ui_read', why: 'UI script (helper reads the Game Log / a dialog)' };
+    }
     return scriptUi(s, `reaches ${foreign.join(', ')}`, parsed, members);
   }
   return r('cut', s.act);
 }
 
 function scriptUi(s: ScenarioStep, why: string, parsed: ParsedScript | null, members: Set<string> = new Set()): ClassifiedStep & { index: -1 } {
-  // Unparseable snippets are never trusted to be read-only.
-  const mutates = parsed === null || [...members].some((m) => MUTATOR.test(m)) || assignsNonLocal(parsed);
+  // Unparseable snippets are never trusted to be read-only; nor is a scenario helper script
+  // (res://tests/helpers/*.gd) the engine does not run: its setup() etc. write the game.
+  const helper = /\bload\(\s*"res:\/\/tests\/helpers\//.test(String(s.script ?? ''));
+  const mutates = parsed === null || helper || [...members].some((m) => MUTATOR.test(m)) || assignsNonLocal(parsed);
   if (hasExpectation(s) && !mutates) return { index: -1, cls: 'ui_read', why: `UI script (${why})` };
   return { index: -1, cls: 'cut', why: `UI script (${why})${!hasExpectation(s) ? ', no expectation (side effect)' : parsed === null ? ', not parseable' : ', mutates'}` };
 }
@@ -137,7 +159,7 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
       case 'ui_read': dropped.push({ index, act: s.act, why: c.why ?? s.act }); return false;
       case 'mapped':
         if (c.map === 'noop') { dropped.push({ index, act: s.act, why: `${c.why}: no engine effect` }); return false; }
-        steps.push({ act: c.map!, _i: index, node: s.node });
+        steps.push({ act: c.map!, _i: index, node: s.node, ...(s.act === 'click_if_visible' ? { optional: true } : {}) });
         return false;
       case 'engine':
         steps.push({ ...s, _i: index });

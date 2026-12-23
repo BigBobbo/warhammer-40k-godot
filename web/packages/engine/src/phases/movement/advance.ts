@@ -23,6 +23,7 @@ import { keywordsOf } from './geometry.ts';
 import { appendDiceLog, ml, mlGet, putMove, setMl } from './local.ts';
 import type { Dict } from './local.ts';
 import { openSelectedToMoveWindows, unitMovement } from './moves.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -79,43 +80,43 @@ export function processBeginAdvanceAfterWindows(m: MCtx, action: Action): Proces
 
   const unitName = gdStr(unit.meta?.name ?? unitId);
   if (tb[unitId]) {
-    logPhase(m, `Advance: ${unitName} uses its turbo (Turbo Boostas) — no roll, flat 24" move`);
+    logPhase(m, () => `Advance: ${unitName} uses its turbo (Turbo Boostas) — no roll, flat 24" move`);
     return resolveAdvanceRoll(m, unitId, 0, false);
   }
   if (truthy(unit.flags?.effect_boardin_rush ?? false)) {
-    logPhase(m, `Advance: ${unitName} → Boardin' Rush active — skip roll, +6" to Move`);
+    logPhase(m, () => `Advance: ${unitName} → Boardin' Rush active — skip roll, +6" to Move`);
     return resolveAdvanceRoll(m, unitId, 6, false);
   }
   if (hasEffectFlatAdvance(unit) || hasEffectAutoAdvance6(unit)) {
-    logPhase(m, `Advance: ${unitName} → auto advance ability active — skip roll, +6" to Move`);
+    logPhase(m, () => `Advance: ${unitName} → auto advance ability active — skip roll, +6" to Move`);
     return resolveAdvanceRoll(m, unitId, 6, false);
   }
   if (m.ctx.codex.any('shokk_boosta_active', henv, unitId)) {
-    logPhase(m, `Advance: ${unitName} → Shokk-boosta — advance roll is a 6`);
+    logPhase(m, () => `Advance: ${unitName} → Shokk-boosta — advance roll is a 6`);
     return resolveAdvanceRoll(m, unitId, 6, true);
   }
   // advance_roll_six: WIND WALKER (SWAbilities11e) and SUDDEN ONSLAUGHT (SMCodex11e) share the hook.
   if (m.ctx.codex.any('advance_roll_six', henv, unitId)) {
-    logPhase(m, `Advance: ${unitName} → advance roll changed to a 6`);
+    logPhase(m, () => `Advance: ${unitName} → advance roll changed to a 6`);
     return resolveAdvanceRoll(m, unitId, 6, true);
   }
   if (m.ctx.codex.any('veil_of_time_active', henv, unitId)) {
-    logPhase(m, `Advance: ${unitName} → Veil of Time — advance roll changed to a 6`);
+    logPhase(m, () => `Advance: ${unitName} → Veil of Time — advance roll changed to a 6`);
     return resolveAdvanceRoll(m, unitId, 6, true);
   }
   // RulesEngine.RNGService.new(payload.rng_seed): the seed, else the shared counter (single player never has a network seed).
   const rng = m.ctx.seeds.newRng(payloadRngSeed(action));
   let roll = rng.rollD6(1)[0];
-  logPhase(m, `Advance: ${unitName} → D6 = ${roll}`);
+  logPhase(m, () => `Advance: ${unitName} → D6 = ${roll}`);
   let twOverride = thunderingWagonsOverride(m, unit);
   if (twOverride > 0) {
     roll = twOverride;
-    logPhase(m, `Advance: ${unitName} — Thundering Wagons, flat ${twOverride}" (no roll)`);
+    logPhase(m, () => `Advance: ${unitName} — Thundering Wagons, flat ${twOverride}" (no roll)`);
   }
   let changedByCodex = false;
   const ovr = gdInt(m.ctx.codex.sum('advance_roll_override', henv, unit));
   if (twOverride === 0 && ovr > 0 && roll < 6) {
-    logPhase(m, `Advance: ${unitName} — Unstoppable Momentum: advance roll ${roll} changed to a 6`);
+    logPhase(m, () => `Advance: ${unitName} — Unstoppable Momentum: advance roll ${roll} changed to a 6`);
     m.tx.apply('mid_action', m.ctx.codex.each('report_advance_roll_changed', henv, unitId, roll));
     roll = gdInt(m.ctx.codex.sum('advance_roll_override', henv, unit));
     twOverride = roll;
@@ -124,7 +125,7 @@ export function processBeginAdvanceAfterWindows(m: MCtx, action: Action): Proces
   const abilityReroll = hasEffectRerollAdvance(unit, henv) || detachmentAdvanceReroll(unit);
   if (twOverride === 0 && roll <= 3 && abilityReroll) {
     const rr = rng.rollD6(1)[0];
-    logPhase(m, `Advance re-roll (ability): ${unitName} re-rolls ${roll} → ${rr}`);
+    logPhase(m, () => `Advance re-roll (ability): ${unitName} re-rolls ${roll} → ${rr}`);
     roll = rr;
   }
   const player = currentPlayer(m.state);
@@ -135,11 +136,11 @@ export function processBeginAdvanceAfterWindows(m: MCtx, action: Action): Proces
   if (freeSource === '' && !changedByCodex) {
     const check = isCommandRerollAvailable(m.ctx, m.state, player, unitId);
     rerollAvailable = check.available;
-    if (!rerollAvailable) m.ctx.logger.info(`MovementPhase: Command Re-roll not offered for ${unitName} advance — ${check.reason}`);
+    if (!rerollAvailable) m.ctx.logger.info(() => `MovementPhase: Command Re-roll not offered for ${unitName} advance — ${check.reason}`);
   }
   if (freeSource !== '') {
     rerollAvailable = true;
-    m.ctx.logger.info(`MovementPhase: ${freeSource} free advance re-roll offered for ${unitName} (rolled ${roll})`);
+    m.ctx.logger.info(() => `MovementPhase: ${freeSource} free advance re-roll offered for ${unitName} (rolled ${roll})`);
   }
   if (rerollAvailable) {
     setMl(m.tx, '_awaiting_reroll_decision', true);
@@ -152,7 +153,7 @@ export function processBeginAdvanceAfterWindows(m: MCtx, action: Action): Proces
     // shape as CommandPhase's (battle-shock.ts) — {unit_id, player, roll_context}.
     const rollContext = { roll_type: 'advance_roll', original_rolls: [roll], total: roll, unit_id: unitId, unit_name: unitName, context_text: text, free_ability_name: freeSource };
     m.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, player, roll_context: rollContext } });
-    m.ctx.logger.info(`MovementPhase: Command Re-roll available for ${unitName} advance — pausing for decision`);
+    m.ctx.logger.info(() => `MovementPhase: Command Re-roll available for ${unitName} advance — pausing for decision`);
     return result(true, [], '', { dice: [{ context: 'advance', n: 1, rolls: [roll] }], awaiting_reroll: true });
   }
   return resolveAdvanceRoll(m, unitId, roll);
@@ -175,7 +176,7 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
   if (tookToSkies) {
     const flyMod = takeToSkiesModifier(unit);
     moveInches = Math.max(0.0, moveInches + flyMod);
-    logPhase(m, `[11e] ${unitId} takes to the skies: advance cap (${moveInches} + ${advanceRoll})" (${flyMod >= 0 ? '+' : ''}${flyMod.toFixed(1)}")`);
+    logPhase(m, () => `[11e] ${unitId} takes to the skies: advance cap (${moveInches} + ${advanceRoll})" (${flyMod >= 0 ? '+' : ''}${flyMod.toFixed(1)}")`);
   }
   const tbm = mlGet(m.state, '_pending_turbo_boost');
   const turbo = truthy(tbm[unitId] ?? false);
@@ -183,7 +184,7 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
   setMl(m.tx, '_pending_turbo_boost', tbm);
   if (turbo) {
     moveInches = 24.0;
-    logPhase(m, `[Speedwaaagh!] ${unitId} turbo-boosts: Move = flat 24" this phase`);
+    logPhase(m, () => `[Speedwaaagh!] ${unitId} turbo-boosts: Move = flat 24" this phase`);
   }
   const name = gdStr(unit.meta?.name ?? unitId);
   const dice = (type: string, raw: number, bonus: number): void =>
@@ -201,7 +202,7 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
       const ab = gdInt(r.value);
       if (ab === 0) continue;
       const label = ADVANCE_BONUS_LABELS[r.source.split('.')[0]] ?? r.source;
-      logPhase(m, `${label}: ${unitId} advance roll ${advanceRoll} ${ab >= 0 ? '+' : ''}${ab} = ${advanceRoll + ab}`);
+      logPhase(m, () => `${label}: ${unitId} advance roll ${advanceRoll} ${ab >= 0 ? '+' : ''}${ab} = ${advanceRoll + ab}`);
       dice(label, advanceRoll, ab);
       advanceRoll += ab;
     }
@@ -214,13 +215,13 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
     // two Godot calls, two hooks (gen-codex-hooks SPLITS), both added.
     const smc = (m.ctx.codex.first('sm_ability_c_roll_bonus', henv, unitId) ?? { bonus: 0, source: '' }) as Dict;
     if (gdInt(smc.bonus) !== 0) {
-      logPhase(m, `${gdStr(smc.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(smc.bonus) >= 0 ? '+' : ''}${gdInt(smc.bonus)} = ${advanceRoll + gdInt(smc.bonus)}`);
+      logPhase(m, () => `${gdStr(smc.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(smc.bonus) >= 0 ? '+' : ''}${gdInt(smc.bonus)} = ${advanceRoll + gdInt(smc.bonus)}`);
       dice('Spear of Chogoris', advanceRoll, gdInt(smc.bonus));
       advanceRoll += gdInt(smc.bonus);
     }
     const sma = (m.ctx.codex.first('sm_ability_a_roll_bonus', henv, unitId) ?? { bonus: 0, source: '' }) as Dict;
     if (gdInt(sma.bonus) !== 0) {
-      logPhase(m, `${gdStr(sma.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(sma.bonus) >= 0 ? '+' : ''}${gdInt(sma.bonus)} = ${advanceRoll + gdInt(sma.bonus)}`);
+      logPhase(m, () => `${gdStr(sma.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(sma.bonus) >= 0 ? '+' : ''}${gdInt(sma.bonus)} = ${advanceRoll + gdInt(sma.bonus)}`);
       dice(gdStr(sma.source), advanceRoll, gdInt(sma.bonus));
       advanceRoll += gdInt(sma.bonus);
     }
@@ -250,7 +251,7 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
   });
   appendDiceLog(m.state, m.tx, { unit_id: unitId, unit_name: name, type: 'Advance', roll: advanceRoll, result: `Move cap = ${Math.trunc(totalMove)}" (M ${Math.trunc(moveInches)}" + ${advanceRoll}")` });
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_begun', data: { unit_id: unitId, mode: 'ADVANCE' } });
-  logPhase(m, `Advance: ${name} → D6 = ${advanceRoll} → Move cap = ${Math.trunc(totalMove)}"`);
+  logPhase(m, () => `Advance: ${name} → D6 = ${advanceRoll} → Move cap = ${Math.trunc(totalMove)}"`);
   const changes: Change[] = [
     { op: 'set', path: `units.${unitId}.flags.advanced`, value: true },
     { op: 'set', path: `units.${unitId}.flags.move_cap_inches`, value: totalMove },
@@ -268,7 +269,7 @@ export function validateRerollDecision(m: MCtx): Dict {
 function takePending(m: MCtx): { unitId: string; data: Dict } {
   const l = ml(m.state);
   const unitId = gdStr(l._reroll_pending_unit_id ?? '');
-  const data = structuredClone(l._reroll_pending_data ?? {}) as Dict;
+  const data = cloneStructured(l._reroll_pending_data ?? {}) as Dict;
   setMl(m.tx, '_awaiting_reroll_decision', false);
   setMl(m.tx, '_reroll_pending_unit_id', '');
   setMl(m.tx, '_reroll_pending_data', {});
@@ -283,18 +284,18 @@ export function processUseCommandReroll(m: MCtx, action: Action): ProcessResult 
   const player = currentPlayer(m.state);
   const free = gdStr(data.free_ability ?? '');
   if (free !== '') {
-    logPhase(m, `${free}: ${unitName} re-rolls its advance roll ${oldRoll} (free)`);
+    logPhase(m, () => `${free}: ${unitName} re-rolls its advance roll ${oldRoll} (free)`);
   } else {
     const r = executeCommandReroll(m.ctx, m.state, m.tx, player, unitId, { roll_type: 'advance_roll', original_rolls: [oldRoll], unit_name: unitName });
     if (!r.success) {
-      m.ctx.logger.info(`MovementPhase: Command Re-roll failed: ${gdStr(r.error ?? '')}`);
+      m.ctx.logger.info(() => `MovementPhase: Command Re-roll failed: ${gdStr(r.error ?? '')}`);
       return resolveAdvanceRoll(m, unitId, oldRoll);
     }
   }
   const rng = m.ctx.seeds.newRng(payloadRngSeed(action));
   const newRoll = rng.rollD6(1)[0];
   const label = free !== '' ? `${free.toUpperCase()} FREE RE-ROLL` : 'COMMAND RE-ROLL';
-  logPhase(m, `${label}: Advance re-rolled from ${oldRoll} → ${newRoll}`);
+  logPhase(m, () => `${label}: Advance re-rolled from ${oldRoll} → ${newRoll}`);
   m.tx.emit({ type: 'phase_signal', name: 'command_reroll_completed', data: { original_rolls: [oldRoll], new_rolls: [newRoll], context: 'advance_roll' } });
   appendDiceLog(m.state, m.tx, {
     unit_id: unitId,
@@ -309,6 +310,6 @@ export function processUseCommandReroll(m: MCtx, action: Action): ProcessResult 
 /** MovementPhase._process_decline_command_reroll. */
 export function processDeclineCommandReroll(m: MCtx, _action: Action): ProcessResult {
   const { unitId, data } = takePending(m);
-  m.ctx.logger.info(`MovementPhase: Command Re-roll DECLINED for ${unitId} — resolving with original roll`);
+  m.ctx.logger.info(() => `MovementPhase: Command Re-roll DECLINED for ${unitId} — resolving with original roll`);
   return resolveAdvanceRoll(m, unitId, gdInt(data.advance_roll ?? 0));
 }

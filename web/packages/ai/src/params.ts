@@ -14,11 +14,12 @@
 
 import { AI_PARAMS } from './params.defaults.ts';
 import type { AiLogger, AiMemory, Dict, PlayerProfile } from './memory.ts';
+import { SILENT_AI_LOG } from './memory.ts';
 import { gdEq, gdFloat, gdInt, gdLt, get, has, isEmpty, stableSort, truthy } from './gd.ts';
 import { str } from '@w40k/engine/compat';
 import { addThinkingStep } from './records.ts';
 
-const noLog: AiLogger = () => {};
+const noLog: AiLogger = SILENT_AI_LOG;
 
 /** One ai_config.json layer: its parsed JSON (or null when the file does not exist). */
 export interface ConfigLayer { path: string; json: unknown }

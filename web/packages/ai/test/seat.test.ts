@@ -13,11 +13,9 @@ import { applyTokenLoadoutStamping, engineContextFor, engineRegistry, fromBundle
 import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { AiDriver } from '../src/driver/loop.ts';
+import { ACTIVATION_STEPS, activeFighterOwner } from '../src/driver/gates.ts';
 import { availableActions } from '../src/driver/available.ts';
-import { humanDefenderWindowPending } from '../src/driver/gates.ts';
-import { decideSecondaryInteraction } from '../src/reactive/secondaries.ts';
-import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { AiSeatHost, AiSeatWorker, LocalGame, seededAiMemory } from '../src/seat/index.ts';
+import { AiSeatHost, AiSeatWorker, LocalGame, humanPrompts, seededAiMemory } from '../src/seat/index.ts';
 import type { HostMessage, RngShare, SeatEnv, SeatInfo, WorkerMessage } from '../src/seat/index.ts';
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
 
@@ -58,34 +56,6 @@ function inProcessWorker(env: SeatEnv) {
   return { worker, port, inflight, bind: (h: AiSeatHost) => (host = h) };
 }
 
-/**
- * The human seat's when-drawn secondary dialogs (CommandController: Beacon, A Tempting Target,
- * Marked for Death). The UI pops them up in the Command phase and the player clicks a choice
- * (RESOLVE_* through CommandPhase); Godot's AI answers its own inside the draw, and an AI seat
- * waits while one is owed by the human (AIPlayer._human_secondary_interaction_pending) — an
- * unanswered Beacon designation stalls the AI's whole next turn. The "human" clicks what the
- * AI would pick (decideSecondaryInteraction with every seat treated as its own).
- */
-function answerHumanSecondaryDialogs(game: LocalGame, human: AiDriver, humanSeat: number): boolean {
-  if (Number(game.state.meta?.phase) !== Phase.COMMAND) return false;
-  let acted = false;
-  for (const p of pendingInteractions(game.state as Record<string, unknown>)) {
-    const owes = p.responder === humanSeat || (p.interaction_type === 'opponent_selects_units' && p.player === humanSeat);
-    if (!owes) continue;
-    const ps = (game.state.secondary_missions as { player_state?: Record<string, { active?: Array<Record<string, unknown>> }> } | undefined)?.player_state?.[String(p.player)];
-    const mission = (ps?.active ?? []).find((m) => m.id === p.mission_id && m.pending_interaction === true);
-    const details = (mission?.interaction_details ?? {}) as Record<string, unknown>;
-    const ans = decideSecondaryInteraction(human.c, () => true, p.player, p.mission_id, p.interaction_type, details);
-    const action =
-      ans.kind === 'beacon' ? { type: 'RESOLVE_BEACON_UNIT', player: p.player, unit_id: ans.unit_id }
-        : ans.kind === 'tempting_target' ? { type: 'RESOLVE_TEMPTING_TARGET', player: p.player, objective_id: ans.objective_id }
-          : ans.kind === 'marked_for_death' ? { type: 'RESOLVE_MARKED_FOR_DEATH', player: p.player, alpha_targets: ans.alpha_targets, gamma_target: ans.gamma_target }
-            : null;
-    if (action !== null && game.submit(action, 'human').success) acted = true;
-  }
-  return acted;
-}
-
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 const UNPORTED = /NOT-PORTED|NotPorted|Unported|unported rule/;
 
@@ -116,9 +86,29 @@ test('AI vs AI: two worker seats play a local game in lockstep (floor: one AI st
     w.bind(host);
     return { seat, w, host };
   });
+  // Y6's fightSeatGate, checked at every seat submit: an activation's attack steps only by the
+  // active fighter's owner, SELECT_FIGHTER only for the seat's own unit.
+  const violations: string[] = [];
+  let fighterSteps = 0;
+  const submit = game.submit.bind(game);
+  game.submit = (a, origin = 'local') => {
+    const seat = origin.startsWith('seat:') ? Number(origin.slice(5)) : 0;
+    const type = String(a.type ?? '');
+    if (seat > 0 && ACTIVATION_STEPS.has(type)) {
+      const owner = activeFighterOwner(game.state);
+      fighterSteps += 1;
+      if (owner > 0 && owner !== seat) violations.push(`P${seat} ${type} for P${owner}'s fighter`);
+    }
+    if (seat > 0 && type === 'SELECT_FIGHTER') {
+      const owner = Number((game.state.units as { [k: string]: { owner?: number } })[String(a.unit_id ?? '')]?.owner ?? 0);
+      if (owner > 0 && owner !== seat) violations.push(`P${seat} SELECT_FIGHTER ${String(a.unit_id)} (P${owner}'s)`);
+    }
+    return submit(a, origin);
+  };
   await settle();
   game.start();
   await play(game, () => seats.some((s) => s.w.inflight.n > 0), () => {}, 840_000);
+  assert.deepEqual(violations.slice(0, 5), [], 'no seat acts for the other seat\'s fighter');
   const reasons = seats.flatMap((s) => s.host.resyncReasons);
   const errors = seats.map((s) => s.host.info.error).filter((e) => e !== null);
   const where = `round ${String(game.state.meta?.battle_round)}, phase ${String(game.state.meta?.phase)}, seq ${game.seq}`;
@@ -127,6 +117,7 @@ test('AI vs AI: two worker seats play a local game in lockstep (floor: one AI st
   if (FULL_GAMES) {
     assert.equal(game.state.meta?.game_ended, true, `game ended (${where}; errors: ${errors.join(' / ')})`);
     assert.ok(seats.every((s) => s.host.info.applied > 50), 'both seats acted');
+    assert.ok(fighterSteps > 0, 'fight activations were played');
   } else {
     assert.ok(errors.length > 0 && errors.every((e) => UNPORTED.test(String(e))), `stopped only by an unported phase (${where}): ${errors.join(' / ')}`);
     assert.ok(Number(game.state.meta?.phase) >= Phase.COMMAND, `setup played through (${where})`);
@@ -172,10 +163,14 @@ test('human vs AI: the AI seat plays, the human acts when the game awaits them; 
     () => w.inflight.n > 0,
     () => {
       if (humanError !== null) return;
+      // the game waits on the AI (an AI seat errored or stands aside): nothing for the human
+      if (game.waitingOn() !== 1) return;
       const before = game.seq;
       try {
-        if (answerHumanSecondaryDialogs(game, human, 1)) {
-          humanActions += 1;
+        // a prompt only the human gets (their saves, a when-drawn card they answer): the dialog's first choice
+        const card = humanPrompts(game.ctx, game.state, 1);
+        if (card.length > 0) {
+          if (game.submit(card[0].action, 'human').success) humanActions += 1;
           return;
         }
         human.step();
@@ -184,9 +179,7 @@ test('human vs AI: the AI seat plays, the human acts when the game awaits them; 
         // offered action the game accepts, as a player would.
         if (game.seq === before && human.deferred.length === 0) {
           const offered = availableActions(game.ctx, game.state);
-          // The save dialog also opens on saves no phase lists as an action (a Movement-phase
-          // Fire Overwatch / Snap Shots at the human's unit): the defender gate the AI seat waits on.
-          const saves = offered.some((x) => x.type === 'APPLY_SAVES' || x.type === 'APPLY_MELEE_SAVES') || humanDefenderWindowPending(game.state, (p) => p !== 1) === 1;
+          const saves = offered.some((x) => x.type === 'APPLY_SAVES' || x.type === 'APPLY_MELEE_SAVES');
           const tries = saves ? [{ type: 'ALLOCATE_SAVES', payload: {} }, ...offered] : offered;
           for (const x of tries) if (game.submit(x, 'human').success) break;
         }
@@ -223,6 +216,6 @@ test('human vs AI: the AI seat plays, the human acts when the game awaits them; 
   // naming its owner, nothing else may.
   const errs = [host.info.error, humanError].filter((e) => e !== null);
   if (game.state.meta?.game_ended !== true) assert.ok(errs.length > 0 && errs.every((e) => UNPORTED.test(String(e))), `stopped only by an unported rule (${where}): ${errs.join(' / ')}`);
-  // every battle phase ported: at least a whole battle round, both players' turns
-  if (FULL_GAMES) assert.ok(game.state.meta?.game_ended === true || Number(game.state.meta?.battle_round ?? 0) >= 2, `a full battle round (${where}): ${errs.join(' / ')}`);
+  // every battle phase ported: the whole game, to its end
+  if (FULL_GAMES) assert.equal(game.state.meta?.game_ended, true, `the game ends (${where}): ${errs.join(' / ')}`);
 });
