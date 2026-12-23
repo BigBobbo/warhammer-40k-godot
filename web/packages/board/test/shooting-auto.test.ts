@@ -64,5 +64,45 @@ test('one weapon type confirmed: RESOLVE_WEAPON_SEQUENCE {weapon_order, fast_rol
     s.undo(s.history.length - n);
     if (seen1 && seenMany) break;
   }
-  assert.ok(seen1, 'a one-weapon shooter was found in cf_g01\'s first shooting phase');
+  assert.ok(seen1, 'a one-weapon shooter was found in cf_g01\'s shooting phase');
+});
+
+test('Fast Roll All between weapons: CONTINUE_SEQUENCE (ShootingPhase._auto_continue_next_weapon), which the engine returns as result.continuation', () => {
+  // cf_g01's second shooting phase: the Deffkilla Wartrike has three weapon types
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });
+  const shooters = availableActionsFor(s.ctx, s.state).actions.filter((x) => x.type === 'SELECT_SHOOTER').map((x) => String(x.actor_unit_id ?? x.unit_id));
+  let checked = false;
+  for (const u of shooters) {
+    const n = s.history.length;
+    run(s, { type: 'SELECT_SHOOTER', actor_unit_id: u });
+    const tgt = F.shootingTargets(s.ctx, s.state, u)[0];
+    const acts = tgt ? F.shootingAssignActions(s.ctx, s.state, u, tgt) : [];
+    if (acts.length && s.dispatchAll(acts).valid && s.dispatch({ type: 'CONFIRM_TARGETS', actor_unit_id: u }).success) {
+      const rs0 = s.state.phase_state.shooting.resolution_state ?? {};
+      const order = (rs0.assignments ?? []) as Dict[];
+      if (rs0.phase === 'awaiting_weapon_order' && new Set(order.map((x) => String(x.weapon_id))).size >= 2) {
+        let r = run(s, { type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(order), fast_roll: true } });
+        // the first weapon's saves (when it wounded), by the defender
+        for (let i = 0; i < 4 && (s.state.phase_state.shooting.pending_save_data ?? []).length > 0; i++) {
+          const sd = s.state.phase_state.shooting.pending_save_data[0];
+          r = run(s, { type: 'ALLOCATE_SAVES', player: Number(s.state.units[String(sd.target_unit_id)].owner), payload: {} });
+        }
+        const rs = s.state.phase_state.shooting.resolution_state ?? {};
+        if (rs.auto_continue === true && Number(rs.current_index) > 0 && Number(rs.current_index) < (rs.weapon_order ?? []).length) {
+          assert.deepEqual((r as Dict).result?.continuation, { type: 'CONTINUE_SEQUENCE' }, 'the engine hands the deferred continue to the caller');
+          const a = F.shootingAutoAction(s.ctx, s.state, human);
+          assert.deepEqual(a, { type: 'CONTINUE_SEQUENCE' });
+          const idx = Number(rs.current_index);
+          run(s, a!);
+          const after = s.state.phase_state.shooting.resolution_state ?? {};
+          assert.ok(Number(after.current_index ?? 0) > idx || String(s.state.phase_state.shooting.active_shooter_id ?? '') === '' || (s.state.phase_state.shooting.pending_save_data ?? []).length > 0, 'the next weapon rolled');
+          assert.equal(F.shootingAutoAction(s.ctx, entry().state, () => false), null, 'AI: nothing');
+          checked = true;
+        }
+      }
+    }
+    s.undo(s.history.length - n);
+    if (checked) break;
+  }
+  assert.ok(checked, 'a two-weapon shooter whose first weapon left a weapon to fast-roll in cf_g01\'s shooting phase');
 });
