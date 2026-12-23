@@ -62,6 +62,7 @@ import {
   unit,
   unitName,
   units,
+  stateWithApplied,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { ABILITY_NAMES, ENHANCEMENT_DETACHMENT, ENHANCEMENT_NAMES } from './names.ts';
@@ -979,9 +980,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
     let reoffer = REOFFER_WINDOWS.includes(windowId);
     if (!reoffer) {
       if (abWindowOffers === undefined) orkUnported('OrkEnhancements11e.use', `re-offer test needs OrkAbilities11e.window_offers (window ${windowId})`);
-      const after = cloneValue(state);
-      applyChanges(after, diffs);
-      reoffer = abWindowOffers({ ctx: env.ctx, state: after }, player, windowId, wctx).length > 0;
+      reoffer = abWindowOffers({ ctx: env.ctx, state: stateWithApplied(state, diffs) }, player, windowId, wctx).length > 0;
     }
     if (reoffer) followup = { type: 'ork11e_reoffer', player, window_id: windowId, ctx: wctx };
   }
