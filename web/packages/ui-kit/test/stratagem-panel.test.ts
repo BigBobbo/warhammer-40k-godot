@@ -26,7 +26,11 @@ const raw = (id: string): Step[] => JSON.parse(readFileSync(new URL(`../../../..
 function atPanel(id: string): { ctx: EngineContext; state: State } {
   const c = converted.find((x) => x.id === id)!;
   const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
-  for (const s of c.steps) assert.equal(run.step(s as never).status, 'pass', `${id} step ${String(s._i)}`);
+  // The harness now maps the panel (s_panel_* acts, played with the run-all hook): stop where the panel click is.
+  for (const s of c.steps) {
+    if (s.act.startsWith('s_panel_')) break;
+    assert.equal(run.step(s as never).status, 'pass', `${id} step ${String(s._i)}`);
+  }
   return { ctx: run.ctx, state: run.state as State };
 }
 
