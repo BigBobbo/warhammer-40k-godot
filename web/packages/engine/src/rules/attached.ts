@@ -11,6 +11,7 @@
 
 import { str as gdStr } from '../compat/format.ts';
 import { attachVersion, isContentTracked } from '../core/epoch.ts';
+import { ownedFreezeEnabled } from '../core/diff.ts';
 import { bool, get, isDict } from '../data/loadout/gd.ts';
 import type { Dict } from '../data/loadout/gd.ts';
 import { attachedCharacterIds, attachedUnitComponentIds } from '../data/loadout/index.ts';
@@ -78,11 +79,12 @@ function scanForward(units: Dict, unitId: string): string {
 // on (core/epoch attachVersion, the units object): the appliers bump the version for every write
 // that can change the unit set / order or an attachment, and nothing writes those directly on a
 // tracked state (see core/epoch.ts). A units dict with a non-array attached_characters is not
-// indexed (the scan's `.includes` is kept as is). W40K_ATTACH_INDEX_CHECK=1 checks every indexed
+// indexed (the scan's `.includes` is kept as is). W40K_ATTACH_INDEX_CHECK=1, and the strict suites'
+// freeze gate (W40K_OWNED_FREEZE=1, ownedFreezeEnabled), check every indexed
 // answer against the scan.
 interface ForwardIndex { version: number; units: Dict; rev: Map<string, string[]> | null }
 const forwardIndexes = new WeakMap<object, ForwardIndex>();
-const ATTACH_INDEX_CHECK = typeof process !== 'undefined' && process.env?.W40K_ATTACH_INDEX_CHECK === '1';
+const ATTACH_INDEX_CHECK = (typeof process !== 'undefined' && process.env?.W40K_ATTACH_INDEX_CHECK === '1') || ownedFreezeEnabled();
 
 /** The board's index, or null (not a tracked state, or not indexable: the caller scans). */
 function forwardIndex(board: Dict, units: Dict): ForwardIndex | null {
