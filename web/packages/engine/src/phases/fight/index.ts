@@ -420,6 +420,14 @@ export function fightAvailableActionsFor(ctx: EngineContext, state: State): Dict
   return fightAvailableActions(ctx, state, SPEC);
 }
 
+/**
+ * FightPhase.get_available_actions exactly as Godot builds it: without the engine-only EPIC CHALLENGE /
+ * COUNTER-OFFENSIVE offer answers (actions.ts FightAvailableOptions). The AI driver's view.
+ */
+export function fightGodotAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  return fightAvailableActions(ctx, state, SPEC, { offers: false });
+}
+
 export { FightRt, STEP_ACTIVE };
 export { combatants, endFightStatus, unfoughtEligibleUnits, consolidationObjectiveLabel } from './flow.ts';
 export * from './preview.ts';

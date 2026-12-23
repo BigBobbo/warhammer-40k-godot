@@ -18,7 +18,7 @@ import { getFactionStratagemsForPlayer } from '../../stratagems/registry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { gstr } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { isSmArmy } from '../astartes/common.ts';
+import { isSmArmy, unitNumberMemo } from '../astartes/common.ts';
 import * as GroupAction from './codex-b-action.ts';
 import * as GroupCombat from './codex-b-combat.ts';
 import type { SmCodexGroup } from './group-api.ts';
@@ -200,7 +200,8 @@ export function registerSmCodexB(codex: CodexHooks): CodexHooks {
     (env, id, idx) => (gstr(dictOr(dictOr(dictOr(env.state?.units)[id]).flags)[GroupCombat.FLAG_FOD_MODE] ?? '') === GroupCombat.FOD_MODE_DUTY ? GroupCombat.fodRoll(env.state, id, idx) : undefined),
     `${S}.fod_roll`,
   );
-  codex.register('oc_bonus', (env, u) => GroupAction.ocBonus(env.state, u), `${S}.oc_bonus`);
+  // Cached per (tracked state, epoch, unit): asked per model by every objective-control recompute (perf).
+  codex.register('oc_bonus', (env, u) => unitNumberMemo(env.state, 'smcb:oc_bonus', u, () => GroupAction.ocBonus(env.state, u)), `${S}.oc_bonus`);
   codex.register('embark_blocked', (env, u) => GroupAction.embarkBlocked(env.state, u), `${S}.embark_blocked`);
   codex.register('opponent_command_window_entries', (env, active) => opponentCommandWindowEntries(env, active), `${S}.opponent_command_window_entries`);
   codex.register('player_has_window_stratagem', (env, player, windowId) => playerHasWindowStratagem(env, player, windowId), `${S}.player_has_window_stratagem`);
