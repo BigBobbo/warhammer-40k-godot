@@ -53,7 +53,7 @@
 // NotPortedError otherwise.
 
 import { add, dist, divS, dot, f, gdFormat, gdMin, intMod, length, maxf, minf, mulS, normalized, str, sub, truthy as vTruthy, vec, veq, type V } from '@w40k/engine/compat';
-import { canMoveThrough11e, isPointInPolygonPx, polygonBoundsPx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx, type PolygonBounds } from '@w40k/engine/geometry';
+import { canMoveThrough11e, isPointInPolygonPx, isPointInPreparedPolygonPx, polygonBoundsPx, preparePolygonPx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx, type PolygonBounds } from '@w40k/engine/geometry';
 import { isTrackedState, stateEpoch } from '@w40k/engine/core';
 import { geomModel } from '@w40k/engine/missions';
 import { NotPortedError, type AiContext } from '../context.ts';
@@ -830,20 +830,20 @@ export function pathBlockedByTerrain(_c: AiContext, from: V, to: V, unitKeywords
     const packed = pp.pts;
     if (packed.length < 3) continue;
     if (pp.pipFrom(from)) {
-      if (pipMayHit(to, pp) && isPointInPolygonPx(to, packed)) return true;
+      if (pipMayHit(to, pp) && pp.pip(to)) return true;
       continue;
     }
     // lineIntersectsPolygon(from, to, packed) = some edge hit || to inside. Speed (decision-neutral):
     // the engine's segmentMissesPolygonPx proves "no edge hit" for most far segments (its comment has
     // the float32 argument); segmentTruthyHitsPolygonEdgePx = the edge loop, bit-identical.
     if (!segmentMissesPolygonPx(from, to, packed, pp.bounds) && segmentTruthyHitsPolygonEdgePx(from, to, packed)) return true;
-    if (pipMayHit(to, pp) && isPointInPolygonPx(to, packed)) return true;
+    if (pipMayHit(to, pp) && pp.pip(to)) return true;
   }
   return false;
 }
 
 /** packedFrom(polygon) with its bbox and bounds, cached per polygon object; pipFrom memoizes the last query point. */
-interface PackedPolygon { pts: V[]; minX: number; maxX: number; minY: number; maxY: number; bounds: PolygonBounds | null; pipFrom: (p: V) => boolean }
+interface PackedPolygon { pts: V[]; minX: number; maxX: number; minY: number; maxY: number; bounds: PolygonBounds | null; pip: (p: V) => boolean; pipFrom: (p: V) => boolean }
 const packedPolygonCache = new WeakMap<object, PackedPolygon>();
 function packedPolygonOf(polygon: unknown): PackedPolygon {
   const keyed = polygon !== null && typeof polygon === 'object';
@@ -857,12 +857,15 @@ function packedPolygonOf(polygon: unknown): PackedPolygon {
     const a = pts[i];
     minX = Math.min(minX, a.x); maxX = Math.max(maxX, a.x); minY = Math.min(minY, a.y); maxY = Math.max(maxY, a.y);
   }
+  // = isPointInPolygonPx(p, pts): AI1's prepared form (bit-identical; it re-checks the vertex snapshot), built once per polygon.
+  const prep = preparePolygonPx(pts);
+  const pip = (p: V): boolean => isPointInPreparedPolygonPx(p, pts, prep);
   let lastX = NaN, lastY = NaN, last = false;
   const pp: PackedPolygon = {
-    pts, minX, maxX, minY, maxY, bounds: polygonBoundsPx(pts),
+    pts, minX, maxX, minY, maxY, bounds: polygonBoundsPx(pts), pip,
     pipFrom: (p) => {
       if (!Object.is(p.x, lastX) || !Object.is(p.y, lastY)) {
-        last = pipMayHit(p, pp) && isPointInPolygonPx(p, pts);
+        last = pipMayHit(p, pp) && pip(p);
         lastX = p.x;
         lastY = p.y;
       }
