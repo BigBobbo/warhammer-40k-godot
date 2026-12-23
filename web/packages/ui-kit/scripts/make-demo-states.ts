@@ -9,11 +9,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
-import { codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
+import { bastionScenario, codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
-import { engineContextFor } from '@w40k/engine/replay';
+import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import { cloneValue, dispatch } from '@w40k/engine/core';
+import { Phase } from '@w40k/engine/state';
 import { pendingRequests } from '../src/prompt.ts';
 import { loadSource } from '../test/fixture.ts';
 
@@ -56,10 +58,31 @@ const out = [
     const s = phaseEndScenario().scenario;
     return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
   })(),
+  // IMPENETRABLE BASTION (g68 + Emperor's Chosen): END_MOVEMENT held on the faction_ac_* card with its objective picks.
+  ((): Record<string, unknown> => {
+    const s = bastionScenario().scenario;
+    return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
   // Sweeping Advance (Custodes vs Orks, R1's g68): the engine's FIGHT state at the offer point.
   ((): Record<string, unknown> => {
     const s = sweepingAdvanceScenario().scenario;
     return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
+  // A reload during the Waaagh! free advance re-roll (g03, human seat): the state right after BEGIN_ADVANCE paused
+  // (phase_state.movement._awaiting_reroll_decision), as a client gets it back from the room; the prompt comes from the state.
+  ((): Record<string, unknown> => {
+    const source = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay/g03_cvo_disruption_vs_purge_the_foe_2_4003.json.gz', import.meta.url)));
+    const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const caps = new Map<number, unknown>();
+    replaySegments(source, Phase.MOVEMENT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st)) });
+    for (const [k, s0] of [...caps].sort((x, y) => x[0] - y[0])) {
+      const a = source.steps[k + 1]?.action;
+      if (a?.type !== 'BEGIN_ADVANCE') continue;
+      const st = cloneValue(s0) as { phase_state: { movement: { _reroll_pending_data?: { free_ability?: string } } }; meta: { active_player: number } };
+      if (!dispatch(hum, st as never, a).success || st.phase_state.movement._reroll_pending_data?.free_ability !== 'Waaagh!') continue;
+      return { id: 'advance_reroll', title: 'Movement — reload during the Waaagh! free advance re-roll (g03)', step: k + 1, viewer: Number(st.meta.active_player), selectedUnitId: String(a.actor_unit_id), state: st, log: [], game: 'g03' };
+    }
+    throw new Error('g03: no BEGIN_ADVANCE paused on the Waaagh! free re-roll');
   })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));

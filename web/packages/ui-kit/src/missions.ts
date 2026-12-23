@@ -7,8 +7,10 @@
 // (the AI keeps the auto picks); the host decides who answers. "Pick on board" (Godot's board-pick
 // banner) is the board's (Z2); these prompts carry each option's unit in `highlight`.
 import type { Action, EngineContext } from '@w40k/engine/core';
+import { cloneValue, Tx } from '@w40k/engine/core';
+import { initializeSecondariesForGame } from '@w40k/engine/missions';
 import { getPendingCondemnChoice11e, getPendingRelicSetup11e } from '@w40k/engine/missions/primary';
-import { beaconEligibleUnits, pendingGuardChoice } from '@w40k/engine/missions/secondary';
+import { beaconEligibleUnits, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
 import { Phase } from '@w40k/engine/state';
 import { engineAccepts } from './forms.ts';
 import type { Dict, State } from './model.ts';
@@ -214,4 +216,116 @@ export function missionRequests(ctx: EngineContext, state: State): DecisionReque
   if (phase !== Phase.COMMAND) return [];
   const p = Number(state.meta?.active_player ?? 0);
   return [condemnRequest(ctx, state, p), relicSetupRequest(ctx, state, p), guardsRequest(ctx, state, p)].filter((r): r is DecisionRequest => r !== null);
+}
+
+// ── FixedMissionSelectionDialog (new-game setup) ─────────────────────────
+
+/** FixedMissionSelectionDialog._get_timing_display. */
+function timingDisplay(timing: string): string {
+  switch (timing) {
+    case 'end_of_your_turn':
+      return 'End of your turn';
+    case 'end_of_either_turn':
+      return 'End of either turn';
+    case 'end_of_opponent_turn':
+      return "End of opponent's turn";
+    case 'while_active':
+      return 'While active';
+  }
+  return timing;
+}
+
+/** FixedMissionSelectionDialog._add_mission_row detail: the fixed-mode VP awards | timing | description. */
+function fixedMissionDetail(m: Dict): string {
+  const scoring = (isDictLike(m.scoring_11e) ? m.scoring_11e : isDictLike(m.scoring) ? m.scoring : {}) as Dict;
+  const parts: string[] = [];
+  for (const c of (Array.isArray(scoring.conditions) ? scoring.conditions : []) as Dict[]) {
+    if (String(c.mode ?? '') === 'tactical') continue;
+    let part = `${Number(c.vp ?? 0)}VP`;
+    if (c.per_count === true) {
+      part = `${Number(c.vp ?? 0)}VP each`;
+      if (Number(c.vp_max ?? 0) > 0) part += ` (max ${Number(c.vp_max)})`;
+    }
+    if (c.cumulative === true) part = `+${part}`;
+    parts.push(part);
+  }
+  return `${parts.join(', ')}  |  ${timingDisplay(String(scoring.when ?? ''))}  |  ${String(m.description ?? '')}`;
+}
+
+const isDictLike = (v: unknown): v is Dict => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The host action FixedMissionSelectionDialog's "Confirm Selection" makes (MainMenu._on_fixed_missions_selected); no engine action — fold it into the game config with withFixedMissions. */
+export interface SelectFixedMissions extends Action {
+  type: 'SELECT_FIXED_MISSIONS';
+  player: number;
+  mission_ids: string[];
+}
+
+/** MainMenu P2-85: the game config with `player`'s secondaries in Fixed mode on `ids` (read by initializeSecondariesForGame). */
+export function withFixedMissions(config: Dict, player: number, ids: readonly string[]): Dict {
+  return { ...config, [`player${player}_secondary_mode`]: 'fixed', [`player${player}_fixed_missions`]: [...ids] };
+}
+
+/** MainMenu._update_fixed_button_text: "<A> + <B>" once two are chosen, else "Select Missions...". */
+export function fixedMissionsButtonText(ctx: EngineContext, ids: readonly string[]): string {
+  if (ids.length !== 2) return 'Select Missions...';
+  const cards = secondaryCards(ctx as never);
+  return ids.map((id) => String(cards.getMissionById(id).name ?? id)).join(' + ');
+}
+
+/**
+ * FixedMissionSelectionDialog (40k/dialogs, MainMenu "Select Missions..."): the 11e fixed-eligible
+ * secondaries grouped by category (sorted), by card number within one; exactly two; "Confirm
+ * Selection" -> SELECT_FIXED_MISSIONS, "Cancel" closes. With the new-game `state` (armies loaded)
+ * the pick is judged by the engine: initializeSecondariesForGame on a copy with the config applied.
+ */
+export function fixedMissionsRequest(ctx: EngineContext, player: number, state?: State, selected: readonly string[] = []): DecisionRequest {
+  const cards = secondaryCards(ctx as never);
+  const byCat = new Map<string, Dict[]>();
+  for (const id of cards.getFixedEligible11e()) {
+    const m = cards.getMissionById(id) as Dict;
+    if (Object.keys(m).length === 0) continue;
+    const cat = String(m.category ?? 'Other');
+    byCat.set(cat, [...(byCat.get(cat) ?? []), m]);
+  }
+  const mk = (ids: readonly string[]): SelectFixedMissions => ({ type: 'SELECT_FIXED_MISSIONS', player, mission_ids: [...ids] });
+  const options: PromptOption[] = [];
+  for (const cat of [...byCat.keys()].sort()) {
+    for (const m of byCat.get(cat)!.sort((a, b) => Number(a.number ?? 0) - Number(b.number ?? 0))) {
+      options.push({ id: String(m.id), label: String(m.name ?? 'Unknown'), detail: fixedMissionDetail(m), group: cat, action: mk([String(m.id)]) });
+    }
+  }
+  const engineOk = (ids: readonly string[]): boolean => {
+    if (state === undefined) return true;
+    const s = cloneValue(state) as State;
+    const meta = (s.meta ?? (s.meta = {})) as Dict;
+    meta.game_config = withFixedMissions(isDictLike(meta.game_config) ? meta.game_config : {}, player, ids);
+    return initializeSecondariesForGame(ctx, s, new Tx(s))[String(player)]?.success === true;
+  };
+  return {
+    key: `fixed-missions:${player}`,
+    dialog: 'FixedMissionSelectionDialog',
+    variant: 'multi',
+    player,
+    grouped: true,
+    title: `Select Fixed Secondary Missions - Player ${player}`,
+    body: 'FIXED SECONDARY MISSIONS\nSelect exactly 2 secondary missions. These will remain active for the entire battle\nand can be scored multiple times (up to 20VP per mission).',
+    options,
+    pick: {
+      min: 2,
+      max: 2,
+      selected,
+      submitLabel: 'Confirm Selection',
+      submit: (ids) => mk(ids),
+      // _update_status: "Select 2 missions (n/2 selected)" until two are ticked ("Ready: A + B").
+      problem: (ids) => (ids.length === 2 ? null : `Select 2 missions (${ids.length}/2 selected)`),
+      valid: (ids) => ids.length === 2 && ids[0] !== ids[1] && engineOk(ids),
+    },
+    decline: { id: 'cancel', label: 'Cancel', tone: 'decline', action: { type: '__UI_CANCEL__' } },
+  };
+}
+
+/** _update_status's ready line for two picks: "Ready: <A> + <B>". */
+export function fixedMissionsStatus(ctx: EngineContext, ids: readonly string[]): string {
+  return ids.length === 2 ? `Ready: ${fixedMissionsButtonText(ctx, ids)}` : `Select 2 missions (${ids.length}/2 selected)`;
 }

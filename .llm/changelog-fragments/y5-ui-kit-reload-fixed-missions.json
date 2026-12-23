@@ -1,0 +1,7 @@
+{
+  "summary": "Web game prompts: a pending advance re-roll survives a page reload; fixed secondary mission picker",
+  "changes": [
+    "Reloading the page while an advance re-roll (including the free Waaagh! re-roll) is waiting now shows the Re-roll / Keep Roll prompt again",
+    "New Select Fixed Secondary Missions picker (11e fixed-eligible cards by category, exactly two) for the web new-game setup"
+  ]
+}

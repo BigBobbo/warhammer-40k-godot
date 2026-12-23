@@ -46,7 +46,7 @@ export const DIALOGS: readonly DialogSpec[] = [
   { id: 'EndFightConfirmationDialog', variant: 'confirm', title: 'End Fight phase?', use: ['END_FIGHT'], decline: [], source: 'FightPhase p.74 pass with eligible units left' },
   { id: 'EpicChallengeDialog', variant: 'choose', title: 'Epic Challenge', use: ['USE_EPIC_CHALLENGE'], decline: ['DECLINE_EPIC_CHALLENGE'], source: 'FightPhase core stratagem offer' },
   { id: 'FireOverwatchDialog', variant: 'choose', title: 'Fire Overwatch', use: ['USE_FIRE_OVERWATCH'], decline: ['DECLINE_FIRE_OVERWATCH'], source: 'Movement / Charge core stratagem offer' },
-  { id: 'FixedMissionSelectionDialog', variant: 'multi', title: 'Choose 2 fixed secondaries', use: ['SELECT_FIXED_MISSIONS'], decline: [], source: 'new-game setup (fixed secondary mode)' },
+  { id: 'FixedMissionSelectionDialog', variant: 'multi', title: 'Select Fixed Secondary Missions', use: ['SELECT_FIXED_MISSIONS'], decline: [], source: 'new-game setup (MainMenu Fixed mode, missions.ts fixedMissionsRequest): a host action folded into the game config (withFixedMissions), not an engine action' },
   { id: 'GrenadeResultDialog', variant: 'dice', title: 'Grenade result', use: [], decline: [], source: 'ShootingPhase GRENADE result (acknowledge)' },
   { id: 'GrenadeTargetDialog', variant: 'choose', title: 'Grenade', use: ['USE_GRENADE_STRATAGEM'], decline: [], source: 'ShootingPhase GRENADE stratagem' },
   { id: 'HereBeLootDialog', variant: 'choose', title: 'Here Be Loot', use: ['SELECT_LOOT_OBJECTIVE'], decline: [], source: 'Ork detachment rule (objective pick)' },
@@ -94,10 +94,10 @@ export interface ScriptDialogSpec {
 
 export const SCRIPT_DIALOGS: readonly ScriptDialogSpec[] = [
   { id: 'CharacterAttachDialog', variant: 'multi', builder: 'characterAttachRequest', note: 'ATTACH_CHARACTER_DEPLOYMENT (COMPOSITE_DEPLOY attach_data)' },
-  { id: 'DeploymentTransportDialog', variant: 'choose', builder: null, note: 'unused in Godot: no script loads it (DeploymentTransportUI does the job)' },
+  { id: 'DeploymentTransportDialog', variant: 'choose', builder: null, note: 'unused in Godot: no script loads it, nor DeploymentTransportUI; deployment embarks go through TransportEmbarkDialog (DeploymentController._show_transport_embark_dialog)' },
   { id: 'DisembarkDialog', variant: 'confirm', builder: 'disembarkRequest', note: 'DISEMBARK_UNIT; the board places the models (CONFIRM_DISEMBARK)' },
   { id: 'FiringDeckDialog', variant: 'multi', builder: 'firingDeckRequest', note: 'FIRING_DECK_SELECT from the engine firing-deck setup' },
-  { id: 'FormationsDeclarationDialog', variant: 'choose', builder: 'formationsRequest', note: 'the FORMATIONS phase offers' },
+  { id: 'FormationsDeclarationDialog', variant: 'assign', builder: 'formationsRequest', note: 'the FORMATIONS phase offers' },
   { id: 'GameOverDialog', variant: 'confirm', builder: 'gameOverRequest', note: 'meta.game_ended / winner; host returns to its menu' },
   { id: 'NextWeaponDialog', variant: 'dice', builder: 'requestFromResult', note: 'sequential_pause: CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT' },
   { id: 'SaveLoadDialog', variant: 'panel', builder: 'mountSaveLoad', note: 'host storage; no engine action' },

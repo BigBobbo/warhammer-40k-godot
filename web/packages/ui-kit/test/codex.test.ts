@@ -11,13 +11,14 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action } from '@w40k/engine/core';
 import { astartesDoctrines } from '@w40k/engine/codex';
 import { Phase } from '@w40k/engine/state';
-import { CODEX_PROMPTS, codexFormationOptions, custodesStepRoute } from '../src/codex/index.ts';
+import { CODEX_PROMPTS, codexFormationOptions, codexOfferOptions, custodesStepRoute } from '../src/codex/index.ts';
 import { SPLIT_GROUP } from '../src/codex/space-wolves.ts';
+import { isCustodesCard } from '../src/codex/custodes.ts';
 import { formationsRequest } from '../src/forms.ts';
 import { mountPrompt, offerCostText, pendingRequests, windowRequest } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
-import { G28, G11, codexScenarios, fightStatesKatahAssist, humanContext, phaseEndScenario, recordedStates, sweepingAdvanceScenario, withDetachments } from './codex-scenarios.ts';
+import { G28, G11, bastionScenario, codexScenarios, fightStatesKatahAssist, humanContext, phaseEndScenario, recordedStates, sweepingAdvanceScenario, withDetachments } from './codex-scenarios.ts';
 import { stateHash } from '@w40k/engine/replay';
 import type { Scenario } from './scenarios.ts';
 
@@ -381,4 +382,44 @@ test("cus_phase_end (g68): END_SHOOTING for a human seat holds on the Custodes p
   guard = 0;
   while (windowRequest(st2) !== null && guard++ < 4) assert.equal(dispatch(human, st2, windowRequest(st2)!.decline!.action).success, true);
   assert.equal(st2.meta.phase, Phase.CHARGE);
+});
+
+test("cus_bastion (g68 + Emperor's Chosen, END_MOVEMENT): IMPENETRABLE BASTION (faction_ac_*) asks for the objective (Main.gd:16420-16446) and sends it as context.secondary_id; the engine secures that objective", () => {
+  const { human, scenario: sc } = bastionScenario();
+  const offer = (sc.state.phase_state.base._window_pending.offers as Dict[]).find((o) => /^faction_ac_.*impenetrable_bastion$/.test(String(o.stratagem_id)))!;
+  assert.ok(offer, 'the IMPENETRABLE BASTION offer');
+  const targets = (offer.targets ?? []) as Dict[];
+  const picks = targets.flatMap((t) => (((t.secondary as Dict).options ?? []) as Dict[]).map((o) => [String(t.unit_id), String(o.id)]));
+  assert.ok(picks.length >= 1 && targets.every((t) => (t.secondary as Dict).kind === 'objective'), 'every target carries its objective pick');
+  const req = windowRequest(sc.state)!;
+  const rows = req.options.filter((o) => o.action.stratagem_id === offer.stratagem_id);
+  assert.deepEqual(rows.map((o) => [String(o.action.target_unit_id), String((o.action.context as Dict | undefined)?.secondary_id)]), picks, 'one row per unit × objective, the objective in context.secondary_id');
+  for (const o of rows) {
+    const t = targets.find((x) => x.unit_id === o.action.target_unit_id)!;
+    assert.equal(o.detail, (t.secondary as Dict).prompt, 'the pick prompt is the row detail');
+    assert.match(o.label, / → /, 'the row names the objective');
+  }
+  const { el, actions } = mounted(sc, req);
+  assert.match(el.textContent ?? '', /HOME 1|CENTER/);
+  const btn = buttons(el).find((b) => (b.textContent ?? '').includes(rows[0].label));
+  assert.ok(btn, 'the first row is a button');
+  btn.click();
+  assert.deepEqual(actions[0].context, { secondary_id: picks[0][1] });
+  const st = cloneValue(sc.state) as State;
+  const r = dispatch(human, st, actions[0]);
+  assert.equal(r.success, true, r.error);
+  assert.equal(st.units[picks[0][0]].flags.cus11e_impenetrable_bastion, picks[0][1], 'the chosen objective is the one secured');
+});
+
+test('Custodes cards: cus11e_* / faction_ac_* expand a target\'s secondary pick; other cards and pick-less targets stay the core card', () => {
+  assert.ok(isCustodesCard('faction_ac_emperor’s_chosen_impenetrable_bastion') && isCustodesCard('cus11e_katah_rendax') && !isCustodesCard('fire_overwatch_11e') && !isCustodesCard('faction_ork_kult_of_speed_dakkastorm'));
+  const { scenario: sc } = bastionScenario();
+  const offer = (sc.state.phase_state.base._window_pending.offers as Dict[])[0];
+  const target = { unit_id: 'U_X', secondary: { kind: 'objective', prompt: 'pick', options: [{ id: 'obj_a', label: 'A' }, { id: 'obj_b', label: 'B' }] } };
+  const made: string[] = [];
+  const make = (_v: string, label: string, sec?: Dict) => { made.push(`${label}|${String(sec?.id ?? '')}`); return { id: label, label, action: { type: 'X' } }; };
+  const args = { state: sc.state, player: 1, windowId: 'phase_end', offer, target, group: 'g', base: 'Unit', make };
+  assert.equal(codexOfferOptions(args)?.length, 2, 'two objectives, two rows');
+  assert.deepEqual(made, ['Unit → A|obj_a', 'Unit → B|obj_b']);
+  assert.equal(codexOfferOptions({ ...args, target: { unit_id: 'U_X' } }), null, 'no secondary: the core card');
 });
