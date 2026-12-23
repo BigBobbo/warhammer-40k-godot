@@ -901,6 +901,7 @@ export class BoardUI {
    * the move waits for it.
    */
   routeStepUnit(unitId: string): boolean {
+    if (this.session.phase === F.Phase.MOVEMENT) return this.#beginOnSelect(unitId);
     if (this.session.phase !== F.Phase.FIGHT || this.#move) return false;
     const kind = this.#dragKind(unitId);
     if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
@@ -913,6 +914,26 @@ export class BoardUI {
     // only where the phase takes it (the 11e Pile In / Consolidate step): otherwise the move starts at once
     if (!this.session.validate(route as Dict).valid) return false;
     if (!this.run(route as Dict)) return false;
+    return F.pendingWindow(this.state) !== null;
+  }
+
+  /**
+   * MovementController._on_unit_selected (MovementController.gd:1323): selecting a unit with no move in progress sends
+   * BEGIN_NORMAL_MOVE at once, so a unit_selected_to_move window it opens (Custodes CALISTUS on a readied unit) is
+   * answered before the drag. The board folds BEGIN into the drag instead, which would pause on that window, so it
+   * sends BEGIN on selection only when BEGIN opens a window. true: a window is open, so the move waits for it.
+   */
+  #beginOnSelect(unitId: string): boolean {
+    if (this.#move || !unitId) return false;
+    const st = this.state;
+    if (F.pendingWindow(st)) return false;
+    if (F.movementReactiveMove(st) || F.activeMove(st, unitId) || st.units?.[unitId]?.embarked_in) return false;
+    if (this.#dragKind(unitId) !== 'move') return false;
+    if (this.session.seat && this.session.seat !== Number(st.units?.[unitId]?.owner ?? 0)) return false;
+    const begin: Dict = { type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId };
+    const t = this.session.trialState?.([begin]);
+    if (!t?.verdict.valid || !F.pendingWindow(t.state as Dict)) return false;
+    if (!this.run(begin)) return false;
     return F.pendingWindow(this.state) !== null;
   }
 

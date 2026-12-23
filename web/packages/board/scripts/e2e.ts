@@ -1032,12 +1032,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Phase 5: the Ork / Custodes window cards the recorded games offer most (sweep of 24 Ork/Custodes recordings'
   // ai_window_decisions), each from a real click: select the unit, press its step (the window opens on it), click the
-  // card. Godot saves; each card's effect flag checked on the unit.
+  // card. Godot saves; each card's effect flag checked on the unit. unit_selected_to_move: selecting the unit is the step
+  // (MovementController._on_unit_selected sends BEGIN_NORMAL_MOVE on selection), so press 'SELECT' only selects it.
   for (const c of [
-    { name: 'CALISTUS ka\'tah (unit_selected_to_move)', save: 'cus11e_c5_active', phase: 7, unit: 'U_SHIELD_CAPTAIN_A', press: 'BEGIN_NORMAL_MOVE', sid: 'cus11e_katah_calistus', flag: /calistus/i },
+    { name: 'CALISTUS ka\'tah (unit_selected_to_move)', save: 'cus11e_c5_active', phase: 7, unit: 'U_SHIELD_CAPTAIN_A', press: 'SELECT', sid: 'cus11e_katah_calistus', flag: /calistus/i },
     { name: 'SALVUS ka\'tah (unit_selected_to_shoot)', save: 'cus11e_c5_active', phase: 8, unit: 'U_SHIELD_CAPTAIN_A', press: 'SELECT_SHOOTER', sid: 'cus11e_katah_salvus', flag: /salvus/i },
     { name: 'KAPTARIS ka\'tah (fight_phase_start)', save: 'cus11e_c3_custodes_active', phase: 10, unit: 'U_SHIELD_CAPTAIN_A', press: '', sid: 'cus11e_katah_kaptaris', flag: /kaptaris/i },
-    { name: 'GET BACK IN DA RACE (unit_selected_to_move)', save: 'ork11e_ab_move', phase: 7, unit: 'U_DEFFKILLA_WARTRIKE_A', press: 'BEGIN_NORMAL_MOVE', sid: 'ork11e_ab_get_back_in_da_race', flag: /riled/i },
+    { name: 'GET BACK IN DA RACE (unit_selected_to_move)', save: 'ork11e_ab_move', phase: 7, unit: 'U_DEFFKILLA_WARTRIKE_A', press: 'SELECT', sid: 'ork11e_ab_get_back_in_da_race', flag: /riled/i },
   ]) {
     await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -1045,7 +1046,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
     if (c.press) {
       await clickUnit(c.unit);
-      await press(c.press, c.unit);
+      if (c.press !== 'SELECT') await press(c.press, c.unit);
     }
     const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.unit}"]`);
     const n = await card.count();
@@ -1059,6 +1060,34 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const r = await page.evaluate((u: string) => { const s = (window as any).__board; const h = s.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(s.session.state.units[u].flags ?? {}), err: s.ui.error ?? '' }; }, affected);
     check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.unit && r.err === '' && c.flag.test(r.flags) && !c.flag.test(f0),
       `${c.name}: a click uses it${affected !== c.unit ? ` (on ${affected})` : ` on ${c.unit}`} (flags now ${(r.flags.match(c.flag) ?? [''])[0]})`);
+  }
+
+  // Z4-1 (Custodes web play-test): a readied unit dragged straight away. Godot sends BEGIN_NORMAL_MOVE on selection, so
+  // the unit_selected_to_move window (CALISTUS) opens on the press, before any drag; answered, the drag moves the unit.
+  {
+    const U = 'U_SHIELD_CAPTAIN_A';
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    const a = await screenOf(U);
+    const b = await screenOf(U, 0, -80);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    const s1 = await page.evaluate((u: string) => { const { session, F } = (window as any).__board; const h = session.history.slice(); return { types: h.map((x: any) => x.action.type), w: F.pendingWindow(session.state), am: !!F.activeMove(session.state, u), ghost: document.querySelector('#board svg g.ghost')?.getAttribute('data-reason') ?? '' }; }, U);
+    const newTypes = s1.types.slice(n0);
+    check(newTypes.length === 1 && newTypes[0] === 'BEGIN_NORMAL_MOVE' && s1.w?.windowId && JSON.stringify(s1.w).includes('cus11e_katah_calistus') && !/decide on a stratagem/.test(s1.ghost),
+      `Z4-1: pressing a readied unit sends BEGIN_NORMAL_MOVE first (Godot order) and opens its window with CALISTUS (${newTypes.join(',')}; window ${s1.w?.windowId ?? 'none'})`);
+    check(await has(`#window button[data-ui="use-window"][data-stratagem="cus11e_katah_calistus"][data-target="${U}"]`), 'Z4-1: the CALISTUS card is shown before the drag');
+    await page.screenshot({ path: join(out, `board-z4-1-calistus-on-press${SFX}.png`), fullPage: true });
+    await page.locator(`#window button[data-ui="use-window"][data-stratagem="cus11e_katah_calistus"][data-target="${U}"]`).first().click();
+    const y0 = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models[0].position.y, U);
+    await drag(U, 0, -80);
+    const s2 = await page.evaluate((u: string) => { const { session } = (window as any).__board; const h = session.history; return { last: h[h.length - 1].action.type, y: session.state.units[u].models[0].position.y, moved: !!session.state.units[u].flags?.moved, err: (window as any).__board.ui.error ?? '' }; }, U);
+    check(s2.last === 'CONFIRM_UNIT_MOVE' && Math.abs(s2.y - (y0 - 80)) < 0.5 && s2.err === '', `Z4-1: after CALISTUS the drag moves ${U} 2" (${y0} -> ${s2.y}, last ${s2.last})`);
+    await page.screenshot({ path: join(out, `board-z4-1-moved${SFX}.png`), fullPage: true });
   }
 
   // Phase 5: sweep batch 2 — cards whose window opens deeper in a phase. Setup (not under test): an in-page driver plays the
