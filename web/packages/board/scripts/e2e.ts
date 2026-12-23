@@ -854,6 +854,72 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `${c.name}: a click uses it${affected !== c.unit ? ` (on ${affected})` : ` on ${c.unit}`} (flags now ${(r.flags.match(c.flag) ?? [''])[0]})`);
   }
 
+  // Phase 5: sweep batch 2 — cards whose window opens deeper in a phase. Setup (not under test): an in-page driver plays the
+  // phase (other windows declined) until the step that opens the card's window is offered; that step is then a real
+  // click (the unit selected, its button pressed), then the card.
+  for (const c of [
+    { name: 'CONSERVAI ka\'tah (command_phase_main)', save: 'cus11e_c5_active', phase: 6, det: '', trigger: 'END_COMMAND', unit: '', sid: 'cus11e_katah_conservai', target: 'U_ALLARUS_CUSTODIANS_A', flag: /conservai/i },
+    { name: 'RENDAX ka\'tah (unit_selected_to_fight)', save: 'cus11e_c7_fight', phase: 10, det: '', trigger: 'SELECT_FIGHTER', unit: 'U_SC_JETBIKE_A', sid: 'cus11e_katah_rendax', target: 'U_SC_JETBIKE_A', flag: /rendax/i },
+    { name: 'DAKKASTORM (Kult of Speed, unit_selected_to_shoot)', save: 'ork11e_orks_active', phase: 8, det: '1:Kult of Speed', trigger: 'SELECT_SHOOTER', unit: 'U_DAKKAJET_A', sid: 'faction_ork_kult_of_speed_dakkastorm', target: 'U_DAKKAJET_A', flag: null },
+    { name: 'ROKKIT CHARGE (unit_selected_to_fight)', save: 'ork11e_ab_fight', phase: 10, det: '', trigger: 'SELECT_FIGHTER', unit: 'U_STORMBOYZ_A', sid: 'ork11e_ab_rokkit_charge', target: 'U_STORMBOYZ_A', flag: null },
+    { name: 'FULL THROTTLE (battle_shock_step_start)', save: 'ork11e_ab_command', phase: 6, det: '', trigger: 'BATTLE_SHOCK_TEST', unit: 'U_BIG_MEK_IN_MEGA_ARMOUR_A', sid: 'ork11e_ab_full_throttle', target: 'U_WAZDAKKA_GUTSMEK_A', flag: null },
+    { name: 'ON GILDED WINGS (fight_phase_end)', save: 'ork11e_orks_active', phase: 10, det: '', trigger: 'END_CONSOLIDATION', unit: '', sid: 'cus11e_rule_on_gilded_wings', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
+  ]) {
+    await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0${c.det ? `&detachments=${encodeURIComponent(c.det)}` : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const drive = (trig: string, unit: string): Promise<any> => page.evaluate(([trig, unit, sid]: string[]) => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const ph = Number(s.state.meta.phase);
+      const answered = new WeakSet<object>();
+      const order = ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'APPLY_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'BATTLE_SHOCK_TEST', 'END_CONSOLIDATION', 'END_COMMAND', 'END_FIGHT'];
+      for (let i = 0; i < 200; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes(sid)) return { ok: true, early: true, i };
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const co = ui.decisions.find((d: any) => d.kind === 'counter_offensive' && !answered.has(d));
+        if (co) { answered.add(co); ui.run({ type: 'DECLINE_COUNTER_OFFENSIVE', player: co.player }); continue; }
+        if (Number(s.state.meta.phase) !== ph) return { ok: false, i, why: 'phase over' };
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === trig && (!unit || (a.unit_id ?? a.actor_unit_id) === unit))) return { ok: true, i };
+        const a = order.filter((t) => t !== trig).map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) return { ok: false, i, av: av.map((x: any) => x.type) };
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          if (f.targets.length === 0) { ui.run({ type: 'PILE_IN', unit_id: f.fighter, actor_unit_id: f.fighter, movements: {} }); continue; }
+          const ws = F.meleeWeaponIds(s.ctx, s.state, f.fighter);
+          f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })));
+          continue;
+        }
+        if (a.type === 'APPLY_MELEE_SAVES' || a.type === 'APPLY_SAVES') { const pv = F.savesPreview(s.ctx, s.state, 1); ui.run(pv ? F.manualSavesAction(pv, pv.batches.map(() => null)) : { type: 'ALLOCATE_SAVES', payload: {} }); continue; }
+        if (!ui.run(a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a))) return { ok: false, i, err: ui.error };
+      }
+      return { ok: false };
+    }, [trig, unit, c.sid]);
+    const reached = await drive(c.trigger, c.unit);
+    check(reached.ok === true, `${c.name}: setup reached ${c.trigger}${c.unit ? ` for ${c.unit}` : ''} (${JSON.stringify(reached)})`);
+    if (!reached.ok) continue;
+    if (!reached.early) {
+      if (c.unit) { await clickUnit(c.unit); await press(c.trigger, c.unit); } else await press(c.trigger);
+      // windows the step opens before the card's are declined (setup)
+      await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
+      // the window may come later in the step (fight_phase_end: after both players' consolidations) — setup plays on
+      if (!(await page.evaluate((sid: string) => JSON.stringify((window as any).__board.F.pendingWindow((window as any).__board.session.state) ?? {}).includes(sid), c.sid))) await drive('', '');
+    }
+    const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.target}"]`);
+    const n = await card.count();
+    check(n >= 1, `${c.name}: the card is offered on ${c.target}${c.unit || c.trigger ? ` after ${c.trigger}` : ''}`);
+    if (n === 0) continue;
+    if (c.sid === 'cus11e_rule_on_gilded_wings') await page.screenshot({ path: join(out, `board-p5-gilded-wings${SFX}.png`), fullPage: true });
+    const affected = (await card.first().getAttribute('data-secondary')) || c.target;
+    const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u]?.flags ?? {}), affected);
+    await card.first().click();
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(b.session.state.units[u]?.flags ?? {}), err: b.ui.error ?? '' }; }, affected);
+    const effect = c.flag ? c.flag.test(r.flags) && !c.flag.test(f0) : r.flags !== f0;
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.target && r.err === '' && effect,
+      `${c.name}: a click uses it on ${affected} (its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''})`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
