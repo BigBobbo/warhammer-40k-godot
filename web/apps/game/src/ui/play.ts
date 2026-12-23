@@ -249,6 +249,9 @@ export class PlayScreen {
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     (this.mounted.ui as unknown as { aiSeats: readonly number[] }).aiSeats = AI_SEATS[this.cfg.mode];
+    // Settings > Terrain cover labels (Godot SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay; Z4 parity
+    // #12): the board's cover shields (a board without the switch ignores it)
+    (this.mounted.ui as unknown as { setCoverLabels?(on: boolean): void }).setCoverLabels?.(this.d.settings.coverLabels);
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if (this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
     // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the

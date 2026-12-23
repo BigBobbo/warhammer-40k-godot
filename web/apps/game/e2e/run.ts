@@ -164,6 +164,13 @@ try {
   await ready(d);
   await d.click('#btn-settings');
   check((await d.inputValue('#set-relay')) === relayUrl && (await d.inputValue('#set-timer')) === '90', 'settings persist across a reload');
+  // Settings > Terrain cover labels (Godot Settings > Visual; Z4 parity #12): on for the hot-seat game below
+  await d.check('#set-cover');
+  await d.click('#btn-save-settings');
+  await d.reload();
+  await ready(d);
+  await d.click('#btn-settings');
+  check(await d.isChecked('#set-cover'), 'settings: Terrain cover labels is kept');
   await shot(d, 'desktop-2-settings');
   await d.click('#btn-back');
 
@@ -174,6 +181,8 @@ try {
   await d.click('#btn-start');
   await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
   check(true, 'hot-seat game started: board mounted inside the HUD');
+  const shields = await d.locator('#board-host svg g.cover-shields g.cover-shield').count();
+  check(shields > 0, `hot-seat: Terrain cover labels on -> ${shields} cover shields on the board`);
   await d.waitForFunction(() => Number(document.getElementById('net-strip')?.dataset.seq) >= 1, null, { timeout: 30000 });
   // Battle Formations: P1's FormationsDeclarationDialog (a leader attached by a dropdown pick, Confirm Formations)
   const f1 = await declareFormations(d, 'desktop-3a-formations');

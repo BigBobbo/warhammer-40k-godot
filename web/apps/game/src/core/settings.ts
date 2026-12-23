@@ -16,6 +16,8 @@ export interface Settings {
   hotseatHandoff: boolean;
   /** Show the sync hash / seq strip (debugging). */
   showNetDebug: boolean;
+  /** Godot SettingsService.show_terrain_cover_labels (Settings > Visual > Terrain Cover Labels): the board's cover shields. */
+  coverLabels: boolean;
   /** The last version whose What's New was shown. */
   lastSeenVersion: string;
   /** The last new-game picks. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   turnTimerS: 90,
   hotseatHandoff: true,
   showNetDebug: false,
+  coverLabels: false,
   lastSeenVersion: '',
   newGame: {
     armies: { 1: 'adeptus_custodes', 2: 'orks' },
@@ -77,6 +80,7 @@ export function normalizeSettings(raw: unknown): Settings {
     turnTimerS: int(r.turnTimerS, d.turnTimerS, 0, 3600),
     hotseatHandoff: bool(r.hotseatHandoff, d.hotseatHandoff),
     showNetDebug: bool(r.showNetDebug, d.showNetDebug),
+    coverLabels: bool(r.coverLabels, d.coverLabels),
     lastSeenVersion: str(r.lastSeenVersion, d.lastSeenVersion, 40),
     newGame: {
       armies: { 1: str(ar[1], d.newGame.armies[1]), 2: str(ar[2], d.newGame.armies[2]) },

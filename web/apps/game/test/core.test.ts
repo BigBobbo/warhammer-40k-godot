@@ -37,6 +37,9 @@ test('settings: defaults on first run, round trip, field-by-field repair of a da
   assert.equal(fixed.turnTimerS, 0, 'clamped');
   assert.equal(fixed.relayUrl, '', 'only ws(s) URLs');
   assert.equal(fixed.hotseatHandoff, true);
+  assert.equal(DEFAULT_SETTINGS.coverLabels, false, 'Terrain cover labels: off by default (Godot SettingsService)');
+  assert.equal(normalizeSettings({ coverLabels: 'on' }).coverLabels, false, 'a bad value: the default');
+  assert.equal(normalizeSettings({ coverLabels: true }).coverLabels, true);
   assert.equal(fixed.newGame.mode, 'hotseat');
   assert.equal(fixed.newGame.seed, 1);
   assert.deepEqual(fixed.newGame.armies, { 1: 'orks', 2: DEFAULT_SETTINGS.newGame.armies[2] });

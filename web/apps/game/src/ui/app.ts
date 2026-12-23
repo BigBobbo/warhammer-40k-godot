@@ -254,6 +254,7 @@ export class App {
         <label>Turn timer (seconds, 0 = off; online games you host) <input id="set-timer" type="number" min="0" max="3600" value="${s.turnTimerS}"></label>
         <label><input id="set-handoff" type="checkbox"${s.hotseatHandoff ? ' checked' : ''}> Hot-seat: cover the board between players</label>
         <label>Relay server (blank = this site) <input id="set-relay" placeholder="wss://…" value="${esc(s.relayUrl)}"></label>
+        <label><input id="set-cover" type="checkbox"${s.coverLabels ? ' checked' : ''}> Terrain cover labels (cover shields on the board)</label>
         <label><input id="set-debug" type="checkbox"${s.showNetDebug ? ' checked' : ''}> Show sync details (seq, state hash)</label>
         <div class="buttons"><button id="btn-save-settings" class="primary">Save</button> <button id="btn-back">Back</button></div>
         <p id="settings-status"></p>
@@ -261,7 +262,7 @@ export class App {
     const $ = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
     $('btn-back').addEventListener('click', () => this.menu());
     $('btn-save-settings').addEventListener('click', () => {
-      this.settings = { ...this.settings, playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), hotseatHandoff: $('set-handoff').checked, relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked };
+      this.settings = { ...this.settings, playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), hotseatHandoff: $('set-handoff').checked, relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked, coverLabels: $('set-cover').checked };
       this.save();
       this.settings = loadSettings(localStorage);
       $('settings-status').textContent = 'Saved.';
