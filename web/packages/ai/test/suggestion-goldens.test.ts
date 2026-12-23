@@ -183,13 +183,7 @@ function play(id: string, c: Case): { rows: Array<{ row: Row; hash: number; hash
  * @w40k/ai, with its owner); when the engine is fixed it passes, this test fails, and the entry
  * is removed.
  */
-const EXPECTED_FAIL: Record<string, { row: number; what: RegExp; cause: string }> = {
-  stratagem_window: {
-    row: 0,
-    what: /decision/,
-    cause: 'engine codex/custodes/abilities.ts windowOffers ignores ctx.settings.offersSuppressed (Godot CustodesAbilities.window_offers :869 returns no offers when ScenarioRunner suppresses them), so a Custodes datasheet-ability phase_start window opens ahead of Godot\'s fight_phase_start window',
-  },
-};
+const EXPECTED_FAIL: Record<string, { row: number; what: RegExp; cause: string }> = {};
 
 for (const [id, c] of Object.entries(GOLDENS.cases)) {
   test(`suggestion golden: ${id} (${c.source})`, () => {
