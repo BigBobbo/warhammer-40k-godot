@@ -13,6 +13,7 @@ import { chargeAvailableActions } from '@w40k/engine/phases/charge';
 import { scoringAvailableActions } from '@w40k/engine/phases/scoring';
 import { commandAvailableActions } from '@w40k/engine/phases/command';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
+import { phaseActionLabel } from './endphase.ts';
 import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
 
@@ -88,7 +89,8 @@ export function phaseBarView(model: UiModel): PhaseBarView {
     steps: TURN_PHASES.map(([p, label], i) => ({ phase: p, label, state: idx < 0 ? 'next' : i < idx ? 'done' : i === idx ? 'current' : 'next' })),
     players: [1, 2].map((p) => ({ player: p, cp: Number(s.players?.[String(p)]?.cp ?? 0), vp: Number(s.players?.[String(p)]?.vp ?? 0), faction: String(s.factions?.[String(p)]?.name ?? '') })),
     endAction: end === null ? null : ({ ...end, player: Number(end.player ?? active) } as Action),
-    endLabel: end === null ? '' : String(end.description ?? titleCase(String(end.type))),
+    // Main._get_phase_action_label: "End Shooting Phase", "End Turn", "Finish Pile Ins", "Pass (Unable to Fight)".
+    endLabel: end === null ? '' : phaseActionLabel(s, end as Action),
   };
 }
 

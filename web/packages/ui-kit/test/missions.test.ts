@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
-import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch, endOfFrame, startPhase } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
@@ -230,4 +230,238 @@ test('CardActionDialog, multi (g12 Booby Trap): the engine\'s default picks star
   assert.equal(got()[0].type, 'RESOLVE_CARD_ACTION');
   assert.match(el.querySelector('[data-uk-submit="pick"]')!.textContent ?? '', /Confirm Selection/);
   accepted(ctx, state, got()[0]);
+});
+
+test('FixedMissionSelectionDialog (MainMenu "Select Missions..."): the 11e fixed-eligible cards by category, exactly two, judged by the engine on the new-game state; Confirm folds into the config initializeSecondariesForGame reads', async () => {
+  const { fixedMissionsRequest, fixedMissionsButtonText, fixedMissionsStatus, withFixedMissions } = await import('../src/missions.ts');
+  const { initializeSecondariesForGame } = await import('@w40k/engine/missions');
+  const { Tx } = await import('@w40k/engine/core');
+  const { secondaryState } = await import('@w40k/engine/missions/secondary');
+  const source = loadSource(G03);
+  const ctx = humanCtx(source);
+  const state = cloneValue(source.initialState) as State;
+  const req = fixedMissionsRequest(ctx, 2, state);
+  assert.equal(req.title, 'Select Fixed Secondary Missions - Player 2');
+  assert.equal(req.dialog, 'FixedMissionSelectionDialog');
+  // _build_ui: categories sorted, cards by number within one.
+  assert.deepEqual(req.options.map((o) => `${o.group}/${o.id}`), ['Battlefield Supremacy/engage_on_all_fronts', 'Purge the Enemy/assassination', 'Purge the Enemy/bring_it_down', 'Purge the Enemy/a_grievous_blow']);
+  // _add_mission_row: fixed-mode awards only (the tactical condition is skipped), timing, description.
+  assert.equal(req.options.find((o) => o.id === 'assassination')!.detail, '3VP each, +1VP each  |  End of either turn  |  Destroy enemy CHARACTER models.');
+  assert.equal(fixedMissionsButtonText(ctx, []), 'Select Missions...');
+  assert.equal(fixedMissionsStatus(ctx, ['assassination']), 'Select 2 missions (1/2 selected)');
+  // The engine judges: two distinct fixed-eligible cards only.
+  assert.equal(req.pick!.valid!(['assassination', 'bring_it_down']), true);
+  assert.equal(req.pick!.valid!(['assassination', 'assassination']), false, 'the same card twice');
+  assert.equal(req.pick!.valid!(['assassination', 'behind_enemy_lines']), false, 'a card that is not fixed-eligible in 11e');
+
+  const { el, sent } = mount(ctx, state, req);
+  assert.deepEqual([...el.querySelectorAll('.uk-pick-group')].map((h) => h.textContent), ['Battlefield Supremacy', 'Purge the Enemy']);
+  const box = (id: string): HTMLInputElement => el.querySelector(`input[value="${id}"]`) as HTMLInputElement;
+  const confirm = el.querySelector('[data-uk-submit="pick"]')!;
+  assert.equal(confirm.textContent, 'Confirm Selection');
+  box('assassination').checked = true;
+  click(confirm);
+  assert.equal(el.querySelector('[data-uk-problem]')!.textContent, 'Select 2 missions (1/2 selected)');
+  assert.equal(sent().length, 0, 'one pick: nothing sent');
+  box('bring_it_down').checked = true;
+  click(confirm);
+  assert.deepEqual(sent(), [{ type: 'SELECT_FIXED_MISSIONS', player: 2, mission_ids: ['assassination', 'bring_it_down'] }]);
+  const ids = (sent()[0] as unknown as { mission_ids: string[] }).mission_ids;
+  assert.equal(fixedMissionsButtonText(ctx, ids), 'Assassination + Bring it Down');
+  assert.equal(fixedMissionsStatus(ctx, ids), 'Ready: Assassination + Bring it Down');
+
+  // MainMenu -> initializeSecondariesForGame: player 2 starts in Fixed mode on the two cards.
+  const s = cloneValue(state) as State;
+  s.meta.game_config = withFixedMissions((s.meta.game_config ?? {}) as never, 2, ids);
+  const r = initializeSecondariesForGame(ctx, s, new Tx(s));
+  assert.deepEqual(r['2'], { success: true });
+  const sm = secondaryState(s).player_state['2'] as unknown as { mode: string; active: Array<{ id: string }> };
+  assert.equal(sm.mode, 'fixed');
+  assert.deepEqual(sm.active.map((m) => m.id), ['assassination', 'bring_it_down']);
+  // Cancel closes without a choice.
+  click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') ?? null);
+  assert.equal(sent().at(-1)!.type, '__UI_CANCEL__');
+});
+
+/**
+ * The Scoring states a human seat sees: each Scoring phase's state before its first recorded action, turn still
+ * open (Godot's own, through the engine's segment replay). With `setup`, the state is re-entered as a loaded save (startPhase: ScoringPhase.onEnter)
+ * with the active player's game_config type HUMAN, so the met Tactical cards are offered as Score-or-Hold instead
+ * of Godot's AI auto-scoring (isHumanPlayer11e); `setup` says what else it changes at its call.
+ */
+function scoringStates(source: ReplaySource, ctx: EngineContext, setup?: (s: State) => boolean): State[] {
+  // The state right before each recorded Scoring action, while the turn is still open (END_SCORING not yet in).
+  const firsts = new Map<string, State>();
+  replaySegments(source, Phase.SCORING, {
+    assistUnportedEntry: true,
+    beforeAction: (st) => {
+      if (Number(st.meta.phase) !== Phase.SCORING || st.phase_state?.scoring?._turn_ended === true) return;
+      const key = `${st.meta.battle_round}:${st.meta.active_player}`;
+      if (!firsts.has(key)) firsts.set(key, cloneValue(st) as State);
+    },
+  });
+  const out: State[] = [];
+  for (const s0 of firsts.values()) {
+    const s = cloneValue(s0) as State;
+    // The state a host waits on: its frame has ended (deferred completions run); a Scoring phase that completes
+    // on its own (nothing to ask) is not one.
+    endOfFrame(ctx, s);
+    if (Number(s.meta.phase) !== Phase.SCORING) continue;
+    if (setup !== undefined) {
+      const p = Number(s.meta.active_player);
+      s.meta.game_config = { ...(s.meta.game_config ?? {}), [`player${p}_type`]: 'HUMAN' };
+      if (!setup(s)) continue;
+      startPhase(ctx, s);
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+test('MissionDiscardDialog (end of turn, human seat): Godot\'s Score / Hold toggles sent at once, Discard (+1 CP) sends DISCARD_SECONDARY then END_SCORING, End Turn sends END_SCORING; every answer is accepted', async () => {
+  const { missionDiscardRequest } = await import('../src/missions.ts');
+  let held = 0;
+  let discards = 0;
+  let plain = 0;
+  // The recordings never end a turn with a met Tactical card (the cards pile up), so the score-or-hold pass adds
+  // TEST SETUP: one enemy unit (a real one, its owner) recorded as destroyed this turn when the active player holds
+  // No Prisoners (enemy_units_destroyed_this_turn) — ScoringPhase.onEnter (startPhase) then offers it.
+  const killed = (s: State): boolean => {
+    const p = Number(s.meta.active_player);
+    const ps = s.secondary_missions?.player_state?.[String(p)];
+    if (!(ps?.active ?? []).some((m: State) => m.id === 'no_prisoners')) return false;
+    const enemy = Object.values(s.units as State).find((u) => Number((u as State).owner) !== p) as State;
+    s.secondary_missions.units_destroyed_this_turn = [...(s.secondary_missions.units_destroyed_this_turn ?? []), { unit_id: enemy.id, owner: Number(enemy.owner) }];
+    return true;
+  };
+  const sets: Array<{ path: string; setup?: (s: State) => boolean }> = [{ path: G03 }, { path: CF_G02 }, { path: G03, setup: killed }];
+  for (const { path, setup } of sets) {
+    const source = loadSource(path);
+    const ctx = humanCtx(source);
+    for (const s of scoringStates(source, ctx, setup)) {
+      const req = missionDiscardRequest(ctx, s);
+      if (req === null) continue;
+      const player = Number(s.meta.active_player);
+      assert.equal(req.player, player);
+      assert.equal(pendingRequests(ctx, s).find((r) => r.dialog === 'MissionDiscardDialog')?.title, req.title, 'pendingRequests raises this request');
+      const pend = req.options.filter((o) => o.id.startsWith('score:'));
+      if (pend.length > 0) {
+        assert.equal(req.title, 'Score or Hold Secondary Missions');
+        assert.match(req.body!, /^SCORE, HOLD OR DISCARD\?\nMissions you achieved can be scored now \(then discarded\) or HELD to score later\.\n/);
+        assert.equal(req.decline!.label, 'End Turn');
+        // Score is on (pressed) by default; Hold is the clickable side: it is accepted and flips the card.
+        const score = pend[0];
+        const id = score.id.slice('score:'.length);
+        const hold = req.options.find((o) => o.id === `hold:${id}`)!;
+        assert.deepEqual([score.label.startsWith('Score '), score.disabled, hold.label, hold.disabled], [true, true, 'Hold', false]);
+        const h = accepted(ctx, s, hold.action);
+        const again = missionDiscardRequest(ctx, h)!;
+        assert.deepEqual([again.options.find((o) => o.id === `score:${id}`)!.disabled, again.options.find((o) => o.id === `hold:${id}`)!.disabled], [false, true], 'after Hold: Score is the clickable side');
+        // Ending the turn with the card held keeps it active and unscored.
+        const vp0 = Number(h.players[String(player)].vp ?? 0);
+        const e = accepted(ctx, h, again.decline!.action);
+        assert.ok(Number(e.players[String(player)].vp ?? 0) >= vp0);
+        held++;
+      } else {
+        assert.equal(req.title, 'Discard a Secondary Mission?');
+        assert.match(req.body!, /^DISCARD FOR CP\?\nYou may discard one Secondary Mission/);
+        assert.equal(req.decline!.label, 'End Turn Without Discarding');
+        plain++;
+      }
+      // Each unlocked Discard: DISCARD_SECONDARY then END_SCORING, both accepted; +1 CP unless capped.
+      for (const d of req.options.filter((o) => o.id.startsWith('discard:') && !o.disabled)) {
+        assert.deepEqual(d.then!.map((x) => x.type), ['END_SCORING']);
+        const cp0 = Number(s.players[String(player)].cp);
+        const after = accepted(ctx, s, d.action);
+        assert.equal(Number(after.players[String(player)].cp) - cp0, d.label === 'Discard (+1 CP)' ? 1 : 0, `${d.label} (${setup ? 'score-or-hold setup' : 'recorded'}, round ${s.meta.battle_round}, P${player})`);
+        accepted(ctx, after, d.then![0]);
+        discards++;
+      }
+      accepted(ctx, s, req.decline!.action);
+    }
+  }
+  assert.ok(held > 0 && plain > 0 && discards > 0, `score-or-hold ${held}, discard-only ${plain}, discards ${discards}`);
+});
+
+test('MissionDiscardDialog in the page: Discard sends DISCARD_SECONDARY then END_SCORING in one click; a locked card keeps its Discard disabled with the reason', async () => {
+  const { missionDiscardRequest } = await import('../src/missions.ts');
+  const source = loadSource(G03);
+  const ctx = humanCtx(source);
+  const s = scoringStates(source, ctx).find((x) => missionDiscardRequest(ctx, x)?.options.some((o) => o.id.startsWith('discard:') && !o.disabled))!;
+  const req = missionDiscardRequest(ctx, s)!;
+  const { el, sent } = mount(ctx, s, req);
+  const btn = [...el.querySelectorAll('[data-uk-action]')].find((b) => /^Discard \(/.test(b.textContent ?? '') && !b.hasAttribute('disabled'))!;
+  click(btn);
+  assert.deepEqual(sent().map((a) => a.type), ['DISCARD_SECONDARY', 'END_SCORING']);
+  // TEST SETUP (not a recorded state): the first card marked as scored this turn, which
+  // SecondaryMissionManager.can_voluntarily_discard refuses; the dialog shows it locked with that reason.
+  const locked = cloneValue(s) as State;
+  locked.secondary_missions.player_state[String(locked.meta.active_player)].active[0].vp_scored_this_turn = 2;
+  const lr = missionDiscardRequest(ctx, locked)!;
+  const d0 = lr.options.find((o) => o.id === 'discard:0')!;
+  assert.equal(d0.disabled, true);
+  assert.equal(d0.detail, 'Already scored 2 VP this turn — an achieved card cannot be discarded for CP');
+  const m2 = mount(ctx, locked, lr);
+  const b0 = [...m2.el.querySelectorAll('[data-uk-action]')].find((b) => b.getAttribute('title') === d0.detail)!;
+  assert.ok(b0.hasAttribute('disabled'));
+  click(b0);
+  assert.equal(m2.sent().length, 0, 'a locked Discard sends nothing');
+});
+
+test('SecondaryMissionReviewDialog (cf_g01 Command draws, human seat): Godot\'s title/texts, "Replace this mission (1 CP)" per drawn card (accepted, 1 CP), a free Continue; no CP: the info line and Continue only; after a replacement: "Mission replaced!" with Continue', async () => {
+  const { secondaryReviewRequest } = await import('../src/missions.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const source = loadSource();
+  const ctx = humanCtx(source);
+  const states: State[] = [];
+  replaySegments(source, Phase.COMMAND, { assistUnportedEntry: true, atHashPoint: (st) => void states.push(cloneValue(st) as State) });
+  let paid = 0;
+  let broke = 0;
+  let after = 0;
+  for (const s of states) {
+    const req = secondaryReviewRequest(ctx, s);
+    if (req === null) continue;
+    const p = Number(s.meta.active_player);
+    assert.equal(req.title, `Secondary Missions Drawn - Player ${p} (${String(s.factions[String(p)].name)})`);
+    assert.match(req.body!, /^NEW SECONDARY MISSIONS\nYour secondary objectives for this turn\n.+ — Scored: /);
+    assert.deepEqual([req.decline!.label, req.decline!.action.type], ['Continue', '__UI_CANCEL__'], 'keeping the cards is free');
+    const cp = Number(s.players[String(p)].cp);
+    if (cp < 1) {
+      assert.match(req.body!, new RegExp(`\\nNot enough CP to replace a mission \\(need 1 CP, have ${cp}\\)$`));
+      assert.equal(req.options.length, 0);
+      broke++;
+      continue;
+    }
+    assert.match(req.body!, /\nYou may spend 1 CP to replace one mission \(it returns to your deck\)\.\nYou have \d+ CP \| Deck: \d+ cards remaining$/);
+    assert.ok(req.options.length >= 1 && req.options.every((o) => o.label === 'Replace this mission (1 CP)' && o.action.type === 'REPLACE_SECONDARY_MISSION'));
+    for (const o of req.options) {
+      const st = accepted(ctx, s, o.action);
+      assert.equal(Number(st.players[String(p)].cp), cp - 1, '1 CP');
+      // The review stays open on the new cards, unless the new card asks something first (its own prompt then).
+      const view = requestFromResult(st, o.action, { success: true }, ctx);
+      if (view === null) assert.notEqual(pendingRequests(ctx, st)[0]?.dialog, 'SecondaryMissionReviewDialog');
+      else {
+        assert.match(view.body!, /\nMission replaced! Review your new mission above\.$/);
+        assert.deepEqual([view.options.length, view.decline!.label], [0, 'Continue']);
+        after++;
+      }
+      paid++;
+    }
+  }
+  assert.ok(paid > 0 && broke > 0 && after > 0, `replace ${paid}, no-CP ${broke}, after-replace ${after}`);
+
+  // In the HUD: the review is the first prompt; Continue sends nothing and it stays closed (Godot clears the drawn list).
+  const s = states.find((x) => (secondaryReviewRequest(ctx, x)?.options.length ?? 0) > 0)!;
+  const w = new Window();
+  const host = w.document.createElement('div') as unknown as HTMLElement;
+  w.document.body.appendChild(host as never);
+  const sent: Action[] = [];
+  const hud = mountHud(host, { ctx, state: s, viewer: Number(s.meta.active_player) }, { onAction: (a) => sent.push(a) });
+  assert.equal(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog');
+  click([...hud.panels.prompt.el.querySelectorAll('.uk-prompt-foot [data-uk-action]')].find((b) => b.textContent === 'Continue') ?? null);
+  assert.equal(sent.length, 0);
+  assert.notEqual(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog');
+  hud.update({ ctx, state: s, viewer: Number(s.meta.active_player) });
+  assert.notEqual(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog', 'still dismissed after an update');
+  hud.destroy();
 });
