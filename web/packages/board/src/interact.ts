@@ -617,6 +617,7 @@ export class BoardUI {
    * USE_WINDOW_STRATAGEM -> DECLINE_TANK_SHOCK -> COMPLETE_UNIT_CHARGE).
    */
   #pendingComplete = '';
+  #completeQueued = false;
 
   /** 'now': COMPLETE_UNIT_CHARGE may be sent; 'wait': a window / decision is pending; 'drop': the charge is no longer open. */
   #chargeCompleteReady(): 'now' | 'wait' | 'drop' {
@@ -2182,7 +2183,15 @@ export class BoardUI {
     const { board } = this.opts;
     // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
-    this.#completeChargeIfReady();
+    // deferred: a host may call render() while it is still delivering a result (an in-process room broadcasting to
+    // its other seats); sending COMPLETE_UNIT_CHARGE from inside that call reorders the room's messages (Z3's online e2e)
+    if (this.#pendingComplete !== '' && !this.#completeQueued) {
+      this.#completeQueued = true;
+      queueMicrotask(() => {
+        this.#completeQueued = false;
+        this.#completeChargeIfReady();
+      });
+    }
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
