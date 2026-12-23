@@ -72,3 +72,6 @@ export function registerOrks(codex: CodexHooks): CodexHooks {
   registerOrkArmyRules(codex);
   return codex;
 }
+
+// Taktikal Know-wotz split (ORK11E_SPLIT_UNIT, Z1): the deployment prompt's candidates (board, Z2).
+export { ORK11E_SPLIT_UNIT, splitBlockReason, splitCandidates } from './split.ts';

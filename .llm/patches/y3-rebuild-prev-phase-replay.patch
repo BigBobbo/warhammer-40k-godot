@@ -1,0 +1,51 @@
+diff --git a/web/packages/engine/src/replay/segments.ts b/web/packages/engine/src/replay/segments.ts
+index 1db3d020a..be3da2616 100644
+--- a/web/packages/engine/src/replay/segments.ts
++++ b/web/packages/engine/src/replay/segments.ts
+@@ -423,6 +423,46 @@ function revertEntryWrites(afterL: State, beforeL: State, step: ReplayStep): Sta
+  * replay (SegmentReport.leavingLocal) and the sim's Godot roots (@w40k/sim godot.ts).
+  */
+ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions = {}, beforeL?: State): { phaseState: unknown | null; stop: ReplayStop | null } {
++  // First the way the leaving phase's own segment replays: enter it by completing the phase before
++  // it from Godot's state before its entry step, with that segment's context (seed counter and AI
++  // window decisions before the step). That runs what the post-entry state cannot: a 2.0.0
++  // completion Godot never recorded (the Heroic Intervention move that ends the Charge phase,
++  // inferred as the segment does), the draws made as the previous phase ends, and the entry's
++  // windows answered once (Z3: g11 / g21 / g24 / g68). Otherwise the post-entry rebuild below.
++  const viaCompletion = rebuildByCompletion(source, L, prevStep, beforeL ?? stateBefore(source, L), opts);
++  if (viaCompletion !== null) return viaCompletion;
++  return rebuildFromAfterEntry(source, L, prevStep, afterL, opts, beforeL);
++}
++
++/** rebuildLeavingPhaseState's first attempt (see there): null when it does not reach prevStep exactly. */
++function rebuildByCompletion(source: ReplaySource, L: number, prevStep: number, beforeL: State | null, opts: SegmentOptions): { phaseState: unknown | null; stop: ReplayStop | null } | null {
++  const steps = source.steps;
++  if (beforeL === null || L < 1 || L + 1 > prevStep) return null;
++  const fromPhase = Number(steps[L].phase);
++  const entry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(beforeL.meta?.phase ?? steps[L - 1].phase), rngCounter: steps[L - 1].rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
++  const ctx = (opts.ctxFor ?? segmentContext)(source, entry);
++  const state = cloneValue(beforeL);
++  const report = newReport(source, 'engine');
++  let cut: State['phase_state'] | null = null;
++  const atHash = opts.atHashPoint;
++  const warmOpts: ReplayOptions = {
++    beforeAction: opts.beforeAction,
++    checkExtendedHash: opts.checkExtendedHash,
++    atHashPoint: (s: State, st: ReplayStep) => {
++      atHash?.(s, st);
++      if (st.step === prevStep) cut = cloneValue(s.phase_state ?? null);
++    },
++  };
++  try {
++    drive({ source, ctx, mode: 'engine', playback: null, opts: warmOpts, report, state, start: L, end: prevStep, entry: 'complete' });
++  } catch {
++    return null;
++  }
++  if (report.status !== 'complete' || cut === null || Number(state.meta?.phase) !== fromPhase) return null;
++  return { phaseState: cloneValue(cut), stop: null };
++}
++
++function rebuildFromAfterEntry(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions, beforeL?: State): { phaseState: unknown | null; stop: ReplayStop | null } {
+   const steps = source.steps;
+   const fromPhase = Number(steps[L].phase);
+   // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
