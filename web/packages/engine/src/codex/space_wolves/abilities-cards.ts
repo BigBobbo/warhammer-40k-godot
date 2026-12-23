@@ -74,6 +74,7 @@ import {
   has,
   isMv,
   isSwUnit,
+  gameLog,
   logInfo,
   phaseKey,
   phaseUseDiff,
@@ -491,7 +492,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   const logText = gstr(res.log ?? '');
   if (logText !== '') {
     logInfo(env, `SWAbilities11e: ${logText}`);
-    logInfo(env, logText);
+    gameLog(env, player, logText); // _event_log (:1653)
   }
   const out: Dict = { success: true, diffs, stratagem_name: display(slug), cp_cost: 0 };
   let followup = dictOr(res.followup);

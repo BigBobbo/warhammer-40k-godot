@@ -1,9 +1,7 @@
-// The Custodes Game Log entries (CustodesCommon.game_log -> GameEventLog.add_player_entry): every recorded
-// Custodes window use of R1's g28 / g68 dispatched on Godot's own state before it, with Godot's seed counter and AI
-// window decisions there. Each ka'tah use writes its "Martial Ka'tah: <unit> uses <KA'TAH> — ..." entry
-// (CustodesKatah.gd:493) and each ability use with a log text its entry (CustodesAbilities.gd:1141-1143), as a
-// game_log event of the dispatch for the acting player — and the debug log keeps its one line per use, unchanged
-// (every action of the two games is dispatched on Godot's state before it; the AI answers the windows inside).
+// The codex Game Log entries (CustodesCommon .game_log -> GameEventLog.add_player_entry): every recorded
+// action of R1's games dispatched on Godot's own state before it, with Godot's seed counter and AI window decisions
+// there (the AI answers the windows inside the dispatch). Each debug line that Godot pairs with a game_log has its
+// {type: 'game_log', player, text} event in that dispatch's events, and the debug line itself is unchanged.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,13 +16,15 @@ import { engineContextFor } from '../src/replay/engine-context.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 
 type O = { [k: string]: any };
-const GAMES = ['replay-astartes/g28_wvc_disruption_vs_purge_the_foe_1_4028.json.gz', 'replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz'];
+type GameLog = { player: number; text: string };
+/** A debug line's Game Log entry: {player?, text} (player null: the line names none — any player) or null when the line has none. */
+type Rule = (line: string) => { player: number | null; text: string } | null;
 
-test("Custodes ka'tah / ability window uses write their Game Log entry (a game_log event of the dispatch), the debug line unchanged", () => {
-  let katah = 0;
-  let abilities = 0;
+/** Dispatch every recorded action of `games`; for each debug line a rule maps to an entry, the entry is required. */
+function survey(games: string[], rules: Rule[]): { failures: string[]; matched: number[] } {
   const failures: string[] = [];
-  for (const rel of GAMES) {
+  const matched = rules.map(() => 0);
+  for (const rel of games) {
     const url = new URL(`./fixtures/${rel}`, import.meta.url);
     const name = rel.split('/').pop()!;
     const src = fromBundle(JSON.parse(gunzipSync(readFileSync(url)).toString()), name);
@@ -46,22 +46,14 @@ test("Custodes ka'tah / ability window uses write their Game Log entry (a game_l
           r = null;
         }
         if (r !== null) {
-          const key = `${name}#${s.actionIndex} ${String(a.type)}`;
-          const logs = r.events.filter((e) => e.type === 'game_log') as Array<{ player: number; text: string }>;
-          const has = (player: number, text: string): boolean => logs.some((e) => e.player === player && e.text === text);
+          const logs = r.events.filter((e) => e.type === 'game_log') as unknown as GameLog[];
           for (const l of lines) {
-            // CustodesKatah.gd:492-493: log_info("[CustodesKatah] P%d <msg> (<window>, <n> diff(s))") + game_log(player, msg)
-            const k = /^\[CustodesKatah\] P(\d) ((?:Master of Ka'tahs: .+ is readied\. )?Martial Ka'tah: .+ uses .+ — .+) \([a-z_]+, \d+ diff\(s\)\)$/.exec(l);
-            if (k !== null) {
-              katah++;
-              if (!has(Number(k[1]), k[2])) failures.push(`${key}: no Game Log entry for P${k[1]} "${k[2]}"`);
-            }
-            // CustodesAbilities.gd:1141-1143: log_info("CustodesAbilities: <log>") + _event_log(player, log)
-            const ab = /^CustodesAbilities: (.+)$/.exec(l);
-            if (ab !== null && !/^(window .* — ability offers|phase .* expired|Swift Ruin — |Assault Dropship — )/.test(ab[1])) {
-              abilities++;
-              if (!logs.some((e) => e.text === ab[1])) failures.push(`${key}: no Game Log entry for "${ab[1]}"`);
-            }
+            rules.forEach((rule, i) => {
+              const want = rule(l);
+              if (want === null) return;
+              matched[i]++;
+              if (!logs.some((e) => e.text === want.text && (want.player === null || e.player === want.player))) failures.push(`${name}#${s.actionIndex} ${String(a.type)}: no Game Log entry ${JSON.stringify(want)}`);
+            });
           }
         }
       }
@@ -70,7 +62,23 @@ test("Custodes ka'tah / ability window uses write their Game Log entry (a game_l
       prev = s;
     }
   }
-  console.log(`Custodes Game Log: ${katah} ka'tah uses, ${abilities} ability uses with a log text`);
+  return { failures, matched };
+}
+
+test("Custodes: ka'tah and ability window uses write their Game Log entry, the debug line unchanged (g28, g68)", () => {
+  const { failures, matched } = survey(['replay-astartes/g28_wvc_disruption_vs_purge_the_foe_1_4028.json.gz', 'replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz'], [
+    // CustodesKatah.gd:492-493: log_info("[CustodesKatah] P%d <msg> (<window>, <n> diff(s))") + game_log(player, msg)
+    (l) => {
+      const k = /^\[CustodesKatah\] P(\d) ((?:Master of Ka'tahs: .+ is readied\. )?Martial Ka'tah: .+ uses .+ — .+) \([a-z_]+, \d+ diff\(s\)\)$/.exec(l);
+      return k === null ? null : { player: Number(k[1]), text: k[2] };
+    },
+    // CustodesAbilities.gd:1141-1143: log_info("CustodesAbilities: <log>") + _event_log(player, log)
+    (l) => {
+      const ab = /^CustodesAbilities: (.+)$/.exec(l);
+      return ab === null || /^(window .* — ability offers|phase .* expired|Swift Ruin — |Assault Dropship — )/.test(ab[1]) ? null : { player: null, text: ab[1] };
+    },
+  ]);
+  console.log(`Custodes Game Log: ${matched[0]} ka'tah uses, ${matched[1]} ability uses with a log text`);
   assert.deepEqual(failures, []);
-  assert.ok(katah >= 5, `ka'tah uses checked: ${katah}`);
+  assert.ok(matched[0] >= 5, `ka'tah uses checked: ${matched[0]}`);
 });
