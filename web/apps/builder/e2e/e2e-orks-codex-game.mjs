@@ -254,6 +254,8 @@ try {
   check('the relay lists the saved army', (listed.armies ?? []).some((a) => a.army_name === ARMY_NAME), JSON.stringify(listed));
 
   // --- 2. game half: the web game app ---------------------------------------------
+  // apps/game installs window.__game only in dev or with VITE_W40K_TEST_HOOK=1 (AI4 be38c4e7b): this build reads it.
+  process.env.VITE_W40K_TEST_HOOK = '1';
   const { build, preview: vitePreview } = await import('vite');
   const configFile = join(web, 'apps', 'game', 'vite.config.mjs');
   const outDir = join(web, '.build', 'game-e2e-cloud');
