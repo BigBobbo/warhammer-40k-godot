@@ -3233,6 +3233,67 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-parity-6-b2b${SFX}.png`), fullPage: true });
   }
 
+  // parity #12: the player toggles (Godot Main.gd:15451-15526 A aura rings + RangeCircle.gd; Main.gd:15531-15583 G 1"
+  // grid; ThreatOverlay.gd:240-660 Tab-held threat view, a Shooting tap still cycling the shooter; LineOfSightManager +
+  // LineOfSightVisual.gd:40-165 X-held LoS probe; TerrainCoverOverlay.gd:100-220 cover shields, a setting)
+  {
+    await page.goto(`${url}?save=custodes_lions_pretrigger&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const centre = await page.evaluate(() => { const r = document.querySelector('#board svg')!.getBoundingClientRect(); document.querySelector('#board')!.scrollIntoView({ block: 'start' }); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.mouse.move(centre.x, centre.y);
+    await page.keyboard.press('a');
+    const auras = await page.locator('#board svg g.aura-rings g.aura-ring').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-ability') + ':' + g.getAttribute('data-inches')));
+    const auraUnder = await page.evaluate(() => { const g = document.querySelector('#board svg g.aura-rings'); const u = document.querySelector('#board svg g.unit'); return !!g && !!u && !!(g.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    check(auras.length === 3 && auras.includes('Captain-General:6') && auras.includes('Lord of Deceit (Aura):12') && auraUnder, `parity #12: A shows the pulsing aura rings under the tokens (${auras.join(', ')})`);
+    await page.screenshot({ path: join(out, `board-parity-12-aura${SFX}.png`), fullPage: true });
+    await page.keyboard.press('a');
+    check((await page.locator('#board svg g.aura-rings').count()) === 0, 'parity #12: A again hides them');
+    await page.keyboard.press('g');
+    const grid = page.locator('#board svg g.tactical-grid');
+    check((await grid.count()) === 1 && (await grid.locator('line').count()) === 106 && (await grid.locator('text.ruler').count()) === 18, 'parity #12: G shows the 1" grid (6" majors, edge rulers)');
+    await page.screenshot({ path: join(out, `board-parity-12-grid${SFX}.png`), fullPage: true });
+    await page.keyboard.press('g');
+    check((await grid.count()) === 0, 'parity #12: G again hides it');
+    // Tab held (not the Shooting phase): the threat view at once, off on the key-up
+    await page.keyboard.down('Tab');
+    const tv = page.locator('#board svg g.threat-overlay');
+    const viewer = Number((await tv.getAttribute('data-viewer')) ?? 0);
+    const kinds = await tv.locator('g.threat-ring').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-kind')));
+    check((await tv.count()) === 1 && viewer > 0 && kinds.includes('shoot') && kinds.includes('charge'), `parity #12: Tab held paints the enemies' shooting (yellow) + charge (red, dashed) reach for P${viewer} (${kinds.length} rings)`);
+    await page.screenshot({ path: join(out, `board-parity-12-threat${SFX}.png`), fullPage: true });
+    await page.keyboard.up('Tab');
+    check((await tv.count()) === 0, 'parity #12: released, the threat view goes');
+    // X held: every model that can see the cursor; the probe follows the cursor
+    await page.keyboard.down('x');
+    const probe = page.locator('#board svg g.los-probe');
+    const vis = Number((await probe.getAttribute('data-visible')) ?? -1);
+    const lines = await probe.locator('g.probe-line').count();
+    const x0 = await probe.getAttribute('data-x');
+    await page.screenshot({ path: join(out, `board-parity-12-los-probe${SFX}.png`), fullPage: true });
+    await page.mouse.move(centre.x + 60, centre.y + 40, { steps: 4 });
+    const x1 = await probe.getAttribute('data-x');
+    check(vis > 0 && lines === vis && x1 !== x0, `parity #12: X held probes the cursor — ${vis} model(s) see it, and it follows the cursor (${x0} -> ${x1})`);
+    await page.keyboard.up('x');
+    check((await probe.count()) === 0, 'parity #12: released, the probe goes');
+    // cover shields (Settings > Visual > Terrain Cover Labels: a setting, no key)
+    await page.evaluate(() => (window as any).__board.ui.setCoverLabels(true));
+    const shields = await page.locator('#board svg g.cover-shields g.cover-shield').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-cover')));
+    check(shields.length > 0 && shields.every((c) => c === '+1' || c === '+2' || c === 'LB'), `parity #12: the cover shields on ${shields.length} terrain pieces (${[...new Set(shields)].join(' / ')})`);
+    await page.screenshot({ path: join(out, `board-parity-12-cover${SFX}.png`), fullPage: true });
+    await page.evaluate(() => (window as any).__board.ui.setCoverLabels(false));
+    // the Shooting phase: a Tab TAP still cycles the shooter (on the key-up), a HOLD shows the threat view instead
+    await live('live=shooting');
+    const shooterOf = (): Promise<string> => page.evaluate(() => String((window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? ''));
+    const s0 = await shooterOf();
+    await page.keyboard.press('Tab');
+    const s1 = await shooterOf();
+    check(s1 !== '' && s1 !== s0 && (await tv.count()) === 0, `parity #12: in the Shooting phase a Tab tap cycles the shooter (${s0 || 'none'} -> ${s1}), no threat view`);
+    await page.keyboard.down('Tab');
+    await page.waitForSelector('#board svg g.threat-overlay', { timeout: 3000 });
+    await page.keyboard.up('Tab');
+    check((await shooterOf()) === s1 && (await tv.count()) === 0, 'parity #12: a Tab hold (> 0.2 s) shows the threat view and does not cycle');
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
