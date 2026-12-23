@@ -15,7 +15,7 @@ import { liveSessionFromRecipe } from '../src/setup.ts';
 import { availableActionsFor } from '../src/actions.ts';
 import { engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 function fight(detachments: string[] = []) {
   const load = (): Dict => {

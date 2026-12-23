@@ -1130,7 +1130,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'false', 'Start Action: the ported ActionsManager answers (no "not available" note)');
     await page.screenshot({ path: join(out, `board-p5-perform-action${SFX}.png`), fullPage: true });
     await pa.click();
-    const r = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; }, PU);
+    const r = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; });
     check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
   }
 

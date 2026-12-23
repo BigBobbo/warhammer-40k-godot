@@ -33,8 +33,9 @@ import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
+/** Untyped Godot-shaped JSON (state, bundles, actions) — the board's one JSON type; tests and the demo import it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [key: string]: any };
+export type Dict = { [key: string]: any };
 
 export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
 

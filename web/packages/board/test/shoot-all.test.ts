@@ -9,7 +9,7 @@ import { previewEnv } from '@w40k/engine/preview/shooting';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 test('autoShootPlan: each offered shooter, its nearest eligible target, every weapon in range with its bearers', () => {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });

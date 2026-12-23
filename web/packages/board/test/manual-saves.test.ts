@@ -7,7 +7,7 @@ import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 function shot() {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting-kill'), { seats: 'human' });

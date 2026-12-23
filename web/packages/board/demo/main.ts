@@ -118,7 +118,7 @@ async function runSave(name: string): Promise<void> {
   $('replay-controls').hidden = true;
   const url = Object.entries(SAVE_URLS).find(([p]) => p.endsWith(`/${name}.w40ksave`))?.[1];
   if (!url) throw new Error(`no test save ${name}`);
-  const r = loadSave(await saveText(url)) as { ok: boolean; error?: string; state?: { [k: string]: any } };
+  const r = loadSave(await saveText(url)) as { ok: boolean; error?: string; state?: flows.Dict };
   if (!r.ok || !r.state) throw new Error(`load ${name}: ${r.error}`);
   const entry = r.state;
   const phase = params.has('phase') ? Number(params.get('phase')) : null;

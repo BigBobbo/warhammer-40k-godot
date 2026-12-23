@@ -12,7 +12,7 @@ import { liveSessionFromRecipe } from '../src/setup.ts';
 import type { LiveSession } from '../src/session.ts';
 import { engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 function mobileHunter(): LiveSession {
   const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/cus11e_c7_shoot.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;

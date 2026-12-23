@@ -9,7 +9,7 @@ import type { LiveSession, RoomDecision } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 /** A fake room (an in-process LiveSession at cf_g01's first FIGHT) and seat P1's NetBoardSession over it. */
 function fightRig(): { room: LiveSession; net: NetBoardSession; play: (a: Dict) => Dict } {

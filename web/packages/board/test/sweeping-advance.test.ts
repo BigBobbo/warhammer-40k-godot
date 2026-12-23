@@ -11,9 +11,9 @@ import * as F from '../src/flows.ts';
 import { liveSessionFromRecipe } from '../src/setup.ts';
 import { availableActionsFor } from '../src/actions.ts';
 import { engineTables } from './support/cf-g01.ts';
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 test('SWEEPING_ADVANCE {movements} as the board sends it: moves the drafted model, spends the offer; beyond 12" refused', () => {
-  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/cus11e_c7_fight.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as any;
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/cus11e_c7_fight.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;
   r.state.meta.phase = 10;
   const s = liveSessionFromRecipe(engineTables() as never, { entry: r.state, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human', prologue: 'start' });
   const trace: string[] = [];

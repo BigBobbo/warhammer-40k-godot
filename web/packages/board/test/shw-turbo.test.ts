@@ -14,7 +14,7 @@ import { liveSessionFromRecipe } from '../src/setup.ts';
 import { availableActionsFor } from '../src/actions.ts';
 import { engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 function movement(name: string, edit: (e: Dict) => void = () => {}) {
   const r = loadSave(readFileSync(new URL(`../../../../40k/tests/saves/${name}.w40ksave`, import.meta.url)), { codec: nodeGzipCodec }) as Dict;
