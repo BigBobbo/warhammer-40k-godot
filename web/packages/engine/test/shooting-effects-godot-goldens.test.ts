@@ -26,11 +26,43 @@ const used = (c: Obj, key: string): Obj | undefined => (c.steps as Obj[]).find((
 const refused = (c: Obj, key: string): boolean => (c.steps as Obj[]).some((s) => s.action.type === 'USE_WINDOW_STRATAGEM' && String(s.action.stratagem_id).includes(key) && !s.success);
 const declinedAny = (c: Obj): boolean => (c.steps as Obj[]).some((s) => /^DECLINE_(WINDOW|REACTIVE)_STRATAGEM$/.test(s.action.type) && s.success);
 const sameDice = (a: Obj, b: Obj): boolean => JSON.stringify(dice(a)) === JSON.stringify(dice(b));
+// Batch 3 (rule / ability offers named by id).
+const offered = (c: Obj, id: string): boolean => [c.entry, ...(c.steps as Obj[]).map((s) => s.digest)].some((d) => ((d.window?.offers ?? []) as Obj[]).some((o) => o.stratagem_id === id));
+const usedId = (c: Obj, id: string): Obj | undefined => (c.steps as Obj[]).find((s) => s.action.type === 'USE_WINDOW_STRATAGEM' && s.action.stratagem_id === id && s.success);
+const refusedId = (c: Obj, id: string): boolean => (c.steps as Obj[]).some((s) => s.action.type === 'USE_WINDOW_STRATAGEM' && s.action.stratagem_id === id && !s.success);
+const hits = (c: Obj): number => dice(c).filter((d) => d.context === 'to_hit' || d.context === 'hit_roll').reduce((n, d) => n + Number(d.successes ?? 0), 0);
+const hitRerolls = (c: Obj): number => dice(c).filter((d) => d.context === 'to_hit' || d.context === 'hit_roll').reduce((n, d) => n + ((d.rerolls ?? []) as unknown[]).length, 0);
+/** A split-fire shot: one SHOOT, accepted, at two units. */
+const split = (c: Obj): boolean => {
+  const sh = (c.steps as Obj[]).filter((s) => s.action.type === 'SHOOT');
+  return sh.length === 1 && sh[0].success && new Set((sh[0].action.payload.assignments as Obj[]).map((a) => a.target_unit_id)).size === 2;
+};
+const flagSeen = (c: Obj, uid: string, k: string, v: unknown): boolean => (c.steps as Obj[]).some((s) => JSON.stringify(s.digest.units[uid]?.flags?.[k]) === JSON.stringify(v));
+const POST: { [k: string]: string } = { rokkit: 'ork11e_ab_rokkit_barrage', rokkit2: 'ork11e_ab_rokkit_barrage', squig: 'ork11e_ab_squig_barrage', squig2: 'ork11e_ab_squig_barrage', bust: 'ork11e_ab_bust_em', madcap: 'ork11e_ab_madcap_artillery' };
+// Which split shots hit two eligible units on Godot's record (the unit_has_shot window); the others resolved automatically.
+const POST_WINDOW = new Set(['bust_s1', 'bust_s2', 'bust_s3', 'madcap_s1', 'madcap_s2', 'madcap_s3', 'rokkit2_s1', 'squig2_s1', 'squig2_s2', 'squig2_s3']);
+const BATCH3: { [name: string]: (c: Obj) => boolean } = {
+  z3_enemy_shoot_s1: (c) => offered(c, 'cus11e_ab_vengeful_surge'),
+  z3_boss_ammo_runt: (c) => usedId(c, 'ork11e_ab_boss_ammo_runt') !== undefined,
+  z3_ammo_runts_ab: (c) => usedId(c, 'ork11e_ab_ammo_runts') !== undefined,
+  z3_pulsa_rokkit: (c) => refusedId(c, 'ork11e_ab_pulsa_rokkit') && usedId(c, 'ork11e_ab_pulsa_rokkit')?.action.context?.secondary_id !== undefined && !sameDice(c, byName('z3_pulsa_rokkit_declined')),
+  z3_vengeful_surge_used: (c) => usedId(c, 'cus11e_ab_vengeful_surge') !== undefined,
+  z3_repulsor_used: (c) => usedId(c, 'cus11e_ab_repulsor_suspensor_technology') !== undefined,
+  z3_moment_shackle_used: (c) => refusedId(c, 'cus11e_ab_moment_shackle') && usedId(c, 'cus11e_ab_moment_shackle')?.action.context?.variant_id === 'attacks',
+  z3_moment_shackle_invuln: (c) => usedId(c, 'cus11e_ab_moment_shackle')?.action.context?.variant_id === 'invuln' && flagSeen(c, 'U_TRAJANN_A', 'cus11e_ab_moment_shackle', 'invuln'),
+  z3_drive_by_used: (c) => usedId(c, 'faction_ork_wreckas_drive_by_bustin') !== undefined && hits(c) > hits(byName('z3_drive_by_declined')),
+  z3_lub_fly_used: (c) => usedId(c, 'faction_ork_flyboyz_long_uncontrolled_bursts') !== undefined && hitRerolls(c) > 0,
+  z3_lub_not_fly_used: (c) => usedId(c, 'faction_ork_flyboyz_long_uncontrolled_bursts') !== undefined && hitRerolls(c) === 0,
+};
+for (const [k, id] of Object.entries(POST)) {
+  for (const sd of [1, 2, 3]) BATCH3[`z3_post_${k}_s${sd}`] = (c) => split(c) && offered(c, id) === POST_WINDOW.has(`${k}_s${sd}`);
+  if (!['rokkit', 'squig'].includes(k)) BATCH3[`z3_post_${k}_used`] = (c) => split(c) && refusedId(c, id) && usedId(c, id)?.action.context?.secondary_id !== undefined;
+}
 
 test('the Godot shooting-effects goldens are present and from a clean tree', () => {
   assert.equal(GOLDENS.header?.format, 'w40k-shooting-goldens');
   assert.ok(!String(GOLDENS.header?.git_commit ?? '').endsWith('-dirty'), String(GOLDENS.header?.git_commit));
-  assert.equal(CASES.length, 59);
+  assert.equal(CASES.length, 98);
 });
 
 // What each case exists for, checked on Godot's own record (the effect shows in the dice where this seed lets it).
@@ -55,6 +87,7 @@ const EXPECT: { [name: string]: (c: Obj) => boolean } = {
   salvus: (c) => used(c, 'katah_salvus') !== undefined,
   purity_of_execution: (c) => refused(c, 'purity_of_execution') && used(c, 'purity_of_execution')?.action.context?.secondary_id !== undefined,
   tip_of_the_talon: (c) => used(c, 'tip_of_the_talon') !== undefined,
+  ...BATCH3,
 };
 
 const shots = (c: Obj): Obj[] => (c.steps as Obj[]).filter((s) => s.action.type === 'SHOOT');

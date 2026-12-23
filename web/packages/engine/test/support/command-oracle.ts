@@ -75,7 +75,7 @@ export function applyPrep(g: Game, prep: Obj): void {
     s.factions[p].detachment = det;
     applyStateChanges(g.state, loadAllFactionStratagemsDiffs(g.ctx, g.state));
   }
-  for (const p of ['1', '2']) s.secondary_missions.player_state[p].mode = 'fixed';
+  if (prep.tactical !== true) for (const p of ['1', '2']) if (s.secondary_missions?.player_state?.[p] !== undefined) s.secondary_missions.player_state[p].mode = 'fixed';
   for (const [uid, k] of Object.entries<number>(prep.kill ?? {})) {
     const models: Obj[] = s.units[uid].models ?? [];
     let n = Math.trunc(k);
@@ -93,6 +93,8 @@ export function applyPrep(g: Game, prep: Obj): void {
     Object.assign(flags, f);
     s.units[uid].flags = flags;
   }
+  // RNG draws burnt before the entry (RulesEngine.make_rng() each).
+  for (let i = 0; i < Math.trunc(Number(prep.rng_burn ?? 0)); i++) g.ctx.seeds.make();
   bumpStateEpoch(g.state); // direct writes, like Godot's (core/epoch.ts)
 }
 
@@ -113,6 +115,17 @@ export function digest(g: Game): Obj {
     };
   }
   const L = (s.phase_state?.command ?? {}) as CommandLocal & Obj;
+  const secondary: Obj = {};
+  const ps = (s.secondary_missions?.player_state ?? {}) as Obj;
+  for (const p of ['1', '2']) {
+    const st = (ps[p] ?? {}) as Obj;
+    secondary[p] = {
+      mode: String(st.mode ?? ''),
+      deck: ((st.deck ?? []) as unknown[]).map(String),
+      active: ((st.active ?? []) as unknown[]).map((m) => (m !== null && typeof m === 'object' ? String((m as Obj).id ?? '') : String(m))),
+      discard: ((st.discard ?? []) as unknown[]).map(String),
+    };
+  }
   return {
     units,
     players: { '1': { cp: Number(s.players['1'].cp) }, '2': { cp: Number(s.players['2'].cp) } },
@@ -126,6 +139,7 @@ export function digest(g: Game): Obj {
       _reroll_pending_roll: L._reroll_pending_roll ?? {},
       _bss_window_opened: !!L._bss_window_opened,
     },
+    secondary,
     faction_ability_manager: s.faction_ability_manager ?? {},
     rng_counter: g.ctx.seeds.counter,
     phase_done: g.done,
