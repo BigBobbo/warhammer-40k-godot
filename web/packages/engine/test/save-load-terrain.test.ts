@@ -51,7 +51,7 @@ test('loadSave returns the plain-JSON state: no Godot wrapper objects, equal to 
   assert.deepEqual(plain.state, sanitizeForJson(typed.state));
 });
 
-test("a loaded save's terrain gives the same LoS / cover / hidden as the sanitized state (and the typed wrapper now does too)", () => {
+test("a loaded save's terrain gives the same LoS / cover / hidden as the sanitized state (and, since ad045ff8b, as the typed state)", () => {
   const plain = loadSave(readFileSync(SAVE), { codec: nodeGzipCodec });
   const typed = loadSave(readFileSync(SAVE), { codec: nodeGzipCodec, godotTypes: true });
   assert.ok(plain.ok && typed.ok);
@@ -63,10 +63,9 @@ test("a loaded save's terrain gives the same LoS / cover / hidden as the sanitiz
   let blocked = 0;
   for (const r of fromLoad) if (r.includes('los=false') || r.includes('cover=true') || r.includes('hidden=true')) blocked++;
   assert.ok(blocked > 0, 'some pair is blocked / in cover / hidden');
+  // The Godot-typed state read its PackedVector2Array polygons as [] (no terrain) until Y6 ad045ff8b
+  // (rules/targeting-geometry.ts terrainPieceInches reads both Godot-typed forms): it now reads the same.
   let wrapped: string[] = [];
   try { wrapped = sightTable(typed.state as Obj); } catch { wrapped = ['threw']; }
-  // Since ad045ff8b (rules/targeting-geometry.ts terrainPieceInches reads GodotPackedVector2Array
-  // polygons and their cloned {data} form) the Godot-typed state no longer loses the terrain
-  // either: it reads the same LoS / cover / hidden as the plain-JSON load.
-  assert.deepEqual(wrapped, fromLoad, 'the Godot-typed state reads the terrain the same way');
+  assert.deepEqual(wrapped, fromLoad, 'the Godot-typed state reads the terrain the same since ad045ff8b');
 });

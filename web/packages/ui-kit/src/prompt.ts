@@ -65,6 +65,12 @@ export interface DecisionRequest {
   dice?: DiceBlockView[];
   /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
   grouped?: boolean;
+  /**
+   * A seat-local review no engine decision waits on (SecondaryMissionReviewDialog: its Continue is UI bookkeeping
+   * in Godot): raised only on its own player's seat, never as the other seat's "Waiting for …" (a rejoined client
+   * would otherwise show it over the decision the game is really waiting on).
+   */
+  local?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: {
     min: number;
@@ -188,6 +194,10 @@ export function windowRequest(state: State): DecisionRequest | null {
 
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
+  // Game over: ScoringPhase still offers DISCARD_SECONDARY / END_SCORING (the engine copies it), but Godot's UI
+  // asks nothing more — Main._on_phase_changed stops, the phase button returns "Game is complete, cannot advance
+  // phase" and ScoringController's discard / hold / end handlers return early (ScoringController.gd:675-786).
+  if (state.meta?.game_ended === true) return [];
   const all = phaseActions(ctx, state, available);
   // Codex-only phase actions (Combat Doctrines, Howling Onslaught, unit splits, …): the per-faction prompt files (./codex/).
   const codex = codexPhaseRequests(ctx, state, all);
@@ -207,7 +217,14 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
   // FightPhase offers the attack assignment as a template (ASSIGN_ATTACKS_UI {unit_id}): the
   // AttackAssignmentDialog's rows x targets, with CANCEL_FIGHTER_SELECTION as its way back.
   const ui = offers.find((a) => a.type === 'ASSIGN_ATTACKS_UI');
-  if (ui !== undefined) {
+  // FightController opens the dialog once, on the fighter's selection. FightPhase keeps offering the template
+  // while the activation runs on (attacks confirmed and ROLL_DICE owed — e.g. after the defender answered the
+  // enemy_targets_unit_fight window — the dice stages, the melee saves): re-raising it there re-sent ASSIGN +
+  // CONFIRM in a loop (Y6) and, on a phone, covered the Roll dice button.
+  const fl = (state.phase_state?.fight ?? {}) as Dict;
+  const staged = isDict(fl.staged_fight_state) && Object.keys(fl.staged_fight_state).length > 0;
+  const assigning = ((fl.confirmed_attacks ?? []) as unknown[]).length === 0 && !staged;
+  if (ui !== undefined && assigning && fl.awaiting_melee_saves !== true) {
     const r = attackAssignmentRequest(ctx, state, String(ui.unit_id ?? ''));
     const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
@@ -265,7 +282,10 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
       if (opts.length > 0) uses = [];
       const d = decline[0];
       if (opts.length > 0) {
-        out.push({ key: `phase:${spec.id}:${player}`, dialog: spec.id, variant: spec.variant, player, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action } });
+        // The moving unit's owner answers (Godot's FightController opens the dialog for the unit's player): in the
+        // opponent's Fight phase the offered PILE_IN carries no player and `player` falls back to the active one.
+        const mover = Number(opts[0].action.player ?? player);
+        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
         continue;
       }
     }
@@ -688,7 +708,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     : `<div class="uk-examine"><label class="uk-check uk-examine-toggle" title="Hide this window and look at the battlefield — pan and zoom freely. Nothing is decided while you look; toggle it back off (or press Escape) to return to this decision."><input type="checkbox" data-uk-examine> 🔍  Examine Board</label><div class="uk-tiny uk-muted">Look around the board before you choose — this window comes straight back.</div><div class="uk-tiny uk-window-hint">This window waits for you — nothing is declined automatically.</div></div>`;
   const bar = ex === null ? '' : `<div class="uk-examine-bar" role="status"><span>Examining the board — your ${esc(ex)} decision is on hold</span> <button type="button" class="uk-btn uk-primary" data-uk-examine-back>◀  Back to the ${esc(ex)} decision</button></div>`;
   const html = `${bar}<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
-<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${examine}${decline}</div>`;
+<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body && !theirs ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${theirs ? '' : dice}${body}${examine}${decline}</div>`;
   return { html, actions: acts.list, highlight: hl, then: acts.then };
 }
 
@@ -697,11 +717,16 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
  * the state). The multi / assign variants build their answer with the
  * request's submit() and hand it to onAction.
  */
+/** The request may be raised on `viewer`'s screen: a local review (DecisionRequest.local) only on its own seat. */
+export function shownTo(req: DecisionRequest, viewer: number): boolean {
+  return req.local !== true || req.player === viewer;
+}
+
 export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null, opts: { /** carry Examine Board over a re-mount: on again (no event) if the request is still this one */ examineKey?: string | null } = {}): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null; /** Examine Board is on */ examining(): boolean; /** the request it is on for */ examineKey(): string | null } {
   let current: DecisionRequest | null = null;
   let active: BoardMove | null = null;
   let draft: BoardDraft | null = null;
-  const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available)[0] ?? null));
+  const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available).find((r) => shownTo(r, m.viewer)) ?? null));
   const p = mountPanel(
     host,
     'uk-prompt-panel',
@@ -710,13 +735,18 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     model,
     events,
   );
-  const status = (v: { valid: boolean; errors: string[] } | null): void => {
+  // Pile in / consolidate without moving a model: the engine accepts empty movements (Y6, Z4-14); Confirm
+  // stays usable before any drag when it does.
+  const still = (): boolean => active !== null && (active.kind === 'pile_in' || active.kind === 'consolidate') && active.validate({}).valid;
+  const status = (v0: { valid: boolean; errors: string[] } | null): void => {
+    const stay = v0 === null && still();
+    const v = stay ? { valid: true, errors: [] } : v0;
     const st = p.el.querySelector('[data-uk-board-status]');
     const ok = p.el.querySelector('[data-uk-submit="board"]');
     const notes = p.el.querySelector('[data-uk-board-notes]');
     if (notes) notes.textContent = active ? active.notes.join(' · ') : '';
     if (st) {
-      st.textContent = v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
+      st.textContent = stay ? 'Drag the models on the board, or Confirm to stay where they are.' : v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
       st.setAttribute('data-uk-valid', v === null ? '' : String(v.valid));
     }
     if (ok) {
@@ -763,8 +793,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
     if (t.getAttribute('data-uk-submit') === 'board') {
-      if (active === null || draft === null || !active.validate(draft).valid) return;
-      events.onAction?.(active.action(draft));
+      if (active === null) return;
+      const d = draft ?? (still() ? {} : null);
+      if (d === null || !active.validate(d).valid) return;
+      events.onAction?.(active.action(d));
       return;
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {

@@ -21,7 +21,8 @@ import { stateTerrainPieces } from '../../missions/util.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../rules/engagement.ts';
 import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.ts';
 import { gdFormat, str as gdStr } from '../../compat/format.ts';
-import { attachedGroupIds, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, unit, unitDistanceInches, units } from '../common.ts';
+import { PX_PER_INCH, attachedGroupIds, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, unit, unitDistanceInches, units } from '../common.ts';
+import { makeShape } from '../../geometry/bases.ts';
 import type { Dict } from '../common.ts';
 import { gameLog as coreGameLog } from '../../core/game-log.ts';
 
@@ -105,6 +106,33 @@ export function nearestEnemyInches(state: Dict, u: Dict): number {
   return best;
 }
 
+/** Slack (px) on the box bound: the edge points are float32-rounded (geometry/bases.ts). */
+const BOX_MARGIN_PX = 1.0;
+
+/**
+ * The bounding box of the centres of a unit's alive, placed models (as unitDistanceInches picks them,
+ * positions as pxModelFromState reads them) and the largest base extent (centre to farthest base point:
+ * circle r, oval max semi-axis, rectangle half diagonal). null when there is none or a position is not
+ * a finite number (then the caller measures).
+ */
+function centreBox(u: Dict): { x0: number; y0: number; x1: number; y1: number; ext: number } | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, ext = 0;
+  for (const m of arrOr(u.models) as Dict[]) {
+    if (!gbool(m.alive ?? true) || m.position === null || m.position === undefined) continue;
+    const x = Number(m.position.x ?? 0), y = Number(m.position.y ?? 0);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const s = makeShape(m as never);
+    const e = s.type === 'circular' ? s.radius : s.type === 'oval' ? Math.max(s.a, s.b) : Math.hypot(s.length / 2, s.width / 2);
+    if (!Number.isFinite(e)) return null;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (e > ext) ext = e;
+  }
+  return x0 === Infinity ? null : { x0, y0, x1, y1, ext };
+}
+
 /**
  * `nearestEnemyInches(state, u) <= inches` with an early exit: true at the first enemy unit on the
  * battlefield whose unitDistanceInches is <= inches (the same per-unit distances, so the same answer).
@@ -112,9 +140,21 @@ export function nearestEnemyInches(state: Dict, u: Dict): number {
 export function anyEnemyWithinInches(state: Dict, u: Dict, inches: number): boolean {
   const owner = gint(u.owner, 0);
   const all = units(state);
+  const ub = centreBox(u);
+  const reach = inches * PX_PER_INCH + BOX_MARGIN_PX;
   for (const eid of Object.keys(all)) {
     const eu = dictOr(all[eid]);
     if (gint(eu.owner, 0) === owner || !isOnBattlefieldPlaced(eu)) continue;
+    // Perf, exact: unitDistanceInches is the least distance between two base edge points; each lies within
+    // its base's extent of the model's centre, so it is at least (centre boxes' gap - both largest extents).
+    // When that bound is past the range the exact distance is too: skip the enemy unit without measuring.
+    if (ub !== null) {
+      const eb = centreBox(eu);
+      if (eb !== null) {
+        const gx = Math.max(0, eb.x0 - ub.x1, ub.x0 - eb.x1), gy = Math.max(0, eb.y0 - ub.y1, ub.y0 - eb.y1);
+        if (Math.hypot(gx, gy) - ub.ext - eb.ext > reach) continue;
+      }
+    }
     const d = unitDistanceInches(u, eu);
     // NaN: Math.min would make the nearest distance NaN, and `NaN > inches` is false — in range.
     if (d <= inches || Number.isNaN(d)) return true;

@@ -465,3 +465,41 @@ test('SecondaryMissionReviewDialog (cf_g01 Command draws, human seat): Godot\'s 
   assert.notEqual(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog', 'still dismissed after an update');
   hud.destroy();
 });
+
+test('SecondaryMissionReviewDialog is seat-local (Z3 online rejoin): the other seat\'s fresh HUD never raises it — it shows the decision the game waits on, or nothing; a "theirs" prompt shows no body', async () => {
+  const { secondaryReviewRequest } = await import('../src/missions.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const { promptHtml, shownTo } = await import('../src/prompt.ts');
+  const source = loadSource();
+  const ctx = humanCtx(source);
+  const states: State[] = [];
+  replaySegments(source, Phase.COMMAND, { assistUnportedEntry: true, atHashPoint: (st) => void states.push(cloneValue(st) as State) });
+  const s = states.find((x) => secondaryReviewRequest(ctx, x) !== null)!;
+  const req = secondaryReviewRequest(ctx, s)!;
+  const drawer = req.player;
+  const other = 3 - drawer;
+  assert.equal(req.local, true);
+  assert.deepEqual([shownTo(req, drawer), shownTo(req, other)], [true, false]);
+  // A rejoined client: the state alone, a fresh HUD.
+  const rejoined = JSON.parse(JSON.stringify(s)) as State;
+  const w = new Window();
+  const mk = (viewer: number) => {
+    const host = w.document.createElement('div') as unknown as HTMLElement;
+    w.document.body.appendChild(host as never);
+    return mountHud(host, { ctx, state: rejoined, viewer }, {});
+  };
+  const mine = mk(drawer);
+  assert.equal(mine.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog', 'the drawing player still reviews');
+  mine.destroy();
+  const theirs = mk(other);
+  const shown = theirs.panels.prompt.request();
+  assert.notEqual(shown?.dialog, 'SecondaryMissionReviewDialog', 'not on the other seat');
+  // What it shows instead is the first request that is not the local review.
+  const next = pendingRequests(ctx, rejoined).find((r) => shownTo(r, other)) ?? null;
+  assert.equal(shown?.key ?? null, next?.key ?? null);
+  theirs.destroy();
+  // Any request rendered for the other seat: title + waiting line, no body (P1's mission text stayed on P2's screen).
+  const html = promptHtml(req, other).html;
+  assert.match(html, new RegExp(`Waiting for Player ${drawer}…`));
+  assert.doesNotMatch(html, /NEW SECONDARY MISSIONS|uk-prompt-body/);
+});

@@ -247,6 +247,19 @@ export function disembarkPlacementRequest(ctx: EngineContext, state: State, unit
  * USE_RAPID_INGRESS (Godot's payload), "Decline" -> DECLINE_RAPID_INGRESS. The set-up follows
  * (rapidIngressPlacementRequest).
  */
+/** The answer RapidIngressDialog's "Arrive (1 CP)" sends for `unitId` (MovementPhase USE_RAPID_INGRESS). */
+export function rapidIngressUse(state: State, unitId: string): Action {
+  const player = Number(state.phase_state?.movement?._rapid_ingress_player ?? 0);
+  return { type: 'USE_RAPID_INGRESS', unit_id: unitId, player, actor_unit_id: unitId, payload: { unit_id: unitId } };
+}
+
+/** The units the pending Rapid Ingress decision offers `player` ([] when no such decision is open). */
+export function rapidIngressEligible(state: State, player: number): string[] {
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT || mv._awaiting_rapid_ingress !== true || Number(mv._rapid_ingress_player ?? 0) !== player) return [];
+  return ((Array.isArray(mv._rapid_ingress_eligible_units) ? mv._rapid_ingress_eligible_units : []) as Dict[]).map((r) => String(r.unit_id ?? '')).filter((u) => u !== '');
+}
+
 export function rapidIngressRequest(ctx: EngineContext, state: State): DecisionRequest | null {
   if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
   const mv = (state.phase_state?.movement ?? {}) as Dict;
@@ -262,7 +275,7 @@ export function rapidIngressRequest(ctx: EngineContext, state: State): DecisionR
   const options: PromptOption[] = rows.map((r) => {
     const uid = String(r.unit_id ?? '');
     const tag = String(r.reserve_type ?? 'strategic_reserves') === 'deep_strike' ? '[DS]' : '[SR]';
-    return { id: `ri:${uid}`, label: 'Arrive (1 CP)', group: `${tag} ${String(r.unit_name ?? unitLabel(state, uid))}`, tone: 'primary', highlight: [uid], action: { type: 'USE_RAPID_INGRESS', unit_id: uid, player, actor_unit_id: uid, payload: { unit_id: uid } } };
+    return { id: `ri:${uid}`, label: 'Arrive (1 CP)', group: `${tag} ${String(r.unit_name ?? unitLabel(state, uid))}`, tone: 'primary', highlight: [uid], action: rapidIngressUse(state, uid) };
   });
   return {
     key: `rapid-ingress:${player}`,
