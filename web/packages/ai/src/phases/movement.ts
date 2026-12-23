@@ -46,7 +46,7 @@ import {
 } from '../eval/shoot-range.ts';
 import { computeMovementTowardTarget, destinationsCentroid, destinationsMaxMoveInches, projectedMoveEnd } from '../move/compute.ts';
 import { decideEngagedUnit } from './engaged.ts';
-import { decideReservesArrival } from './reserves.ts';
+import { decideReservesArrivalMemo } from './reserves-memo.ts';
 import { decideTransportDisembark } from './disembark.ts';
 
 /**
@@ -125,7 +125,7 @@ export function decideMovement(c: AiContext, snapshot: Dict, available: readonly
     return { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, _ai_description: `Confirm move — ${dn(get(get(snapshot, 'units', {}), uid, {}), uid)}` };
   }
   if (actionTypes.has('PLACE_REINFORCEMENT')) {
-    const rd = decideReservesArrival(c, snapshot, actionTypes.get('PLACE_REINFORCEMENT')!, player);
+    const rd = decideReservesArrivalMemo(c, snapshot, actionTypes.get('PLACE_REINFORCEMENT')!, player);
     if (!isEmpty(rd)) return rd;
   }
   const dd = decideTransportDisembark(c, snapshot, player);
