@@ -540,9 +540,11 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   // shooting"), so the unit is selected to shoot first (SELECT_SHOOTER), then its Perform button
   if (type === 'PERFORM_SECONDARY_ACTION') {
     await tapUnit(page, unit);
+    // a unit the phase offers no SELECT_SHOOTER (it cannot shoot): the selected unit's own "Unit actions" row lists it (Z2)
+    if (await clickSel(page, `#actions button[data-action-type="${type}"]`)) return { done: true, what: `${type} ${unit} (unit actions)` };
     if (!(await page.locator(`#shoot-actions button[data-action-type="${type}"]`).count())) await clickSel(page, `button[data-action-type="SELECT_SHOOTER"][data-unit="${unit}"], #actions button[data-action-type="SELECT_SHOOTER"]`);
     if (await clickSel(page, `#shoot-actions button[data-action-type="${type}"][data-unit="${unit}"], #shoot-actions button[data-action-type="${type}"]`)) return { done: true, what: `${type} ${unit}` };
-    return { done: false, what: type, gap: `secondary-action: no Perform button in ${unit}'s shooting panel` };
+    return { done: false, what: type, gap: `secondary-action: no Perform button in ${unit}'s unit actions or shooting panel` };
   }
 
   // a stratagem window (the board's window panel: Use <stratagem> [on a target] / Decline)
@@ -578,5 +580,11 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   }
   if (await clickSel(page, btn(unit))) return { done: true, what: `${type}${unit ? ` ${unit}` : ''}` };
   if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
+  // the policy ends the phase while this seat's stratagem window is still open (g68 R2 seq 79: END_FIGHT over P1's
+  // phase_end SUPERHUMAN FOCUS window): ending it passes on the window, which the board asks first — Decline, then the END
+  if (type.startsWith('END_') && (await clickSel(page, '#decline-window, button[data-ui="decline-window"]'))) {
+    await page.locator(btn(unit)).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+    if (await clickSel(page, btn(unit))) return { done: true, what: `decline window, then ${type}` };
+  }
   return { done: false, what: type, gap: `button: no ${type} button${unit ? ` for ${unit}` : ''}` };
 }
