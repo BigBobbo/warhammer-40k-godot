@@ -2210,6 +2210,24 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const r = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; });
     check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
   }
+  // Y1 (g70 human-game, a Blade Champion's Cleanse): a unit that cannot be selected to shoot (no ranged weapon, so no
+  // SELECT_SHOOTER) still performs the action the engine offers it, from its own panel. Setup, not under test: the same
+  // Custodian Guard with its ranged profile removed (the engine then offers PERFORM_SECONDARY_ACTION and no SELECT_SHOOTER).
+  {
+    await live('live=smokescreen&auto=0');
+    const PU = 'U_CUSTODIAN_GUARD_D';
+    await page.evaluate((u: string) => { const { ui } = (window as any).__board; const m = ui.session.state.units[u].meta; m.weapons = m.weapons.filter((w: any) => String(w.type).toLowerCase() !== 'ranged'); ui.render(); }, PU);
+    await clickUnit(PU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const btn = page.locator(`#actions button[data-action-type="PERFORM_SECONDARY_ACTION"][data-unit="${PU}"]`);
+    check(!(await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${PU}"]`)) && (await btn.count()) === 1, `no ranged weapon: no Select to shoot, but the unit's own panel offers Perform ("${((await btn.first().textContent().catch(() => '')) ?? '').slice(0, 50)}")`);
+    await page.screenshot({ path: join(out, `board-perform-no-ranged${SFX}.png`), fullPage: true });
+    if ((await btn.count()) === 1) {
+      await btn.click();
+      const r = await page.evaluate(() => { const s = (window as any).__board; const h = s.session.history; return { last: h[h.length - 1].action, err: s.ui.error ?? '', shot: s.session.state.phase_state.shooting?.units_that_shot ?? [] }; });
+      check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.actor_unit_id === PU && r.err === '' && r.shot.includes(PU), `a click performs it (${JSON.stringify(r.last.payload ?? {})})`);
+    }
+  }
 
   // Phase 5: Start Action (11e 16.01; Y1's ported ActionsManager, d6a7e328d) — cf_g01 R2 P1, Custodian Guard Beta: the
   // shooter's "Start Action: Hold Position" button gives up its shooting for the action
@@ -2804,6 +2822,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check(ow.stratagem_id === 'fire_overwatch_11e' && typeof ow.context?.secondary_id === 'string' && ow.context.secondary_id !== '', `FIRE OVERWATCH sent with its target (${ow.context?.secondary_id})`);
   for (let i = 0; i < 3 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the overwatch saves rolled: the phase moved on to SHOOTING');
+
+  // Y1 (g70 human-game): a Deep Strike unit in Strategic Reserves chooses its placement rules (Main._on_unit_selected P2-80,
+  // DeepStrikePlacementDialog), and the arrival carries placement_type. g70 #403 is the AI's own Deep Strike arrival of the
+  // Lions' Allarus (U_ALLARUS_CUSTODIANS_A_L2, reserve_type strategic_reserves) at x = 32"; Strategic Reserves rules refuse it.
+  {
+    const DU = 'U_ALLARUS_CUSTODIANS_A_L2';
+    await page.goto(`${url}?bundle=g70_ovc_take_and_hold_vs_purge_the_foe_1_4070&live=403&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator(`#reserves button[data-unit="${DU}"]`).click();
+    check(await has('#reinforce #place-deep-strike') && await has('#reinforce #place-strategic-reserves') && !(await has('#reinforce #place-reserve')), 'Deep Strike unit in Strategic Reserves: the two placement choices, as DeepStrikePlacementDialog');
+    await page.screenshot({ path: join(out, `board-deep-strike-choice${SFX}.png`), fullPage: true });
+    const centre = await page.evaluate(() => { const b = (window as any).__board; const a = b.recorded(403); const ps = a.model_positions as Array<{ x: number; y: number } | number[]>; const xy = ps.map((p: any) => Array.isArray(p) ? { x: p[0], y: p[1] } : p); return { x: xy.reduce((t, p) => t + p.x, 0) / xy.length, y: xy.reduce((t, p) => t + p.y, 0) / xy.length }; });
+    await page.locator('#reinforce #place-strategic-reserves').click();
+    const sr = await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placementVerdict(x, y), [centre.x, centre.y]);
+    check(!sr.valid && /6" of a battlefield edge/.test(sr.reason) && (await page.locator('#reinforce').getAttribute('data-placement')) === 'strategic_reserves', `Strategic Reserves rules: the AI's spot (${Math.round(centre.x)}, ${Math.round(centre.y)}) is refused ("${sr.reason.slice(0, 60)}")`);
+    await page.locator('#reinforce button[data-ui="cancel-place"]').click();
+    await page.locator('#reinforce #place-deep-strike').click();
+    const spot = await page.evaluate(([cx, cy]: number[]) => { const { ui } = (window as any).__board; for (const [dx, dy] of [[0, 0], [40, 0], [-40, 0], [0, 40], [0, -40], [80, 0], [-80, 0]]) if (ui.placementVerdict(cx + dx, cy + dy).valid) return { x: cx + dx, y: cy + dy }; return null; }, [centre.x, centre.y]);
+    check(spot !== null && (await page.locator('#reinforce').getAttribute('data-placement')) === 'deep_strike', `Deep Strike rules: a legal spot at the AI's arrival (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      await page.mouse.move(sp.x, sp.y);
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      await page.mouse.down();
+      await page.mouse.up();
+      const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; const a = h[h.length - 1]?.action ?? {}; return { type: a.type, pt: a.placement_type, placed: b.session.state.units[u].models.filter((m: any) => m.position).length, err: b.ui.error ?? '' }; }, DU);
+      check(r.type === 'PLACE_REINFORCEMENT' && r.pt === 'deep_strike' && r.placed > 0 && r.err === '', `a click sets it up with Deep Strike rules (PLACE_REINFORCEMENT placement_type ${r.pt}; ${r.placed} models placed)`);
+      await page.screenshot({ path: join(out, `board-deep-strike-arrived${SFX}.png`), fullPage: true });
+    }
+  }
 
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {

@@ -35,6 +35,7 @@ import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
+import { setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
@@ -181,6 +182,11 @@ export class BoardUI {
   error = '';
   /** DEPLOYMENT: the unit being placed (its formation follows the pointer; a click deploys it). */
   placing = '';
+  /**
+   * Main._reinforcement_placement_type (P2-80): the rules a Deep Strike unit arriving from Strategic Reserves is set up
+   * with, chosen in DeepStrikePlacementDialog ('deep_strike' / 'strategic_reserves'); '' = the unit's own reserve_type.
+   */
+  placementType = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
   /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
@@ -417,8 +423,9 @@ export class BoardUI {
   // ------------------------------------------------------------------ deployment
 
   /** Start placing an undeployed unit (its formation follows the pointer). */
-  startPlacing(unitId: string): void {
+  startPlacing(unitId: string, placementType = ''): void {
     this.placing = unitId;
+    this.placementType = placementType;
     this.selected = unitId;
     this.#placeAt = null;
     this.error = '';
@@ -436,7 +443,28 @@ export class BoardUI {
   #placeAction(x: number, y: number): Dict {
     if (!this.placingReinforcement()) return deployAction(this.state, this.placing, x, y);
     const pos = arrivalPositions(this.state, this.placing, x, y);
-    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) }).action;
+    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() }).action;
+  }
+
+  /** The placement_type the arrival carries: the DeepStrikePlacementDialog choice, for a PLACE_REINFORCEMENT only (Main's Rapid Ingress set-up sends none). */
+  #placementTypeFor(): string | undefined {
+    if (!this.placementType || F.rapidIngressPending(this.state)?.unitId === this.placing) return undefined;
+    return this.#unitActions(this.placing).some((a) => a.type === 'PLACE_REINFORCEMENT') ? this.placementType : undefined;
+  }
+
+  /**
+   * Main._on_unit_selected (Main.gd:9873, P2-80): a unit in Strategic Reserves that has Deep Strike chooses which rules it
+   * arrives with (DeepStrikePlacementDialog) before it is set up.
+   */
+  deepStrikeChoice(unitId: string): boolean {
+    const u = this.state.units?.[unitId];
+    if (!u || (u.reserve_type ?? 'strategic_reserves') !== 'strategic_reserves') return false;
+    if (!this.#unitActions(unitId).some((a) => a.type === 'PLACE_REINFORCEMENT')) return false;
+    try {
+      return setupQueries.unitHasDeepStrike(this.session.ctx as never, this.state as never, unitId);
+    } catch {
+      return false;
+    }
   }
 
   /** The verdict for setting the placed unit up centred at (x, y) board px (a reserves arrival: the phase validator's own per-model errors). */
@@ -444,7 +472,7 @@ export class BoardUI {
     if (!this.placing) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
     if (this.placingReinforcement()) {
       const pos = arrivalPositions(this.state, this.placing, x, y);
-      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) });
+      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() });
       return { valid: p.valid, reason: p.errors.join('; '), failedAt: p.valid ? -1 : 0 };
     }
     return this.session.trial([deployAction(this.state, this.placing, x, y)]);
@@ -2057,7 +2085,7 @@ export class BoardUI {
         this.opts.onChange?.();
       }
     }
-    else if (ui === 'place') this.startPlacing(String(t.dataset.unit));
+    else if (ui === 'place') this.startPlacing(String(t.dataset.unit), t.dataset.placement ?? '');
     else if (ui === 'cancel-place') {
       this.placing = '';
       this.#placeAt = null;
@@ -3024,7 +3052,14 @@ export class BoardUI {
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
       if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {
         const ri = this.#unitActions(this.selected).some((a) => a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT');
-        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : ''}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`}</div>`);
+        const ds = !ri && this.deepStrikeChoice(this.selected);
+        const pt = this.placing === this.selected ? this.#placementTypeFor() ?? '' : '';
+        const how = pt === 'deep_strike' ? ' (Deep Strike)' : pt === 'strategic_reserves' ? ' (Strategic Reserves: wholly within 6" of a battlefield edge)' : '';
+        // DeepStrikePlacementDialog: "This unit has Deep Strike and was placed in Strategic Reserves. Choose which placement rules to use"
+        const start = ds
+          ? `<span class="hint">Deep Strike unit in Strategic Reserves — choose which placement rules to use:</span> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="deep_strike" id="place-deep-strike">Deep Strike (anywhere more than 8" from enemies)</button> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="strategic_reserves" id="place-strategic-reserves">Strategic Reserves (within 6" of board edge)</button>`
+          : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`;
+        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : start}</div>`);
       }
       // the unit's own actions
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)));
