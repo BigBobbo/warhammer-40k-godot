@@ -23,8 +23,8 @@ import {
 import type { CoherencyLine, DragRun } from '@w40k/engine/preview/movement';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { esc, n } from './svg.ts';
+import type { Dict } from './flows.ts';
 
-type Dict = { [key: string]: any };
 type P = { x: number; y: number };
 
 export const PX_PER_INCH = 40;
