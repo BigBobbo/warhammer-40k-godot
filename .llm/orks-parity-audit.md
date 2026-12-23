@@ -71,6 +71,17 @@ target)` calls and every per-unit passive hook — equal in the port. It took
 the "no web evidence" abilities from 47 to 7 (50 slugs exercised with a
 non-default answer, all asserted).
 
+## Update 2026-12-23 (after the coordinator's decisions)
+
+| gap | status | SHA |
+|---|---|---|
+| Engine: Taktikal Know-wotz split | **closed** — engine action `ORK11E_SPLIT_UNIT` (Deployment phase; `codex/orks/split.ts`, registered in `phases/setup/deployment.ts`), Godot golden `godot-ork-split-goldens.json.gz` (`tools/parity/export_ork_split_goldens.gd`: split, no `flags` key, id collision, dead model, deployed, no ability, re-split) — every unit after equals Godot's, key order included (`test/ork-split-unit.test.ts`). Not in get_available_actions (Godot's DeploymentPhase has none); prompt: Z2 (`splitCandidates`). Godot itself splits outside the action pipeline (UI → GameState), so a Godot replay never carries it. | 5cbcf05db |
+| Tests: the 7 ported-but-untested rows | **closed** — Godot pokes `godot-ork-ability-pokes.json.gz` (`tools/parity/export_ork_ability_pokes.gd`, Z5's pattern): Paired Krumpas (attack_mods on/off), Speednob Support (lone operative far/near), Turbo Engine / Pulse Jet (Full Throttle offer, use per variant, Pulse after Turbo), Mobbed (10 / 13 models, seeds 1-4), Waaagh! Energy / Wurrboy (psyker levels, budget before/after a use): 59 calls equal (`test/ork-ability-pokes.test.ts`). | see report |
+| AI: AIDecisionMaker service | **closed** on AI4's head (72236967d, `installAi` injects `computeDisembarkPositions`): AI4's oracle test passes, and the four READIED BRAWLERS AI cases run end to end through the engine follow-up with installAi's service (no golden injection) equal to Godot's diffs (scratch test on a merge of Z1 + AI4). Gut Hatch takes the same `assault_disembark` follow-up. | — |
+| Perf: read-after-write sites | on C1's core `appliedView` (one mechanism) | 2751fa5b8 |
+
+Remaining: the UI items routed to Z2 (Shooting-phase reactive move panel, assault-disembark placement — Y5, the split prompt; unverified: engine-started Movement reactive moves, the free Waaagh! re-roll label).
+
 ## Method
 
 - **Engine**: the slug (`'slug'`, `ork11e_ab_<slug>`, csv id) referenced in
