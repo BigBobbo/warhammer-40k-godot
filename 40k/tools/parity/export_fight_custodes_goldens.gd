@@ -710,7 +710,16 @@ func _maybe_ai_probe(phase, c: Dictionary, rec: Dictionary) -> void:
 		push_error("[FightCustodesGoldens] %s: the AI probe changed the RNG counter or the state" % str(c.name))
 	rec["ai_probe"] = {"step": (rec.steps as Array).size(), "player": int(pend.player), "window_id": want,
 		"offers": JSON.parse_string(JSON.stringify(pend.get("offers", []))), "ctx": JSON.parse_string(JSON.stringify(pend.get("ctx", {}))),
-		"ai_decision": JSON.parse_string(JSON.stringify(d)), "game_state": JSON.parse_string(JSON.stringify(GS.state))}
+		"ai_decision": JSON.parse_string(JSON.stringify(d)), "game_state": JSON.parse_string(JSON.stringify(GS.state)),
+		"sequencer_11e": _sequencer_dict(phase)}
+
+## FightPhase.sequencer_11e's members (the engine keeps the same names in phase_state.fight.sequencer_11e).
+func _sequencer_dict(phase) -> Dictionary:
+	var sq = phase.sequencer_11e
+	if sq == null:
+		return {}
+	return JSON.parse_string(JSON.stringify({"active_player": sq.active_player, "picker": sq.picker, "step": sq.step,
+		"fought": sq.fought, "engaged_at_step_start": sq.engaged_at_step_start, "passed": sq.passed}))
 
 func _next_actions(phase, c: Dictionary) -> Array:
 	if phase.has_pending_stratagem_window():
