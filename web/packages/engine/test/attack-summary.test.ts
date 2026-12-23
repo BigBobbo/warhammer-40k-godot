@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
 import { dispatch } from '../src/core/pipeline.ts';
@@ -37,6 +37,15 @@ const ledger = (l: unknown): unknown => Array.isArray(l) ? l.map((e: O) => ({ so
 const pick = (b: O | undefined, keys: string[]): O => Object.fromEntries(keys.filter((k) => b !== undefined && k in b).map((k) => [k, k === 'modifier_ledger' ? ledger(b![k]) : b![k]]));
 const block = (dice: O[], re: RegExp): O | undefined => dice.find((d) => re.test(String(d.context ?? '')));
 
+// A dice-dependent ledger line: Magna Imperator / Power of the Machine Spirit re-roll ONE hit / wound roll and note
+// "one hit roll re-rolled (x -> y)" / "one wound roll re-rolled (x -> y)" (RulesEngine.gd cus11e_magna_reroll_hit and
+// its wound twin) only once the dice are rolled. Godot's own dice-independent summary (RulesEngine.preview_attack)
+// shows no such line, so the summary has none and the pipeline block's copy is masked (g118, Custodes).
+const ROLLED_REROLL = /^one (hit|wound) roll re-rolled \(\d+ -> \d+\)$/;
+function maskRolledRerolls(b: O): void {
+  if (Array.isArray(b.modifier_ledger)) b.modifier_ledger = (b.modifier_ledger as O[]).filter((e) => !(e.effect === 'reroll_failed' && ROLLED_REROLL.test(String(e.detail))));
+}
+
 type Counts = { cases: number; hit: number; wound: number; save: number; none?: number; torrent?: number };
 
 /** The summary `s` against the dice blocks `gd` the pipeline wrote for the same attack (throws on the first difference). */
@@ -49,6 +58,7 @@ function checkBlocks(s: AttackSummary, gd: O[], key: string, melee: boolean, n: 
   const ghp = pick(gh, hk);
   // the auto copy's text for the same rule, mapped as above
   if (Array.isArray(ghp.modifier_ledger) && (sh?.modifier_ledger ?? []).some((e: O) => STAGED_ONLY_DETAIL.has(e.detail))) for (const e of ghp.modifier_ledger as O[]) if (e.effect === 'reroll_failed' && e.detail === 'granted by an ability or Stratagem') e.detail = '(staged copy)';
+  maskRolledRerolls(ghp);
   const shp = pick(sh, hk);
   // The shown hit threshold is the MAJORITY per-attack BS (RulesEngine.gd:2134 _hit_threshold_display). With a random
   // attack count (dice notation) and per-attack BS that differ ("mixed", e.g. some target models in cover) the
@@ -71,7 +81,9 @@ function checkWoundSave(s: AttackSummary, gd: O[], key: string, n: Counts): void
   const gw = block(gd, /^(to_wound|wound_roll_melee)$/);
   if (gw === undefined) return;
   const sw = block(s.dice, /^(to_wound|wound_roll_melee)$/);
-  assert.deepEqual(pick(sw, WOUND_KEYS), pick(gw, WOUND_KEYS), `${key}: wound block`);
+  const gwp = pick(gw, WOUND_KEYS);
+  maskRolledRerolls(gwp);
+  assert.deepEqual(pick(sw, WOUND_KEYS), gwp, `${key}: wound block`);
   assert.equal(s.wound.critical_threshold, gw.critical_wound_threshold, `${key}: wound.critical_threshold`);
   assert.equal(s.wound.modifier, gw.wound_modifier_net, `${key}: wound.modifier`);
   n.wound++;
@@ -120,15 +132,39 @@ test('attackSummary equals the modifiers Godot applied in every 11e attack golde
 // resolved on (the action's own windows answered, e.g. an AI ka'tah pick) must then equal the first weapon's hit / wound / save blocks (later weapons resolve against casualties of earlier ones).
 // Recorded melee (SELECT_FIGHTER .. ROLL_DICE) needs the phase-local fight sequencer, which Godot's state does not
 // hold; melee is covered by the FIGHT goldens above.
-const REPLAY_DIRS = ['replay', 'replay-astartes', 'replay-extra'];
+// replay-coverage: R1's rule-coverage games (d938d2f58), scanned once that directory is present.
+const REPLAY_DIRS = ['replay', 'replay-astartes', 'replay-extra', 'replay-coverage'];
 const BUNDLES = REPLAY_DIRS.flatMap((d) => {
   const dir = new URL(`./fixtures/${d}/`, import.meta.url);
+  if (d === 'replay-coverage' && !existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, dir));
 });
 // Key order is not state (Godot's recorded dicts and the engine's literals order keys differently; the engine's
 // state hash ignores it), so the units are compared with their keys sorted.
 const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v as O).sort().map((k) => [k, canon((v as O)[k])])) : v);
 const unitsJson = (st: O): string => JSON.stringify(canon(st.units));
+// Godot's hash point is action_taken (the replayer compares there): what the dispatch writes after it — the phase's
+// execute_action override, ShootingPhase's kill scan (Deadly Demise, a held roll released) and the post-shot window
+// resume — Godot applies before its next action, so it is recorded in the NEXT step. The SHOOT is compared at the
+// dispatch's actionTaken, and those later unit writes (with their RNG draws) are carried into the next action when
+// that is the next recorded SHOOT (otherwise Godot's next step already holds them).
+function leafDiffs(a: unknown, b: unknown, p: string[], out: Array<[string[], unknown]>): void {
+  if (JSON.stringify(canon(a)) === JSON.stringify(canon(b))) return;
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    for (const k of new Set([...Object.keys(a as O), ...Object.keys(b as O)])) leafDiffs((a as O)[k], (b as O)[k], [...p, k], out);
+    return;
+  }
+  out.push([p, b]);
+}
+function setPath(o: O, p: string[], v: unknown): void {
+  let c = o;
+  for (const k of p.slice(0, -1)) {
+    if (c[k] === undefined || c[k] === null || typeof c[k] !== 'object') c[k] = {};
+    c = c[k];
+  }
+  if (v === undefined) delete c[p[p.length - 1]];
+  else c[p[p.length - 1]] = cloneValue(v as never);
+}
 
 test('attackSummaryFor equals the modifiers the engine applied for every recorded SHOOT (codex armies, recorded states)', () => {
   const failures: string[] = [];
@@ -140,18 +176,24 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
     const src = fromBundle(JSON.parse(gunzipSync(readFileSync(url)).toString()), name);
     const state = cloneValue(src.initialState) as O;
     let prev: ReplayStep | undefined;
-    for (const s of src.steps) {
+    // the last reproduced SHOOT's writes after action_taken, for the next action step (index), and their RNG draws
+    let deferred: { at: number; units: Array<[string[], unknown]>; draws: number } | null = null;
+    for (const [si, s] of src.steps.entries()) {
       const a = s.action as O | undefined;
       if (s.kind === 'action' && a?.type === 'SHOOT' && s.batches !== undefined) {
-        const source = src.rng && prev?.rngCounterAfter !== undefined ? { ...src, rng: { testModeSeed: src.rng.testModeSeed, counter: prev.rngCounterAfter } } : src;
+        const carry = deferred !== null && deferred.at === si ? deferred : null;
+        deferred = null;
+        const source = src.rng && prev?.rngCounterAfter !== undefined ? { ...src, rng: { testModeSeed: src.rng.testModeSeed, counter: prev.rngCounterAfter + (carry?.draws ?? 0) } } : src;
         const ctx = engineContextFor(source, {}, { windowDecisionCursor: prev?.aiWindowDecisionsAt ?? 0 });
         const key = `${name}#${s.actionIndex}`;
         const pre = cloneValue(state) as O;
+        for (const [p, v] of carry?.units ?? []) setPath(pre.units, p, v);
         // Godot's UI-side loadout stamping before the action, as the replays apply it (godot-ui-effects.ts).
         applyTokenLoadoutStamping(pre as never);
         let r: ReturnType<typeof dispatch>;
+        let taken: { units: O; counter: number } | null = null;
         try {
-          r = dispatch(ctx, cloneValue(pre) as never, cloneValue(a) as never);
+          r = dispatch(ctx, cloneValue(pre) as never, cloneValue(a) as never, { observer: { actionTaken: (st) => { if (taken === null) taken = { units: cloneValue((st as O).units) as O, counter: ctx.seeds.counter }; } } });
         } catch {
           r = { success: false } as never;
         }
@@ -159,10 +201,18 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
         for (const b of s.batches) applyStateChanges(recorded as never, b.changes);
         const after = cloneValue(pre) as O;
         if (r.success) applyStateChanges(after as never, r.changes);
+        const atTaken = taken as { units: O; counter: number } | null;
+        const compared = atTaken === null ? after : { ...after, units: atTaken.units };
         const dice = ((r.result as O | undefined)?.dice ?? []) as O[];
-        if (!r.success || unitsJson(after) !== unitsJson(recorded) || dice.length === 0) {
+        if (!r.success || unitsJson(compared) !== unitsJson(recorded) || dice.length === 0) {
           notReproduced++;
         } else {
+          if (atTaken !== null) {
+            const later: Array<[string[], unknown]> = [];
+            leafDiffs(atTaken.units, after.units, [], later);
+            const next = src.steps.findIndex((x, j) => j > si && x.kind === 'action');
+            if (next >= 0 && (later.length > 0 || ctx.seeds.counter !== atTaken.counter)) deferred = { at: next, units: later, draws: ctx.seeds.counter - atTaken.counter };
+          }
           const g = (a.payload?.assignments ?? [])[0] as O;
           // the state the attack resolved on: the dispatch's batches before the one that resolves it (marks the
           // shooter has_shot); before it, the windows of the action — e.g. the AI's ka'tah pick in
@@ -198,7 +248,9 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
               assert.ok(!sum.ok, `${key}: no hit block, no summary`);
               n.none = (n.none ?? 0) + 1;
             } else {
-              const next = dice.findIndex((d, i) => i > hi && d.context === 'to_hit');
+              // the next weapon's first block: its to_hit, or a TORRENT weapon's auto_hit (g118: a big shoota that
+              // missed everything, then the skorcha's auto_hit and to_wound)
+              const next = dice.findIndex((d, i) => i > hi && (d.context === 'to_hit' || d.context === 'auto_hit'));
               const own = dice.slice(hi, next < 0 ? dice.length : next).filter((d) => d.context !== 'save_roll');
               const save = dice.find((d) => d.context === 'save_roll' && d.weapon_name === sum.weapon_name);
               checkBlocks(sum, save === undefined ? own : [...own, save], key, false, n);
@@ -213,7 +265,7 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
       prev = s;
     }
   }
-  assert.ok(notReproduced <= 60, `${notReproduced} recorded SHOOTs not reproduced by the dispatch`);
+  assert.ok(notReproduced <= 30, `${notReproduced} recorded SHOOTs not reproduced by the dispatch`);
   console.log(`attack summary on recorded SHOOTs: ${JSON.stringify(n)} (${notReproduced} not reproduced) ${JSON.stringify(by)}`);
   assert.deepEqual(failures.slice(0, 12), [], `${failures.length} of ${n.cases} recorded attacks differ`);
   assert.ok(n.cases >= 900 && n.hit >= 900 && n.wound >= 750 && n.save >= 500, JSON.stringify(n));
