@@ -25,6 +25,15 @@ import { getEligibleTargets } from '../../../src/rules/targeting.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
 import { applyKeywordGrants as orkApplyKeywordGrants } from '../../../src/codex/orks/detachments.ts';
+import * as orkDet from '../../../src/codex/orks/detachments.ts';
+import * as orkCombat from '../../../src/codex/orks/abilities-combat.ts';
+import * as orkHelpers from '../../../src/codex/orks/abilities-helpers.ts';
+import * as orkAb from '../../../src/codex/orks/abilities.ts';
+import * as orkArmy from '../../../src/codex/orks/army-rules.ts';
+import * as orkEnh from '../../../src/codex/orks/enhancements.ts';
+import * as orkMove from '../../../src/codex/orks/stratagems/movement.ts';
+import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
+import type { HookEnv } from '../../../src/codex/hooks.ts';
 import { UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 
@@ -453,16 +462,74 @@ export const HELPERS: { readonly [file: string]: HelperSpec } = {
 const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
   // OrkDetachments11e.apply_keyword_grants(player): Godot writes the BATTLELINE grants in place; here the diffs are applied.
   'res://scripts/codex/orks/OrkDetachments11e.gd': {
-    methods: new Set(['apply_keyword_grants']),
+    methods: new Set(['apply_keyword_grants', 'advance_roll_override', 'ard_as_nails_roll_modifier', 'attack_ap_bonus', 'charge_reroll_source', 'hit_plus_one_source', 'hit_reroll_ones_source', 'melee_sustained_hits', 'strength_bonus']),
     make: (run) => hostOf('OrkDetachments11e.gd', {
       apply_keyword_grants: (player: number) => {
         const d = orkApplyKeywordGrants({ ctx: run.ctx, state: run.state }, Math.trunc(Number(player)));
         applyStateChanges(run.state, d as never);
         return d;
       },
+      // Read queries (Z1): the Ork detachment rules' attack / roll answers.
+      advance_roll_override: (u: Dict) => orkDet.advanceRollOverride(envOf(run), u),
+      ard_as_nails_roll_modifier: (u: Dict) => orkDet.ardAsNailsRollModifier(envOf(run), u),
+      attack_ap_bonus: (a: Dict, t: Dict, board?: Dict) => orkDet.attackApBonus(envOf(run), a, t, board ?? {}),
+      charge_reroll_source: (u: Dict) => orkDet.chargeRerollSource(envOf(run), u),
+      hit_plus_one_source: (a: Dict, t: Dict, melee: boolean, board?: Dict) => orkDet.hitPlusOneSource(envOf(run), a, t, melee === true, board ?? {}),
+      hit_reroll_ones_source: (a: Dict, t: Dict, melee: boolean, board?: Dict) => orkDet.hitRerollOnesSource(envOf(run), a, t, melee === true, board ?? {}),
+      melee_sustained_hits: (a: Dict, board?: Dict) => orkDet.meleeSustainedHits(envOf(run), a, board ?? {}),
+      // strength_bonus reads RulesEngine.is_psychic_weapon: the attack env (weapon tables) over the live state.
+      strength_bonus: (a: Dict, weaponId: string, board?: Dict) => orkDet.strengthBonus(createAttackEnv(run.ctx, run.state, run.ctx.data.loadout as LoadoutContext), a, String(weaponId), board ?? {}),
+    }),
+  },
+  // OrkAbilities11e read queries (Z1, src/codex/orks/abilities*.ts).
+  'res://scripts/codex/orks/OrkAbilities11e.gd': {
+    methods: new Set(['attack_mods', 'blocks_fire_overwatch', 'cannot_take_to_skies', 'detection_range_bonus', 'dist_in', 'engine_of', 'leadership_penalty', 'move_modifier', 'shokk_boosta_active', 'used_in_battle', 'used_this_turn', 'has']),
+    make: (run) => hostOf('OrkAbilities11e.gd', {
+      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822); the engine
+      // splits that into the merge_attack_mods hook, so the binding composes both.
+      attack_mods: (a: Dict, t: Dict, w: Dict, melee: boolean, board?: Dict, bearers?: unknown[]) =>
+        orkEnh.mergeAttackMods(run.state, orkCombat.attackMods(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []), a, t, w, melee === true, board ?? {}, bearers ?? []),
+      blocks_fire_overwatch: (uid: string) => orkCombat.blocksFireOverwatch(run.state, String(uid)),
+      cannot_take_to_skies: (uid: string) => orkCombat.cannotTakeToSkies(run.state, String(uid)),
+      detection_range_bonus: (u: Dict) => orkCombat.detectionRangeBonus(envOf(run), u),
+      dist_in: (a: string, b: string, board?: Dict) => orkHelpers.distIn(run.state, String(a), String(b), board ?? {}),
+      engine_of: (uid: string) => orkCombat.engineOf(run.state, String(uid)),
+      leadership_penalty: (uid: string) => orkCombat.leadershipPenalty(envOf(run), String(uid)),
+      move_modifier: (u: Dict) => orkCombat.moveModifier(envOf(run), u),
+      shokk_boosta_active: (uid: string) => orkCombat.shokkBoostaActive(run.state, String(uid)),
+      used_in_battle: (uid: string, slug: string) => orkAb.usedInBattle(run.state, String(uid), String(slug)),
+      used_this_turn: (uid: string, slug: string) => orkAb.usedThisTurn(run.state, String(uid), String(slug)),
+      has: (u: Dict, slug: string) => orkAb.has(run.state, u, String(slug)),
+    }),
+  },
+  // OrkArmyRules11e read queries (Z1, src/codex/orks/army-rules.ts).
+  'res://scripts/codex/orks/OrkArmyRules11e.gd': {
+    methods: new Set(['free_advance_reroll_source', 'has_ability', 'psychic_levels_used', 'psyker_level']),
+    make: (run) => hostOf('OrkArmyRules11e.gd', {
+      free_advance_reroll_source: (u: Dict) => orkArmy.freeAdvanceRerollSource(run.state, u),
+      has_ability: (u: Dict, name: string) => orkArmy.hasAbility(u, String(name)),
+      psychic_levels_used: (u: Dict) => orkArmy.psychicLevelsUsed(run.state, u),
+      psyker_level: (u: Dict) => orkArmy.psykerLevel(u, (x: Dict) => enhPsykerLevel(envOf(run), x)),
+    }),
+  },
+  // OrkEnhancements11e.has(u, slug, det) (Z1, src/codex/orks/enhancements.ts).
+  'res://scripts/codex/orks/OrkEnhancements11e.gd': {
+    methods: new Set(['has']),
+    make: (run) => hostOf('OrkEnhancements11e.gd', {
+      has: (u: Dict, slug: string, det?: unknown) => orkEnh.has(run.state, u, String(slug), det ?? ''),
+    }),
+  },
+  // OrkCodexMovement read queries (the Ork stratagem module, src/codex/orks/stratagems/movement.ts).
+  'res://scripts/stratagems/ork_codex/OrkCodexMovement.gd': {
+    methods: new Set(['delicious_squigs_targets', 'is_attached_unit_engaged', 'units_engaged_with_each_other']),
+    make: (run) => hostOf('OrkCodexMovement.gd', {
+      delicious_squigs_targets: (buggies: string, player: number) => orkMove.deliciousSquigsTargets(run.state, String(buggies), Math.trunc(Number(player))),
+      is_attached_unit_engaged: (uid: string) => orkMove.isAttachedUnitEngaged(envOf(run), String(uid)),
+      units_engaged_with_each_other: (a: string, b: string, board?: Dict) => orkMove.unitsEngagedWithEachOther(envOf(run), String(a), String(b), board ?? {}),
     }),
   },
 };
+const envOf = (run: HelperRun): HookEnv => ({ ctx: run.ctx, state: run.state });
 
 /** The `load` global: a ported helper script as a host object, anything else unsupported. */
 export function helperLoader(run: HelperRun): (path: unknown) => HostObject {

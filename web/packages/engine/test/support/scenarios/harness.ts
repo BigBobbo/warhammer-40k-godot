@@ -11,6 +11,8 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { ork11eAbMods } from '../../../src/attack/faction.ts';
+import { ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
 import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
 import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
@@ -52,6 +54,7 @@ import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/p
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
+import { initializeMission } from '../../../src/missions/init.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
@@ -948,6 +951,10 @@ export class ScenarioRun {
           const p = (a[2] ?? {}) as Dict;
           return positionOverlapsOtherModels(run.ctx, run.state, String(a[0]), String(a[1]), toV(p), (a[3] ?? {}) as Dict);
         }
+        // MovementPhase._ork11e_greedy_disembark_payload(unit_id, group, transport_id, player) (Z1, src/phases/movement/assault-disembark.ts)
+        if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_ork11e_greedy_disembark_payload') {
+          return ork11eGreedyDisembarkPayload(run.ctx, run.state, String(a[0]), ((a[1] ?? []) as unknown[]).map(String), String(a[2]), Number(a[3]));
+        }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
         // FormationsPhase._get_declared_reserves_points / _count (Y2, src/phases/setup/formations.ts)
@@ -1096,6 +1103,8 @@ export class ScenarioRun {
           run.ctx.seeds.counter = 0;
           return null;
         }
+        // RulesEngine.ork11e_ab_mods(actor, target, weapon, is_melee, board, bearer_ids) (:10501; Z1, src/attack/faction.ts)
+        if (n === 'ork11e_ab_mods') return ork11eAbMods({ ctx: run.ctx, state: run.state }, a[0] as Dict, a[1] as Dict, a[2] as Dict, a[3] === true, (a[4] ?? run.state) as Dict, (a[5] ?? []) as unknown[]);
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
       },
     };
@@ -1223,10 +1232,22 @@ export class ScenarioRun {
         throw new UnsupportedScript(`Measurement.${n}()`);
       },
     };
+    // MissionManager.initialize_mission(id) (Y1, src/missions/init.ts initializeMission: exact against Godot goldens).
+    const missionManager: HostObject = {
+      __host: 'MissionManager',
+      getMember: (n) => { throw new UnsupportedScript(`MissionManager.${n}`); },
+      callMethod: (n, a) => {
+        if (n === 'initialize_mission') {
+          initializeMission(run.ctx, run.state, new Tx(run.state), String(a[0]));
+          return null;
+        }
+        throw new UnsupportedScript(`MissionManager.${n}()`);
+      },
+    };
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager };
   }
 
   /** Run one step. */

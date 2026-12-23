@@ -30506,9 +30506,20 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 6,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30536,10 +30547,15 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"battle_round\": 2}, true)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 8,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -30594,9 +30610,15 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 9,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30624,10 +30646,30 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"battle_round\": 2}, true)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CALADIUS_GRAV-TANK_E\")[\"models\"][0].merge({\"position\": {\"x\": 200.0, \"y\": 300.0}}, true)",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")[\"models\"][0].merge({\"position\": {\"x\": 320.0, \"y\": 300.0}}, true)",
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WARBOSS_B\")[\"models\"][0].merge({\"position\": {\"x\": 880.0, \"y\": 1180.0}}, true)",
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -30646,9 +30688,15 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 8,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30671,10 +30719,30 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"game_config\": {\"deployment\": \"search_and_destroy\", \"player1_disposition\": \"reconnaissance\", \"player2_disposition\": \"disruption\"}}, true)",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CALADIUS_GRAV-TANK_E\")[\"models\"][0].merge({\"position\": {\"x\": 200.0, \"y\": 300.0}}, true)",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")[\"models\"][0].merge({\"position\": {\"x\": 320.0, \"y\": 300.0}}, true)",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WARBOSS_B\")[\"models\"][0].merge({\"position\": {\"x\": 880.0, \"y\": 1180.0}}, true)",
+    "_i": 8
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 9,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -30692,9 +30760,60 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 10,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30727,12 +30846,33 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_WITCHSEEKERS_C\")[\"models\"][0].merge({\"position\": {\"x\": 1360.0, \"y\": 1840.0}}, true)",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 8
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 9
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 6,
+   "index": 22,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -30749,9 +30889,15 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 5,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30774,10 +30920,15 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"game_config\": {\"deployment\": \"search_and_destroy\", \"player1_disposition\": \"purge_the_foe\", \"player2_disposition\": \"reconnaissance\"}}, true)",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 6,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -30796,9 +30947,15 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 3,
+  "keptSteps": 4,
   "asserts": 1,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 4,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30815,10 +30972,15 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"game_config\": {\"deployment\": \"search_and_destroy\", \"player1_disposition\": \"purge_the_foe\", \"player2_disposition\": \"reconnaissance\"}}, true)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 3
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 5,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -30836,9 +30998,55 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 8,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30861,12 +31069,33 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"game_config\": {\"deployment\": \"search_and_destroy\", \"player1_disposition\": \"priority_assets\", \"player2_disposition\": \"disruption\"}}, true)",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 8
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 9
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 18,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -30924,9 +31153,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 15,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -30949,10 +31184,65 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"game_config\": {\"deployment\": \"search_and_destroy\", \"player1_disposition\": \"priority_assets\", \"player2_disposition\": \"priority_assets\"}}, true)",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][0].merge({\"position\": {\"x\": 340.0, \"y\": 515.0}}, true)",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][1].merge({\"position\": {\"x\": 385.0, \"y\": 515.0}}, true)",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][2].merge({\"position\": {\"x\": 430.0, \"y\": 515.0}}, true)",
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][3].merge({\"position\": {\"x\": 475.0, \"y\": 515.0}}, true)",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][4].merge({\"position\": {\"x\": 520.0, \"y\": 515.0}}, true)",
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][5].merge({\"position\": {\"x\": 340.0, \"y\": 560.0}}, true)",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][6].merge({\"position\": {\"x\": 385.0, \"y\": 560.0}}, true)",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][7].merge({\"position\": {\"x\": 430.0, \"y\": 560.0}}, true)",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][8].merge({\"position\": {\"x\": 475.0, \"y\": 560.0}}, true)",
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][9].merge({\"position\": {\"x\": 520.0, \"y\": 560.0}}, true)",
+    "_i": 15
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 16,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -36497,8 +36787,8 @@
   },
   "phase": 6,
   "status": "converted",
-  "keptSteps": 17,
-  "asserts": 8,
+  "keptSteps": 18,
+  "asserts": 9,
   "dropped": [
    {
     "index": 3,
@@ -36524,11 +36814,6 @@
     "index": 13,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 19,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
    },
    {
     "index": 20,
@@ -36613,6 +36898,13 @@
     "multiline": true,
     "equals": 10,
     "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "return int(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").used_in_battle(\"U_PAINBOY_A\", \"catch_dat_red_bit\"))",
+    "multiline": true,
+    "equals": 1,
+    "_i": 19
    },
    {
     "act": "execute_script",
@@ -37085,8 +37377,8 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 15,
-  "asserts": 6,
+  "keptSteps": 16,
+  "asserts": 7,
   "dropped": [
    {
     "index": 4,
@@ -37112,11 +37404,6 @@
     "index": 13,
     "act": "expect_node_property",
     "why": "expect_node_property"
-   },
-   {
-    "index": 17,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
    },
    {
     "index": 19,
@@ -37185,6 +37472,13 @@
     "delta_from_start": 0,
     "comment": "abilities cost no CP",
     "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").blocks_fire_overwatch(\"U_SHIELD_CAPTAIN_A\")",
+    "multiline": true,
+    "equals": true,
+    "_i": 17
    },
    {
     "act": "execute_script",
@@ -37376,8 +37670,8 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 14,
-  "asserts": 5,
+  "keptSteps": 15,
+  "asserts": 6,
   "dropped": [
    {
     "index": 4,
@@ -37403,11 +37697,6 @@
     "index": 13,
     "act": "expect_node_property",
     "why": "expect_node_property"
-   },
-   {
-    "index": 17,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
    },
    {
     "index": 18,
@@ -37483,6 +37772,13 @@
     "_i": 16
    },
    {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").detection_range_bonus(GameState.get_unit(\"U_WITCHSEEKERS_C\"))",
+    "multiline": true,
+    "equals": 3,
+    "_i": 17
+   },
+   {
     "act": "decline_pending_window",
     "_i": 20,
     "node": "/root/StratagemDialog/Content/DeclineButton",
@@ -37514,8 +37810,8 @@
   },
   "phase": 6,
   "status": "converted",
-  "keptSteps": 18,
-  "asserts": 9,
+  "keptSteps": 19,
+  "asserts": 10,
   "dropped": [
    {
     "index": 3,
@@ -37541,11 +37837,6 @@
     "index": 13,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 18,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
    },
    {
     "index": 21,
@@ -37623,6 +37914,13 @@
     "delta_from_start": 0,
     "comment": "abilities cost no CP",
     "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").engine_of(\"U_WAZDAKKA_GUTSMEK_A\")",
+    "multiline": true,
+    "equals": "turbo",
+    "_i": 18
    },
    {
     "act": "expect_state",
@@ -39883,8 +40181,8 @@
   },
   "phase": 6,
   "status": "converted",
-  "keptSteps": 21,
-  "asserts": 10,
+  "keptSteps": 22,
+  "asserts": 11,
   "dropped": [
    {
     "index": 3,
@@ -39910,11 +40208,6 @@
     "index": 13,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 16,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
    },
    {
     "index": 17,
@@ -40000,6 +40293,13 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").engine_of(\"U_WAZDAKKA_GUTSMEK_A\")",
+    "multiline": true,
+    "equals": "shokk",
+    "_i": 16
    },
    {
     "act": "execute_script",
@@ -41930,14 +42230,9 @@
   },
   "phase": 6,
   "status": "converted",
-  "keptSteps": 157,
-  "asserts": 28,
+  "keptSteps": 158,
+  "asserts": 29,
   "dropped": [
-   {
-    "index": 6,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
    {
     "index": 11,
     "act": "execute_script",
@@ -42009,6 +42304,14 @@
     "equals": true,
     "comment": "the Warboss is the WARLORD",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkArmyRules11e.gd\").has_ability(GameState.state.units[\"U_WARBOSS_A\"], \"Da Boss\")\n",
+    "multiline": true,
+    "equals": true,
+    "comment": "and carries Da Boss (codex datasheet ability)",
+    "_i": 6
    },
    {
     "act": "execute_script",
@@ -43324,8 +43627,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
+  "keptSteps": 5,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -43343,12 +43646,28 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"factions\"][\"1\"].merge({\"detachment\": \"Kult of Speed\"}, true)\nStratagemManager.load_faction_stratagems_for_player(1)\nvar u = GameState.state.units\nvar tb: Array = u[\"U_TANKBUSTAS_A\"].models\nfor i in range(tb.size()):\n\ttb[i][\"position\"] = {\"x\": (21.5 + i * 1.6) * 40.0, \"y\": 1.2 * 40.0}\ntb[0][\"current_wounds\"] = 1\ntb[1][\"current_wounds\"] = 1\nvar ko: Array = u[\"U_KOMMANDOS_A\"].models\nfor i in range(ko.size()):\n\tko[i][\"position\"] = {\"x\": (19.0 + i * 1.3) * 40.0, \"y\": 9.3 * 40.0}\nko[0][\"alive\"] = false\nko[0][\"current_wounds\"] = 0\nko[1][\"alive\"] = false\nko[1][\"current_wounds\"] = 0\nu[\"U_BREAKA_BOYZ_A\"].models[0][\"current_wounds\"] = 1\ntree.current_scene._recreate_unit_visuals()\nvar M = load(\"res://scripts/stratagems/ork_codex/OrkCodexMovement.gd\")\nreturn M.delicious_squigs_targets(\"U_RUKKATRUKK_SQUIGBUGGIES_A\", 1)",
+    "equals": [
+     "U_KOMMANDOS_A",
+     "U_TANKBUSTAS_A"
+    ],
+    "comment": "setup privilege: Kult of Speed; Tankbustas + Kommandos wounded within 3\" of the Squigbuggies; Breaka Boyz wounded far away",
+    "_i": 3
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
+   "index": 5,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -43365,8 +43684,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
+  "keptSteps": 10,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -43384,12 +43703,54 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"factions\"][\"1\"].merge({\"detachment\": \"Kult of Speed\"}, true)\nStratagemManager.load_faction_stratagems_for_player(1)\nvar u = GameState.state.units\nvar bm: Array = u[\"U_RUKKATRUKK_SQUIGBUGGIES_A\"].models\nfor i in range(bm.size()):\n\tbm[i][\"position\"] = {\"x\": (6.0 + i * 3.5) * 40.0, \"y\": 57.5 * 40.0}\nvar ko: Array = u[\"U_KOMMANDOS_A\"].models\nfor i in range(ko.size()):\n\tko[i][\"position\"] = {\"x\": (2.0 + (i % 5) * 1.4) * 40.0, \"y\": (49.0 - int(i / 5) * 1.4) * 40.0}\nko[ko.size() - 1][\"alive\"] = false\nko[ko.size() - 1][\"current_wounds\"] = 0\nPhaseManager.get_current_phase_instance().game_state_snapshot = GameState.create_snapshot()\ntree.current_scene._recreate_unit_visuals()\nvar M = load(\"res://scripts/stratagems/ork_codex/OrkCodexMovement.gd\")\nreturn M.delicious_squigs_targets(\"U_RUKKATRUKK_SQUIGBUGGIES_A\", 1)",
+    "equals": [],
+    "comment": "setup privilege: Kult of Speed; Kommandos (last model destroyed) 4.9\" from the buggies — not yet within 3\"",
+    "_i": 3
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 4
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 5,
+    "unit_id": "U_KOMMANDOS_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 6
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 7,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "controller_read",
+    "_i": 9,
+    "read": "move_active",
+    "equals": "U_KOMMANDOS_A"
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
+   "index": 10,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -43406,8 +43767,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
+  "keptSteps": 12,
+  "asserts": 4,
   "dropped": [],
   "steps": [
    {
@@ -43427,12 +43788,66 @@
     "equals": "Blitz Brigade",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Blitz Brigade (stratagems + detachment rules reloaded)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").advance_roll_override(GameState.state.units[\"U_BATTLEWAGON_A\"])\n",
+    "multiline": true,
+    "equals": 6,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(1)",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor i in range(4):\n\tif p == null or not p.has_pending_stratagem_window():\n\t\tbreak\n\tvar w = p.get_pending_stratagem_window()\n\tNetworkIntegration.route_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": int(w.get(\"player\", 1)), \"window_id\": str(w.get(\"window_id\", \"\"))})\nreturn true",
+    "equals": true,
+    "comment": "WP-O6: the Weirdboy's codex Da Jump is offered at the start of the Movement phase — not under test, declined",
+    "_i": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 6
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 7,
+    "unit_id": "U_BATTLEWAGON_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "controller_read",
+    "_i": 9,
+    "read": "move_active",
+    "equals": "U_BATTLEWAGON_A"
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 10,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
+   "index": 12,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -43484,14 +43899,9 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 3,
+  "keptSteps": 20,
+  "asserts": 4,
   "dropped": [
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
    {
     "index": 14,
     "act": "expect_node_visible",
@@ -43521,6 +43931,14 @@
     "equals": "Brute Bosses",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Brute Bosses (stratagems + detachment rules reloaded)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").ard_as_nails_roll_modifier(GameState.state.units[\"U_WARBOSS_A\"]).mod\n",
+    "multiline": true,
+    "equals": 1,
+    "comment": "riled up: +1",
+    "_i": 3
    },
    {
     "act": "execute_script",
@@ -43631,19 +44049,9 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 3,
+  "keptSteps": 14,
+  "asserts": 5,
   "dropped": [
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
-   {
-    "index": 4,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
    {
     "index": 6,
     "act": "expect_node_visible",
@@ -43678,6 +44086,21 @@
     "equals": "Bully Boyz",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Bully Boyz (stratagems + detachment rules reloaded)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").melee_sustained_hits(GameState.state.units[\"U_NOBZ_A\"]).value\n",
+    "multiline": true,
+    "equals": 1,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").melee_sustained_hits(GameState.state.units[\"U_BOYZ_B\"]).value\n",
+    "multiline": true,
+    "equals": 0,
+    "comment": "Boyz are not Nobz",
+    "_i": 4
    },
    {
     "act": "execute_script",
@@ -43748,19 +44171,9 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 4,
+  "keptSteps": 23,
+  "asserts": 6,
   "dropped": [
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
-   {
-    "index": 4,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
    {
     "index": 15,
     "act": "expect_node_visible",
@@ -43795,6 +44208,21 @@
     "equals": "Da Big Hunt",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Da Big Hunt (stratagems + detachment rules reloaded)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").attack_ap_bonus(GameState.state.units[\"U_BEAST_SNAGGA_BOYZ_A\"], GameState.state.units[\"U_CONTEMPTOR_A\"])\n",
+    "multiline": true,
+    "equals": 1,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").attack_ap_bonus(GameState.state.units[\"U_BEAST_SNAGGA_BOYZ_A\"], GameState.state.units[\"U_ALLARUS_CUSTODIANS_A\"])\n",
+    "multiline": true,
+    "equals": 0,
+    "comment": "INFANTRY target: no bonus",
+    "_i": 4
    },
    {
     "act": "execute_script",
@@ -44600,14 +45028,9 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 2,
+  "keptSteps": 13,
+  "asserts": 3,
   "dropped": [
-   {
-    "index": 4,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
    {
     "index": 5,
     "act": "expect_node_visible",
@@ -44640,6 +45063,13 @@
     "act": "execute_script",
     "script": "SettingsService.set(\"auto_allocate_wounds\", true)",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").melee_sustained_hits(GameState.state.units[\"U_BOYZ_B\"]).value\n",
+    "multiline": true,
+    "equals": 1,
+    "_i": 4
    },
    {
     "act": "end_pile_in",
@@ -44704,15 +45134,9 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
-  "dropped": [
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   }
-  ],
+  "keptSteps": 9,
+  "asserts": 4,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44731,6 +45155,13 @@
     "equals": "Wreckas",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Wreckas (stratagems + detachment rules reloaded)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").hit_reroll_ones_source(GameState.state.units[\"U_FLASH_GITZ_A\"], GameState.state.units[\"U_CUSTODIAN_GUARD_C\"], false)\n",
+    "multiline": true,
+    "equals": "Wreckin' and Lootin' (target within range of an objective)",
+    "_i": 3
    },
    {
     "act": "click_unit_board",
@@ -44782,15 +45213,9 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 5,
-  "dropped": [
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   }
-  ],
+  "keptSteps": 21,
+  "asserts": 6,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44822,6 +45247,13 @@
     "equals": "Wurrband",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Wurrband (stratagems + detachment rules reloaded)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").strength_bonus(GameState.state.units[\"U_WEIRDBOY_A\"], \"power_vomit_ranged\").value\n",
+    "multiline": true,
+    "equals": 1,
+    "_i": 5
    },
    {
     "act": "dispatch_action",
@@ -45799,8 +46231,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 33,
-  "asserts": 15,
+  "keptSteps": 35,
+  "asserts": 17,
   "dropped": [
    {
     "index": 4,
@@ -45821,16 +46253,6 @@
     "index": 12,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 13,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
-   {
-    "index": 19,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
    },
    {
     "index": 20,
@@ -45899,6 +46321,14 @@
     "_i": 10
    },
    {
+    "act": "execute_script",
+    "script": "return str(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").attack_mods(GameState.get_unit(\"U_DEFF_DREAD_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_B\"), {\"name\": \"Big shoota\", \"type\": \"Ranged\"}, false, GameState.state, []).get(\"hit_reroll\", \"\"))",
+    "multiline": true,
+    "equals": "",
+    "comment": "before: the Deff Dread re-rolls nothing",
+    "_i": 13
+   },
+   {
     "act": "use_window_offer",
     "_i": 15,
     "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_enh_dreadherder/Buttons/Use_ork11e_ab_enh_dreadherder_U_DEFF_DREAD_A"
@@ -45920,6 +46350,14 @@
     "script": "GameState.get_unit(\"U_DEFF_DREAD_A\").flags.has(\"ork11e_enh_dreadherder\")",
     "equals": true,
     "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "return str(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").attack_mods(GameState.get_unit(\"U_DEFF_DREAD_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_B\"), {\"name\": \"Big shoota\", \"type\": \"Ranged\"}, false, GameState.state, []).get(\"hit_reroll\", \"\"))",
+    "multiline": true,
+    "equals": "ones",
+    "comment": "after: the walker re-rolls hit rolls of 1 until the end of the turn",
+    "_i": 19
    },
    {
     "act": "decline_pending_window",
@@ -46098,15 +46536,9 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 8,
-  "dropped": [
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   }
-  ],
+  "keptSteps": 21,
+  "asserts": 9,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -46137,6 +46569,14 @@
     "equals": true,
     "comment": "setup privilege: auto wound allocation",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "var oa = load(\"res://scripts/codex/orks/OrkAbilities11e.gd\")\nreturn \"%d %d\" % [oa.leadership_penalty(\"U_WITCHSEEKERS_C\"), oa.leadership_penalty(\"U_WITCHSEEKERS_D\")]",
+    "multiline": true,
+    "equals": "0 0",
+    "comment": "before: no leadership penalty on either unit",
+    "_i": 5
    },
    {
     "act": "click_unit_board",
@@ -46352,8 +46792,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 4,
+  "keptSteps": 15,
+  "asserts": 7,
   "dropped": [],
   "steps": [
    {
@@ -46394,12 +46834,65 @@
     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
     "equals": false,
     "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var oa = load(\"res://scripts/codex/orks/OrkAbilities11e.gd\")\nreturn [oa.move_modifier(GameState.get_unit(\"U_BOYZ_D\")), oa.move_modifier(GameState.get_unit(\"U_BOYZ_C\"))]",
+    "equals": [
+     2,
+     0
+    ],
+    "comment": "Boyz D (led by the Follow Me Ladz Big Mek) +2\"; Boyz C +0\"",
+    "_i": 7
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 8,
+    "unit_id": "U_BOYZ_D",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 9
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 10,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 12
+   },
+   {
+    "act": "controller_read",
+    "_i": 13,
+    "read": "move_active",
+    "equals": "U_BOYZ_D"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_BOYZ_D\"][\"move_cap_inches\"]",
+    "equals": 8,
+    "comment": "M6\" + 2\" Follow Me Ladz",
+    "_i": 14
    }
   ],
   "cut": {
-   "index": 7,
+   "index": 15,
    "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -52101,20 +52594,9 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 4,
-  "dropped": [
-   {
-    "index": 6,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   },
-   {
-    "index": 7,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   }
-  ],
+  "keptSteps": 8,
+  "asserts": 6,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -52152,6 +52634,21 @@
     "equals": "Wurrband",
     "comment": "setup privilege: the fixture's Ork detachment is switched to Wurrband (stratagems + detachment rules reloaded)",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkArmyRules11e.gd\").psyker_level(GameState.state.units[\"U_WEIRDBOY_A\"])\n",
+    "multiline": true,
+    "equals": 1,
+    "comment": "the Weirdboy's psyker level",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkArmyRules11e.gd\").psychic_levels_used(GameState.state.units[\"U_WEIRDBOY_A\"])\n",
+    "multiline": true,
+    "equals": 0,
+    "_i": 7
    }
   ],
   "cut": {
@@ -52293,15 +52790,9 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 3,
-  "dropped": [
-   {
-    "index": 4,
-    "act": "execute_script",
-    "why": "UI script (reaches load)"
-   }
-  ],
+  "keptSteps": 12,
+  "asserts": 4,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -52325,6 +52816,13 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkArmyRules11e.gd\").free_advance_reroll_source(GameState.state.units[\"U_KOMMANDOS_A\"])\n",
+    "multiline": true,
+    "equals": "Waaagh!",
+    "_i": 4
    },
    {
     "act": "execute_script",
@@ -52451,9 +52949,20 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 8,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches ToastManager, is_instance_valid)"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -52470,12 +52979,45 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"factions\"][\"2\"].merge({\"detachment\": \"Da Big Hunt\"}, true)\nStratagemManager.load_faction_stratagems_for_player(2)\nvar M = load(\"res://scripts/stratagems/ork_codex/OrkCodexMovement.gd\")\nreturn M.units_engaged_with_each_other(\"U_BEAST_SNAGGA_BOYZ_A\", \"U_ALLARUS_CUSTODIANS_A\")",
+    "equals": true,
+    "comment": "setup privilege: Da Big Hunt for P2; the fixture's Allarus are engaged with the Beast Snagga Boyz",
+    "_i": 3
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 4,
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 5
+   },
+   {
+    "act": "controller_read",
+    "_i": 6,
+    "read": "move_active",
+    "equals": "U_ALLARUS_CUSTODIANS_A"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.has(\"U_ALLARUS_CUSTODIANS_A\")",
+    "equals": false,
+    "comment": "no move begun until the player picks Fall Back / Remain Still",
+    "_i": 8
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
+   "index": 11,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {

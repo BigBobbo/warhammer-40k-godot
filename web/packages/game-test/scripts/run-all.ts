@@ -233,6 +233,12 @@ const t0 = Date.now();
  */
 const PAD_GATE = /\b(simulate_joy_\w+|pad_cursor_glide|InputDeviceManager)\b/;
 function decisionCut(r: Row): Row {
+  // W: Godot's weapon_range_panel is unbound by default and W pans the camera; the web board has no camera
+  // (the whole board is always in view) — coordinator, wave 8.
+  if (/^\d+ simulate_key$/.test(r.cut.trim())) {
+    const step = ((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ keycode?: string }> }).steps ?? [])[Number(r.cut.trim().split(' ')[0])];
+    if (step?.keycode === 'W') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (W pans Godot\'s camera; the web board has none)', owner: '-' };
+  }
   if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason}`)) return r;
   return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: gamepad (pad input dropped from the port by the user\'s decision)', owner: '-' };
 }
@@ -271,11 +277,11 @@ L.push('- **pass**: every converted step passed and verify_delivery passed.');
 L.push('- **fail**: an expectation differs, or an error line was logged.');
 L.push('- **blocked**: UnportedRuleError (another item\'s rule).');
 L.push('- **unsupported**: a step reaches something with no engine equivalent, or the scenario has nothing to play.');
-L.push('- **decision_cut**: out of the port by the user\'s decision (gamepad input dropped): a pad scenario, or one gated by a pad step. Not a pass, not a fail, not open work.');
+L.push('- **decision_cut**: out of the port by decision: gamepad input dropped (a pad scenario, or one gated by a pad step), or W (Godot camera pan; the web board has no camera). Not a pass, not a fail, not open work.');
 L.push('');
 L.push('**Coverage** is how much of the Godot scenario was played. `cut` is the first state-changing UI step (nothing after it is played). `dropped` counts the UI-only reads that were skipped. A pass with a cut is a pass of its engine prefix, not of the whole windowed scenario.');
 L.push('');
-L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported, ${count('decision_cut')} decision-cut (gamepad). ${secs.toFixed(0)} s.`);
+L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported, ${count('decision_cut')} decision-cut (gamepad / no camera). ${secs.toFixed(0)} s.`);
 const noCut = rows.filter((r) => r.outcome === 'pass' && !r.cut).length;
 const runtimeCuts = rows.filter((r) => r.outcome === 'pass' && /run time/.test(r.cut ?? '')).length;
 L.push('');
