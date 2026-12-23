@@ -10,6 +10,11 @@
    "at": 6,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
   },
+  "engaged_vehicle_confirm_split_11e": {
+   "outcome": "fail",
+   "at": 13,
+   "cause": "Godot scenario defect, faithful here (40k/tests/scenarios/_known_failures.txt; Y4 re-ran Godot: bash 40k/tests/run_scenarios.sh tests/scenarios/sp/engaged_vehicle_confirm_split_11e.json -> step 13 FAIL 'pending_assignments expected 2.0, got 6' and step 18 FAIL 'confirmed_assignments expected 2.0, got 6', every other step passes): at selection the only eligible target is the engaged Battlewagon, so ShootingController's sole-target auto-assign (ShootingController.gd:1714-1751, emulated by the harness since Y4's shooting-bindings patch) aims the Telemon's other guns at it as well; owner: scenario author"
+  },
   "fullauto_formations_rules": {
    "outcome": "fail",
    "at": 10,

@@ -103,6 +103,10 @@ export function windowDialogClick(node: string): string | null {
   // FightResolutionDock DockFastButton (FightResolutionDock._on_fast_pressed): fast-finish the activation's staged pauses.
   if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton') return 'fight_dock_fast';
   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton') return 'shooting_dock_button';
+  if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton') return 'shooting_dock_fast';
+  // ShootingPanel Confirm Targets (ShootingController._on_confirm_pressed -> shoot_action_requested CONFIRM_TARGETS; disabled while
+  // the controller holds no assignment: harness.ts confirmTargetsButton).
+  if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton') return 'confirm_targets_button';
   // CommandPanel CALL DA WAAAGH! / DA BOSS IS WATCHIN' (CommandController._on_call_waaagh_pressed, Z1): CALL_WAAAGH for the active player.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton') return 'call_waaagh';
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/BossWatchinWaaaghButton') return 'call_waaagh';
@@ -127,14 +131,15 @@ export function windowDialogClick(node: string): string | null {
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
   if (node.startsWith(`${FIGHT}FightSelectionPanel/UnitList/Fight_`)) return 'select_fighter';
   // AllocationGroupOverlay's manual (defender-driven) steps (harness.ts savesOverlayStep): ORDER Confirm (Roll Saves),
-  // the Command Re-roll step's Keep Rolls / a failed die chip, the PICK step's Auto-pick. ConfirmRemovalButton stays a
-  // cut (its picks are board clicks on the bases).
+  // the Command Re-roll step's Keep Rolls / a failed die chip, the PICK step's Auto-pick and Confirm Removal (only
+  // while the PICK step is hidden: its picks are board clicks on the bases, not emulated).
   {
     const AGO = '/root/Main/AllocationGroupOverlay/';
     if (node === `${AGO}Center/Panel/Row/DecisionCol/ConfirmButton`) return 'saves_confirm';
     if (node === `${AGO}Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton`) return 'saves_keep_rolls';
     if (/^\/root\/Main\/AllocationGroupOverlay\/Center\/Panel\/Row\/DecisionCol\/RerollPanel\/DiceChips\/Die\d+$/.test(node)) return 'saves_reroll_die';
     if (node === `${AGO}PickPanel/PickVBox/PickButtons/AutoPickButton`) return 'saves_auto_pick';
+    if (node === `${AGO}PickPanel/PickVBox/PickButtons/ConfirmRemovalButton`) return 'saves_confirm_removal';
   }
   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
   if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
@@ -380,6 +385,11 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // (FightController sets that text: _on_end_pile_in_button_pressed / _on_end_consolidation_button_pressed).
   if (s.act === 'click_node' && !s.node && /^End Pile In \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_pile_in');
   if (s.act === 'click_node' && !s.node && /^End Consolidation \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_consolidation');
+  // click_node {button_text: "Fast Roll ⏩" / "Fast Roll All ⏩"}: the resolution dock's DockFastButton by its text
+  // (ShootingResolutionDock._on_fast_pressed; harness.ts dockFastText).
+  if (s.act === 'click_node' && !s.node && (s.button_text === 'Fast Roll ⏩' || s.button_text === 'Fast Roll All ⏩')) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_fast_text', { text: s.button_text });
+  // click_node {button_text: the dock's primary label} (ShootingResolutionDock primary_button by its text; harness.ts dockPrimaryText)
+  if (s.act === 'click_node' && !s.node && ['Roll to Hit ▶', 'Roll to Wound ▶', 'Continue to Saving Throws ▶', 'Next Weapon ▶', 'Complete Shooting'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_primary_text', { text: s.button_text });
   if (s.act === 'click_if_visible' || s.act === 'click_node') {
     const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
     if (m) return r('mapped', String(s.node), m);

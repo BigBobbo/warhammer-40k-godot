@@ -91,7 +91,9 @@ import { resolveMeleeAssignmentHits, resolveMeleeAttacks } from '../../../src/at
 import { resolveShoot } from '../../../src/attack/ranged.ts';
 import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
-import { allocationAutoMode, pickCasualties, rerollSave, startAllocation } from '../../../src/damage/allocate-saves.ts';
+import { allocationAutoMode, finalizeAllocation, pickCasualties, rerollSave, startAllocation } from '../../../src/damage/allocate-saves.ts';
+import { applyChanges } from '../../../src/core/diff.ts';
+import { autoAssignSoleTarget, soleAutoAssignTarget, weaponRows } from '../../../src/preview/shooting.ts';
 import type { AllocationSession } from '../../../src/damage/allocate-saves.ts';
 import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-command.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
@@ -560,11 +562,6 @@ export class ScenarioRun {
    * hides Done: its Confirm / re-roll / pick clicks are not emulated, so that case is unsupported, not a silent no-op.
    */
   private savesDone(optional: boolean): StepOutcome {
-    if (this.savesDoneOwed) {
-      // _on_done_pressed of a manual overlay whose batch the harness sent at _finalize_batch (savesOverlayStep)
-      this.savesDoneOwed = false;
-      return { status: 'pass' };
-    }
     const phase = Number(this.state.meta.phase);
     const ps = (this.state.phase_state ?? {}) as Dict;
     const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
@@ -607,14 +604,16 @@ export class ScenarioRun {
    *     passes it) or the PICK step (a real casualty choice) or the result (Done);
    *   RerollPanel KeepRollsButton / DiceChips/Die<i> (_on_keep_rolls_pressed / _on_reroll_die_pressed: two more seeds);
    *   PickPanel AutoPickButton (_on_auto_pick_pressed: the engine's allocation);
-   *   ResultPanel DoneButton (_on_done_pressed): the batch to the phase, the engine's ONE ALLOCATE_SAVES.
+   *   the result (_finalize_batch): the batch's casualties written into the state (the scenarios read them there);
+   *   ResultPanel DoneButton (_on_done_pressed): the batch to the phase -- the board put back and the engine's ONE
+   *     ALLOCATE_SAVES sent (windows and the next weapon follow from it, as from APPLY_SAVES).
    * The overlay's steps are the engine's own (src/damage/allocate-saves.ts startAllocation / rerollSave / pickCasualties)
    * on a copy of the board; the seeds are drawn WHEN Godot's overlay draws them (each a new make_rng: one test-mode
    * counter tick) and replayed into the ALLOCATE_SAVES dispatch at Done, in the same order allocate-saves.ts draws them.
    * Not emulated: ConfirmRemovalButton (board picks), the ORDER step's reordering, the PRECISION picker, a FIGHT phase
    * holding more than one pending batch (the engine answers them in one ALLOCATE_SAVES).
    */
-  private savesOverlay: { phase: number; targetId: string; batches: number; defender: number; step: 'order' | 'reroll' | 'pick' | 'result'; seeds: number[]; board: Dict | null; session: AllocationSession | null; decision: Dict } | null = null;
+  private savesOverlay: { phase: number; targetId: string; batches: number; defender: number; step: 'order' | 'reroll' | 'pick' | 'result'; seeds: number[]; board: Dict | null; session: AllocationSession | null; batch: ReturnType<typeof startAllocation>['batch']; decision: Dict; written: { before: Dict; after: string } | null } | null = null;
 
   /** The overlay the phase's pending saves show now (a new batch: a fresh overlay at its ORDER step); null = none / auto mode. */
   private savesOverlayNow(): NonNullable<ScenarioRun['savesOverlay']> | null {
@@ -626,7 +625,7 @@ export class ScenarioRun {
     const defender = Number((this.state.units as Dict)?.[targetId]?.owner ?? 0);
     if (allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) return (this.savesOverlay = null);
     const o = this.savesOverlay;
-    if (o === null || o.phase !== phase || o.targetId !== targetId || o.batches !== pending.length) this.savesOverlay = { phase, targetId, batches: pending.length, defender, step: 'order', seeds: [], board: null, session: null, decision: {} };
+    if (o === null || o.phase !== phase || o.targetId !== targetId || o.batches !== pending.length) this.savesOverlay = { phase, targetId, batches: pending.length, defender, step: 'order', seeds: [], board: null, session: null, batch: null, decision: {}, written: null };
     return this.savesOverlay;
   }
 
@@ -647,12 +646,17 @@ export class ScenarioRun {
     if (o === null) return hidden('overlay');
     if (o.phase === Phase.FIGHT && o.batches > 1) throw new UnsupportedScript(`AllocationGroupOverlay (manual) with ${o.batches} pending melee batches: one overlay per batch, one ALLOCATE_SAVES for all, not emulated`);
     const env = (): never => ({ ctx: this.ctx, state: o.board }) as never;
-    // _finalize_batch writes the batch's casualties into GameState as soon as the overlay reaches its result (before
-    // Done: the scenarios read them there); the engine applies them in its one ALLOCATE_SAVES, so the harness sends it
-    // then, and the ResultPanel's Done that follows only dismisses the overlay (savesDone: savesDoneOwed).
+    // _finalize_batch writes the batch's casualties into GameState as soon as the overlay reaches its result (the
+    // scenarios read them before Done), but the phase hears of them (APPLY_SAVES: windows, the next weapon) only at
+    // Done. The engine does both in its one ALLOCATE_SAVES, so: the batch's diffs are written now (as the overlay
+    // writes them), and Done puts the board back and sends ALLOCATE_SAVES with the overlay's seeds (savesManualDone).
     const finalize = (): StepOutcome => {
       o.step = 'result';
-      return this.savesManualDone(false);
+      const fin = finalizeAllocation(env(), o.session!, o.batch!, o.board!, {});
+      const before = structuredClone(this.state) as Dict;
+      applyChanges(this.state as never, fin.diffs as never);
+      o.written = { before, after: JSON.stringify(this.state) };
+      return { status: 'pass' };
     };
     const after = (step: AllocationSession['step']): StepOutcome => {
       if (step === 'reroll' || step === 'pick') {
@@ -673,6 +677,7 @@ export class ScenarioRun {
         const st = startAllocation(env(), structuredClone(sd) as never, o.defender, {}, o.board, this.overlaySeedRng(o) as never, { commandRerollAvailable });
         if (st.session === null) return { status: 'fail', error: `AllocationGroupOverlay Confirm: ${st.errors.join('; ')}` };
         o.session = st.session;
+        o.batch = st.batch;
         this.ctx.logger.info(`[scenario harness] AllocationGroupOverlay Confirm (manual): rolls ${JSON.stringify(st.session.current_rolls)} -> ${st.session.step}`);
         return after(st.session.step);
       }
@@ -687,30 +692,40 @@ export class ScenarioRun {
           return { status: 'fail', error: `AllocationGroupOverlay Keep Rolls: ${r.errors.join('; ')}` };
         }
         if (die !== null) o.decision.command_reroll = { die_index: die };
+        o.batch = r.batch;
         return after(o.session.step);
       }
+      case 'saves_confirm_removal':
+        // shown only at the PICK step, enabled once the bases are picked on the board (not emulated)
+        if (o.step !== 'pick') return hidden('ConfirmRemovalButton');
+        throw new UnsupportedScript('AllocationGroupOverlay ConfirmRemovalButton: the casualty picks are board clicks on the bases (not emulated)');
       case 'saves_auto_pick': {
         if (o.step !== 'pick' || o.session === null) return hidden('AutoPickButton');
-        pickCasualties(env(), o.session, null, o.board!, {});
+        const p = pickCasualties(env(), o.session, null, o.board!, {});
+        if (p.batch === null) return { status: 'fail', error: `AllocationGroupOverlay Auto-pick: ${p.errors.join('; ')}` };
+        o.batch = p.batch;
         return finalize();
       }
     }
     throw new Error(`savesOverlayStep: ${act}`);
   }
 
-  /** A manual overlay's batch was sent at its result: its ResultPanel Done (still shown in Godot) only closes it. */
-  private savesDoneOwed = false;
-
-  /** A manual overlay at its result: ALLOCATE_SAVES with the overlay's decisions, its seeds replayed. */
+  /** ResultPanel Done of a manual overlay at its result: ALLOCATE_SAVES with the overlay's decisions, its seeds replayed. */
   private savesManualDone(optional: boolean): StepOutcome {
     const o = this.savesOverlayNow();
     if (o === null || o.step !== 'result') return optional ? { status: 'pass' } : { status: 'fail', error: 'AllocationGroupOverlay DoneButton not shown (the overlay is not at its result)' };
     if (o.phase === Phase.FIGHT && o.batches > 1) throw new UnsupportedScript(`AllocationGroupOverlay (manual) with ${o.batches} pending melee batches not emulated`);
     const payload: Dict = o.phase === Phase.FIGHT ? { allocations: [{ ...o.decision }] } : { ...o.decision };
     this.ctx.logger.info(`[scenario harness] AllocationGroupOverlay Done (manual): ALLOCATE_SAVES player ${o.defender} ${JSON.stringify(payload)}, ${o.seeds.length} overlay seed(s) replayed`);
+    if (o.written !== null) {
+      // the overlay's own writes since _finalize_batch, and nothing else: the board goes back for ALLOCATE_SAVES
+      if (JSON.stringify(this.state) !== o.written.after) throw new UnsupportedScript('AllocationGroupOverlay Done: the board changed between the overlay\'s casualties and Done (not emulated)');
+      const st = this.state as unknown as Dict;
+      for (const k of Object.keys(st)) delete st[k];
+      Object.assign(st, o.written.before);
+    }
     const seeds = [...o.seeds];
     this.savesOverlay = null;
-    this.savesDoneOwed = true;
     const src = this.ctx.seeds;
     const forAction = src.forAction;
     src.forAction = (action) => {
@@ -1756,12 +1771,25 @@ export class ScenarioRun {
   private pendingSecondary: { action: Dict; options: string[] } | null = null;
 
   /** The window dialog's action (Main._dispatch_window_action), as the Decline mapping dispatches it. */
+  /**
+   * ShootingPhase's call_deferred("_auto_continue_next_weapon") (ShootingPhase.gd:4316, 7621; a Fast Roll All's
+   * auto_continue): the engine returns it as result.continuation (src/phases/shooting/interactive.ts), for the caller
+   * to dispatch once the step's frame is done.
+   */
+  private followContinuation(r: { success: boolean; result?: unknown }, depth: number): void {
+    const cont = ((r.result ?? {}) as Dict).continuation as Dict | undefined;
+    if (!r.success || cont === undefined || cont === null || depth > 16) return;
+    this.ctx.logger.info(`[scenario harness] ShootingPhase deferred continuation: ${String(cont.type)}`);
+    this.controllerDispatch(structuredClone(cont), depth, false);
+  }
+
   private windowDispatch(action: Dict, what: string): StepOutcome {
     const r = dispatch(this.ctx, this.state, action as Action);
     this.noteMoveDialog(r.events as Array<{ type: string; kind?: string; data?: Dict }>);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (r.success) this.shootingControllerFrame(r.events);
+    this.followContinuation(r as never, 0);
     if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
     return r.success ? { status: 'pass' } : { status: 'fail', error: `${what}: ${r.error}` };
   }
@@ -1882,6 +1910,7 @@ export class ScenarioRun {
     this.fightDockTrack(events);
     // a fast-finishing FightResolutionDock answers each later staged pause of the activation (fightDockFast)
     if (this.fightFast && depth <= 16) this.fightFastContinue(depth);
+    this.soleTargetAutoAssign(events, depth);
     this.moveTrack(events);
     this.chargeTrack(events);
     if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
@@ -1966,6 +1995,38 @@ export class ScenarioRun {
       : st === 'complete_ready' ? { type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: this.dock.shooter }
       : null; // idle / awaiting_saves: _primary_pressed_other does nothing
     if (action !== null) this.controllerDispatch(action, 0, true);
+  }
+
+  /**
+   * ScenarioRunner._find_visible_button_by_text("Fast Roll ⏩" / "Fast Roll All ⏩") on the resolution dock's DockFastButton
+   * (visible only in these states: _set_state_queued "Fast Roll All ⏩", ResolutionDockBase._on_stage_paused
+   * "Fast Roll ⏩"), pressed: ShootingResolutionDock._on_fast_pressed -- queued: RESOLVE_WEAPON_SEQUENCE {weapon_order,
+   * fast_roll: true}; staged_hits / staged_wounds: FAST_FINISH_SHOOTING. No such visible button: the step fails, as
+   * Godot's click_node does. The Fight dock's Fast Roll by text is not bound here (its node path is Y6's binding).
+   */
+  private dockFastText(text: string): StepOutcome {
+    const phase = Number(this.state.meta.phase);
+    if (phase === Phase.FIGHT && text === 'Fast Roll ⏩' && (this.fightDock.state === 'staged_hits' || this.fightDock.state === 'staged_wounds')) throw new UnsupportedScript('FightResolutionDock Fast Roll by button text (the fight dock\'s fast-finish)');
+    const st = phase === Phase.SHOOTING ? this.dock.state : 'idle';
+    if (st.startsWith('unmodelled:')) throw new UnsupportedScript(`ShootingResolutionDock in a state the harness does not model (${st})`);
+    const action: Dict | null =
+      text === 'Fast Roll All ⏩' && st === 'queued' ? { type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(this.dock.assignments), fast_roll: true } }
+      : text === 'Fast Roll ⏩' && (st === 'staged_hits' || st === 'staged_wounds') ? { type: 'FAST_FINISH_SHOOTING' }
+      : null;
+    if (action === null) return { status: 'fail', error: `no visible button with text "${text}" (resolution dock ${st})` };
+    this.ctx.logger.info(`[scenario harness] ShootingResolutionDock "${text}" (${st}): ${String(action.type)}`);
+    this.controllerDispatch(action, 0, true);
+    return { status: 'pass' };
+  }
+
+  /** ScenarioRunner._find_visible_button_by_text on the dock's primary button (its label per state, as dockStep's read): pressed. */
+  private dockPrimaryText(text: string): StepOutcome {
+    const st = Number(this.state.meta.phase) === Phase.SHOOTING ? this.dock.state : 'idle';
+    if (st.startsWith('unmodelled:')) throw new UnsupportedScript(`ShootingResolutionDock in a state the harness does not model (${st})`);
+    const label: { [k: string]: string } = { queued: 'Roll to Hit ▶', staged_hits: 'Roll to Wound ▶', staged_wounds: 'Continue to Saving Throws ▶', between: 'Next Weapon ▶', complete_ready: 'Complete Shooting' };
+    if (label[st] !== text) return { status: 'fail', error: `no visible button with text "${text}" (resolution dock ${st})` };
+    this.dockPress();
+    return { status: 'pass' };
   }
 
   private dockStep(s: ScenarioStep): StepOutcome {
@@ -2086,6 +2147,46 @@ export class ScenarioRun {
     throw new Error(`fightDockStep: ${String(s.op)}`);
   }
 
+  /**
+   * ShootingController._refresh_weapon_tree's single-eligible-target auto-assign (ShootingController.gd:1714-1751,
+   * _flush_pending_auto_assigns 6600-6619, _auto_assign_target 6711-6760), as the controller hears targets_available
+   * (_on_targets_available -> _refresh_weapon_tree, human seat, single player): with exactly one eligible target every
+   * enabled weapon row is queued (a fresh refresh replaces the queue); the queue is flushed deferred, held while a
+   * stratagem window / follow-up waits (_phase_window_blocks_actions; re-flushed when it closes), each entry dropped
+   * when the shooter changed, and sent as ASSIGN_TARGET {weapon_id, target_unit_id, model_ids: the bearers that can
+   * reach it, auto_assigned: true} unless the phase would reject it (F4: preview/shooting.ts autoAssignSoleTarget).
+   */
+  private autoAssigns: Array<{ weapon: string; target: string; shooter: string }> = [];
+
+  private soleTargetAutoAssign(events: ReadonlyArray<{ type: string; name?: string; data?: unknown }>, depth: number): void {
+    if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) {
+      this.autoAssigns = [];
+      return;
+    }
+    const human = !this.ctx.seats.isAi(Number(this.state.meta.active_player));
+    for (const e of events) {
+      if (e.type !== 'phase_signal' || e.name !== 'targets_available' || !human) continue;
+      const d = (e.data ?? {}) as Dict;
+      const shooter = String(d.unit_id ?? '');
+      this.autoAssigns = [];
+      const sole = soleAutoAssignTarget((d.eligible_targets ?? {}) as never);
+      if (sole === null || shooter === '') continue;
+      for (const row of weaponRows(this.ctx, this.state, shooter)) if (!row.disabled) this.autoAssigns.push({ weapon: row.weapon_id, target: sole, shooter });
+    }
+    if (this.autoAssigns.length === 0 || depth > 16) return;
+    if (hasPendingStratagemWindow(this.state) || new ShootingPhase(this.ctx, this.state, null).pendingStratagemWindowDecider() > 0) return; // held
+    const entries = this.autoAssigns;
+    this.autoAssigns = [];
+    for (const a of entries) {
+      const shooting = (((this.state.phase_state ?? {}) as Dict).shooting ?? {}) as Dict;
+      if (String(shooting.active_shooter_id ?? '') !== a.shooter) continue; // the shooter changed since the refresh
+      const payload = autoAssignSoleTarget(this.ctx, this.state, a.shooter, a.weapon, a.target, shootingAssignValidator(this.ctx, this.state));
+      if (payload === null) continue;
+      this.ctx.logger.info(`[scenario harness] ShootingController auto-assign (sole eligible target): ${a.weapon} -> ${a.target}`);
+      this.controllerDispatch({ type: 'ASSIGN_TARGET', actor_unit_id: a.shooter, payload }, depth, false);
+    }
+  }
+
   /** ResolutionDockBase._pause_should_stop (no fast-finish in a scenario). */
   private pauseShouldStop(info: Dict): boolean {
     if (this.pausePolicy === 'never') return false;
@@ -2125,6 +2226,7 @@ export class ScenarioRun {
     }
     this.shootingControllerFrame(r.events, depth + 1);
     if (refreshAfter && Number(this.state.meta.phase) === Phase.SHOOTING) this.shootingAutoSelect(depth + 1);
+    this.followContinuation(r as never, depth + 1);
   }
 
   /** SettingsService.shooting_pause_policy (fresh-install default "every_step"). */
@@ -2136,6 +2238,7 @@ export class ScenarioRun {
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (r.success) this.shootingControllerFrame(r.events);
+    this.followContinuation(r as never, 0);
     const out: Dict = { ...(r.result ?? {}), success: r.success, changes: r.changes };
     if (!r.success) {
       if (r.failure === 'unported_action' || r.failure === 'no_handler') throw new UnsupportedScript(`engine: ${r.error}`);
@@ -2841,6 +2944,7 @@ export class ScenarioRun {
         case 'saves_keep_rolls':
         case 'saves_reroll_die':
         case 'saves_auto_pick':
+        case 'saves_confirm_removal':
           return this.savesOverlayStep(String(s.act), String(s.node ?? ''), !!s.optional);
         case 'window_header':
           return this.windowHeaderRead(s);
@@ -2900,6 +3004,27 @@ export class ScenarioRun {
           if (Number(this.state.meta.phase) !== Phase.FIGHT || (this.fightDock.state !== 'staged_hits' && this.fightDock.state !== 'staged_wounds')) return s.optional ? { status: 'pass' } : { status: 'fail', error: `node ${String(s.node)} not visible` };
           this.fightDockFast();
           return { status: 'pass' };
+        case 'confirm_targets_button': {
+          // ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton: shown in the Shooting phase; disabled while
+          // the controller's weapon_assignments (the phase's pending assignments) are empty (_update_ui_state) -- a click
+          // on it then does nothing. Pressed: _on_confirm_pressed -> CONFIRM_TARGETS, routed through Main as the dock's.
+          if (Number(this.state.meta.phase) !== Phase.SHOOTING) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
+          const pendingAssignments = ((((this.state.phase_state ?? {}) as Dict).shooting ?? {}) as Dict).pending_assignments as unknown[] | undefined;
+          if (!Array.isArray(pendingAssignments) || pendingAssignments.length === 0) return { status: 'pass' };
+          this.controllerDispatch({ type: 'CONFIRM_TARGETS' }, 0, true);
+          return { status: 'pass' };
+        }
+        case 'shooting_dock_fast': {
+          // ResolutionDock/DockFastButton: visible as "Fast Roll All ⏩" (queued) or "Fast Roll ⏩" (a staged pause), else hidden
+          const st = Number(this.state.meta.phase) === Phase.SHOOTING ? this.dock.state : 'idle';
+          const text = st === 'queued' ? 'Fast Roll All ⏩' : st === 'staged_hits' || st === 'staged_wounds' ? 'Fast Roll ⏩' : '';
+          if (text === '' && !st.startsWith('unmodelled:')) return s.optional ? { status: 'pass' } : { status: 'fail', error: `${String(s.node)} not visible (resolution dock ${st})` };
+          return this.dockFastText(text || 'Fast Roll ⏩');
+        }
+        case 'dock_fast_text':
+          return this.dockFastText(String(s.text ?? ''));
+        case 'dock_primary_text':
+          return this.dockPrimaryText(String(s.text ?? ''));
         case 'shooting_dock_button':
           if (Number(this.state.meta.phase) !== Phase.SHOOTING) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
           if (this.dock.state === 'idle' && s.optional) return { status: 'pass' };

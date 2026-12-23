@@ -2314,14 +2314,29 @@
    "disable_ai": true
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 12,
+  "status": "converted",
+  "keptSteps": 29,
+  "asserts": 15,
   "dropped": [
    {
     "index": 11,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 32,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -2470,13 +2485,48 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 23
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 25
+   },
+   {
+    "act": "saves_done",
+    "_i": 28,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.current_phase_instance.pending_save_data.size()",
+    "equals": 0,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var types = []\nfor a in PhaseManager.get_available_actions():\n\tvar t = str(a.get(\"type\", \"\"))\n\tif not t in types:\n\t\ttypes.append(t)\nreturn types.size() > 1 and \"END_SHOOTING\" in types",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.set_edition(10)",
+    "equals": 10,
+    "_i": 34
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton"
-  }
+  ]
  },
  {
   "id": "ai_speed_top_menu_control",
@@ -10370,13 +10420,23 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
+  "keptSteps": 53,
   "asserts": 6,
   "dropped": [
    {
     "index": 4,
     "act": "execute_script",
     "why": "UI script (reaches load)"
+   },
+   {
+    "index": 50,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 51,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -10494,12 +10554,212 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 17
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 18,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 19
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 20,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 21
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 23
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 25
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 26,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 27
+   },
+   {
+    "act": "saves_done",
+    "_i": 28,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 29
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 30,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 31
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 33
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 34,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 35
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 37
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 39
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 40,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 43
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 44,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 47
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 48,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 49
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 55
    }
   ],
   "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 56,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -10777,8 +11037,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
+  "keptSteps": 54,
+  "asserts": 7,
   "dropped": [],
   "steps": [
    {
@@ -10893,12 +11153,220 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 16
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 17,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 19,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 20
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 32
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 36
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 38
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 44
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 45,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 46
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 47,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "execute_script",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar aps: Array = []\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) in [\"save\", \"save_roll\"] and d.has(\"ap\"):\n\t\taps.append(int(d.get(\"ap\", 0)))\nprint(\"[wp-c7] destructor optics: save-roll AP values \", aps, \" (Iliastus accelerator cannon prints AP -1)\")\nreturn not aps.is_empty() and absi(int(aps[0])) == 2",
+    "multiline": true,
+    "comment": "the Boyz (not MONSTER/VEHICLE) save against AP -2: the printed AP -1 improved by 1",
+    "equals": true,
+    "_i": 49
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 50,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 51
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 53
    }
   ],
   "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 54,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -11199,9 +11667,40 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
-  "dropped": [],
+  "keptSteps": 54,
+  "asserts": 11,
+  "dropped": [
+   {
+    "index": 45,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 48,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 49,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 55,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 61,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -11315,10 +11814,219 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 16
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 17,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 19,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 20
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 30
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 32
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 34
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 36
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 38
+   },
+   {
+    "act": "saves_done",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 42
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 43,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 47
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 51,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_ab_mobile_hunter/Buttons/Use_cus11e_ab_mobile_hunter_U_PALLAS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 52
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 53
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_PALLAS_A.flags.cus11e_ab_no_charge",
+    "equals": true,
+    "_i": 54
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 58,
+    "from_x": 600,
+    "from_y": 1842.8,
+    "to_x": 640,
+    "to_y": 1882.8,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 59
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"valid\", false)",
+    "equals": true,
+    "_i": 60
    }
   ],
   "cut": {
-   "index": 17,
+   "index": 63,
    "act": "click_node",
    "why": "click_node"
   }
@@ -11911,9 +12619,20 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
-  "dropped": [],
+  "keptSteps": 58,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 54,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -12032,12 +12751,244 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 16
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 17,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 19,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 20
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 32
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 36
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 38
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 44
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 45,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 46
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 47,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 49,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 51,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar n := 0\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"damage_modifier\" and str(d.get(\"source\", \"\")) == \"Praesidium Shield\":\n\t\tn += 1\n\t\tprint(\"[wp-c7] praesidium dice line: \", d.get(\"message\", \"\"))\nvar lost := 99 - int(GameState.get_unit(\"U_SHIELD_CAPTAIN_A\").models[0].get(\"current_wounds\", 99))\nprint(\"[wp-c7] praesidium: lines=\", n, \" wounds lost=\", lost)\nreturn n >= 1 and lost == 2 * n",
+    "multiline": true,
+    "comment": "every Damage 3 rokkit allocated to the Shield-Captain did 2 damage, each with a 'Praesidium Shield: -1 Damage (3 -> 2)' dice-log line",
+    "equals": true,
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_has_shot",
+    "_i": 57
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 58
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 59,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 60
    }
   ],
   "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 61,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -12221,9 +13172,35 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
-  "dropped": [],
+  "keptSteps": 61,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 53,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 57,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 61,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 62,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -12342,10 +13319,261 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 16
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 17,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 19,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 20
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 32
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 36
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 38
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 44
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 45,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 46
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 47,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 49,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 51,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_has_shot",
+    "_i": 54
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 55
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 59,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_ab_repulsor_suspensor_technology/Buttons/Use_cus11e_ab_repulsor_suspensor_technology_U_CORONUS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 60
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"kind\", \"\")",
+    "equals": "normal",
+    "_i": 63
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 65,
+    "from_x": 1280,
+    "from_y": 1638,
+    "to_x": 1280,
+    "to_y": 1678,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 66
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"valid\", false)",
+    "equals": true,
+    "_i": 67
    }
   ],
   "cut": {
-   "index": 17,
+   "index": 68,
    "act": "click_node",
    "why": "click_node"
   }
@@ -12364,10 +13592,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 56,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 45,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 48,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 49,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 53,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 54,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 58,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 59,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -12485,13 +13749,222 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 16
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 17,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 19,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 20
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 30
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 32
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 34
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 36
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 38
+   },
+   {
+    "act": "saves_done",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 42
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 43,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 47
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 51,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_ab_sanctified_flames/Buttons/Use_cus11e_ab_sanctified_flames_U_WITCHSEEKERS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 52
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 55,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 56
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 57
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 60,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 61
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 63
    }
-  ],
-  "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_ab_sweeping_advance",
@@ -13308,9 +14781,45 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
-  "dropped": [],
+  "keptSteps": 59,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 53,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 57,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 61,
+    "act": "execute_script",
+    "why": "UI script (reaches UnitAbilityManager)"
+   },
+   {
+    "index": 62,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 63,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 64,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -13429,10 +14938,247 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 16
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 17,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 19,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 20
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 30
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 31,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 32
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 36
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 38
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 44
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 45,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 46
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 47,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 49,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 51,
+    "decider": 1,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_has_shot",
+    "_i": 54
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 55
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 59,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_ab_vengeful_surge/Buttons/Use_cus11e_ab_vengeful_surge_U_SHIELD_CAPTAIN_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 60
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"kind\", \"\")",
+    "equals": "surge",
+    "_i": 65
+   },
+   {
+    "act": "execute_script",
+    "script": "int(PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"max_inches\", 0)) == int(PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"roll\", 0)) + 2",
+    "comment": "surge move of up to D6+2\"",
+    "equals": true,
+    "_i": 66
    }
   ],
   "cut": {
-   "index": 17,
+   "index": 68,
    "act": "click_node",
    "why": "click_node"
   }
@@ -25238,9 +26984,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 37,
-  "asserts": 11,
+  "status": "converted",
+  "keptSteps": 43,
+  "asserts": 13,
   "dropped": [
    {
     "index": 1,
@@ -25494,13 +27240,44 @@
     "op": "read",
     "read": "primary_text",
     "equals": "Complete Shooting"
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 44,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn \"U_NOBZ_A\" in H.phase().units_that_shot",
+    "equals": true,
+    "_i": 48
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.unit(\"U_ALLARUS_CUSTODIANS_A\").flags.has(\"cus11e_vigil_unending\")",
+    "comment": "ends once the Nobz have attacked",
+    "equals": false,
+    "_i": 49
    }
-  ],
-  "cut": {
-   "index": 44,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "custodes_custodian_guard_deep_strike",
@@ -52483,9 +54260,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 39,
+  "asserts": 13,
   "dropped": [
    {
     "index": 13,
@@ -52496,6 +54273,21 @@
     "index": 16,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -52612,13 +54404,124 @@
     "equals": true,
     "comment": "the controller's single-target auto-assign reached the phase WITHOUT opening the window (it is not a player action) — or Quick-Assign opened it",
     "_i": 20
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 22,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "comment": "the deferred unit_selected_to_shoot window opened before that action was applied",
+    "_i": 24
+   },
+   {
+    "act": "window_header",
+    "_i": 26,
+    "lower": false,
+    "equals": "Deffkoptas has been selected to shoot"
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_kult_of_speed_dakkastorm/Buttons/Use_faction_ork_kult_of_speed_dakkastorm_U_DEFFKOPTAS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "comment": "1 CP spent on DAKKASTORM",
+    "_i": 32
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFFKOPTAS_A.flags.ork11e_dakkastorm",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 34
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 35,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 36
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 38
+   },
+   {
+    "act": "saves_done",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 42
+   },
+   {
+    "act": "saves_done",
+    "_i": 43,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"to_hit\" and int(d.get(\"sustained_hits_value\", 0)) == 1:\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the auto-selected Deffkoptas actually shot, with DAKKASTORM's [SUSTAINED HITS 1]",
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 22,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
-  }
+  ]
  },
  {
   "id": "ork11e_breakin_heads",
@@ -52781,9 +54684,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 27,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 14,
   "dropped": [
    {
     "index": 15,
@@ -52992,13 +54895,47 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 39
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 43
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 44,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"to_hit\" and int(d.get(\"rapid_fire_value\", 0)) == 5 and int(d.get(\"rapid_fire_bonus\", 0)) == 5:\n\t\treturn true\nreturn false",
+    "equals": true,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 40,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_crazed_rampage",
@@ -54446,9 +56383,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 27,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 46,
+  "asserts": 14,
   "dropped": [
    {
     "index": 14,
@@ -54650,13 +56587,114 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 36
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 40
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and int(d.get(\"sustained_hits_value\", 0)) == 1 and int(d.get(\"sustained_bonus_hits\", -1)) == int(d.get(\"critical_hits\", -2))):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the hit roll had [SUSTAINED HITS 1]: one bonus hit per critical hit",
+    "_i": 43
+   },
+   {
+    "act": "saves_done",
+    "_i": 45,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 46
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 47,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "saves_done",
+    "_i": 49,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 51,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 52
+   },
+   {
+    "act": "saves_done",
+    "_i": 53,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 55,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 56
    }
-  ],
-  "cut": {
-   "index": 37,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_dakkastorm_trukk",
@@ -54808,8 +56846,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 13,
-  "asserts": 6,
+  "keptSteps": 25,
+  "asserts": 8,
   "dropped": [
    {
     "index": 4,
@@ -54919,12 +56957,80 @@
     "equals": true,
     "comment": "the engine applied the held assignment when the window closed",
     "_i": 16
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 22
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 23,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 24
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 29,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().units_that_shot.has(\"U_BATTLEWAGON_A\")",
+    "equals": true,
+    "comment": "the Battlewagon shot at the declined window's held target",
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_DAKKAJET_A",
+    "comment": "the next shooter (Dakkajet) is auto-selected",
+    "_i": 32
    }
   ],
   "cut": {
-   "index": 21,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 33,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -56255,9 +58361,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 36,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 51,
+  "asserts": 9,
   "dropped": [
    {
     "index": 3,
@@ -56491,13 +58597,92 @@
     "equals": "U_CUSTODIAN_GUARD_D",
     "comment": "every declared weapon targets U_CUSTODIAN_GUARD_D",
     "_i": 39
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 43
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 44,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 45
+   },
+   {
+    "act": "saves_done",
+    "_i": 46,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 47
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 48,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 49
+   },
+   {
+    "act": "saves_done",
+    "_i": 50,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 51
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 52,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and \"Skyborne\" in str(d.get(\"modifier_ledger\", []))):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "Skyborne Loons +1 to hit in the ledger",
+    "_i": 54
    }
-  ],
-  "cut": {
-   "index": 40,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_green_tide",
@@ -57302,10 +59487,41 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 4,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -57377,13 +59593,135 @@
     "equals": "U_CUSTODIAN_GUARD_C",
     "comment": "every declared weapon targets U_CUSTODIAN_GUARD_C",
     "_i": 11
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "ork11e_hop_splat",
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "var t = 0\nfor m in GameState.get_unit(\"U_CUSTODIAN_GUARD_D\").models:\n\tt += int(m.get(\"current_wounds\", 0))\nGameState.state.meta[\"_o34_cgd_w\"] = t\nreturn t",
+    "multiline": true,
+    "expect_min": 1,
+    "_i": 20
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 21,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_rule_hop_splat/Buttons/Use_ork11e_rule_hop_splat_U_CUSTODIAN_GUARD_D"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "var t = 0\nfor m in GameState.get_unit(\"U_CUSTODIAN_GUARD_D\").models:\n\tif m.get(\"alive\", true):\n\t\tt += int(m.get(\"current_wounds\", 0))\nvar lost = int(GameState.state.meta[\"_o34_cgd_w\"]) - t\nreturn lost >= 1 and lost <= 3",
+    "multiline": true,
+    "equals": true,
+    "comment": "D3 mortal wounds",
+    "_i": 23
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 26
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 27,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 28
+   },
+   {
+    "act": "saves_done",
+    "_i": 29,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 32
+   },
+   {
+    "act": "saves_done",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 34
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 35,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "comment": "one Hop Splat per roll: the window is not re-offered",
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_MEK_GUNZ_A\" in PhaseManager.get_current_phase_instance().units_that_shot",
+    "equals": true,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_MEK_GUNZ_A\").flags.has(\"ork11e_ug\")",
+    "equals": false,
+    "comment": "cleared once the unit has shot",
+    "_i": 40
    }
-  ],
-  "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_runt_swarm",
@@ -57663,9 +60001,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 43,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 58,
+  "asserts": 8,
   "dropped": [
    {
     "index": 26,
@@ -57920,13 +60258,91 @@
     "equals": "U_CUSTODIAN_GUARD_C",
     "comment": "every declared weapon targets U_CUSTODIAN_GUARD_C",
     "_i": 43
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 44,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 47
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 48,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 49
+   },
+   {
+    "act": "saves_done",
+    "_i": 50,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 51
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 52,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 53
+   },
+   {
+    "act": "saves_done",
+    "_i": 54,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 55
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 56,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 57
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_TANKBUSTAS_A\" in PhaseManager.get_current_phase_instance().units_that_shot",
+    "equals": true,
+    "comment": "advanced and still shot",
+    "_i": 58
    }
-  ],
-  "cut": {
-   "index": 44,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_taktikal_brigade",
@@ -58429,9 +60845,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 27,
+  "asserts": 6,
   "dropped": [],
   "steps": [
    {
@@ -58506,13 +60922,92 @@
     "equals": "U_CUSTODIAN_GUARD_C",
     "comment": "every declared weapon targets U_CUSTODIAN_GUARD_C",
     "_i": 11
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 14,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 17
+   },
+   {
+    "act": "saves_done",
+    "_i": 18,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 19
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 21
+   },
+   {
+    "act": "saves_done",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 24,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and \"Wreckin\" in str(d.get(\"modifier_ledger\", []))):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "Wreckin' and Lootin' in the hit roll's ledger",
+    "_i": 26
    }
-  ],
-  "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_wurrband",
@@ -58527,10 +61022,26 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 7,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 57,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 53,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 55,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 60,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -58674,13 +61185,196 @@
     "equals": "U_PROSECUTORS_A",
     "comment": "every declared weapon targets U_PROSECUTORS_A",
     "_i": 23
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 24,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 28,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 29
+   },
+   {
+    "act": "saves_done",
+    "_i": 30,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 32,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 33
+   },
+   {
+    "act": "saves_done",
+    "_i": 34,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 36,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_wound\" and str(d.get(\"threshold\", \"\")) == \"2+\"):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "S6 vs T3: 2+ (S5 would need 3+)",
+    "_i": 38
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 40
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 43,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 44
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 45,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 46,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 47
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_CHARGE",
+     "player": 1
+    },
+    "_i": 48
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 49
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 50,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 51
+   },
+   {
+    "act": "expect_phase",
+    "equals": 10,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "ork11e_fight_phase_start",
+    "_i": 54
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 57,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_rule_visions_of_violence/Buttons/Use_ork11e_rule_visions_of_violence_U_WEIRDBOY_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 58
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WEIRDBOY_A.flags.fights_first",
+    "equals": true,
+    "_i": 59
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 61
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_dread_power",
@@ -58744,9 +61438,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 29,
-  "asserts": 15,
+  "status": "converted",
+  "keptSteps": 49,
+  "asserts": 17,
   "dropped": [
    {
     "index": 15,
@@ -58964,13 +61658,122 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 38
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 39,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 42
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 43,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and not (\"Drive-by Bustin\" in str(d.get(\"modifier_ledger\", [])))):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "weapon 1 (the Trukk's own dual big shoota) rolled to hit with no Drive-by Bustin' bonus",
+    "_i": 45
+   },
+   {
+    "act": "saves_done",
+    "_i": 47,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 49,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "saves_done",
+    "_i": 51,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 52
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 53,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 54
+   },
+   {
+    "act": "saves_done",
+    "_i": 55,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 56
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 57,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 58
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and \"Drive-by Bustin\" in str(d.get(\"modifier_ledger\", [])) and (int(d.get(\"modifiers_applied\", 0)) & int(RulesEngine.HitModifier.PLUS_ONE)) != 0):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "weapon 2 (the Tankbustas' rokkits fired through the Firing Deck) rolled to hit at +1 (Drive-by Bustin')",
+    "_i": 59
    }
-  ],
-  "cut": {
-   "index": 39,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_dubious_restraint",
@@ -63820,9 +66623,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 43,
+  "asserts": 17,
   "dropped": [
    {
     "index": 5,
@@ -63833,6 +66636,36 @@
     "index": 10,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 38,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 42,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 50,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -63898,13 +66731,189 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 12
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 17,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 22
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 24
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DAKKAJET_A.models.0.alive",
+    "equals": false,
+    "comment": "the overlay has already written the casualty into GameState",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "comment": "nothing opens until Done sends APPLY_SAVES",
+    "_i": 29
+   },
+   {
+    "act": "saves_done",
+    "_i": 30,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "unit_destroyed",
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"ctx\"][\"attacker_unit_id\"]",
+    "equals": "U_CUSTODIAN_GUARD_F",
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ev_dd_held.has(\"U_DAKKAJET_A\")",
+    "equals": true,
+    "comment": "Deadly Demise is held until the window closes",
+    "_i": 36
+   },
+   {
+    "act": "window_header",
+    "_i": 37,
+    "lower": false,
+    "equals": "Dakkajet has been destroyed"
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_flyboyz_flyin_headbutt/Buttons/Use_faction_ork_flyboyz_flyin_headbutt_U_DAKKAJET_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 41
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 43,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CUSTODIAN_GUARD_F"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 44
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 3,
+    "_i": 45
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DAKKAJET_A.flags.ork11e_no_deadly_demise",
+    "equals": true,
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_DAKKAJET_A\")[\"flags\"][\"ork11e_flyin_headbutt\"][\"rolls\"].size()",
+    "equals": 8,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ev_dd_released.has(\"U_DAKKAJET_A\")",
+    "equals": true,
+    "comment": "the held Deadly Demise was released (and skipped: no ability any more)",
+    "_i": 48
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "SceneRefs.main()._recreate_unit_visuals()\nreturn true",
+    "equals": true,
+    "_i": 51
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 52
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_fungus_fuel_injection",
@@ -64157,9 +67166,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 29,
-  "asserts": 14,
+  "status": "converted",
+  "keptSteps": 50,
+  "asserts": 17,
   "dropped": [
    {
     "index": 14,
@@ -64379,13 +67388,130 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 39
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 43
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 44,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor sd in p.pending_save_data:\n\tif int(sd.get(\"ap\", 0)) == -1:\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the saves the Prosecutors must make are at AP-1 (grot blasta AP0 improved by 1)",
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\"):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the grot blastas rolled to hit",
+    "_i": 47
+   },
+   {
+    "act": "saves_done",
+    "_i": 49,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 51,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 52
+   },
+   {
+    "act": "saves_done",
+    "_i": 53,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 55,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 56
+   },
+   {
+    "act": "saves_done",
+    "_i": 57,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 58
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 59,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 60
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"save_roll\" and str(d.get(\"threshold\", \"\")) == \"4+\"):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the Prosecutors' saves (Sv3+) were rolled needing 4+ (AP-1) in the game's dice log",
+    "_i": 61
    }
-  ],
-  "cut": {
-   "index": 40,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_goaded_into_action",
@@ -64401,9 +67527,40 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 9,
-  "dropped": [],
+  "keptSteps": 43,
+  "asserts": 19,
+  "dropped": [
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 42,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 43,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 47,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -64535,10 +67692,148 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 19
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 20,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 21
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 23
+   },
+   {
+    "act": "saves_done",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 25
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 26,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_ALLARUS_CUSTODIANS_A.flags.has_shot",
+    "equals": true,
+    "comment": "the Allarus have shot (Complete Shooting)",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "enemy_has_shot",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BEAST_SNAGGA_BOYZ_A\" in PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"ctx\", {}).get(\"wounded_unit_ids\", [])",
+    "equals": true,
+    "_i": 32
+   },
+   {
+    "act": "window_header",
+    "_i": 33,
+    "lower": false,
+    "contains": "has shot at your units",
+    "equals": true
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 35
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 36
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_da_big_hunt_goaded_into_action/Buttons/Use_faction_ork_da_big_hunt_goaded_into_action_U_BEAST_SNAGGA_BOYZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 40
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "surge move set up: D6 rolled, it is the move limit, the target is the closest enemy unit; remember the starting distance",
+    "script": "var info = PhaseManager.get_current_phase_instance().ork11e_reactive_move_info()\nvar RM = ResourceLoader.load(\"res://scripts/rules/ReactiveMove11e.gd\")\nvar d := INF\nfor m in GameState.get_unit(\"U_BEAST_SNAGGA_BOYZ_A\").models:\n\tif m.get(\"alive\", true):\n\t\td = minf(d, RM.model_to_unit_inches(m, str(info.surge_target), GameState.state))\nEngine.set_meta(\"ork11e_goaded_d0\", d)\nEngine.set_meta(\"ork11e_goaded_target\", str(info.surge_target))\nreturn str(info.kind) == \"surge\" and int(info.roll) >= 1 and int(info.roll) <= 6 and float(info.max_inches) == float(info.roll) and str(info.surge_target) != \"\" and bool(info.reroll_available)",
+    "equals": true,
+    "_i": 46
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_CUSTODIAN_GUARD_D"
+    },
+    "_i": 48
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 49
    }
   ],
   "cut": {
-   "index": 20,
+   "index": 51,
    "act": "click_node",
    "why": "click_node"
   }
@@ -64557,13 +67852,43 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 9,
+  "keptSteps": 49,
+  "asserts": 17,
   "dropped": [
    {
     "index": 14,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 40,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 48,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 49,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 50,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 57,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -64695,10 +68020,180 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 20
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 21,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 22
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 24
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 28
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 29,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 30
+   },
+   {
+    "act": "saves_done",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 32
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 33,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "unit_has_shot",
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 37
+   },
+   {
+    "act": "window_header",
+    "_i": 38,
+    "lower": false,
+    "equals": "Flash Gitz has shot"
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_FLASH_GITZ_A.flags.has_shot",
+    "equals": true,
+    "_i": 39
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 41
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 42
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 44,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_wreckas_grab_it/Buttons/Use_faction_ork_wreckas_grab_it_U_FLASH_GITZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 45
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 46
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_FLASH_GITZ_A.flags.ork11e_grab_it_no_charge",
+    "equals": true,
+    "_i": 47
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_TANKBUSTAS_A"
+    },
+    "_i": 51
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 52
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 54,
+    "from_x": 160,
+    "from_y": 628.4,
+    "to_x": 240,
+    "to_y": 808.4,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 55
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"valid\", false)",
+    "equals": true,
+    "_i": 56
    }
   ],
   "cut": {
-   "index": 21,
+   "index": 59,
    "act": "click_node",
    "why": "click_node"
   }
@@ -64717,13 +68212,23 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 8,
+  "keptSteps": 40,
+  "asserts": 14,
   "dropped": [
    {
     "index": 11,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 42,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -64844,12 +68349,136 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 18
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 19,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 20
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 22
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 24
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "saves_done",
+    "_i": 29,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 30
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 31,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_current_phase()",
+    "equals": 8,
+    "comment": "phase must still be SHOOTING while the GRAB IT window is pending",
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": true,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._should_complete_phase()",
+    "equals": true,
+    "comment": "every unit has shot: only the pending window keeps the phase open",
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "unit_has_shot",
+    "_i": 38
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_wreckas_grab_it/Buttons/Use_faction_ork_wreckas_grab_it_U_FLASH_GITZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 40
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_current_phase()",
+    "equals": 8,
+    "comment": "the GRAB IT move (follow-up) still owns the phase",
+    "_i": 43
    }
   ],
   "cut": {
-   "index": 19,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 44,
+   "act": "execute_script",
+   "why": "UI script (reaches SceneRefs, tree), mutates"
   }
  },
  {
@@ -64865,9 +68494,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 39,
-  "asserts": 19,
+  "status": "converted",
+  "keptSteps": 79,
+  "asserts": 24,
   "dropped": [
    {
     "index": 23,
@@ -64918,6 +68547,21 @@
     "index": 45,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 69,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 91,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 94,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -65177,13 +68821,231 @@
     "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
     "equals": false,
     "_i": 51
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 52,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 53
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 54,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 55
+   },
+   {
+    "act": "saves_done",
+    "_i": 56,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 57
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 58,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 59
+   },
+   {
+    "act": "saves_done",
+    "_i": 60,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 61
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 62,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 63
+   },
+   {
+    "act": "saves_done",
+    "_i": 64,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 65
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var n := 0\nfor b in PhaseManager.get_current_phase_instance().dice_log:\n\tif str(b.get(\"context\", \"\")) == \"grot_shields\" and str(b.get(\"target_unit_id\", \"\")) == \"U_FLASH_GITZ_A\":\n\t\tn += int(b.get(\"intercepted\", 0))\nreturn n",
+    "expect_min": 1,
+    "_i": 66
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "every Flash Gitz model alive and unwounded",
+    "script": "for m in GameState.get_unit(\"U_FLASH_GITZ_A\").models:\n\tif not m.get(\"alive\", true) or float(m.get(\"current_wounds\", 0)) < float(m.get(\"wounds\", 1)):\n\t\treturn false\nreturn true",
+    "equals": true,
+    "_i": 67
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var n := 0\nfor m in GameState.get_unit(\"U_GRETCHIN_C\").models:\n\tif m.get(\"alive\", true):\n\t\tn += 1\nreturn n",
+    "expect_max": 9,
+    "_i": 68
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 71,
+    "text": "Next Weapon ▶"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 72
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 73,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 74
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 75,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 76
+   },
+   {
+    "act": "saves_done",
+    "_i": 77,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 78
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 79,
+    "op": "read",
+    "read": "primary_text",
+    "equals": "Next Weapon ▶"
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 80,
+    "text": "Next Weapon ▶"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 81
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 82,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 83
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 84,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 85
+   },
+   {
+    "act": "saves_done",
+    "_i": 86,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 87
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 88,
+    "op": "read",
+    "read": "primary_text",
+    "equals": "Complete Shooting"
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 89,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 90
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 92
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.has_shot",
+    "equals": true,
+    "_i": 93
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -2,
+    "_i": 95
    }
-  ],
-  "cut": {
-   "index": 52,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_gun_crazy_show_offs",
@@ -65198,10 +69060,36 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 6,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 44,
+  "asserts": 18,
+  "dropped": [
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 32,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 43,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 47,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -65323,13 +69211,160 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 18
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 19,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 20
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 22
+   },
+   {
+    "act": "saves_done",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 24
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.has_shot",
+    "equals": true,
+    "comment": "Custodian Guard C has fully shot (auto-completed or Complete Shooting)",
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "enemy_has_shot",
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 30
+   },
+   {
+    "act": "window_header",
+    "_i": 31,
+    "lower": false,
+    "contains": "has shot at your units",
+    "equals": true
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_CUSTODIAN_GUARD_D"
+    },
+    "_i": 34
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "Engine.set_meta(\"ork11e_gc_dice_before\", PhaseManager.get_current_phase_instance().dice_log.size())\nreturn true",
+    "equals": true,
+    "_i": 36
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_wreckas_gun_crazy_show_offs/Buttons/Use_faction_ork_wreckas_gun_crazy_show_offs_U_TANKBUSTAS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 39
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 40
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "dice were rolled against Custodian Guard C (the unit that shot) and against no other unit",
+    "script": "var log = PhaseManager.get_current_phase_instance().dice_log\nvar at_attacker := 0\nvar elsewhere := 0\nfor i in range(int(Engine.get_meta(\"ork11e_gc_dice_before\", 0)), log.size()):\n\tvar tid := str(log[i].get(\"target_unit_id\", \"\"))\n\tif tid == \"U_CUSTODIAN_GUARD_C\":\n\t\tat_attacker += 1\n\telif tid != \"\":\n\t\telsewhere += 1\nreturn at_attacker > 0 and elsewhere == 0",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_TANKBUSTAS_A\").flags.get(\"has_shot\", false)",
+    "equals": false,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_followup.is_empty()",
+    "equals": true,
+    "_i": 46
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_CUSTODIAN_GUARD_D"
+    },
+    "_i": 49
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 50
    }
-  ],
-  "cut": {
-   "index": 19,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_hit_em_harder_opponent_turn",
@@ -65672,8 +69707,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 13,
+  "keptSteps": 41,
+  "asserts": 14,
   "dropped": [
    {
     "index": 14,
@@ -65742,6 +69777,11 @@
    },
    {
     "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 57,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
    }
@@ -65924,12 +69964,84 @@
     "equals": false,
     "comment": "no other reactive offer remains for the Nobz, so the dialog does not re-open and the attack resumes",
     "_i": 41
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 44,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 45
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 46,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 47
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 48,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 49
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 50,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 51
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 52,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 53
+   },
+   {
+    "act": "saves_done",
+    "_i": 54,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 55
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var log = PhaseManager.get_current_phase_instance().dice_log\nfor i in range(log.size() - 1, -1, -1):\n\tif str(log[i].get(\"context\", \"\")) == \"to_wound\":\n\t\treturn int(log[i].get(\"wound_modifier_net\", 0))\nreturn 99",
+    "equals": -1,
+    "_i": 56
    }
   ],
   "cut": {
-   "index": 44,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 58,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -66424,14 +70536,39 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 43,
+  "asserts": 17,
   "dropped": [
    {
     "index": 10,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 39,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 49,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -66503,13 +70640,186 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 12
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 17,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 22
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 23,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 24
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C.models.9.alive",
+    "equals": false,
+    "comment": "the overlay has already written the casualty into GameState",
+    "_i": 28
+   },
+   {
+    "act": "saves_done",
+    "_i": 29,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 30
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": true,
+    "comment": "WP-C7: no Sentinel Storm shoot-again prompt any more (a 10e rule no codex datasheet has) — the Custodian Guard's attacks are over once its shooting completes, so the window is already pending",
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "enemy_unit_has_attacked",
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"ctx\"][\"destroyed_unit_ids\"]",
+    "equals": [
+     "U_GRETCHIN_C"
+    ],
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"ctx\"][\"attacker_unit_id\"]",
+    "equals": "U_CUSTODIAN_GUARD_F",
+    "_i": 38
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 40
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "comment": "the Custodes' phase waits for the Ork player's decision",
+    "_i": 41
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 43,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_runt_swarm_infested_war_zone/Buttons/Use_faction_ork_runt_swarm_infested_war_zone_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 44
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 2,
+    "_i": 45
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C_R2.owner",
+    "equals": 2,
+    "_i": 46
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C_R2.reserve_type",
+    "equals": "strategic_reserves",
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 48
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_infested_war_zone_melee_defender_saves",
@@ -67353,9 +71663,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 27,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 46,
+  "asserts": 14,
   "dropped": [
    {
     "index": 14,
@@ -67557,13 +71867,114 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 36
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 40
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_wound\" and int(d.get(\"wound_modifier_net\", 0)) == 1 and \"Kustom Dakka\" in str(d.get(\"modifier_ledger\", []))):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the wound roll vs INFANTRY was made at +1 (Kustom Dakka)",
+    "_i": 43
+   },
+   {
+    "act": "saves_done",
+    "_i": 45,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 46
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 47,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "saves_done",
+    "_i": 49,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 51,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 52
+   },
+   {
+    "act": "saves_done",
+    "_i": 53,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 55,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 56
    }
-  ],
-  "cut": {
-   "index": 37,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_long_uncontrolled_bursts",
@@ -67578,9 +71989,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 14,
+  "status": "converted",
+  "keptSteps": 47,
+  "asserts": 15,
   "dropped": [
    {
     "index": 15,
@@ -67790,13 +72201,114 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 37
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 38,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 41
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 42,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and (int(d.get(\"modifiers_applied\", 0)) & int(RulesEngine.HitModifier.REROLL_FAILED)) != 0 and \"Long, Uncontrolled Bursts\" in str(d.get(\"modifier_ledger\", []))):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the hit roll vs the FLY target re-rolled failed hits (Long, Uncontrolled Bursts)",
+    "_i": 44
+   },
+   {
+    "act": "saves_done",
+    "_i": 46,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 47
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 48,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 49
+   },
+   {
+    "act": "saves_done",
+    "_i": 50,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 51
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 52,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 53
+   },
+   {
+    "act": "saves_done",
+    "_i": 54,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 55
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 56,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 57
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_mind_mostly_on_the_mission",
@@ -68419,9 +72931,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 27,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 46,
+  "asserts": 14,
   "dropped": [
    {
     "index": 14,
@@ -68623,13 +73135,114 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 36
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 40
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and int(d.get(\"sustained_hits_value\", 0)) == 1 and int(d.get(\"sustained_bonus_hits\", -1)) == int(d.get(\"critical_hits\", -2))):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the hit roll had [SUSTAINED HITS 1]: one bonus hit per critical hit",
+    "_i": 43
+   },
+   {
+    "act": "saves_done",
+    "_i": 45,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 46
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 47,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 48
+   },
+   {
+    "act": "saves_done",
+    "_i": 49,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 51,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 52
+   },
+   {
+    "act": "saves_done",
+    "_i": 53,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 55,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 56
    }
-  ],
-  "cut": {
-   "index": 37,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_no_stale_boot_stratagems",
@@ -70667,9 +75280,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 26,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 38,
+  "asserts": 16,
   "dropped": [
    {
     "index": 19,
@@ -70690,6 +75303,16 @@
     "index": 30,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -70859,13 +75482,75 @@
     "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
     "equals": false,
     "_i": 29
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 31,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 32
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 34
+   },
+   {
+    "act": "saves_done",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "hits = dice that rolled 4+ (unmodified 1-3 fail), and at least one 2-3 was rolled so the band mattered",
+    "script": "for b in PhaseManager.get_current_phase_instance().dice_log:\n\tif str(b.get(\"context\", \"\")) == \"to_hit\" and str(b.get(\"target_unit_id\", \"\")) == \"U_WARBIKERS_A\":\n\t\tvar rolls: Array = b.get(\"rolls_modified\", b.get(\"rolls_raw\", []))\n\t\tvar four_plus := 0\n\t\tvar two_three := 0\n\t\tfor r in rolls:\n\t\t\tif int(r) >= 4:\n\t\t\t\tfour_plus += 1\n\t\t\telif int(r) >= 2:\n\t\t\t\ttwo_three += 1\n\t\treturn int(b.get(\"successes\", -1)) == four_plus and two_three > 0\nreturn false",
+    "equals": true,
+    "_i": 37
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 40,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 41
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 43
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.has_shot",
+    "equals": true,
+    "_i": 44
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 31,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_stomping_juggernaut",
@@ -71555,9 +76240,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 31,
-  "asserts": 15,
+  "status": "converted",
+  "keptSteps": 53,
+  "asserts": 19,
   "dropped": [
    {
     "index": 14,
@@ -71653,6 +76338,11 @@
     "index": 47,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 73,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -71837,13 +76527,138 @@
     "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
     "expect_min": 1,
     "_i": 51
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 52,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 55
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 56,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 57
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"to_hit\" and d.get(\"lethal_hits_weapon\", false) and int(d.get(\"sustained_hits_value\", 0)) == 1):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the smasha gun's hit roll had [LETHAL HITS] and [SUSTAINED HITS 1]",
+    "_i": 58
+   },
+   {
+    "act": "saves_done",
+    "_i": 60,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 61
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 62,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 63
+   },
+   {
+    "act": "saves_done",
+    "_i": 64,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 65
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 66,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 67
+   },
+   {
+    "act": "saves_done",
+    "_i": 68,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 69
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 70,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 71
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"hazardous_check\" and int(d.get(\"models_checked\", 0)) >= 1):\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the granted [HAZARDOUS] made a hazard roll after the attacks (11e 24.15)",
+    "_i": 72
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var m = GameState.get_unit(\"U_MEK_GUNZ_A\").models[0]\nreturn int(m.get(\"wounds\", 0)) - int(m.get(\"current_wounds\", 0))",
+    "equals": 3,
+    "comment": "the 3 mortal wounds the Game Log reports were applied to the Mek Gunz",
+    "_i": 74
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"hazardous_check\":\n\t\treturn str(d.get(\"message\", \"\")).contains(\"(1-2)\") and not str(d.get(\"message\", \"\")).contains(\" ones\")\nreturn false",
+    "equals": true,
+    "comment": "LV2-G1: 11e wording - a hazard roll fails on 1-2 ('N failed (1-2)', not 'N ones')",
+    "_i": 75
    }
-  ],
-  "cut": {
-   "index": 52,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_waaagh_free_reroll_war_cry",
@@ -82669,9 +87484,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 41,
-  "asserts": 11,
+  "status": "converted",
+  "keptSteps": 79,
+  "asserts": 15,
   "dropped": [
    {
     "index": 4,
@@ -82755,6 +87570,26 @@
    },
    {
     "index": 48,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 87,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 89,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 93,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 97,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
    }
@@ -82992,13 +87827,220 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 60
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 61,
+    "text": "Fast Roll All ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 62
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 63,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 64
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 65,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 66
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 67,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 68
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 69,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 70
+   },
+   {
+    "act": "saves_done",
+    "_i": 71,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 72
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 73,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 74
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 75,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 76
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 77,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 78
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 79,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 80
+   },
+   {
+    "act": "saves_done",
+    "_i": 81,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 82
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 83,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 84
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 85,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 86
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 88
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 91,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_sm11e_ab_a_driven_from_cover/Buttons/Use_sm11e_ab_a_driven_from_cover_U_INFERNUS_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 92
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 94,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 95
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var m = RulesEngine.ork11e_ab_mods(GameState.get_unit(\"U_OUTRIDER_SQUAD_A\"), GameState.get_unit(\"U_GRETCHIN_C\"), {\"name\": \"x\", \"type\": \"Ranged\"}, false, GameState.state)\nreturn bool(m.get(\"ignores_cover\", false))",
+    "comment": "friendly ADEPTUS ASTARTES ranged attacks vs the Gretchin have [IGNORES COVER] this phase",
+    "equals": true,
+    "_i": 96
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 98
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 99,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 100
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 101,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 102
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4a] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 104
    }
-  ],
-  "cut": {
-   "index": 61,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_shrouding",
@@ -83014,9 +88056,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 48,
+  "asserts": 8,
   "dropped": [
    {
     "index": 13,
@@ -83152,13 +88194,165 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 23
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 24,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 25
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 26,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 27
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 28,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 29
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 30,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 31
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "saves_done",
+    "_i": 34,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 35
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 37
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 39
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 40,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 41
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 43
+   },
+   {
+    "act": "saves_done",
+    "_i": 44,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var found := false\nfor d in PhaseManager.get_current_phase_instance().dice_log:\n\tif str(d.get(\"context\", \"\")) in [\"to_hit\", \"hit_roll\"]:\n\t\tfor s in d.get(\"modifier_ledger\", d.get(\"hit_modifier_ledger\", [])):\n\t\t\tif str(s).contains(\"Shrouding\"):\n\t\t\t\tfound = true\nreturn true",
+    "comment": "the Flash Gitz' shots resolved",
+    "_i": 46
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 49
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 50,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 51
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4a] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 52
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_wargear",
@@ -98520,8 +103714,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 7,
+  "keptSteps": 110,
+  "asserts": 14,
   "dropped": [
    {
     "index": 17,
@@ -98547,6 +103741,26 @@
     "index": 26,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 110,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 113,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 117,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 118,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -98690,10 +103904,486 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 29
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 30,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 31
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 34,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 35
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 37
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 39
+   },
+   {
+    "act": "saves_done",
+    "_i": 40,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 43
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 44,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 45
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 46,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 47
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 48,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 49
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 50,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 51
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 52,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 53
+   },
+   {
+    "act": "saves_done",
+    "_i": 54,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 55
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 56,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 57
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 58,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 59
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 60,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 61
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 63
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 64,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 65
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 66,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 67
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "comment": "the Flash Gitz' shooting is over",
+    "equals": false,
+    "_i": 68
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 69,
+    "unit_id": "U_TANKBUSTAS_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 70
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 71,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 72
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_TANKBUSTAS_A",
+    "_i": 73
+   },
+   {
+    "act": "execute_script",
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.assign_and_confirm(1, \"U_TANKBUSTAS_A\", \"U_WULFEN_DREADNOUGHT_A\", \"rokkit\")",
+    "multiline": true,
+    "comment": "the Tankbustas shoot their rokkits at the Wulfen Dreadnought",
+    "equals": true,
+    "_i": 74
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 75
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 76,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 77
+   },
+   {
+    "act": "dock_fast_text",
+    "_i": 78,
+    "text": "Fast Roll ⏩"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 79
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 80,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 81
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 82,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 83
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 84,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 85
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 86,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 87
+   },
+   {
+    "act": "saves_done",
+    "_i": 88,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 89
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 90,
+    "decider": 2,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 91
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 92,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 93
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 94,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 95
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 96,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 97
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 98,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 99
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 100,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 101
+   },
+   {
+    "act": "saves_done",
+    "_i": 102,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 103
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 104,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 105
+   },
+   {
+    "act": "dock_primary_text",
+    "_i": 106,
+    "text": "Complete Shooting"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 107
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 108,
+    "decider": 1,
+    "returns": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 109
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_has_shot",
+    "_i": 111
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 112
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 115,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_sw11e_ab_bestial_rage/Buttons/Use_sw11e_ab_bestial_rage_U_WULFEN_DREADNOUGHT_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 116
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"kind\", \"\")",
+    "equals": "surge",
+    "_i": 119
+   },
+   {
+    "act": "execute_script",
+    "script": "int(PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"max_inches\", 0)) == int(PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"roll\", 0)) + 1",
+    "comment": "surge move of up to D6+1\"",
+    "equals": true,
+    "_i": 120
    }
   ],
   "cut": {
-   "index": 30,
+   "index": 122,
    "act": "click_node",
    "why": "click_node"
   }
