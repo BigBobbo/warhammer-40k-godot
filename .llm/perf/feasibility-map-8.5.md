@@ -42,7 +42,7 @@ The saving column is the max exact saving as a share of that lever: none / < 25%
 
 | lever | orks | ironhands | owner | what is left / best exact technique | max exact saving | confidence |
 |---|---|---|---|---|---|---|
-| L16 engine tail | 18.8% | 10.9% | C1 (SIM integrates) | flat: the top item is 0.38% (evSnapshot, dispatchRun, paths.hasOwn, applyChangesNow, missions util get) | **owner estimate pending (SIM / C1)**; flat profile → < 25% likely | — |
+| L16 engine tail | 18.8% | 10.9% | C1 (SIM integrates) | flat: the top item is 0.38% (evSnapshot, dispatchRun, paths.hasOwn, applyChangesNow, missions util get) | **AI2 (measured): ≈1.5–2 pt orks / 1–1.5 pt ironhands incl. landed a7ce2e6f3 / d14d2d8d6, i.e. ≈8–13% of L16**; SIM / C1 pending | medium (AI2) |
 | L4a AI movement | 14.9% | 17.7% | AI3 + Z5 | see the L4a detail below; the ready but not-in-8.5 items are worth 0.5–1 pt | **< 25%** (10–20% realistic, 30% stretch) | medium |
 | L4b AI other | 13.9% | 11.6% | AI2 (charge / fight), AI4 (driver), AI1 (shooting AI) | top: ai gd.get 0.75–0.81%, segmentIntersects 0.55%, clone copy 0.3–0.5%, cmFeasible 0.26–0.46%, buildFocusFirePlan 0.30% | **AI2: ≈0.5–1 pt of total per root (5–8% of L4b) in charge/fight**; AI1 said on 8.3 that shooting AI has no exact lever > 0.3% that keeps the logs | medium (AI2) |
 | L1 targeting + LoS | 8.4% | 17.1% | AI1 (caller memo / spatial index), AI3 (in-kernel rejects) | top: segmentTruthyHitsPolygonEdgePx 1.67%, pointInPrepared 1.21%, effects get 0.77%, pairScanFor 0.61%, circlesDistancePx 0.58% (ironhands) | **AI1: 15–30% of L1 net** (ironhands 14.8 → ~10.5–12.5%, orks 8.0 → ~5.5–7%), after its exactness fixes add back ~2 pt. AI3's kernel part: a03b7cc07 (not in 8.5) takes pointInPrepared ≈ 1.39 → 0.62% ironhands on 8.2. A segment-polygon reject inside the edge loop was tried and is slower. | low–medium (AI1) |
@@ -182,5 +182,12 @@ Total: ≈ −1 to −2 pt of ~15–18%, i.e. 10–15% of L4a realistic, ≈ 25�
   > (d) Confidence: medium (measured on 3-game bench profiles, not 3×200).
   - **Effect on this map:** L4b's realistic exact saving is ≈ 5–8% of the lever, i.e. 0.5–1 pt per root. That is below the uniform −25% used for the realistic high end above, so the realistic numbers are, if anything, optimistic for L4b. The driver's advance recompute (1.0 / 1.9%) is a genuinely different computation (AI3's repeat-memo check: 0 of 444 calls repeat their inputs) and has no exact memo lever.
 - **SIM (L16 engine tail, L4c driver staging):** requested 2026-12-23 02:50 UTC; pending.
+- **AI2 on L16 engine tail (unrequested, received 04:18 UTC), verbatim:**
+  > Measured on tree 8.5 + my levers, 3-game bench:
+  > (a) Landed: a7ce2e6f3, terrain converted once (≈−1.0% orks / −0.5% ih; Y5, Y6 and Y1 have taken their parts). d14d2d8d6, SMM snapshot strings (−0.2% orks).
+  > (b) The structural options checked both fall short of 1%. Removing all SMM bookkeeping has a ceiling of ≈0.7 / 0.2. The window-event snapshot bookkeeping has a ceiling of ≈0.7 / 0.6, with a realistic saving of ~0.3.
+  > (c) Remaining exact headroom in L16 is ≈0.5–1% per root, diffuse: ≤0.3% items across C1 / Y4 / Y5 / Y6 code.
+  > (d) Confidence: medium.
+  - **Effect on this map:** L16 (18.8% orks / 10.9% ironhands) nets about 1.5–2 pt for orks and 1–1.5 pt for ironhands (landed plus headroom). That is ≈ 8–13% of the lever, below the −25% realistic bracket used above, so orks' realistic end is, if anything, optimistic. Conclusion unchanged.
 
 The bottom line above does not depend on these: the ironhands bound holds even at 100% saving of the five largest levers.
