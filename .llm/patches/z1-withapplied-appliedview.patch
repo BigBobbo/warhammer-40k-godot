@@ -1,0 +1,25 @@
+diff --git a/web/packages/engine/src/codex/orks/abilities-activated.ts b/web/packages/engine/src/codex/orks/abilities-activated.ts
+index a1589cce8..cd46eb315 100644
+--- a/web/packages/engine/src/codex/orks/abilities-activated.ts
++++ b/web/packages/engine/src/codex/orks/abilities-activated.ts
+@@ -16,7 +16,7 @@
+ // on_movement_phase_end between objectives), the read is made on a copy with
+ // those diffs applied, so the result is the same.
+ 
+-import { applyChanges, cloneValue } from '../../core/diff.ts';
++import { appliedView, cloneValue } from '../../core/diff.ts';
+ import type { Change } from '../../core/diff.ts';
+ import type { DiceRng } from '../../rules/dice.ts';
+ import { hazardRolls } from '../../damage/hazardous.ts';
+@@ -172,9 +172,8 @@ export function sidOf(slug: string): string {
+ /** The state after `diffs` (Godot's GameState once apply_state_changes ran), as a new env. */
+ function withApplied(env: HookEnv, diffs: readonly Change[]): HookEnv {
+   if (diffs.length === 0) return env;
+-  const st = cloneValue(env.state);
+-  applyChanges(st, diffs);
+-  return { ctx: env.ctx, state: st };
++  // Read-only (every caller reads it, or diffs it): shares the unwritten parts with env.state.
++  return { ctx: env.ctx, state: appliedView(env.state, diffs) as typeof env.state };
+ }
+ 
+ // --- offers (:1461-1500) ------------------------------------------------------------

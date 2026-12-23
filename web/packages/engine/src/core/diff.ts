@@ -153,6 +153,12 @@ export function ownedFreezeEnabled(): boolean {
 
 /** The value an applier stores: the owned value itself (once), else cloneValue(value). */
 function storedValue(value: unknown): unknown {
+  if (VIEW_STORE) {
+    // An applied view: a copy (as before), the owned mark left for the live store.
+    const c = cloneValue(value);
+    if (VIEW !== null && c !== null && typeof c === 'object') VIEW.add(c);
+    return c;
+  }
   if (value !== null && typeof value === 'object' && OWNED.delete(value)) {
     if (FREEZE) freezeOwned(value, '');
     SHARED.add(value);
@@ -197,11 +203,79 @@ function unshare(v: Dict | unknown[]): Dict | unknown[] {
 /** container[key] for a write below it: a shared dict / array is replaced by its one-level copy first. */
 function writableChild(container: Dict | unknown[], key: string | number): unknown {
   const v = (container as Dict)[key as string];
+  if (VIEW !== null) return viewChild(container, key, v);
   if (v === null || typeof v !== 'object' || !SHARED.has(v) || !(Array.isArray(v) || isDict(v))) return v;
   const c = unshare(v as Dict | unknown[]);
   if (Array.isArray(container)) container[key as number] = c;
   else setOwn(container, key as string, c);
   return c;
+}
+
+// ------------------------------------------------------------------ applied views (perf)
+//
+// appliedView(state, changes): the state after `changes` as a NEW object, equal (values and key
+// order) to applyChanges(cloneValue(state), changes), for code that needs "the state once these
+// diffs were applied" only to read it (Godot ran on its live GameState after
+// apply_state_changes). Instead of a deep copy of the whole state, the walks copy on write: the
+// root and every container a change writes below are copied one level, every other container is
+// shared with `state`. Neither `state` nor the changes are modified; stored values are copied as
+// applyChanges copies them (an owned() mark is left for the live store).
+//
+// The view must only be read (it may be passed to appliedView again): a write into a shared
+// container would reach `state`. Under W40K_OWNED_FREEZE=1 the view is the full copy,
+// deep-frozen, so such a writer throws at the write (the gate: full suites + bench roots).
+
+let VIEW: WeakSet<object> | null = null; // containers of the view being built (written in place)
+let VIEW_STORE = false; // storedValue: copy, never consume an owned mark
+
+/** container[key] for a write below it while building a view: a container not of the view is copied one level. */
+function viewChild(container: Dict | unknown[], key: string | number, v: unknown): unknown {
+  if (v === null || typeof v !== 'object' || VIEW === null || VIEW.has(v) || !(Array.isArray(v) || isDict(v))) return v;
+  let c: Dict | unknown[];
+  if (Array.isArray(v)) c = v.slice();
+  else {
+    const d: Dict = {};
+    for (const k of Object.keys(v)) setOwn(d, k, v[k]);
+    c = d;
+  }
+  VIEW.add(c);
+  if (Array.isArray(container)) container[key as number] = c;
+  else setOwn(container, key as string, c);
+  return c;
+}
+
+/** Deep-freeze what cloneValue copied (dicts, arrays, packed arrays); values it shares (Vector2, …) are left alone. */
+function freezeView(v: unknown): void {
+  if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
+  if (v instanceof GodotPackedVector2Array) Object.freeze(v.data);
+  else if (Array.isArray(v)) v.forEach(freezeView);
+  else if (isDict(v)) for (const k of Object.keys(v)) freezeView(v[k]);
+  else return;
+  Object.freeze(v);
+}
+
+/** The state after `changes`, as a new read-only object sharing every unwritten container with `state` (see above). */
+export function appliedView(state: Dict, changes: ReadonlyArray<unknown>): Dict {
+  const prevView = VIEW;
+  const prevStore = VIEW_STORE;
+  VIEW_STORE = true;
+  try {
+    if (FREEZE) {
+      VIEW = null;
+      const full = cloneValue(state);
+      applyChanges(full, changes);
+      freezeView(full);
+      return full;
+    }
+    const root: Dict = {};
+    for (const k of Object.keys(state)) setOwn(root, k, state[k]);
+    VIEW = new WeakSet([root]);
+    applyChanges(root, changes);
+    return root;
+  } finally {
+    VIEW = prevView;
+    VIEW_STORE = prevStore;
+  }
 }
 
 /** Apply a batch in order, mutating `state` (GameState.apply_state_changes). */
