@@ -1,6 +1,7 @@
-// codex/common.ts stateWithApplied(state, diffs): the path-copy view of the
-// state after `diffs` (perf: replaces applyChanges(cloneValue(state), diffs)
-// on the Ork read-after-write sites). Checked on Godot's own board states
+// core/diff.ts appliedView(state, diffs) (C1): the copy-on-write view of the
+// state after `diffs`, as the Ork read-after-write sites use it (perf:
+// replaces applyChanges(cloneValue(state), diffs) in OrkAbilities11e
+// withApplied, OrkEnhancements11e.use, OrkDetachments11e.on_unit_has_shot). Checked on Godot's own board states
 // (the passive-ability golden's seven variants) with every diff shape the
 // applier takes: set (existing / new / nested-missing keys, array items,
 // whole units), remove by key and at an array index, add to an array, a set
@@ -11,9 +12,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { applyChanges, cloneValue } from '../src/core/diff.ts';
+import { appliedView, applyChanges, cloneValue } from '../src/core/diff.ts';
 import type { Change } from '../src/core/diff.ts';
-import { stateWithApplied } from '../src/codex/common.ts';
 import { readFixture } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 
@@ -44,7 +44,7 @@ function diffsFor(s: Obj, salt: number): Change[] {
   ] as Change[];
 }
 
-test('stateWithApplied reads like applyChanges(cloneValue(state)) and leaves the state untouched', { skip: golden === null ? 'golden not exported' : false }, () => {
+test('appliedView reads like applyChanges(cloneValue(state)) and leaves the state untouched', { skip: golden === null ? 'golden not exported' : false }, () => {
   let checked = 0;
   for (const v of (golden as Obj).variants as Obj[]) {
     for (let salt = 0; salt < 5; salt++) {
@@ -53,14 +53,14 @@ test('stateWithApplied reads like applyChanges(cloneValue(state)) and leaves the
       const diffs = diffsFor(live, salt);
       const ref = cloneValue(live);
       applyChanges(ref, diffs);
-      const got = stateWithApplied(live, diffs);
+      const got = appliedView(live, diffs);
       assert.equal(JSON.stringify(got), JSON.stringify(ref), `${v.name} salt ${salt}: reads`);
       assert.equal(JSON.stringify(live), liveText, `${v.name} salt ${salt}: live state untouched`);
       // Chained (the Ork afterUnitShot / Thievin' Scavengers loops): a view of a view.
       const more: Change[] = [{ op: 'set', path: `units.${Object.keys(live.units)[0]}.flags.second`, value: true } as Change, ...diffsFor(live, salt + 11)];
       const ref2 = cloneValue(ref);
       applyChanges(ref2, more);
-      const got2 = stateWithApplied(got, more);
+      const got2 = appliedView(got, more);
       assert.equal(JSON.stringify(got2), JSON.stringify(ref2), `${v.name} salt ${salt}: chained reads`);
       assert.equal(JSON.stringify(got), JSON.stringify(ref), `${v.name} salt ${salt}: the first view untouched by the second`);
       assert.equal(JSON.stringify(live), liveText, `${v.name} salt ${salt}: live state untouched by the chain`);
@@ -68,5 +68,5 @@ test('stateWithApplied reads like applyChanges(cloneValue(state)) and leaves the
     }
   }
   assert.equal(checked, 35);
-  assert.equal(stateWithApplied(golden as Obj, []), golden, 'no diffs: the state itself');
+  assert.equal(JSON.stringify(appliedView((golden as Obj).variants[0].state, [])), JSON.stringify((golden as Obj).variants[0].state), 'no diffs: reads as the state');
 });

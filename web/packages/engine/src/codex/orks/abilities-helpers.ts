@@ -7,6 +7,7 @@
 // through late-bound autoloads; here each is the engine port of that function,
 // reading `env.state` (Godot's GameState.state) explicitly.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { HookEnv } from '../hooks.ts';
 import type { DiceRng } from '../../rules/dice.ts';
 import type { GodotRng } from '../../rng/pcg32.ts';
@@ -107,9 +108,9 @@ export function logInfo(env: HookEnv, msg: string): void {
   env.ctx.logger.info(msg);
 }
 
-/** OrkAbilities11e._event_log (GameEventLog.add_player_entry: UI narration) — kept as a logger line. */
+/** OrkAbilities11e._event_log (GameEventLog.add_player_entry: UI narration): core gameLog (the logger line as before + a game_log event). */
 export function eventLog(env: HookEnv, player: number, text: string): void {
-  env.ctx.logger.info(`[GameEventLog P${player}] ${text}`);
+  gameLog(env.ctx, player, text, `[GameEventLog P${player}] ${text}`);
 }
 
 // --- geometry (:431-475) ---------------------------------------------------------

@@ -41,7 +41,7 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 import { installAi } from './install.ts';
 import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
-import { cloneStructured } from '@w40k/engine/core';
+import { cloneStructured, cloneValue } from '@w40k/engine/core';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -91,7 +91,7 @@ export interface DriverOptions {
   installDecider?: boolean;
   /**
    * GameState.create_snapshot() (src/driver/snapshot.ts): 'view' (default) hands deciders the
-   * live state, 'clone' a structuredClone as Godot does, 'check' a guard view that throws on any
+   * live state, 'clone' a deep copy (cloneValue: Godot's duplicate(true)), 'check' a guard view that throws on any
    * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
    */
   snapshotMode?: SnapshotMode;
@@ -161,6 +161,11 @@ export class AiDriver implements ScoutDriver {
     return this.o.writeCheck === true ? assertNoWrites(this.state, label, fn) : fn();
   }
 
+  /** An AiContext whose state and engine ports are the given snapshot copy ('clone' decisions, suggestions). */
+  contextFor(snapshot: Dict): AiContext {
+    return this.#snapshotContext(snapshot);
+  }
+
   /** An AiContext whose state and engine ports are the given snapshot copy ('clone' decisions). */
   #snapshotContext(snapshot: Dict): AiContext {
     const st = snapshot as State;
@@ -192,7 +197,9 @@ export class AiDriver implements ScoutDriver {
   snapshot(): Dict {
     const mode = this.o.snapshotMode ?? 'view';
     if (mode === 'view') return this.state as Dict;
-    if (mode === 'clone') return cloneStructured(this.state) as Dict;
+    // GameState.create_snapshot: duplicate(true), Godot value types kept (cloneValue; a
+    // structuredClone would turn PackedVector2Array terrain polygons into plain objects).
+    if (mode === 'clone') return cloneValue(this.state) as Dict;
     patchStructuredCloneForGuards();
     return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
   }
@@ -306,6 +313,17 @@ export class AiDriver implements ScoutDriver {
         this.#onUnitMoveBegun(ev.data as Dict);
       } else if (ev.type === 'ai_window_stratagem_used') {
         this.#recordWindowStratagemUse(ev as unknown as Dict);
+      } else if (ev.type === 'phase_signal' && ev.name === 'reactive_stratagem_opportunity') {
+        // ShootingPhase.reactive_stratagem_opportunity -> _on_reactive_stratagem_opportunity
+        // (AIPlayer.gd:1145, :1243). The engine emits it only for a defender its seats call human
+        // (a room where this AI plays a seat of its own); the handler answers for this driver's AI
+        // seats only. Skipped when the same action also raised it as a decision_required event.
+        if (!r.events.some((e) => e.type === 'decision_required' && e.kind === 'reactive_stratagem')) {
+          const data = (ev.data ?? {}) as Dict;
+          const dp = Number(get(data, 'defending_player', 0));
+          const h = reactiveHandlerFor('reactive_stratagem', Number(this.state.meta?.phase));
+          if (h !== null) this.#noWrites('reactive reactive_stratagem_opportunity', () => h(this, dp, { player: dp, ...data }));
+        }
       }
     }
   }

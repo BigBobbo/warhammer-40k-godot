@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, PhaseRegistry } from '../src/core/index.ts';
 import { applyChanges } from '../src/core/diff.ts';
+import { Tx } from '../src/core/tx.ts';
+import { withGameLogSink } from '../src/core/game-log.ts';
+import { waaaghEffectsSummary } from '../src/codex/orks/army-rules.ts';
 import type { Change } from '../src/core/diff.ts';
 import { loadSave } from '../src/state/serializer.ts';
 import { nodeGzipCodec } from '../src/state/node-codec.ts';
@@ -20,7 +23,7 @@ import { vec } from '../src/compat/f32.ts';
 
 type Dict = { [k: string]: any };
 const ctx = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules() });
-const fixedRng = (...rolls: number[]) => () => ({ rollD6: (n: number) => rolls.splice(0, n) });
+const fixedRng = (...rolls: number[]) => (() => ({ rollD6: (n: number) => rolls.splice(0, n) })) as never;
 
 function board(): Dict {
   const model = (id: string, x: number) => ({ id, alive: true, wounds: 2, current_wounds: 2, base_mm: 32, position: { x, y: 100 } });
@@ -193,4 +196,16 @@ test('Big Booms (UnitAbilityManager.gd:3746-3851, ShootingPhase.gd:1553-1575): w
   assert.equal(res.pending, null);
   assert.deepEqual(SHOOT.bigBoomsMortalWounds({ ctx: c2, state: s }, {}, []).diffs, [], 'nothing pending: no RNG');
   assert.equal(seeds.counter, 4);
+});
+
+test('CALL_WAAAGH writes its Game Log line (FactionAbilityManager.gd:312-314 GameEventLog.add_player_entry) as a game_log event of the run', () => {
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/ork11e_o34_active.w40ksave', import.meta.url)), { codec: nodeGzipCodec });
+  if (!r.ok) throw new Error('fixture');
+  const s = r.state as unknown as Dict;
+  s.faction_ability_manager = { player_abilities: { 1: ['Waaagh!'], 2: [] }, waaagh_used: { 1: false, 2: false }, waaagh_active: { 1: false, 2: false } };
+  s.meta.active_player = 1;
+  const tx = new Tx(s as never);
+  const res = withGameLogSink(tx, () => CMD.handleCallWaaagh({ ctx, state: s }, 1));
+  assert.ok(res.success);
+  assert.deepEqual(tx.events.filter((e) => e.type === 'game_log'), [{ type: 'game_log', player: 1, text: `WAAAGH! Called — ${waaaghEffectsSummary()}!` }]);
 });

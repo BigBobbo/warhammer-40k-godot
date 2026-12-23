@@ -139,6 +139,12 @@ func _case(kind: String, base: Dictionary, embark: Array, place: Dictionary) -> 
 	for uid in embark:
 		adm[str(uid)] = ADM._compute_disembark_positions(_gs.get_unit(str(uid)), _gs.get_unit(WAGON), _gs.state.get("units", {}), 1, _gs.state)
 	rec["adm_positions"] = adm
+	# MovementPhase._ork11e_greedy_disembark_payload for each embarked unit on its own
+	# (a read; the scenario harness's phase binding, ork11e_scarper_after_disembark).
+	var greedy := {}
+	for uid in embark:
+		greedy[str(uid)] = phase._ork11e_greedy_disembark_payload(str(uid), [str(uid)], WAGON, 1)
+	rec["greedy"] = greedy
 	var followup := {"type": "assault_disembark", "transport_id": WAGON, "source": "READIED BRAWLERS"}
 	rec["paused"] = bool(phase._execute_window_followup(1, "unit_ended_normal_move", followup, {}))
 	rec["sync_diffs"] = phase._window_sync_diffs.duplicate(true)

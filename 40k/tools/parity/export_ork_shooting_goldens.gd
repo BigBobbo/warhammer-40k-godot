@@ -192,6 +192,46 @@ func _result(res: Dictionary) -> Dictionary:
 
 # ── Throat Slittas ───────────────────────────────────────────────────────
 
+## The "close" placement: the first of these offsets (first model relative to the
+## nearest enemy unit's first model, centre to centre, px) at which no model of
+## `uid` overlaps a model of another unit (Measurement.models_overlap), so the
+## board shows every Kommandos base clear (a human can click them); 5.5" or 8".
+const CLOSE_OFFSETS := [[220.0, 0.0], [0.0, 220.0], [0.0, -220.0], [-220.0, 0.0], [320.0, 0.0], [0.0, 320.0], [0.0, -320.0], [-320.0, 0.0]]
+
+func _close_offset(st: Dictionary, uid: String, me: Dictionary, ep: Dictionary) -> Vector2:
+	var meas = root.get_node("Measurement")
+	for off in CLOSE_OFFSETS:
+		var dx: float = ep.x + float(off[0]) - me.x
+		var dy: float = ep.y + float(off[1]) - me.y
+		var clear := true
+		for m in st.units[uid].get("models", []):
+			if not m.get("alive", true) or m.get("position", null) == null:
+				continue
+			var p := _xy(m.position)
+			var moved: Dictionary = m.duplicate()
+			moved["position"] = Vector2(p.x + dx, p.y + dy)
+			for oid in st.units:
+				if str(oid) == uid:
+					continue
+				for om in st.units[oid].get("models", []):
+					if not om.get("alive", true) or om.get("position", null) == null:
+						continue
+					var o: Dictionary = om.duplicate()
+					var op := _xy(om.position)
+					o["position"] = Vector2(op.x, op.y)
+					if meas.models_overlap(moved, o):
+						clear = false
+						break
+				if not clear:
+					break
+			if not clear:
+				break
+		if clear:
+			return Vector2(dx, dy)
+	push_error("no clear close placement for %s" % uid)
+	return Vector2(ep.x + 220.0 - me.x, ep.y - me.y)
+
+
 func _ts_cases(base: Dictionary) -> Dictionary:
 	var cases: Array = []
 	var ua = root.get_node("UnitAbilityManager")
@@ -226,8 +266,9 @@ func _ts_cases(base: Dictionary) -> Dictionary:
 			var moved := {}
 			if placement == "close" and best != "":
 				var ep := _first_pos(st.units[best])
-				# First model 5.5" (220 px) to the right of the enemy's first model, centre to centre.
-				moved = _shift(st, uid, ep.x + 220.0 - me.x, ep.y - me.y)
+				# First model 5.5" (220 px) from the enemy's first model, centre to centre, clear of every base (_close_offset).
+				var off := _close_offset(st, uid, me, ep)
+				moved = _shift(st, uid, off.x, off.y)
 			for branch in ["use", "decline", "ai"]:
 				cases.append(_ts_case(st, uid, owner, placement, moved, branch))
 	return {"save": TS_SAVE.get_file(), "cases": cases}
