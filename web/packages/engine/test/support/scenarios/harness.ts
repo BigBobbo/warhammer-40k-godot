@@ -12,15 +12,17 @@
 // at its first state-changing UI step.
 
 import { ork11eAbMods } from '../../../src/attack/faction.ts';
-import { ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
+import { isAssaultDisembarkPending, ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
 import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
 import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
 import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
-import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
+import { beginConsolidationStep, pileInEligibleUnits } from '../../../src/phases/fight/flow.ts';
+import { SCORING_DEFAULT } from '../../../src/phases/state.generated.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
+import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
 import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
@@ -31,7 +33,7 @@ import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core
 import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
-import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
+import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -68,7 +70,9 @@ import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
 import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
-import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
+import { lightningDescentReserves, movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
+import { mctx } from '../../../src/phases/movement/context.ts';
+import { unitMovement } from '../../../src/phases/movement/moves.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
@@ -82,7 +86,7 @@ import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
-import { positionOverlapsOtherModels, toV } from '../../../src/phases/movement/geometry.ts';
+import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
 import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { movementDefaults } from '../../../src/phases/movement/local.ts';
@@ -90,7 +94,7 @@ import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
 import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
-import { helperLoader, treeHost } from './helpers.ts';
+import { helperLoader, sceneRefsHost, treeHost } from './helpers.ts';
 import { detectPlayerDetachment, getPlayerDetachment, getPlayerDetachments } from '../../../src/abilities/faction.ts';
 import { attachCharacter, attachmentRole, canAttach, detachCharacter } from '../../../src/rules/attachments.ts';
 import { isBossWatchinWaaaghAvailable, isWaaaghActive, isWaaaghAvailable, waaaghMeleeBonusApplies } from '../../../src/codex/orks/army-rules.ts';
@@ -138,7 +142,7 @@ export function readFixtureInfo(name: string): { phase: number; aiSeats: number[
 }
 
 /** Section of phase_state a phase keeps its Godot members in. */
-const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight' };
+const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight', [Phase.SCORING]: 'scoring' };
 
 /** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
 function freshSeedSource(): () => number {
@@ -160,8 +164,11 @@ export interface ScenarioAi {
 export type ScenarioAiFactory = (ctx: EngineContext, state: State) => ScenarioAi;
 
 /** AIPlayer.AI_SPEED_DELAYS[NORMAL] (0.2 s) / SPECTATOR_ACTION_DELAY at 1.0x (0.5 s) when both seats are AI. */
-export function aiActionDelay(ctx: EngineContext): number {
-  return ctx.seats.isAi(1) && ctx.seats.isAi(2) ? 0.5 : 0.2;
+export function aiActionDelay(ctx: EngineContext, speedPreset = 1): number {
+  // AIPlayer._get_effective_action_delay (AIPlayer.gd:3183): the speed preset's delay (AI_SPEED_DELAYS, FAST 0.05 /
+  // NORMAL 0.2 / SLOW 0.5; Z1), or SPECTATOR_ACTION_DELAY at 1.0x in AI-vs-AI; never under MIN_ACTION_DELAY 0.05.
+  if (ctx.seats.isAi(1) && ctx.seats.isAi(2)) return 0.5;
+  return Math.max([0.05, 0.2, 0.5][speedPreset] ?? 0.2, 0.05);
 }
 
 /** DebugLogger._get_timestamp: "YYYY-MM-DD HH:MM:SS" (system time when the line was logged). */
@@ -174,6 +181,10 @@ function debugLogTimestamp(t: number): string {
 export class ScenarioRun {
   readonly ctx: EngineContext;
   ai: ScenarioAi | null = null;
+  /** AIPlayer._ai_speed_preset (FAST 0, NORMAL 1, SLOW 2; configure keeps it). */
+  private aiSpeedPreset = 1;
+  /** The AI driver factory run-all passes for needs_ai scenarios: AIPlayer.configure with an AI seat starts it (Z1). */
+  private readonly aiFactory: ScenarioAiFactory | null;
   readonly state: State;
   lastResult: Dict | null = null;
   startCp: Dict = {};
@@ -192,6 +203,7 @@ export class ScenarioRun {
 
   constructor(scenario: Scenario, aiFactory: ScenarioAiFactory | null = null) {
     this.scenario = scenario;
+    this.aiFactory = aiFactory;
     const fx = scenario.fixture ? fixturePath(scenario.fixture) : null;
     if (scenario.fixture && fx === null) throw new Error(`fixture not found: ${scenario.fixture}`);
     if (fx === null) throw new Error('scenario without a fixture (Main initialize_default_state) is not supported');
@@ -1105,6 +1117,8 @@ export class ScenarioRun {
     if (phase === Phase.FIGHT && name === 'sequencer_11e') return this.fightSequencer();
     if (section && ps[section] && Object.prototype.hasOwnProperty.call(ps[section], name)) return ps[section][name];
     if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
+    // ScoringPhase members (Z1): phase_state.scoring over the generated ScoringLocal defaults (scoring.ts sl()).
+    if (phase === Phase.SCORING && Object.prototype.hasOwnProperty.call(SCORING_DEFAULT, name)) return structuredClone((SCORING_DEFAULT as unknown as Dict)[name]);
     // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
     if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
     // ShootingPhase._SAVE_LOCKED_ACTIONS (ShootingPhase.gd:523): the engine's SAVE_LOCKED_ACTIONS.
@@ -1163,6 +1177,8 @@ export class ScenarioRun {
             return h.validate(run.ctx, run.state, a[0] as Action);
           }
           case 'get_current_player': return Number(run.state.meta.active_player);
+          // Object.get(property) (Z1): the member, as `phase.<name>` reads it (a member the engine has no equivalent of stays unsupported).
+          case 'get': return run.phaseProperty(String(a[0]));
           case 'get_available_actions': {
             const ph = Number(run.state.meta.phase);
             if (ph === Phase.MOVEMENT) return movementAvailableActions(run.ctx, run.state);
@@ -1192,6 +1208,44 @@ export class ScenarioRun {
         if (Number(run.state.meta.phase) === Phase.SHOOTING && n === '_compute_engagement_flags') {
           computeShootingEngagementFlags(run.ctx, run.state);
           return null;
+        }
+        // CommandPhase._identify_units_needing_tests() (Z1, src/phases/command/battle-shock.ts): a setup privilege; it
+        // rewrites _units_needing_test / _units_tested on the live state (as the Godot members).
+        if (Number(run.state.meta.phase) === Phase.COMMAND && n === '_identify_units_needing_tests') {
+          identifyUnitsNeedingTests(run.ctx, run.state, new Tx(run.state));
+          return null;
+        }
+        // Phase queries the engine ports (Z1): ChargePhase.has_pending_charge / get_charge_distance (ChargePhase.gd:3165, :3480),
+        // ShootingPhase._can_unit_shoot / ork11e_reactive_move_info, MovementPhase.get_unit_movement / _terrain_rule_keywords /
+        // _position_intersects_terrain / _cus11e_lightning_descent_reserves, FightPhase._fights_first_units_11e /
+        // _remaining_units_11e (FightPhase.gd:3429, :3436) / _pile_in_eligible_units_11e.
+        {
+          const ph = Number(run.state.meta.phase);
+          if (ph === Phase.CHARGE && (n === 'has_pending_charge' || n === 'get_charge_distance')) {
+            const pc = (run.phaseProperty('pending_charges') ?? {}) as Dict;
+            const has = Object.prototype.hasOwnProperty.call(pc, String(a[0]));
+            if (n === 'has_pending_charge') return has;
+            return has && Object.prototype.hasOwnProperty.call(pc[String(a[0])], 'distance') ? pc[String(a[0])].distance : 0;
+          }
+          if (ph === Phase.SHOOTING && n === '_can_unit_shoot') return new ShootingPhase(run.ctx, run.state, null).canUnitShoot(a[0] as Dict);
+          if (ph === Phase.SHOOTING && n === 'ork11e_reactive_move_info') return new ShootingPhase(run.ctx, run.state, null).ork11eReactiveMoveInfo((a[0] ?? null) as never);
+          if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
+          if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
+          if (ph === Phase.MOVEMENT && n === '_terrain_rule_keywords') return terrainRuleKeywords(run.state, String(a[0]), (a[1] ?? {}) as Dict);
+          if (ph === Phase.MOVEMENT && n === '_cus11e_lightning_descent_reserves') return lightningDescentReserves(mctx(run.ctx, run.state, new Tx(run.state)), Number(a[0]));
+          // max_passable_height (the third argument) is not in the port: only its default 0.0 binds.
+          if (ph === Phase.MOVEMENT && n === '_position_intersects_terrain' && Number(a[2] ?? 0) === 0) return positionIntersectsTerrain(run.state, toV((a[0] ?? {}) as Dict), (a[1] ?? {}) as Dict);
+          if (ph === Phase.FIGHT && (n === '_fights_first_units_11e' || n === '_remaining_units_11e')) {
+            const seq = ((run.state.phase_state ?? {}) as Dict).fight?.sequencer_11e as FightSequencerState | null | undefined;
+            const d: Dict = { '1': [], '2': [] };
+            if (seq == null) return d;
+            const env = fightMoveEnv(run.ctx, run.state);
+            for (const p of [1, 2]) {
+              d[String(p)] = n === '_fights_first_units_11e' ? eligibleUnits(env, seq, run.state, p, true) : eligibleUnits(env, seq, run.state, p, false).filter((u) => !groupIsFightsFirst(env, u, run.state));
+            }
+            return d;
+          }
+          if (ph === Phase.FIGHT && n === '_pile_in_eligible_units_11e') return pileInEligibleUnits(new FightRt(run.ctx, run.state, new Tx(run.state), FIGHT_SPEC), Number(a[0]));
         }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
@@ -1579,8 +1633,39 @@ export class ScenarioRun {
         throw new UnsupportedScript(`SecondaryMissionManager.${n}()`);
       },
     };
+    // AIPlayer (Z1): configure(player_types) (AIPlayer.gd:257: ai_players from the types, enabled = any AI seat) re-seats
+    // the game (ctx.seats, what is_ai_player answers) and starts the AI driver for an AI seat; the driver evaluates once
+    // per action delay of a wait step, which is what _request_evaluation schedules (AIPlayer.gd:212).
+    const aiPlayer: HostObject = {
+      __host: 'AIPlayer',
+      getMember: (n) => {
+        if (n === 'enabled') return [1, 2].some((p) => run.ctx.seats.isAi(p));
+        throw new UnsupportedScript(`AIPlayer.${n}`);
+      },
+      callMethod: (n, a) => {
+        switch (n) {
+          case 'configure': {
+            const types = (a[0] ?? {}) as Dict;
+            const ai = new Set([1, 2].filter((p) => String(types[p] ?? types[String(p)] ?? 'HUMAN') === 'AI'));
+            run.ctx.seats = { ...run.ctx.seats, isAi: (p: number) => ai.has(p) };
+            if (ai.size === 0) { run.ai = null; return null; }
+            if (run.ai === null) {
+              if (run.aiFactory === null) throw new UnsupportedScript('AIPlayer.configure with an AI seat needs the AI driver (a needs_ai run)');
+              run.ai = run.aiFactory(run.ctx, run.state);
+            }
+            return null;
+          }
+          case 'is_ai_player': return run.ctx.seats.isAi(Number(a[0]));
+          case '_request_evaluation':
+            if (run.ai === null) throw new UnsupportedScript('AIPlayer._request_evaluation without an AI seat');
+            return null;
+        }
+        throw new UnsupportedScript(`AIPlayer.${n}()`);
+      },
+    };
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
+    const tree = treeHost(run);
     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
     // DebugLogger + FileAccess (Z1): the debug-log reads ("count the [ERROR lines"), over the run's engine logger lines.
     const LOG_PATH = 'user://logs/debug_scenario_harness.log';
@@ -1620,7 +1705,7 @@ export class ScenarioRun {
         return file;
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
   }
 
   /** Run one step. */
@@ -1636,7 +1721,7 @@ export class ScenarioRun {
           if (this.ai !== null) {
             // wait_for_tweens ends as soon as the board's tweens clear (well under one action delay).
             const seconds = s.act === 'wait_seconds' ? Number(s.seconds ?? 0) : s.act === 'wait_frames' ? Number(s.frames ?? 1) / 60 : 0;
-            const n = Math.floor(seconds / aiActionDelay(this.ctx));
+            const n = Math.floor(seconds / aiActionDelay(this.ctx, this.aiSpeedPreset));
             if (n > 0) {
               this.ai.tick(n);
               this.endOfFrame();
@@ -1707,7 +1792,13 @@ export class ScenarioRun {
           return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
         case 'ai_speed_preset':
           // Pacing of AIPlayer's actions: no effect while no seat is played by the AI here.
-          if (this.ai !== null) throw new UnsupportedScript('AIPlayer.set_ai_speed_preset with a live AI seat (the harness paces the AI by aiActionDelay)');
+          // AIPlayer.set_ai_speed_preset (AIPlayer.gd:3128): an out-of-range preset is ignored; STEP_BY_STEP (3) pauses
+          // for a manual continue, which the harness does not model.
+          {
+            const preset = Number(s.preset);
+            if (preset === 3) throw new UnsupportedScript('AIPlayer.set_ai_speed_preset(STEP_BY_STEP) (a manual continue)');
+            if (preset >= 0 && preset <= 2) this.aiSpeedPreset = preset;
+          }
           return { status: 'pass' };
         case 'recreate_unit_visuals':
           // Main._recreate_unit_visuals: TokenVisual stamps each unit's resolved loadout again.

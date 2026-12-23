@@ -629,6 +629,9 @@ export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
     getMember: (n: string) => { throw new UnsupportedScript(`tree.root.${n} (UI)`); },
     callMethod: (n: string, a: unknown[]) => {
       if (n === 'get_node' && ['Main', '/root/Main'].includes(String(a[0]))) return main;
+      // The popup Windows under the root (Z1): the harness opens none (its prompts are the engine's pending
+      // decisions), so a "close every popup" loop has nothing to close.
+      if (n === 'get_children' && a.length === 0) return [];
       throw new UnsupportedScript(`tree.root.${n}() (UI)`);
     },
   };
@@ -642,8 +645,28 @@ export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
   };
 }
 
-/** The Main redraw calls a game-state script may carry (they only re-stamp loadouts). */
-const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g];
+/**
+ * `SceneRefs` in a scenario script (Z1): SceneRefs.main() is Main (the tree host's current_scene), whose only
+ * engine-relevant call is _recreate_unit_visuals().
+ */
+export function sceneRefsHost(tree: HostObject): HostObject {
+  return {
+    __host: 'SceneRefs',
+    getMember: (n: string) => { throw new UnsupportedScript(`SceneRefs.${n}`); },
+    callMethod: (n: string) => {
+      if (n === 'main') return tree.getMember('current_scene');
+      throw new UnsupportedScript(`SceneRefs.${n}() (UI)`);
+    },
+  };
+}
+
+/**
+ * The Main redraw calls a game-state script may carry (they only re-stamp loadouts), and the "close the popup
+ * Windows" loop (Z1: Window.hide() / queue_free() emit no dialog signal, so no game effect; the harness opens no
+ * popup, treeHost's root.get_children() is empty).
+ */
+const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
+  /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
 
 /**
  * True when a script's only `tree` / `main` uses are the Main header (`var main = tree.current_scene`)
@@ -652,7 +675,7 @@ const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.
 export function onlyRedrawTreeUses(src: string): boolean {
   let rest = src.replace(MAIN_HEADER, '');
   for (const r of REDRAWS) rest = rest.replace(r, '');
-  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest);
+  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest) && !/\bSceneRefs\b/.test(rest);
 }
 
 const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene[ \t]*$/m;
@@ -681,7 +704,8 @@ export function portableHelperScript(src: string): 'engine' | 'ui_read' | null {
     // load("…").m(…) and VAR = load("…") … VAR.m(…)
     const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const d of rest.matchAll(new RegExp(`load\\(\\s*"${esc}"\\s*\\)\\.(\\w+)`, 'g'))) called.add(d[1]);
-    for (const v of rest.matchAll(new RegExp(`\\b(\\w+)\\s*:?=\\s*load\\(\\s*"${esc}"\\s*\\)`, 'g'))) {
+    // (Z1) only `VAR = load("…")` itself: `VAR = load("…").m(…)` binds m's result (a Dictionary, ...), not the helper.
+    for (const v of rest.matchAll(new RegExp(`\\b(\\w+)\\s*:?=\\s*load\\(\\s*"${esc}"\\s*\\)(?!\\s*\\.)`, 'g'))) {
       for (const c of rest.matchAll(new RegExp(`\\b${v[1]}\\.(\\w+)`, 'g'))) called.add(c[1]);
       // the helper object itself passed around / returned: not followed
       if (new RegExp(`\\b${v[1]}\\b(?!\\.)`, 'g').test(rest.replace(v[0], ''))) return null;

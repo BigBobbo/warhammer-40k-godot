@@ -296,6 +296,9 @@ class Parser {
       if (t.t === 'id' && t.v === 'is') {
         const ty = this.peek(1);
         if (ty.t === 'id' && Object.prototype.hasOwnProperty.call(IS_TYPES, ty.v)) { this.next(); this.next(); a = { k: 'bin', op: 'is', a, b: { k: 'lit', v: ty.v } }; continue; }
+        // `x is <Node class>` (Z1): a Godot class (Window, Button, ...): true only for a harness host of that class
+        // (HostObject.__host); a script reaching UI nodes still classifies by its free names (tree, main, ...).
+        if (ty.t === 'id' && /^[A-Z][A-Za-z0-9]*$/.test(ty.v)) { this.next(); this.next(); a = { k: 'bin', op: 'is', a, b: { k: 'lit', v: ty.v } }; continue; }
         throw new UnsupportedScript("'is' is not supported");
       }
       return a;
@@ -480,6 +483,8 @@ class Flow {
 }
 
 const isDict = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v) && !isHost(v) && !(v instanceof Callable);
+/** A Vector2 as the harness holds one: a {x, y} dictionary of numbers (Vector2(...), a model position). */
+const isVec = (v: unknown): v is { x: number; y: number } => isDict(v) && Object.keys(v).length === 2 && typeof v.x === 'number' && typeof v.y === 'number';
 
 /** GDScript == (int/float widen; deep for arrays / dicts). */
 export function gdEquals(a: unknown, b: unknown): boolean {
@@ -696,22 +701,27 @@ export class Interpreter {
       case '>': return (a as number) > (b as number);
       case '<=': return (a as number) <= (b as number);
       case '>=': return (a as number) >= (b as number);
-      case 'is': return IS_TYPES[String(b)](a);
+      case 'is': return Object.prototype.hasOwnProperty.call(IS_TYPES, String(b)) ? IS_TYPES[String(b)](a) : isHost(a) && a.__host === String(b);
       case 'in':
         if (Array.isArray(b)) return b.some((x) => gdEquals(x, a));
         if (isDict(b)) return Object.prototype.hasOwnProperty.call(b, this.key(a));
         if (typeof b === 'string') return b.includes(String(a));
         throw new ScriptRuntimeError(`'in' on ${gdStr(b)}`);
       case '+':
+        if (isVec(a) && isVec(b)) return { x: a.x + b.x, y: a.y + b.y };
         if (typeof a === 'string' && typeof b === 'string') return a + b;
         if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
         if (typeof a === 'number' && typeof b === 'number') return a + b;
         throw new ScriptRuntimeError(`invalid operands for +: ${gdStr(a)}, ${gdStr(b)}`);
       case '&': return Math.trunc(Number(a)) & Math.trunc(Number(b));
       case '|': return Math.trunc(Number(a)) | Math.trunc(Number(b));
-      case '-': return (a as number) - (b as number);
-      case '*': return (a as number) * (b as number);
-      case '/': return (a as number) / (b as number);
+      // Vector2 ({x, y}) arithmetic (Z1): vector ± vector, vector * / scalar, scalar * vector.
+      case '-': return isVec(a) && isVec(b) ? { x: a.x - b.x, y: a.y - b.y } : (a as number) - (b as number);
+      case '*':
+        if (isVec(a) && typeof b === 'number') return { x: a.x * b, y: a.y * b };
+        if (typeof a === 'number' && isVec(b)) return { x: a * b.x, y: a * b.y };
+        return (a as number) * (b as number);
+      case '/': return isVec(a) && typeof b === 'number' ? { x: a.x / b, y: a.y / b } : (a as number) / (b as number);
       case '%':
         if (typeof a === 'string') return formatPercent(a, b);
         return (a as number) % (b as number);
@@ -721,6 +731,7 @@ export class Interpreter {
 
   private member(o: unknown, n: string): unknown {
     if (isHost(o)) return o.getMember(n);
+    if (o === BUILTINS.Vector2 && n === 'ZERO') return { x: 0, y: 0 };
     if (isDict(o)) {
       if (Object.prototype.hasOwnProperty.call(o, n)) return o[n];
       throw new ScriptRuntimeError(`invalid access to property or key '${n}'`);

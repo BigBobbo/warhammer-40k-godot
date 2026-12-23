@@ -38,6 +38,8 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
   DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
   FileAccess: new Set(['open', 'READ']),
+  // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
+  AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
@@ -274,8 +276,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     if (foreign.length === 0) return r('engine');
     // A ported scenario helper (helpers.ts): load("res://tests/helpers/<x>_scen.gd") with only its game methods.
     // A game-state script that redraws the board (tree.current_scene._recreate_unit_visuals()): only loadout stamping.
-    if (foreign.every((n) => n === 'tree') && onlyRedrawTreeUses(String(s.script ?? ''))) return r('engine');
-    if (foreign.every((n) => n === 'load' || n === 'tree')) {
+    // SceneRefs.main() is Main too (Z1).
+    if (foreign.every((n) => n === 'tree' || n === 'SceneRefs') && onlyRedrawTreeUses(String(s.script ?? ''))) return r('engine');
+    if (foreign.every((n) => n === 'load' || n === 'tree' || n === 'SceneRefs')) {
       const h = portableHelperScript(String(s.script ?? ''));
       if (h === 'engine') return r('engine');
       if (h === 'ui_read' && hasExpectation(s)) return { index: -1, cls: 'ui_read', why: 'UI script (helper reads the Game Log / a dialog)' };
@@ -338,8 +341,17 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
   const dropped: ConvertedScenario['dropped'] = [];
   let cut: ConvertedScenario['cut'];
   let asserts = 0;
+  // Z1: after a kept AIPlayer.configure giving the AI a seat, a wait_for_script the harness cannot evaluate (a UI read)
+  // is the time the AI plays until its condition holds: dropping it would cut the AI's turn short, so it is a cut.
+  const AI_SEAT = /\bAIPlayer\.configure\(\s*\{[^}]*"AI"/;
+  let aiConfigured = false;
   (sc.steps ?? []).some((s, index) => {
     const c = classifyStep(s);
+    if (c.cls === 'ui_read' && s.act === 'wait_for_script' && aiConfigured) {
+      cut = { index, act: s.act, why: `${c.why ?? s.act}: the AI's time (an AIPlayer seat plays until it holds)` };
+      return true;
+    }
+    if (c.cls === 'engine' && (s.act === 'execute_script' || s.act === 'wait_for_script')) aiConfigured = AI_SEAT.test(String(s.script ?? '')) || aiConfigured;
     switch (c.cls) {
       case 'neutral':
         // Waits are kept: they are the time AIPlayer seats act in (harness.ts); a no-op without them.
@@ -367,7 +379,8 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
   // A live AI seat (the fixture's game_config, not disabled by the scenario): Godot's AIPlayer acts
   // between the steps (scenarios wait for it to play). Run with the AI driver (ai.ts), not counted
   // with the AI-free conversions.
-  const live = !sc.disable_ai && fixture!.aiSeats.length > 0;
+  // So does a kept script giving AIPlayer an AI seat (AIPlayer.configure({.., N: "AI"}), Z1).
+  const live = (!sc.disable_ai && fixture!.aiSeats.length > 0) || aiConfigured;
   if (live && status !== 'ui_only') status = 'needs_ai';
   return out(status, { cut, keptSteps: steps.length, asserts, dropped, steps: status === 'ui_only' ? [] : steps, ...(live ? { reason: `AIPlayer plays seat(s) ${fixture!.aiSeats.join(', ')} during the steps` } : {}) });
 }
