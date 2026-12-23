@@ -1,0 +1,65 @@
+// Z5's scenario-harness bindings (Orks / Custodes scenario cuts, block 2): the classifier maps each Godot UI step to
+// its harness emulation, and the scenarios they unblock run with no cut (every state-changing step played).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
+import { readFixtureInfo } from './support/scenarios/harness.ts';
+import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
+import { runConverted } from './support/scenarios/run.ts';
+
+const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
+const scenario = (id: string): Scenario & { steps: ScenarioStep[] } => JSON.parse(readFileSync(SP + id + '.json', 'utf8'));
+const cls = (id: string, i: number) => classifyStep(scenario(id).steps[i]);
+
+test('phase-end confirm OK by its bare label (End Redeployment) and the PhaseActionButton by "[Enter] <label>"', () => {
+  assert.deepEqual(cls('ork11e_enh_kaptins_hat', 16), { index: -1, cls: 'mapped', why: 'click_node "End Redeployment"', map: 'phase_end_text', args: { text: 'End Redeployment' } });
+  const c = cls('ork11e_unstable_energies_budget', 8);
+  assert.equal(c.map, 'phase_action_text');
+  assert.deepEqual(c.args, { text: '[Enter] End Movement Phase' });
+});
+
+test('the camera framing scripts are view-only no-ops; the decline-if-decider form through a `ph` local maps to the decline', () => {
+  const cam = cls('charge_attached_leader_within_roll_11e', 12);
+  assert.equal(cam.cls, 'mapped');
+  assert.equal(cam.map, 'noop');
+  const d = cls('cus11e_det_lions_of_the_emperor', 24);
+  assert.equal(d.map, 'decline_pending_window');
+  assert.deepEqual(d.args, { decider: 1, returns: true });
+});
+
+test('the press-by-text tree walk takes the phase-end confirm labels as well as the fight step end buttons', () => {
+  const c = cls('ork11e_enh_surly_as_a_squiggoth', 217);
+  assert.equal(c.map, 'press_step_end_text');
+  assert.deepEqual(c.args, { labels: ['End Fight Phase', 'Finish Consolidations'] });
+});
+
+test('DiceRollVisual header read and FightResolutionDock modifier rows', () => {
+  const t = cls('ork11e_hulking_brutes', 58);
+  assert.equal(t.map, 'dice_tray_label');
+  assert.deepEqual(t.args, { context: 'to_wound', ends_with: ', -1 to wound)' });
+  const m = cls('cus11e_katah_kaptaris_fight_start', 40);
+  assert.equal(m.map, 'fight_dock');
+  assert.deepEqual(m.args, { op: 'read', read: 'modifiers', contains: 'Kaptaris' });
+});
+
+test('helper scripts: H.main() set_meta / get_meta and the codex single_reroll_available are engine steps; MissionManager._check_objective_control is bound', () => {
+  for (const i of [32, 34, 37, 38]) assert.equal(cls('cus11e_prime_target', i).cls, 'engine', `cus11e_prime_target step ${i}`);
+  assert.equal(cls('ork11e_instinctive_hunters', 36).cls, 'engine');
+  // a bare `main` (the Main header local used for something else) is still a UI script
+  assert.equal(classifyStep({ act: 'execute_script', multiline: true, script: 'var main = tree.current_scene\nvar H = load("res://tests/helpers/cus11e_c5_scen.gd")\nreturn main.get_node("X") != null' }).cls, 'cut');
+});
+
+// (cus11e_katah_kaptaris_fight_start / ork11e_enh_surly_as_a_squiggoth also run whole, but through the AttackAssignmentDialog
+// model that game-test's run-all injects (@w40k/board/attack-dialog), not here.)
+for (const id of ['cus11e_prime_target', 'ork11e_hulking_brutes', 'ork11e_instinctive_hunters', 'ork11e_unstable_energies_budget']) {
+  test(`${id}: converted whole (no static cut) and played with no run-time cut`, () => {
+    const sc = scenario(id);
+    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+    assert.equal(c.status, 'converted', `${id}: ${c.status} ${JSON.stringify((c as { cut?: unknown }).cut ?? null)}`);
+    const r = runConverted(c);
+    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+  });
+}

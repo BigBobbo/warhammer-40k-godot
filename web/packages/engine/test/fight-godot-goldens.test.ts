@@ -33,6 +33,7 @@ import { loadAllFactionStratagemsDiffs } from '../src/stratagems/index.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../src/engine/windows/state.ts';
 import type { FightLocal } from '../src/phases/state.generated.ts';
 import { FIGHT_DEFAULT } from '../src/phases/state.generated.ts';
+import { fightGodotAvailableActions } from '../src/phases/fight/index.ts';
 
 type Obj = { [k: string]: any };
 
@@ -212,6 +213,12 @@ function runCase(c: Obj): void {
     const label = `${c.name} step ${i} ${String(step.action.type)}`;
     assert.equal(r.success, step.success, `${label}: success (godot error ${JSON.stringify(step.error)}, engine ${JSON.stringify(r.error ?? r.errors)})`);
     assert.equal(firstDiff(step.digest, digest(g)), '', label);
+    // FightPhase.get_available_actions after the step (cases that record it, e.g. Z4-10).
+    // Godot's FightPhase.get_available_actions view (fightGodotAvailableActions: no engine-only offer answers).
+    if (Array.isArray(step.available)) {
+      const av = fightGodotAvailableActions(g.ctx, g.state).map((a) => ({ type: String(a.type ?? ''), unit_id: String(a.unit_id ?? ''), player: a.player ?? null }));
+      assert.equal(firstDiff(step.available, av, 'available'), '', `${label}: get_available_actions`);
+    }
   });
   assert.equal(g.done, c.phase_done, `${c.name}: phase completed`);
 }
@@ -232,6 +239,15 @@ const EXPECT: { [name: string]: (steps: Obj[]) => boolean } = {
   flyin_headbutt: (st) => usedOk(st, 'flyin_headbutt') && refusedUse(st, 'flyin_headbutt'),
   victory_before_death: (st) => usedOk(st, 'victory_before_death') && refusedUse(st, 'victory_before_death'),
   superhuman_focus: (st) => usedOk(st, 'superhuman_focus'),
+  // Z4-10 (GODOT DEFECT Y6-9): ASSIGN_ATTACKS accepted while the hits are paused after ROLL_DICE; the stale
+  // assignment keeps CONFIRM_AND_RESOLVE_ATTACKS listed after the activation, where it is refused.
+  late_assign_after_roll_dice: (st) => {
+    const i = st.findIndex((s) => s.action.type === 'ROLL_DICE');
+    const late = st.findIndex((s, k) => k > i && s.action.type === 'ASSIGN_ATTACKS');
+    const refused = st.find((s, k) => k > late && s.action.type === 'CONFIRM_AND_RESOLVE_ATTACKS' && !s.success);
+    return i >= 0 && late > i && st[late].success === true && refused !== undefined && String(refused.error).includes('No active fighter selected')
+      && (refused.available as Obj[]).some((a) => a.type === 'CONFIRM_AND_RESOLVE_ATTACKS');
+  },
   sweeping_advance: (st) => typeOk(st, 'SWEEPING_ADVANCE', true) && typeOk(st, 'SWEEPING_ADVANCE', false),
   sweeping_advance_declined: (st) => typeOk(st, 'DECLINE_SWEEPING_ADVANCE', true),
   acrobatic_escape: (st) => typeOk(st, 'ACROBATIC_ESCAPE', true) && typeOk(st, 'ACROBATIC_ESCAPE', false),

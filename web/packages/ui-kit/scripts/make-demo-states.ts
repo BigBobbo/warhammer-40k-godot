@@ -20,6 +20,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { Phase, parseGodotJson } from '@w40k/engine/state';
 import { pendingRequests } from '../src/prompt.ts';
 import { loadSource } from '../test/fixture.ts';
+import { ScenarioRun, SCENARIO_FIXTURES_DIR } from '@w40k/engine/testing/scenarios';
 
 // A loosely typed Godot dict (the golden's JSON).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -155,6 +156,16 @@ const out = [
       return { id: 'melee_saves', title: "Fight — the defender's melee saves after a hot-seat handoff (cf_g01)", step: k, viewer: Number(s.units[target].owner), selectedUnitId: null, state: s, log: [] };
     }
     throw new Error('cf_g01: no melee saves pause');
+  })(),
+  // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): Godot scenario ork11e_dread_power run through
+  // the engine scenario harness to its StratagemPanelButton click (Dread Mob, P1's Movement phase).
+  (() => {
+    const all = JSON.parse(readFileSync(`${SCENARIO_FIXTURES_DIR}converted.json`, 'utf8')) as Array<{ id: string; options: object; steps: unknown[] }>;
+    const c = all.find((x) => x.id === 'ork11e_dread_power')!;
+    const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
+    for (const st of c.steps) if (run.step(st as never).status !== 'pass') throw new Error('ork11e_dread_power: prefix step failed');
+    const s = run.state as Rec;
+    return { id: 's_panel', title: 'Movement — DREAD POWER from the Stratagem panel (Godot scenario ork11e_dread_power)', step: 0, viewer: Number(s.meta.active_player), selectedUnitId: null, state: s, log: [], game: 'ork11e_dread_power' };
   })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));

@@ -467,6 +467,8 @@ export interface HostObject {
   getMember(name: string): unknown;
   setMember?(name: string, value: unknown): void;
   callMethod?(name: string, args: unknown[]): unknown;
+  /** `"name" in object` (Object: whether the script declares the property); absent: `in` on this host is unsupported. */
+  hasMember?(name: string): boolean;
 }
 const isHost = (v: unknown): v is HostObject => v !== null && typeof v === 'object' && '__host' in (v as object);
 
@@ -706,6 +708,7 @@ export class Interpreter {
         if (Array.isArray(b)) return b.some((x) => gdEquals(x, a));
         if (isDict(b)) return Object.prototype.hasOwnProperty.call(b, this.key(a));
         if (typeof b === 'string') return b.includes(String(a));
+        if (isHost(b) && b.hasMember !== undefined) return b.hasMember(String(a));
         throw new ScriptRuntimeError(`'in' on ${gdStr(b)}`);
       case '+':
         if (isVec(a) && isVec(b)) return { x: a.x + b.x, y: a.y + b.y };
@@ -797,6 +800,8 @@ export class Interpreter {
       switch (n) {
         case 'contains': return o.includes(String(args[0]));
         case 'begins_with': return o.startsWith(String(args[0]));
+        // String.is_valid_int (Z1): an optional sign, then digits only.
+        case 'is_valid_int': return /^[+-]?\d+$/.test(o);
         case 'ends_with': return o.endsWith(String(args[0]));
         case 'find': return o.indexOf(String(args[0]));
         case 'length': return o.length;
@@ -847,6 +852,11 @@ const BUILTINS: Record<string, unknown> = {
   maxi: (...v: number[]) => Math.max(...v),
   minf: (...v: number[]) => Math.min(...v),
   maxf: (...v: number[]) => Math.max(...v),
+  // lerpf / lerp (scalar) and snappedf (Math::snapped: floor(v / step + 0.5) * step) (Z1).
+  INF: Infinity,
+  lerpf: (a: number, b: number, t: number) => a + (b - a) * t,
+  lerp: (a: number, b: number, t: number) => a + (b - a) * t,
+  snappedf: (v: number, step: number) => (step === 0 ? v : Math.floor(v / step + 0.5) * step),
   is_equal_approx: (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-5, Math.abs(a) * 1e-5),
   range: (a: number, b?: number, s = 1) => {
     const [lo, hi] = b === undefined ? [0, a] : [a, b];
