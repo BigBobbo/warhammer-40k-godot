@@ -27,6 +27,7 @@ import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { unitCapacityCost } from '@w40k/engine/rules/transports';
+import { setupQueries } from '@w40k/engine/phases/setup';
 import { phaseActions } from './phase-bar.ts';
 import { codexFormationOptions } from './codex/index.ts';
 import { gameOverView } from './game-over.ts';
@@ -306,7 +307,7 @@ const RESERVE_LABEL: { [k: string]: string } = { deep_strike: 'Deep Strike', str
  * ABILITIES; codex/) are buttons above it, applied at once (Godot rebuilds the form after each). The form's rows,
  * built from the engine's FORMATIONS offers (Y2's formationsAvailableActions; never from copied rules):
  *   LEADER ATTACHMENTS              "<character> →"  (Unattached) | "<bodyguard> (<n> models)"
- *   WARLORD DESIGNATION             "Warlord:"        (Auto-select) | each CHARACTER offered (the lone one pre-selected)
+ *   WARLORD DESIGNATION             "Warlord:"        (Auto-select) | each CHARACTER that can lead, less codex-blocked ones (the lone one pre-selected)
  *   TRANSPORT EMBARKATION           "<unit> (<n> models)" (capacity-weighted, as Godot) — not embarked — | each transport
  *                                   whose DECLARE_TRANSPORT_EMBARKATION the engine accepts for that unit
  *   STRATEGIC RESERVES / DEEP STRIKE "<unit> (<pts> pts)[ + <character> (<pts> pts)]"  Deploy on the battlefield | its type
@@ -338,8 +339,14 @@ export function formationsRequest(ctx: EngineContext, state: State, player: numb
     rows.push({ id: `leader:${c}`, label: `${name(c)} →`, section: 'LEADER ATTACHMENTS' });
     rowTargets[`leader:${c}`] = [{ id: '', label: '(Unattached)' }, ...bgs.map((b) => ({ id: b, label: `${name(b)} (${models(b)} models)` }))];
   }
-  // WARLORD DESIGNATION
-  const warlords = of('DESIGNATE_WARLORD').map((a) => String(a.unit_id));
+  // WARLORD DESIGNATION (FormationsDeclarationDialog._build_warlord_section, :337-400): every CHARACTER of
+  // GameState.get_characters_for_player (those that can lead; the current Warlord included — the engine's
+  // DESIGNATE_WARLORD offers leave it out), less those a codex blocks (CustodesKatah / SWAbilities11e
+  // warlord_block_reason, the hook Godot's FormationsPhase reads too); "(Auto-select)" first, the lone one pre-selected.
+  const dets = ctx.codex.has('player_detachments') ? ctx.codex.concat('player_detachments', { ctx, state } as never, player) : [];
+  const blocked = (uid: string): boolean =>
+    ctx.codex.has('warlord_block_reason') && String(ctx.codex.first('warlord_block_reason', { ctx, state } as never, { ...(state.units[uid] as Dict), id: uid }, dets) ?? '') !== '';
+  const warlords = setupQueries.charactersForPlayer(ctx, state as never, player).filter((uid) => !blocked(uid));
   if (warlords.length > 0) {
     rows.push({ id: 'warlord', label: 'Warlord:', section: 'WARLORD DESIGNATION' });
     rowTargets.warlord = [{ id: '', label: '(Auto-select)' }, ...warlords.map((w) => ({ id: w, label: name(w) }))];

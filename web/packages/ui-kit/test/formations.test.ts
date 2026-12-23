@@ -145,3 +145,44 @@ test('FormationsDeclarationDialog: a combination the engine refuses is shown in 
   const st = cloneValue(d.before) as State;
   assert.ok(dispatch(ctx, st, req.decline!.action).success, 'Skip (No Declarations) = CONFIRM_FORMATIONS');
 });
+
+test('WARLORD DESIGNATION as FormationsDeclarationDialog._build_warlord_section: every CHARACTER that can lead, the current Warlord included (the engine offers leave it out), "(Auto-select)" first; a codex-blocked CHARACTER left out, as the engine refuses it', async () => {
+  const { setupQueries, findSupremeCommanderUnit } = await import('@w40k/engine/phases/setup');
+  const { humanContextFor, loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  let checked = 0;
+  for (const name of ['audit_378_formations', 'iss059b_support_formations', 'fullauto_formations', 'sw11e_s4_formations', 'sm11e_m4c_formations']) {
+    const s = loadGodotSave(name);
+    const ctx = humanContextFor(s);
+    for (const p of [1, 2]) {
+      const req = formationsRequest(ctx, s, p);
+      if (req === null) continue;
+      const chars = setupQueries.charactersForPlayer(ctx, s as never, p);
+      const targets = req.assign!.rowTargets!.warlord.map((t) => t.id);
+      assert.deepEqual(targets, ['', ...chars], `${name} P${p}: (Auto-select) + GameState.get_characters_for_player`);
+      assert.equal(req.assign!.selected?.warlord, chars.length === 1 ? chars[0] : undefined, `${name} P${p}: the lone CHARACTER pre-selected, else Auto-select`);
+      // The current Warlord is offered; the engine accepts designating it — unless a Supreme Commander must be the
+      // Warlord (Godot's dialog lists the others all the same; FormationsPhase refuses them, copied GODOT DEFECT Y2-5).
+      const cur = chars.find((c) => s.units[c].meta?.is_warlord === true);
+      if (cur !== undefined) {
+        const sc = String(findSupremeCommanderUnit(s as never, p) ?? '');
+        const r = dispatch(ctx, cloneValue(s) as State, { type: 'DESIGNATE_WARLORD', unit_id: cur, player: p } as unknown as Action);
+        assert.equal(r.success, sc === '' || sc === cur, `${name}: ${cur} (current Warlord; Supreme Commander ${sc || 'none'}): ${r.error ?? ''}`);
+        if (sc !== '' && sc !== cur) assert.match(String(r.error), /has Supreme Commander and must be your Warlord/);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 0, 'a save with a Warlord already designated');
+  // TEST SETUP (no recorded army has one): a Custodes CHARACTER given the ANATHEMA PSYKANA keyword, under a
+  // detachment that does not allow it. CustodesKatah.warlord_block_reason blocks it: the dialog leaves it out and
+  // the engine refuses DESIGNATE_WARLORD for it.
+  const s = loadGodotSave('iss059b_support_formations');
+  const ctx = humanContextFor(s);
+  const victim = 'U_SHIELD_CAPTAIN_A';
+  s.units[victim].meta.keywords = [...s.units[victim].meta.keywords, 'ANATHEMA PSYKANA'];
+  const r = dispatch(ctx, cloneValue(s) as State, { type: 'DESIGNATE_WARLORD', unit_id: victim, player: 1 } as unknown as Action);
+  assert.equal(r.success, false);
+  assert.match(String(r.error ?? (r.errors ?? []).join()), /ANATHEMA PSYKANA model cannot be your WARLORD/);
+  const ids = formationsRequest(ctx, s, 1)!.assign!.rowTargets!.warlord.map((t) => t.id);
+  assert.ok(!ids.includes(victim) && ids.includes('U_BLADE_CHAMPION_A'), ids.join());
+});
