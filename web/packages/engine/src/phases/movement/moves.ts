@@ -36,6 +36,7 @@ import { currentPlayer, getUnit, isEmpty, payloadRngSeed } from '../base.ts';
 import { unitIsAircraft } from '../setup/queries.ts';
 import { geomModel } from '../setup/placement.ts';
 import { result, logPhase } from './context.ts';
+import { gameLog } from '../../core/game-log.ts';
 import type { MCtx } from './context.ts';
 import {
   alive,
@@ -553,6 +554,7 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
     const henv = { ctx: m.ctx, state: m.state };
     if (m.ctx.codex.any('where_dya_fink_forces_desperate_escape', henv, unitId, m.state)) {
       md.fall_back_mode_forced_by = "WHERE D'YA FINK YOU'RE GOING?";
+      logWhereDyaFinkHazards(m, unitId, hz);
     } else if (gdStr(m.ctx.codex.first('corner_the_quarry_source', henv, unitId, m.state) ?? '') !== '') {
       md.fall_back_mode_forced_by = 'Corner the Quarry';
     } else if (gdStr(m.ctx.codex.first('savage_frenzy_source', henv, unitId, m.state) ?? '') !== '') {
@@ -579,6 +581,23 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
   ];
   checkFireOverwatchOpportunity(m, unitId, 'fall back move start');
   return result(true, changes);
+}
+
+/** MovementPhase._ork11e_log_where_dya_fink_hazards: WHERE D'YA FINK YOU'RE GOING? forced a desperate escape: show the rolls. */
+function logWhereDyaFinkHazards(m: MCtx, unitId: string, hz: Dict): void {
+  const u = getUnit(m.state, unitId);
+  const uname = gdStr(u.meta?.name ?? unitId);
+  const failures = Math.trunc(Number(hz.failures ?? 0));
+  const mortals = Math.trunc(Number(hz.mortal_wounds ?? 0));
+  let text = `WHERE D'YA FINK YOU'RE GOING?: ${uname} must make a desperate escape — hazard rolls ${gdStr(hz.rolls ?? [])}`;
+  if (Object.prototype.hasOwnProperty.call(hz, 'extra_rolls')) {
+    const extra = (hz.extra_rolls ?? []) as unknown[];
+    text += ` (incl. ${extra.length} extra MONSTER/VEHICLE roll(s) ${gdStr(extra)}${Math.trunc(Number(hz.extra_modifier ?? 0)) < 0 ? ', -1 battle-shocked' : ''})`;
+  }
+  text += ` — ${failures} failed, ${mortals} mortal wound(s)`;
+  logPhase(m, text);
+  appendDice(m, { unit_id: unitId, unit_name: uname, type: "Desperate escape (WHERE D'YA FINK?)", rolls: hz.rolls ?? [], result: `${failures} failed — ${mortals} mortal wound(s)` });
+  gameLog(m.ctx, Math.trunc(Number(u.owner ?? 0)), text);
 }
 
 /** MovementPhase._process_set_model_dest (legacy single-step move). */
