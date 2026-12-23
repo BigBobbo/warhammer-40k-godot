@@ -9,6 +9,7 @@ export { PX_PER_INCH, MM_PER_INCH, TAU, toPx, toIn } from './f32.ts';
 export type { Point, V } from './f32.ts';
 
 export { segmentIntersection, pointInPolygon, segmentCircleT, segmentIntersectsSegmentPx, isPointInPolygonPx } from './godot2d.ts';
+export { segmentTruthyHitsPolygonEdgePx, segmentMissesPolygonPx, polygonBoundsPx, type PolygonBounds } from './godot2d.ts';
 
 export {
   inchesToPx,
