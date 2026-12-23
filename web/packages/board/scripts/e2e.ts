@@ -1095,6 +1095,42 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Warm mid-phase entry (Y3's @w40k/engine/replay/warm-entry, browser-safe: this page is the vite build): g28 opened
+  // at #440, a FIGHT PILE_IN, with &warm=1 has the Fight phase's members (the 11e Pile In step is live and PILE_IN is
+  // offered), and the recording's actions to the end of the Fight phase reproduce Godot's state hashes; without
+  // &warm=1 the entry has no Fight members (the gap R1 found).
+  if (!PHONE) {
+    const G28 = 'g28_wvc_disruption_vs_purge_the_foe_1_4028';
+    const entry = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const st = b.session.state; return { phase: Number(st.meta.phase), fight: st.phase_state?.fight !== undefined, pile: Number(st.phase_state?.fight?.pile_in_step_11e ?? 0), offered: [...new Set(b.ui.available().actions.map((a: any) => a.type))] }; });
+    await page.goto(`${url}?bundle=${G28}&live=440`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const cold = await entry();
+    check(cold.phase === 10 && !cold.fight, `g28 #440 cold: FIGHT without the phase's members (${cold.offered.join(',') || 'nothing offered'})`);
+    await page.goto(`${url}?bundle=${G28}&live=440&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const warm = await entry();
+    check(warm.phase === 10 && warm.fight && warm.pile === 1 && warm.offered.includes('PILE_IN'), `g28 #440 &warm=1: the Fight members rebuilt — 11e Pile In step live, offered: ${warm.offered.join(',')}`);
+    await page.screenshot({ path: join(out, `board-warm-g28-440${SFX}.png`), fullPage: true });
+    // the recording's seats (both AI: windows answered with the recorded decisions) replay the rest of the phase
+    await page.goto(`${url}?bundle=${G28}&live=440&warm=1&seats=recorded`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const run = await page.evaluate(() => {
+      const b = (window as any).__board;
+      const acts = b.actions();
+      const out: any[] = [];
+      for (let n = 440; n <= acts.length && acts[n - 1].phase === 10 && !acts[n - 1].completing; n++) {
+        const a = b.recorded(n);
+        const ok = b.ui.run(a);
+        const want = b.recordedHash(n);
+        out.push({ n, type: a.type, ok, hashOk: want === null || b.session.hash === want });
+        if (!ok || (want !== null && b.session.hash !== want)) break;
+      }
+      return out;
+    });
+    const bad = run.find((r: any) => !r.ok || !r.hashOk);
+    check(run.length === 24 && !bad, `the recording plays on to the end of the Fight phase: ${run.length} actions, every state hash Godot's${bad ? ` (stopped at #${bad.n} ${bad.type})` : ''}`);
+  }
+
   // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
   // the Command phase is quick-saved, played on (setup), then quick-loaded twice: the state hash, CP and phase are the
   // saved ones each time (a load re-runs no start-of-Command step).
@@ -2423,14 +2459,26 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, consolidator);
     if (one) {
       const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+      // one model: Shift-drag on a keyboard; on the phone (no Shift: Y1's iPhone gap) Pick models, tap the model, Pick models again
+      if (one.model && PHONE) {
+        await clickUnit(consolidator);
+        await page.locator('#group-select #pick-models').click();
+        const t = await toScreen(one.x, one.y);
+        await page.mouse.move(t.x, t.y);
+        await page.mouse.down();
+        await page.mouse.up();
+        const picked = await page.evaluate(() => ({ n: Number(document.querySelector('#group-select')?.getAttribute('data-count') ?? 0), kind: document.querySelector('#group-select')?.getAttribute('data-kind') ?? '' }));
+        check(picked.n === 1 && picked.kind === 'CONSOLIDATE', `touch: Pick models + a tap picks the one model (${JSON.stringify(picked)})`);
+        await page.locator('#group-select #pick-models').click();
+      } else if (one.model) await page.keyboard.down('Shift');
+      // screen points after the panel clicks (they scroll the page)
       const a = await toScreen(one.x, one.y);
       const b = await toScreen(one.x + one.dx, one.y + one.dy);
-      if (one.model) await page.keyboard.down('Shift');
       await page.mouse.move(a.x, a.y);
       await page.mouse.down();
       await page.mouse.move(b.x, b.y, { steps: 10 });
       await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
-      if (one.model) check((await page.locator('#board svg g.ghost .ghost-model').count()) === 1, 'Shift-drag: the ghost is the one grabbed model');
+      if (one.model) check((await page.locator('#board svg g.ghost .ghost-model').count()) === 1, `${PHONE ? 'picked-model drag' : 'Shift-drag'}: the ghost is the one grabbed model`);
       await page.screenshot({ path: join(out, `board-53-fight-consolidate-drag${SFX}.png`), fullPage: true });
       await page.mouse.up();
       if (one.model) await page.keyboard.up('Shift');

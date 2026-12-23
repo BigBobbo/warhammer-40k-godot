@@ -944,11 +944,14 @@ export class BoardUI {
 
   // ------------------------------------------------------------------ MOVEMENT multi-select (group drag)
 
-  /** The unit a group may be made of now: the selected unit's acting unit, while it can move (MOVEMENT); '' otherwise. */
+  /**
+   * The unit a group may be made of now: the selected unit's acting unit while it can move (MOVEMENT), or pile in /
+   * consolidate (FIGHT: a touch screen has no Shift-drag, so Box select / Select all pick the models that move); '' otherwise.
+   */
   #groupable(): string {
-    if (this.session.phase !== F.Phase.MOVEMENT || !this.selected) return '';
+    if (!this.selected) return '';
     const u = F.actingUnit(this.state, this.selected);
-    return this.#dragKind(u) === 'move' ? u : '';
+    return groupKind(this.session.phase, this.#dragKind(u)) ? u : '';
   }
 
   /** Replace the multi-selection (keys of `unitId`'s and its attached characters' models; others are dropped). */
@@ -1676,14 +1679,22 @@ export class BoardUI {
     if (!kind) return;
     const mg = (e.target as Element).closest('g.model');
     const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
+    // touch: while Box select is armed a tap on one of the unit's models picks / unpicks it (no Ctrl / Shift on a phone)
+    if (this.boxArmed && mg && acting === this.#groupable()) {
+      this.#down.toggle = { unit: acting, key };
+      e.preventDefault();
+      return;
+    }
     // Ctrl/Cmd-click a model: toggle it in the multi-selection (no drag)
     if (kind === 'move' && mg && (e.ctrlKey || e.metaKey)) {
       this.#down.toggle = { unit: acting, key };
       e.preventDefault();
       return;
     }
-    const group = kind === 'move' && !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
-    const only = group ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    const picked = !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
+    const group = kind === 'move' && picked;
+    // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
@@ -2006,7 +2017,7 @@ export class BoardUI {
     this.#mark(targets);
     this.#erOverlay();
     this.#trails();
-    if (this.groupUnit && (this.session.phase !== F.Phase.MOVEMENT || this.#dragKind(this.groupUnit) !== 'move')) this.clearGroup(false);
+    if (this.groupUnit && !groupKind(this.session.phase, this.#dragKind(this.groupUnit))) this.clearGroup(false);
     if (this.group.size) {
       const alive = new Set(F.allGroupKeys(this.state, this.groupUnit));
       for (const k of [...this.group]) if (!alive.has(k)) this.group.delete(k);
@@ -2806,6 +2817,16 @@ export class BoardUI {
           }
         }
       }
+      // FIGHT pile in / consolidate: pick the models that move (Box select / Select all; Shift-drag on a keyboard)
+      if (av.phase === F.Phase.FIGHT && this.selected) {
+        const fu = F.actingUnit(st, this.selected);
+        const fk = this.#dragKind(fu);
+        if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {
+          const n = this.groupUnit === fu ? this.group.size : 0;
+          const verb = fk === 'PILE_IN' ? 'pile in' : 'consolidate';
+          out.push(`<div id="group-select" data-unit="${esc(fu)}" data-kind="${fk}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again and drag a picked one' : n ? `${n} selected — drag one to ${verb} just them` : `drag the unit to ${verb} every model, or Pick models (Shift-drag moves one)`} <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''}</div>`);
+        }
+      }
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
       if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {
         const ri = this.#unitActions(this.selected).some((a) => a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT');
@@ -2905,4 +2926,11 @@ function secondaryObjective(sec: string): string {
 /** A window option's secondary choice (context.secondary_id: a unit, an objective, …). */
 function secondaryOf(o: PromptOption): string {
   return String((o.action as Dict | undefined)?.context?.secondary_id ?? '');
+}
+
+/** The drag kinds a model selection applies to: MOVEMENT moves; FIGHT pile-in / consolidation moves. */
+function groupKind(phase: number, kind: DragKind | null | undefined): boolean {
+  if (phase === F.Phase.MOVEMENT) return kind === 'move';
+  if (phase === F.Phase.FIGHT) return kind === 'PILE_IN' || kind === 'CONSOLIDATE';
+  return false;
 }
