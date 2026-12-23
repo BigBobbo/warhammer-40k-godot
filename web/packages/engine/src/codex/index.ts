@@ -11,6 +11,8 @@ export * from './ledgers.ts';
 export { CODEX_MODULES, registerCodexModules } from './register.ts';
 export { registerOrks } from './orks/index.ts';
 export * as orks from './orks/index.ts';
+// OrkCodexMovement.delicious_squigs_targets / _preview (Main._prompt_delicious_squigs: the S panel's revive set-up; ui-kit).
+export { deliciousSquigsPreview, deliciousSquigsTargets } from './orks/stratagems/index.ts';
 export { registerCustodes } from './custodes/index.ts';
 export * as custodes from './custodes/index.ts';
 export { registerAstartes } from './astartes/index.ts';
