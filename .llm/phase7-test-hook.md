@@ -74,6 +74,77 @@ Checked against Godot and not gaps:
 - END_COMMAND auto-resolves pending battle-shock tests: `CommandPhase._handle_end_command`, same in Godot.
 - Every stratagem window showed its prompt with a decline button.
 
+## 4. The full game, UI first: shooting, charge, fight, stratagems (desktop + phone)
+
+`scripts/app-turn.ts` (default: `--turns 8 --viewport both`) plays **four battle rounds** of the same fixture, so every phase has work to do. `--skip-flows` gives back the round check above.
+
+What the script does:
+- **Movement:** `moveUnitTo` moves every unit toward the nearest enemy, stopping about 1.3" short of engagement range. It tries 0°, ±25° and ±50°, then 60% and 30% of the distance, because terrain and other models block straight lines.
+- **Shooting:**
+  1. Tap a unit on the board.
+  2. Select shooter.
+  3. Click a target button, then Confirm targets.
+  4. Answer the prompts: Fast roll, then the defender's handoff and Roll saves, then Next weapon / Complete shooting.
+- **Charge:**
+  1. Tap a unit and click a charge target.
+  2. Declare charge.
+  3. Roll 2D6, then answer the re-roll prompt.
+  4. Snap to Contact. If the snap is refused, try a real mouse drag of the unit.
+- **Fight:**
+  1. End the pile-in prompts.
+  2. Tap a fighter, then Select fighter.
+  3. Settle the windows the selection opens.
+  4. Click a target, the weapon(s), then Confirm.
+  5. Roll dice, wounds, saves, then the consolidation prompts.
+- **Stratagems:** one is **used** per phase type, from a window prompt's option, a Command Re-roll prompt, or the panel's Use button. The rest are declined.
+
+How the explorer works:
+- It presses the most progressing visible control:
+  1. handoff;
+  2. a stratagem (once per phase type);
+  3. a multi-select prompt (tick boxes, then Confirm);
+  4. the board panel's in-progress actions;
+  5. the prompt's progress buttons;
+  6. the decline;
+  7. a required choice (an objective, a mode).
+- A control that leaves the game unchanged is pressed only once per state and recorded. The same control pressed 6 times in one settle counts as a loop.
+- Where the game waits and no control moves it on, the script answers through `__game` and records a **GAP**: phase, player, what it waits on, the visible buttons, and a screenshot.
+- It also records:
+  - offers the engine refuses;
+  - phone controls covered by another element;
+  - page errors, with their stacks.
+
+Last runs (fresh build, 8 player turns each). Both reached R5 P1 Command.
+
+| Viewport | Shots | Charges declared | Charges made | Fights | Stratagems used (phase types) | Verify |
+|---|---|---|---|---|---|---|
+| desktop | 31 | 16 | 2 (both via the G4 workaround) | 12 | COMMAND, MOVEMENT, SHOOTING, CHARGE, FIGHT | FAIL: G7's page error ×4 |
+| phone (Pixel 7) | 34 | 17 | 1 (via G4) | 6 | COMMAND, MOVEMENT, SHOOTING, CHARGE (re-roll) | FAIL: G7 ×4 |
+
+No stratagem was offered in Scoring. On phone, Fight's Epic Challenge Use was covered.
+
+### GAP list (player-facing; owners as routed)
+
+| # | Where | What a player hits | Harness workaround | Owner |
+|---|---|---|---|---|
+| G1 | End of turn | No 03.03 coherency-removal prompt. | `REMOVE_MODEL_FOR_COHERENCY` | Y3 + Y5 (routed) |
+| G2 | Movement | AIRCRAFT offered a Normal move that is always refused. A copied GODOT DEFECT. | skipped | Y3 (AI4-AIRCRAFT-MOVE) |
+| G3 | Opponent's Movement-phase end, hot-seat | The non-active player's window (Fire Overwatch, P1 during P2's turn) shows "Waiting for Player 1…" on P2's screen, with no "Pass the device" cover. Every P2 turn. | `DECLINE_WINDOW_STRATAGEM` | Y1 (app hot-seat) |
+| G4 | Charge, after a successful roll | No 11e post-roll target selection. Snap to Contact and drag send no `target_unit_ids`, so the engine refuses: "No charge targets selected". No control gives the charge up, and End Charge Phase disappears. Every successful charge but one. | `APPLY_CHARGE_MOVE {per_model_paths, target_unit_ids}` + `COMPLETE_UNIT_CHARGE` (or `SKIP_CHARGE`) | Y5 + board (`flows.ts` snapToContact / chargeMoveActions) |
+| G5 | Charge | Snap to Contact builds invalid placements for multi-model units: overlaps a target model, "must end within 1"" (11.04), coherency broken. Only a manual drag remains. | drag, then G4 | Y5 / board |
+| G6 | End of Charge | The engine awaits the opponent's Heroic Intervention. The app shows an **empty prompt panel** with no handoff, and the room has no decision for it, so it stalls. | `DECLINE_HEROIC_INTERVENTION` | Y5 + net decisions |
+| G7 | End Charge Phase → "End phase" | The press dispatches `USE_HEROIC_INTERVENTION`, which throws **"SeedSource: no seed available"** (`processUseHeroicIntervention` → `SeedSource.newRng`). A page error in every charge phase from R3. | — | Y5 (+ the app's seed injection) |
+| G8 | Fight, defender's melee saves | Empty prompt panel: no "Roll saves", no handoff. Shooting saves have both. | `ALLOCATE_SAVES` | Y6 (+ ui-kit) |
+| G9 | Fight, attack prompt | Confirm does not close the prompt. Each press re-sends `ASSIGN_ATTACKS` + `CONFIRM_AND_RESOLVE_ATTACKS`, accepted every time. The next step, Roll dice, is only in the side panel. | press the panel's Roll dice | Y6 / ui-kit |
+| G10 | Fight, **phone** | The prompt covers the panel's Roll dice (and the pile-in / consolidation ends, weapon and target buttons), and the prompt itself has no roll. A phone player cannot roll the attacks. | `ROLL_DICE` | Y6 / ui-kit (phone layout) |
+| G11 | Fight, Overrun pile-in | The prompt forces a drag ("Confirm move" disabled until a move, no "no pile-in"), although `ASSIGN_ATTACKS_UI` is offered. 4 empty prompt panels render beside it. | `PILE_IN` with no movements | Y6 |
+| G12 | Shooting | After a weapon resolves, "Next weapon (N left)" and `CONTINUE_SEQUENCE` do nothing; only "Complete shooting" moves on. Seen on the first multi-weapon shooter (the remaining weapons may have no eligible target; not root-caused). | Complete shooting | Y4 |
+
+Not gaps:
+- On phone, controls covered by the prompt panel where the prompt offers the same step: Resolve shooting, re-roll declines.
+- Token drags not driven (`moveUnitTo` is the harness command).
+- The harness charge move (G4 workaround).
+
 ## Findings (for their owners)
 
 1. **The app has no 03.03 coherency-removal prompt. A hot-seat or online game stalls at End of Turn.**
@@ -106,5 +177,5 @@ Checked against Godot and not gaps:
 
 ## Not done
 
-- **Phone viewport** for the round e2e: desktop only (the five ported scenarios already run on both).
-- The round declines every stratagem and skips shooting, charges and fights. Those flows' UI prompts are only covered where a window opened.
+- Movement uses `moveUnitTo` (no token drags), and charges fall back to the harness move (G4).
+- Not covered: online (two-browser) play. Godot parity of each GAP was checked only for G2 (AIRCRAFT).
