@@ -22,6 +22,8 @@
     "After game over the end-of-turn mission prompt no longer appears and the End Turn button is greyed out (\"Game is complete\"), as on desktop",
     "Stratagems panel: \"Use\" now asks what the desktop game asks — pick your unit (and the enemy target, the ability, or whether to push it where the card needs it), DELICIOUS EATING SQUIGS shows the revived models before you confirm, and a use while a stratagem decision is open is refused with a notice",
     "After game over the Stratagems panel no longer shows any card as ELIGIBLE or usable (\"Game is complete\")",
-    "After game over (including a concede or turn timeout online) the top bar says \"Game over — Player N wins\", End Turn stays greyed out and no prompt or stratagem is offered"
+    "After game over (including a concede or turn timeout online) the top bar says \"Game over — Player N wins\", End Turn stays greyed out and no prompt or stratagem is offered",
+    "Charge: after a charge roll you can re-roll, the charge move now waits until you use or decline the re-roll (as the rules say), instead of letting the move go first",
+    "Stratagems panel: a card with no unit to pick no longer pops a notice; it just stays unavailable, as in the desktop game"
   ]
 }

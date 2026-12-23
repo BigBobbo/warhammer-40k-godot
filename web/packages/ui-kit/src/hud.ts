@@ -107,7 +107,10 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       events.onAction?.(route.action);
     } else {
       hud.prompt(null);
-      hud.notice(route.text);
+      // Main: the pending-window refusal is a toast (_show_toast); "no eligible friendly unit / enemy target" is only
+      // a print() (Main.gd:16065-16273), so nothing shows on screen for it.
+      if (route.kind === 'refused') hud.notice(route.text);
+      else console.info(`[ui-kit] S panel: ${route.text}`);
     }
   };
   const panelEvents: UiEvents = {

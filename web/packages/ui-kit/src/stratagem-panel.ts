@@ -30,6 +30,7 @@ export const PANEL_NEXT = '__UI_STRATAGEM_NEXT__';
 /** The answer of the panel's routing for one Use click. */
 export type StratagemPanelRoute =
   | { kind: 'refused'; text: string }
+  /** Nothing to pick (no eligible friendly unit / enemy target): Main only print()s it, no toast. */
   | { kind: 'none'; text: string }
   | { kind: 'prompt'; request: DecisionRequest }
   | { kind: 'use'; action: Action };
@@ -171,7 +172,7 @@ export function stratagemPanelRoute(ctx: EngineContext, state: State, player: nu
     if (f.length === 0) return noFriendly;
     return pickUnits(state, key, player, `${display.toUpperCase()} — select your unit`, f, (fid) => {
       const enemies = stratagemEnemyTargets(ctx, state, sid, fid);
-      if (enemies.length === 0) return { kind: 'none', text: `${display} — no eligible enemy target for ${fid}` };
+      if (enemies.length === 0) return { kind: 'none', text: `${display} — no eligible enemy target for ${windowUnitDisplayName(state, fid)}` };
       return pickUnits(state, `${key}:enemy`, player, `${display.toUpperCase()} — select the enemy target`, enemies, (eid) => ({ kind: 'use', action: panelUseAction(player, sid, fid, { enemy_unit_id: eid }) }));
     });
   }

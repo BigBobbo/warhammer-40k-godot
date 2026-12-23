@@ -136,3 +136,26 @@ test('step options carry the next prompt, not an action to send', () => {
   assert.equal(stratagemPanelNext(o.action)?.kind, 'use');
   assert.equal(stratagemPanelNext({ type: 'USE_STRATAGEM' }), null);
 });
+
+test('S panel: nothing to pick is not a toast (Main only print()s "no eligible friendly unit / enemy target"); only the pending-window refusal is', () => {
+  // ork11e_delicious_eating_squigs_after_move at its harness stop: no Rukkatrukk Squigbuggies has an ORKS INFANTRY unit within 3".
+  const { ctx, state } = atPanel('ork11e_delicious_eating_squigs_after_move');
+  const sid = 'faction_ork_kult_of_speed_delicious_eating_squigs';
+  const route = stratagemPanelRoute(ctx, state, Number(state.meta.active_player), sid);
+  assert.deepEqual(route, { kind: 'none', text: 'DELICIOUS EATING SQUIGS — no eligible friendly unit' });
+  const w = new Window({ width: 1440, height: 900 });
+  const host = w.document.createElement('div');
+  w.document.body.appendChild(host);
+  const sent: Action[] = [];
+  const notes: string[] = [];
+  const hud = mountHud(host as unknown as HTMLElement, { ctx, state, viewer: Number(state.meta.active_player), log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a), onNotice: (t) => notes.push(t) });
+  // The row is off here (can_use_stratagem refuses); the test switches it on in the DOM to reach the route (manual set-up).
+  const use = hud.panels.stratagems.el.querySelector(`[data-uk-strat="${sid}"] [data-uk-action]`) as unknown as HTMLElement;
+  assert.ok(use, 'the DELICIOUS EATING SQUIGS row');
+  use.removeAttribute('disabled');
+  use.click();
+  assert.deepEqual([sent, notes], [[], []], 'no action, no toast');
+  assert.equal((hud.el.querySelector('.uk-hud-toast') as unknown as HTMLElement).hidden, true);
+  assert.notEqual(hud.panels.prompt.request()?.dialog, 'StratagemTargetDialog');
+  hud.destroy();
+});
