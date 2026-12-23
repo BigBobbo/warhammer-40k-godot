@@ -236,6 +236,8 @@ export class BoardUI {
   #aiData: AiData | null = null;
   /** The AI driver suggestions run on (over the session's context and live state; rebuilt when either is replaced). */
   #aiDriver: AiDriver | null = null;
+  /** The current #move is the board's own fight draft (startFightDraft), not a host-requested one. */
+  #fightDraft = false;
   /** The card's ◀ / ▶ order (AISuggestionBreakdownPanel._cycle_order). */
   #cycle: string[] = [];
   /** The card's open sections (AISuggestionBreakdownPanel._expanded: "dev", "notes_closed", "opt:R:I"); reset per suggestion. */
@@ -966,7 +968,7 @@ export class BoardUI {
   #groupable(): string {
     if (!this.selected) return '';
     const u = F.actingUnit(this.state, this.selected);
-    return groupKind(this.session.phase, this.#dragKind(u)) ? u : '';
+    return groupKind(this.session.phase, this.#dragKind(u)) || (this.#fightDraft && this.#move?.spec.unitId === u) ? u : '';
   }
 
   /** Replace the multi-selection (keys of `unitId`'s and its attached characters' models; others are dropped). */
@@ -1223,6 +1225,51 @@ export class BoardUI {
     if (ok) this.#move = null;
     this.render();
     return ok;
+  }
+
+  /**
+   * A pile-in / consolidation drafted model by model (Y1: an AI move that moves 2+ models by different amounts): each
+   * drag (the unit, a Shift-dragged model or the picked models) adds to the draft; Confirm sends one PILE_IN /
+   * CONSOLIDATE with every drafted model's own end point. The engine validates the whole move on every change.
+   */
+  startFightDraft(unitId: string): boolean {
+    const kind = this.#dragKind(unitId);
+    if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
+    const action = (d: BoardDraft): Dict => ({ type: kind, actor_unit_id: unitId, unit_id: unitId, movements: { ...d } });
+    this.#move = {
+      spec: {
+        kind: kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player: Number(this.state.units?.[unitId]?.owner ?? 0),
+        validate: (d) => {
+          const v = this.session.validate(action(d));
+          return { valid: v.valid, errors: v.valid ? [] : [v.reason] };
+        },
+        action,
+      },
+      draft: {},
+      live: null,
+    };
+    this.#fightDraft = true;
+    this.selected = unitId;
+    this.render();
+    return true;
+  }
+
+  /** The fight draft's Confirm: dispatch the drafted pile-in / consolidation. */
+  confirmFightDraft(): boolean {
+    const m = this.#move;
+    if (!m || !this.#fightDraft) return false;
+    const ok = this.run(m.spec.action(m.draft));
+    if (ok) this.cancelFightDraft(false);
+    this.render();
+    return ok;
+  }
+
+  /** Leave the fight draft (nothing is dispatched). */
+  cancelFightDraft(render = true): void {
+    if (this.#fightDraft) this.#move = null;
+    this.#fightDraft = false;
+    this.clearGroup(false);
+    if (render) this.render();
   }
 
   #escapeHtml(av: AvailableActions): string {
@@ -1709,7 +1756,7 @@ export class BoardUI {
     const picked = !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
     const group = kind === 'move' && picked;
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
-    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
@@ -1899,7 +1946,14 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
-    else if (ui === 'datasheet-close') {
+    else if (ui === 'fight-draft') this.startFightDraft(String(t.dataset.unit ?? ''));
+    else if (ui === 'fight-draft-confirm') this.confirmFightDraft();
+    else if (ui === 'fight-draft-cancel') this.cancelFightDraft();
+    else if (ui === 'fight-draft-reset' && this.#move) {
+      this.#move.draft = {};
+      this.#move.live = null;
+      this.render();
+    } else if (ui === 'datasheet-close') {
       this.datasheetUnit = '';
       this.render();
     } else if (ui === 'vision-unit') this.showVisionFor(String(t.dataset.unit ?? ''));
@@ -2026,6 +2080,8 @@ export class BoardUI {
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
+    // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
+    if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
@@ -2036,7 +2092,7 @@ export class BoardUI {
     this.#mark(targets);
     this.#erOverlay();
     this.#trails();
-    if (this.groupUnit && !groupKind(this.session.phase, this.#dragKind(this.groupUnit))) this.clearGroup(false);
+    if (this.groupUnit && !groupKind(this.session.phase, this.#dragKind(this.groupUnit)) && !(this.#fightDraft && this.#move?.spec.unitId === this.groupUnit)) this.clearGroup(false);
     if (this.group.size) {
       const alive = new Set(F.allGroupKeys(this.state, this.groupUnit));
       for (const k of [...this.group]) if (!alive.has(k)) this.group.delete(k);
@@ -2888,10 +2944,19 @@ export class BoardUI {
       if (av.phase === F.Phase.FIGHT && this.selected) {
         const fu = F.actingUnit(st, this.selected);
         const fk = this.#dragKind(fu);
-        if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {
+        const fm = this.#move;
+        if (this.#fightDraft && fm && fm.spec.unitId === fu) {
+          const v = fm.spec.validate(fm.draft);
+          const moved = Object.keys(fm.draft).length;
+          const verb = fm.spec.kind === 'pile_in' ? 'Pile In' : 'Consolidate';
+          const n = this.groupUnit === fu ? this.group.size : 0;
+          out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (or Shift-drag one; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
+            + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${moved && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
+            + `<button data-ui="fight-draft-confirm" id="fight-draft-confirm"${v.valid && moved ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="fight-draft-reset" id="fight-draft-reset"${moved ? '' : ' disabled'}>Reset</button> <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="fight-draft-cancel" id="fight-draft-cancel">Cancel</button></div>`);
+        } else if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {
           const n = this.groupUnit === fu ? this.group.size : 0;
           const verb = fk === 'PILE_IN' ? 'pile in' : 'consolidate';
-          out.push(`<div id="group-select" data-unit="${esc(fu)}" data-kind="${fk}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again and drag a picked one' : n ? `${n} selected — drag one to ${verb} just them` : `drag the unit to ${verb} every model, or Pick models (Shift-drag moves one)`} <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''}</div>`);
+          out.push(`<div id="group-select" data-unit="${esc(fu)}" data-kind="${fk}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again and drag a picked one' : n ? `${n} selected — drag one to ${verb} just them` : `drag the unit to ${verb} every model, or Pick models (Shift-drag moves one)`} <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''} <button data-ui="fight-draft" data-unit="${esc(fu)}" id="fight-draft-start" title="Place each model where it goes (models may move by different amounts), then Confirm">Move models one by one</button></div>`);
         }
       }
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)

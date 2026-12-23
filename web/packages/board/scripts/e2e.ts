@@ -1177,6 +1177,46 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(run.length === 24 && !bad, `the recording plays on to the end of the Fight phase: ${run.length} actions, every state hash Godot's${bad ? ` (stopped at #${bad.n} ${bad.type})` : ''}`);
   }
 
+  // Per-model fight draft (Y1: an AI pile-in that moves 2+ models by DIFFERENT amounts): cf_g01 #317 PILE_IN
+  // U_CUSTODIAN_GUARD_C moves its three models by three different vectors. "Move models one by one", then each model
+  // Shift-dragged to its recorded end point (the draft adds up), then Confirm: one PILE_IN with every model's own move.
+  if (!PHONE) {
+    await page.goto(`${url}?live=317&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const rec = await page.evaluate(() => (window as any).__board.recorded(317));
+    const U = String(rec.unit_id ?? rec.actor_unit_id);
+    const moves = Object.entries(rec.movements as Record<string, { x: number; y: number }>).map(([k, p]) => ({ k, to: p }));
+    await clickUnit(U);
+    await page.locator('#fight-draft-start').click();
+    check(await has('#fight-draft'), `"Move models one by one" opens the pile-in draft for ${U}`);
+    for (const m of moves) {
+      const pts = await page.evaluate(([u, k, tx, ty]: [string, string, number, number]) => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const pos = (window as any).__board.session.state.units[u].models[Number(k)].position;
+        const a = new DOMPoint(pos.x, pos.y).matrixTransform(svg.getScreenCTM()!);
+        const b = new DOMPoint(tx, ty).matrixTransform(svg.getScreenCTM()!);
+        return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
+      }, [U, m.k, m.to.x, m.to.y]);
+      await page.keyboard.down('Shift');
+      await page.mouse.move(pts.a.x, pts.a.y);
+      await page.mouse.down();
+      await page.mouse.move(pts.b.x, pts.b.y, { steps: 8 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+    }
+    const fd = await page.evaluate(() => { const e = document.querySelector('#fight-draft'); return { moved: Number(e?.getAttribute('data-moved') ?? 0), valid: e?.getAttribute('data-valid') === 'true' }; });
+    check(fd.moved === moves.length && fd.valid, `each model Shift-dragged into the draft: ${fd.moved} placed, the engine accepts the whole move`);
+    await page.screenshot({ path: join(out, `board-fight-draft${SFX}.png`), fullPage: true });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await page.locator('#fight-draft-confirm').click();
+    const r = await page.evaluate(([u, n]: [string, number]) => { const s = (window as any).__board.session; const h = s.history; return { n: h.length - n, last: h[h.length - 1].action, ps: s.state.units[u].models.map((m: any) => m.position) }; }, [U, n0] as [string, number]);
+    const err = Math.max(...moves.map((m) => Math.hypot(r.ps[Number(m.k)].x - m.to.x, r.ps[Number(m.k)].y - m.to.y)));
+    const deltas = new Set(moves.map((m) => `${Math.round(m.to.x)},${Math.round(m.to.y)}`));
+    check(r.n === 1 && r.last.type === 'PILE_IN' && Object.keys(r.last.movements ?? {}).length === moves.length && err < 3 && deltas.size === moves.length && !(await has('#fight-draft')),
+      `Confirm: one PILE_IN with ${moves.length} models moved by different amounts, each within ${err.toFixed(1)} px of the recorded move`);
+  }
+
   // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
   // the Command phase is quick-saved, played on (setup), then quick-loaded twice: the state hash, CP and phase are the
   // saved ones each time (a load re-runs no start-of-Command step).
