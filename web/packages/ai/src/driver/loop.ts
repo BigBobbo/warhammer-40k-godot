@@ -268,6 +268,25 @@ export class AiDriver implements ScoutDriver {
     this.#handleEvents(r);
   }
 
+  /**
+   * AIPlayer.record_window_stratagem_use (AIPlayer.gd:748-770), which BasePhase calls when the AI
+   * used a stratagem window inside the phase (no AI action is submitted for it; the engine's
+   * ai_window_stratagem_used event): USE_WINDOW_STRATAGEM in _action_log,
+   * "AI uses <name>[ with <target>][ at <secondary>]".
+   */
+  #recordWindowStratagemUse(ev: Dict): void {
+    const display = (uid: string): string => {
+      const meta = get(get(get(this.state, 'units', {}), uid, {}) as Dict, 'meta', {}) as Dict;
+      return String(get(meta, 'display_name', get(meta, 'name', uid)));
+    };
+    const tid = String(ev.targetUnitId ?? '');
+    const sec = String(ev.secondaryId ?? '');
+    let desc = `AI uses ${String(ev.stratagemName ?? '')}`;
+    if (tid !== '') desc += ` with ${display(tid)}`;
+    if (sec !== '') desc += ` at ${display(sec)}`;
+    appendActionLog(this.mem.driver, { phase: Number(ev.phaseType ?? this.state.meta?.phase), action_type: 'USE_WINDOW_STRATAGEM', description: desc, player: ev.player, stratagem_id: String(ev.stratagemId ?? ''), window_id: String(ev.windowId ?? '') });
+  }
+
   /** PhaseManager.phase_action_taken / phase_changed listeners, then the phase signals the AI listens to. */
   #handleEvents(r: DispatchResult): void {
     for (const ev of r.events) {
@@ -285,6 +304,8 @@ export class AiDriver implements ScoutDriver {
         if (h !== null) this.#noWrites(`reactive ${String(ev.kind)}`, () => h(this, ev.player, { player: ev.player, ...(ev.data as Dict) }));
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
+      } else if (ev.type === 'ai_window_stratagem_used') {
+        this.#recordWindowStratagemUse(ev as unknown as Dict);
       }
     }
   }
@@ -305,6 +326,9 @@ export class AiDriver implements ScoutDriver {
   submitReactive(player: number, decision: Dict): void {
     this.defer(() => {
       if (this.gameOver()) return;
+      // _execute_reactive_action_deferred (AIPlayer.gd:1806-1812): the decision goes into
+      // _action_log (the game record's action_log, actions_taken) before it is routed.
+      appendActionLog(this.mem.driver, { phase: Number(this.state.meta?.phase), action_type: get(decision, 'type', ''), description: get(decision, '_ai_description', String(get(decision, 'type', 'unknown'))), player });
       this.c.log(`AIPlayer: Reactive stratagem — Player ${player} executing: ${String(get(decision, 'type', '?'))} (${String(get(decision, '_ai_description', get(decision, 'type', 'unknown')))})`);
       this.bumpActions();
       const res = this.submit(decision);
