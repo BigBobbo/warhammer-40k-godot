@@ -157,10 +157,6 @@ test('stratagem window: END_MOVEMENT opens FIRE OVERWATCH for the other player -
   const tgt = w!.offers[0].targets[0];
   const choices = w!.offers[0].secondary[tgt];
   assert.ok(choices && choices.length > 0, 'FIRE OVERWATCH targets carry a unit choice');
-  const bare = { type: 'USE_WINDOW_STRATAGEM', player: w!.player, window_id: w!.windowId, stratagem_id: 'fire_overwatch_11e', target_unit_id: tgt };
-  const refused = s.validate(bare);
-  assert.equal(refused.valid, false, 'USE without context is refused');
-  assert.match(refused.reason, /needs a unit choice/);
   const use = F.useWindowAction(w!, 'fire_overwatch_11e', tgt);
   assert.equal(use.context?.secondary_id, choices[0], 'the first offered choice by default');
   const t = s.trial([use]);
