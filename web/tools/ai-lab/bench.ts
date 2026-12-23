@@ -34,7 +34,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { performance } from 'node:perf_hooks';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { applyStateChanges, bumpStateEpoch, cloneValue, dispatch, enterPipeline, exitPipeline, startPhase, trackState, Tx } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
@@ -49,8 +49,15 @@ import { loadConfigOverrides, loadPlayerProfile } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import { AiDriver } from '@w40k/ai/driver/loop';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
+import type { SeatDecisionMakers } from '@w40k/ai/driver/decision-maker';
+import { loadSeatDecisionMaker } from './seat-dm.ts';
 import { validatePlan } from '@w40k/ai/plans/validate';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
+import { DEPLOYMENT_TYPES } from '@w40k/engine/data';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { setupObjectivesChanges } from '@w40k/engine/missions';
+import { initializeDispositions11e } from '@w40k/engine/missions/primary';
+import { initializeForGame, primaryCards, withSmm } from '@w40k/engine/missions/secondary';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot JSON (results, records, bundles)
 type Dict = { [key: string]: any };
@@ -86,14 +93,20 @@ export interface BenchArgs {
   dispositions: string;
   layout: string;
   deployment: string;
+  /** --bench-override=<json>: AIDecisionMaker rollout overrides (one-shot forced move / shoot / charge decisions). */
+  override: string;
+  /**
+   * --bench-p1-ai / --bench-p2-ai (AB-SEAT): a seat's decision maker version, a copy of
+   * web/packages/ai (its directory, or its src/) from tools/ai_lab/ai_versions.py extract.
+   */
+  p1Ai: string;
+  p2Ai: string;
   /** Node only: a safety bound on AI evaluation steps (a stall without a clock). */
   maxSteps: number;
   /** Flags accepted and ignored, as Godot does (--bench-difficulty) or not applicable here (objective-cache modes). */
   ignored: string[];
   /**
-   * Flags that ask for something the Node runner cannot honour yet: AIDecisionMaker rollout
-   * overrides (--bench-override), per-seat AI code from a git ref (--bench-p1-ai / --bench-p2-ai,
-   * AB-SEAT), B4 exams (--exam / --exam-out). Asked for and not honoured is FATAL, as a profile
+   * Flags that ask for something the Node runner cannot honour yet: B4 exams (--exam / --exam-out). Asked for and not honoured is FATAL, as a profile
    * that cannot be loaded is in Godot: the game would otherwise report a normal result.
    */
   unsupported: string[];
@@ -104,7 +117,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   const a: BenchArgs = {
     fixture: 'mirror_custodes_2000_postdeploy', seed: -1, out: 'test_results/bench/result.json', recordOut: '',
     p1Profile: '', p2Profile: '', p1Plan: '', p2Plan: '', arm: '', gitSha: '', maxSeconds: 600, timeScale: 3,
-    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', maxSteps: 200000, ignored: [], unsupported: [],
+    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', p1Ai: '', p2Ai: '', maxSteps: 200000, ignored: [], unsupported: [],
   };
   const val = (s: string): string => s.slice(s.indexOf('=') + 1);
   for (const s of argv) {
@@ -126,7 +139,10 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
     else if (s.startsWith('--bench-layout=')) a.layout = val(s);
     else if (s.startsWith('--bench-deployment=')) a.deployment = val(s);
     else if (s.startsWith('--bench-max-steps=')) a.maxSteps = Math.trunc(Number(val(s)));
-    else if (s.startsWith('--bench-override=') || s.startsWith('--bench-p1-ai=') || s.startsWith('--bench-p2-ai=') || s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
+    else if (s.startsWith('--bench-override=')) a.override = val(s);
+    else if (s.startsWith('--bench-p1-ai=')) a.p1Ai = val(s);
+    else if (s.startsWith('--bench-p2-ai=')) a.p2Ai = val(s);
+    else if (s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
     else if (s.startsWith('--bench-')) a.ignored.push(s);
   }
   // Default the record alongside the result file: run_1.json -> run_1.record.json
@@ -253,6 +269,11 @@ export interface BenchOptions {
   engineLog?: (line: string) => void;
   /** Read-only taps on every dispatch (e.g. actionTaken: Godot's state-hash point), for equivalence checks. */
   observer?: DispatchObserver;
+  /**
+   * Called before every AI step with the live state and the driver (e.g. the LLM commander:
+   * pause at a seat's Command phase, set its plan). Not in AIBenchmarkRunner; default none.
+   */
+  beforeStep?: (state: State, driver: AiDriver) => void;
 }
 
 /**
@@ -306,7 +327,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
       actions_taken: drv === null ? 0 : drv.mem.driver.actionLog.length,
       wall_seconds: elapsed(), time_scale: args.timeScale, perf_seconds: {},
       vp_start: vpStart, material_start: materialStart, material_end: state === null ? {} : materialLost(state), start_round: startRound,
-      rollout_overrides: {}, secondary_events: secondaryEvents,
+      rollout_overrides: drv === null ? [] : cloneValue(drv.mem.config.rolloutOverrides), secondary_events: secondaryEvents,
     };
   };
   const finish = (result: Dict, status: keyof typeof EXIT): BenchGame => {
@@ -325,7 +346,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   // _finish_with_error: Godot writes the minimal dict for set-up failures.
   const setupError = (note: string): BenchGame => finish({ status: 'error', note, fixture: args.fixture, seed }, 'error');
 
-  if (args.unsupported.length > 0) return setupError(`not supported by the Node runner yet: ${args.unsupported.join(' ')} (AIDecisionMaker rollout overrides / AB-SEAT seat code / B4 exams); run these through Godot`);
+  if (args.unsupported.length > 0) return setupError(`not supported by the Node runner yet: ${args.unsupported.join(' ')} (B4 exams); run these through Godot`);
   // 1) The start state.
   const ref = resolveFixture(args.fixture);
   if (ref === null) return setupError(`fixture load failed: ${args.fixture}`);
@@ -355,11 +376,6 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
       state = r.state as State;
       state.meta = state.meta ?? {};
       state.meta.from_save = true;
-      const unported: string[] = [];
-      if (args.bench11e) unported.push('--bench-11e (SecondaryMissionManager.initialize_for_game + the 11e dispositions)');
-      if (args.dispositions !== '') unported.push('--bench-dispositions (MissionManager.initialize_dispositions_11e)');
-      if (args.layout !== '' || args.deployment !== '') unported.push('--bench-layout / --bench-deployment (AIBenchmarkRunner._apply_bench_layout)');
-      if (unported.length > 0) return setupError(`unported kick-off in the Node runner (item 2.10 missions, session Y1): ${unported.join('; ')}. Start from a recorded kick-off with --bench-fixture=bundle:<replay bundle> instead.`);
       if (seed < 0) return setupError('the Node runner needs --bench-seed (Godot plays unseeded games with randomize(); not reproducible)');
       source = { label: ref.name, format: 'w40ksave', version: 1, initialState: state, initialHash: 0, steps: [], hasRecordedDiffs: false, rng: { testModeSeed: seed, counter: 0 } } as unknown as ReplaySource;
     }
@@ -379,13 +395,40 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     // textLogger: the engine logs lazy thunks (LogMessage); the line printed is their text.
     engine.logger = textLogger({ debug: l, info: l, warn: l, error: (m: string) => l(`ERROR ${m}`) });
   }
+  // A save start: the faction stratagem lists Godot rebuilds when it loads the save
+  // (StratagemManager.load_all_faction_stratagems; a save's stored list can be stale), then
+  // _kick_off's 11e steps, in Godot's order: _apply_bench_layout, then (--bench-11e)
+  // SecondaryMissionManager.initialize_for_game, then (--bench-dispositions, or the
+  // seed-derived pair under --bench-11e) MissionManager.initialize_dispositions_11e.
+  if (ref.kind === 'save') {
+    applyStateChanges(state, loadAllFactionStratagemsDiffs(engine, state));
+    const err = kickOff11e(engine, state, args, seed);
+    // kickOff11e writes board / meta directly (Godot's own direct writes): a new epoch, so no
+    // epoch-keyed rules cache filled earlier can answer for the old layout (Z5 review).
+    bumpStateEpoch(state);
+    if (typeof err === 'string') return setupError(err);
+    dispositions = err.dispositions;
+  }
   const loadout = nodeLoadoutContext();
   const abilityEffects = (engine.data as Dict).abilityTables?.ABILITY_EFFECTS;
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
   setAiSeed(mem, seed);
   mem.driver.maxDecisionRecordBatches = BENCH_RECORD_BATCH_CAP;
-  engine.windowDecider = new AiWindowDecider({ mem, data, abilityEffects, loadout, engine });
+  // AB-SEAT (_kick_off: AIPlayer.set_seat_decision_maker, then the seat's reset_caches and
+  // set_ai_seed): asked for and not loadable is FATAL.
+  const seatDecisionMakers: SeatDecisionMakers = {};
+  for (const p of [1, 2] as const) {
+    const path = p === 1 ? args.p1Ai : args.p2Ai;
+    if (path === '') continue;
+    const resolved = resolveInputPath(path);
+    const dm = resolved === '' ? 'not found' : loadSeatDecisionMaker(resolved, data, seed);
+    if (typeof dm === 'string') return setupError(`AI version for P${p} could not be loaded: ${path} (${dm})`);
+    seatDecisionMakers[p] = dm;
+    say(`AIPlayer: AB-SEAT P${p} plays with ${dm.label}`);
+  }
+  const seats = Object.keys(seatDecisionMakers).length > 0 ? seatDecisionMakers : undefined;
+  engine.windowDecider = new AiWindowDecider({ mem, data, abilityEffects, loadout, engine, seatDecisionMakers: seats });
   const st = state;
   const collectEvents = (events: readonly Dict[] | undefined): void => {
     for (const ev of events ?? []) {
@@ -400,7 +443,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     }
   };
   drv = new AiDriver({
-    engine, state: st, mem, data, abilityEffects, loadout,
+    engine, state: st, mem, data, abilityEffects, loadout, seatDecisionMakers: seats,
     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
     observer: opts.observer,
     dispatch: (action: Action) => {
@@ -438,6 +481,15 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     say(`[AIBench] Loaded plan '${String(plan.name ?? '?')}' for P${p} from ${resolved}`);
   }
 
+  // --bench-override (after the plans, as AIBenchmarkRunner._kick_off): AIDecisionMaker.set_rollout_overrides.
+  if (args.override !== '') {
+    const resolved = resolveInputPath(args.override);
+    let parsed: unknown = null;
+    try { parsed = resolved === '' ? null : JSON.parse(readFileSync(resolved, 'utf8')); } catch { parsed = null; }
+    if (!Array.isArray(parsed)) return setupError(`--bench-override: ${args.override} is not a JSON array`);
+    mem.config.rolloutOverrides = cloneValue(parsed) as Dict[];
+    drv.c.log(`AIDecisionMaker: [ROLLOUT] ${parsed.length} override(s) armed: ${JSON.stringify(parsed)}`);
+  }
   vpStart = vpSummary(st);
   materialStart = materialLost(st);
   startRound = Math.trunc(Number(st.meta?.battle_round ?? 0));
@@ -447,6 +499,13 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   let steps = 0;
   let idle = 0;
   try {
+    // A save start enters its saved phase twice in Godot: Main._ready restores it
+    // (PhaseManager.transition_to_phase, a fresh phase node: CommandPhase / ShootingPhase /
+    // the roll-offs draw RulesEngine.make_rng() when built), before AIPlayer is configured;
+    // then _kick_off's own transition_to_phase(start_phase) exits it and builds it again,
+    // and the start-of-turn steps report "already resolved (restored save / re-entry)".
+    // The first entry, the AI not yet listening; then drv.start() is the second.
+    if (ref.kind === 'save') startPhase(engine, st, { observer: opts.observer });
     drv.start();
     for (;;) {
       if (drv.gameOver()) return finish(collect('completed', ''), 'completed');
@@ -457,6 +516,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
         return finish(collect('completed', `horizon: stopped at the start of round ${st.meta.battle_round}`), 'completed');
       }
       if (steps >= args.maxSteps) return finish(collect('stalled', `no game end after ${steps} AI steps at ${progressSig(st, mem.driver.actionLog.length)}`), 'stalled');
+      opts.beforeStep?.(st, drv);
       const out = drv.step();
       steps += 1;
       if (out === 'game_over') continue;
@@ -469,6 +529,80 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     const err = e as Error;
     return finish(collect('error', `${err.name}: ${err.message} (at ${progressSig(st, mem.driver.actionLog.length)})`), 'error');
   }
+}
+
+/**
+ * AIBenchmarkRunner._kick_off's 11e set-up on a save fixture (AIBenchmarkRunner.gd:345-382, 507-545):
+ * the layout / deployment (_apply_bench_layout), the seed-derived dispositions under --bench-11e
+ * without --bench-dispositions, the 11e secondary reset (initialize_for_game) and the primary
+ * dispositions (initialize_dispositions_11e). Returns an error note, or the dispositions used.
+ */
+export function kickOff11e(engine: EngineContext, state: State, args: BenchArgs, seed: number): string | { dispositions: string } {
+  const data = engine.data as Dict;
+  const s = state as Dict;
+  enterPipeline(state);
+  try {
+    trackState(state);
+    const tx = new Tx(state);
+    if (args.layout !== '' || args.deployment !== '') {
+      for (const [uid, u] of Object.entries<Dict>(s.units ?? {})) {
+        for (const m of (u.models ?? []) as Dict[]) if (m.position != null) return `--bench-layout needs a predeploy fixture; ${uid} has placed models`;
+      }
+      const layouts = data.terrainLayouts;
+      const zonesData = data.deploymentZones;
+      const layout = args.layout !== '' ? args.layout : String(s.board?.terrain_layout ?? '');
+      const lmeta = layouts.getLayoutMetadata(layout) as Dict;
+      if (lmeta === undefined || lmeta === null || Object.keys(lmeta).length === 0) return `--bench-layout: unknown 11e layout '${layout}'`;
+      let dep = args.deployment;
+      if (dep === '') {
+        const recs = (lmeta.recommended_deployments ?? []) as unknown[];
+        dep = recs.length > 0 ? String(recs[0]) : String(s.meta?.deployment_type ?? '');
+      }
+      if (!DEPLOYMENT_TYPES.includes(dep)) return `--bench-deployment: unknown deployment type '${dep}'`;
+      const loaded = layouts.load(layout);
+      // TerrainManager.load_terrain_layout mirrors the pieces into state.board.terrain (issue #385).
+      // Stored as a saved / snapshotted state holds them (Vector2 -> {x, y}, PackedVector2Array ->
+      // [{x, y}], keys sorted), the form a recorded kick-off (bundle:) and a loaded save start from.
+      s.board.terrain_features = sanitizeLikeSnapshot(loaded.terrain_features);
+      s.board.terrain = sanitizeLikeSnapshot(loaded.terrain_features);
+      s.meta.deployment_type = dep;
+      s.board.deployment_zones = zonesData.getZones(dep);
+      s.board.terrain_layout = layout;
+      const { changes } = setupObjectivesChanges(s, engine as never, dep);
+      applyStateChanges(state, changes);
+    }
+    let dispositions = args.dispositions;
+    if (args.bench11e && dispositions === '') {
+      const d = primaryCards(engine as never).DISPOSITIONS;
+      const k = Math.max(seed, 0);
+      dispositions = `${d[k % d.length]},${d[Math.trunc(k / d.length) % d.length]}`;
+    }
+    if (args.bench11e) withSmm(engine, state, tx, (w) => initializeForGame(w));
+    if (dispositions !== '') {
+      const parts = dispositions.split(',');
+      if (parts.length !== 2) return `bad --bench-dispositions: ${dispositions}`;
+      initializeDispositions11e(engine, state, tx, parts[0], parts[1]);
+    }
+    return { dispositions };
+  } finally {
+    exitPipeline(state);
+  }
+}
+
+/** NetworkManager._sanitize_for_json + the snapshot writer's sorted keys: Godot value classes to plain data. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- plain JSON in, plain JSON out (terrain_features)
+function sanitizeLikeSnapshot(v: unknown): any {
+  if (Array.isArray(v)) return v.map(sanitizeLikeSnapshot);
+  if (v !== null && typeof v === 'object') {
+    const o = v as Dict;
+    const name = Object.getPrototypeOf(o)?.constructor?.name ?? '';
+    if (name === 'GodotPackedVector2Array' && Array.isArray(o.data)) return (o.data as Dict[]).map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+    if (name === 'GodotVector2') return { x: Number(o.x), y: Number(o.y) };
+    const out: Dict = {};
+    for (const k of Object.keys(o).sort()) out[k] = sanitizeLikeSnapshot(o[k]);
+    return out;
+  }
+  return v;
 }
 
 /** process.version (outside the minimal Node shim's process type). */
