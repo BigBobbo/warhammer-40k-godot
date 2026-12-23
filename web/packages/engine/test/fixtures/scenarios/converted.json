@@ -57667,7 +57667,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 13,
+  "keptSteps": 14,
   "asserts": 5,
   "dropped": [
    {
@@ -57751,12 +57751,19 @@
     "equals": 12,
     "comment": "M10\" + 2\" Blitzboss",
     "_i": 13
+   },
+   {
+    "act": "controller_read",
+    "_i": 14,
+    "read": "move_cap_label_begins",
+    "prefix": "Move: 12.0",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 14,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
+   "index": 16,
+   "act": "drag_board",
+   "why": "drag_board"
   }
  },
  {
@@ -59284,7 +59291,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 15,
+  "keptSteps": 17,
   "asserts": 7,
   "dropped": [],
   "steps": [
@@ -59379,12 +59386,25 @@
     "equals": 8,
     "comment": "M6\" + 2\" Follow Me Ladz",
     "_i": 14
+   },
+   {
+    "act": "controller_read",
+    "_i": 15,
+    "read": "move_cap",
+    "equals": 8
+   },
+   {
+    "act": "controller_read",
+    "_i": 16,
+    "read": "move_cap_label_begins",
+    "prefix": "Move: 8.0",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 15,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
+   "index": 18,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -60882,7 +60902,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 22,
+  "keptSteps": 23,
   "asserts": 13,
   "dropped": [
    {
@@ -60899,6 +60919,11 @@
     "index": 15,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -61033,12 +61058,18 @@
     "_i": 25,
     "read": "move_active",
     "equals": "U_WARBIKERS_A"
+   },
+   {
+    "act": "controller_read",
+    "_i": 26,
+    "read": "move_cap",
+    "equals": 14
    }
   ],
   "cut": {
-   "index": 26,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
+   "index": 29,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {

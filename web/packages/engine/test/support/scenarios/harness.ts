@@ -38,6 +38,7 @@ import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSel
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
+import { gdFormat } from '../../../src/compat/format.ts';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
 import type { Action, EngineContext, State } from '../../../src/core/index.ts';
@@ -839,11 +840,42 @@ export class ScenarioRun {
   }
 
   /** MovementController.active_unit_id, for the turn it belongs to (Main recreates the controller per phase). */
-  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null; selected: Array<{ unit: string; model: string }> } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null, selected: [] };
+  // cap / capLabel: MovementController.move_cap_inches / move_cap_label.text as _on_unit_move_begun leaves them (null:
+  // not set by a modelled path; a read then is unsupported, never guessed).
+  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null; selected: Array<{ unit: string; model: string }>; cap: number | null; capLabel: string | null } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null, selected: [], cap: null, capLabel: null };
   private moveCtlActive(): string {
     const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
-    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null, selected: [] };
+    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null, selected: [], cap: null, capLabel: null };
     return this.moveCtl.activeUnit;
+  }
+
+  /**
+   * MovementController._on_unit_move_begun's move cap (MovementController.gd:2047-2104): the phase's
+   * active_moves[unit].move_cap_inches when > 0 (PRIORITY 1; the phase stores it before it emits unit_move_begun).
+   * PRIORITY 2 (flags.move_cap_inches, which the BEGIN_* writes AFTER the signal, so Godot reads the previous
+   * value) and PRIORITY 3 (the controller's own get_unit_movement, which differs from the phase's) are not
+   * modelled: cap null. Read here after the action (moveTrack); the scenario's own Godot expectations check it. _update_movement_display: "Move: %.1f\"" (a pivot already paid: label null, not modelled).
+   * An ADVANCE with advance_roll > 0 then runs _update_movement_display_with_advance: cap = stats.move (else 6)
+   * + roll, "Move: %.1f\" (Base %d\" + Advance %d\")".
+   */
+  private moveCapOnBegun(uid: string, mode: string): void {
+    const md = ((((this.state.phase_state ?? {}) as Dict).movement?.active_moves ?? {}) as Dict)[uid] as Dict | undefined;
+    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict | undefined;
+    let cap: number | null = null;
+    const fromMoves = md === undefined ? -1.0 : Number(md.move_cap_inches ?? -1.0);
+    if (fromMoves > 0) cap = fromMoves;
+    let label: string | null = cap === null || (md !== undefined && md.pivot_cost_applied === true) ? null : gdFormat('Move: %.1f"', [cap]);
+    if (mode === 'ADVANCE' && md !== undefined) {
+      const roll = Math.trunc(Number(md.advance_roll ?? 0));
+      if (roll > 0 && unit !== undefined) {
+        const stats = (((unit.meta ?? {}) as Dict).stats ?? {}) as Dict;
+        const base = Object.prototype.hasOwnProperty.call(stats, 'move') ? Number(stats.move) : 6.0;
+        cap = base + roll;
+        label = gdFormat('Move: %.1f" (Base %d" + Advance %d")', [cap, base, roll]);
+      }
+    }
+    this.moveCtl.cap = cap;
+    this.moveCtl.capLabel = label;
   }
 
   /**
@@ -868,6 +900,7 @@ export class ScenarioRun {
       this.moveCtlActive();
       this.moveCtl.activeUnit = uid;
       this.moveCtl.mode = String(d.mode ?? '');
+      this.moveCapOnBegun(uid, String(d.mode ?? ''));
       const lock = this.moveCtl.deferredLock;
       if (lock !== null && lock.unit === uid) {
         this.moveCtl.deferredLock = null;
@@ -1074,6 +1107,9 @@ export class ScenarioRun {
       this.moveCtl.activeUnit = uid;
       this.moveCtl.locked = false;
       this.moveCtl.selected = [];
+      // _on_unit_selected sets the cap from an existing move or get_unit_movement (not modelled): unknown until begun.
+      this.moveCtl.cap = null;
+      this.moveCtl.capLabel = null;
       if (unit.embarked_in !== null && unit.embarked_in !== undefined && unit.embarked_in !== '') not('an embarked unit (disembark flow)');
       const existing = moves[uid] as Dict | undefined;
       if (existing && existing.completed !== true) {
@@ -2343,6 +2379,14 @@ export class ScenarioRun {
           }
           if (Number(this.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript('main.movement_controller outside the Movement phase');
           const id = this.moveCtlActive();
+          if (s.read === 'move_cap' || s.read === 'move_cap_label_begins') {
+            if (s.read === 'move_cap') {
+              if (this.moveCtl.cap === null) throw new UnsupportedScript('MovementController.move_cap_inches: not set by a modelled path (only _on_unit_move_begun is)');
+              return this.mappedOutcome(s, { status: 'pass' }, this.moveCtl.cap);
+            }
+            if (this.moveCtl.capLabel === null) throw new UnsupportedScript('MovementController.move_cap_label: not set by a modelled path (only _on_unit_move_begun is)');
+            return this.mappedOutcome(s, { status: 'pass' }, this.moveCtl.capLabel.startsWith(String(s.prefix ?? '')));
+          }
           return this.mappedOutcome(s, { status: 'pass' }, s.read === 'move_active_set' ? id !== '' : id);
         }
         case 'click_unit_board':

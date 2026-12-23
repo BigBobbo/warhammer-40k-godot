@@ -294,6 +294,10 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
   if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
   if (src === 'str(main.movement_controller.active_unit_id) != ""') return { what: 'MovementController.active_unit_id != ""', map: 'controller_read', args: { read: 'move_active_set' } };
+  // MovementController.move_cap_inches / move_cap_label.text, as _on_unit_move_begun sets them (harness.ts moveTrack).
+  if (src === 'main.movement_controller.move_cap_inches') return { what: 'MovementController.move_cap_inches', map: 'controller_read', args: { read: 'move_cap' } };
+  const capLabel = /^main\.movement_controller\.move_cap_label\.text\.begins_with\("([^"\\]*)"\)$/.exec(src);
+  if (capLabel) return { what: 'MovementController.move_cap_label.text.begins_with', map: 'controller_read', args: { read: 'move_cap_label_begins', prefix: capLabel[1] } };
   if (src === 'PhaseManager.get_current_phase_instance().active_shooter_id != "" and PhaseManager.get_current_phase_instance().active_shooter_id == main.shooting_controller.active_shooter_id') return { what: 'ShootingController.active_shooter_id agrees with the phase', map: 'controller_read', args: { read: 'shooter_agrees' } };
   // CommandRerollDialog Keep Roll found by name (the dialog must be open: [0] of nothing errors).
   if (src === 'get_tree().root.find_children("KeepRollButton", "", true, false)[0].emit_signal("pressed")') return { what: 'CommandRerollDialog Keep Roll', map: 'keep_roll' };
