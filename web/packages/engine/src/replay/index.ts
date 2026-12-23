@@ -9,8 +9,9 @@ export { createEngineContext, scriptedWindowDecider, engineDataFromJson, ENGINE_
 export type { EngineContextOptions, EngineContextSource, EngineDataFile } from './context.ts';
 export { recordedPathAssist, residualAssist } from './assist.ts';
 export type { Assist, AssistLogEntry } from './assist.ts';
-export { replaySegments, replayPhaseSegments, phaseSegments, formatSegment, parsePhase, SEGMENT_PHASE_ORDER, segmentContext, rebuildLeavingPhaseState } from './segments.ts';
+export type { WarmEntry } from './segments.ts';
+export { replaySegments, replayPhaseSegments, phaseSegments, formatSegment, parsePhase, SEGMENT_PHASE_ORDER, segmentContext, rebuildLeavingPhaseState, warmEntryBeforeAction } from './segments.ts';
 export type { SegmentEntry, SegmentOptions, SegmentReport, SegmentStatus, ExitCheck } from './segments.ts';
-export { nodeLoadoutContext, applyTokenLoadoutStamping, nodeTokenStamper } from './godot-ui-effects.ts';
+export { nodeLoadoutContext, applyTokenLoadoutStamping, applyShootingPanelStamping, nodeTokenStamper } from './godot-ui-effects.ts';
 export { createTokenStamper } from './token-stamping.ts';
 export type { TokenStamper } from './token-stamping.ts';

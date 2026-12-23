@@ -26,7 +26,7 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
-import { custodesStepRoute, windowRequest } from '@w40k/ui-kit';
+import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
@@ -39,6 +39,12 @@ import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
+import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
+import type { LosLine } from './hotkeys.ts';
+import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import type { AiDriver } from '@w40k/ai/driver/loop';
+import type { AiData, Suggestion } from './suggest.ts';
+import { VisionMap, visionMapUnits } from './vision-map.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -85,6 +91,11 @@ export interface BoardUIOptions {
    * the auto-selected next shooter, the one-weapon RESOLVE_WEAPON_SEQUENCE (flows.shootingAutoAction).
    */
   autoActions?: boolean;
+  /**
+   * The AI data (@w40k/ai aiDataFrom of packages/ai/src/data/generated/ai-data.json), loaded on the first
+   * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
+   */
+  aiData?: () => Promise<AiData>;
 }
 
 type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
@@ -162,6 +173,8 @@ export class BoardUI {
   lastActor = '';
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
+  /** GameEventLog lines from the dispatches (game_log events), newest first. */
+  gameLog: Array<{ player: number; text: string }> = [];
   /** Last drag outcome. */
   last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
@@ -211,6 +224,34 @@ export class BoardUI {
   #steps: number[] = [];
   #av: AvailableActions | null = null;
   #layers: readonly BoardLayer[] = [];
+  /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
+  readonly tape = new MeasuringTape();
+  /** Held-L sight-line overview (LoSDebugVisual.debug_enabled + overview_lines). */
+  losHeld = false;
+  losLines: LosLine[] = [];
+  /** The open AI suggestion card (AISuggestionBreakdownPanel) and its board overlay; null when closed. */
+  suggestion: Suggestion | null = null;
+  suggestionStatus = '';
+  #suggestionHash = -1;
+  #aiData: AiData | null = null;
+  /** The AI driver suggestions run on (over the session's context and live state; rebuilt when either is replaced). */
+  #aiDriver: AiDriver | null = null;
+  /** The current #move is the board's own fight draft (startFightDraft), not a host-requested one. */
+  #fightDraft = false;
+  /** The card's ◀ / ▶ order (AISuggestionBreakdownPanel._cycle_order). */
+  #cycle: string[] = [];
+  /** The card's open sections (AISuggestionBreakdownPanel._expanded: "dev", "notes_closed", "opt:R:I"); reset per suggestion. */
+  #aiExpanded = new Set<string>();
+  /** The option under the pointer (hover_option -> AISuggestionBoardOverlay.preview_candidate), or null. */
+  #aiHover: { ri: number; ci: number } | null = null;
+  /** The datasheet modal's unit (Main: datasheet_modal, I — the selected unit, else the hovered one); '' when closed. */
+  datasheetUnit = '';
+  /** The unit under the pointer (Main._hovered_unit_id_or_empty). */
+  #hoverUnit = '';
+  /** The vision map panel (VisionMapPanel, Shift+L) is open; its map (VisionMapOverlay) for the picked unit, if any. */
+  visionPanel = false;
+  visionMap: VisionMap | null = null;
+  #visionHash = -1;
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
@@ -219,7 +260,9 @@ export class BoardUI {
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
+    opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
+      if (this.#toolKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#rdrag) {
@@ -239,6 +282,13 @@ export class BoardUI {
       }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
+    // the K card: the pointer over an option previews it on the board (AISuggestionBreakdownPanel meta_hover_started / _ended)
+    opts.panel.addEventListener('mouseover', (e) => {
+      const o = (e.target as Element).closest?.('[data-ai-opt]');
+      const key = o?.getAttribute('data-ai-opt') ?? null;
+      const cur = this.#aiHover ? `${this.#aiHover.ri}:${this.#aiHover.ci}` : null;
+      if (key !== cur && (key !== null || cur !== null)) this.hoverSuggestionOption(key);
+    });
     this.render();
   }
 
@@ -254,6 +304,7 @@ export class BoardUI {
     this.fight = null;
     this.lastResult = null;
     this.dice = [];
+    this.gameLog = [];
     this.last = null;
     this.error = '';
     this.placing = '';
@@ -430,11 +481,14 @@ export class BoardUI {
     const fid = String(this.state.phase_state?.fight?.active_fighter_id ?? '');
     if (fid === '') return null;
     const f = this.fight;
-    if (f && f.fighter === fid) return f;
-    // No SELECT_FIGHTER result here (a networked session gets the room's state, not the result; or a reload).
+    // The targets now (the engine's _request_attack_assignment list, from the state). A cached activation is kept
+    // only while it is this one: the same unit fighting again later (next round, Fights Last ...) must not reuse an
+    // old target list (Y1: g72 R5, a stale Stormboyz offered while the room asked for the Big Mek).
     const d = F.fightAttackTargets(this.session.ctx, this.state, this.available().actions);
+    if (f && f.fighter === fid && (!d || (d.targets.length === f.targets.length && d.targets.every((t) => f.targets.includes(t))))) return f;
+    // No SELECT_FIGHTER result here (a networked session gets the room's state, not the result; or a reload).
     if (!d) return null;
-    this.fight = { ...d, target: '' };
+    this.fight = { ...d, target: f && f.fighter === fid && d.targets.includes(f.target) ? f.target : '' };
     return this.fight;
   }
 
@@ -476,6 +530,8 @@ export class BoardUI {
       }
       this.#record(action, (r.result ?? {}) as Dict);
       this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action));
+      // an accepted Advance waits for its move (the player answers the Command Re-roll): the driver stages it on unit_move_begun
+      if (this.#aiDriver && hasDeferredMove(this.#aiDriver)) observeHumanAction(this.#aiDriver, r as unknown as Dict);
       return true;
     });
   }
@@ -512,6 +568,8 @@ export class BoardUI {
     }
     this.#av = null;
     if (ok) {
+      // the player log (GameEventLog): newest first, the last 12 lines
+      this.gameLog = [...F.gameLogLines(this.session.lastEvents as Dict[] | undefined).reverse(), ...this.gameLog].slice(0, 12);
       const fresh = [...F.decisionsFrom(this.session.lastEvents), ...this.#beginDecisions];
       const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
       const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
@@ -707,6 +765,8 @@ export class BoardUI {
     const phase = this.session.phase;
     // a stratagem / ka'tah / ability window waits: a tap on one of its units answers it (windowTap)
     if (this.windowTap(clicked)) return;
+    // Marked for Death: a tap picks the unit at the current step (MarkedForDeathDialog's board pick)
+    if (this.markedForDeath() && this.markedForDeathPick(F.actingUnit(st, clicked))) return;
     // SHOOTING: an eligible target of the active shooter -> quick-assign
     const shooter = F.activeShooter(st);
     if (phase === F.Phase.SHOOTING && shooter && clicked !== shooter && this.#targets().includes(clicked)) {
@@ -901,11 +961,14 @@ export class BoardUI {
 
   // ------------------------------------------------------------------ MOVEMENT multi-select (group drag)
 
-  /** The unit a group may be made of now: the selected unit's acting unit, while it can move (MOVEMENT); '' otherwise. */
+  /**
+   * The unit a group may be made of now: the selected unit's acting unit while it can move (MOVEMENT), or pile in /
+   * consolidate (FIGHT: a touch screen has no Shift-drag, so Box select / Select all pick the models that move); '' otherwise.
+   */
   #groupable(): string {
-    if (this.session.phase !== F.Phase.MOVEMENT || !this.selected) return '';
+    if (!this.selected) return '';
     const u = F.actingUnit(this.state, this.selected);
-    return this.#dragKind(u) === 'move' ? u : '';
+    return groupKind(this.session.phase, this.#dragKind(u)) || (this.#fightDraft && this.#move?.spec.unitId === u) ? u : '';
   }
 
   /** Replace the multi-selection (keys of `unitId`'s and its attached characters' models; others are dropped). */
@@ -1164,6 +1227,51 @@ export class BoardUI {
     return ok;
   }
 
+  /**
+   * A pile-in / consolidation drafted model by model (Y1: an AI move that moves 2+ models by different amounts): each
+   * drag (the unit, a Shift-dragged model or the picked models) adds to the draft; Confirm sends one PILE_IN /
+   * CONSOLIDATE with every drafted model's own end point. The engine validates the whole move on every change.
+   */
+  startFightDraft(unitId: string): boolean {
+    const kind = this.#dragKind(unitId);
+    if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
+    const action = (d: BoardDraft): Dict => ({ type: kind, actor_unit_id: unitId, unit_id: unitId, movements: { ...d } });
+    this.#move = {
+      spec: {
+        kind: kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player: Number(this.state.units?.[unitId]?.owner ?? 0),
+        validate: (d) => {
+          const v = this.session.validate(action(d));
+          return { valid: v.valid, errors: v.valid ? [] : [v.reason] };
+        },
+        action,
+      },
+      draft: {},
+      live: null,
+    };
+    this.#fightDraft = true;
+    this.selected = unitId;
+    this.render();
+    return true;
+  }
+
+  /** The fight draft's Confirm: dispatch the drafted pile-in / consolidation. */
+  confirmFightDraft(): boolean {
+    const m = this.#move;
+    if (!m || !this.#fightDraft) return false;
+    const ok = this.run(m.spec.action(m.draft));
+    if (ok) this.cancelFightDraft(false);
+    this.render();
+    return ok;
+  }
+
+  /** Leave the fight draft (nothing is dispatched). */
+  cancelFightDraft(render = true): void {
+    if (this.#fightDraft) this.#move = null;
+    this.#fightDraft = false;
+    this.clearGroup(false);
+    if (render) this.render();
+  }
+
   #escapeHtml(av: AvailableActions): string {
     const offer = this.#escapeOffer(av);
     const ours = this.#move && (this.#move.spec.kind === 'sweeping_advance' || this.#move.spec.kind === 'acrobatic_escape');
@@ -1385,6 +1493,60 @@ export class BoardUI {
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
   }
 
+  // ------------------------------------------------------------------ Marked for Death (MarkedForDeathDialog)
+
+  /** The two-step pick in progress: step 1 the opponent's Alpha targets (toggle), step 2 the drawer's Gamma. */
+  #mfd: { alpha: Set<string>; step: 'alpha' | 'gamma' } | null = null;
+
+  /** The pending Marked for Death this seat answers now (step 1: the opponent, step 2: the drawer), else null. */
+  markedForDeath(): (F.MarkedForDeathPrompt & { step: 'alpha' | 'gamma'; alpha: string[] }) | null {
+    const p = F.markedForDeathPrompt(this.state);
+    if (!p) {
+      this.#mfd = null;
+      return null;
+    }
+    if (!this.#mfd) this.#mfd = { alpha: new Set(), step: p.required === 0 ? 'gamma' : 'alpha' };
+    const step = this.#mfd.step;
+    const who = step === 'alpha' ? p.opponent : p.drawer;
+    // a networked room waits on ONE answer (RESOLVE_MARKED_FOR_DEATH) from the seat it asks: that seat makes both picks
+    const asked = (this.session.openDecisions?.() ?? []).some((d) => d.responses.includes('RESOLVE_MARKED_FOR_DEATH'));
+    if (this.session.seat && this.session.seat !== who && !asked) return null;
+    return { ...p, step, alpha: [...this.#mfd.alpha] };
+  }
+
+  /** Step 1: toggle an Alpha target (up to the required count). Step 2: the Gamma target (any remaining unit) — sent at once. */
+  markedForDeathPick(unitId: string): boolean {
+    const p = this.markedForDeath();
+    if (!p || !p.units.includes(unitId)) return false;
+    const m = this.#mfd!;
+    if (p.step === 'alpha') {
+      if (m.alpha.has(unitId)) m.alpha.delete(unitId);
+      else if (m.alpha.size < p.required) m.alpha.add(unitId);
+      this.render();
+      return true;
+    }
+    if (m.alpha.has(unitId)) return false;
+    const ok = this.run(F.markedForDeathAction(p, [...m.alpha], unitId));
+    if (ok) this.#mfd = null;
+    return ok;
+  }
+
+  #mfdHtml(): string {
+    const p = this.markedForDeath();
+    if (!p) return '';
+    const btn = (u: string, on: boolean, dis: boolean) => `<button data-ui="mfd-pick" data-unit="${esc(u)}" class="${on ? 'on' : ''}"${dis ? ' disabled' : ''}>${esc(this.#name(u))}</button>`;
+    if (p.step === 'alpha') {
+      return `<div id="mfd" data-step="alpha" data-player="${p.opponent}" data-required="${p.required}" data-picked="${p.alpha.length}"><b>Marked for Death — Player ${p.opponent}</b>`
+        + `<div>Step 1: Select ${p.required} Alpha Target(s) from your units (Player ${p.drawer} drew Marked for Death). Tap them on the board or below.</div>`
+        + `<div class="mfd-units">${p.units.map((u) => btn(u, p.alpha.includes(u), false)).join(' ')}</div>`
+        + `<button data-ui="mfd-next" id="mfd-next"${p.alpha.length === p.required ? '' : ' disabled'}>Confirm Alpha Targets (${p.alpha.length}/${p.required})</button></div>`;
+    }
+    return `<div id="mfd" data-step="gamma" data-player="${p.drawer}"><b>Marked for Death — Player ${p.drawer}</b>`
+      + `<div>Step 2: Select 1 Gamma Target from the opponent's remaining units (Alpha: ${p.alpha.map((u) => esc(this.#name(u))).join(', ') || 'none'}).</div>`
+      + `<div class="mfd-units">${p.units.filter((u) => !p.alpha.includes(u)).map((u) => btn(u, false, false)).join(' ')}</div>`
+      + `<button data-ui="mfd-back" id="mfd-back">Back</button></div>`;
+  }
+
   // ------------------------------------------------------------------ Taktikal Know-wotz split (ORK11E_SPLIT_UNIT)
 
   /** Units whose "Deploy as 10" was chosen: the split is not offered again for them (this session, as Godot). */
@@ -1517,6 +1679,15 @@ export class BoardUI {
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    // the armed measuring tape owns board clicks (Main: MeasuringTapeManager.handle_measure_click); right-click cancels
+    if (this.tape.measureModeActive) {
+      if (e.button === 2) this.tape.cancelOrExit();
+      else this.tape.click(p);
+      this.#down = null;
+      e.preventDefault();
+      this.render();
+      return;
+    }
     const clicked = g?.getAttribute('data-unit') ?? '';
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
@@ -1570,14 +1741,22 @@ export class BoardUI {
     if (!kind) return;
     const mg = (e.target as Element).closest('g.model');
     const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
+    // touch: while Box select is armed a tap on one of the unit's models picks / unpicks it (no Ctrl / Shift on a phone)
+    if (this.boxArmed && mg && acting === this.#groupable()) {
+      this.#down.toggle = { unit: acting, key };
+      e.preventDefault();
+      return;
+    }
     // Ctrl/Cmd-click a model: toggle it in the multi-selection (no drag)
     if (kind === 'move' && mg && (e.ctrlKey || e.metaKey)) {
       this.#down.toggle = { unit: acting, key };
       e.preventDefault();
       return;
     }
-    const group = kind === 'move' && !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
-    const only = group ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    const picked = !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
+    const group = kind === 'move' && picked;
+    // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
@@ -1585,6 +1764,12 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    this.#hoverUnit = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
+    if (this.tape.isMeasuring) {
+      const p = this.#point(e);
+      if (p && this.tape.move(p)) this.#toolOverlays();
+      return;
+    }
     const rd = this.#rdrag;
     if (rd) {
       const p = this.#point(e);
@@ -1761,7 +1946,33 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'fight-draft') this.startFightDraft(String(t.dataset.unit ?? ''));
+    else if (ui === 'fight-draft-confirm') this.confirmFightDraft();
+    else if (ui === 'fight-draft-cancel') this.cancelFightDraft();
+    else if (ui === 'fight-draft-reset' && this.#move) {
+      this.#move.draft = {};
+      this.#move.live = null;
+      this.render();
+    } else if (ui === 'datasheet-close') {
+      this.datasheetUnit = '';
+      this.render();
+    } else if (ui === 'vision-unit') this.showVisionFor(String(t.dataset.unit ?? ''));
+    else if (ui === 'vision-close') this.toggleVisionPanel(false);
+    else if (ui === 'ai-suggest') void this.suggest();
+    else if (ui === 'ai-link') this.suggestionLink(String(t.dataset.key ?? ''));
+    else if (ui === 'ai-cycle') void this.cycleSuggestion(Number(t.dataset.step ?? 1));
+    else if (ui === 'ai-close') this.closeSuggestion();
+    else if (ui === 'ai-accept') void this.acceptSuggestion();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'mfd-pick') this.markedForDeathPick(String(t.dataset.unit));
+    else if (ui === 'mfd-next' && this.#mfd) {
+      this.#mfd.step = 'gamma';
+      this.render();
+    }
+    else if (ui === 'mfd-back' && this.#mfd) {
+      this.#mfd.step = 'alpha';
+      this.render();
+    }
     else if (ui === 'split-unit') this.splitUnit(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'split-decline') this.declineSplit(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'shw') this.setShwGamble(String(t.dataset.unit), (t as HTMLInputElement).checked);
@@ -1846,7 +2057,7 @@ export class BoardUI {
       const w = F.pendingWindow(st);
       if (!w) return;
       if (ui === 'use-window' && t.dataset.idx !== undefined) this.run(this.#buttons[Number(t.dataset.idx)]);
-      else this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+      else this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target), t.dataset.secondary));
     } else if (ui === 'window-all') {
       this.windowPick = '';
       this.render();
@@ -1864,9 +2075,13 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
+    if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
+    // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
+    if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
@@ -1877,7 +2092,7 @@ export class BoardUI {
     this.#mark(targets);
     this.#erOverlay();
     this.#trails();
-    if (this.groupUnit && (this.session.phase !== F.Phase.MOVEMENT || this.#dragKind(this.groupUnit) !== 'move')) this.clearGroup(false);
+    if (this.groupUnit && !groupKind(this.session.phase, this.#dragKind(this.groupUnit)) && !(this.#fightDraft && this.#move?.spec.unitId === this.groupUnit)) this.clearGroup(false);
     if (this.group.size) {
       const alive = new Set(F.allGroupKeys(this.state, this.groupUnit));
       for (const k of [...this.group]) if (!alive.has(k)) this.group.delete(k);
@@ -1886,6 +2101,7 @@ export class BoardUI {
     this.#reactiveOverlay();
     this.#bannerRings();
     this.#savePickRings();
+    this.#toolOverlays(true);
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -1895,6 +2111,239 @@ export class BoardUI {
       this.#overlay(this.last.preview ?? null);
     }
     this.#panel(targets);
+  }
+
+  /**
+   * Godot's board tool keys (KeybindingManager defaults; plain key, no modifier): T measuring tape,
+   * Y clear measurements, ESC cancels / exits an armed tape (before the other ESC uses), L held =
+   * sight-line overview. Keys typed into a form field are not ours. True when the key was consumed.
+   */
+  #toolKeyDown(e: KeyboardEvent): boolean {
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    const k = e.key.toLowerCase();
+    // Main T39: I opens the datasheet of the selected (else hovered) unit, again closes it; ESC closes it
+    if (plain && !e.repeat && k === 'i') {
+      if (this.datasheetUnit !== '') this.datasheetUnit = '';
+      else this.datasheetUnit = (this.selected && this.state.units?.[this.selected] ? this.selected : '') || this.#hoverUnit;
+      this.render();
+      return true;
+    }
+    if (e.key === 'Escape' && this.datasheetUnit !== '' && !this.tape.measureModeActive) {
+      this.datasheetUnit = '';
+      this.render();
+      return true;
+    }
+    if (e.key === 'Escape' && this.tape.measureModeActive) {
+      this.tape.cancelOrExit();
+      this.render();
+      return true;
+    }
+    // Main: los_vision_map (Shift+L) toggles the vision map panel; closing it drops the shading
+    if (k === 'l' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat) this.toggleVisionPanel();
+      return true;
+    }
+    if (e.key === 'Escape' && this.suggestion) {
+      this.closeSuggestion();
+      return true;
+    }
+    if (plain && !e.repeat && k === 'k' && this.opts.aiData) {
+      void this.suggest();
+      return true;
+    }
+    if (!plain || e.repeat) return plain && (k === 'l' || k === 't');
+    if (k === 't') {
+      this.tape.toggleMeasureMode();
+      this.render();
+      return true;
+    }
+    if (k === 'y') {
+      this.tape.clearAll();
+      this.render();
+      return true;
+    }
+    if (k === 'l') {
+      this.setLosOverview(true);
+      return true;
+    }
+    return false;
+  }
+
+  /** L released (any modifiers: the held overlay must not stick ON, Main T32). */
+  #toolKeyUp(e: KeyboardEvent): void {
+    if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
+  }
+
+  /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */
+  setLosOverview(on: boolean): void {
+    this.losHeld = on;
+    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '') : [];
+    this.#toolOverlays();
+  }
+
+  /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
+  #toolOverlays(rebuild = false): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.measuring-tape')?.remove();
+    svg.querySelector('g.los-overview')?.remove();
+    if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
+    const holder = document.createElementNS(SVGNS, 'g');
+    svg.querySelector('g.ai-suggestion-overlay')?.remove();
+    svg.querySelector('g.vision-map')?.remove();
+    // the vision map sits under the tokens (VisionMapOverlay z_index -3), re-cast when the board changed (its world signature)
+    if (this.visionMap) {
+      if (rebuild && this.#visionHash !== this.session.hash) {
+        this.visionMap = this.state.units?.[this.visionMap.sourceUnitId] ? new VisionMap(this.state, this.visionMap.sourceUnitId) : null;
+        this.#visionHash = this.session.hash;
+      }
+      const vh = document.createElementNS(SVGNS, 'g');
+      vh.innerHTML = this.visionMap?.svg() ?? '';
+      const first = svg.querySelector('g.unit');
+      if (vh.firstElementChild) {
+        if (first?.parentNode) first.parentNode.insertBefore(vh.firstElementChild, first);
+        else svg.appendChild(vh.firstElementChild);
+      }
+    }
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
+    this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
+  }
+
+  /**
+   * Main._on_ai_suggestion_pressed -> AIPlayer.request_suggestion: open (or refresh) the card with what the AI would
+   * do for whoever owes the decision now. Pure preview: nothing is dispatched.
+   */
+  async suggest(focus = ''): Promise<Suggestion | null> {
+    if (!this.opts.aiData) return null;
+    this.#aiData ??= await this.opts.aiData();
+    const drv = this.#driver();
+    if (!drv) return null;
+    this.suggestion = requestSuggestion(drv, focus);
+    this.#aiExpanded = new Set();
+    this.#aiHover = null;
+    // AISuggestionBreakdownPanel._update_cycle_order: keep the AI's own order while cycling through it
+    const mo = (this.suggestion.decision._ai_unit_order ?? {}) as Dict;
+    const ids = ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
+    const acting = String(mo.acting_unit_id ?? '');
+    if (mo.focused !== true || !this.#cycle.includes(acting) || ids.length !== this.#cycle.length) this.#cycle = ids;
+    this.#suggestionHash = this.session.hash;
+    this.render();
+    return this.suggestion;
+  }
+
+  /** The card's ◀ (-1) / ▶ (+1): the plan for the previous / next unit in the AI's order. */
+  cycleSuggestion(step: number): Promise<Suggestion | null> {
+    if (this.#cycle.length === 0) return Promise.resolve(this.suggestion);
+    const acting = String(this.suggestion?.decision._ai_unit_order?.acting_unit_id ?? '');
+    const i = this.#cycle.indexOf(acting);
+    const n = this.#cycle.length;
+    return this.suggest(this.#cycle[((((i >= 0 ? i : 0) + step) % n) + n) % n]);
+  }
+
+  /** The suggestion driver over the current session (its context and live state; the board's dispatch). */
+  #driver(): AiDriver | null {
+    if (!this.#aiData || !this.session.ctx) return null;
+    const d = this.#aiDriver;
+    if (d && d.state === (this.session.state as unknown) && d.engine === this.session.ctx) return d;
+    this.#aiDriver = suggestionDriver(this.session.ctx, this.session.state, this.#aiData, (a) => {
+      const x = this.session.dispatch(stripUi(a)) as unknown as Dict;
+      if (x.success) this.#record(a, (x.result ?? {}) as Dict);
+      return x;
+    });
+    return this.#aiDriver;
+  }
+
+  /** Online games refuse Accept (AIPlayer.can_accept_suggestion: NetworkManager.is_networked()). */
+  get #networked(): boolean {
+    return this.session.canUndo === false;
+  }
+
+  /** Main._toggle_vision_map_panel / _close_vision_map_panel (closing clears the shading). */
+  toggleVisionPanel(open = !this.visionPanel): void {
+    this.visionPanel = open;
+    if (!open) this.visionMap = null;
+    this.render();
+  }
+
+  /** VisionMapPanel._on_row_selected: a unit id shades what it sees; '' (the Off row) clears. */
+  showVisionFor(unitId: string): void {
+    this.visionMap = unitId === '' ? null : new VisionMap(this.state, unitId);
+    this.#visionHash = this.session.hash;
+    this.render();
+  }
+
+  /** The card's close (✕ / Esc): the board overlay goes with it. */
+  closeSuggestion(): void {
+    this.suggestion = null;
+    this.suggestionStatus = '';
+    this.render();
+  }
+
+  /** The card's "✔ Accept" (AIPlayer.accept_suggestion): carry the suggestion out, then refresh to the next one. */
+  async acceptSuggestion(): Promise<boolean> {
+    const sg = this.suggestion;
+    const drv = this.#driver();
+    if (!sg || !drv) return false;
+    const r = acceptSuggestion(drv, sg, this.#networked);
+    this.error = r.success ? '' : (r.error ?? '');
+    await this.suggest();
+    this.suggestionStatus = r.success ? `✔ Done: ${r.description}${r.deferred ? ' (answer the re-roll: the planned positions are placed once the move begins)' : ''}` : `✘ ${r.error ?? 'refused'}`;
+    this.render();
+    this.opts.onChange?.();
+    return r.success;
+  }
+
+  /** AISuggestionBoardOverlay.summary(): what the overlay draws (actors, targets, moves, goal, the hovered option's preview). */
+  suggestionOverlay(): ReturnType<typeof overlaySummary> & { preview: string; preview_unit: string } {
+    const d = this.suggestion?.decision ?? {};
+    const pv = this.#aiHover ? previewOf(this.state, d, this.#aiHover.ri, this.#aiHover.ci) : null;
+    return { ...overlaySummary(this.state, d), preview: pv?.label ?? '', preview_unit: pv?.unitId ?? '' };
+  }
+
+  /** The card's breakdown (build_breakdown): `text` = Godot's breakdown_text; everything = true gives full_text (Copy). */
+  suggestionBreakdown(everything = false): ReturnType<typeof buildBreakdown> | null {
+    return this.suggestion ? buildBreakdown(this.suggestion.decision, this.suggestion.meta, this.#aiExpanded, everything) : null;
+  }
+
+  /** AISuggestionBreakdownPanel._cycle_order (the ◀ / ▶ unit order). */
+  get suggestionCycle(): readonly string[] {
+    return this.#cycle;
+  }
+
+  /** toggle_section(key) — the card's links: "dev", "notes_closed", "opt:R:I"; "unit:<id>" asks for that unit's plan. */
+  suggestionLink(key: string): void {
+    if (key.startsWith('unit:')) {
+      void this.suggest(key.slice(5));
+      return;
+    }
+    if (this.#aiExpanded.has(key)) this.#aiExpanded.delete(key);
+    else this.#aiExpanded.add(key);
+    this.render();
+  }
+
+  /** hover_option("opt:R:I") / the pointer leaving it: preview that option on the board (amber), or clear the preview. */
+  hoverSuggestionOption(key: string | null): void {
+    const m = key ? /^(?:opt:)?(\d+):(\d+)$/.exec(key) : null;
+    this.#aiHover = m ? { ri: Number(m[1]), ci: Number(m[2]) } : null;
+    this.#toolOverlays();
+  }
+
+  /** VisionMapPanel: the unit list (Off + every unit on the board), the legend and the status line. */
+  #visionPanelHtml(): string {
+    const vm = this.visionMap;
+    const sel = vm?.sourceUnitId ?? '';
+    const row = (uid: string, label: string, colour: string): string => `<li><button data-ui="vision-unit" data-unit="${esc(uid)}"${uid === sel ? ' aria-pressed="true" class="on"' : ''} style="color:${colour}">${esc(label)}</button></li>`;
+    const rows = visionMapUnits(this.state).map((r) => row(r.uid, `P${r.owner} · ${r.name}`, r.owner === 1 ? '#7fb2ff' : '#ff8f80'));
+    const status = !vm ? 'Off — pick a unit' : vm.reason !== '' ? vm.reason : `≈${Math.round(vm.seenRatio() * 100)}% of the board in this unit's sight`;
+    return `<div id="vision-map-panel"><b>👁 Vision Map</b> <button data-ui="vision-close" id="vision-close" title="Close (clears the shading)">✕</button>
+      <div class="hint">Shades every spot the chosen unit can see — any range, terrain only. Pick a unit:</div>
+      <ul id="vision-units">${row('', '— Off —', '#333')}${rows.join('')}</ul>
+      <div class="legend"><span style="background:rgba(255,107,41,0.6)">&nbsp;&nbsp;&nbsp;</span> Seen by the unit <span style="background:rgba(13,31,140,0.6)">&nbsp;&nbsp;&nbsp;</span> Hidden from the unit</div>
+      <div id="vision-status">${esc(status)}</div>
+      <small>Ray-cast from each model at ground level; shadow edges follow the terrain exactly. A base edge can still peek out from just inside a shadow.</small></div>`;
   }
 
   #unitGroup(svg: Element, unitId: string): Element | null {
@@ -2305,6 +2754,14 @@ export class BoardUI {
     out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
+    if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
+    if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
+    if (this.visionPanel) out.push(this.#visionPanelHtml());
+    if (this.datasheetUnit !== '') {
+      const view = unitCardView({ ctx: s.ctx, state: st as never, viewer: Number(st.meta?.active_player ?? 1), selectedUnitId: this.datasheetUnit }, this.datasheetUnit);
+      out.push(`<div id="datasheet-modal" class="uk-card uk-open" data-unit="${esc(this.datasheetUnit)}" role="dialog" aria-label="Datasheet" style="position:fixed;top:4vh;left:50%;transform:translateX(-50%);width:min(720px,94vw);max-height:90vh;overflow:auto;z-index:40;background:#1d1a15;color:#eee;padding:10px;border:1px solid #d49761;border-radius:6px"><button data-ui="datasheet-close" id="datasheet-close" style="float:right" title="Close (Esc)">✕</button>${unitCardHtml(view, { datasheet: true })}</div>`);
+    }
+    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, this.#aiDriver ? canAcceptSuggestion(this.#aiDriver, this.suggestion, this.#networked) : { ok: false, reason: '' }, this.suggestionStatus, this.#cycle, this.#aiExpanded));
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;
@@ -2401,6 +2858,10 @@ export class BoardUI {
     const escape = w || !prompts ? '' : this.#escapeHtml(av);
     if (escape) out.push(escape);
 
+    // Marked for Death: the opponent's Alpha targets, then the drawer's Gamma (MarkedForDeathDialog)
+    const mfd = w || !prompts ? '' : this.#mfdHtml();
+    if (mfd) out.push(mfd);
+
     // the defender's saves, allocated by hand (AllocationGroupOverlay) — the seat that owes them
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
     if (manual) out.push(manual);
@@ -2479,6 +2940,25 @@ export class BoardUI {
           }
         }
       }
+      // FIGHT pile in / consolidate: pick the models that move (Box select / Select all; Shift-drag on a keyboard)
+      if (av.phase === F.Phase.FIGHT && this.selected) {
+        const fu = F.actingUnit(st, this.selected);
+        const fk = this.#dragKind(fu);
+        const fm = this.#move;
+        if (this.#fightDraft && fm && fm.spec.unitId === fu) {
+          const v = fm.spec.validate(fm.draft);
+          const moved = Object.keys(fm.draft).length;
+          const verb = fm.spec.kind === 'pile_in' ? 'Pile In' : 'Consolidate';
+          const n = this.groupUnit === fu ? this.group.size : 0;
+          out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (or Shift-drag one; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
+            + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${moved && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
+            + `<button data-ui="fight-draft-confirm" id="fight-draft-confirm"${v.valid && moved ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="fight-draft-reset" id="fight-draft-reset"${moved ? '' : ' disabled'}>Reset</button> <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="fight-draft-cancel" id="fight-draft-cancel">Cancel</button></div>`);
+        } else if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {
+          const n = this.groupUnit === fu ? this.group.size : 0;
+          const verb = fk === 'PILE_IN' ? 'pile in' : 'consolidate';
+          out.push(`<div id="group-select" data-unit="${esc(fu)}" data-kind="${fk}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again and drag a picked one' : n ? `${n} selected — drag one to ${verb} just them` : `drag the unit to ${verb} every model, or Pick models (Shift-drag moves one)`} <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''} <button data-ui="fight-draft" data-unit="${esc(fu)}" id="fight-draft-start" title="Place each model where it goes (models may move by different amounts), then Confirm">Move models one by one</button></div>`);
+        }
+      }
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
       if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {
         const ri = this.#unitActions(this.selected).some((a) => a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT');
@@ -2530,6 +3010,7 @@ export class BoardUI {
       const v = this.last.verdict;
       out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
     }
+    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`).join('')}</div>`);
     if (this.dice.length) {
       out.push('<div id="dice"><b>Dice &amp; results</b>');
       for (const d of this.dice.slice(0, 4)) {
@@ -2577,4 +3058,11 @@ function secondaryObjective(sec: string): string {
 /** A window option's secondary choice (context.secondary_id: a unit, an objective, …). */
 function secondaryOf(o: PromptOption): string {
   return String((o.action as Dict | undefined)?.context?.secondary_id ?? '');
+}
+
+/** The drag kinds a model selection applies to: MOVEMENT moves; FIGHT pile-in / consolidation moves. */
+function groupKind(phase: number, kind: DragKind | null | undefined): boolean {
+  if (phase === F.Phase.MOVEMENT) return kind === 'move';
+  if (phase === F.Phase.FIGHT) return kind === 'PILE_IN' || kind === 'CONSOLIDATE';
+  return false;
 }

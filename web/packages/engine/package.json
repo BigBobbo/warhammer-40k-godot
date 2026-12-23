@@ -19,6 +19,7 @@
     "./phases/fight": "./src/phases/fight/index.ts",
     "./phases/scoring": "./src/phases/scoring/index.ts",
     "./replay": "./src/replay/index.ts",
+    "./replay/warm-entry": "./src/replay/warm-entry.ts",
     "./replay/node-data": "./src/replay/node-data.ts",
     "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
