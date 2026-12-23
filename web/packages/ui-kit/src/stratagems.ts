@@ -11,6 +11,9 @@ import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './
 import type { Dict, Panel, UiEvents, UiModel } from './model.ts';
 import { rapidIngressEligible, rapidIngressUse } from './forms.ts';
 
+/** The panel's Use click (ui only): the HUD turns it into Godot's prompt chain or the use (stratagem-panel.ts). */
+export const PANEL_USE = '__UI_STRATAGEM_PANEL__';
+
 export interface StratagemRow {
   id: string;
   name: string;
@@ -121,7 +124,8 @@ export function stratagemListHtml(v: StratagemListView): { html: string; actions
     .map(
       (g) => `<section class="uk-strat-group"><h4>${g.name}</h4><ul class="uk-strat-list">${g.rows
         .map((r) => {
-          const i = acts.push(r.action ?? { type: 'USE_STRATAGEM', stratagem_id: r.id, target_unit_id: r.targetUnitId, player: v.player });
+          // Use: Main._on_stratagem_panel_use_requested routes the click (stratagem-panel.ts; the HUD runs the route).
+          const i = acts.push(r.action ?? { type: PANEL_USE, stratagem_id: r.id, player: v.player });
           return `<li class="uk-strat${r.canUse ? ' uk-eligible' : ''}" data-uk-strat="${esc(r.id)}"><div class="uk-strat-main"><span class="uk-strat-name">${esc(r.name)}</span> <span class="uk-cp">${r.cost} CP</span></div><div class="uk-strat-status${r.canUse ? ' uk-good' : ''}">${esc(r.reason)}</div>${r.when || r.effect ? `<details class="uk-tiny"><summary>Details</summary>${r.when ? `<p><b>When:</b> ${esc(r.when)}</p>` : ''}${r.effect ? `<p><b>Effect:</b> ${esc(r.effect)}</p>` : ''}</details>` : ''}${actionButton(i, 'Use', { cls: 'uk-primary', disabled: !r.canUse || v.cp < r.cost })}</li>`;
         })
         .join('')}</ul></section>`,

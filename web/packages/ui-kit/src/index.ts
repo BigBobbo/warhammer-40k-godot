@@ -4,6 +4,7 @@ export * from './model.ts';
 export * from './unit-card.ts';
 export * from './log.ts';
 export * from './stratagems.ts';
+export * from './stratagem-panel.ts';
 export * from './secondaries.ts';
 export * from './phase-bar.ts';
 export * from './dialogs.ts';
