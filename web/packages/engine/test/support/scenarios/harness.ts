@@ -21,6 +21,7 @@ import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts'
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
+import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
@@ -37,6 +38,7 @@ import { logText } from '../../../src/engine/index.ts';
 import type { Logger, LogMessage } from '../../../src/engine/index.ts';
 import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
 import { SeedSource } from '../../../src/rng/seeds.ts';
+import { GodotRng } from '../../../src/rng/pcg32.ts';
 import { loadSave } from '../../../src/state/serializer.ts';
 import { nodeGzipCodec } from '../../../src/state/node-codec.ts';
 import { registerCodexModules } from '../../../src/codex/register.ts';
@@ -67,7 +69,9 @@ import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
 import type { TargetingDeps } from '../../../src/rules/targeting.ts';
-import { createAttackEnv } from '../../../src/attack/env.ts';
+import { createAttackEnv, profileOf } from '../../../src/attack/env.ts';
+import { resolveMeleeAssignmentHits } from '../../../src/attack/melee.ts';
+import { resolveShoot } from '../../../src/attack/ranged.ts';
 import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
@@ -861,6 +865,18 @@ export class ScenarioRun {
     const variant = rest.length > uid.length ? rest.slice(uid.length + 1) : '';
     const action: Dict = { type: 'USE_REACTIVE_STRATAGEM', stratagem_id: sid, target_unit_id: uid, player: 3 - Number(this.state.meta.active_player) };
     if (variant !== '') action.context = { variant_id: variant };
+    // A folded-in offer whose target has a secondary pick (GROT SHIELDS' shielded unit): ShootingController.
+    // _on_reactive_stratagem_selected_with_context (ShootingController.gd:3726-3745) opens the same
+    // StratagemTargetDialog / StratagemChoiceDialog as window mode and sends the action with context.secondary_id
+    // only after the Pick_ / Choice_ click (Z1).
+    const offer = this.reactiveCards.map((c) => (c.offer ?? null) as Dict | null).find((o) => o !== null && String(o.stratagem_id ?? '') === sid);
+    const target = ((offer?.targets ?? []) as Dict[]).find((t) => String(t.unit_id ?? '') === uid);
+    const sec = target?.secondary;
+    const options = sec && typeof sec === 'object' ? ((sec.options ?? []) as Dict[]).map((x) => String(x.id ?? '')) : [];
+    if (options.length > 0) {
+      this.pendingSecondary = { action, options };
+      return { status: 'pass' };
+    }
     return this.windowDispatch(action, `reactive StratagemDialog ${button}`);
   }
 
@@ -1160,6 +1176,12 @@ export class ScenarioRun {
         if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_ork11e_greedy_disembark_payload') {
           return ork11eGreedyDisembarkPayload(run.ctx, run.state, String(a[0]), ((a[1] ?? []) as unknown[]).map(String), String(a[2]), Number(a[3]));
         }
+        // ShootingPhase._compute_engagement_flags() (ShootingPhase.gd:470): flags.in_engagement written on the live state
+        // (Y4, src/phases/shooting/index.ts computeShootingEngagementFlags; Z1's ork11e scenario cuts).
+        if (Number(run.state.meta.phase) === Phase.SHOOTING && n === '_compute_engagement_flags') {
+          computeShootingEngagementFlags(run.ctx, run.state);
+          return null;
+        }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
         // FormationsPhase._get_declared_reserves_points / _count (Y2, src/phases/setup/formations.ts)
@@ -1269,9 +1291,58 @@ export class ScenarioRun {
     };
     /** The engine's TargetingDeps (the attack env's, as ShootingPhase uses) over `board`. */
     const targetingDeps = (board: Dict): TargetingDeps => createAttackEnv(run.ctx, board, loadoutOf(run.ctx)).targeting;
+    // RulesEngine.RNGService (RulesEngine.gd:550-592; Z1): RNGService.new(seed) is new GodotRng(seed) for a seed >= 0,
+    // else the test-mode / fresh factory (ctx.seeds.make(): hash([test_mode_seed, ++counter]) as Godot's _init).
+    const rngOf = new WeakMap<object, GodotRng>();
+    const rngHost = (g: GodotRng): HostObject => {
+      const inner: HostObject = {
+        __host: 'RandomNumberGenerator',
+        getMember: (n) => {
+          if (n === 'seed') return Number(g.seed);
+          throw new UnsupportedScript(`RandomNumberGenerator.${n}`);
+        },
+        callMethod: (n, a) => {
+          if (n === 'randi_range') return g.randiRange(Number(a[0]), Number(a[1]));
+          throw new UnsupportedScript(`RandomNumberGenerator.${n}()`);
+        },
+      };
+      const h: HostObject = {
+        __host: 'RNGService',
+        getMember: (n) => {
+          if (n === 'rng') return inner;
+          throw new UnsupportedScript(`RNGService.${n}`);
+        },
+        callMethod: (n, a) => {
+          if (n === 'roll_d6') return g.rollD6(Number(a[0]));
+          throw new UnsupportedScript(`RNGService.${n}()`);
+        },
+      };
+      rngOf.set(h, g);
+      return h;
+    };
+    const rngClass: HostObject = {
+      __host: 'RNGService(class)',
+      getMember: (n) => {
+        if (n === 'test_mode_seed') return run.ctx.seeds.testModeSeed === null ? -1 : Number(run.ctx.seeds.testModeSeed);
+        throw new UnsupportedScript(`RNGService.${n}`);
+      },
+      callMethod: (n, a) => {
+        if (n !== 'new') throw new UnsupportedScript(`RNGService.${n}()`);
+        const seed = a.length > 0 ? Number(a[0]) : -1;
+        return rngHost(seed >= 0 ? new GodotRng(seed) : (run.ctx.seeds.make() as GodotRng));
+      },
+    };
+    const diceOf = (v: unknown): GodotRng => {
+      const g = v !== null && typeof v === 'object' ? rngOf.get(v) : undefined;
+      if (g === undefined) throw new UnsupportedScript('RulesEngine: the rng argument is not an RNGService');
+      return g;
+    };
     const rules: HostObject = {
       __host: 'RulesEngine',
-      getMember: (n) => { throw new UnsupportedScript(`RulesEngine.${n}`); },
+      getMember: (n) => {
+        if (n === 'RNGService') return rngClass;
+        throw new UnsupportedScript(`RulesEngine.${n}`);
+      },
       callMethod: (n, a) => {
         if (n === 'is_unit_engaged') return isUnitEngaged(String(a[0]), (a[1] ?? run.state) as Dict);
         // RulesEngine.is_attached_character (:4285) / is_attached_unit_engaged (:18504)
@@ -1302,6 +1373,23 @@ export class ScenarioRun {
         if (n === 'get_eligible_shooter_models') return getEligibleShooterModels(String(a[0]), String(a[1]), String(a[2]), a[3] as Dict, targetingDeps(a[3] as Dict));
         if (n === 'get_unit_weapons') return getUnitWeapons(String(a[0]), (a[1] && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict, loadoutOf(run.ctx));
         if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
+        // RulesEngine.get_weapon_profile(weapon_id, board) (src/weapons/catalog.ts via the attack env's tables).
+        if (n === 'get_weapon_profile') {
+          const board = (a[1] && typeof a[1] === 'object' && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict;
+          return structuredClone(profileOf(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), String(a[0]), board));
+        }
+        // RulesEngine.get_test_seed (:646): RNGService.test_mode_seed (-1 when unset).
+        if (n === 'get_test_seed') return run.ctx.seeds.testModeSeed === null ? -1 : Number(run.ctx.seeds.testModeSeed);
+        // RulesEngine._resolve_melee_assignment_hits(assignment, actor_unit_id, board, rng) / resolve_shoot(action, board, rng)
+        // (src/attack/melee.ts, src/attack/ranged.ts), over the board the snippet passes and its RNGService (Z1).
+        if (n === '_resolve_melee_assignment_hits') {
+          const board = a[2] as Dict;
+          return resolveMeleeAssignmentHits(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), a[0] as Dict, String(a[1]), board, diceOf(a[3]));
+        }
+        if (n === 'resolve_shoot') {
+          const board = a[1] as Dict;
+          return resolveShoot(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), a[0] as Dict, board, diceOf(a[2]));
+        }
         if (n === 'set_test_seed') {
           const s = Number(a[0]);
           run.ctx.seeds.testModeSeed = s >= 0 ? BigInt(s) : null;
