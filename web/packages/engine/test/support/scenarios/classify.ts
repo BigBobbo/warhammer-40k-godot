@@ -32,12 +32,14 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
-  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control']),
+  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc']),
+  // (Z5) EffectPrimitivesData (EffectPrimitives.gd's class_name): the effect queries (src/effects/query.ts).
+  EffectPrimitivesData: new Set(['get_effect_minus_damage', 'get_effect_worsen_ap']),
   SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck']),
   AIDecisionMaker: new Set(['_compute_charge_move']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
   // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
-  DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
+  DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path', 'get_log_file_path']),
   FileAccess: new Set(['open', 'READ']),
   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
   AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset']),

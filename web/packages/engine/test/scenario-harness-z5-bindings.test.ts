@@ -89,3 +89,25 @@ for (const id of ['ork11e_ab_thatll_learn_ya', 'ork11e_breakin_heads', 'ork11e_m
     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
   });
 }
+
+// Block 4 (SM / SW): the Space Marines / Space Wolves codex modules as the sm11e_ / sw11e_ scripts load them (directly
+// or through a helper's codex() / common() / det()), the m3b helper's mods / charge, EffectPrimitivesData, MissionManager
+// model_oc / refresh_objective_control_display, RulesEngine get_unit_fnp / _get_model_effective_invuln /
+// has_effect_precision_melee, DebugLogger.get_log_file_path. These rows run whole here; each checks the codex answers
+// against the Godot scenario's own expectations.
+test('SM / SW helper and module scripts classify as engine steps', () => {
+  for (const [id, i] of [['sm11e_umbral_evasion', 27], ['sm11e_relentless_assault', 25], ['sm11e_det_walking_fortress', 19], ['sw11e_eye_of_the_pack', 25], ['sm11e_stand_unyielding', 23], ['sm11e_tactical_dreadnought_fortitude', 39], ['sm11e_for_the_emperor', 17], ['sm11e_det_gauntlet', 43]] as const) {
+    assert.equal(cls(id, i).cls, 'engine', `${id} step ${i}`);
+  }
+});
+
+for (const id of ['sm11e_annihilating_force_linebreaker', 'sm11e_annihilating_force_siege', 'sm11e_armour_of_contempt_devastator_brethren', 'sm11e_det_codex_fire_patterns', 'sm11e_det_gauntlet', 'sm11e_det_stormlance', 'sm11e_det_walking_fortress', 'sm11e_det_wrath_of_the_chapter', 'sm11e_domination_fire', 'sm11e_enh_narthecis_gauntlet', 'sm11e_enh_tactical_insight', 'sm11e_for_the_emperor', 'sm11e_for_the_emperor_opponent', 'sm11e_gene_wrought_might', 'sm11e_headhunter_doctrine', 'sm11e_hurtling_targets', 'sm11e_merciless_veterans', 'sm11e_mercy_is_weakness', 'sm11e_might_of_the_machine_spirit', 'sm11e_purgation_push', 'sm11e_relentless_assault', 'sm11e_relentless_assault_tacticus_attack_force', 'sm11e_stand_unyielding', 'sm11e_storm_and_secure', 'sm11e_storm_of_fire', 'sm11e_umbral_evasion', 'sw11e_ab_command_cards', 'sw11e_ab_wargear_shields', 'sw11e_ar_curse_of_the_wulfen', 'sw11e_ar_transhuman_strategist', 'sw11e_birth_of_a_saga', 'sw11e_enh_howlmaw', 'sw11e_enh_preyslayer', 'sw11e_eye_of_the_pack', 'sm11e_ab_c_movement_cards']) {
+  test(`${id}: plays with no cut`, () => {
+    const sc = scenario(id);
+    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+    assert.equal(c.status, 'converted', `${id}: ${c.status}`);
+    const r = runConverted(c);
+    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+  });
+}

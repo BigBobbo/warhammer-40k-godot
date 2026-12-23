@@ -78,6 +78,10 @@ import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
 import { checkObjectiveControl, newControlWork } from '../../../src/missions/control.ts';
+import { modelOc } from '../../../src/missions/oc.ts';
+import { getEffectMinusDamage, getEffectWorsenAp, hasEffectPrecisionMelee } from '../../../src/effects/query.ts';
+import { getUnitFnp } from '../../../src/damage/fnp.ts';
+import { getModelEffectiveInvuln } from '../../../src/rules/model-stats.ts';
 import { stateTerrainPieces } from '../../../src/missions/util.ts';
 import { embarkUnit } from '../../../src/rules/transports.ts';
 import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
@@ -297,6 +301,20 @@ function diceTrayLabel(db: Dict): string {
     case 'heroic_intervention_charge_roll': return 'Heroic Intervention Charge (2D6)';
   }
   return t === '' ? cap(context) : `${cap(context)} (need ${t})`;
+}
+
+/** EffectPrimitivesData (EffectPrimitives.gd's class_name; Z5): get_effect_minus_damage / get_effect_worsen_ap(unit) with the codex grants (src/effects/query.ts). */
+function effectPrimitivesDataHost(run: ScenarioRun): HostObject {
+  return {
+    __host: 'EffectPrimitivesData',
+    getMember: (n: string) => { throw new UnsupportedScript(`EffectPrimitivesData.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      const env = { ctx: run.ctx, state: run.state as Dict };
+      if (n === 'get_effect_minus_damage') return getEffectMinusDamage((a[0] ?? {}) as Dict, env);
+      if (n === 'get_effect_worsen_ap') return getEffectWorsenAp((a[0] ?? {}) as Dict, env);
+      throw new UnsupportedScript(`EffectPrimitivesData.${n}()`);
+    },
+  };
 }
 
 function engineMetaHost(): HostObject {
@@ -3500,6 +3518,11 @@ export class ScenarioRun {
         // RulesEngine.ork11e_glowin_dakka_ap_bonus(actor, target, board) (:10648; Z1, src/attack/faction.ts)
         if (n === 'ork11e_glowin_dakka_ap_bonus') return ork11eGlowinDakkaApBonus(a[0] as Dict, a[1] as Dict, (a[2] ?? {}) as Dict);
         if (n === 'ork11e_ab_mods') return ork11eAbMods({ ctx: run.ctx, state: run.state }, a[0] as Dict, a[1] as Dict, a[2] as Dict, a[3] === true, (a[4] ?? run.state) as Dict, (a[5] ?? []) as unknown[]);
+        // (Z5) RulesEngine.get_unit_fnp(unit) (:16699, src/damage/fnp.ts), _get_model_effective_invuln(model, unit, default)
+        // (:7659, src/rules/model-stats.ts), has_effect_precision_melee(unit) (:9628 -> EffectPrimitivesData, src/effects/query.ts).
+        if (n === 'get_unit_fnp') return getUnitFnp((a[0] ?? {}) as Dict, { ctx: run.ctx, state: run.state as Dict });
+        if (n === '_get_model_effective_invuln') return getModelEffectiveInvuln((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, Math.trunc(Number(a[2] ?? 0)));
+        if (n === 'has_effect_precision_melee') return hasEffectPrecisionMelee((a[0] ?? {}) as Dict);
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
       },
     };
@@ -3690,6 +3713,13 @@ export class ScenarioRun {
           mmCheckAllObjectives(run.ctx, run.state, a.length > 0 ? Boolean(a[0]) : true);
           return null;
         }
+        // (Z5) refresh_objective_control_display() is check_all_objectives(false) (MM:404); model_oc(unit, model) (MM:659,
+        // src/missions/oc.ts modelOc).
+        if (n === 'refresh_objective_control_display') {
+          mmCheckAllObjectives(run.ctx, run.state, false);
+          return null;
+        }
+        if (n === 'model_oc') return modelOc((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, run.ctx, run.state as Dict);
         throw new UnsupportedScript(`MissionManager.${n}()`);
       },
     };
@@ -3755,6 +3785,8 @@ export class ScenarioRun {
       callMethod: (n) => {
         if (n === '_flush_buffer') return null;
         if (n === 'get_real_log_file_path') return LOG_PATH;
+        // (Z5) get_log_file_path: log_file_path, the user:// path get_real_log_file_path globalizes (DebugLogger.gd:271).
+        if (n === 'get_log_file_path') return LOG_PATH;
         throw new UnsupportedScript(`DebugLogger.${n}()`);
       },
     };
@@ -3785,7 +3817,7 @@ export class ScenarioRun {
         return file;
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run) };
   }
 
   /** Run one step. */
