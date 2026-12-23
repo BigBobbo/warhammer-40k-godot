@@ -131,10 +131,10 @@
 
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
-| 95 | Damage flash (DamageFeedbackVisual.gd:136-150) | R | missing | |
-| 96 | Floating "-N" damage number (DamageFeedbackVisual.gd:152-185) | R | missing | |
-| 97 | Death animation (DamageFeedbackVisual.gd:201-282) | R | missing | tokens vanish |
-| 98 | "DESTROYED: Unit" notice (DamageFeedbackVisual.gd:283-322) | R | missing | |
+| 95 | Damage flash (DamageFeedbackVisual.gd:136-150) | R | yes | parity #4 (Z2) |
+| 96 | Floating "-N" damage number (DamageFeedbackVisual.gd:152-185) | R | yes | parity #4 (Z2) |
+| 97 | Death animation (DamageFeedbackVisual.gd:201-282) | R | partial | parity #4: ring, flash, debris, skull; the Kenney explosion flipbook not ported |
+| 98 | "DESTROYED: Unit" notice (DamageFeedbackVisual.gd:283-322) | R | yes | parity #4 (Z2) |
 | 99 | Attack context: attacker red / defender gold + arrow (AttackContextVisual.gd:58-78) | R | missing | |
 | 100 | Casualty-pick highlights (WoundAllocationBoardHighlights.gd:62-100) | S | partial | save-picks rings |
 | 102 | Battle-shock roll-call rings (CommandController.gd:1299-1344) | S | missing | |

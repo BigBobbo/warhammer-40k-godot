@@ -42,6 +42,8 @@ import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
+import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
+import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -236,6 +238,10 @@ export class BoardUI {
   #av: AvailableActions | null = null;
   /** the primary coherency markers last drawn (a new set pans to them) */
   #coherencyKey = '';
+  /** DamageFeedbackVisual (parity #4): the effects playing, the models they were diffed against, the expiry timer */
+  fx: DamageFx[] = [];
+  #fxSnap: FxSnapshot | null = null;
+  #fxTimer: ReturnType<typeof setTimeout> | null = null;
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -313,6 +319,9 @@ export class BoardUI {
   /** Swap the session (new game, loaded save) and reset the UI state. */
   setSession(session: BoardSession): void {
     this.opts.session = session;
+    // another game: nothing to diff against yet
+    this.fx = [];
+    this.#fxSnap = null;
     this.selected = '';
     this.chosen.clear();
     this.fight = null;
@@ -2514,6 +2523,21 @@ export class BoardUI {
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
+    svg.querySelector('g.damage-feedback')?.remove();
+    // DamageFeedbackVisual: a new state (a dispatch, a room result) is diffed against the last one for hits / kills
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (rebuild) {
+      const snap = fxSnapshot(this.state);
+      if (this.#fxSnap) this.fx = [...liveFx(this.fx, now), ...damageFx(this.#fxSnap, snap, now)];
+      this.#fxSnap = snap;
+    }
+    this.fx = liveFx(this.fx, now);
+    if (this.fx.length > 0 && this.#fxTimer === null) {
+      this.#fxTimer = setTimeout(() => {
+        this.#fxTimer = null;
+        this.#toolOverlays();
+      }, 500);
+    }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2540,7 +2564,7 @@ export class BoardUI {
       // ...and pans to the worst offender(s): a flashing ring is no help off-screen
       if (cohKey !== '') queueMicrotask(() => this.reveal([...new Set(coh.filter((k) => k.primary).map((k) => k.unitId))]));
     }
-    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + damageFeedbackSvg(this.fx, now) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
