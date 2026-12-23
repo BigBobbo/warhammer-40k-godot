@@ -321,7 +321,7 @@ export class AiDriver implements ScoutDriver {
     // right after each action and on phase entry, so it has stamped before the AI's next evaluate
     // reads the board (idempotent; also run before every submit).
     this.o.beforeSubmit?.(this.state);
-    if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return this.#rollOffDialogStep();
+    if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return 'idle';
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
@@ -370,28 +370,6 @@ export class AiDriver implements ScoutDriver {
       return 'acted';
     }
     return this.#executeNextAction(acting);
-  }
-
-  /**
-   * A roll-off with a human seat (AIPlayer._ai_suppressed_for_roll_off: the AI stays out). In Godot
-   * the HUMAN's RollOffDialog then dispatches the steps stamped with an AI seat: the roll when the
-   * AI is the active player, the AI winner's deploy-order choice ("second", Main.gd:10703-10708
-   * _on_roll_off_acknowledged) and CONFIRM_FIRST_TURN. A web room takes a seat's actions only from
-   * that seat, so the AI seat sends exactly those dialog actions itself (the same actions; the
-   * human's UI shows the result instead of a Continue click). Anything stamped with a human seat
-   * stays the human's.
-   */
-  #rollOffDialogStep(): StepOutcome {
-    const available = this.available();
-    const own = (a: Dict): boolean => this.isAi(gdInt(get(a, 'player', 0)));
-    const choice = available.find((a) => get(a, 'type', '') === 'CHOOSE_DEPLOYMENT' && get(a, 'choice', '') === 'second' && own(a));
-    const step = choice ?? available.find((a) => ['ROLL_OFF_DEPLOYMENT', 'ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN'].includes(String(get(a, 'type', ''))) && own(a));
-    if (step === undefined) return 'idle';
-    const action: Dict = { type: step.type, player: gdInt(step.player) };
-    if (choice !== undefined) action.choice = 'second';
-    this.c.log(`AIPlayer: roll-off with a human seat — P${action.player} ${String(action.type)}${choice !== undefined ? ' (deploys second, Attacker)' : ''} (RollOffDialog's dispatch for the AI)`);
-    const r = this.submit(action);
-    return r.success ? 'acted' : 'idle';
   }
 
   /** AI-01 case 1: a pending BasePhase stratagem window owned by an AI seat. */
