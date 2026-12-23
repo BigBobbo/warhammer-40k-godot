@@ -37,7 +37,7 @@ export interface SegmentEntry {
   aiWindowDecisionCursor?: number;
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'uiEffectsAtHashPoint' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -280,6 +280,7 @@ function rebuildByCompletion(source: ReplaySource, L: number, prevStep: number, 
   const atHash = opts.atHashPoint;
   const warmOpts: ReplayOptions = {
     beforeAction: opts.beforeAction,
+    uiEffectsAtHashPoint: opts.uiEffectsAtHashPoint,
     checkExtendedHash: opts.checkExtendedHash,
     atHashPoint: (s: State, st: ReplayStep) => {
       atHash?.(s, st);
@@ -375,6 +376,7 @@ function rebuildFromAfterEntry(source: ReplaySource, L: number, prevStep: number
       const atHash = opts.atHashPoint;
       const warmOpts: ReplayOptions = {
         beforeAction: opts.beforeAction,
+        uiEffectsAtHashPoint: opts.uiEffectsAtHashPoint,
         checkExtendedHash: opts.checkExtendedHash,
         atHashPoint: (s: State, st: ReplayStep) => {
           atHash?.(s, st);
