@@ -95,10 +95,15 @@ function choose(state: State, key: string, dialog: string, title: string, body: 
   return { key: `codex:cus:${key}:${player}`, dialog, variant: 'choose', player, title, body, options };
 }
 
+/** A Custodes window card: the codex's abilities / ka'tah (cus11e_*) or a detachment stratagem (faction_ac_*). */
+export const isCustodesCard = (stratagemId: string): boolean => stratagemId.startsWith('cus11e_') || stratagemId.startsWith('faction_ac_');
+
 export const CUSTODES_PROMPTS: CodexPrompts = {
   faction: 'Adeptus Custodes',
   // cus11e_* cards with a secondary pick (Huntress' Eye, Sword of the Throne, High King of Fenris, Howlmaw, …).
-  offerOptions: (a) => (String(a.offer.stratagem_id ?? '').startsWith('cus11e_') ? secondaryOptions(a) : null),
+  // Custodes cards (cus11e_* abilities / ka'tah, faction_ac_* detachment stratagems such as IMPENETRABLE BASTION) expand
+  // their secondary pick (Main._on_window_stratagem_selected, Main.gd:16420-16446).
+  offerOptions: (a) => (isCustodesCard(String(a.offer.stratagem_id ?? '')) ? secondaryOptions(a) : null),
   consumes: [UNLEASH, SWEEPING, DECLINE_SWEEPING],
   phaseRequests(_ctx, state, offers) {
     const out: DecisionRequest[] = [];

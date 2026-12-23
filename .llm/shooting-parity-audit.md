@@ -16,8 +16,8 @@ Summary:
 
 | area | rows | ported+tested | gaps fixed in this audit | remaining engine gaps | UI gaps | AI gaps |
 |---|---|---|---|---|---|---|
-| actions | 34 | 34 | 1 (START_ACTION wired) | 0 | 6 rows (→ Z2) | 0 |
-| sub-steps / prompts / signals | 17 | 17 | 0 | 0 | 1 row (→ Z2) | 0 |
+| actions | 34 | 34 | 1 (START_ACTION wired) | 0 | 0 (U1 never a gap; U2 fixed: board dock) | 0 |
+| sub-steps / prompts / signals | 17 | 17 | 0 | 0 | 0 (U2 fixed) | 0 |
 | windows | 5 | 5 | 0 | 0 | 0 | 0 |
 | weapon keywords / abilities | 26 | 26 | 0 | 0 | 0 | 0 |
 | codex shooting hooks (Orks / Custodes) | 15 | 15 | 2 (Here Be Loot, Bash and Grab) | 0 | 0 | 0 |
@@ -26,7 +26,7 @@ Totals:
 - **Engine gaps:** 0 remaining; 3 fixed here.
   - START_ACTION wired to Y1's ActionsManager.
   - Here Be Loot / Bash and Grab ported against a Godot golden.
-- **UI gaps:** 7 rows in 3 items (U1-U3 below), sent to Z2. U4 (Start Action) turned out to be covered: board flows.shootingActionButtons renders it.
+- **UI gaps:** none open. U1 and U4 were already covered by the board (audit errors, corrected). U2 is fixed (board staged dock + ui-kit re-roll dice, e2e desktop + phone). U3 is Z2's and is e2e'd.
 - **AI gaps:** 0. Every action Godot's AI uses in SHOOTING, the TS AI uses too.
 
 Mission-action 10e paths stay UnportedRuleError by design. BURN / RITUAL / TERRAFORM call MissionManager functions that do not exist in Godot (GODOT DEFECT actions-11e #1, Y4-10).
@@ -41,7 +41,7 @@ Column key:
 |---|---|---|---|---|---|
 | SELECT_SHOOTER | ported | shooting-segments (180/180 SHOOTING segments exact), shooting-gut-ports | yes | button | yes / yes |
 | ASSIGN_TARGET | ported | shooting-gut-ports, preview-shooting, targeting goldens | Godot UI | board quick-assign (flows.shootingAssignActions) | — / — |
-| CLEAR_ASSIGNMENT | ported | shooting-gut-ports | Godot UI | **missing** (UI gap U1) | — / — |
+| CLEAR_ASSIGNMENT | ported | shooting-gut-ports | Godot UI | board weapon-tree ✕ per weapon (interact.ts `clear-weapon`), e2e'd (board e2e "the row's ✕: CLEAR_ASSIGNMENT") | — / — |
 | CLEAR_ALL_ASSIGNMENTS | ported | shooting-gut-ports | yes | button | — / — |
 | CONFIRM_TARGETS | ported | shooting-gut-ports, shooting-reactive-cold | yes | button | yes / yes |
 | RESOLVE_SHOOTING | ported | shooting-gut-ports, shooting-single-miss | yes | button | yes / yes |
@@ -49,10 +49,10 @@ Column key:
 | CANCEL_WEAPON_ORDER | ported | shooting-gut-ports | Godot UI | ui-kit weapon-order dialog | — / — |
 | CONTINUE_SEQUENCE | ported | shooting-gut-ports | yes | button + board sequence prompt | yes / yes |
 | COMPLETE_SHOOTING_FOR_UNIT | ported (single-weapon miss now offered: Y4-14) | shooting-single-miss, shooting-gut-ports | yes | button + board / ui-kit prompt | yes / yes |
-| CONTINUE_TO_WOUNDS | ported (staged) | shooting-gut-ports (staged progression) | Godot UI | **missing** (UI gap U2) | — / — |
-| CONTINUE_TO_SAVES | ported (staged) | shooting-gut-ports | Godot UI | **missing** (UI gap U2) | — / — |
-| USE_SHOOTING_REROLL | ported (staged Command Re-roll) | shooting-gut-ports (staged re-roll) | Godot UI | **missing** (UI gap U2) | — / — |
-| FAST_FINISH_SHOOTING | ported (staged) | covered through the staged sequence tests; no direct test | Godot UI | **missing** (UI gap U2) | — / — |
+| CONTINUE_TO_WOUNDS | ported (staged) | shooting-gut-ports (staged progression) | Godot UI | board `#shoot-stage` dock (flows.shootingStagePause) + ui-kit prompt; e2e `--only staged` (U2, fixed) | — / — |
+| CONTINUE_TO_SAVES | ported (staged) | shooting-gut-ports | Godot UI | board `#shoot-stage` dock (flows.shootingStagePause) + ui-kit prompt; e2e `--only staged` (U2, fixed) | — / — |
+| USE_SHOOTING_REROLL | ported (staged Command Re-roll) | shooting-gut-ports (staged re-roll) | Godot UI | board `#shoot-stage` dock (flows.shootingStagePause) + ui-kit prompt; e2e `--only staged` (U2, fixed): a chip per die | — / — |
+| FAST_FINISH_SHOOTING | ported (staged) | board shooting-stage test ("Fast Roll ⏩") | Godot UI | board `#shoot-stage` dock (flows.shootingStagePause) + ui-kit prompt; e2e `--only staged` (U2, fixed) | — / — |
 | APPLY_SAVES | ported (11e allocation summary) | shooting-gut-ports, snap-human-saves | yes (defender lock) | board allocation flow (ALLOCATE_SAVES) | yes / yes |
 | ALLOCATE_SAVES (engine form) | ported | shooting-gut-ports, snap-human-saves | via decision | board + net `saves` decision | — / — |
 | SHOOT (AI atomic) | ported | 180/180 SHOOTING segments, AI parity games | no (AI) | — | yes / yes |
@@ -76,7 +76,7 @@ Column key:
 | unit_selected_for_shooting, targets_available | emitted | board computes targets itself (get_eligible_targets) |
 | weapon_order_required / weapon_order_cancelled | emitted | ui-kit weapon-order dialog |
 | next_weapon_confirmation_required (sequence + single-miss pause) | emitted; single miss now marks awaiting_confirmation | board sequence prompt (flows: sequential_pause) |
-| shooting_stage_paused (staged hits / wounds) | emitted | **missing** (U2) |
+| shooting_stage_paused (staged hits / wounds) | emitted; read back from state by ShootingPhase.stagedPauseInfo (shooting-gut-ports) | board dock / ui-kit prompt (U2, fixed) |
 | saves_required | emitted (decider) | net `saves` decision → ALLOCATE_SAVES |
 | reactive_stratagem_opportunity | emitted + paused in phase_state | ui-kit reactive prompt (Y5) |
 | dice_rolled | emitted | board dice panel |
@@ -156,7 +156,7 @@ Every row is ported, and every row except Assault, One Shot and the AI-only Psyc
 
 ## UI gaps (→ Z2)
 
-- **U1** CLEAR_ASSIGNMENT: no per-assignment "remove" on the board; only CLEAR_ALL_ASSIGNMENTS.
+- ~~U1~~ CLEAR_ASSIGNMENT: not a gap (audit error). The weapon tree's per-weapon ✕ sends it (interact.ts `clear-weapon`), and the board e2e covers it.
 - **U2** Staged resolution. A local game (seats.networked false) runs RESOLVE_WEAPON_SEQUENCE with fast_roll:false in `sequential_staged` mode. Its hit / wound pauses (signal `shooting_stage_paused`, `resolution_state.stage`) need four ShootingController-only actions, none offered by availableActions (also true in Godot):
   - CONTINUE_TO_WOUNDS
   - CONTINUE_TO_SAVES
@@ -164,6 +164,12 @@ Every row is ported, and every row except Assault, One Shot and the AI-only Psyc
   - FAST_FINISH_SHOOTING
 
   Without them a human local game stalls at the first staged pause.
+  **Fixed (Y4):** the engine has ShootingPhase.stagedPauseInfo, which reads the pause back from state with the same re-roll gate. The board panel shows Godot's resolution dock (`#shoot-stage`):
+  - the status line;
+  - Roll to Wound ▶ / Continue to Saving Throws ▶ and Fast Roll ⏩;
+  - one Command Re-roll chip per die.
+
+  While the dock is up it hides the mid-shot actions (RESOLVE_SHOOTING, CONTINUE_SEQUENCE, …). ui-kit's state-read prompt (the game app) now offers the re-roll dice. Real-click e2e, desktop + phone: `node scripts/e2e.ts --only staged`. The weapon's name is GODOT DEFECT Y4-15 (shown as an id in Godot; the board shows the datasheet name).
 - **U3** ORK11E_REACTIVE_MOVE_* (GRAB IT / GOADED / Mobile Hunter): confirm the board's draft-mode wiring is on epic-bell (net validates them).
 - ~~U4~~ START_ACTION: not a gap. The board already renders the Start Action list (flows.shootingActionButtons, which used to report the query as unported). With the wiring here it now offers 'Start Action: Hold Position' (board test/shoot-all.test.ts updated to that outcome).
 
