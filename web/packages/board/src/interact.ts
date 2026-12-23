@@ -3047,7 +3047,9 @@ export class BoardUI {
       }
       // FIGHT: attack target + weapon
       const fight = this.activeFight();
-      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected && !aad) {
+      // (not once the activation's attacks are confirmed: the engine still lists ASSIGN_ATTACKS_UI while they resolve,
+      // but Godot's FightController offers no assignment then — Z4-10)
+      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected && !aad && !fightResolving(st)) {
         out.push(`<div id="fight-targets"><b>Attack</b>: ${fight.targets.map((t) => `<button data-ui="fight-target" data-target="${esc(t)}" class="${fight.target === t ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ')}`);
         if (fight.target) {
           const ws = F.meleeWeaponIds(s.ctx, st, this.selected).filter((x) => s.validate({ type: 'ASSIGN_ATTACKS', unit_id: this.selected, target_id: fight.target, weapon_id: x.id }).valid);
@@ -3229,4 +3231,11 @@ function groupKind(phase: number, kind: DragKind | null | undefined): boolean {
   if (phase === F.Phase.MOVEMENT) return kind === 'move';
   if (phase === F.Phase.FIGHT) return kind === 'PILE_IN' || kind === 'CONSOLIDATE';
   return false;
+}
+
+/** The active fighter's attacks are confirmed and resolving (dice, staged reveal, melee saves): no assignment UI. */
+export function fightResolving(state: Dict): boolean {
+  const f = (state.phase_state?.fight ?? {}) as Dict;
+  const staged = f.staged_fight_state;
+  return (Array.isArray(f.confirmed_attacks) && f.confirmed_attacks.length > 0) || (staged !== null && typeof staged === 'object' && Object.keys(staged).length > 0) || f.awaiting_melee_saves === true;
 }

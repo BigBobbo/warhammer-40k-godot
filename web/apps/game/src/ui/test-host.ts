@@ -27,8 +27,11 @@ import { applyRoomSystemWrites, createRoomHost } from '@w40k/game-test/room-host
 import type { RoomLike } from '@w40k/game-test/room-host';
 import { katahPolicyDiffs, prepareLoadedState } from '@w40k/game-test/scenario';
 import type { Scenario } from '@w40k/game-test/scenario';
+import { cloneValue } from '@w40k/engine/core';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import type { App } from './app.ts';
 import { PlayScreen } from './play.ts';
+import { randomToken } from '../core/lobby.ts';
 import type { GameConfig } from './play.ts';
 
 type Dict = { [key: string]: unknown };
@@ -67,8 +70,12 @@ async function fetchOk(url: string): Promise<Response> {
   return r;
 }
 
-/** ?scenario=<id>: the fixture state as a new hot-seat game, then transition_to_phase. */
-async function bootScenario(app: AppInside, id: string): Promise<Scenario> {
+/**
+ * ?scenario=<id>: the fixture state as a new hot-seat game, then transition_to_phase.
+ * ?scenario=<id>&mode=host: the same state hosted online (this page is P1; the relay code and invite link are
+ * shown in the lobby panel and P2 joins from it, as for a game started from the menu).
+ */
+async function bootScenario(app: AppInside, id: string, mode: 'hotseat' | 'host' = 'hotseat'): Promise<Scenario> {
   const sc = (await (await fetchOk(`./scenarios/${encodeURIComponent(id)}.json`)).json()) as Scenario;
   const bytes = new Uint8Array(await (await fetchOk(`./fixtures/${encodeURIComponent(String(sc.fixture))}.w40ksave`)).arrayBuffer());
   const loaded = await loadSaveInBrowser(bytes);
@@ -77,21 +84,60 @@ async function bootScenario(app: AppInside, id: string): Promise<Scenario> {
   const state = loaded.state as Dict;
   prepareLoadedState(state as never, sc, tables as never);
   const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 1;
-  const cfg: GameConfig = { mode: 'hotseat', label: `scenario ${sc.id}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+  const cfg: GameConfig = { mode, label: `scenario ${sc.id}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
   const play = new PlayScreen(app.deps(), cfg, `scenario-${sc.id}-${Date.now().toString(36)}`);
   app.play = play;
-  await play.startNew(state);
+  await play.startNew(state, mode === 'host' ? { tokens: { 1: randomToken(), 2: randomToken() } } : undefined);
   const inside = play as unknown as PlayInside;
-  const room = inside.local?.room;
-  if (!room) throw new Error('scenario: the hot-seat game has no local room');
+  const room = inside.local?.room ?? inside.hosted?.room;
+  if (!room) throw new Error(`scenario: the ${mode} game has no room`);
   // ScenarioRunner's hermetic settings: ability-card offers off unless the scenario opts in
   // (scenarioContext; the app's context is built inside PlayScreen, so it is set here).
   const optIn = ['custodes_abilities', 'sw_abilities', 'sm_abilities_a', 'sm_abilities_b', 'sm_abilities_c'].some((k) => sc[k] === true);
   room.ctx.settings.offersSuppressed = !optIn;
   // ScenarioRunner._katah_policy_on_phase_changed after Main._ready entered the saved phase.
   applyRoomSystemWrites(room, 'katah_policy', katahPolicyDiffs(room.state, sc));
+  // TEST SETUP (e2e/shooting.ts): army-list edits and set-up writes a scenario names, applied as one room system
+  // result (so every seat's client gets them) before the first action. Not rules: the scenario's own set-up, as
+  // Godot's scenarios do it with execute_script (detachments + StratagemManager.load_faction_stratagems_for_player,
+  // CP, model positions).
+  const setup = testSetupChanges(room, sc.test_setup as TestSetup | undefined);
+  if (setup.length > 0) {
+    applyRoomSystemWrites(room, 'test_setup', setup);
+    app.log(`[test-host] scenario ${sc.id}: TEST SETUP ${setup.length} write(s) (${Object.keys(sc.test_setup as Dict).join(', ')})`);
+  }
   app.log(`[test-host] scenario ${sc.id}: fixture ${sc.fixture} loaded, phase ${String(room.state.meta?.phase)}`);
   return sc;
+}
+
+/** A scenario's TEST SETUP: detachments added per player (their stratagems loaded), CP set, raw set writes. */
+interface TestSetup {
+  detachments?: { [player: string]: string[] };
+  cp?: { [player: string]: number };
+  writes?: Array<{ path: string; value: unknown }>;
+}
+
+function testSetupChanges(room: RoomLike, setup: TestSetup | undefined): Array<{ op: string; path: string; value?: unknown }> {
+  if (!setup) return [];
+  const out: Array<{ op: string; path: string; value?: unknown }> = [];
+  const st = room.state as Dict;
+  const factions = (st.factions ?? {}) as { [p: string]: { detachment?: string; detachments?: string[] } };
+  if (setup.detachments) {
+    // the stratagems of the new detachments: StratagemManager.load_faction_stratagems_for_player on a copy with them
+    const probe = cloneValue(st) as Dict;
+    for (const [p, names] of Object.entries(setup.detachments)) {
+      const f = factions[p];
+      if (!f) throw new Error(`test_setup: no faction for P${p}`);
+      const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
+      const all = [...own, ...names.filter((d) => !own.includes(d))];
+      out.push({ op: 'set', path: `factions.${p}.detachments`, value: all });
+      ((probe.factions as Dict)[p] as Dict).detachments = all;
+    }
+    out.push(...(loadAllFactionStratagemsDiffs(room.ctx as never, probe as never) as Array<{ op: string; path: string; value?: unknown }>));
+  }
+  for (const [p, cp] of Object.entries(setup.cp ?? {})) out.push({ op: 'set', path: `players.${p}.cp`, value: cp });
+  for (const w of setup.writes ?? []) out.push({ op: 'set', path: w.path, value: w.value });
+  return out;
 }
 
 /** Installs window.__game over `app` (call once, instead of assigning the App). */
@@ -140,7 +186,7 @@ export function installAppTestHost(app: App, win: Window = window): GameTestApi 
   void appStarted()
     .then(async () => {
       if (id === null) return;
-      scenario = await bootScenario(a, id);
+      scenario = await bootScenario(a, id, new URLSearchParams(win.location.search).get('mode') === 'host' ? 'host' : 'hotseat');
       if (typeof scenario.transition_to_phase === 'number') host.transitionToPhase!(scenario.transition_to_phase);
       (win as unknown as { __scenario: Scenario }).__scenario = scenario;
     })
