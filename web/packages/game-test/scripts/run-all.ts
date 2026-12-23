@@ -41,15 +41,16 @@ const ROOT = resolve(REPO, '40k/tests/scenarios');
 const mdPath = resolve(arg('md', join(REPO, '.llm', 'scenario-runner-report.md')));
 const jsonPath = resolve(arg('json', join(REPO, 'web', 'test-results', 'game-test', 'scenario-runner-report.json')));
 
-type Outcome = 'pass' | 'fail' | 'blocked' | 'unsupported';
+type Outcome = 'pass' | 'fail' | 'blocked' | 'unsupported' | 'decision_cut';
 interface Row {
   file: string;
   id: string;
   /** convertScenario's status (converted / prefix / needs_ai / ui_only / out_of_scope), or why it was not converted. */
   conversion: string;
   phase: number | null;
-  /** The converted steps' outcome. */
+  /** The converted steps' outcome (decision_cut: out of the port by the user's decision; `engineOutcome` keeps what the played steps did). */
   outcome: Outcome;
+  engineOutcome?: Outcome;
   /** The browser-level gate after the steps. */
   verify: 'PASS' | 'FAIL' | '-';
   reason: string;
@@ -225,15 +226,28 @@ function controllerAction(state: Record<string, any>, detail: string): string | 
 
 const all = files(ROOT).filter((f) => !f.startsWith('goldens/') && (only === '' || f.includes(only)));
 const t0 = Date.now();
+/**
+ * Gamepad input was dropped from the port by the user's decision (coordinator, wave 8): a scenario that is
+ * about the pad (pad_*), or that is gated by a pad step (simulate_joy_*, pad_cursor_glide, InputDeviceManager),
+ * is a decision cut: neither pass nor fail, and not open work. Keyboard steps (simulate_key) are not the pad.
+ */
+const PAD_GATE = /\b(simulate_joy_\w+|pad_cursor_glide|InputDeviceManager)\b/;
+function decisionCut(r: Row): Row {
+  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason}`)) return r;
+  return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: gamepad (pad input dropped from the port by the user\'s decision)', owner: '-' };
+}
+
 const rows: Row[] = [];
-for (const f of all) rows.push(await runOne(f));
+for (const f of all) rows.push(decisionCut(await runOne(f)));
 const secs = (Date.now() - t0) / 1000;
 
 // ── agreement with the engine-side pins (Y3b: phases 6, 7, 9; non-pass pinned in expected.json) ──
 const expected = JSON.parse(readFileSync(join(SCENARIO_FIXTURES_DIR, 'expected.json'), 'utf8')) as { strict: Record<string, { outcome: string }> };
 const y3Scope = rows.filter((r) => (r.conversion === 'converted' || r.conversion === 'prefix') && [6, 7, 9].includes(r.phase ?? -1) && r.file.startsWith('sp/'));
 const y3Pass = y3Scope.filter((r) => !Object.prototype.hasOwnProperty.call(expected.strict, r.id));
-const agree = y3Scope.filter((r) => (expected.strict[r.id]?.outcome ?? 'pass') === (r.outcome === 'pass' && r.verify !== 'FAIL' ? 'pass' : r.outcome));
+// A decision cut is compared by what its played steps did (the engine pins know nothing of the decision).
+const engineOutcomeOf = (r: Row): Outcome => r.engineOutcome ?? r.outcome;
+const agree = y3Scope.filter((r) => (expected.strict[r.id]?.outcome ?? 'pass') === (engineOutcomeOf(r) === 'pass' && r.verify !== 'FAIL' ? 'pass' : engineOutcomeOf(r)));
 const disagree = y3Scope.filter((r) => !agree.includes(r));
 
 const count = (o: Outcome): number => rows.filter((r) => r.outcome === o).length;
@@ -257,10 +271,11 @@ L.push('- **pass**: every converted step passed and verify_delivery passed.');
 L.push('- **fail**: an expectation differs, or an error line was logged.');
 L.push('- **blocked**: UnportedRuleError (another item\'s rule).');
 L.push('- **unsupported**: a step reaches something with no engine equivalent, or the scenario has nothing to play.');
+L.push('- **decision_cut**: out of the port by the user\'s decision (gamepad input dropped): a pad scenario, or one gated by a pad step. Not a pass, not a fail, not open work.');
 L.push('');
 L.push('**Coverage** is how much of the Godot scenario was played. `cut` is the first state-changing UI step (nothing after it is played). `dropped` counts the UI-only reads that were skipped. A pass with a cut is a pass of its engine prefix, not of the whole windowed scenario.');
 L.push('');
-L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported. ${secs.toFixed(0)} s.`);
+L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported, ${count('decision_cut')} decision-cut (gamepad). ${secs.toFixed(0)} s.`);
 const noCut = rows.filter((r) => r.outcome === 'pass' && !r.cut).length;
 const runtimeCuts = rows.filter((r) => r.outcome === 'pass' && /run time/.test(r.cut ?? '')).length;
 L.push('');
@@ -274,12 +289,12 @@ L.push('## By codex focus (Orks and Custodes first)');
 L.push('');
 L.push('Focus = the codex the scenario is about (from its id). "Involves Orks or Custodes" = either army of its fixture. whole = no cut and no dropped UI read; complete = no cut (only UI reads dropped).');
 L.push('');
-L.push('| focus | scenarios | pass | of which complete | of which whole | fail | blocked | unsupported |');
-L.push('|---|---|---|---|---|---|---|---|');
+L.push('| focus | scenarios | pass | of which complete | of which whole | fail | blocked | unsupported | decision cut |');
+L.push('|---|---|---|---|---|---|---|---|---|');
 const focusRow = (label: string, rs: Row[]): string => {
   const n = (o: Outcome): number => rs.filter((r) => r.outcome === o).length;
   const pass = rs.filter((r) => r.outcome === 'pass');
-  return `| ${label} | ${rs.length} | ${n('pass')} | ${pass.filter((r) => !r.cut).length} | ${pass.filter((r) => !r.cut && r.dropped === 0).length} | ${n('fail')} | ${n('blocked')} | ${n('unsupported')} |`;
+  return `| ${label} | ${rs.length} | ${n('pass')} | ${pass.filter((r) => !r.cut).length} | ${pass.filter((r) => !r.cut && r.dropped === 0).length} | ${n('fail')} | ${n('blocked')} | ${n('unsupported')} | ${n('decision_cut')} |`;
 };
 for (const fo of ['Orks', 'Custodes', 'Space Marines', 'Space Wolves', 'core rules']) L.push(focusRow(fo, rows.filter((r) => r.focus === fo)));
 L.push(focusRow('**involves Orks or Custodes (fixture armies)**', rows.filter((r) => /Orks|Custodes/.test(r.armies))));
@@ -301,7 +316,7 @@ const esc = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 for (const r of rows) L.push(`| ${r.file} | ${r.conversion} | ${r.outcome} | ${r.verify} | ${r.played}/${r.steps} | ${esc(r.cut)} | ${r.dropped || ''} | ${r.outcome === 'pass' ? '' : esc(r.reason)} | ${r.outcome === 'pass' ? '' : r.owner} | ${r.outcome === 'pass' ? '' : esc(r.detail).slice(0, 160)} |`);
 writeFileSync(mdPath, L.join('\n') + '\n');
 if (!existsSync(dirname(jsonPath))) mkdirSync(dirname(jsonPath), { recursive: true });
-writeFileSync(jsonPath, JSON.stringify({ total: rows.length, pass: count('pass'), fail: count('fail'), blocked: count('blocked'), unsupported: count('unsupported'), agreeWithPins: `${agree.length}/${y3Scope.length}`, rows }, null, 1) + '\n');
-process.stdout.write(`${rows.length} scenarios: ${count('pass')} pass (${full} whole), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported (${secs.toFixed(0)} s); pins agree ${agree.length}/${y3Scope.length}\n${mdPath}\n`);
+writeFileSync(jsonPath, JSON.stringify({ total: rows.length, pass: count('pass'), fail: count('fail'), blocked: count('blocked'), unsupported: count('unsupported'), decisionCut: count('decision_cut'), agreeWithPins: `${agree.length}/${y3Scope.length}`, rows }, null, 1) + '\n');
+process.stdout.write(`${rows.length} scenarios: ${count('pass')} pass (${full} whole), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported, ${count('decision_cut')} decision-cut (${secs.toFixed(0)} s); pins agree ${agree.length}/${y3Scope.length}\n${mdPath}\n`);
 for (const [k, rs] of [...byReason].sort((a, b) => b[1].length - a[1].length).slice(0, 25)) process.stdout.write(`  ${String(rs.length).padStart(4)}  ${k}\n`);
 if (disagree.length) process.stdout.write(`DISAGREE: ${disagree.map((r) => `${r.id}=${r.outcome}/${r.verify}`).join(', ')}\n`);
