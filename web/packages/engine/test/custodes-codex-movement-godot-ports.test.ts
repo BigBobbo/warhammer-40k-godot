@@ -157,3 +157,30 @@ test('GOLDEN LIGHT: direct PLACE_REINFORCEMENT is held behind the window; declin
   const dec = dispatch(ctx, s, { type: 'DECLINE_WINDOW_STRATAGEM', player: 1, window_id: 'unit_selected_to_ingress' } as Action);
   assert.ok(dec.success && Number(st.units.U_ALLARUS_CUSTODIANS_A.status) !== UnitStatus.IN_RESERVES, `declining places the held reinforcement (${dec.error ?? ''})`);
 });
+
+test('fixture tests/saves/cus11e_golden_light_pretrigger (Godot-built by tests/helpers/gen_cus11e_golden_light_fixture.gd): entered at MOVEMENT like the board demo (?save=…&phase=7), placing the Allarus is held behind unit_selected_to_ingress; USE GOLDEN LIGHT (-2 CP) and the held placement is made', () => {
+  const ctx = ctxFor();
+  const r = loadSave(readFileSync(new URL('tests/saves/cus11e_golden_light_pretrigger.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  const s = r.state as State;
+  const st = s as Dict;
+  assert.equal(st.factions['1'].detachment, 'Dread Host');
+  assert.ok((st.stratagem_manager?.player_faction_stratagems?.['1'] ?? []).includes(GOLDEN_SID), 'the save carries P1 Dread Host stratagem ids');
+  assert.equal(Number(st.units.U_ALLARUS_CUSTODIANS_A.status), UnitStatus.IN_RESERVES);
+  assert.equal(Number(st.meta.battle_round), 2);
+  movement(ctx, s);
+  const n = st.units.U_ALLARUS_CUSTODIANS_A.models.length;
+  const held = dispatch(ctx, s, { type: 'PLACE_REINFORCEMENT', unit_id: 'U_ALLARUS_CUSTODIANS_A', model_positions: mps(n), player: 1 } as Action);
+  assert.ok(held.success, held.error);
+  assert.equal(pendingId(s), 'unit_selected_to_ingress');
+  const offer = ((getPendingStratagemWindow(s) as Dict).offers as Dict[]).find((o) => o.stratagem_id === GOLDEN_SID);
+  assert.deepEqual(((offer?.targets ?? []) as Dict[]).map((t) => t.unit_id), ['U_ALLARUS_CUSTODIANS_A'], 'GOLDEN LIGHT on the Allarus (Godot generator: the same)');
+  assert.equal(st.units.U_ALLARUS_CUSTODIANS_A.models[0].position, null, 'not placed before the window is answered');
+  const cp0 = Number(st.players['1'].cp);
+  const use = dispatch(ctx, s, { type: 'USE_WINDOW_STRATAGEM', player: 1, window_id: 'unit_selected_to_ingress', stratagem_id: GOLDEN_SID, target_unit_id: 'U_ALLARUS_CUSTODIANS_A', context: {} } as Action);
+  assert.ok(use.success, use.error);
+  assert.equal(Number(st.players['1'].cp), cp0 - 2, 'CP -2 (Godot generator: 6 -> 4)');
+  assert.equal(st.units.U_ALLARUS_CUSTODIANS_A.flags.cus11e_golden_light, true);
+  assert.notEqual(Number(st.units.U_ALLARUS_CUSTODIANS_A.status), UnitStatus.IN_RESERVES, 'the held placement was made');
+  assert.notEqual(st.units.U_ALLARUS_CUSTODIANS_A.models[0].position, null);
+});
