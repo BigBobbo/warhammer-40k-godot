@@ -48,9 +48,9 @@ test('the phase-aware touch set (transitionTouchSet: the units each transition w
       h.meta = { ...(h.meta ?? {}), abilities: [...(h.meta?.abilities ?? []), { name: 'Sweeping Advance' }] };
     }
   };
-  const run = (w: never, _board: unknown, c: unknown) => {
+  const run = (w: unknown, _board: unknown, c: unknown) => {
     const [o, n] = c as number[];
-    onPhaseTransitionInPlace(null, w, o, n);
+    onPhaseTransitionInPlace(null, w as never, o, n);
   };
   const narrow = proveTouchable({ run, touchable: (st, c) => transitionTouchSet(st, (c as number[])[0], (c as number[])[1]), cases: () => TRANSITIONS, plant: plant as never });
   const wide = proveTouchable({ run, touchable: (st) => transitionTouchable(st), cases: () => TRANSITIONS, plant: plant as never });

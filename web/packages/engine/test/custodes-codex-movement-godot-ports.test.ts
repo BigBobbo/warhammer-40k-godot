@@ -129,7 +129,7 @@ test('GOLDEN LIGHT OF THE MOIRAIDES (test_custodes_codex_movement.gd _section_go
   const saved = grot.models.map((m: Dict) => m.position);
   grot.models.forEach((m: Dict, gi: number) => (m.position = { x: (2.0 + (gi % 5) * 1.5) * PX, y: (50.0 + Math.floor(gi / 5) * 1.5) * PX }));
   const snapShooters = (): string[] =>
-    Object.keys(st.units).filter((uid) => Number(st.units[uid].owner) === 2 && ctx.stratagemRules.snap_shooting_targets_11e(uid, st).some((t: Dict) => String(t.unit_id) === 'U_ALLARUS_CUSTODIANS_A'));
+    Object.keys(st.units).filter((uid) => Number(st.units[uid].owner) === 2 && ctx.stratagemRules.snap_shooting_targets_11e!(uid, st).some((t: Dict) => String(t.unit_id) === 'U_ALLARUS_CUSTODIANS_A'));
   assert.deepEqual(snapShooters(), [], '11e FIRE OVERWATCH: no Ork unit may snap-shoot it');
   delete st.units.U_ALLARUS_CUSTODIANS_A.flags.cus11e_golden_light;
   assert.ok(snapShooters().includes('U_GRETCHIN_C'), '(control) without GOLDEN LIGHT the Gretchin could snap-shoot it');

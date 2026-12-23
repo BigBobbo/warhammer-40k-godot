@@ -14,7 +14,7 @@ import { Tx } from '../core/tx.ts';
 import type { Change } from '../core/diff.ts';
 import { BaseMissions } from '../data/missions/missions.ts';
 import { missionCardsData } from './secondary/cards.ts';
-import { initializeForGame, withSmm } from './secondary/state.ts';
+import { initializeForGame, initializeForGameTx, withSmm } from './secondary/state.ts';
 import { setupFixedMissions } from './secondary/deck.ts';
 import { initializeDispositions11e } from './primary/lifecycle.ts';
 import { setupObjectivesChanges } from './objectives.ts';
@@ -108,6 +108,17 @@ export function initializeSecondariesForGame(ctx: EngineContext, state: State, t
     }
     return out;
   });
+}
+
+/**
+ * SecondaryMissionManager.initialize_for_game() ALONE (SMM:89-99), as a scenario set-up step calls it on an
+ * already-deployed game: both players' secondary state back to the default, units_destroyed_this_turn,
+ * objective_control_at_turn_start, active_actions {1: [], 2: []} and while_active_vp_this_window cleared.
+ * No fixed-mission set-up (that is initializeSecondariesForGame, MainMenu's new-game order). Writes go
+ * through `tx` (default: a fresh Tx on `state`, applied directly).
+ */
+export function smmInitializeForGame(ctx: EngineContext, state: State, tx: Tx = new Tx(state)): void {
+  initializeForGameTx(ctx, state, tx);
 }
 
 /**

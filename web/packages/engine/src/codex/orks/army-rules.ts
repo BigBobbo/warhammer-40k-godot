@@ -17,6 +17,7 @@
 // "enabled()" (GameConstants.edition >= 11) is always true in the engine (plan §10.1).
 
 import type { Change } from '../../core/diff.ts';
+import { gameLog } from '../../core/game-log.ts';
 import type { HookEnv } from '../hooks.ts';
 import type { CodexHooks } from '../hooks.ts';
 import { getPlayerFactionAbilities, playerHasDetachment, FACTION_ABILITY_NAMES } from '../../abilities/faction.ts';
@@ -293,6 +294,7 @@ export function activateWaaagh(env: HookEnv, player: number): { success: boolean
   diffs.push(...(env.ctx.codex.concat('on_war_cry_used', env, player) as Change[]));
   diffs.push(...inPlaceDiffs(state, (w) => applyWaaaghEffectsInPlace(env, w, player)));
   env.ctx.logger.info(`FactionAbilityManager: WAAAGH! Player ${player} calls a Waaagh! — effects active until next Command phase`);
+  gameLog(env.ctx, player, `WAAAGH! Called — ${waaaghEffectsSummary()}!`);
   return { success: true, message: `WAAAGH! Called — ${waaaghEffectsSummary()} active!`, diffs };
 }
 
@@ -450,6 +452,7 @@ export function expireWarCryIfDue(env: HookEnv): Change[] {
     // The next player's check reads this one's writes (Godot: in place).
     state = applyToCopy(state, d);
     log(env, `War Cry — Player ${p}'s riled-up state ended (the next turn is over)`);
+    if (env) gameLog(env.ctx, p, 'War Cry ends — Waaagh! units are no longer riled up');
   }
   return out;
 }
@@ -556,6 +559,7 @@ export function useWarCry(env: ArmyEnv, player: number): Dict {
   diffs.push({ op: 'set', path: `players.${player}.${P_WAR_CRY_UNTIL}`, value: until } as Change);
   const msg = `WAR CRY — Player ${player}'s Waaagh! units are riled up until the end of the next turn (called in the opponent's Command phase)`;
   log(env, msg);
+  if (env) gameLog(env.ctx, player, msg);
   return { success: true, diffs, stratagem_name: 'War Cry', message: msg };
 }
 
@@ -596,6 +600,7 @@ export function onBattleRoundStart(env: HookEnv | undefined, state: Dict, roundN
     const cp = gint(pd.cp, 0);
     diffs.push({ op: 'set', path: `players.${p}.cp`, value: cp + 1 } as Change, { op: 'set', path: `players.${p}.${P_DA_BOSS_ROUND}`, value: roundNo } as Change);
     log(env, `Player ${p} Da Boss: ${gstr(info.name)} is your Warlord — +1 CP (start of battle round ${roundNo}, ${cp} -> ${cp + 1} CP)`);
+    if (env) gameLog(env.ctx, p, `Da Boss: ${gstr(info.name)} is your Warlord — +1 CP (start of battle round ${roundNo}, ${cp} -> ${cp + 1} CP)`);
   }
   return diffs;
 }
@@ -706,8 +711,19 @@ export function recordPsychicUse(env: HookEnv | undefined, state: Dict, unitId: 
  * engine logs every call.
  */
 export function reportPsychicBlock(env: HookEnv | undefined, unitId: string, name: string, reason: string): void {
+  // Godot reports each unit / ability once per phase (static _reported_blocks, keyed with _phase_stamp()); the key
+  // set is per game state object here, so an AI lookahead on a copy does not use up the live game's line.
+  if (env === undefined) return;
+  const m = env.state.meta as Dict | undefined;
+  const key = `${unitId}|${name}|${gint(m?.battle_round, 0)}:${gint(m?.active_player, 0)}:${gint(m?.phase, 0)}`;
+  let seen = REPORTED_BLOCKS.get(env.state);
+  if (seen === undefined) REPORTED_BLOCKS.set(env.state, (seen = new Set()));
+  if (seen.has(key)) return;
+  seen.add(key);
   log(env, `${unitId} — ${name} not available: ${reason}`);
+  gameLog(env.ctx, gint(unit(env.state, unitId).owner, 0), `${reason} — ${name} unavailable`);
 }
+const REPORTED_BLOCKS = new WeakMap<object, Set<string>>();
 
 // ---------------------------------------------------------------------------
 // Registration (source tags = the Godot function)

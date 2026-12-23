@@ -285,7 +285,11 @@ export function appliedView(state: Dict, changes: ReadonlyArray<unknown>): Dict 
 // the live state must stay as it is. It reads exactly like a deep copy, but nothing is copied up
 // front: every applier write on it (applyChanges / applyReverse / applyStrictOps) copies on
 // write the containers it goes through, as appliedView does, so the live state is never reached.
-// A direct write (`obj.k = v`) into it is not allowed: it could reach the live state. Under
+// A direct write (`obj.k = v`) into it is not allowed: it could reach the live state. That rules
+// out code that mutates the models it is handed: the damage helpers (applyMortalWounds,
+// applyDamageToUnitPool, materializeAllocation11e write current_wounds / alive in place), so a
+// cascade that can reach them (the kill scan's transport destruction, mortal-wound abilities)
+// needs a real copy. Under
 // W40K_OWNED_FREEZE=1 the scratch is a full copy whose containers are deep-frozen and shared
 // (the owned-value copy on write), so a direct writer throws at the write (the gate).
 

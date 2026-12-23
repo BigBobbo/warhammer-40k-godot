@@ -1,17 +1,17 @@
 diff --git a/web/packages/engine/src/codex/common.ts b/web/packages/engine/src/codex/common.ts
-index d5f73f609..8370197c8 100644
+index ab77b1c6a..7221ad228 100644
 --- a/web/packages/engine/src/codex/common.ts
 +++ b/web/packages/engine/src/codex/common.ts
-@@ -27,7 +27,7 @@
+@@ -26,7 +26,7 @@
+ // the same final state.
  
- import type { HookEnv, HookName, HookSpec } from './hooks.ts';
- import { HOOK_SPECS } from './hooks.ts';
+ import type { HookEnv } from './hooks.ts';
 -import { cloneValue } from '../core/diff.ts';
 +import { cloneValue, owned } from '../core/diff.ts';
  import { jsonTextEqual } from '../core/json-text-equal.ts';
  import type { Change } from '../core/diff.ts';
  import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
-@@ -340,12 +340,12 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
+@@ -280,12 +280,12 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
    if (isDict(before) && isDict(after)) {
      for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
      for (const k of Object.keys(after)) {
@@ -26,7 +26,7 @@ index d5f73f609..8370197c8 100644
  }
  
  /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
-@@ -404,7 +404,7 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
+@@ -342,7 +342,7 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
    const out: Change[] = [];
    for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
    for (const uid of Object.keys(wu)) {
@@ -60,112 +60,28 @@ index a1589cce8..cd46eb315 100644
  }
  
  // --- offers (:1461-1500) ------------------------------------------------------------
-diff --git a/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts b/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts
-index 31e343e33..75b50e0dc 100644
---- a/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts
-+++ b/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts
-@@ -9,6 +9,7 @@
- // (the caller applies them), with the re-offer check made on that copy.
- 
- import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
-+import { scratchState } from '../../core/diff.ts';
- import { applyStateChanges } from '../../core/index.ts';
- import type { Change } from '../../core/diff.ts';
- import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
-@@ -767,7 +768,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
-     let pool = 0;
-     for (const m of arrOr(u.models) as Dict[]) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1);
-     // gs.create_snapshot(): a deep copy of the live state.
--    const res = applyMortalWounds(env, gid, remaining, snapshotSharingStatic(state), first ? env.ctx.seeds.make() : null);
-+    const res = applyMortalWounds(env, gid, remaining, scratchState(state), first ? env.ctx.seeds.make() : null);
-     first = false;
-     out.diffs.push(...res.diffs);
-     out.casualties += gint(res.casualties);
 diff --git a/web/packages/engine/src/codex/space_marines/abilities-c.ts b/web/packages/engine/src/codex/space_marines/abilities-c.ts
-index 7007eae41..5aa9fd793 100644
+index 006858230..2a6cfc962 100644
 --- a/web/packages/engine/src/codex/space_marines/abilities-c.ts
 +++ b/web/packages/engine/src/codex/space_marines/abilities-c.ts
-@@ -25,7 +25,6 @@
- //         and NO host areas (open-ground distance even for a terrain-hosted
- //         objective), unlike every other objective-range test.
- 
--import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
- import { selfApplied } from './group-api.ts';
- import type { Change } from '../../core/diff.ts';
- import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
-@@ -37,7 +36,7 @@ import type { DiceRng } from '../../rules/dice.ts';
+@@ -36,7 +36,7 @@ import type { DiceRng } from '../../rules/dice.ts';
  import { canEmbark } from '../../rules/transports.ts';
  import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.ts';
  import type { CodexHooks, HookEnv } from '../hooks.ts';
 -import { applyStateChanges } from '../../core/diff.ts';
 +import { applyStateChanges, scratchState } from '../../core/diff.ts';
  import { getAllWindowOffers } from '../../stratagems/offers.ts';
- import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffsOn, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+ import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffs, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
  import type { Dict } from '../common.ts';
-@@ -1586,7 +1585,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
+@@ -1555,7 +1555,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
    // GameState.apply_state_changes(diffs): the rest of use() reads the state after them.
    let after: HookEnv = env;
    if (diffs.length > 0) {
--    const copy = snapshotSharingStatic(env.state); // history / board shared: never written here
+-    const copy = structuredClone(env.state);
 +    const copy = scratchState(env.state); // copy on write: written only through applyStateChanges
      applyStateChanges(copy, diffs);
      after = { ctx: env.ctx, state: copy };
    }
-@@ -1621,7 +1620,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
-     let pool = 0;
-     for (const m of u.models ?? []) if (truthy(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
-     // GameState.create_snapshot(): a deep copy of the live state.
--    const board = snapshotSharingStatic(env.state);
-+    const board = scratchState(env.state);
-     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? makeRng(env) : null);
-     first = false;
-     out.diffs.push(...res.diffs);
-diff --git a/web/packages/engine/src/codex/space_marines/codex-a-command.ts b/web/packages/engine/src/codex/space_marines/codex-a-command.ts
-index bab20a007..f50cda3e1 100644
---- a/web/packages/engine/src/codex/space_marines/codex-a-command.ts
-+++ b/web/packages/engine/src/codex/space_marines/codex-a-command.ts
-@@ -20,8 +20,8 @@
- // in-place writes (clear, MissionManager.secure_objective, the snare's
- // mortal wounds) are returned as diffs. GameEventLog lines are UI (Phase 5).
- 
--import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
- import type { Change } from '../../core/diff.ts';
-+import { scratchState } from '../../core/diff.ts';
- import { applyStateChanges } from '../../core/index.ts';
- import { createAttackEnv } from '../../attack/env.ts';
- import { terrainDeps } from '../../attack/ranged.ts';
-@@ -424,7 +424,7 @@ export function snareDetect(env: HookEnv, phaseName: string): Change[] {
-   const moved = movedUnits(settled, now);
-   const out: Change[] = snareBaselineDiffs(s, now, actionType);
-   if (moved.length === 0) return out;
--  const work: Dict = snapshotSharingStatic(s); // history / board shared: never written here
-+  const work: Dict = scratchState(s); // copy on write: written only through applyStateChanges
-   const wenv: HookEnv = { ctx: env.ctx, state: work };
-   const applied: Change[] = [];
-   const apply = (d: Change[]): void => {
-diff --git a/web/packages/engine/src/codex/space_marines/codex-b-action.ts b/web/packages/engine/src/codex/space_marines/codex-b-action.ts
-index fc8b2b8e4..fea9656bb 100644
---- a/web/packages/engine/src/codex/space_marines/codex-b-action.ts
-+++ b/web/packages/engine/src/codex/space_marines/codex-b-action.ts
-@@ -19,8 +19,8 @@
- // here; dice come from env.ctx.seeds (RulesEngine.make_rng()); the Game Log
- // line (Common.game_log, UI) is kept only as the logger line.
- 
--import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
- import type { Change } from '../../core/diff.ts';
-+import { scratchState } from '../../core/diff.ts';
- import { toInt } from '../../compat/strings.ts';
- import { vec } from '../../compat/f32.ts';
- import type { V } from '../../compat/f32.ts';
-@@ -241,7 +241,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
-     if (Object.keys(u).length === 0 || !isAlive(u)) continue;
-     let pool = 0;
-     for (const m of u.models ?? []) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
--    const board = snapshotSharingStatic(env.state);
-+    const board = scratchState(env.state);
-     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? env.ctx.seeds.make() : null);
-     first = false;
-     out.diffs.push(...res.diffs);
 diff --git a/web/packages/engine/src/core/diff.ts b/web/packages/engine/src/core/diff.ts
 index 96021c6e3..7cd3abe39 100644
 --- a/web/packages/engine/src/core/diff.ts
@@ -372,18 +288,18 @@ index 96021c6e3..7cd3abe39 100644
    for (const op of ops) noteStateWrite(state, op.segs[0]);
    const out: ReverseOp[] = [];
 diff --git a/web/packages/engine/src/core/index.ts b/web/packages/engine/src/core/index.ts
-index cf15247bf..86292c68d 100644
+index f8ea13836..504da6282 100644
 --- a/web/packages/engine/src/core/index.ts
 +++ b/web/packages/engine/src/core/index.ts
-@@ -1,5 +1,5 @@
+@@ -1,4 +1,6 @@
  export { applyChanges, applyReverse, applyStateChanges, applyStrictOps, cloneValue } from './diff.ts';
--export { owned, ownedFreezeEnabled } from './diff.ts';
 +export { appliedView, owned, ownedFreezeEnabled, scratchState } from './diff.ts';
- export { cloneForState, cloneStructured } from './structured-clone.ts';
++export { cloneForState, cloneStructured } from './structured-clone.ts';
  export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
  export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
+ export type { CoreEvent, DecisionKind, EngineEvent, EngineEventType, RulesEvent } from './events.ts';
 diff --git a/web/packages/engine/src/phases/charge/phase.ts b/web/packages/engine/src/phases/charge/phase.ts
-index dba9ded4d..dbf2454f4 100644
+index 57a953dca..3e2088346 100644
 --- a/web/packages/engine/src/phases/charge/phase.ts
 +++ b/web/packages/engine/src/phases/charge/phase.ts
 @@ -34,6 +34,7 @@
@@ -427,26 +343,18 @@ index 66f306980..ab5bd9d5e 100644
  
  /** The section a fresh CommandPhase node starts with: `_init` builds `_rng = RulesEngine.make_rng()`. */
 diff --git a/web/packages/engine/src/phases/shooting/phase.ts b/web/packages/engine/src/phases/shooting/phase.ts
-index 7ad949a81..4efe0eacf 100644
+index 7ad949a81..8737dfaa5 100644
 --- a/web/packages/engine/src/phases/shooting/phase.ts
 +++ b/web/packages/engine/src/phases/shooting/phase.ts
 @@ -26,6 +26,7 @@
  //     counter in phase_state (transport concern, §5.1).
  
  import type { Change } from '../../core/diff.ts';
-+import { owned, scratchState } from '../../core/diff.ts';
++import { owned } from '../../core/diff.ts';
  import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
  import type { Tx } from '../../core/tx.ts';
  import { completePhase } from '../../core/phase-machine.ts';
-@@ -76,7 +77,6 @@ import { hazardGameLogLine } from '../../damage/hazardous.ts';
- import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
- import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
- import { unported } from '../unported.ts';
--import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
- import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
- import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
- import type { Locals } from './locals.ts';
-@@ -261,7 +261,7 @@ export class ShootingPhase {
+@@ -261,7 +262,7 @@ export class ShootingPhase {
      // var _rng = RulesEngine.make_rng() (ShootingPhase.gd:62): drawn when the Node is created.
      l._rng = saveRng(this.ctx.seeds.make());
      resetLocals(this.tx, l);
@@ -455,12 +363,3 @@ index 7ad949a81..4efe0eacf 100644
      baseEnter(this.ctx, this.state, this.tx, PHASE);
      this.onPhaseEnter();
      this.flush();
-@@ -703,7 +703,7 @@ export class ShootingPhase {
-     // The cascade applies its writes to the state it is given and reads them
-     // back (Godot: PhaseManager.apply_state_changes mid-scan): run it on a
-     // scratch copy, then apply the same writes, in order, through the tx.
--    const scratch = snapshotSharingStatic(this.state); // history / board shared: the cascade never writes them (core/shared-snapshot.ts, AI2)
-+    const scratch = scratchState(this.state); // copy on write: the cascade writes only through applyChanges (core/diff.ts scratchState)
-     const res = checkKillDiffs({ ctx: this.ctx, state: scratch }, changes, {
-       reported: this.L._kill_reported_units as { [id: string]: boolean },
-       forgetRevived: true,

@@ -15,6 +15,7 @@ import {
   enterPipeline,
   exitPipeline,
   installEpochAudit,
+  isContentTracked,
   isTrackedState,
   PhaseRegistry,
   startPhase,
@@ -23,7 +24,7 @@ import {
   withEpochCaches,
 } from '../src/core/index.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Tx } from '../src/core/index.ts';
-import { checkTargetVisibilityCore, createTargetingMemo } from '../src/rules/visibility.ts';
+import { checkLineOfSight, checkTargetVisibilityCore, createTargetingMemo } from '../src/rules/visibility.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -140,7 +141,7 @@ test('epoch audit: a direct write outside the pipeline after a cache read is rep
     (s as Dict).units.a._loadout_version = 3;
     (s as Dict).units.a.models[0].ranged_loadout = ['gun'];
     bumpStateEpoch(s);
-    assert.deepEqual(audit.failures, []);
+    assert.deepEqual(audit.failures.slice(), []); // (a copy: keeps audit.failures' type for the asserts below)
     // A direct write outside the pipeline, after a read in the same epoch: reported.
     vis(s);
     (s as Dict).units.t.models[0].alive = false;
@@ -196,4 +197,31 @@ test('withEpochCaches: a declared read-only region inside the pipeline has the c
   const e = stateEpoch(s);
   assert.equal(withEpochCaches(s, () => isTrackedState(s)), true);
   assert.equal(stateEpoch(s), e);
+});
+
+test('content-keyed caches (shared LoS table, prepared terrain) stay on inside the pipeline and see direct geometry writes', () => {
+  const s = gameState() as Dict;
+  // A wall between x = 280 and 320 (y 0-400): a target at (500, 100) is hidden from (100, 100); at (500, 900) it is not.
+  s.board.terrain_features = [{ id: 'wall', type: 'ruins', height_category: 'tall', traits: ['dense'], polygon: [{ x: 280, y: 0 }, { x: 320, y: 0 }, { x: 320, y: 400 }, { x: 280, y: 400 }], walls: [] }];
+  trackState(s);
+  const los = (st: Dict): boolean => checkLineOfSight(st.units.a.models[0], st.units.t.models[0], st, { memo: createTargetingMemo() });
+  const fresh = (st: Dict): boolean => los(structuredClone(st));
+  const before = los(s);
+  assert.equal(before, fresh(s));
+  const seen: Dict[] = [];
+  const ctx = ctxWith({
+    process: (_c: EngineContext, st: State): ProcessResult => {
+      const sd = st as Dict;
+      seen.push({ inPipeline: !isTrackedState(st) && isContentTracked(st), los: los(sd), fresh: fresh(sd) });
+      sd.units.t.models[0].position = { x: 500, y: 900 }; // direct write: a new geometry key
+      seen.push({ los: los(sd), fresh: fresh(sd) });
+      sd.units.t.models[0].position = { x: 500, y: 100 };
+      seen.push({ los: los(sd), fresh: fresh(sd) });
+      return { success: true, changes: [] };
+    },
+  });
+  dispatch(ctx, s as State, { type: 'ACT', player: 1 });
+  assert.equal(seen[0].inPipeline, true);
+  for (const r of seen) assert.equal(r.los, r.fresh, JSON.stringify(seen));
+  assert.notEqual(seen[1].los, seen[2].los, `the wall matters in this layout: ${JSON.stringify(seen)}`);
 });
