@@ -27,6 +27,10 @@ extends SceneTree
 # and the event windows unit_destroyed, enemy_unit_has_attacked, unit_battle_shocked (ctx only:
 # the unit is not destroyed / shocked in the state). Same samples, variants and pokes.
 #
+# A recorded window whose phase (phase_type) is not the state's yet (fight_phase_start and phase_start
+# are decided while the phase is entered, before its phase event is recorded) gets a meta.phase poke
+# to that phase. --windows=a,b restricts recorded mode to those window ids (no proactive passes).
+#
 # Variants per sample: "base" (the detachment swap only) and "kw" (both players at 6 CP and every
 # unit given the keywords the Orks / Custodes stratagems gate on: KW_POKE). The swaps
 # and pokes are recorded as state diffs; the TS test applies the same. The AI statics are reset
@@ -63,6 +67,7 @@ var _out_path := ""
 var _bundles: PackedStringArray = []
 var _stride := 6
 var _mode := "recorded"
+var _only_windows: PackedStringArray = []
 var _allow_dirty := false
 var _frames := 0
 var _done := false
@@ -82,6 +87,8 @@ func _initialize() -> void:
 			_bundles = s.split("=", true, 1)[1].split(",", false)
 		elif s.begins_with("--stride="):
 			_stride = max(1, int(s.split("=", true, 1)[1]))
+		elif s.begins_with("--windows="):
+			_only_windows = s.split("=", true, 1)[1].split(",", false)
 		elif s.begins_with("--mode="):
 			_mode = s.split("=", true, 1)[1]
 		elif s == "--allow-dirty":
@@ -169,6 +176,8 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 	var seen := {}
 	for w in b.get("ai_window_decisions", []):
 		var wid := str(w.get("window_id", ""))
+		if not _only_windows.is_empty() and not wid in _only_windows:
+			continue
 		seen[wid] = int(seen.get(wid, 0)) + 1
 		if wid in FREQUENT and (int(seen[wid]) - 1) % _stride != 0:
 			continue
@@ -187,8 +196,11 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 		if windows.has(key):
 			var saved: Dictionary = _gs.state.duplicate(true)
 			for w in windows[key]:
+				var extra: Array = []
+				if int(w.get("phase_type", -1)) >= 0 and int(w.phase_type) != int(saved.get("meta", {}).get("phase", -1)):
+					extra.append({"op": "set", "path": "meta.phase", "value": int(w.phase_type)})
 				n += _samples_at({"file": file, "actions": ai, "events": ei}, saved, int(w.player), samples,
-					func(s): _window(s.calls, int(w.player), str(w.window_id), w.get("ctx", {})))
+					func(s): _window(s.calls, int(w.player), str(w.window_id), w.get("ctx", {})), extra)
 			windows.erase(key)
 			_gs.state = saved
 		if ei < events.size() and int(events[ei].get("after_action_index", -2)) == ai - 1:
@@ -205,7 +217,7 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 							n += _samples_at(at3, saved3, p, samples, func(s): _synth(s.calls, p, ph))
 						_gs.state = saved3
 				continue
-			if PROACTIVE_PHASES.has(ph):
+			if PROACTIVE_PHASES.has(ph) and _only_windows.is_empty():
 				var saved2: Dictionary = _gs.state.duplicate(true)
 				var at := {"file": file, "actions": ai, "events": ei}
 				for p in [1, 2]:
@@ -223,14 +235,14 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 	return n
 
 ## One sample per (detachment of player p's codex, variant): the pokes, then `ask` fills s.calls.
-func _samples_at(at: Dictionary, saved: Dictionary, p: int, samples: Array, ask: Callable) -> int:
+func _samples_at(at: Dictionary, saved: Dictionary, p: int, samples: Array, ask: Callable, extra: Array = []) -> int:
 	var f := str(saved.get("factions", {}).get(str(p), {}).get("name", ""))
 	if not _dets.has(f):
 		return 0
 	var n := 0
 	for det in _dets[f]:
 		for variant in VARIANTS:
-			var pokes := _pokes(saved, p, det, variant)
+			var pokes := extra + _pokes(saved, p, det, variant)
 			_load(saved, pokes)
 			var s := {"at": at.merged({"dir": _dir}), "player": p, "detachment": det, "variant": variant, "pokes": pokes, "calls": []}
 			ask.call(s)
