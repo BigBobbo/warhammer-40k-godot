@@ -1441,6 +1441,14 @@ export function resolveShootHits(env: AttackEnv, action: Dict, board: Dict, rng:
 
 /** RulesEngine.resolve_shoot_wounds (staged, RulesEngine.gd:1033): the wound roll of a paused hit_context; returns save_data_list + wound_context. */
 export function resolveShootWounds(env: AttackEnv, hitContext: Dict, board: Dict, rng: DiceRng): Dict {
+  // An empty hit_context: the staged hit roll of a weapon none of whose models can still shoot the target
+  // (resolve_shoot_hits -> "No eligible models in range/LoS": the earlier weapons killed the models in range),
+  // so resolve_shoot_hits passed on {}. Godot's _resolve_assignment_wounds reads hit_context["assignment"] and
+  // stops with a SCRIPT ERROR (RulesEngine.gd:3096); its typed `-> Dictionary` then returns {}, so this
+  // function answers no dice, no save data (verified headless, Godot 4.4.1: the result below), and
+  // ShootingPhase goes on as after a weapon that caused no wounds. The port threw a TypeError here
+  // instead (G12: the Fast-roll sequence stuck on "Next weapon", only Complete shooting moved on).
+  if (!Object.prototype.hasOwnProperty.call(hitContext, 'assignment')) return { success: true, phase: 'SHOOTING', dice: [], log_text: '', no_wounds: false, save_data_list: [] };
   const w = resolveAssignmentWounds(env, hitContext, board, rng, 'staged');
   const result: Dict = { success: true, phase: 'SHOOTING', dice: w.dice, log_text: w.log_text, no_wounds: w.no_wounds, save_data_list: [] };
   if (!w.no_wounds) {

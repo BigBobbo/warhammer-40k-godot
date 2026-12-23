@@ -851,6 +851,7 @@ export function stagedContinueToWounds(sp: ShootingPhase, pause = true): Process
   const currentIndex = gdInt(rs.current_index ?? 0);
   const weaponOrder = arrOf(rs.weapon_order);
   const rng = sp.ctx.seeds.make();
+  if (Object.keys(hitContext).length === 0) sp.debug(`ShootingPhase: staged wound roll of ${weaponId} with an empty hit_context (no eligible model) — Godot logs a SCRIPT ERROR (RulesEngine.gd:3096) and resolves it as no wounds`);
   const wres = resolveShootWounds(sp.env, hitContext, sp.state, rng);
   L.pending_one_shot_diffs.push(...arrOf(wres.one_shot_diffs));
   sp.ork11eNoteHits(gdStr(hitContext.target_unit_id ?? ''), gdInt(hitContext.hits ?? 0));

@@ -4,7 +4,7 @@
 // assignment dialog. Scenarios: e2e/shooting-scenarios/*.json (a Godot test save + TEST SETUP, see
 // src/ui/test-host.ts testSetupChanges), loaded through ?scenario=<id> (the app's test host).
 // Screenshots: web/test-results/game-shooting/<device>/<scenario>/NN-*.png; report.json there.
-//   Run (from web/): node apps/game/e2e/shooting.ts [--only <id>] [--device desktop|phone] (SKIP_BUILD=1 reuses the build)
+//   Run (from web/): node apps/game/e2e/shooting.ts [--only <id>[,<id>...]] [--device desktop|phone] (SKIP_BUILD=1 reuses the build)
 // --online (npm run test:e2e:y4-shoot-fight-online): the same scenarios ONLINE — one relay room (net's legacy relay;
 // RELAY_URL=ws://… for a real one), P1 hosts on a desktop context (?scenario=<id>&mode=host), P2 joins on a phone
 // context from the host's invite link; every step is clicked / tapped on the screen of the seat it belongs to (the
@@ -196,7 +196,7 @@ async function actingPage(on: Online): Promise<Page | null> {
   return j >= 0 ? on.pages[j] : null;
 }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string } }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -221,7 +221,8 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
   const shooterSteps = new Map<string, number>();
   let splitDone = !opts.split;
   const splitTried = new Set<string>();
-  let fastDone = false;
+  // step_only scenarios: every weapon resolved step by step (Resolve weapon by weapon, Next weapon), no fast roll
+  let fastDone = opts.stepOnly === true;
   let rmAuto = false;
   let fdChecked = false;
   const promptTries = new Map<string, number>();
@@ -402,7 +403,16 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       if (seen === 0) await shot(`dialog-${key}`);
       // the first WeaponOrderDialog of a run: "Fast roll (all at once)" (RESOLVE_WEAPON_SEQUENCE fast_roll: true). Godot then
       // continues between the weapons by itself (ShootingPhase._auto_continue_next_weapon): no Next Weapon click (see below)
-      if (key === 'WeaponOrderDialog' && fastAll === null) {
+      if (key === 'WeaponOrderDialog' && opts.stepOnly === true) {
+        const step = page.locator('.uk-hud-prompt .uk-prompt button:text-is("Resolve weapon by weapon")').first();
+        if (await step.count()) {
+          await shot('weapon-order-step-by-step');
+          await step.click();
+          await page.waitForTimeout(300);
+          continue;
+        }
+      }
+      if (key === 'WeaponOrderDialog' && fastAll === null && opts.stepOnly !== true) {
         const btn = page.locator('.uk-hud-prompt .uk-prompt button:text-is("Fast roll (all at once)")').first();
         if (await btn.count()) {
           const n = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.resolution_state?.assignments ?? []).length);
@@ -719,7 +729,7 @@ async function runOnline(ids: string[]): Promise<void> {
 
 try {
   const only = arg('only', '');
-  const ids = readdirSync(SCEN).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).filter((x) => only === '' || x === only);
+  const ids = readdirSync(SCEN).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).filter((x) => only === '' || only.split(',').includes(x));
   if (ONLINE) await runOnline(ids.filter((x) => only !== '' || ONLINE_SCENARIOS.includes(x)));
   const which = ONLINE ? 'none' : arg('device', 'both');
   const devs: Array<[string, object]> = [];
@@ -744,7 +754,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);
@@ -757,6 +767,15 @@ try {
         say(`${id}: offered ${[...r.offered.values()].map((o) => `${o.name}(P${o.player} ${o.window})`).join(', ')}`);
         say(`${id}: used ${r.used.map((u) => u.card).join(', ')}; dialogs ${JSON.stringify([...r.dialogs])}; notes ${r.notes.join(' | ')}`);
         writeFileSync(join(dir, 'run.json'), JSON.stringify({ offered: [...r.offered], used: r.used, dialogs: [...r.dialogs], notes: r.notes }, null, 1));
+        // expect_sequence {unit: n}: the unit's weapon sequence ran through all n weapons — between its
+        // RESOLVE_WEAPON_SEQUENCE and its COMPLETE_SHOOTING_FOR_UNIT the game accepted n - 1 CONTINUE_SEQUENCE (G12)
+        const hist = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.history ?? []).map((h: any) => ({ type: String(h.action?.type ?? h.type ?? ''), unit: String(h.action?.actor_unit_id ?? '') })));
+        for (const [u, n] of Object.entries((sc.expect_sequence ?? {}) as { [u: string]: number })) {
+          const from = hist.findIndex((h: { type: string; unit: string }) => h.type === 'RESOLVE_WEAPON_SEQUENCE' && h.unit === u);
+          const to = hist.findIndex((h: { type: string; unit: string }, i: number) => i > from && h.type === 'COMPLETE_SHOOTING_FOR_UNIT' && h.unit === u);
+          const cont = from < 0 || to < 0 ? -1 : hist.slice(from, to).filter((h: { type: string }) => h.type === 'CONTINUE_SEQUENCE').length;
+          check(cont === n - 1, `${id}: ${u}'s ${n} weapons all resolved before Complete Shooting (${cont} of ${n - 1} CONTINUE_SEQUENCE accepted${from < 0 ? '; no RESOLVE_WEAPON_SEQUENCE' : to < 0 ? '; no COMPLETE_SHOOTING_FOR_UNIT' : ''})`);
+        }
         // the cards the scenario exists for (its Godot set-up's card): offered AND used through the UI
         for (const want of (sc.expect_used ?? []) as string[]) {
           const u = r.used.find((x) => x.id === want);

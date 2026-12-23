@@ -1,0 +1,170 @@
+{
+  "id": "shoot_last_weapon_no_eligible_model_step",
+  "flow": "shooting",
+  "passes": 1,
+  "description": "G12 (AI4's UI-first e2e): a multi-weapon shooter's last weapon has no eligible model left. The Telemon Heavy Dreadnought shoots Boyz F: one Boy at (460, 1930), ~42\" away and in the open (in range of the 48\" Iliastus accelerator culverin and twin arachnus las-blaze), the other 19 at 52\" (only the 72\" Telemon Storm Cannon reaches them). The closest model dies first (CasualtyPreference), so the las-blaze, resolved last, finds no eligible model ('No eligible models in range/LoS'). Godot answers that weapon as no wounds (its SCRIPT ERROR at RulesEngine.gd:3096 returns {}); the port threw a TypeError, so Next weapon did nothing and only Complete shooting moved on. Here step by step (Resolve weapon by weapon, Roll to Wound / saves, Next weapon): the Next weapon click into the third weapon must be accepted (expect_sequence).",
+  "fixture": "asym_orks_vs_custodes_postdeploy",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "test_setup": {
+    "cp": {
+      "1": 10,
+      "2": 10
+    },
+    "writes": [
+      {
+        "path": "units.U_BOYZ_F.models.0.position",
+        "value": {
+          "x": 460,
+          "y": 1930
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.1.position",
+        "value": {
+          "x": 120,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.2.position",
+        "value": {
+          "x": 180,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.3.position",
+        "value": {
+          "x": 240,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.4.position",
+        "value": {
+          "x": 300,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.5.position",
+        "value": {
+          "x": 360,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.6.position",
+        "value": {
+          "x": 420,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.7.position",
+        "value": {
+          "x": 480,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.8.position",
+        "value": {
+          "x": 540,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.9.position",
+        "value": {
+          "x": 600,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.10.position",
+        "value": {
+          "x": 660,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.11.position",
+        "value": {
+          "x": 720,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.12.position",
+        "value": {
+          "x": 780,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.13.position",
+        "value": {
+          "x": 840,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.14.position",
+        "value": {
+          "x": 900,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.15.position",
+        "value": {
+          "x": 960,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.16.position",
+        "value": {
+          "x": 1020,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.17.position",
+        "value": {
+          "x": 1080,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.18.position",
+        "value": {
+          "x": 1140,
+          "y": 2330
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.19.position",
+        "value": {
+          "x": 1200,
+          "y": 2330
+        }
+      }
+    ]
+  },
+  "shooters": [
+    "U_TELEMON_HEAVY_DREADNOUGHT_I"
+  ],
+  "targets": {
+    "U_TELEMON_HEAVY_DREADNOUGHT_I": "U_BOYZ_F"
+  },
+  "split_fire": false,
+  "expect_sequence": {
+    "U_TELEMON_HEAVY_DREADNOUGHT_I": 3
+  },
+  "step_only": true,
+  "steps": []
+}
