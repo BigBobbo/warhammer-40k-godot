@@ -1244,12 +1244,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Phase 5: the Ork / Custodes window cards the recorded games offer most (sweep of 24 Ork/Custodes recordings'
   // ai_window_decisions), each from a real click: select the unit, press its step (the window opens on it), click the
-  // card. Godot saves; each card's effect flag checked on the unit.
+  // card. Godot saves; each card's effect flag checked on the unit. unit_selected_to_move: selecting the unit is the step
+  // (MovementController._on_unit_selected sends BEGIN_NORMAL_MOVE on selection), so press 'SELECT' only selects it.
   for (const c of [
-    { name: 'CALISTUS ka\'tah (unit_selected_to_move)', save: 'cus11e_c5_active', phase: 7, unit: 'U_SHIELD_CAPTAIN_A', press: 'BEGIN_NORMAL_MOVE', sid: 'cus11e_katah_calistus', flag: /calistus/i },
+    { name: 'CALISTUS ka\'tah (unit_selected_to_move)', save: 'cus11e_c5_active', phase: 7, unit: 'U_SHIELD_CAPTAIN_A', press: 'SELECT', sid: 'cus11e_katah_calistus', flag: /calistus/i },
     { name: 'SALVUS ka\'tah (unit_selected_to_shoot)', save: 'cus11e_c5_active', phase: 8, unit: 'U_SHIELD_CAPTAIN_A', press: 'SELECT_SHOOTER', sid: 'cus11e_katah_salvus', flag: /salvus/i },
     { name: 'KAPTARIS ka\'tah (fight_phase_start)', save: 'cus11e_c3_custodes_active', phase: 10, unit: 'U_SHIELD_CAPTAIN_A', press: '', sid: 'cus11e_katah_kaptaris', flag: /kaptaris/i },
-    { name: 'GET BACK IN DA RACE (unit_selected_to_move)', save: 'ork11e_ab_move', phase: 7, unit: 'U_DEFFKILLA_WARTRIKE_A', press: 'BEGIN_NORMAL_MOVE', sid: 'ork11e_ab_get_back_in_da_race', flag: /riled/i },
+    { name: 'GET BACK IN DA RACE (unit_selected_to_move)', save: 'ork11e_ab_move', phase: 7, unit: 'U_DEFFKILLA_WARTRIKE_A', press: 'SELECT', sid: 'ork11e_ab_get_back_in_da_race', flag: /riled/i },
   ]) {
     await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -1257,7 +1258,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
     if (c.press) {
       await clickUnit(c.unit);
-      await press(c.press, c.unit);
+      if (c.press !== 'SELECT') await press(c.press, c.unit);
     }
     const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.unit}"]`);
     const n = await card.count();
@@ -1271,6 +1272,65 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const r = await page.evaluate((u: string) => { const s = (window as any).__board; const h = s.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(s.session.state.units[u].flags ?? {}), err: s.ui.error ?? '' }; }, affected);
     check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.unit && r.err === '' && c.flag.test(r.flags) && !c.flag.test(f0),
       `${c.name}: a click uses it${affected !== c.unit ? ` (on ${affected})` : ` on ${c.unit}`} (flags now ${(r.flags.match(c.flag) ?? [''])[0]})`);
+  }
+
+  // Y1 (g70 active human): in the fight draft a Shift-drag of an attached CHARACTER's model moves that model (Godot's key
+  // '<CHARACTER>:<n>'). g70 #461: Custodian Guard Delta's consolidation moves only its Blade Champion (U_BLADE_CHAMPION_A:0).
+  if (!PHONE) {
+    const GU = 'U_CUSTODIAN_GUARD_D', BC = 'U_BLADE_CHAMPION_A';
+    await page.goto(`${url}?bundle=g70_ovc_take_and_hold_vs_purge_the_foe_1_4070&live=461&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const rec = await page.evaluate(() => (window as any).__board.recorded(461));
+    const dest = (rec.movements ?? rec.payload?.movements ?? {})[`${BC}:0`] as { x: number; y: number };
+    // the bodyguard has no model left: the Blade Champion's model is clicked (it acts through its bodyguard)
+    await clickUnit(BC);
+    check(await has('#fight-draft-start'), `g70 #461: ${GU}'s consolidation (only its Blade Champion left) offers "Move models one by one"`);
+    await page.locator('#fight-draft-start').click();
+    const from = await page.evaluate((u: string) => ({ ...(window as any).__board.session.state.units[u].models[0].position }), BC);
+    const toScr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y]);
+    const a = await toScr(from.x, from.y);
+    const b = await toScr(dest.x, dest.y);
+    await page.mouse.move(a.x, a.y);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    await page.keyboard.up('Shift');
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    const fd = await page.evaluate(() => ({ ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset }));
+    check(fd.moved === '1' && fd.valid === 'true', `Shift-drag of the attached Blade Champion's model: drafted (${JSON.stringify(fd)})`);
+    await page.screenshot({ path: join(out, `board-draft-attached-character${SFX}.png`), fullPage: true });
+    if (fd.valid === 'true') await page.locator('#fight-draft-confirm').click();
+    const r = await page.evaluate(([, c]: string[]) => { const s = (window as any).__board.session; const h = s.history; const x = h[h.length - 1].action; return { type: x.type, keys: Object.keys(x.movements ?? x.payload?.movements ?? {}), pos: s.state.units[c].models[0].position, hash: s.hash }; }, [GU, BC]);
+    const want = await page.evaluate(() => (window as any).__board.recordedHash(461));
+    check(r.type === 'CONSOLIDATE' && r.keys.join(',') === `${BC}:0` && Math.hypot(r.pos.x - dest.x, r.pos.y - dest.y) < 0.6, `CONSOLIDATE {${r.keys.join(',')}}: the Blade Champion moved to (${Math.round(r.pos.x)}, ${Math.round(r.pos.y)}) (recorded hash ${want === r.hash ? 'matches' : `differs: ${r.hash} vs ${want}`})`);
+  }
+
+  // Z4-1 (Custodes web play-test): a readied unit dragged straight away. Godot sends BEGIN_NORMAL_MOVE on selection, so
+  // the unit_selected_to_move window (CALISTUS) opens on the press, before any drag; answered, the drag moves the unit.
+  {
+    const U = 'U_SHIELD_CAPTAIN_A';
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    const a = await screenOf(U);
+    const b = await screenOf(U, 0, -80);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    const s1 = await page.evaluate((u: string) => { const { session, F } = (window as any).__board; const h = session.history.slice(); return { types: h.map((x: any) => x.action.type), w: F.pendingWindow(session.state), am: !!F.activeMove(session.state, u), ghost: document.querySelector('#board svg g.ghost')?.getAttribute('data-reason') ?? '' }; }, U);
+    const newTypes = s1.types.slice(n0);
+    check(newTypes.length === 1 && newTypes[0] === 'BEGIN_NORMAL_MOVE' && s1.w?.windowId && JSON.stringify(s1.w).includes('cus11e_katah_calistus') && !/decide on a stratagem/.test(s1.ghost),
+      `Z4-1: pressing a readied unit sends BEGIN_NORMAL_MOVE first (Godot order) and opens its window with CALISTUS (${newTypes.join(',')}; window ${s1.w?.windowId ?? 'none'})`);
+    check(await has(`#window button[data-ui="use-window"][data-stratagem="cus11e_katah_calistus"][data-target="${U}"]`), 'Z4-1: the CALISTUS card is shown before the drag');
+    await page.screenshot({ path: join(out, `board-z4-1-calistus-on-press${SFX}.png`), fullPage: true });
+    await page.locator(`#window button[data-ui="use-window"][data-stratagem="cus11e_katah_calistus"][data-target="${U}"]`).first().click();
+    const y0 = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models[0].position.y, U);
+    await drag(U, 0, -80);
+    const s2 = await page.evaluate((u: string) => { const { session } = (window as any).__board; const h = session.history; return { last: h[h.length - 1].action.type, y: session.state.units[u].models[0].position.y, moved: !!session.state.units[u].flags?.moved, err: (window as any).__board.ui.error ?? '' }; }, U);
+    check(s2.last === 'CONFIRM_UNIT_MOVE' && Math.abs(s2.y - (y0 - 80)) < 0.5 && s2.err === '', `Z4-1: after CALISTUS the drag moves ${U} 2" (${y0} -> ${s2.y}, last ${s2.last})`);
+    await page.screenshot({ path: join(out, `board-z4-1-moved${SFX}.png`), fullPage: true });
   }
 
   // Phase 5: sweep batch 2 — cards whose window opens deeper in a phase. Setup (not under test): an in-page driver plays the
@@ -1819,6 +1879,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const TU = 'U_WARBIKERS_A';
     await clickUnit(TU);
+    // selecting sends BEGIN_NORMAL_MOVE (Godot), which opens unit_selected_to_move (War Horde FUNGUS-FUEL INJECTION): declined
+    check(await has('#window button[data-ui="use-window"][data-stratagem="faction_ork_war_horde_fungus_fuel_injection"]'), 'selecting the Warbikers opens unit_selected_to_move (FUNGUS-FUEL INJECTION), as Godot');
+    await page.locator('#decline-window').click();
     check((await page.locator('#turbo-boost').count()) === 0, 'War Horde: no turbo toggle');
     await page.evaluate(() => { const { ui } = (window as any).__board; ui.session.state.factions['1'].detachment = 'Speedwaaagh!'; ui.render(); }); // setup, not under test
     const box = page.locator(`#turbo-boost input[data-unit="${TU}"]`);
@@ -2390,6 +2453,25 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const r = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; });
     check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
   }
+  // Y1 (g70 human-game, a Blade Champion's Cleanse): a unit that cannot be selected to shoot (no ranged weapon, so no
+  // SELECT_SHOOTER) still performs the action the engine offers it, from its own panel. Setup, not under test: the same
+  // Custodian Guard with its ranged profile removed (the engine then offers PERFORM_SECONDARY_ACTION and no SELECT_SHOOTER).
+  {
+    await live('live=smokescreen&auto=0');
+    const PU = 'U_CUSTODIAN_GUARD_D';
+    await page.evaluate((u: string) => { const { ui } = (window as any).__board; const m = ui.session.state.units[u].meta; m.weapons = m.weapons.filter((w: any) => String(w.type).toLowerCase() !== 'ranged'); ui.render(); }, PU);
+    await clickUnit(PU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const btn = page.locator(`#shoot-actions[data-unit="${PU}"] #perform-action[data-action-type="PERFORM_SECONDARY_ACTION"]`);
+    check(!(await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${PU}"]`)) && (await btn.count()) === 1 && ((await btn.textContent()) ?? '').startsWith('Plunder ') && !(await has(`#actions button[data-action-type="PERFORM_SECONDARY_ACTION"]`)),
+      `no ranged weapon: no Select to shoot, but the selected unit gets "Instead of shooting" with Perform ("${((await btn.first().textContent().catch(() => '')) ?? '').slice(0, 50)}"), not a raw unit-action button`);
+    await page.screenshot({ path: join(out, `board-perform-no-ranged${SFX}.png`), fullPage: true });
+    if ((await btn.count()) === 1) {
+      await btn.click();
+      const r = await page.evaluate(() => { const s = (window as any).__board; const h = s.session.history; return { last: h[h.length - 1].action, err: s.ui.error ?? '', shot: s.session.state.phase_state.shooting?.units_that_shot ?? [] }; });
+      check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.actor_unit_id === PU && r.err === '' && r.shot.includes(PU), `a click performs it (${JSON.stringify(r.last.payload ?? {})})`);
+    }
+  }
 
   // Phase 5: Start Action (11e 16.01; Y1's ported ActionsManager, d6a7e328d) — cf_g01 R2 P1, Custodian Guard Beta: the
   // shooter's "Start Action: Hold Position" button gives up its shooting for the action
@@ -2761,6 +2843,28 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check((await alive(TGT)) <= aliveBefore, `results applied to ${TGT}`);
   await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
 
+  // Y1 (g70 networked seat): the sequence pause ("Next weapon") with no dispatch result on this side (a networked seat /
+  // a reload / the other hot-seat player) is still offered: the engine's own CONTINUE_SEQUENCE offer (ShootingPhase
+  // get_available_actions' sequential "safety net") reads the state. Setup, not under test: the pause written into the
+  // state as the engine leaves it after the first of two weapons, and the result dropped.
+  {
+    await live('live=shooting');
+    const sq = await page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      const L = session.state.phase_state.shooting;
+      const a = ui.available().actions.find((x: any) => x.type === 'SELECT_SHOOTER');
+      const u = String(a?.actor_unit_id ?? L.active_shooter_id);
+      L.active_shooter_id = u;
+      L.resolution_state = { mode: 'sequential', current_index: 1, weapon_order: [{ weapon_id: 'w1' }, { weapon_id: 'w2' }], completed_weapons: [{}] };
+      ui.lastResult = null;
+      ui.render();
+      return { engineOffers: ui.available().actions.some((x: any) => x.type === 'CONTINUE_SEQUENCE'), valid: session.validate({ type: 'CONTINUE_SEQUENCE', player: session.state.units[u].owner }).valid };
+    });
+    const nb = page.locator('#phase-actions button[data-action-type="CONTINUE_SEQUENCE"]');
+    check(sq.engineOffers && sq.valid && (await nb.count()) === 1, `sequence pause without its dispatch result: "${(await nb.textContent().catch(() => '')) ?? ''}" offered (the engine's state-based offer)`);
+    await page.screenshot({ path: join(out, `board-continue-sequence-state${SFX}.png`), fullPage: true });
+  }
+
   // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here). The
   // recording's seats were AI: their ShootingController made no auto-selection, so none here (&auto=0).
   await live('live=shooting-kill&auto=0');
@@ -2996,6 +3100,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   for (let i = 0; i < 3 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the overwatch saves rolled: the phase moved on to SHOOTING');
 
+  // Y1 (g70 human-game): a Deep Strike unit in Strategic Reserves chooses its placement rules (Main._on_unit_selected P2-80,
+  // DeepStrikePlacementDialog), and the arrival carries placement_type. g70 #403 is the AI's own Deep Strike arrival of the
+  // Lions' Allarus (U_ALLARUS_CUSTODIANS_A_L2, reserve_type strategic_reserves) at x = 32"; Strategic Reserves rules refuse it.
+  {
+    const DU = 'U_ALLARUS_CUSTODIANS_A_L2';
+    await page.goto(`${url}?bundle=g70_ovc_take_and_hold_vs_purge_the_foe_1_4070&live=403&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator(`#reserves button[data-unit="${DU}"]`).click();
+    check(await has('#reinforce #place-deep-strike') && await has('#reinforce #place-strategic-reserves') && !(await has('#reinforce #place-reserve')), 'Deep Strike unit in Strategic Reserves: the two placement choices, as DeepStrikePlacementDialog');
+    await page.screenshot({ path: join(out, `board-deep-strike-choice${SFX}.png`), fullPage: true });
+    const centre = await page.evaluate(() => { const b = (window as any).__board; const a = b.recorded(403); const ps = a.model_positions as Array<{ x: number; y: number } | number[]>; const xy = ps.map((p: any) => Array.isArray(p) ? { x: p[0], y: p[1] } : p); return { x: xy.reduce((t, p) => t + p.x, 0) / xy.length, y: xy.reduce((t, p) => t + p.y, 0) / xy.length }; });
+    await page.locator('#reinforce #place-strategic-reserves').click();
+    const sr = await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placementVerdict(x, y), [centre.x, centre.y]);
+    check(!sr.valid && /6" of a battlefield edge/.test(sr.reason) && (await page.locator('#reinforce').getAttribute('data-placement')) === 'strategic_reserves', `Strategic Reserves rules: the AI's spot (${Math.round(centre.x)}, ${Math.round(centre.y)}) is refused ("${sr.reason.slice(0, 60)}")`);
+    await page.locator('#reinforce button[data-ui="cancel-place"]').click();
+    await page.locator('#reinforce #place-deep-strike').click();
+    const spot = await page.evaluate(([cx, cy]: number[]) => { const { ui } = (window as any).__board; for (const [dx, dy] of [[0, 0], [40, 0], [-40, 0], [0, 40], [0, -40], [80, 0], [-80, 0]]) if (ui.placementVerdict(cx + dx, cy + dy).valid) return { x: cx + dx, y: cy + dy }; return null; }, [centre.x, centre.y]);
+    check(spot !== null && (await page.locator('#reinforce').getAttribute('data-placement')) === 'deep_strike', `Deep Strike rules: a legal spot at the AI's arrival (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      await page.mouse.move(sp.x, sp.y);
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      await page.mouse.down();
+      await page.mouse.up();
+      const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; const a = h[h.length - 1]?.action ?? {}; return { type: a.type, pt: a.placement_type, placed: b.session.state.units[u].models.filter((m: any) => m.position).length, err: b.ui.error ?? '' }; }, DU);
+      check(r.type === 'PLACE_REINFORCEMENT' && r.pt === 'deep_strike' && r.placed > 0 && r.err === '', `a click sets it up with Deep Strike rules (PLACE_REINFORCEMENT placement_type ${r.pt}; ${r.placed} models placed)`);
+      await page.screenshot({ path: join(out, `board-deep-strike-arrived${SFX}.png`), fullPage: true });
+    }
+  }
+
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {
     await page.goto(`${url}?live=reserves`);
@@ -3005,8 +3139,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(arrive >= 1, `reserves tray: ${arrive} unit(s) may arrive (R2 P2 MOVEMENT)`);
     check((await page.locator(`#reserves button[data-unit="${RU}"]`).getAttribute('data-reserve')) === 'strategic_reserves', `${RU} listed with its reserve type`);
     await page.locator(`#reserves button[data-unit="${RU}"]`).click();
-    check(await has('#reinforce #place-reserve'), 'arrive-from-reserves offered for the selected unit');
-    await page.locator('#reinforce #place-reserve').click();
+    // Deffkoptas have Deep Strike and are in Strategic Reserves: the DeepStrikePlacementDialog choice; this case arrives by Strategic Reserves rules
+    const dsChoice = await has('#reinforce #place-strategic-reserves');
+    check(dsChoice ? await has('#reinforce #place-deep-strike') : await has('#reinforce #place-reserve'), `arrive-from-reserves offered for the selected unit${dsChoice ? ' (Deep Strike / Strategic Reserves choice)' : ''}`);
+    await page.locator(dsChoice ? '#reinforce #place-strategic-reserves' : '#reinforce #place-reserve').click();
     const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
       page.evaluate(([bx, by]: [number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
@@ -3089,6 +3225,48 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? { type: 'none' }; });
       check(last.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT' && last.unit_id === RIU && last.player === 2, `dispatched ${last.type} for ${last.unit_id} (P${last.player})`);
       check(!(await has('#rapid-ingress')), 'Rapid Ingress done');
+    }
+  }
+
+  // Y5's ui-kit contract (dba24f0d): the host's Rapid Ingress set-up prompt hands the board a 'reinforcement' BoardMove
+  // (rapidIngressPlacementRequest: model_positions in model order, validated by the engine). Here the spec is built in the
+  // page as ui-kit builds it (setup, not under test); the set-up is a real pointer move + click on the board, the
+  // prompt's Confirm sends spec.action(draft).
+  {
+    await page.goto(`${url}?live=rapid-ingress`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+    await page.locator('#panel button[data-action-type="USE_RAPID_INGRESS"]', { hasText: 'Warbikers Gamma' }).first().click();
+    const RIU = (await page.locator('#rapid-ingress').getAttribute('data-unit')) ?? '';
+    const spot = await page.evaluate((u: string) => {
+      const b = (window as any).__board;
+      const s = b.session;
+      const n = s.state.units[u].models.length;
+      const spec = {
+        kind: 'reinforcement', unitId: u, player: 2, notes: ['Rapid Ingress: more than 8" from every enemy model'],
+        action: (d: any) => ({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: 2, unit_id: u, model_positions: Array.from({ length: n }, (_x, i) => d[String(i)] ?? null) }),
+        validate: (d: any) => { const v = s.validate(spec.action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; },
+      };
+      b.riSpec = spec;
+      b.ui.beginMove(spec);
+      let at: { x: number; y: number } | null = null;
+      for (let y = 40; y < 2400 && !at; y += 40) for (const x of [40, 1720]) if (b.ui.draftPlace(x, y).valid) { at = { x, y }; break; }
+      b.ui.beginMove(spec); // the search left a draft: start the request again
+      return at;
+    }, RIU);
+    check(spot !== null, `'reinforcement' BoardMove: a legal set-up spot for ${RIU} (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y] as [number, number]);
+      await page.mouse.move(sp.x, sp.y, { steps: 6 });
+      check((await page.locator('#board svg g.ghost.draft').count()) === 1, "'reinforcement' BoardMove: the formation follows the pointer (draft ghost)");
+      check((await page.locator('#board svg g.ghost.draft circle.exclusion[data-kind="enemy"]').count()) > 0, "'reinforcement' BoardMove: the 8\" exclusion discs around enemy models (Godot _show_deep_strike_exclusion)");
+      await page.mouse.down();
+      await page.mouse.up();
+      const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null }; });
+      check(d.n > 0 && d.v?.valid === true, `the click places the unit's ${d.n} models (validate: ${JSON.stringify(d.v)})`);
+      await page.screenshot({ path: join(out, `board-ri-reinforcement-boardmove${SFX}.png`), fullPage: true });
+      const r = await page.evaluate(() => { const b = (window as any).__board; const ok = b.ui.run(b.riSpec.action(b.ui.draft())); b.ui.beginMove(null); const h = b.session.history; return { ok, last: [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? null }; });
+      check(r.ok && r.last?.unit_id === RIU && r.last?.player === 2, `Confirm (the prompt's button): PLACE_RAPID_INGRESS_REINFORCEMENT for ${RIU} accepted`);
     }
   }
 

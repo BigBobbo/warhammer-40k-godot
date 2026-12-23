@@ -17,10 +17,10 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { ScenarioRun, fixturePath } from '@w40k/engine/testing/scenarios';
-import { Tx } from '@w40k/engine/core';
+import { Tx, cloneValue } from '@w40k/engine/core';
 import { initializeDispositions11e } from '@w40k/engine/missions/primary';
 import type { Scenario } from '@w40k/engine/testing/scenarios';
-import { applyShootingPanelStamping, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
+import { applyShootingPanelStamping, applyTokenLoadoutStamping, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
 import { stringifyGodotJson } from '@w40k/engine/state';
 import type { State } from '@w40k/engine/core';
 import { AiDriver } from '../src/driver/loop.ts';
@@ -29,13 +29,14 @@ import { createAiMemory } from '../src/memory.ts';
 import { loadConfigOverrides } from '../src/params.ts';
 import { configLayers } from '../src/data.ts';
 import { setAiSeed } from '../src/rng.ts';
-import { requestDriverSuggestion } from '../src/suggest.ts';
+import { acceptDriverFor, acceptSuggestion, requestDriverSuggestion } from '../src/suggest.ts';
 import { ABILITY_EFFECTS, loadAiData } from './support/setup-oracle.ts';
 
 type Dict = { [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state dicts
 type Op = [string, ...unknown[]];
-interface Row { tag: string; focus: string; board_seed: number; phase: number; active_player: number; state_hash: number; state_hash_after: number; decision: Dict; meta: Dict }
-interface Case { source: string; ops: Op[]; rows: Row[]; final_phase: number }
+interface Row { tag: string; focus: string; board_seed: number; accept_result?: Dict; phase: number; active_player: number; state_hash: number; state_hash_after: number; decision: Dict; meta: Dict }
+/** source: the ai_suggestion_* scenario the case mirrors, or an inline {fixture, rng_seed, ...}. */
+interface Case { source: string | Dict; ops: Op[]; rows: Row[]; final_phase: number }
 
 const GOLDENS = JSON.parse(gunzipSync(readFileSync(process.env.W40K_SUGGESTION_GOLDENS ?? new URL('./fixtures/godot-suggestion-goldens.json.gz', import.meta.url))).toString('utf8')) as { cases: Record<string, Case> };
 const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
@@ -101,8 +102,23 @@ function godotMissionAutoload(run: ScenarioRun, fixture: string): void {
   else delete meta.dispositions_11e;
 }
 
-function play(id: string, c: Case): { rows: Array<{ row: Row; hash: number; hashAfter: number; decision: Dict; meta: Dict }> } {
-  const src = JSON.parse(readFileSync(`${SP}${c.source}.json`, 'utf8')) as Dict;
+/** The TS state at each row's call (for stampedHash). */
+const hashSource = new Map<Row, State>();
+
+/**
+ * The state hash once the lazy loadout stamps are on every unit (Main's TokenVisuals and the
+ * Select-Shooter list stamp them as the board refreshes, frames the harness does not model; the
+ * stamps are a cache of the resolved loadout: no rule reads differently). Accepted for the
+ * at-the-call hash only, and only when the plain hash differs.
+ */
+function stampedHash(st: State): number {
+  const copy = cloneValue(st) as State;
+  applyTokenLoadoutStamping(copy);
+  return stateHash(copy);
+}
+
+function play(id: string, c: Case): { rows: Array<{ row: Row; hash: number; hashAfter: number; decision: Dict; meta: Dict; accept?: Dict }> } {
+  const src = typeof c.source === 'string' ? JSON.parse(readFileSync(`${SP}${c.source}.json`, 'utf8')) as Dict : c.source;
   const sc: Dict = { id: `suggestion_golden_${id}`, steps: [] };
   for (const k of COPY_KEYS) if (k in src) sc[k] = src[k];
   const run = new ScenarioRun(sc as Scenario);
@@ -112,13 +128,19 @@ function play(id: string, c: Case): { rows: Array<{ row: Row; hash: number; hash
   loadConfigOverrides(mem, configLayers(data));
   const seats: Record<number, string> = {};
   const drv = new AiDriver({ engine: run.ctx, state, mem, data, abilityEffects: ABILITY_EFFECTS, loadout, isAi: (p) => seats[p] === 'AI', ...(process.env.W40K_SUGGESTION_DIFF ? { log: (s: string) => console.log(`[${id}] ${s}`) } : {}) });
-  const out: Array<{ row: Row; hash: number; hashAfter: number; decision: Dict; meta: Dict }> = [];
+  const out: Array<{ row: Row; hash: number; hashAfter: number; decision: Dict; meta: Dict; accept?: Dict }> = [];
   let k = 0;
   const suggest = (tag: string): Dict => {
     const row = c.rows[k++];
     assert.ok(row !== undefined, `${id}: TS asked for a suggestion Godot did not (${tag})`);
     assert.equal(row.tag, tag, `${id}: row ${k - 1} tag`);
     const hash = stateHash(state);
+    hashSource.set(row, cloneValue(state) as State);
+    if (process.env.W40K_SG_SNAPDIFF && (row as Dict).snapshot) {
+      const g = (row as Dict).snapshot as Dict;
+      const ts = JSON.parse(stringifyGodotJson(JSON.parse(JSON.stringify({ units: state.units, players: state.players, factions: state.factions, meta: state.meta }))));
+      for (const d of diffPaths(ts, g, 'state').filter((l) => !l.includes('created_at')).slice(0, 30)) console.log(`${id} row ${k - 1} ${d}`);
+    }
     // Godot's board seed (an unseeded AI's preview seed): see rng.ts BoardSeedFn
     const s = requestDriverSuggestion(drv, row.focus, { boardSeed: () => row.board_seed });
     out.push({ row, hash, hashAfter: stateHash(state), decision: s.decision, meta: s.meta });
@@ -153,6 +175,15 @@ function play(id: string, c: Case): { rows: Array<{ row: Row; hash: number; hash
         break;
       }
       case 'exec_suggestion': run.execute(suggest('setup')); break;
+      case 'accept': {
+        // the card's Accept (AIPlayer.accept_suggestion), then the frame ScenarioRunner awaits
+        const d = suggest('setup');
+        const last = out[out.length - 1];
+        last.accept = acceptSuggestion(acceptDriverFor(drv, { isAi: (p) => seats[p] === 'AI' }), d, last.meta);
+        drv.drainDeferred();
+        run.endOfFrame();
+        break;
+      }
       case 'begin_other': {
         const t = String(op[1]);
         const picked = String(suggest('setup').actor_unit_id ?? '');
@@ -186,16 +217,17 @@ function play(id: string, c: Case): { rows: Array<{ row: Row; hash: number; hash
 const EXPECTED_FAIL: Record<string, { row: number; what: RegExp; cause: string }> = {};
 
 for (const [id, c] of Object.entries(GOLDENS.cases)) {
-  test(`suggestion golden: ${id} (${c.source})`, () => {
+  test(`suggestion golden: ${id} (${typeof c.source === 'string' ? c.source : String(c.source.fixture)})`, () => {
     const check = (): void => {
       const { rows } = play(id, c);
-      rows.forEach(({ row, hash, hashAfter, decision, meta }, i) => {
+      rows.forEach(({ row, hash, hashAfter, decision, meta, accept }, i) => {
         const at = `${id} row ${i} (${row.tag})`;
-        assert.equal(hash >>> 0, row.state_hash >>> 0, `${at}: state hash at the call (the setup reached Godot's board)`);
+        assert.equal(hash >>> 0 === row.state_hash >>> 0 ? hash >>> 0 : stampedHash(hashSource.get(row)!) >>> 0, row.state_hash >>> 0, `${at}: state hash at the call (the setup reached Godot's board)`);
         assert.equal(hashAfter, hash, `${at}: the suggestion changed the state`);
         assert.deepEqual(godot(meta), golden(row.meta), `${at}: meta`);
         if (process.env.W40K_SUGGESTION_DIFF) for (const d of diffPaths(godot(decision), golden(row.decision), 'decision').slice(0, 40)) console.log(`${at}: ${d}`);
         assert.deepEqual(godot(decision), golden(row.decision), `${at}: decision`);
+        if (row.accept_result !== undefined) assert.deepEqual(godot(accept), golden(row.accept_result), `${at}: accept result`);
       });
     };
     const xf = EXPECTED_FAIL[id];
