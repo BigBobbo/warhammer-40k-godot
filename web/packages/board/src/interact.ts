@@ -592,9 +592,53 @@ export class BoardUI {
         if (rows.length > 0) this.dice.unshift({ type: String(action.type), log: String(result.log_text ?? ''), rows });
       }
       this.dice = this.dice.slice(0, 8);
+      // ChargeController: COMPLETE_UNIT_CHARGE follows the charge move once nothing waits on it (in the same user step)
+      const charged = actions.find((a) => a.type === 'APPLY_CHARGE_MOVE');
+      if (charged) {
+        this.#pendingComplete = String(charged.actor_unit_id ?? '');
+        // (a networked seat only sent the move: its result, and any window it opens, arrive later -> render's check)
+        if (!this.session.pending && this.#chargeCompleteReady() === 'now') {
+          const c = { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: this.#pendingComplete };
+          this.#pendingComplete = '';
+          const r = this.session.dispatch(c);
+          if (!r.success) this.error = `COMPLETE_UNIT_CHARGE: ${r.error ?? 'refused'}`;
+        }
+      }
       return this.session.history.length > before;
     });
     return v;
+  }
+
+  /**
+   * The charger whose COMPLETE_UNIT_CHARGE is still to be sent (ChargeController._pending_complete_unit_id). The board
+   * sent APPLY_CHARGE_MOVE and COMPLETE_UNIT_CHARGE as one batch, so a stratagem window the move opens
+   * (unit_ended_charge_move: IMPENDING KRUNCH, ...) refused COMPLETE and rolled the move back (Z3's hot-seat e2e). Now
+   * COMPLETE follows once no window, Tank Shock or Heroic Intervention decision waits (Godot's recorded order: APPLY ->
+   * USE_WINDOW_STRATAGEM -> DECLINE_TANK_SHOCK -> COMPLETE_UNIT_CHARGE).
+   */
+  #pendingComplete = '';
+
+  /** 'now': COMPLETE_UNIT_CHARGE may be sent; 'wait': a window / decision is pending; 'drop': the charge is no longer open. */
+  #chargeCompleteReady(): 'now' | 'wait' | 'drop' {
+    const u = this.#pendingComplete;
+    const st = this.state;
+    if (u === '' || this.session.phase !== F.Phase.CHARGE) return 'drop';
+    const l = (st.phase_state?.charge ?? {}) as Dict;
+    if (String(l.current_charging_unit ?? '') !== u) return 'drop';
+    const hiPending = l.heroic_intervention_pending_charge && typeof l.heroic_intervention_pending_charge === 'object' && Object.keys(l.heroic_intervention_pending_charge).length > 0;
+    if (F.pendingWindow(st) || l.awaiting_tank_shock || l.awaiting_heroic_intervention || hiPending) return 'wait';
+    return this.session.validate({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: u }).valid ? 'now' : 'wait';
+  }
+
+  /** After a window / decision the charge move waited on is answered: send the charger's COMPLETE_UNIT_CHARGE. */
+  #completeChargeIfReady(): void {
+    if (this.#pendingComplete === '' || this.session.pending) return;
+    const ready = this.#chargeCompleteReady();
+    if (ready === 'drop') this.#pendingComplete = '';
+    if (ready !== 'now') return;
+    const u = this.#pendingComplete;
+    this.#pendingComplete = '';
+    this.run({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: u });
   }
 
   #step(fn: () => boolean): boolean {
@@ -1238,7 +1282,7 @@ export class BoardUI {
       this.render();
       return { valid: false, reason: this.chargeNote, failedAt: -1 };
     }
-    const v = this.runAll(r.actions);
+    const v = this.runAll(r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE'));
     this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
     this.render();
     return v;
@@ -1548,7 +1592,7 @@ export class BoardUI {
 
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
-    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
+    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
@@ -2138,6 +2182,7 @@ export class BoardUI {
     const { board } = this.opts;
     // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
+    this.#completeChargeIfReady();
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;

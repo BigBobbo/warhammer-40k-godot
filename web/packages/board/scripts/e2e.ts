@@ -2283,6 +2283,58 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `START_ACTION ${JSON.stringify(r.last.payload)}: the unit gave up shooting (units_that_shot, has_shot; action flags: ${r.flags.join(', ') || 'none'})`);
   }
 
+  // Z3 (hot-seat e2e, z3b bd6f4979e): a charge move that opens a stratagem window (Blitz Brigade IMPENDING KRUNCH,
+  // unit_ended_charge_move). The board sent APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE as one batch: COMPLETE was refused
+  // ("Waiting for Player 1 to decide on a stratagem") and the whole move rolled back. Now APPLY goes alone, the window
+  // and the Tank Shock decision are answered, then COMPLETE follows (Godot's order). Setup, not under test (Z3's prep):
+  // ork11e_orks_active, P1 Blitz Brigade, the Battlewagon at (8", 48") and Custodian Guard F at (8", 57").
+  {
+    const BW = 'U_BATTLEWAGON_A', CG = 'U_CUSTODIAN_GUARD_F';
+    await page.goto(`${url}?save=ork11e_orks_active&phase=9&seed=11&auto=0&detachments=${encodeURIComponent('1:Blitz Brigade')}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(([bw, cg]: string[]) => {
+      const { ui, session, F } = (window as any).__board;
+      const st = session.state;
+      for (const [uid, at] of [[bw, [8, 48]], [cg, [8, 57]]] as Array<[string, number[]]>) {
+        const ms = st.units[uid].models.filter((m: any) => m.position && m.alive !== false);
+        const cx = ms.reduce((t: number, m: any) => t + m.position.x, 0) / ms.length, cy = ms.reduce((t: number, m: any) => t + m.position.y, 0) / ms.length;
+        for (const m of st.units[uid].models) if (m.position) m.position = { x: m.position.x + at[0] * 40 - cx, y: m.position.y + at[1] * 40 - cy };
+      }
+      for (let i = 0; i < 6; i++) { const w = F.pendingWindow(st); if (!w) break; ui.run(F.declineWindowAction(w)); }
+      ui.render();
+    }, [BW, CG]);
+    await clickUnit(BW);
+    await page.locator(`#charge-targets button[data-target="${CG}"]`).click();
+    await page.locator('#declare-charge').click();
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    await press('CHARGE_ROLL', BW);
+    for (const t of ['DECLINE_ABILITY_REROLL', 'DECLINE_COMMAND_REROLL']) if (await has(`#panel button[data-action-type="${t}"]`)) await press(t);
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    const mv = await page.evaluate(([bw]: string[]) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [120, 160, 200, 240, 80, 280, 320]) for (const [dx, dy] of [[0, r], [r * 0.3, r], [-r * 0.3, r]]) if (session.trial(F.chargeMoveActions(session.state, bw, dx, dy).slice(0, 1)).valid) return [dx, dy];
+      return null;
+    }, [BW]);
+    check(mv !== null, `IMPENDING KRUNCH case: a legal charge move for the Battlewagon (${JSON.stringify(mv)}; roll ${await page.evaluate((u: string) => (window as any).__board.session.state.phase_state.charge?.pending_charges?.[u]?.distance ?? 'done', BW)})`);
+    if (mv) {
+      await drag(BW, mv[0], mv[1]);
+      const s1 = await page.evaluate(([n]: number[]) => { const { session, F, ui } = (window as any).__board; return { types: session.history.slice(n).map((x: any) => x.action.type), w: F.pendingWindow(session.state), err: ui.error ?? '' }; }, [n0]);
+      check(JSON.stringify(s1.types) === '["APPLY_CHARGE_MOVE"]' && s1.w?.windowId === 'unit_ended_charge_move' && s1.err === '',
+        `the drop sends APPLY_CHARGE_MOVE alone and the move stands; the window opens (${s1.types.join(',')}; ${s1.w?.windowId ?? 'no window'}${s1.err ? `; error ${s1.err}` : ''})`);
+      const card = page.locator('#window button[data-ui="use-window"][data-stratagem*="impending_krunch"]');
+      check((await card.count()) >= 1, 'IMPENDING KRUNCH offered on the window');
+      await page.screenshot({ path: join(out, `board-charge-window-before-complete${SFX}.png`), fullPage: true });
+      await page.locator('#decline-window').click();
+      for (let i = 0; i < 3; i++) {
+        if (await has('#panel button[data-action-type="DECLINE_TANK_SHOCK"]')) await press('DECLINE_TANK_SHOCK');
+        else if (await has('#decline-window')) await page.locator('#decline-window').click();
+      }
+      const s2 = await page.evaluate(([n, bw]: [number, string]) => { const { session } = (window as any).__board; return { types: session.history.slice(n).map((x: any) => x.action.type), charged: !!session.state.units[bw].flags?.charged_this_turn, cur: session.state.phase_state.charge?.current_charging_unit ?? '' }; }, [n0, BW] as [number, string]);
+      check(s2.types[0] === 'APPLY_CHARGE_MOVE' && s2.types[s2.types.length - 1] === 'COMPLETE_UNIT_CHARGE' && s2.charged && s2.cur !== BW,
+        `the window answered, COMPLETE_UNIT_CHARGE follows (${s2.types.join(' -> ')})`);
+    }
+  }
+
   // Phase 5: Snap to Contact (ChargeController T-092) — cf_g01 R1 P1 charge, Custodian Guard Gamma into Wazdakka Gutsmek
   {
     await live('live=charge');
