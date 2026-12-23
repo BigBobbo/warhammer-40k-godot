@@ -145,6 +145,26 @@ Not gaps:
 - Token drags not driven (`moveUnitTo` is the harness command).
 - The harness charge move (G4 workaround).
 
+## 5. The Stratagem panel (S panel) in the app: `scripts/s-panel.ts`
+
+`npm run test:e2e:s-panel -w @w40k/game-test` runs on desktop and phone (Pixel 7). On a phone the panel is reached through its Stratagems tab.
+
+It needs Y5's ported Use routing (`ui-kit/src/stratagem-panel.ts`, claude/w40k-y5e-ui-kit-dialogs `ad1a92f0a`). Last run: **6/6** on a merge of this branch with Y5's head (screenshots per case: panel open, picker, second prompt, used).
+
+| Case | Save / phase | Player path | Asserted |
+|---|---|---|---|
+| dread_power | ork11e_enh_dread_shoot (Orks, Dread Mob), Movement | Use DREAD POWER → "Select your unit": only the Deff Dread (no Big Mek) → Deff Dread | CP 7→6; `ork11e_riled_up`, `waaagh_active`, `effect_invuln` 5 (Godot sp/ork11e_dread_power's checks) |
+| explosives_no_target | same save, Shooting | Use EXPLOSIVES → Deff Dread | The toast "EXPLOSIVES — no eligible enemy target for U_DEFF_DREAD_A"; no CP spent (Main._show_toast). Every Ork unit is over 8" from the nearest enemy. |
+| explosives | audit_383_battleshock_shoot (Custodes), Shooting | Use EXPLOSIVES → each unit until one has a target (Shield-Captain) → "Kommandos" | CP 3→2; `USE_STRATAGEM {target_unit_id, context.enemy_unit_id: U_KOMMANDOS_H}` |
+
+Not covered:
+- **FIGHT PROPPA** (Taktikal Brigade) and the **push-it** stratagems (BIGGER SHELLS / DAKKA! DAKKA! DAKKA! / KLANKIN' KLAWS: 10e Dread Mob and More Dakka!). No save in `40k/tests/saves` has those detachments: this save's 11e Dread Mob lists Crazed Rampage, Dread Power and Stomping Juggernaut. Godot's scenarios reach them only by a setup-only detachment flip, which the app's scenario boot does not do.
+- DELICIOUS EATING SQUIGS: not tried.
+
+UI notes:
+- The unit picker lists every friendly unit, including those with no eligible enemy; the refusal comes afterwards as a toast.
+- The toast names the unit by id (`U_DEFF_DREAD_A`), not by its name.
+
 ## Findings (for their owners)
 
 1. **The app has no 03.03 coherency-removal prompt. A hot-seat or online game stalls at End of Turn.**
