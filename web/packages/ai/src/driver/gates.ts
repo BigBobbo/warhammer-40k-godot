@@ -122,6 +122,17 @@ function saveDataDefender(state: State, list: unknown): number {
   return 0;
 }
 
+/**
+ * The owner of the current phase's unresolved save batches (pending_save_data, or the Fight
+ * phase's pending melee saves), 0 when none: whoever rolls those saves.
+ */
+export function pendingSavesDefender(state: State): number {
+  const ph = currentSection(state) ?? {};
+  if (Array.isArray(ph.pending_save_data) && ph.pending_save_data.length > 0) return saveDataDefender(state, ph.pending_save_data);
+  if (ph.awaiting_melee_saves === true && Array.isArray(ph.pending_melee_save_data) && ph.pending_melee_save_data.length > 0) return saveDataDefender(state, ph.pending_melee_save_data);
+  return 0;
+}
+
 /** AIPlayer._staged_melee_reveal_defender */
 function stagedMeleeRevealDefender(state: State, ph: Dict): number {
   const staged = ph.staged_fight_state as Dict | null | undefined;

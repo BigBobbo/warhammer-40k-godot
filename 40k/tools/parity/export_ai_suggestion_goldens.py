@@ -54,7 +54,13 @@ CASES = {
     "unit_order_fight": ("ai_suggestion_unit_order_fight", [["ai_seed", 7], ["transition", 10]] + [FIGHT_STEP] * 7),
     "fight_order": ("ai_suggestion_fight_order", [["ai_seed", 7]] + [FIGHT_STEP] * 7),
     "stratagem_window": ("ai_suggestion_stratagem_window", [["exec_suggestion"]]),
+    # Z2: accept the CONFIRM_DISEMBARK suggestion, then the disembarked unit's "move in progress"
+    # suggestion (GODOT DEFECT AI4-SUGGEST-DISEMBARK: no active move, Accept is refused)
+    "disembark_then_move": ({"fixture": "ork11e_ab_move", "edition": 11, "rng_seed": 1, "disable_ai": True, "transition_to_phase": 7},
+                            [["accept"], ["accept"]]),
 }
+# Diagnostic cases (not in the committed goldens: run with --extra --only <id> --out <scratch>).
+EXTRA_CASES = {}
 COPY_KEYS = ("fixture", "edition", "rng_seed", "transition_to_phase", "disable_ai",
              "martial_katah", "custodes_abilities", "sw_abilities", "sm_abilities_a", "sm_abilities_b", "sm_abilities_c")
 
@@ -83,6 +89,8 @@ def op_script(op):
                 'for rr in d.get("_ai_decision_records", []):\n\ttypes.append(str(rr.get("decision_type", "")))\n'
                 'if "fight_order" in types:\n\treturn true\n'
                 "pi.execute_action(d)\nreturn true")
+    if k == "accept":
+        return HELPER + 'H.accept("setup")\nreturn true'
     if k == "exec_suggestion":
         return HELPER + ACTIVE_MOVE + 'pi.execute_action(H.suggest("setup"))\nreturn true'
     if k == "begin_other":
@@ -99,8 +107,12 @@ def op_script(op):
 
 
 def derived(case_id, src, ops, out_path):
-    with open(os.path.join(SP, src + ".json")) as f:
-        sc = json.load(f)
+    # src: a tests/scenarios/sp scenario id, or an inline {fixture, rng_seed, ...} (EXTRA_CASES)
+    if isinstance(src, dict):
+        sc = src
+    else:
+        with open(os.path.join(SP, src + ".json")) as f:
+            sc = json.load(f)
     d = {"id": "suggestion_golden_" + case_id}
     for k in COPY_KEYS:
         if k in sc:
@@ -120,11 +132,13 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "web/packages/ai/test/fixtures/godot-suggestion-goldens.json.gz"))
     ap.add_argument("--only", default="")
     ap.add_argument("--timeout", type=int, default=240)
+    ap.add_argument("--extra", action="store_true", help="also the EXTRA_CASES diagnostics")
     a = ap.parse_args()
     only = [x for x in a.only.split(",") if x]
     work = tempfile.mkdtemp(prefix="suggestion-goldens-")
     results, failed = {}, []
-    for cid, (src, ops) in CASES.items():
+    cases = dict(CASES, **(EXTRA_CASES if a.extra else {}))
+    for cid, (src, ops) in cases.items():
         if only and cid not in only:
             continue
         row_path = os.path.join(work, cid + ".rows.json")
