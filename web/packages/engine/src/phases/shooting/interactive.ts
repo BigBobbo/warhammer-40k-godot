@@ -21,6 +21,7 @@
 //   * NetworkManager.is_networked() is ctx.seats.networked.
 
 import { emitVerboseCombatLog } from './combat-log.ts';
+import { gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Action, ProcessResult, Validation } from '../../core/registry.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
@@ -70,6 +71,11 @@ function weaponProfile(sp: ShootingPhase, weaponId: string): Dict {
 
 function weaponName(sp: ShootingPhase, weaponId: string): string {
   return gdStr(weaponProfile(sp, weaponId).name ?? weaponId);
+}
+
+/** RulesEngine.get_weapon_profile(weapon_id).name with no board: the live GameState (an enhancement's weapon, e.g. Da Krunch, is on the unit). */
+function liveWeaponName(sp: ShootingPhase, weaponId: string): string {
+  return gdStr(dictOf(getWeaponProfile(weaponId, sp.state, sp.env.tables)).name ?? weaponId);
 }
 
 function unitMetaName(sp: ShootingPhase, unitId: string): string {
@@ -379,6 +385,9 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
     rsWeaponName = weaponName(sp, wid);
     const tid = gdStr(first.target_unit_id ?? '');
     rsTargetName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[tid]).meta).name ?? tid);
+    // VERBOSE COMBAT LOG: the combat header before resolution (ShootingPhase.gd:1841-1852)
+    const shooterName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[L.active_shooter_id]).meta).name ?? L.active_shooter_id);
+    gameLogEntry(sp.ctx, 'combat_header', `P${sp.currentPlayer()}: ${shooterName} shoots at ${rsTargetName} with ${liveWeaponName(sp, wid)}`);
   }
   const resolutionStart = { context: 'resolution_start', message: rsWeaponName !== '' ? `${rsWeaponName} → ${rsTargetName}` : 'Beginning attack resolution...' };
   sp.emit('dice_rolled', resolutionStart);
@@ -649,6 +658,12 @@ export function resolveNextWeapon(sp: ShootingPhase): ProcessResult {
   const current = weaponOrder[currentIndex] as Dict;
   const weaponId = gdStr(current.weapon_id ?? '');
   if (gdStr(rs.mode ?? '') === 'sequential_staged') return stagedRollHits(sp, current, weaponId, currentIndex);
+  // VERBOSE COMBAT LOG: the weapon's header before resolution (ShootingPhase.gd:4057-4066)
+  {
+    const shooterName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[L.active_shooter_id]).meta).name ?? L.active_shooter_id);
+    const tid = gdStr(current.target_unit_id ?? '');
+    gameLogEntry(sp.ctx, 'combat_header', `P${sp.currentPlayer()}: ${shooterName} → ${gdStr(dictOf(sp.getUnit(tid).meta).name ?? tid)} with ${liveWeaponName(sp, weaponId)} (weapon ${currentIndex + 1}/${weaponOrder.length})`);
+  }
   const progress = {
     context: 'weapon_progress',
     message: `Resolving weapon ${currentIndex + 1} of ${weaponOrder.length}`,
@@ -803,6 +818,9 @@ export function stagedRollHits(sp: ShootingPhase, current: Dict, weaponId: strin
   const wname = weaponName(sp, weaponId);
   const tid = gdStr(current.target_unit_id ?? '');
   const targetName = gdStr(dictOf(sp.getUnit(tid).meta).name ?? tid);
+  // GameEventLog.add_combat_header (ShootingPhase.gd:4465-4474)
+  const shooterName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[L.active_shooter_id]).meta).name ?? L.active_shooter_id);
+  gameLogEntry(sp.ctx, 'combat_header', `P${sp.currentPlayer()}: ${shooterName} → ${targetName} with ${liveWeaponName(sp, weaponId)} (weapon ${currentIndex + 1}/${weaponOrder.length})`);
   const progress = { context: 'weapon_progress', message: `Weapon ${currentIndex + 1} of ${weaponOrder.length} — ${wname} → ${targetName}`, weapon_name: wname, target_name: targetName, target_unit_id: tid, current_index: currentIndex, total_weapons: weaponOrder.length, stage: 'hits' };
   sp.emit('dice_rolled', progress);
   const shootAction = { type: 'SHOOT', actor_unit_id: L.active_shooter_id, payload: { assignments: [current], shooting_type: L.active_shooting_type } };
