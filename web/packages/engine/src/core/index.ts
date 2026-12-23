@@ -21,7 +21,7 @@ export type {
 export { Tx } from './tx.ts';
 export { gameLog } from './game-log.ts';
 export { boardShare, boardShareShared, boardSource } from './board-share.ts';
-export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, terrainVersion, enterPipeline, exitPipeline, withEpochCaches, setEpochAuditHooks } from './epoch.ts';
+export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, isPipelineState, terrainVersion, enterPipeline, exitPipeline, withEpochCaches, setEpochAuditHooks } from './epoch.ts';
 export type { EpochAuditHooks } from './epoch.ts';
 export { installEpochAudit, AUDIT_UNREAD_KEYS } from './epoch-audit.ts';
 export type { EpochAudit, EpochAuditFailure } from './epoch-audit.ts';
