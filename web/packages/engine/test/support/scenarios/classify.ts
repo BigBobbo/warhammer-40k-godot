@@ -104,6 +104,14 @@ export function windowDialogClick(node: string): string | null {
   // CommandPanel CALL DA WAAAGH! / DA BOSS IS WATCHIN' (CommandController._on_call_waaagh_pressed, Z1): CALL_WAAAGH for the active player.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton') return 'call_waaagh';
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/BossWatchinWaaaghButton') return 'call_waaagh';
+  // TankShockDialog Decline (ChargeController._on_tank_shock_declined, Z1): DECLINE_TANK_SHOCK while the decision waits.
+  if (node === '/root/TankShockDialog/Content/Buttons/DeclineButton') return 'decline_tank_shock';
+  // StratagemDialog "Decline — don't offer again this phase" (Z1): the Decline with dont_offer_again (window mode:
+  // Main._on_window_stratagem_declined(true); reactive mode: ShootingController._on_reactive_stratagem_declined(true)).
+  if (node === '/root/StratagemDialog/Content/DontOfferAgainButton') return 'decline_dont_offer_again';
+  // DisembarkDialog Cancel (Z1): the dialog opens only for an embarked unit selected in the Movement phase, which the
+  // harness never models (selecting one is unsupported), so the button is never shown here.
+  if (node === '/root/DisembarkDialog/VBox/Buttons/CancelButton') return 'disembark_dialog_cancel';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
@@ -120,6 +128,7 @@ export function windowDialogClick(node: string): string | null {
 const DECLINE_IF_DECIDER = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
 const DECLINE_IF_DECIDER_LOOP = /^for c in tree\.root\.get_children\(\):\n\tif c is Window and c != tree\.root and c\.visible and str\(c\.name\) == "StratagemDialog" and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\t\tc\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
 const DECLINE_UNLESS_CARD = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and d\.get_node_or_null\("Content\/StratScroll\/StratList\/(Card_[^"/]+)"\) == null:\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
+const ENSURE_VISIBLE = /^(main\.get_node|main\.get_tree\(\)\.root\.get_node)\("([^"]+)"\)\.ensure_control_visible\(\1\("\2\/[^"]+"\)\)$/;
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
   'var n = 0\nfor w in tree.root.find_children("*", "AcceptDialog", true, false):\n\tif w.visible and w.get_script() != null and str(w.get_script().resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tw._on_decline_pressed()\n\t\tn += 1\nreturn n': 'count',
@@ -321,6 +330,8 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if ((s.act === 'execute_script' || s.act === 'wait_for_script') && /\bResourceLoader\.load\(/.test(String(s.script ?? '')) && !/\bResourceLoader\b(?!\.load\()/.test(String(s.script ?? ''))) {
     return classifyStep({ ...s, script: String(s.script).replace(/\bResourceLoader\.load\(/g, 'load(') });
   }
+  // X.ensure_control_visible(X/<child>) with no expectation (Z1): a ScrollContainer scroll, no game effect.
+  if (s.act === 'execute_script' && !hasExpectation(s) && ENSURE_VISIBLE.test(String(s.script ?? '').trim())) return r('mapped', 'ScrollContainer.ensure_control_visible (scroll only)', 'noop');
   if (s.act === 'execute_script' || s.act === 'wait_for_script') {
     const known = knownScript(String(s.script ?? ''));
     if (known) return r('mapped', `known UI script: ${known.what}`, known.map, known.args);

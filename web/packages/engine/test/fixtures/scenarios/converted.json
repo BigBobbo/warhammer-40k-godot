@@ -44620,10 +44620,36 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 19,
+  "asserts": 8,
+  "dropped": [
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44646,13 +44672,97 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 3
+   },
+   {
+    "act": "disembark_dialog_cancel",
+    "_i": 4,
+    "node": "/root/DisembarkDialog/VBox/Buttons/CancelButton",
+    "optional": true
+   },
+   {
+    "act": "execute_script",
+    "script": "for c in tree.root.get_children():\n\tif c is Window and c != tree.root and str(c.name) == \"DisembarkDialog\":\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true",
+    "multiline": true,
+    "equals": true,
+    "comment": "the Morkanaut's pre-move disembark prompt — not under test",
+    "_i": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 6
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 7,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.has(\"U_MORKANAUT_A\")",
+    "equals": true,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "var u = GameState.get_unit(\"U_MORKANAUT_A\")\nvar ok := true\nfor m in u.models:\n\tif not m.get(\"alive\", true) or m.get(\"position\", null) == null:\n\t\tcontinue\n\tvar p = m.position\n\tvar r = NetworkIntegration.route_action({\"type\": \"STAGE_MODEL_MOVE\", \"player\": 1, \"actor_unit_id\": \"U_MORKANAUT_A\", \"payload\": {\"model_id\": str(m.id), \"dest\": [float(p.x) + 0.0, float(p.y) + 40.0], \"rotation\": float(m.get(\"rotation\", 0.0))}})\n\tif not r.get(\"success\", false):\n\t\tprint(\"[wp-o6] stage failed \", m.id, \" \", r.get(\"error\", r.get(\"errors\", \"\")))\n\t\tok = false\ntree.current_scene._recreate_unit_visuals()\nreturn ok",
+    "multiline": true,
+    "equals": true,
+    "comment": "stage U_MORKANAUT_A 1.0\" (per-model STAGE_MODEL_MOVE, as the drag tool sends)",
+    "_i": 10
+   },
+   {
+    "act": "move_panel",
+    "_i": 11,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_ended_normal_move",
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 15
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_gut_hatch/Buttons/Use_ork11e_ab_gut_hatch_U_MORKANAUT_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_NOBZ_A\")",
+    "equals": true,
+    "_i": 22
    }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/DisembarkDialog/VBox/Buttons/CancelButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_intimidating_motivation",
@@ -51374,8 +51484,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 8,
+  "keptSteps": 36,
+  "asserts": 12,
   "dropped": [
    {
     "index": 14,
@@ -51406,6 +51516,16 @@
     "index": 30,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -51548,12 +51668,75 @@
     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
     "equals": 2,
     "_i": 28
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 32
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_dread_mob_crazed_rampage/Buttons/Use_faction_ork_dread_mob_crazed_rampage_U_DEFF_DREAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 36
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.ork11e_fod_mode",
+    "equals": "deff_dread",
+    "_i": 37
+   },
+   {
+    "act": "fight_dock",
+    "_i": 38,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 39
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_C\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar roll = {}\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"ork11e_fight_on_death\":\n\t\troll = d\nvar m = GameState.get_unit(\"U_DEFF_DREAD_A\").models[0]\nprint(\"CR scenario: roll=%s alive=%s wounds=%s pending=%s\" % [str(roll.get(\"rolls_raw\", [])), str(m.get(\"alive\", true)), str(m.get(\"current_wounds\", \"\")), str(GameState.get_unit(\"U_DEFF_DREAD_A\").flags.get(\"ork11e_fod_pending\", []))])\nreturn not roll.is_empty() and int(roll.modifier) == 3 and roll.kept and m.get(\"alive\", false) and int(m.current_wounds) == 0 and GameState.get_unit(\"U_DEFF_DREAD_A\").flags.get(\"ork11e_fod_pending\", []).size() == 1",
+    "equals": true,
+    "comment": "the destroyed Deff Dread rolled D6+3 and stays on the battlefield (0 wounds, pending)",
+    "_i": 43
    }
   ],
   "cut": {
-   "index": 31,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "index": 45,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
   }
  },
  {
@@ -54176,8 +54359,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
+  "keptSteps": 36,
+  "asserts": 8,
   "dropped": [
    {
     "index": 3,
@@ -54188,6 +54371,16 @@
     "index": 5,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 13,
+    "act": "click_if_visible",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
    }
   ],
   "steps": [
@@ -54213,12 +54406,200 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 7
+   },
+   {
+    "act": "call_waaagh",
+    "_i": 8,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "FactionAbilityManager.is_waaagh_active(1)",
+    "equals": true,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkDetachments11e.gd\").hit_plus_one_source(GameState.state.units[\"U_DEFFKOPTAS_A\"], GameState.state.units[\"U_CUSTODIAN_GUARD_D\"], false) != \"\"\n",
+    "multiline": true,
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_DAKKAJET_A\"][\"status\"] = GameState.UnitStatus.IN_RESERVES\nvar pts = GameState.get_reserves_points(1)\nGameState.state.units[\"U_DAKKAJET_A\"][\"status\"] = GameState.UnitStatus.DEPLOYED\nreturn pts",
+    "multiline": true,
+    "equals": 0,
+    "comment": "a Dakkajet in reserves adds 0 reserves points",
+    "_i": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 14
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_COMMAND",
+     "player": 1
+    },
+    "_i": 15
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 18,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 19
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 21,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 22
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 23
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 24
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 26,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 27
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 29,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 30
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "_i": 31
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 32,
+    "unit_id": "U_DEFFKOPTAS_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 33
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_DEFFKOPTAS_A",
+    "_i": 36
+   },
+   {
+    "act": "quick_assign",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_D",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "var pa = PhaseManager.get_current_phase_instance().pending_assignments\nif pa.is_empty():\n\treturn \"none\"\nfor a in pa:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_CUSTODIAN_GUARD_D\":\n\t\treturn str(a.get(\"target_unit_id\", \"\"))\nreturn \"U_CUSTODIAN_GUARD_D\"",
+    "multiline": true,
+    "equals": "U_CUSTODIAN_GUARD_D",
+    "comment": "every declared weapon targets U_CUSTODIAN_GUARD_D",
+    "_i": 39
    }
   ],
   "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "index": 40,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -60823,8 +61204,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 9,
+  "keptSteps": 28,
+  "asserts": 13,
   "dropped": [
    {
     "index": 14,
@@ -60875,6 +61256,26 @@
     "index": 30,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 39,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 42,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -61015,12 +61416,52 @@
     "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
     "equals": true,
     "_i": 25
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 32
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_bully_boyz_hulking_brutes/Buttons/Use_faction_ork_bully_boyz_hulking_brutes_U_NOBZ_A_all_ranged"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -2,
+    "_i": 36
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 37
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_NOBZ_A.flags.ork11e_hulking_brutes",
+    "equals": "all",
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
+    "equals": false,
+    "comment": "no other reactive offer remains for the Nobz, so the dialog does not re-open and the attack resumes",
+    "_i": 41
    }
   ],
   "cut": {
-   "index": 31,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "index": 44,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -61036,9 +61477,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 20,
+  "status": "converted",
+  "keptSteps": 31,
+  "asserts": 21,
   "dropped": [
    {
     "index": 5,
@@ -61251,13 +61692,26 @@
     "script": "var r = GameState.get_unit(\"U_BATTLEWAGON_A\")[\"flags\"][\"ork11e_impending_krunch\"][0]\nvar d = r[\"dice\"]\nif int(r[\"total\"]) != int(d[0]) + int(d[1]) - 1:\n\treturn \"MODIFIER_MISSING\"\nvar shocked = bool(GameState.get_unit(\"U_CUSTODIAN_GUARD_E\")[\"flags\"].get(\"battle_shocked\", false))\nreturn shocked == (not bool(r[\"passed\"]))",
     "equals": true,
     "_i": 32
+   },
+   {
+    "act": "decline_tank_shock",
+    "_i": 35,
+    "node": "/root/TankShockDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nSceneRefs.main()._recreate_unit_visuals()\nreturn true",
+    "equals": true,
+    "_i": 36
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 37
    }
-  ],
-  "cut": {
-   "index": 35,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/TankShockDialog/Content/Buttons/DeclineButton"
-  }
+  ]
  },
  {
   "id": "ork11e_infested_war_zone",
@@ -63021,9 +63475,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 10,
   "dropped": [
    {
     "index": 12,
@@ -63059,6 +63513,21 @@
     "index": 26,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -63174,13 +63643,86 @@
     "_i": 23,
     "lower": false,
     "equals": "Battlewagon has been selected to fight"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 28
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_war_horde_mow_em_down/Buttons/Use_faction_ork_war_horde_mow_em_down_U_BATTLEWAGON_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 32
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_A.flags.ork11e_mow_em_down",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "aad_all",
+    "_i": 36,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 37,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "fight_dock",
+    "_i": 39,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 40
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BATTLEWAGON_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar n = 0\nvar ok = true\nfor d in p.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY or str(d.get(\"context\", \"\")) != \"hit_roll_melee\":\n\t\tcontinue\n\tvar w = str(d.get(\"weapon\", \"\"))\n\tvar prof = RulesEngine.get_weapon_profile(w)\n\tvar araw = str(prof.get(\"attacks_raw\", prof.get(\"attacks\", 1)))\n\tif not araw.is_valid_int():\n\t\tcontinue\n\tvar cx = RulesEngine.get_cleave_value(w)\n\tvar new_cx = cx + 1 if cx > 0 else 1\n\tvar expected = int(araw) + new_cx\n\tprint(\"MOW scenario: %s A=%s cleave %d->%d dice=%d expected=%d\" % [w, araw, cx, new_cx, int(d.get(\"total_attacks\", -1)), expected])\n\tn += 1\n\tif int(d.get(\"total_attacks\", -1)) != expected:\n\t\tok = false\nreturn n > 0 and ok",
+    "equals": true,
+    "comment": "every melee hit roll vs the 5-model unit: A + the new [CLEAVE] value dice",
+    "_i": 44
    }
-  ],
-  "cut": {
-   "index": 27,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "ork11e_never_enough_dakka",
@@ -63482,8 +64024,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 11,
+  "keptSteps": 42,
+  "asserts": 18,
   "dropped": [
    {
     "index": 13,
@@ -63534,6 +64076,16 @@
     "index": 37,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 54,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -63697,12 +64249,93 @@
     "equals": false,
     "comment": "no attack rolled yet — the window opens before any attack roll",
     "_i": 33
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 39
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_war_horde_orks_is_never_beaten/Buttons/Use_faction_ork_war_horde_orks_is_never_beaten_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 42
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 43
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 44
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.ork11e_fod_mode",
+    "equals": "riled_up",
+    "_i": 45
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_A.flags.ork11e_fod_mode",
+    "equals": "riled_up",
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 47
+   },
+   {
+    "act": "fight_dock",
+    "_i": 48,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 49
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 50,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 51
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar rolls = 0\nvar kept = 0\nvar ok = true\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"ork11e_fight_on_death\":\n\t\trolls += 1\n\t\tif int(d.get(\"modifier\", 0)) != 1:\n\t\t\tok = false\n\t\tif d.get(\"kept\", false):\n\t\t\tkept += 1\n\t\tif bool(d.get(\"kept\", false)) != (int(d.rolls_raw[0]) + 1 >= 4):\n\t\t\tok = false\nvar dead = 0\nvar zero = 0\nfor m in GameState.get_unit(\"U_BOYZ_B\").models:\n\tif not m.get(\"alive\", true):\n\t\tdead += 1\n\telif int(m.get(\"current_wounds\", 1)) <= 0:\n\t\tzero += 1\nvar pend = GameState.get_unit(\"U_BOYZ_B\").flags.get(\"ork11e_fod_pending\", [])\nprint(\"OINB scenario: rolls=%d kept=%d dead=%d zero=%d pending=%s\" % [rolls, kept, dead, zero, str(pend)])\nreturn ok and rolls > 0 and rolls == dead + zero and kept == zero and pend.size() == kept",
+    "equals": true,
+    "comment": "one D6+1 per destroyed Boyz model; 4+ kept on the battlefield (alive, 0 wounds, pending)",
+    "_i": 53
    }
   ],
   "cut": {
-   "index": 38,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "index": 55,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
   }
  },
  {
@@ -64005,9 +64638,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 15,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 9,
   "dropped": [
    {
     "index": 15,
@@ -64023,6 +64656,16 @@
     "index": 17,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -64126,13 +64769,49 @@
     "path": "success",
     "equals": true,
     "_i": 14
+   },
+   {
+    "act": "decline_dont_offer_again",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/DontOfferAgainButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": 0,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
+    "equals": false,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._check_reactive_stratagems().get(\"has_opportunities\", true)",
+    "equals": false,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WARBIKERS_A\").flags.has(\"ork11e_speediest_freeks\")",
+    "equals": false,
+    "_i": 26
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 27,
+    "op": "read",
+    "read": "active",
+    "equals": true
    }
-  ],
-  "cut": {
-   "index": 19,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_readied_brawlers",
@@ -64518,8 +65197,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 3,
+  "keptSteps": 12,
+  "asserts": 5,
   "dropped": [],
   "steps": [
    {
@@ -64559,12 +65238,49 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 5
+   },
+   {
+    "act": "disembark_dialog_cancel",
+    "_i": 6,
+    "node": "/root/DisembarkDialog/VBox/Buttons/CancelButton",
+    "optional": true
+   },
+   {
+    "act": "execute_script",
+    "script": "for c in tree.root.get_children():\n\tif c is Window and c != tree.root and str(c.name) == \"DisembarkDialog\":\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true",
+    "multiline": true,
+    "equals": true,
+    "comment": "the Morkanaut's pre-move disembark prompt (it carries the Nobz) — not under test",
+    "_i": 7
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 8
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 9,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_MORKANAUT_A\", {}).get(\"mode\", \"\")",
+    "equals": "NORMAL",
+    "comment": "selecting the unit began its normal move",
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 6,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/DisembarkDialog/VBox/Buttons/CancelButton"
+   "index": 13,
+   "act": "drag_board",
+   "why": "drag_board"
   }
  },
  {
@@ -64876,8 +65592,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 8,
+  "keptSteps": 36,
+  "asserts": 12,
   "dropped": [
    {
     "index": 14,
@@ -64908,6 +65624,16 @@
     "index": 30,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -65050,12 +65776,75 @@
     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
     "equals": 2,
     "_i": 28
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 32
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_bully_boyz_too_arrogant_to_die/Buttons/Use_faction_ork_bully_boyz_too_arrogant_to_die_U_NOBZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 36
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_NOBZ_A.flags.ork11e_fod_mode",
+    "equals": "riled_up",
+    "_i": 37
+   },
+   {
+    "act": "fight_dock",
+    "_i": 38,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 39
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_B\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar rolls = 0\nvar kept = 0\nvar ok = true\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"ork11e_fight_on_death\":\n\t\trolls += 1\n\t\tif int(d.get(\"modifier\", 0)) != 0:\n\t\t\tok = false\n\t\tif d.get(\"kept\", false):\n\t\t\tkept += 1\nvar dead = 0\nvar zero = 0\nfor m in GameState.get_unit(\"U_NOBZ_A\").models:\n\tif not m.get(\"alive\", true):\n\t\tdead += 1\n\telif int(m.get(\"current_wounds\", 1)) <= 0:\n\t\tzero += 1\nprint(\"TATD scenario: rolls=%d kept=%d dead=%d zero=%d\" % [rolls, kept, dead, zero])\nreturn ok and rolls > 0 and rolls == dead + zero and kept == zero",
+    "equals": true,
+    "comment": "one D6 (no riled-up bonus) per destroyed Nob; 4+ kept (alive, 0 wounds)",
+    "_i": 43
    }
   ],
   "cut": {
-   "index": 31,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "index": 45,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
   }
  },
  {
@@ -65390,8 +66179,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 8,
+  "keptSteps": 31,
+  "asserts": 15,
   "dropped": [
    {
     "index": 14,
@@ -65452,6 +66241,41 @@
     "index": 28,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 39,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 44,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 45,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 46,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 47,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -65568,12 +66392,80 @@
     "path": "success",
     "equals": false,
     "_i": 30
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 32
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_madcap_meks_vindictive_artillerists/Buttons/Use_faction_ork_madcap_meks_vindictive_artillerists_U_MEK_GUNZ_A_overcharge"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_MEK_GUNZ_A",
+    "_i": 38
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_MEK_GUNZ_A.flags.ork11e_vindictive_artillerists",
+    "equals": "overcharge",
+    "_i": 41
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_MEK_GUNZ_A.flags.effect_lethal_hits_ranged",
+    "equals": true,
+    "_i": 42
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_MEK_GUNZ_A.flags.effect_grant_hazardous",
+    "equals": true,
+    "_i": 43
+   },
+   {
+    "act": "quick_assign",
+    "_i": 49,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 50
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 51
    }
   ],
   "cut": {
-   "index": 31,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "index": 52,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -65761,9 +66653,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 15,
+  "asserts": 9,
   "dropped": [
    {
     "index": 4,
@@ -65774,6 +66666,31 @@
     "index": 6,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -65802,13 +66719,70 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 5
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 8
+   },
+   {
+    "act": "call_waaagh",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "FactionAbilityManager.is_waaagh_active(1)",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.waaagh_active",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.effect_invuln",
+    "equals": 5,
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.effect_advance_and_charge",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.effect_advance_and_shoot",
+    "equals": true,
+    "comment": "11e riled up: ranged [ASSAULT]",
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return FactionAbilityManager.waaagh_melee_bonus_applies(GameState.state[\"units\"][\"U_DEFF_DREAD_A\"])",
+    "equals": false,
+    "comment": "the 10e +1 A / +1 S gate is closed at 11e",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var board: Dictionary = GameState.create_snapshot()\nvar plain: Dictionary = board.duplicate(true)\nfor k in [\"waaagh_active\", \"effect_invuln\", \"effect_invuln_source\", \"effect_advance_and_charge\", \"effect_advance_and_shoot\", \"waaagh_assault_granted\"]:\n\tplain.units.U_DEFF_DREAD_A.flags.erase(k)\nvar act := {\"type\": \"FIGHT\", \"actor_unit_id\": \"U_DEFF_DREAD_A\", \"payload\": {\"assignments\": [{\"attacker\": \"U_DEFF_DREAD_A\", \"target\": \"U_PROSECUTORS_A\", \"weapon\": \"Dread Klaws\"}]}}\nvar out := []\nfor b in [board, plain]:\n\tRulesEngine.set_test_seed(555)\n\tvar res = RulesEngine.resolve_melee_attacks(act, b.duplicate(true), RulesEngine.RNGService.new())\n\tvar hits := -1\n\tvar s := -1\n\tfor d in res.get(\"dice\", []):\n\t\tif str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\t\thits = (d.get(\"rolls_raw\", d.get(\"rolls\", [])) as Array).size()\n\t\telif str(d.get(\"context\", \"\")) in [\"wound_roll_melee\", \"to_wound_melee\", \"wound_roll\"]:\n\t\t\ts = int(d.get(\"strength\", -1))\n\tout.append([hits, s])\nreturn out[0] == out[1] and out[0][0] > 0",
+    "equals": true,
+    "comment": "same seed A/B: riled-up Deff Dread melee = plain Deff Dread melee (no +1 A / +1 S)",
+    "_i": 20
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "ork11e_where_dya_fink",
@@ -74201,8 +75175,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 31,
-  "asserts": 8,
+  "keptSteps": 45,
+  "asserts": 14,
   "dropped": [
    {
     "index": 3,
@@ -74258,6 +75232,16 @@
     "index": 36,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 54,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -74434,12 +75418,95 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 44
+   },
+   {
+    "act": "disembark_dialog_cancel",
+    "_i": 45,
+    "node": "/root/DisembarkDialog/VBox/Buttons/CancelButton",
+    "optional": true
+   },
+   {
+    "act": "execute_script",
+    "script": "for c in tree.root.get_children():\n\tif c is Window and c != tree.root and str(c.name) == \"DisembarkDialog\":\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true",
+    "multiline": true,
+    "equals": true,
+    "comment": "the Land Raider's pre-move disembark prompt - not under test",
+    "_i": 46
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 47
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.has(\"U_LAND_RAIDER_A\")",
+    "equals": true,
+    "_i": 50
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var u = GameState.get_unit(\"U_LAND_RAIDER_A\")\nvar ok := true\nfor m in u.models:\n\tif not m.get(\"alive\", true) or m.get(\"position\", null) == null:\n\t\tcontinue\n\tvar p = m.position\n\tvar r = NetworkIntegration.route_action({\"type\": \"STAGE_MODEL_MOVE\", \"player\": 1, \"actor_unit_id\": \"U_LAND_RAIDER_A\", \"payload\": {\"model_id\": str(m.id), \"dest\": [float(p.x) + 0.0, float(p.y) - 80.0], \"rotation\": float(m.get(\"rotation\", 0.0))}})\n\tif not r.get(\"success\", false):\n\t\tprint(\"[sm11e-m4a] stage failed \", m.id, \" \", r.get(\"error\", r.get(\"errors\", \"\")))\n\t\tok = false\ntree.current_scene._recreate_unit_visuals()\nreturn ok",
+    "comment": "the Land Raider makes a 2\" normal move (staged)",
+    "equals": true,
+    "_i": 51
+   },
+   {
+    "act": "move_panel",
+    "_i": 52,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_ended_normal_move",
+    "_i": 55
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 58,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_sm11e_ab_a_assault_ramp/Buttons/Use_sm11e_ab_a_assault_ramp_U_LAND_RAIDER_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 59
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 60
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_TERMINATOR_SQUAD_A\")",
+    "comment": "the Terminators may disembark although the Land Raider moved",
+    "equals": true,
+    "_i": 61
    }
   ],
   "cut": {
-   "index": 45,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/DisembarkDialog/VBox/Buttons/CancelButton"
+   "index": 62,
+   "act": "execute_script",
+   "why": "UI script (reaches load), mutates"
   }
  },
  {

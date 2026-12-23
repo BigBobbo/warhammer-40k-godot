@@ -797,6 +797,8 @@ export class Interpreter {
       switch (n) {
         case 'contains': return o.includes(String(args[0]));
         case 'begins_with': return o.startsWith(String(args[0]));
+        // String.is_valid_int (Z1): an optional sign, then digits only.
+        case 'is_valid_int': return /^[+-]?\d+$/.test(o);
         case 'ends_with': return o.endsWith(String(args[0]));
         case 'find': return o.indexOf(String(args[0]));
         case 'length': return o.length;

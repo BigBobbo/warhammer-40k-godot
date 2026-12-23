@@ -69,6 +69,7 @@ import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
 import { embarkUnit } from '../../../src/rules/transports.ts';
+import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
@@ -83,7 +84,7 @@ import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/e
 import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
 import type { TargetingDeps } from '../../../src/rules/targeting.ts';
 import { createAttackEnv, profileOf } from '../../../src/attack/env.ts';
-import { resolveMeleeAssignmentHits } from '../../../src/attack/melee.ts';
+import { resolveMeleeAssignmentHits, resolveMeleeAttacks } from '../../../src/attack/melee.ts';
 import { resolveShoot } from '../../../src/attack/ranged.ts';
 import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
@@ -496,9 +497,11 @@ export class ScenarioRun {
       const offers = (getPendingStratagemWindow(this.state).offers ?? []) as Dict[];
       if (offers.some((o) => `Card_${validateNodeName(String(o.stratagem_id ?? ''))}` === s.unless_card)) return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
     }
-    if (reactive) return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_REACTIVE_STRATAGEM', player: 3 - Number(this.state.meta.active_player) }, 'reactive StratagemDialog Decline'), s.returns ?? null);
+    // DontOfferAgainButton (Z1): the same Decline with dont_offer_again.
+    const again = s.dont_offer_again === true;
+    if (reactive) return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_REACTIVE_STRATAGEM', player: 3 - Number(this.state.meta.active_player), ...(again ? { dont_offer_again: true } : {}) }, 'reactive StratagemDialog Decline'), s.returns ?? null);
     const w = getPendingStratagemWindow(this.state);
-    return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), dont_offer_again: false }, 'StratagemDialog Decline'), s.returns ?? null);
+    return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), dont_offer_again: again }, 'StratagemDialog Decline'), s.returns ?? null);
   }
 
   /** FightPanel End Pile-In / End Consolidation (FightController: END_PILE_IN / END_CONSOLIDATION for the step's player). */
@@ -771,6 +774,20 @@ export class ScenarioRun {
    * HeroicInterventionDialog Decline: ChargeController shows the dialog to a human defender while the Charge phase
    * awaits the decision (an AI seat answers through AIPlayer instead); Decline sends DECLINE_HEROIC_INTERVENTION {player}.
    */
+  /**
+   * TankShockDialog Decline (Z1): ChargeController shows the dialog to the vehicle's (human) owner while the phase waits
+   * on the Tank Shock decision (ChargePhase awaiting_tank_shock, set only with eligible targets) and sends
+   * DECLINE_TANK_SHOCK (ChargeController._on_tank_shock_declined).
+   */
+  private declineTankShock(optional: boolean): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).charge as Dict | undefined;
+    const vehicle = String(L?.tank_shock_vehicle_unit_id ?? '');
+    const player = Number(((this.state.units ?? {}) as Dict)[vehicle]?.owner ?? 0);
+    const shown = Number(this.state.meta.phase) === Phase.CHARGE && L?.awaiting_tank_shock === true && !this.ctx.seats.isAi(player);
+    if (!shown) return optional ? { status: 'pass' } : { status: 'fail', error: 'TankShockDialog not shown (no Tank Shock decision waits)' };
+    return this.windowDispatch({ type: 'DECLINE_TANK_SHOCK', actor_unit_id: '' }, 'Tank Shock Decline');
+  }
+
   private declineHeroicIntervention(optional: boolean): StepOutcome {
     const L = ((this.state.phase_state ?? {}) as Dict).charge as Dict | undefined;
     const player = Number(L?.heroic_intervention_player ?? 0);
@@ -1558,6 +1575,8 @@ export class ScenarioRun {
             return has && Object.prototype.hasOwnProperty.call(pc[String(a[0])], 'distance') ? pc[String(a[0])].distance : 0;
           }
           if (ph === Phase.SHOOTING && n === '_can_unit_shoot') return new ShootingPhase(run.ctx, run.state, null).canUnitShoot(a[0] as Dict);
+          // ShootingPhase._check_reactive_stratagems (ShootingPhase.gd:5053; Z1): a read of the defender's reactive offers.
+          if (ph === Phase.SHOOTING && n === '_check_reactive_stratagems') return new ShootingPhase(run.ctx, run.state, null).checkReactiveStratagems();
           if (ph === Phase.SHOOTING && n === 'ork11e_reactive_move_info') return new ShootingPhase(run.ctx, run.state, null).ork11eReactiveMoveInfo((a[0] ?? null) as never);
           if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
           if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
@@ -1769,6 +1788,11 @@ export class ScenarioRun {
         if (n === 'get_unit_weapons') return getUnitWeapons(String(a[0]), (a[1] && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict, loadoutOf(run.ctx));
         if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
         // RulesEngine.get_weapon_profile(weapon_id, board) (src/weapons/catalog.ts via the attack env's tables).
+        // RulesEngine.get_cleave_value(weapon_id, board) (11e 24.06; Z1, src/rules/attack-keywords.ts).
+        if (n === 'get_cleave_value') {
+          const board = (a[1] && typeof a[1] === 'object' && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict;
+          return getCleaveValue(String(a[0]), board, { getWeaponProfile: (id: string, b: Dict) => profileOf(createAttackEnv(run.ctx, b, loadoutOf(run.ctx)), id, b) });
+        }
         if (n === 'get_weapon_profile') {
           const board = (a[1] && typeof a[1] === 'object' && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict;
           return structuredClone(profileOf(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), String(a[0]), board));
@@ -1780,6 +1804,11 @@ export class ScenarioRun {
         if (n === '_resolve_melee_assignment_hits') {
           const board = a[2] as Dict;
           return resolveMeleeAssignmentHits(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), a[0] as Dict, String(a[1]), board, diceOf(a[3]));
+        }
+        // RulesEngine.resolve_melee_attacks(action, board, rng) (the auto path; Z1, src/attack/melee.ts resolveMeleeAttacks).
+        if (n === 'resolve_melee_attacks') {
+          const board = a[1] as Dict;
+          return resolveMeleeAttacks(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), a[0] as Dict, board, diceOf(a[2]));
         }
         if (n === 'resolve_shoot') {
           const board = a[1] as Dict;
@@ -2146,6 +2175,12 @@ export class ScenarioRun {
           return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');
         case 'decline_heroic_intervention':
           return this.declineHeroicIntervention(!!s.optional);
+        case 'decline_tank_shock':
+          return this.declineTankShock(!!s.optional);
+        case 'decline_dont_offer_again':
+          return this.declineDialog({ ...s, dont_offer_again: true });
+        case 'disembark_dialog_cancel':
+          return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)} (no DisembarkDialog: the harness never selects an embarked unit)` };
         case 'call_waaagh': {
           // CommandController._build_faction_abilities_section (:767-795): CallWaaaghButton while the Waaagh! is available
           // and not active, else BossWatchinWaaaghButton while Da Boss Is Watchin' is; both send CALL_WAAAGH (:830).

@@ -8,7 +8,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ScenarioRun } from './support/scenarios/harness.ts';
 import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
-import { classifyStep } from './support/scenarios/classify.ts';
+import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
+import { readFixtureInfo } from './support/scenarios/harness.ts';
+import { runConverted } from './support/scenarios/run.ts';
 import { Interpreter, parseScript } from './support/scenarios/gdscript.ts';
 
 type Dict = { [k: string]: any };
@@ -115,3 +117,42 @@ test('ReactiveMove11e.model_to_unit_inches: edge to edge to the closest model, I
   assert.equal(r.step(script(`return ${RM}.model_to_unit_inches(GameState.state.units["U_FLASH_GITZ_A"].models[0], "NO_SUCH_UNIT", GameState.state) == INF`, true)).status, 'pass');
   assert.equal(r.step(script(`var d = ${RM}.model_to_unit_inches(GameState.state.units["U_FLASH_GITZ_A"].models[0], "U_PROSECUTORS_A", GameState.state)\nreturn d > 0.0 and d < 200.0`, true)).status, 'pass');
 });
+
+// ── patch 3: TankShockDialog Decline, DontOfferAgain, DisembarkDialog Cancel, ensure_control_visible, and the reads
+// the scenarios reach next (ShootingPhase._check_reactive_stratagems, String.is_valid_int, RulesEngine.get_cleave_value /
+// resolve_melee_attacks).
+
+const converted = (id: string) => convertScenario(scenario(id), `sp/${id}.json`, readFixtureInfo(String(scenario(id).fixture)));
+
+test('dialog clicks: Tank Shock Decline / Don\'t offer again / Disembark Cancel are mapped; ensure_control_visible without an expectation is a scroll', () => {
+  assert.equal(classifyStep({ act: 'click_if_visible', node: '/root/TankShockDialog/Content/Buttons/DeclineButton' }).map, 'decline_tank_shock');
+  assert.equal(classifyStep({ act: 'click_node', node: '/root/StratagemDialog/Content/DontOfferAgainButton' }).map, 'decline_dont_offer_again');
+  assert.equal(classifyStep({ act: 'click_if_visible', node: '/root/DisembarkDialog/VBox/Buttons/CancelButton' }).map, 'disembark_dialog_cancel');
+  const scroll = 'main.get_node("StratagemPanel/Scroll").ensure_control_visible(main.get_node("StratagemPanel/Scroll/List/Strat_x"))';
+  assert.deepEqual([classifyStep({ act: 'execute_script', script: scroll }).cls, classifyStep({ act: 'execute_script', script: scroll }).map], ['mapped', 'noop']);
+  // With an expectation, or another container than the child's parent path: not the scroll mapping.
+  assert.notEqual(classifyStep({ act: 'execute_script', script: scroll, equals: null }).map, 'noop');
+  assert.notEqual(classifyStep({ act: 'execute_script', script: 'main.get_node("A").ensure_control_visible(main.get_node("B/c"))' }).map, 'noop');
+  // Nothing waits: the optional clicks pass, a required one fails.
+  const r = fresh('ork11e_grab_it');
+  assert.equal(r.step({ act: 'decline_tank_shock', node: 'x', optional: true }).status, 'pass');
+  assert.equal(r.step({ act: 'decline_tank_shock', node: 'x' }).status, 'fail');
+  assert.equal(r.step({ act: 'disembark_dialog_cancel', node: 'x', optional: true }).status, 'pass');
+  assert.equal(r.step({ act: 'disembark_dialog_cancel', node: 'x' }).status, 'fail');
+});
+
+test('GDScript String.is_valid_int', () => {
+  assert.deepEqual(run('return ["12".is_valid_int(), "-3".is_valid_int(), "D6".is_valid_int(), "1.5".is_valid_int(), "".is_valid_int()]'), [true, true, false, false, false]);
+});
+
+// ork11e_impending_krunch and ork11e_mow_em_down also complete, under run-all only: they need its injected AI charge-move
+// solver / AttackAssignmentDialog model (@w40k/ai, @w40k/board), which the engine package does not depend on.
+for (const id of ['ork11e_ab_gut_hatch', 'ork11e_reactive_dont_offer_again', 'ork11e_waaagh_riled_up_11e', 'ork11e_dubious_restraint']) {
+  test(`${id}: converted whole (no cut) and passes`, () => {
+    const c = converted(id);
+    assert.equal(c.status, 'converted', JSON.stringify(c.cut ?? null));
+    const res = runConverted(c);
+    assert.equal(res.outcome, 'pass', `${res.failedAt} ${res.failedAct}: ${res.error}`);
+    assert.equal(res.runtimeCut, undefined);
+  });
+}
