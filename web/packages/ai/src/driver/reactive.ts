@@ -97,6 +97,7 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   // _execute_rapid_ingress_sequence (call_deferred)
   drv.defer(() => {
     if (drv.gameOver()) return;
+    // GODOT DEFECT AI3-RI1: Godot stalls a human active player on a refused Rapid Ingress placement (fixed here; .llm/defect-fix-plan.md).
     // Not in Godot (Z4-5, AI3-RI1): once USE_RAPID_INGRESS has selected the unit,
     // DECLINE_RAPID_INGRESS is refused (not awaiting), so a placement the phase then rejects
     // (e.g. the formation breaks coherency: evaluate_rapid_ingress never checks it) leaves the
