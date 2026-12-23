@@ -15,6 +15,11 @@
    "at": 18,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): PLACE_IN_RESERVES for the AIRCRAFT is refused by the Deployment phase, \"Exceeds 50% reserves points limit: 915 + 175 > 920 (of 1840 total)\" (the scenario frees only two units); it expects success"
   },
+  "ork11e_where_dya_fink": {
+   "outcome": "fail",
+   "at": 28,
+   "cause": "engine (movement fall-back / Orks, Y3 + Z1): MovementPhase.gd:2934 calls _ork11e_log_where_dya_fink_hazards (MovementPhase.gd:6809) when WHERE D'YA FINK forces the desperate escape — it appends dice_log {type: \"Desperate escape (WHERE D'YA FINK?)\", rolls}; src/phases/movement/moves.ts sets fall_back_mode_forced_by but writes no dice_log entry (reached since Y2's move_panel Fall Back emulation)"
+  },
   "reinforcement_no_overlap": {
    "outcome": "fail",
    "at": 18,

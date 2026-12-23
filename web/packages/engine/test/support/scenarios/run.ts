@@ -28,7 +28,7 @@ export interface RunResult {
 }
 
 /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock']);
+export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel']);
 
 export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
   const base = { id: c.id, phase: c.phase, stepsRun: 0 };

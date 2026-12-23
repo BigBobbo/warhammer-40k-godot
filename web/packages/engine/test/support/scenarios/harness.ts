@@ -605,11 +605,78 @@ export class ScenarioRun {
   }
 
   /** MovementController.active_unit_id, for the turn it belongs to (Main recreates the controller per phase). */
-  private moveCtl: { key: string; activeUnit: string } = { key: '', activeUnit: '' };
+  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null };
   private moveCtlActive(): string {
     const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
-    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '' };
+    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null };
     return this.moveCtl.activeUnit;
+  }
+
+  /**
+   * MovementController._on_unit_move_begun (the phase's unit_move_begun): active_unit_id / active_mode follow the move,
+   * and a mode lock deferred behind a stratagem window (_on_confirm_mode_pressed) is sent now.
+   */
+  private moveTrack(events: ReadonlyArray<{ type: string; name?: string; data?: unknown }>): void {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT || this.ctx.seats.networked) return;
+    for (const e of events) {
+      if (e.type !== 'phase_signal' || e.name !== 'unit_move_begun') continue;
+      const d = (e.data ?? {}) as Dict;
+      const uid = String(d.unit_id ?? '');
+      this.moveCtlActive();
+      this.moveCtl.activeUnit = uid;
+      this.moveCtl.mode = String(d.mode ?? '');
+      const lock = this.moveCtl.deferredLock;
+      if (lock !== null && lock.unit === uid) {
+        this.moveCtl.deferredLock = null;
+        this.clickDispatch({ type: 'LOCK_MOVEMENT_MODE', actor_unit_id: uid, payload: { mode: lock.mode } }, uid);
+        this.moveCtl.locked = true;
+      }
+    }
+  }
+
+  /**
+   * The MovementController panel buttons (single player, the SHW gamble / Take to the Skies / Turbo Boostas toggles
+   * off): the mode radios (_on_advance_pressed / _on_remain_stationary_pressed only select; _on_fall_back_pressed sends
+   * BEGIN_FALL_BACK), Confirm Movement Mode (_on_confirm_mode_pressed: BEGIN_NORMAL_MOVE / BEGIN_ADVANCE /
+   * REMAIN_STATIONARY, then LOCK_MOVEMENT_MODE — deferred to unit_move_begun while a window is pending) and
+   * End This Unit's Move (_on_confirm_move_pressed: CONFIRM_UNIT_MOVE).
+   */
+  private movePanel(s: ScenarioStep): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) return { status: 'fail', error: `MovementController panel (${String(s.button)}) outside the Movement phase` };
+    const uid = this.moveCtlActive();
+    if (uid === '') throw new UnsupportedScript(`MovementController ${String(s.button)}: no unit selected by an emulated path (the controller's selection is not modelled)`);
+    const b = String(s.button);
+    if ((b !== 'end_move') && this.moveCtl.locked) throw new UnsupportedScript(`MovementController ${b}: the mode buttons are disabled after the mode lock`);
+    switch (b) {
+      case 'normal': this.moveCtl.mode = 'NORMAL'; return { status: 'pass' };
+      case 'advance': this.moveCtl.mode = 'ADVANCE'; return { status: 'pass' };
+      case 'remain': this.moveCtl.mode = 'REMAIN_STATIONARY'; return { status: 'pass' };
+      case 'fall_back':
+        this.moveCtl.mode = 'FALL_BACK';
+        return this.clickDispatch({ type: 'BEGIN_FALL_BACK', actor_unit_id: uid, payload: {} }, uid);
+      case 'confirm_mode': {
+        const mode = this.moveCtl.mode;
+        if (mode === '') return { status: 'pass' }; // "No movement mode selected!"
+        if (mode === 'NORMAL') this.clickDispatch({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: uid, payload: {} }, uid);
+        else if (mode === 'ADVANCE') this.clickDispatch({ type: 'BEGIN_ADVANCE', actor_unit_id: uid, payload: {} }, uid);
+        else if (mode === 'REMAIN_STATIONARY') {
+          this.clickDispatch({ type: 'REMAIN_STATIONARY', actor_unit_id: uid, payload: {} }, uid);
+          this.moveCtl.activeUnit = '';
+        }
+        if ((mode === 'NORMAL' || mode === 'ADVANCE') && hasPendingStratagemWindow(this.state)) {
+          this.moveCtl.deferredLock = { unit: uid, mode };
+          return { status: 'pass' };
+        }
+        // GDScript reads active_unit_id after REMAIN_STATIONARY cleared it: the lock goes out for "" (refused, a toast).
+        const lockUnit = mode === 'REMAIN_STATIONARY' ? '' : uid;
+        this.clickDispatch({ type: 'LOCK_MOVEMENT_MODE', actor_unit_id: lockUnit, payload: { mode } }, uid);
+        this.moveCtl.locked = true;
+        return { status: 'pass' };
+      }
+      case 'end_move':
+        return this.clickDispatch({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, payload: {} }, uid);
+    }
+    throw new Error(`movePanel: ${b}`);
   }
 
   /**
@@ -672,10 +739,16 @@ export class ScenarioRun {
       if (active !== '' && pending(active)) not('UnitSwitchConfirmDialog (the active unit has an unconfirmed move)');
       if (Number(unit.status) === 7) not('a reserve unit (reinforcement placement)');
       this.moveCtl.activeUnit = uid;
+      this.moveCtl.locked = false;
       if (unit.embarked_in !== null && unit.embarked_in !== undefined && unit.embarked_in !== '') not('an embarked unit (disembark flow)');
       const existing = moves[uid] as Dict | undefined;
-      if (existing && existing.completed !== true) return { status: 'pass' }; // an open move keeps its data: no BEGIN_NORMAL_MOVE
-      if (isUnitEngagedMp(this.state, uid)) return { status: 'pass' }; // r3:F12: waits for Fall Back / Remain Stationary
+      if (existing && existing.completed !== true) {
+        this.moveCtl.mode = String(existing.mode ?? 'NORMAL');
+        return { status: 'pass' }; // an open move keeps its data: no BEGIN_NORMAL_MOVE
+      }
+      // _reset_mode_selection_for_new_unit: Normal Move pre-selected, none for an engaged unit (r3:F12).
+      this.moveCtl.mode = isUnitEngagedMp(this.state, uid) ? '' : 'NORMAL';
+      if (this.moveCtl.mode === '') return { status: 'pass' }; // waits for Fall Back / Remain Stationary
       return this.clickDispatch({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: uid }, uid);
     }
     return not(`a click in phase ${ph}`);
@@ -799,6 +872,7 @@ export class ScenarioRun {
    */
   private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
     this.dockTrack(events);
+    this.moveTrack(events);
     if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
     const player = Number(this.state.meta.active_player);
     if (this.ctx.seats.isAi(player)) return;
@@ -1421,6 +1495,8 @@ export class ScenarioRun {
         }
         case 'click_unit_board':
           return this.clickUnit(s);
+        case 'move_panel':
+          return this.movePanel(s);
         case 'shooting_dock':
           return this.dockStep(s);
         case 'battle_shock_roll_call':

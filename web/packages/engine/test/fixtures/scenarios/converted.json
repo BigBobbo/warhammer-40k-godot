@@ -37715,10 +37715,41 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 19,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -37760,13 +37791,75 @@
     "equals": true,
     "comment": "stage U_SQUIGHOG_BOYZ_A 1.0\" (per-model STAGE_MODEL_MOVE, as the drag tool sends)",
     "_i": 6
+   },
+   {
+    "act": "move_panel",
+    "_i": 7,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_ended_normal_move",
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 11
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_bomb_squig/Buttons/Use_ork11e_ab_bomb_squig_U_SQUIGHOG_BOYZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 19,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "return int(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").used_in_battle(\"U_SQUIGHOG_BOYZ_A\", \"bomb_squig\"))",
+    "multiline": true,
+    "equals": 1,
+    "_i": 23
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 26
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_bomb_squigs",
@@ -37781,10 +37874,41 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -37826,13 +37950,83 @@
     "equals": true,
     "comment": "stage U_TANKBUSTAS_A 1.0\" (per-model STAGE_MODEL_MOVE, as the drag tool sends)",
     "_i": 6
+   },
+   {
+    "act": "move_panel",
+    "_i": 7,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_ended_normal_move",
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 11
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_bomb_squigs/Buttons/Use_ork11e_ab_bomb_squigs_U_TANKBUSTAS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 19,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "return int(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").used_in_battle(\"U_TANKBUSTAS_A\", \"bomb_squigs\"))",
+    "multiline": true,
+    "equals": 1,
+    "comment": "one of two uses spent",
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").used_this_turn(\"U_TANKBUSTAS_A\", \"bomb_squigs\")",
+    "multiline": true,
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 27
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_boom_bomb",
@@ -42376,9 +42570,25 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 16,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -42412,12 +42622,67 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 5
+   },
+   {
+    "act": "move_panel",
+    "_i": 6,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 7
+   },
+   {
+    "act": "move_panel",
+    "_i": 8,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_selected_to_move",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().ctx.move_type",
+    "equals": "advance",
+    "_i": 15
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_shokk_boosta/Buttons/Use_ork11e_ab_shokk_boosta_U_BIG_MEK_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 18
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 19
    }
   ],
   "cut": {
-   "index": 6,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 20,
+   "act": "execute_script",
+   "why": "UI script (GDScript outside the subset: 'is' is not supported), not parseable"
   }
  },
  {
@@ -42778,10 +43043,31 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -42829,13 +43115,84 @@
     "equals": true,
     "comment": "stage U_CUSTODIAN_GUARD_B 5.0\" (per-model STAGE_MODEL_MOVE, as the drag tool sends)",
     "_i": 7
+   },
+   {
+    "act": "move_panel",
+    "_i": 8,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_ended_move",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 12
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_supreme_kunnin/Buttons/Use_ork11e_ab_supreme_kunnin_U_NAZDREG_A_d6"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.get(\"unit_id\", \"\")",
+    "equals": "U_NAZDREG_A",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "var u = GameState.get_unit(\"U_NAZDREG_A\")\nvar ok := true\nfor m in u.models:\n\tif not m.get(\"alive\", true) or m.get(\"position\", null) == null:\n\t\tcontinue\n\tvar p = m.position\n\tvar r = NetworkIntegration.route_action({\"type\": \"STAGE_MODEL_MOVE\", \"player\": 1, \"actor_unit_id\": \"U_NAZDREG_A\", \"payload\": {\"model_id\": str(m.id), \"dest\": [float(p.x) + 40.0, float(p.y) + 0.0], \"rotation\": float(m.get(\"rotation\", 0.0))}})\n\tif not r.get(\"success\", false):\n\t\tprint(\"[wp-o6] stage failed \", m.id, \" \", r.get(\"error\", r.get(\"errors\", \"\")))\n\t\tok = false\ntree.current_scene._recreate_unit_visuals()\nreturn ok",
+    "multiline": true,
+    "equals": true,
+    "comment": "stage U_NAZDREG_A 1.0\" (per-model STAGE_MODEL_MOVE, as the drag tool sends)",
+    "_i": 22
+   },
+   {
+    "act": "move_panel",
+    "_i": 23,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_NAZDREG_A\").models[0].position.x) > 20.5 * 40.0",
+    "equals": true,
+    "comment": "Nazdreg moved",
+    "_i": 26
    }
-  ],
-  "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_thatll_learn_ya",
@@ -45798,10 +46155,21 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 4,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -45874,13 +46242,53 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 11
+   },
+   {
+    "act": "move_panel",
+    "_i": 12,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 13
+   },
+   {
+    "act": "move_panel",
+    "_i": 14,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "int(PhaseManager.get_current_phase_instance().active_moves[\"U_BATTLEWAGON_A\"].get(\"advance_roll\", -1))",
+    "equals": 6,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "var am = PhaseManager.get_current_phase_instance().active_moves[\"U_BATTLEWAGON_A\"]\nreturn absf(float(am.get(\"move_cap_inches\", 0.0)) - (float(GameState.get_unit(\"U_BATTLEWAGON_A\").meta.stats.move) + 6.0)) < 0.01",
+    "multiline": true,
+    "equals": true,
+    "comment": "cap = M + 6",
+    "_i": 20
    }
-  ],
-  "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_blitz_brigade_charge",
@@ -46619,8 +47027,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 4,
+  "keptSteps": 21,
+  "asserts": 5,
   "dropped": [],
   "steps": [
    {
@@ -46694,12 +47102,60 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 11
+   },
+   {
+    "act": "move_panel",
+    "_i": 12,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 13
+   },
+   {
+    "act": "move_panel",
+    "_i": 14,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "keep_roll",
+    "_i": 18,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_WARBIKERS_A\"][\"mode\"]",
+    "equals": "ADVANCE",
+    "_i": 20
    }
   ],
   "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 21,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -46793,7 +47249,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 12,
+  "keptSteps": 20,
   "asserts": 4,
   "dropped": [],
   "steps": [
@@ -46867,12 +47323,54 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 11
+   },
+   {
+    "act": "move_panel",
+    "_i": 12,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 13
+   },
+   {
+    "act": "move_panel",
+    "_i": 14,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "keep_roll",
+    "_i": 18,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
    }
   ],
   "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 20,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -46889,7 +47387,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 11,
+  "keptSteps": 19,
   "asserts": 3,
   "dropped": [],
   "steps": [
@@ -46957,12 +47455,54 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 10
+   },
+   {
+    "act": "move_panel",
+    "_i": 11,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "keep_roll",
+    "_i": 17,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 18
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 19,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -46979,8 +47519,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 4,
+  "keptSteps": 14,
+  "asserts": 5,
   "dropped": [],
   "steps": [
    {
@@ -47038,12 +47578,39 @@
     "_i": 8,
     "read": "move_active",
     "equals": "U_BOYZ_B"
+   },
+   {
+    "act": "move_panel",
+    "_i": 9,
+    "button": "fall_back"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 10
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 11,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_BOYZ_B\"][\"mode\"]",
+    "equals": "FALL_BACK",
+    "_i": 13
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 14,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -49622,9 +50189,30 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 5,
-  "dropped": [],
+  "keptSteps": 32,
+  "asserts": 16,
+  "dropped": [
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -49696,12 +50284,128 @@
     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
     "equals": false,
     "_i": 11
+   },
+   {
+    "act": "move_panel",
+    "_i": 12,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 13
+   },
+   {
+    "act": "move_panel",
+    "_i": 14,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().ctx.move_type",
+    "equals": "advance",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_BOYZ_B\", {}).get(\"mode\", \"\") == \"ADVANCE\"",
+    "equals": false,
+    "comment": "the advance is not rolled while the window waits",
+    "_i": 18
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 21,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_green_tide_ere_we_go/Buttons/Use_faction_ork_green_tide_ere_we_go_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 22
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.ork11e_ere_we_go",
+    "equals": 2,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_A.flags.ork11e_ere_we_go",
+    "equals": 2,
+    "_i": 25
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._reroll_pending_data.get(\"free_ability\", \"\")",
+    "equals": "Waaagh!",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "StratagemManager.is_command_reroll_available(1, \"U_BOYZ_B\").available",
+    "equals": false,
+    "comment": "EWG-1 (15.01): U_BOYZ_B was just the target of 'ERE WE GO this phase, so the Command Re-roll stratagem cannot target it — no re-roll prompt for its advance roll",
+    "_i": 29
+   },
+   {
+    "act": "keep_roll",
+    "_i": 30,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._awaiting_reroll_decision",
+    "equals": false,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "StratagemManager.is_command_reroll_available(1, \"U_BOYZ_B\").available",
+    "equals": false,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar raw := -1\nfor d in p.dice_log:\n\tif str(d.get(\"type\", \"\")) == \"'ERE WE GO\":\n\t\traw = int(d.get(\"roll\", -1))\nvar am = p.active_moves.get(\"U_BOYZ_B\", {})\nif raw < 1:\n\treturn \"no 'ERE WE GO dice-log entry\"\nif int(am.get(\"advance_roll\", -1)) != raw + 2:\n\treturn \"advance roll %s, raw %d\" % [str(am.get(\"advance_roll\")), raw]\nif absf(float(am.get(\"move_cap_inches\", 0.0)) - (6.0 + raw + 2)) > 0.01:\n\treturn \"cap %s\" % str(am.get(\"move_cap_inches\"))\nreturn \"ok\"",
+    "equals": "ok",
+    "comment": "advance cap = M6 + D6 + 2",
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "bool(PhaseManager.get_current_phase_instance().active_moves[\"U_BOYZ_B\"].get(\"mode_locked\", false))",
+    "equals": true,
+    "comment": "the mode lock deferred while the window waited landed after the resume",
+    "_i": 36
    }
   ],
   "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 39,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -52476,9 +53180,25 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 5,
-  "dropped": [],
+  "keptSteps": 28,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 15,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -52545,12 +53265,106 @@
     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
     "equals": false,
     "_i": 10
+   },
+   {
+    "act": "move_panel",
+    "_i": 11,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 14
+   },
+   {
+    "act": "window_header",
+    "_i": 16,
+    "lower": false,
+    "equals": "Kommandos has been selected to move"
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_taktikal_brigade_mind_mostly_on_the_mission/Buttons/Use_faction_ork_taktikal_brigade_mind_mostly_on_the_mission_U_KOMMANDOS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.flags.ork11e_mind_on_mission",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._reroll_pending_data.get(\"free_ability\", \"\")",
+    "equals": "Waaagh!",
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "StratagemManager.is_command_reroll_available(1, \"U_KOMMANDOS_A\").available",
+    "equals": false,
+    "comment": "EWG-1 (15.01): U_KOMMANDOS_A was just the target of MIND MOSTLY ON THE MISSION this phase, so the Command Re-roll stratagem cannot target it — no re-roll prompt for its advance roll",
+    "_i": 26
+   },
+   {
+    "act": "keep_roll",
+    "_i": 27,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._awaiting_reroll_decision",
+    "equals": false,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "StratagemManager.is_command_reroll_available(1, \"U_KOMMANDOS_A\").available",
+    "equals": false,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_KOMMANDOS_A\"][\"mode\"]",
+    "equals": "ADVANCE",
+    "_i": 31
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 32,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -54864,9 +55678,25 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 4,
-  "dropped": [],
+  "keptSteps": 23,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 25,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -54940,12 +55770,71 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 11
+   },
+   {
+    "act": "move_panel",
+    "_i": 12,
+    "button": "advance"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 13
+   },
+   {
+    "act": "move_panel",
+    "_i": 14,
+    "button": "confirm_mode"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._reroll_pending_data.get(\"free_ability\", \"\")",
+    "equals": "Waaagh!",
+    "_i": 19
+   },
+   {
+    "act": "use_reroll",
+    "_i": 22,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/UseRerollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_KOMMANDOS_A\"][\"mode\"]",
+    "equals": "ADVANCE",
+    "_i": 26
    }
   ],
   "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 28,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -55022,9 +55911,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 13,
   "dropped": [
    {
     "index": 7,
@@ -55035,6 +55924,31 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -55086,13 +56000,92 @@
     "equals": false,
     "comment": "no move begun until the player picks Fall Back / Remain Still",
     "_i": 8
+   },
+   {
+    "act": "move_panel",
+    "_i": 11,
+    "button": "fall_back"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_selected_to_fall_back",
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 15
+   },
+   {
+    "act": "window_header",
+    "_i": 16,
+    "lower": false,
+    "equals": "Allarus Custodians has been selected to fall back"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_ALLARUS_CUSTODIANS_A\", {}).get(\"mode\", \"\") == \"FALL_BACK\"",
+    "equals": false,
+    "comment": "the fall-back is not set up while the window waits",
+    "_i": 17
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 21,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_da_big_hunt_where_dya_fink_youre_going?/Buttons/Use_faction_ork_da_big_hunt_where_dya_fink_youre_going?_U_BEAST_SNAGGA_BOYZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 22
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 23
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BEAST_SNAGGA_BOYZ_A.flags.ork11e_where_dya_fink",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_ALLARUS_CUSTODIANS_A\"].get(\"fall_back_mode\", \"\")",
+    "equals": "desperate_escape",
+    "comment": "the Allarus must make a desperate escape",
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif str(d.get(\"type\", \"\")).begins_with(\"Desperate escape (WHERE D'YA FINK?)\"):\n\t\treturn d.get(\"rolls\", []).size()\nreturn -1",
+    "equals": 5,
+    "comment": "one hazard roll per Allarus model (not MONSTER/VEHICLE: no extra rolls)",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._awaiting_krump_and_run",
+    "equals": false,
+    "_i": 29
    }
-  ],
-  "cut": {
-   "index": 11,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_while_their_backs_are_turned",
@@ -55108,8 +56101,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 3,
+  "keptSteps": 10,
+  "asserts": 4,
   "dropped": [
    {
     "index": 4,
@@ -55159,12 +56152,28 @@
     "_i": 7,
     "read": "move_active",
     "equals": "U_CUSTODIAN_GUARD_A"
+   },
+   {
+    "act": "move_panel",
+    "_i": 8,
+    "button": "fall_back"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_CUSTODIAN_GUARD_A\", {}).get(\"mode\", \"\")",
+    "equals": "FALL_BACK",
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 11,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -62850,7 +63859,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 25,
+  "keptSteps": 31,
   "asserts": 8,
   "dropped": [
    {
@@ -63050,12 +64059,45 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 38
+   },
+   {
+    "act": "move_panel",
+    "_i": 39,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 42
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 43,
+    "unit_id": "U_LAND_RAIDER_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 44
    }
   ],
   "cut": {
-   "index": 39,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 45,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/DisembarkDialog/VBox/Buttons/CancelButton"
   }
  },
  {

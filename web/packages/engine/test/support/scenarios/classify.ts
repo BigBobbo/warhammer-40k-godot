@@ -229,6 +229,18 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (NEUTRAL.has(s.act)) return r('neutral');
   if (ENGINE_ACTS.has(s.act)) return r('engine');
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
+  // MovementController's panel (Section3 mode radios + Confirm Movement Mode, Section4 End This Unit's Move), by text or path.
+  {
+    const MP = '/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/';
+    const byText: { [t: string]: string } = { 'Normal Move': 'normal', Advance: 'advance', 'Fall Back': 'fall_back', 'Remain Still': 'remain', 'Confirm Movement Mode': 'confirm_mode', "End This Unit's Move": 'end_move' };
+    const byNode: { [n: string]: string } = {
+      [`${MP}Section3_ModeSelection/ModeButtons/NormalRadio`]: 'normal', [`${MP}Section3_ModeSelection/ModeButtons/AdvanceRadio`]: 'advance',
+      [`${MP}Section3_ModeSelection/ModeButtons/FallBackRadio`]: 'fall_back', [`${MP}Section3_ModeSelection/ModeButtons/StationaryRadio`]: 'remain',
+      [`${MP}Section3_ModeSelection/ConfirmModeButton`]: 'confirm_mode', [`${MP}Section4_Actions/ActionButtons/ConfirmMoveButton`]: 'end_move',
+    };
+    const which = s.act === 'click_node' ? (s.node ? byNode[String(s.node)] : byText[String(s.button_text ?? '')]) : undefined;
+    if (which) return r('mapped', `MovementController ${which}`, 'move_panel', { button: which });
+  }
   // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
   // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
   if (s.act === 'click_node' && !s.node && /^End [A-Z][a-z]+ Phase$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });
