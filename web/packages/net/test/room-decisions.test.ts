@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { cloneValue, createContext, PhaseRegistry } from '@w40k/engine/core';
 import type { Action, PhaseHandler, State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
-import { Phase } from '@w40k/engine/state';
+import { GodotPackedVector2Array, GodotVector2, Phase } from '@w40k/engine/state';
 import { InProcessLink, MemoryRoomStore, Room, TurnTimer, stateHashes } from '../src/index.ts';
 import type { RoomStore } from '../src/index.ts';
 import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
@@ -98,9 +98,9 @@ const toy: PhaseHandler = {
   },
 };
 
-function makeRoom(store?: RoomStore, aiSeats: number[] = []): Room {
+function makeRoom(store?: RoomStore, aiSeats: number[] = [], board: State['board'] = {}): Room {
   const ctx = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: (p: number) => aiSeats.includes(p), networked: true } });
-  const state: State = { meta: { phase: Phase.COMMAND, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  const state: State = { meta: { phase: Phase.COMMAND, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
   return Room.create({ room: 'toy', ctx, state, tokens: { '1': 'a', '2': 'b' }, store, rngSeeds: 'none', spectators: {} });
 }
 
@@ -225,6 +225,17 @@ test('Heroic Intervention: after a successful roll the move is still the interve
   assert.equal(room.state.meta.hi_moved, true, JSON.stringify(b.client.rejections.at(-1)));
   assert.deepEqual(room.openDecisions(), []);
   assert.equal(room.waitingOn(), 1);
+});
+
+test('Godot typed values in the room\'s state (a new game\'s PackedVector2Array terrain, Vector2 objectives) reach the clients as the sync hashes read them: no desync', () => {
+  const v = (x: number, y: number): GodotVector2 => new GodotVector2(x, y);
+  const room = makeRoom(undefined, [], { terrain: [{ id: 't1', polygon: new GodotPackedVector2Array([v(0, 0), v(100, 0), v(100, 50)]), position: v(50, 25) }], objectives: [{ id: 'o1', position: v(880, 1200) }] });
+  const { a, b } = join(room);
+  a.client.submit({ type: 'ADD' });
+  a.client.submit({ type: 'ADD' });
+  assert.equal(room.currentSeq, 2);
+  assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
+  assert.deepEqual((b.client.state as State).board.terrain[0].polygon, [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }], 'a polygon arrives as the plain array the engine reads (not {"data": [...]})');
 });
 
 test('a kind without a state predicate closes on its seat\'s answer or a phase change; unrelated actions keep it open', () => {
