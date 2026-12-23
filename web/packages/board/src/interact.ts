@@ -1919,7 +1919,7 @@ export class BoardUI {
       const w = F.pendingWindow(st);
       if (!w) return;
       if (ui === 'use-window' && t.dataset.idx !== undefined) this.run(this.#buttons[Number(t.dataset.idx)]);
-      else this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+      else this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target), t.dataset.secondary));
     } else if (ui === 'window-all') {
       this.windowPick = '';
       this.render();

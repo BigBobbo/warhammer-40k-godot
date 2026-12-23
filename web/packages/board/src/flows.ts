@@ -778,7 +778,15 @@ export function meleeWeaponIds(ctx: EngineContext, state: Dict, unitId: string):
 export interface PendingWindowView {
   player: number;
   windowId: string;
-  offers: Array<{ stratagemId: string; name: string; cp: number; text: string; targets: string[] }>;
+  offers: Array<{
+    stratagemId: string;
+    name: string;
+    cp: number;
+    text: string;
+    targets: string[];
+    /** Target unit id -> its secondary choice ids (context.secondary_id: a unit, an objective, …), for targets that need one. */
+    secondary: Record<string, string[]>;
+  }>;
 }
 
 /** The stratagem window waiting for a human decision, or null. */
@@ -791,12 +799,25 @@ export function pendingWindow(state: Dict): PendingWindowView | null {
     cp: Number(o.cp_cost ?? 0),
     text: String(o.effect_text ?? ''),
     targets: (Array.isArray(o.targets) ? o.targets : []).map((t: unknown) => (t && typeof t === 'object' ? String((t as Dict).unit_id ?? '') : String(t))).filter((t: string) => t !== ''),
+    secondary: Object.fromEntries(
+      (Array.isArray(o.targets) ? o.targets : [])
+        .filter((t: unknown) => t && typeof t === 'object' && Object.prototype.hasOwnProperty.call(t, 'secondary'))
+        .map((t: Dict) => [String(t.unit_id ?? ''), (Array.isArray(t.secondary?.options) ? t.secondary.options : []).map((x: Dict) => String(x.id ?? ''))]),
+    ),
   }));
   return { player: Number(p.player ?? 0), windowId: String(p.window_id), offers };
 }
 
-export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string): Dict {
-  return { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+/**
+ * USE_WINDOW_STRATAGEM on one offered target. A target with a secondary choice (FIRE OVERWATCH's
+ * unit, an objective, …) carries context.secondary_id, as Godot requires (BasePhase:
+ * action.get("context", {}) -> "<name> needs a <kind> choice"): `secondaryId`, else the first offered.
+ */
+export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string, secondaryId?: string): Dict {
+  const a: Dict = { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+  const choices = w.offers.find((o) => o.stratagemId === stratagemId)?.secondary?.[targetUnitId];
+  if (choices !== undefined) a.context = { secondary_id: secondaryId || choices[0] || '' };
+  return a;
 }
 
 export function declineWindowAction(w: PendingWindowView): Dict {

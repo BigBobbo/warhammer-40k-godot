@@ -153,8 +153,20 @@ test('stratagem window: END_MOVEMENT opens FIRE OVERWATCH for the other player -
   assert.equal(w!.offers[0].stratagemId, 'fire_overwatch_11e');
   assert.equal(s.validate({ type: 'END_MOVEMENT' }).valid, false, 'other actions refused while the window is open');
   const cp0 = Number(s.state.players['2'].cp);
-  const t = s.trial([F.useWindowAction(w!, 'fire_overwatch_11e', w!.offers[0].targets[0])]);
+  // Godot (BasePhase: action.get("context", {})): a target with a secondary choice needs context.secondary_id.
+  const tgt = w!.offers[0].targets[0];
+  const choices = w!.offers[0].secondary[tgt];
+  assert.ok(choices && choices.length > 0, 'FIRE OVERWATCH targets carry a unit choice');
+  const bare = { type: 'USE_WINDOW_STRATAGEM', player: w!.player, window_id: w!.windowId, stratagem_id: 'fire_overwatch_11e', target_unit_id: tgt };
+  const refused = s.validate(bare);
+  assert.equal(refused.valid, false, 'USE without context is refused');
+  assert.match(refused.reason, /needs a unit choice/);
+  const use = F.useWindowAction(w!, 'fire_overwatch_11e', tgt);
+  assert.equal(use.context?.secondary_id, choices[0], 'the first offered choice by default');
+  const t = s.trial([use]);
   assert.ok(t.valid, t.reason);
+  if (choices.length > 1) assert.ok(s.trial([F.useWindowAction(w!, 'fire_overwatch_11e', tgt, choices[1])]).valid, 'an explicit choice');
+  assert.equal(s.trial([F.useWindowAction(w!, 'fire_overwatch_11e', tgt, 'NOT_OFFERED')]).valid, false, 'a choice not offered is refused');
   run(s, F.declineWindowAction(w!));
   assert.equal(F.pendingWindow(s.state), null);
   assert.equal(Number(s.state.players['2'].cp), cp0);
