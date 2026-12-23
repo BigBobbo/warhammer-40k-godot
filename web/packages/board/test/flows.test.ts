@@ -171,3 +171,12 @@ test('Shift-drag model filter: only the grabbed model is staged / moved', () => 
   const cm = F.chargeMoveActions(s.state, 'U_PROSECUTORS_A', 5, 5, only)[0];
   assert.deepEqual(Object.keys(cm.payload.per_model_paths), ['m2']);
 });
+
+test('gameLogLines: the core game_log event and the charge phase game_event_log signal, in order', () => {
+  const lines = F.gameLogLines([
+    { type: 'phase_signal', name: 'game_event_log', data: { player: 1, text: 'A declares charge against B' } },
+    { type: 'action_taken', actionType: 'DECLARE_CHARGE' },
+    { type: 'game_log', player: 2, text: 'Neutronium Cascade Mine: …' },
+  ]);
+  assert.deepEqual(lines, [{ player: 1, text: 'A declares charge against B' }, { player: 2, text: 'Neutronium Cascade Mine: …' }]);
+});

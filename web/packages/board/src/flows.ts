@@ -305,6 +305,19 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
   return state;
 }
 
+/**
+ * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
+ * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ */
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
+  const out: Array<{ player: number; text: string }> = [];
+  for (const e of events ?? []) {
+    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
+  }
+  return out;
+}
+
 /** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
 export function canShwMobileGamble(state: Dict, unitId: string): boolean {
   const u = state.units?.[unitId];

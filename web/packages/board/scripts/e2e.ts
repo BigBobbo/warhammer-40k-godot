@@ -2001,6 +2001,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await press('CHARGE_ROLL', CU);
   check(await has('#dice tr[data-context="charge_roll"]'), 'charge roll shown');
   if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+  // the player Game log (GameEventLog.add_player_entry: the charge phase's game_event_log lines)
+  const glog = ((await page.locator('#game-log').textContent()) ?? '');
+  check(/declares charge against/.test(glog) && /charge roll: \[\d, \d\] = \d+" vs/.test(glog), `Game log panel: "${glog.replace(/\s+/g, ' ').slice(0, 140)}"`);
   await drag(CU, 0, -40, async () => {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'charge drag away: red ghost');
   });
