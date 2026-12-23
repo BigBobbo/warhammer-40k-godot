@@ -3,7 +3,7 @@
 //   * every switch id is marked at its site: a source line under web/packages/*/src with
 //     `GODOT DEFECT` and the id — except the ids in MARKER_ON_OWNER_BRANCH, whose code is still on the
 //     owner's unmerged branch (the marker lands with that branch; remove the id here when it does);
-//   * every godotDefect(ctx, '<id>') call has a `GODOT DEFECT <id>` marker within 6 lines.
+//   * every godotDefect(ctx, '<id>') / godotDefectOn(board, '<id>') call has a `GODOT DEFECT <id>` marker within 6 lines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -76,7 +76,7 @@ test('every switch id is marked `GODOT DEFECT <id>` at its site (or listed with 
 });
 
 test('every godotDefect(ctx, id) call sits next to its GODOT DEFECT marker', () => {
-  const call = /godotDefect\([^,]+,\s*'([^']+)'\)/g;
+  const call = /godotDefect(?:On)?\([^,]+,\s*'([^']+)'\)/g;
   const bad: string[] = [];
   let calls = 0;
   for (const f of SRC_FILES) {

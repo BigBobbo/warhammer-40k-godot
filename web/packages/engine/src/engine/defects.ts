@@ -52,6 +52,15 @@ export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: 
   return (ctx.settings.godotDefects ?? GODOT_FAITHFUL).has(id);
 }
 
+/**
+ * godotDefect for a ctx-less rules helper that is handed the game state (a "board"): the board's own
+ * meta.rules_profile, the same source createEngineContext builds ctx.settings.godotDefects from.
+ * A board without meta (a partial copy) reads as Godot-faithful.
+ */
+export function godotDefectOn(board: unknown, id: GodotDefectId): boolean {
+  return godotDefectsForState(board).has(id);
+}
+
 /** GODOT_FAITHFUL minus `ids`: the set a fixed-mode test (or a game playing those fixes) runs with. */
 export function godotDefectsWithout(...ids: GodotDefectId[]): ReadonlySet<GodotDefectId> {
   const out = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
