@@ -16,6 +16,7 @@ import { resumeAfterIngressWindow, sm11eResumeAfterDropPodWindow } from './reser
 import { cus11eFollowupReactiveCharge, cus11eFollowupShoot } from './custodes.ts';
 import { beginReactiveNormalMove } from './reactive-normal.ts';
 import { processDisembarkUnitAfterWindows } from './transports.ts';
+import { beginAssaultDisembark } from './assault-disembark.ts';
 
 export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
   phaseType: Phase.MOVEMENT,
@@ -40,7 +41,8 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
       case 'reactive_normal_move':
         return beginReactiveNormalMove(fromWindow(w), player, followup);
       case 'assault_disembark':
-        return unported(CODEX_ORKS, 'MovementPhase._ork11e_begin_assault_disembark', `${windowId} P${player}`);
+        // READIED BRAWLERS (Codex: Orks 11e): ./assault-disembark.ts (Z1).
+        return beginAssaultDisembark(fromWindow(w), player, followup);
       // Codex: Adeptus Custodes (CustodesCodex11e.gd) — resolved at once (./custodes.ts, Z4).
       case 'cus11e_reactive_charge':
         cus11eFollowupReactiveCharge(fromWindow(w), player, followup);
@@ -49,7 +51,7 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
         cus11eFollowupShoot(fromWindow(w), player, followup);
         return false;
     }
-    w.ctx.logger.error(`[StratagemWindow] unsupported followup '${gdStr(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${Phase.MOVEMENT} — no executor; effect skipped`);
+    w.ctx.logger.error(() => `[StratagemWindow] unsupported followup '${gdStr(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${Phase.MOVEMENT} — no executor; effect skipped`);
     return false;
   },
 };

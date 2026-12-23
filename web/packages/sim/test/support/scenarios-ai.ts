@@ -32,7 +32,7 @@ function tables(): NonNullable<typeof cache> {
     const engineData = dirname(fileURLToPath(import.meta.resolve('@w40k/engine/data')));
     cache = {
       data: aiDataFrom(JSON.parse(readFileSync(join(aiDir, 'data', 'generated', 'ai-data.json'), 'utf8'))),
-      abilityEffects: JSON.parse(readFileSync(join(engineData, 'generated', 'abilities-tables.json'), 'utf8')).ABILITY_EFFECTS,
+      abilityEffects: (JSON.parse(readFileSync(join(engineData, 'generated', 'abilities-tables.json'), 'utf8')) as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS,
     };
   }
   return cache;
