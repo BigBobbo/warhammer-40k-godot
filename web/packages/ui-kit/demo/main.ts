@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, fixedMissionsRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string }
@@ -150,6 +150,7 @@ function gallery(): void {
     { name: 'choose — SecondaryMissionReviewDialog (cf_g01)', ...real('secondaries', 'SecondaryMissionReviewDialog') },
     { name: 'multi — CharacterAttachDialog (cf_g01 deployment)', ...real2(deploy, characterAttachRequest(dctx, deploy.state, 'U_CUSTODIAN_GUARD_A'), 'attach') },
     { name: 'multi — TransportEmbarkDialog (cf_g01 Stompa)', ...real2(deploy, transportEmbarkRequest(dctx, deploy.state, 'U_STOMPA_A'), 'embark') },
+    { name: 'multi — FixedMissionSelectionDialog (new-game setup, cf_g01 armies)', sc: deploy, req: fixedMissionsRequest(dctx, 1, deploy.state) },
     { name: 'assign — AttackAssignmentDialog (cf_g01 fight)', ...real2(fight, attackAssignmentRequest(fctx, fight.state, fight.selectedUnitId!), 'attacks') },
     { name: 'board — PileInDialog (cf_g01 fight)', ...real2(fight, pileInRequest(fight.state, fight.selectedUnitId!), 'pile in') },
     { name: 'confirm — EndFightConfirmationDialog', sc: fight, req: confirmRequest('EndFightConfirmationDialog', 1, { type: 'END_FIGHT', player: 1 }, 'Units can still fight. End the Fight phase?') },

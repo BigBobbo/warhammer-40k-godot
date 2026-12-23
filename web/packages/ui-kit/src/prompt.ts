@@ -553,7 +553,16 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   if (theirs) body = `<div class="uk-waiting">Waiting for Player ${req.player}…</div>`;
   else if (req.variant === 'multi' && req.pick) {
     const on = new Set(req.pick.selected ?? []);
-    const boxes = req.options.map((o) => `<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick${on.has(o.id) ? ' checked' : ''}> ${esc(o.label)}</label>`).join('');
+    // grouped: a heading per option group (FixedMissionSelectionDialog's categories) and each option's detail line.
+    let grp: string | undefined;
+    const boxes = req.options
+      .map((o) => {
+        const head = req.grouped === true && o.group !== undefined && o.group !== grp ? `<div class="uk-pick-group">${esc(o.group)}</div>` : '';
+        if (req.grouped === true) grp = o.group ?? grp;
+        const detail = req.grouped === true && o.detail ? `<div class="uk-tiny uk-muted">${esc(o.detail)}</div>` : '';
+        return `${head}<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick${on.has(o.id) ? ' checked' : ''}> ${esc(o.label)}</label>${detail}`;
+      })
+      .join('');
     body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">${esc(req.pick.submitLabel ?? `Confirm (${req.pick.min}–${req.pick.max})`)}</button>`;
   } else if (req.variant === 'assign' && req.assign) {
     const a = req.assign;

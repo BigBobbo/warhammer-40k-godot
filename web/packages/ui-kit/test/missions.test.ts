@@ -231,3 +231,54 @@ test('CardActionDialog, multi (g12 Booby Trap): the engine\'s default picks star
   assert.match(el.querySelector('[data-uk-submit="pick"]')!.textContent ?? '', /Confirm Selection/);
   accepted(ctx, state, got()[0]);
 });
+
+test('FixedMissionSelectionDialog (MainMenu "Select Missions..."): the 11e fixed-eligible cards by category, exactly two, judged by the engine on the new-game state; Confirm folds into the config initializeSecondariesForGame reads', async () => {
+  const { fixedMissionsRequest, fixedMissionsButtonText, fixedMissionsStatus, withFixedMissions } = await import('../src/missions.ts');
+  const { initializeSecondariesForGame } = await import('@w40k/engine/missions');
+  const { Tx } = await import('@w40k/engine/core');
+  const { secondaryState } = await import('@w40k/engine/missions/secondary');
+  const source = loadSource(G03);
+  const ctx = humanCtx(source);
+  const state = cloneValue(source.initialState) as State;
+  const req = fixedMissionsRequest(ctx, 2, state);
+  assert.equal(req.title, 'Select Fixed Secondary Missions - Player 2');
+  assert.equal(req.dialog, 'FixedMissionSelectionDialog');
+  // _build_ui: categories sorted, cards by number within one.
+  assert.deepEqual(req.options.map((o) => `${o.group}/${o.id}`), ['Battlefield Supremacy/engage_on_all_fronts', 'Purge the Enemy/assassination', 'Purge the Enemy/bring_it_down', 'Purge the Enemy/a_grievous_blow']);
+  // _add_mission_row: fixed-mode awards only (the tactical condition is skipped), timing, description.
+  assert.equal(req.options.find((o) => o.id === 'assassination')!.detail, '3VP each, +1VP each  |  End of either turn  |  Destroy enemy CHARACTER models.');
+  assert.equal(fixedMissionsButtonText(ctx, []), 'Select Missions...');
+  assert.equal(fixedMissionsStatus(ctx, ['assassination']), 'Select 2 missions (1/2 selected)');
+  // The engine judges: two distinct fixed-eligible cards only.
+  assert.equal(req.pick!.valid!(['assassination', 'bring_it_down']), true);
+  assert.equal(req.pick!.valid!(['assassination', 'assassination']), false, 'the same card twice');
+  assert.equal(req.pick!.valid!(['assassination', 'behind_enemy_lines']), false, 'a card that is not fixed-eligible in 11e');
+
+  const { el, sent } = mount(ctx, state, req);
+  assert.deepEqual([...el.querySelectorAll('.uk-pick-group')].map((h) => h.textContent), ['Battlefield Supremacy', 'Purge the Enemy']);
+  const box = (id: string): HTMLInputElement => el.querySelector(`input[value="${id}"]`) as HTMLInputElement;
+  const confirm = el.querySelector('[data-uk-submit="pick"]')!;
+  assert.equal(confirm.textContent, 'Confirm Selection');
+  box('assassination').checked = true;
+  click(confirm);
+  assert.equal(el.querySelector('[data-uk-problem]')!.textContent, 'Select 2 missions (1/2 selected)');
+  assert.equal(sent().length, 0, 'one pick: nothing sent');
+  box('bring_it_down').checked = true;
+  click(confirm);
+  assert.deepEqual(sent(), [{ type: 'SELECT_FIXED_MISSIONS', player: 2, mission_ids: ['assassination', 'bring_it_down'] }]);
+  const ids = (sent()[0] as unknown as { mission_ids: string[] }).mission_ids;
+  assert.equal(fixedMissionsButtonText(ctx, ids), 'Assassination + Bring it Down');
+  assert.equal(fixedMissionsStatus(ctx, ids), 'Ready: Assassination + Bring it Down');
+
+  // MainMenu -> initializeSecondariesForGame: player 2 starts in Fixed mode on the two cards.
+  const s = cloneValue(state) as State;
+  s.meta.game_config = withFixedMissions((s.meta.game_config ?? {}) as never, 2, ids);
+  const r = initializeSecondariesForGame(ctx, s, new Tx(s));
+  assert.deepEqual(r['2'], { success: true });
+  const sm = secondaryState(s).player_state['2'] as unknown as { mode: string; active: Array<{ id: string }> };
+  assert.equal(sm.mode, 'fixed');
+  assert.deepEqual(sm.active.map((m) => m.id), ['assassination', 'bring_it_down']);
+  // Cancel closes without a choice.
+  click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') ?? null);
+  assert.equal(sent().at(-1)!.type, '__UI_CANCEL__');
+});

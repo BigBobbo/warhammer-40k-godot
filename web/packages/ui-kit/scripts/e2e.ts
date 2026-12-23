@@ -49,13 +49,17 @@ interface Loc {
   isVisible(): Promise<boolean>;
   selectOption(v: string): Promise<unknown>;
   inputValue(): Promise<string>;
+  allTextContents(): Promise<string[]>;
+  check(): Promise<void>;
+  scrollIntoViewIfNeeded(): Promise<void>;
+  screenshot(o: { path: string }): Promise<unknown>;
   evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
   locator(s: string): Loc;
 }
 interface Page {
   goto(u: string): Promise<unknown>;
-  locator(s: string, o?: { hasText?: string }): Loc;
+  locator(s: string, o?: { hasText?: string; has?: Loc }): Loc;
   on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
   waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
@@ -244,8 +248,20 @@ try {
     check(['stratagem', 'dice', 'choose', 'confirm', 'multi', 'assign', 'board'].every((v) => variants.has(v)), `${vp.name} gallery covers the 7 variants (${[...variants].join(',')})`);
     check((await page.locator('.demo-dialogs:not(.demo-script-dialogs) tbody tr').count()) === 33, `${vp.name} gallery lists 33 dialogs`);
     check((await page.locator('.demo-script-dialogs tbody tr').count()) === 10, `${vp.name} gallery lists the 10 script dialogs`);
-    for (const d of ['CharacterAttachDialog', 'TransportEmbarkDialog', 'AttackAssignmentDialog', 'PileInDialog']) check((await page.locator(`.demo-card [data-uk-dialog="${d}"]`).count()) === 1, `${vp.name} gallery: ${d} from a cf_g01 state`);
+    for (const d of ['CharacterAttachDialog', 'TransportEmbarkDialog', 'FixedMissionSelectionDialog', 'AttackAssignmentDialog', 'PileInDialog']) check((await page.locator(`.demo-card [data-uk-dialog="${d}"]`).count()) === 1, `${vp.name} gallery: ${d} from a cf_g01 state`);
     await shot('gallery');
+    // FixedMissionSelectionDialog: categories, exactly two (Godot's status line), Confirm Selection -> SELECT_FIXED_MISSIONS.
+    const fixed = page.locator('.demo-card', { has: page.locator('[data-uk-dialog="FixedMissionSelectionDialog"]') });
+    check((await fixed.locator('.uk-pick-group').allTextContents()).join('|') === 'Battlefield Supremacy|Purge the Enemy', `${vp.name} fixed missions: category headings`);
+    await fixed.locator('input[value="assassination"]').check();
+    await fixed.locator('[data-uk-submit="pick"]').click();
+    check(((await fixed.locator('[data-uk-problem]').textContent()) ?? '') === 'Select 2 missions (1/2 selected)', `${vp.name} fixed missions: one pick shows the count line`);
+    await fixed.locator('input[value="bring_it_down"]').check();
+    await fixed.locator('[data-uk-submit="pick"]').click();
+    const fs = await status();
+    check(fs.text.includes('"SELECT_FIXED_MISSIONS"') && fs.text.includes('"assassination","bring_it_down"'), `${vp.name} fixed missions: Confirm Selection sends the two cards (${fs.text.slice(0, 120)})`);
+    await fixed.scrollIntoViewIfNeeded();
+    await fixed.screenshot({ path: join(out, `${vp.name}-fixed-missions.png`) });
 
     check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
   }

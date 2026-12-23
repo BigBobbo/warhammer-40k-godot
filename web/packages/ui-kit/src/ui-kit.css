@@ -149,6 +149,7 @@
 .uk-prompt-dice { margin-bottom: 8px; }
 .uk-picks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .uk-check { display: flex; gap: 6px; align-items: center; }
+.uk-pick-group { margin-top: 6px; font-weight: 600; color: var(--uk-gold, #c9a227); }
 .uk-sel { font: inherit; background: var(--uk-panel-2); color: var(--uk-text); border: 1px solid var(--uk-line); border-radius: 4px; padding: 3px; }
 .uk-waiting { color: var(--uk-muted); font-style: italic; }
 
