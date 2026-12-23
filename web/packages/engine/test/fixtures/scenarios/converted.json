@@ -19380,9 +19380,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 27,
-  "asserts": 10,
+  "status": "converted",
+  "keptSteps": 32,
+  "asserts": 14,
   "dropped": [
    {
     "index": 1,
@@ -19581,13 +19581,43 @@
     "comment": "the dock's re-roll row is labelled PRIME TARGET (free) at the staged pause (hit or wound)",
     "equals": true,
     "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nvar ph = H.phase()\nvar hitp := str(ph.resolution_state.get(\"stage\", \"\")) == \"hits_pending\"\nvar st := \"hits\" if hitp else \"wounds\"\nvar rolls: Array = ph.resolution_state.get(\"staged_hit_context\", {}).get(\"hit_rolls\", []) if hitp else ph.resolution_state.get(\"staged_wound_context\", {}).get(\"wound_rolls\", [])\nvar idx := 0\nfor i in range(rolls.size()):\n\tif int(rolls[i]) < int(rolls[idx]):\n\t\tidx = i\nvar r = ph.execute_action({\"type\": \"USE_SHOOTING_REROLL\", \"player\": 1, \"payload\": {\"stage\": st, \"die_index\": idx}})\nprint(\"[cus11e prime] re-roll \", st, \" die \", idx, \" of \", rolls, \": \", r.get(\"success\", false), \" \", r.get(\"error\", \"\"))\nH.main().set_meta(\"cus11e_pt_stage\", \"hit\" if hitp else \"wound\")\nreturn r.get(\"success\", false)",
+    "comment": "clicking the lowest die sends USE_SHOOTING_REROLL",
+    "equals": true,
+    "_i": 34
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.codex().single_reroll_available(H.unit(\"U_PROSECUTORS_A\"), str(H.main().get_meta(\"cus11e_pt_stage\")))",
+    "comment": "that stage's free re-roll is spent (no CP)",
+    "equals": false,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.codex().single_reroll_available(H.unit(\"U_PROSECUTORS_A\"), \"damage\")",
+    "comment": "the damage re-roll is still there",
+    "equals": true,
+    "_i": 38
    }
-  ],
-  "cut": {
-   "index": 34,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_psy_chaff_volley",

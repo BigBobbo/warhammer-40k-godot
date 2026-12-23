@@ -22,6 +22,7 @@ import { beginConsolidationStep, pileInEligibleUnits } from '../../../src/phases
 import { SCORING_DEFAULT } from '../../../src/phases/state.generated.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
+import { cus11eRerollLabel } from '../../../src/phases/shooting/interactive.ts';
 import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
 import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
@@ -1228,6 +1229,8 @@ export class ScenarioRun {
             return has && Object.prototype.hasOwnProperty.call(pc[String(a[0])], 'distance') ? pc[String(a[0])].distance : 0;
           }
           if (ph === Phase.SHOOTING && n === '_can_unit_shoot') return new ShootingPhase(run.ctx, run.state, null).canUnitShoot(a[0] as Dict);
+          // ShootingPhase._cus11e_reroll_label(stage) (ShootingPhase.gd:4434, Z4: cus11e_prime_target's dock label check)
+          if (ph === Phase.SHOOTING && n === '_cus11e_reroll_label') return cus11eRerollLabel(new ShootingPhase(run.ctx, run.state, null), String(a[0] ?? ''));
           if (ph === Phase.SHOOTING && n === 'ork11e_reactive_move_info') return new ShootingPhase(run.ctx, run.state, null).ork11eReactiveMoveInfo((a[0] ?? null) as never);
           if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
           if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
