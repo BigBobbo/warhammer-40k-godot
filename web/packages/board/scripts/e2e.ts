@@ -920,6 +920,39 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `${c.name}: a click uses it on ${affected} (its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''})`);
   }
 
+  // Phase 5: sweep — WAR CRY (Ork rule, its own ork11e_war_cry window after the Custodes' Command phase: no target) and
+  // PURITY OF EXECUTION (Custodes ability, an enemy secondary pick: two taps). Godot save cus11e_c5_active.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    await press('END_COMMAND');
+    // setup: P1's command_phase_main window (ka'tah) declined
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || w.windowId === 'ork11e_war_cry') return; ui.run(F.declineWindowAction(w)); } });
+    const wc = page.locator('#window button[data-ui="use-window"][data-stratagem="ork11e_rule_war_cry"]');
+    check((await wc.count()) === 1 && ((await wc.textContent()) ?? '').includes('War Cry'), `WAR CRY: P2's own window offers "${(await wc.textContent()) ?? ''}" (no target)`);
+    const riled0 = await page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((id) => st.units[id].owner === 2 && /"waaagh_active":true/.test(JSON.stringify(st.units[id].flags ?? {}))).length; });
+    await wc.click();
+    const r = await page.evaluate(() => { const b = (window as any).__board; const st = b.session.state; const h = b.session.history; return { last: h[h.length - 1].action, riled: Object.keys(st.units).filter((id) => st.units[id].owner === 2 && /"waaagh_active":true/.test(JSON.stringify(st.units[id].flags ?? {}))).length, err: b.ui.error ?? '' }; });
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === 'ork11e_rule_war_cry' && r.err === '' && r.riled > riled0, `WAR CRY used: ${r.riled - riled0} Ork unit(s) riled up (waaagh_active: 5+ invuln, ASSAULT, advance and charge)`);
+
+    await page.goto(`${url}?save=cus11e_c5_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const PU = 'U_PROSECUTORS_A';
+    await clickUnit(PU);
+    await press('SELECT_SHOOTER', PU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes('purity')) return; ui.run(F.declineWindowAction(w)); } });
+    const opts = await page.locator('#window button[data-ui="use-window"][data-stratagem="cus11e_ab_purity_of_execution"]').evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('data-secondary')));
+    check(opts.length > 1, `PURITY OF EXECUTION: one option per enemy (${opts.join(', ')})`);
+    const victim = String(opts[0]);
+    await clickUnit(PU);
+    await clickUnit(victim);
+    const u = await page.evaluate(() => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, err: b.ui.error ?? '' }; });
+    check(u.last.type === 'USE_WINDOW_STRATAGEM' && u.last.stratagem_id === 'cus11e_ab_purity_of_execution' && u.last.target_unit_id === PU && u.last.context?.secondary_id === victim && u.err === '',
+      `PURITY OF EXECUTION: a tap on the Prosecutors, then on ${victim}, uses it on that enemy`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
