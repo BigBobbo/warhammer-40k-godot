@@ -1429,6 +1429,50 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-parity-9-plate-after-removal${SFX}.png`), fullPage: true });
   }
 
+  // parity #10: AI turn visuals (Godot Main._on_ai_action_taken T7-52 :970-977 + AIUnitHighlight.gd, ShootingController.
+  // _on_ai_shooting_visual T7-38 :2855-2899 + ShootingLineVisual.gd, Main._tween_token_to T-049 :15108-15120). The Orks
+  // (seat 1) are the AI (&ai=1, the seat list the game app's vs AI sets); the AI's real decisions are carried out with
+  // Suggest (K) + ✔ Accept. In Movement its unit gets the pulsing blue rings and its tokens slide; in Shooting its SHOOT
+  // turns them red and, once the Custodes player has taken the saves (a real click), draws the red targeting line and
+  // the result float (Godot emits ai_shooting_visual when the AI shot resolves, after the saves).
+  {
+    const AI = 1;
+    const look = (): Promise<any> => page.evaluate(() => { const b = document.querySelector('#board')!; const h = (window as any).__board.session.history; const hl = document.querySelector('#board svg g.ai-highlight'); const shot = document.querySelector('#board svg g.ai-shots g.ai-shot line.core'); return { types: h.map((x: any) => x.recorded?.type ?? x.action.type), hl: b.getAttribute('data-ai-highlight'), hlColor: hl?.getAttribute('data-color'), rings: hl ? hl.querySelectorAll('g.ai-highlight-ring').length : 0, underUnits: !!hl && (hl.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, slides: Number(b.getAttribute('data-slides') ?? 0), slid: Number(b.getAttribute('data-slid') ?? 0), wraps: document.querySelectorAll('#board svg g.token-slide').length, shots: b.getAttribute('data-ai-shots'), shotStroke: shot?.getAttribute('stroke'), summary: document.querySelector('#board svg g.ai-shot-summary')?.getAttribute('data-text'), weapons: document.querySelector('#board svg g.ai-shot')?.getAttribute('data-weapons') }; });
+    const accept = async (until: (s: any) => boolean, max = 10): Promise<any> => {
+      let st: any = null;
+      for (let i = 0; i < max; i++) {
+        // the human seat's own windows are declined (setup, not under test)
+        await page.evaluate((ai: number) => { const { ui, F } = (window as any).__board; for (let k = 0; k < 6; k++) { const w = F.pendingWindow(ui.session.state); if (!w || Number(w.player) === ai) return; ui.run(F.declineWindowAction(w)); } }, AI);
+        // the human's saves against the AI's shot: a real click
+        for (let k = 0; k < 4 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"], #panel button[data-action-type="APPLY_SAVES"]')); k++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"], #panel button[data-action-type="APPLY_SAVES"]').first().click();
+        st = await look();
+        if (until(st)) return st;
+        await page.locator('#ai-suggest').click();
+        await page.waitForFunction(() => { const b = document.querySelector('#ai-accept') as HTMLButtonElement | null; return !!b && !b.disabled; }, undefined, { timeout: 30000 }).catch(() => {});
+        if (!(await has('#ai-accept:not([disabled])'))) continue;
+        await page.locator('#ai-accept').click();
+        await page.waitForFunction(() => !/thinking|carrying/i.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), undefined, { timeout: 30000 }).catch(() => {});
+        st = await look();
+        if (until(st)) return st;
+      }
+      return st;
+    };
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0&ai=${AI}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const mv = await accept((x) => x.slides > 0 && !!x.hl);
+    await page.screenshot({ path: join(out, `board-parity-10-ai-move${SFX}.png`), fullPage: true });
+    check(!!mv && mv.hlColor === 'rgb(51,128,255)' && mv.rings > 0 && mv.underUnits, `parity #10: the AI's moving unit pulses blue under its tokens (${mv?.hl}, ${mv?.rings} rings; ${mv?.types?.slice(-3).join(',')})`);
+    check(!!mv && mv.slides > 0 && mv.wraps === mv.slides, `parity #10: the AI's models slide to their new places (${mv?.slides} tokens)`);
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=1&auto=0&ai=${AI}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const sh = await accept((x) => !!x.shots, 14);
+    await page.screenshot({ path: join(out, `board-parity-10-ai-shot${SFX}.png`), fullPage: true });
+    check(!!sh && !!sh.shots && sh.shotStroke === 'rgb(255,38,26)' && !!sh.weapons, `parity #10: the AI's shot draws the red targeting line (${sh?.shots}: ${sh?.weapons}; ${sh?.types?.slice(-3).join(',')})`);
+    check(!!sh && /^\d+ hits, \d+ wounds/.test(sh.summary ?? ''), `parity #10: the result float over the target ("${sh?.summary}")`);
+    await new Promise((r) => setTimeout(r, 3300));
+    check((await page.locator('#board svg g.ai-shots').count()) === 0, 'parity #10: the line and float are gone after 3.2 s (0.25 + 0.35 + 1.5 hold + 0.8 fade; the float 2.5 s)');
+  }
+
   // 03.03 Regaining Coherency (Godot CoherencyWarningVisual via ScoringController._spawn_coherency_markers): END_SCORING
   // with the Ork blobs out of their 9" envelope raises the removal choice, and every pending offender flashes red on the
   // board, ringed by its dashed 2" reach; each unit's most isolated model carries the OUT OF COHERENCY label. A removal
