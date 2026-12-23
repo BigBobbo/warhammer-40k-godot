@@ -1,4 +1,4 @@
-// Board parity #1 in the REAL game app (web/apps/game at /game/, built and served by game-test's startAppServer):
+// Board parity #1 and #2 in the REAL game app (web/apps/game at /game/, built and served by game-test's startAppServer):
 // the unit-state outlines the board SVG carries (svg.ts BOARD_STATE_CSS, Godot TokenVisual / Shooting- / Charge- /
 // FightController colours) and TokenVisual's battle-shock marker. Scenario shooting_with_saves (fixture
 // audit_383_battleshock_shoot, Shooting phase, P1 Custodes; the Contemptor-Achillus Dreadnought is battle-shocked).
@@ -112,6 +112,18 @@ try {
     check(shock !== 'none' && shock !== plain && shock.startsWith('rgb(255, 38, 26)'), `${dev}: the battle-shocked Dreadnought carries the red ring (${shock})`);
     await page.screenshot({ path: join(OUT, `game-app-1-state-outlines-after-${dev}.png`) });
 
+    // parity #2: wound pips + health bar (TokenDrawUtils.gd:80-160) on the scenario's wounded Caladius Grav-tank
+    const cal = await page.evaluate(() => {
+      const st = (window as unknown as { __game: GameApi }).__game.getState() as unknown as { units: { [id: string]: { models: Array<{ id: string; wounds?: number; current_wounds?: number }> } } };
+      const u = 'U_CALADIUS_GRAV-TANK_E';
+      const m = st.units[u]?.models?.[0];
+      const g = document.querySelector(`#board-host svg g.unit[data-unit="${u}"] g.model:not(.dead)`);
+      return { cur: Number(m?.current_wounds ?? 0), tot: Number(m?.wounds ?? 0), green: g?.querySelectorAll('g.marks circle.pip:not(.lost)').length ?? -1, lost: g?.querySelectorAll('g.marks circle.pip.lost').length ?? -1, bar: g?.querySelector('g.marks g.health-bar')?.getAttribute('data-ratio') ?? '', text: [...(g?.querySelectorAll('g.marks g.health-bar text') ?? [])].map((t) => t.textContent).join('|') };
+    });
+    check(cal.tot > 1 && cal.green === Math.min(cal.cur, 12) && cal.green + cal.lost === Math.min(cal.tot, 12) && Math.abs(Number(cal.bar) - cal.cur / cal.tot) < 0.01 && cal.text.includes(`${cal.cur}/${cal.tot}`), `${dev}: #2 the Caladius at ${cal.cur}/${cal.tot}: ${cal.green} green pips, ${cal.lost} lost, the bar at ${cal.bar} ("${cal.text.split('|')[0]}")`);
+    const cbox = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.unit[data-unit="U_CALADIUS_GRAV-TANK_E"]'); g?.scrollIntoView({ block: 'center', inline: 'center' }); const r = g!.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 0.9; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.width + 2 * pad, height: r.height + 2 * pad }; });
+    await page.screenshot({ path: join(OUT, `game-app-2-wounds-${dev}.png`), clip: cbox });
+
     // shooting targets: SELECT_SHOOTER through the app's test API (the HUD's Select button path is ui-kit's)
     const r = await page.evaluate((u: string) => (window as unknown as { __game: GameApi }).__game.dispatch({ type: 'SELECT_SHOOTER', actor_unit_id: u }), pick);
     await page.waitForTimeout(400);
@@ -121,7 +133,7 @@ try {
     const tgt = await strokeOf('#board-host svg g.unit.target .model > :first-child');
     check(r?.success === true && tgt !== 'none' && tgt !== plain && tgt.startsWith('rgb(0, 255, 0)'), `${dev}: the shooter's targets are outlined green (${tgt})`);
     await page.screenshot({ path: join(OUT, `game-app-1-targets-after-${dev}.png`) });
-    for (const f of [`game-app-1-state-outlines-before-${dev}`, `game-app-1-state-outlines-after-${dev}`, `game-app-1-targets-after-${dev}`]) {
+    for (const f of [`game-app-1-state-outlines-before-${dev}`, `game-app-1-state-outlines-after-${dev}`, `game-app-1-targets-after-${dev}`, `game-app-2-wounds-${dev}`]) {
       copyFileSync(join(OUT, `${f}.png`), join(EVIDENCE, `${f.replace(/^game-app-/, '')}.png`));
     }
   }

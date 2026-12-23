@@ -140,18 +140,82 @@ function katahReadiedBadge(b: BaseView): string {
   return `<g class="katah-readied" pointer-events="none"><polygon points="${pts}" fill="rgb(219,173,56)" stroke="rgb(26,18,5)" stroke-width="3" stroke-linejoin="round"/><text x="${n(cx)}" y="${n(cy + 8.5)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="rgb(26,18,5)">K</text></g>`;
 }
 
-function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false, battleShocked = false): string {
-  const rot = m.rotationDeg !== 0 ? ` rotate(${n(m.rotationDeg)})` : '';
+/** TokenVisual's `radius` (letter mode, TokenVisual.gd:1133): half the base's smaller extent. */
+function tokenRadius(b: BaseView): number {
+  return b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
+}
+
+/**
+ * TokenDrawUtils.draw_wound_pips (TokenDrawUtils.gd:80-109): up to 12 dots on the bottom of an inner ring (r * 0.78,
+ * from 0.3π over 1.4π), green for a wound left, dark red for one lost; "cur/total" under them past 12. Multi-wound only.
+ */
+function woundPips(r: number, total: number, current: number): string {
+  if (total <= 1) return '';
+  const pr = Math.max(2.5, r * 0.06);
+  const ring = r * 0.78;
+  const shown = Math.min(total, 12);
+  const out: string[] = [];
+  for (let i = 0; i < shown; i++) {
+    const a = Math.PI * 0.3 + Math.PI * 1.4 * (i / shown);
+    const left = i < current;
+    out.push(`<circle class="pip${left ? '' : ' lost'}" cx="${n(Math.cos(a) * ring)}" cy="${n(Math.sin(a) * ring)}" r="${n(pr)}" fill="${left ? 'rgb(77,217,77)' : 'rgb(153,38,26)'}" fill-opacity="${left ? 0.9 : 0.7}"/>`);
+  }
+  if (total > 12) {
+    const t = `${current}/${total}`;
+    out.push(`<text x="1" y="${n(r * 0.85 + 1)}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="10" fill="#000" fill-opacity="0.7">${t}</text><text x="0" y="${n(r * 0.85)}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="10" fill="rgb(230,230,77)" fill-opacity="0.9">${t}</text>`);
+  }
+  return `<g class="wound-pips" data-wounds="${current}/${total}">${out.join('')}</g>`;
+}
+
+/**
+ * TokenDrawUtils.draw_health_bar (TokenDrawUtils.gd:112-160): a bar above the base (width r * 1.4, height
+ * max(3, r * 0.12), 4px clear, 8px higher for a CHARACTER), the fill green → yellow → red with the share of wounds
+ * left, "cur/total" over it past 3 wounds. Multi-wound only.
+ */
+function healthBar(r: number, total: number, current: number, character: boolean): string {
+  if (total <= 1) return '';
+  const w = r * 1.4;
+  const h = Math.max(3, r * 0.12);
+  const y = -r - h - 4 - (character ? 8 : 0);
+  const ratio = Math.max(0, Math.min(1, current / total));
+  let fc: [number, number, number];
+  if (ratio > 0.5) {
+    const t = (ratio - 0.5) / 0.5;
+    fc = [0.9 - t * 0.6, 0.8, 0.2];
+  } else {
+    const t = ratio / 0.5;
+    fc = [0.9, 0.2 + t * 0.6, 0.1];
+  }
+  const rgb = `rgb(${fc.map((c) => Math.round(c * 255)).join(',')})`;
+  const fw = (w - 2) * ratio;
+  const out = [`<rect x="${n(-w / 2)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="rgb(13,13,13)" fill-opacity="0.75"/>`];
+  if (fw > 0) out.push(`<rect class="fill" x="${n(-w / 2 + 1)}" y="${n(y + 1)}" width="${n(fw)}" height="${n(h - 2)}" fill="${rgb}" fill-opacity="0.9"/>`);
+  out.push(`<rect x="${n(-w / 2)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="none" stroke="rgb(77,77,77)" stroke-opacity="0.6" stroke-width="1"/>`);
+  if (total > 3) {
+    const fs = Math.max(7, Math.trunc(h * 1.5));
+    const t = `${current}/${total}`;
+    out.push(`<text x="0.5" y="${n(y + h - 0.5)}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="${fs}" fill="#000" fill-opacity="0.8">${t}</text><text x="0" y="${n(y + h - 1)}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="${fs}" fill="#fff" fill-opacity="0.95">${t}</text>`);
+  }
+  return `<g class="health-bar" data-ratio="${n(ratio)}">${out.join('')}</g>`;
+}
+
+function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false, battleShocked = false, character = false): string {
+  // the token itself is not rotated in Godot (TokenVisual draws the base with the model's rotation and its markers
+  // upright): the rotation goes on the base shape and its facing tick only
+  const rot = m.rotationDeg !== 0 ? ` transform="rotate(${n(m.rotationDeg)})"` : '';
   const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
   const fill = m.alive ? col.fill : '#cccccc';
-  const shape = baseShape(m.base, `fill="${fill}" stroke="${col.stroke}" stroke-width="2"${m.alive ? '' : ' stroke-dasharray="4 3" fill-opacity="0.5"'}`);
+  const shape = baseShape(m.base, `fill="${fill}" stroke="${col.stroke}" stroke-width="2"${m.alive ? '' : ' stroke-dasharray="4 3" fill-opacity="0.5"'}${rot}`);
   // A short facing tick along the base's local +x (the engine's long axis for ovals / rectangles).
   const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
-  const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"/>`;
-  const wound = m.wounded ? `<circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/>` : '';
+  const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"${rot}/>`;
+  const r = tokenRadius(m.base);
+  const wound = m.alive ? woundPips(r, m.wounds, m.currentWounds) + healthBar(r, m.wounds, m.currentWounds, character) : '';
   const shock = battleShocked && m.alive ? battleShockBadge(m.base) : '';
   const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''} transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}${shock}${badge}</g>`;
+  // the token's markers in one group (drag ghosts clone the model without it)
+  const marks = wound + shock + badge;
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
 /** SVG markup of an engine State (or a BoardView already built). */
@@ -209,7 +273,8 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   out.push('<g class="units">');
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}" style="--w40k-sel:${u.selectColor}">`);
-    for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied, u.battleShocked));
+    const character = u.keywords.includes('CHARACTER');
+    for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied, u.battleShocked, character));
     out.push('</g>');
   }
   out.push('</g>');

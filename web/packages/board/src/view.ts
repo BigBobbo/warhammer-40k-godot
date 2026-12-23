@@ -63,6 +63,9 @@ export interface ModelView {
   alive: boolean;
   /** current_wounds < wounds */
   wounded: boolean;
+  /** the profile's wounds and those left (TokenVisual._draw_wound_pips / _draw_health_bar: model.wounds / current_wounds) */
+  wounds: number;
+  currentWounds: number;
 }
 
 export interface UnitView {
@@ -225,6 +228,8 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
         base: baseView(m),
         alive,
         wounded: alive && num(m.current_wounds, num(m.wounds, 1)) < num(m.wounds, 1),
+        wounds: num(m.wounds, 1),
+        currentWounds: num(m.current_wounds, num(m.wounds, 1)),
       });
     }
     const live = models.filter((m) => m.alive);

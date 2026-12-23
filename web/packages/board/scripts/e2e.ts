@@ -1446,6 +1446,35 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p7-battle-shock${SFX}.png`), fullPage: true });
   }
 
+  // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
+  // 1383-1400). cf_g01 live at the R3 fight: Wazdakka Gutsmek is on 2 of 10 wounds; everyone else as recorded.
+  {
+    await page.goto(`${url}?live=r3-fight&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const wm = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const rows: Array<{ k: string; cur: number; tot: number; green: number; lost: number; bar: string; text: string }> = [];
+      for (const g of document.querySelectorAll('#board svg g.unit g.model:not(.dead)')) {
+        const u = g.getAttribute('data-unit') ?? '';
+        const mid = g.getAttribute('data-model') ?? '';
+        const m = (st.units[u]?.models ?? []).find((x: any) => String(x.id) === mid);
+        if (!m || Number(m.wounds ?? 1) <= 1) continue;
+        rows.push({ k: `${u}/${mid}`, cur: Number(m.current_wounds ?? m.wounds), tot: Number(m.wounds), green: g.querySelectorAll('g.marks circle.pip:not(.lost)').length, lost: g.querySelectorAll('g.marks circle.pip.lost').length, bar: g.querySelector('g.marks g.health-bar')?.getAttribute('data-ratio') ?? '', text: [...g.querySelectorAll('g.marks g.health-bar text')].map((t) => t.textContent).join('|') });
+      }
+      return rows;
+    });
+    const bad = wm.filter((r) => r.green !== Math.min(r.cur, 12) || r.green + r.lost !== Math.min(r.tot, 12) || Math.abs(Number(r.bar) - r.cur / r.tot) > 0.01 || (r.tot > 3) !== r.text.includes(`${r.cur}/${r.tot}`));
+    check(wm.length > 0 && bad.length === 0, `wounds: every live multi-wound model shows its pips + health bar from the state (${wm.length} models${bad.length ? `; wrong: ${JSON.stringify(bad.slice(0, 2))}` : ''})`);
+    const wz = wm.find((r) => r.k === 'U_WAZDAKKA_GUTSMEK_A/m1');
+    check(!!wz && wz.cur === 2 && wz.green === 2 && wz.lost === 8 && wz.bar === '0.2' && wz.text.includes('2/10'), `wounds: Wazdakka 2/10 — 2 green pips, 8 lost, the bar at 20% with "2/10" (${JSON.stringify(wz)})`);
+    // the screenshot frames Wazdakka
+    await page.evaluate(() => document.querySelector('#board svg g.unit[data-unit="U_WAZDAKKA_GUTSMEK_A"]')?.scrollIntoView({ block: 'center', inline: 'center' }));
+    await page.screenshot({ path: join(out, `board-parity-2-wounds${SFX}.png`), fullPage: !PHONE });
+    // a close-up: Wazdakka (2/10) and the units around it
+    const box = await page.evaluate(() => { const r = document.querySelector('#board svg g.unit[data-unit="U_WAZDAKKA_GUTSMEK_A"]')!.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 1.2; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.width + 2 * pad, height: r.height + 2 * pad }; });
+    await page.screenshot({ path: join(out, `board-parity-2-wounds-zoom${SFX}.png`), clip: box });
+  }
+
   // Game over (Main._show_game_over_dialog / GameOverDialog; Z4's repro): the 5th round's last Scoring phase ends the
   // game, and the panel shows the winner, the reason and the final score instead of the raw actions the phase still
   // lists (END_SCORING / DISCARD_SECONDARY). TEST SETUP: the save put at battle round 5, Player 2's Scoring phase, Player 1 on 42 VP.

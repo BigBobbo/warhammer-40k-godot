@@ -1387,6 +1387,7 @@ export class BoardUI {
           continue;
         }
         const c = tok.cloneNode(true) as SVGGElement;
+        c.querySelector('g.marks')?.remove(); // the token's markers are not the ghost's
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         c.setAttribute('data-key', k);
@@ -2883,6 +2884,7 @@ export class BoardUI {
         const key = `${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`;
         if (only && !only.has(key)) continue;
         const c = m.cloneNode(true) as SVGGElement;
+        c.querySelector('g.marks')?.remove(); // the token's markers (wounds, badges) are not the ghost's
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         // a partial group drop: each ghost shows its own fate (green placed / red stays behind)
