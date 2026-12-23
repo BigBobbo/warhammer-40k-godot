@@ -41,25 +41,38 @@ The `src/moves.ts` helpers:
 - `declinePendingWindows(driver)` is StratagemDialog → Decline (`DECLINE_WINDOW_STRATAGEM`) for every waiting window.
 - `resolveCoherencyRemovals(driver)` is CoherencyRemovalDialog (03.03 at end of turn). It removes the first listed (most isolated) offender until the choice closes. Like ScoringController's button, it sends no `player`: the host stamps the seat.
 
-The `scripts/app-turn.ts` turn, in each phase:
-1. A screenshot.
-2. Movement only: every unit offered a Normal move goes 3" toward the board centre. If 3" is refused, the move is reset and it goes 1".
-3. The offered `END_*` action.
-4. The Orks' reactive windows are declined. The end-of-turn 03.03 choice is answered.
+`scripts/app-turn.ts` plays a whole **battle round** (`--turns 2`, the default): both players, all phases. It drives the app the way a hot-seat player does, UI first:
+- It ends each phase with the phase bar's End button (`button.uk-end`) and its "End phase" confirmation.
+- It answers "Pass the device" with `[data-act=handoff]`.
+- It declines each prompt with its foot button (`.uk-prompt-foot`, "No stratagem").
+- Where the app shows no control for what the game waits on, it answers through `__game` and records a **GAP**: phase, player, what the game waits on, the visible buttons, and a screenshot.
+- Movement uses `moveUnitTo`, the `move_unit_to` harness command; token drags are not driven, by design. Every offered unit goes 3" toward the centre. If 3" is refused, the move is reset and tried at 1".
+- Shooting, charge and fight are skipped through their End buttons.
 
-The run passes when:
-- the active player changed (P2's Command phase);
-- every offered unit made a move;
-- `verify()` is PASS: no error log lines, no console or page errors.
+Last run: **PASS**. It reached round 2, P1 Command, with verify PASS.
+- 19 UI interactions:
+  - 13 phase ends, including 3 End Turn (one was re-pressed after G1);
+  - 3 handoffs;
+  - 3 prompts declined: `ork11e_war_cry`, P2's `movement_phase_start` and P2's `movement_phase_end`.
+- All movable units moved.
+- Refused, then reset and moved 1" (real rules):
+  - Telemon: path cap 11" > 8";
+  - Witchseekers Beta: would end on another model;
+  - Battlewagon: dense terrain 13.06;
+  - Boyz and Lootas: would end on another model.
+- Screenshots are named `NN_t<turn>p<player>_<phase>.png`, written to `web/test-results/game-test-app-turn/`, with a `report.json` (`gaps`, `ui`, `moves`, `refused_offers`).
 
-Last run (fresh build):
-- PASS: 9/9 Custodes units moved.
-  - Telemon 3" was refused: path cap 11" > 8". It was reset, then went 1".
-  - Witchseekers Beta 3" was refused: it would end on a model. It was reset, then went 1".
-- 1 Ork window was declined (`ork11e_war_cry`).
-- 42 Ork models were removed at 03.03.
-- The turn then reached P2 COMMAND, and verify was PASS.
-- Screenshots go to `web/test-results/game-test-app-turn/` (git-ignored) and `report.json`.
+### Stalls and workarounds found in the battle round
+
+| # | Where | What | Workaround | Owner |
+|---|---|---|---|---|
+| G1 | T1 P1 Scoring, End Turn | **Stall.** 03.03 coherency removal is pending and the app shows no prompt (finding 1 below). | `REMOVE_MODEL_FOR_COHERENCY` through `__game` | Y3 + Y5 (routed) |
+| G2 | T2 P2 Movement | The Wazbom Blastajet (AIRCRAFT) is offered `BEGIN_NORMAL_MOVE`, then refused: "AIRCRAFT can only make ingress moves". Godot does the same: MovementPhase `get_available_actions` has no AIRCRAFT filter; `_validate_begin_normal_move` refuses. A **GODOT DEFECT** copied as-is, so the player sees a move option that always fails. | skipped | Y3 (movement) |
+| — | Movement, every unit | Token drags are not driven: `moveUnitTo` dispatches the engine actions. This is the harness command by design, not a gap. | — | — |
+
+Checked against Godot and not gaps:
+- END_COMMAND auto-resolves pending battle-shock tests: `CommandPhase._handle_end_command`, same in Godot.
+- Every stratagem window showed its prompt with a decline button.
 
 ## Findings (for their owners)
 
@@ -83,4 +96,5 @@ Last run (fresh build):
 - **Production gating of `window.__game`.** `apps/game/src/main.ts` installs the test host unconditionally.
   - The proposal (sent to Y5, the app/ui owner) is `import.meta.env.DEV || import.meta.env.VITE_W40K_TEST_HOOK === '1'` with a dynamic import, plus `startAppServer` building with `VITE_W40K_TEST_HOOK=1`.
   - Not touched pending Y5's answer.
-- **Phone viewport** for the turn e2e: desktop only (the five ported scenarios already run on both).
+- **Phone viewport** for the round e2e: desktop only (the five ported scenarios already run on both).
+- The round declines every stratagem and skips shooting, charges and fights. Those flows' UI prompts are only covered where a window opened.
