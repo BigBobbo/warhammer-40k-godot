@@ -1,0 +1,187 @@
+{
+  "id": "shooting_with_saves",
+  "covers": [
+    "shooting.battleshock_removed_9e_carryover",
+    "phases.ShootingPhase._can_unit_shoot"
+  ],
+  "fixture": "audit_383_battleshock_shoot",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "description": "Issue #383: 10e battle-shock does NOT block shooting (9e carryover removed). Contemptor-Achillus Dreadnought H has battle_shocked=true. In shooting phase, Custodes (P1) selects it \u2014 verify SELECT_SHOOTER succeeds, proving battle-shocked units can shoot.",
+  "ported_from": "40k/tests/scenarios/sp/383_battleshock_can_shoot.json",
+  "port_note": "Godot steps verbatim (a battle-shocked unit can be selected to shoot); extended through a full shooting sequence with the defender's saves: target, confirm, resolve, the saves roll (ALLOCATE_SAVES), completion.",
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 8
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.active_player",
+      "equals": 1
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H.flags.battle_shocked",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "01_dreadnought_battle_shocked"
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "SELECT_SHOOTER",
+        "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "02_battle_shocked_unit_can_shoot"
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "ASSIGN_TARGET",
+        "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+        "payload": {
+          "weapon_id": "twin_adrathic_destructor_ranged",
+          "target_unit_id": "U_KOMMANDOS_H",
+          "model_ids": [
+            "m1"
+          ]
+        }
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "dispatch_offered",
+      "match": {
+        "type": "CONFIRM_TARGETS"
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "dispatch_offered",
+      "match": {
+        "type": "RESOLVE_SHOOTING",
+        "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "expect_offered",
+      "match": {
+        "type": "APPLY_SAVES"
+      },
+      "_note": "defender control lock: the only legal action is the defender's saves"
+    },
+    {
+      "act": "expect_state",
+      "path": "phase_state.shooting.pending_save_data",
+      "length": 1
+    },
+    {
+      "act": "screenshot",
+      "label": "03_awaiting_defender_saves"
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "ALLOCATE_SAVES",
+        "payload": {}
+      },
+      "_note": "the save dialog's roll: the engine rolls the defender's saves (test seed 42)"
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "expect_action_result",
+      "path": "last_weapon_result.saves_failed",
+      "equals": 1
+    },
+    {
+      "act": "expect_action_result",
+      "path": "last_weapon_result.casualties",
+      "equals": 1
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_KOMMANDOS_H.models.0.alive",
+      "equals": false
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "COMPLETE_SHOOTING_FOR_UNIT",
+        "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H.flags.has_shot",
+      "equals": true
+    },
+    {
+      "act": "expect_offered",
+      "match": {
+        "type": "SELECT_SHOOTER",
+        "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+      },
+      "absent": true
+    },
+    {
+      "act": "select_unit",
+      "unit_id": "U_KOMMANDOS_H"
+    },
+    {
+      "act": "screenshot",
+      "label": "04_kommando_slain_after_failed_save"
+    },
+    {
+      "act": "verify_delivery",
+      "expected_phase": 8,
+      "assertions": [
+        {
+          "path": "units.U_KOMMANDOS_H.models.0.alive",
+          "equals": false
+        },
+        {
+          "path": "units.U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H.flags.has_shot",
+          "equals": true
+        }
+      ]
+    }
+  ]
+}

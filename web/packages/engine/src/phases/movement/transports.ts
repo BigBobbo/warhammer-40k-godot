@@ -36,6 +36,7 @@ import { appendDiceLog, getMove, ml, mlGet, putMove, setMl } from './local.ts';
 import type { Dict } from './local.ts';
 import { afterAssaultDisembark } from './assault-disembark.ts';
 import { CODEX_ORKS, lazyRng, moveEnv, openSelectedToMoveWindows, unitMovement, withEnemyEndedMove } from './moves.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -75,7 +76,7 @@ export function processDisembarkUnit(m: MCtx, action: Action): ProcessResult {
 export function processDisembarkUnitAfterWindows(m: MCtx, action: Action): ProcessResult {
   const unitId = gdStr(action.actor_unit_id ?? '');
   m.tx.emit({ type: 'phase_signal', name: 'disembark_dialog_requested', data: { unit_id: unitId, player: gdInt(getUnit(m.state, unitId).owner) } });
-  logPhase(m, `Starting disembark for ${gdStr(getUnit(m.state, unitId).meta?.name ?? unitId)}`);
+  logPhase(m, () => `Starting disembark for ${gdStr(getUnit(m.state, unitId).meta?.name ?? unitId)}`);
   return result(true, []);
 }
 
@@ -148,7 +149,7 @@ export function validateConfirmDisembark(m: MCtx, action: Action): Dict {
   if (!el.eligible) return { valid: false, errors: el.reasons };
   const mode = disembarkMode(m, unitId, action);
   const range = disembarkSetupDistanceInches({ mode });
-  logPhase(m, `[11e] Disembark mode for ${unitId}: ${mode} (set-up ${range.toFixed(0)}")`);
+  logPhase(m, () => `[11e] Disembark mode for ${unitId}: ${mode} (set-up ${range.toFixed(0)}")`);
   const finals: Dict[] = [];
   for (const [gid, gpos] of groups) {
     const gu = getUnit(m.state, gid);
@@ -242,7 +243,7 @@ function autoDisembarkPositions(m: MCtx, charUnit: Dict, transport: Dict, placed
       if (found !== null) break;
     }
     if (found === null) {
-      logPhase(m, `WARNING: no legal auto-disembark position for ${gdStr(charUnit.meta?.name ?? '?')} model ${mi}`);
+      logPhase(m, () => `WARNING: no legal auto-disembark position for ${gdStr(charUnit.meta?.name ?? '?')} model ${mi}`);
       return [];
     }
     out.push({ x: found.x, y: found.y });
@@ -257,7 +258,7 @@ function completeDisembarkGroupPayload(m: MCtx, action: Action): Action {
   const groups = groupPositions(action);
   const group = getDisembarkGroup(env(m), unitId);
   const missing = group.filter((gid) => !groups.has(gid) || (groups.get(gid) ?? []).length === 0);
-  const withGroups = (): Action => ({ ...structuredClone(action), payload: { ...structuredClone((action.payload ?? {}) as Dict), group_positions: Object.fromEntries(groups) } });
+  const withGroups = (): Action => ({ ...cloneStructured(action), payload: { ...cloneStructured((action.payload ?? {}) as Dict), group_positions: Object.fromEntries(groups) } });
   if (missing.length === 0) return withGroups();
   const unit = getUnit(m.state, unitId);
   const transport = getUnit(m.state, gdStr(unit.embarked_in ?? ''));
@@ -276,7 +277,7 @@ function completeDisembarkGroupPayload(m: MCtx, action: Action): Action {
   for (const gid of missing) {
     const cu = getUnit(m.state, gid);
     const auto = autoDisembarkPositions(m, cu, transport, placed, range);
-    logPhase(m, `Auto-placed ${auto.length} model(s) for attached character ${gid} disembarking with ${unitId}`);
+    logPhase(m, () => `Auto-placed ${auto.length} model(s) for attached character ${gid} disembarking with ${unitId}`);
     groups.set(gid, auto);
     let api = 0;
     for (const mo of (cu.models ?? []) as Dict[]) {
@@ -305,7 +306,7 @@ export function processConfirmDisembark(m: MCtx, actionIn: Action): ProcessResul
       const rng = m.ctx.seeds.make();
       const aliveCount = ((pre.models ?? []) as Dict[]).filter((x) => (x.alive ?? true) !== false).length;
       const hz = hazardRolls(pre, aliveCount, rng) as Dict;
-      logPhase(m, `[11e] Combat disembark hazards for ${gid}: ${JSON.stringify(hz.rolls ?? [])} (${gdInt(hz.failures)} failure(s))`);
+      logPhase(m, () => `[11e] Combat disembark hazards for ${gid}: ${JSON.stringify(hz.rolls ?? [])} (${gdInt(hz.failures)} failure(s))`);
       if (gdInt(hz.failures) > 0) {
         const mw = mortalWoundsAfterFnp(pre, gdInt(hz.mortal_wounds), lazyRng(m), [], env(m), false, 'combat_disembark');
         const out = applyMortalWounds11e(pre, mw, engineAutoPreference(pre, env(m)));
@@ -321,20 +322,20 @@ export function processConfirmDisembark(m: MCtx, actionIn: Action): ProcessResul
     const w = disembarkUnit(env(m), gid, (gpos as unknown[]).map(vecOf));
     m.tx.apply('mid_action', w.diffs as Change[]);
     for (const e of w.events ?? []) m.tx.emit(e as never);
-    if (gid !== unitId) logPhase(m, `Attached character ${gid} disembarked with ${unitId} (${(gpos as unknown[]).length} model(s))`);
+    if (gid !== unitId) logPhase(m, () => `Attached character ${gid} disembarked with ${unitId} (${(gpos as unknown[]).length} model(s))`);
   }
   const unit = getUnit(m.state, unitId);
-  logPhase(m, `Unit ${gdStr(unit.meta?.name ?? unitId)} disembarked via CONFIRM_DISEMBARK action`);
+  logPhase(m, () => `Unit ${gdStr(unit.meta?.name ?? unitId)} disembarked via CONFIRM_DISEMBARK action`);
   if (transportId !== '') disChanges.push(...(m.ctx.codex.concat('on_disembark', env(m), unitId, transportId, mode) as Change[]));
   if (mode === 'tactical' && !truthy(unit.flags?.cannot_move ?? false)) {
-    logPhase(m, `[11e] Tactical disembark — ${unitId} is selected for a normal/advance move`);
+    logPhase(m, () => `[11e] Tactical disembark — ${unitId} is selected for a normal/advance move`);
     const q = mlGet(m.state, '_deferred_disembark_init');
     q.push(unitId);
     setMl(m.tx, '_deferred_disembark_init', q);
   } else if (mode === 'tactical') {
-    logPhase(m, `[11e] Tactical disembark — ${unitId} cannot move (transport moved this turn)`);
+    logPhase(m, () => `[11e] Tactical disembark — ${unitId} cannot move (transport moved this turn)`);
   }
-  if (mode === 'assault') logPhase(m, `[11e] Assault disembark (18.06) — ${unitId} set up within 3" of the transport; still eligible to charge`);
+  if (mode === 'assault') logPhase(m, () => `[11e] Assault disembark (18.06) — ${unitId} set up within 3" of the transport; still eligible to charge`);
   // Codex: Orks (11e) READIED BRAWLERS: continue / finish the follow-up (./assault-disembark.ts).
   const disResult = afterAssaultDisembark(m, unitId, disChanges);
   if (mode !== 'assault' && !(m.w.state.phase_state?.base?._window_followup_pending ?? false)) {
@@ -347,7 +348,7 @@ export function processConfirmDisembark(m: MCtx, actionIn: Action): ProcessResul
 
 /** MovementPhase._initialize_movement_for_disembarked_unit (call_deferred after a tactical disembark). */
 export function initializeMovementForDisembarkedUnit(m: MCtx, unitId: string): void {
-  logPhase(m, `Initializing movement for disembarked unit: ${unitId}`);
+  logPhase(m, () => `Initializing movement for disembarked unit: ${unitId}`);
   const unit = getUnit(m.state, unitId);
   const moveInches = unitMovement(m, unit);
   const md: Dict = {
@@ -413,10 +414,10 @@ export function processEmbarkUnit(m: MCtx, action: Action): ProcessResult {
     if (!embarked.includes(gid)) embarked.push(gid);
     const gm = (getUnit(m.state, gid).models ?? []) as unknown[];
     for (let i = 0; i < gm.length; i++) changes.push({ op: 'set', path: `units.${gid}.models.${i}.position`, value: null });
-    if (gid !== unitId) logPhase(m, `Attached character ${gid} embarked with ${gdStr(unit.meta?.name ?? unitId)}`);
+    if (gid !== unitId) logPhase(m, () => `Attached character ${gid} embarked with ${gdStr(unit.meta?.name ?? unitId)}`);
   }
   changes.push({ op: 'set', path: `units.${transportId}.transport_data.embarked_units`, value: embarked });
-  logPhase(m, `Unit ${gdStr(unit.meta?.name ?? unitId)} embarked in transport ${gdStr(transport.meta?.name ?? transportId)}`);
+  logPhase(m, () => `Unit ${gdStr(unit.meta?.name ?? unitId)} embarked in transport ${gdStr(transport.meta?.name ?? transportId)}`);
   return result(true, changes);
 }
 
@@ -461,11 +462,11 @@ export function processBeginSurgeMove(m: MCtx, action: Action): ProcessResult {
   if (distance <= 0) {
     distance = Number(Object.prototype.hasOwnProperty.call(p, 'max_inches') ? p.max_inches : surgeMoveInches(unit));
     target = gdStr(getMoveType('surge')!.beforeMoving(moveEnv(m), unitId, m.state, null, {}).surge_target ?? '');
-    logPhase(m, `[11e 21.02] Surge move: ${name} up to ${distance.toFixed(0)}" toward closest enemy ${target}`);
+    logPhase(m, () => `[11e 21.02] Surge move: ${name} up to ${distance.toFixed(0)}" toward closest enemy ${target}`);
   }
   if (distance <= 0) {
     distance = m.ctx.seeds.newRng(payloadRngSeed(action)).rollD6(1)[0];
-    logPhase(m, `Surge move: ${name} → D6 = ${distance}"`);
+    logPhase(m, () => `Surge move: ${name} → D6 = ${distance}"`);
   }
   const surged = mlGet(m.state, '_surge_moves_this_phase');
   surged[unitId] = true;

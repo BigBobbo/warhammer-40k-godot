@@ -13,7 +13,7 @@
 import { NotPortedError } from '../context.ts';
 import type { AiContext } from '../context.ts';
 import { get, type Dict } from '../gd.ts';
-import { CUSTODES_DISPATCHER, ORK_DISPATCHER, custodes, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, swAbilityCards } from '@w40k/engine/codex';
+import { CUSTODES_DISPATCHER, ORK_DISPATCHER, SM_DISPATCHER, SW_DISPATCHER, custodes, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, swAbilityCards } from '@w40k/engine/codex';
 import { smRuleAiDecideA, smRuleAiDecideB, swRuleAiDecide } from './codex/astartes.ts';
 
 /** The codex dispatcher a stratagem belongs to (by its marker effect), with its AI API. */
@@ -42,6 +42,26 @@ export const ORK_CODEX_AI: CodexStratAi = {
 export const CUSTODES_CODEX_AI: CodexStratAi = {
   aiKind: (_c, strat) => CUSTODES_DISPATCHER.aiKind(strat),
   aiScore: (c, strat, player, tid, windowId, ctx) => CUSTODES_DISPATCHER.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, strat, player, tid, windowId, ctx),
+};
+
+/**
+ * SWCodex11e.ai_kind / ai_score (SWCodex11e.gd:163-174): delegated to the engine's Space
+ * Wolves stratagem dispatcher (Z3: src/codex/space_wolves — 'utility' / 0 when no group,
+ * 0 when not implemented).
+ */
+export const SW_CODEX_AI: CodexStratAi = {
+  aiKind: (_c, strat) => SW_DISPATCHER.aiKind(strat),
+  aiScore: (c, strat, player, tid, windowId, ctx) => SW_DISPATCHER.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, strat, player, tid, windowId, ctx),
+};
+
+/**
+ * SMCodex11e.ai_kind / ai_score (SMCodex11e.gd:242-253): delegated to the engine's Space
+ * Marines stratagem dispatcher (Z5: src/codex/space_marines — SMCodexACombat / AMovement /
+ * ACommand / SMCodexB; 'utility' / 0 when no group, 0 when not implemented).
+ */
+export const SM_CODEX_AI: CodexStratAi = {
+  aiKind: (_c, strat) => SM_DISPATCHER.aiKind(strat),
+  aiScore: (c, strat, player, tid, windowId, ctx) => SM_DISPATCHER.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, strat, player, tid, windowId, ctx),
 };
 
 /**
@@ -170,7 +190,12 @@ export function codexMarker(strat: Dict): string {
 }
 
 /** Ported codex stratagem AIs by marker (filled by the codex AI modules). */
-export const CODEX_STRAT_AI = new Map<string, CodexStratAi>([['custom:ork11e', ORK_CODEX_AI], ['custom:custodes11e', CUSTODES_CODEX_AI]]);
+export const CODEX_STRAT_AI = new Map<string, CodexStratAi>([
+  ['custom:ork11e', ORK_CODEX_AI],
+  ['custom:custodes11e', CUSTODES_CODEX_AI],
+  ['custom:sw11e', SW_CODEX_AI],
+  ['custom:sm11e', SM_CODEX_AI],
+]);
 /** Ported ability scorers, tried in order; each returns null when it does not handle the id. */
 export const ABILITY_SCORERS: Array<(c: AiContext, player: number, sid: string, tid: string, windowId: string, ctx: Dict) => number | null> = [custodesAbilityScore, swAbilityScore, smAbilityScoreB, smAbilityScoreC, smAbilityScoreA, orkAbilityScore];
 /** Ported ka'tah picker (CustodesKatah.ai_pick). */
