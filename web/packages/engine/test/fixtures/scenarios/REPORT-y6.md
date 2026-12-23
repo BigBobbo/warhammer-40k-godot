@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 0, 1, 2, 3, 8, 10, 11, 13): 271 run
 
-- pass: 265
-- fail: 3
+- pass: 266
+- fail: 2
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 3
 - harness error: 0
@@ -44,8 +44,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 |---|---|---|
 | fullauto_formations_rules | 10 expect_action_result | last_result[success]: expected true, got false |
 | iss047c_ability_choice_prompts_11e | 8 expect_action_result | last_result[success]: expected true, got false |
-| ork11e_enh_dreadherder | 83 execute_script | script[var p = PhaseManager.get_current_phase_instance()
-var rows :]: expected true, got false |
 
 ### unsupported
 
