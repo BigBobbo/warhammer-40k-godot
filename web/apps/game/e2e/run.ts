@@ -6,6 +6,7 @@
 //   3 hot-seat game: board + HUD mounted, P1's Battle Formations form (FormationsDeclarationDialog: a leader by
 //     dropdown, Confirm Formations), handoff cover between seats, a reload resumes
 //     it from the Resume list at the same result, surrender -> confirm -> game over
+//   3b hot-seat with the cover off in Settings: after P1's formations P2 is shown at once and declares its own
 //   4 vs AI: the AI seat plays in a Web Worker (results by P2 arrive); topbar status + Pause/Resume AI
 //     the AI wins the deployment roll-off (Custodes vs tutorial Orks, seed 1): the human acknowledges, it deploys second
 //   5 online: desktop hosts (code + invite link), a PHONE joins from the invite link; the host's and then the
@@ -70,6 +71,19 @@ async function declareFormations(page: Page, name: string): Promise<{ shown: boo
   }
   await shot(page, name);
   if (shown) await form.click({ timeout: 5000 });
+  // the form refuses with the engine's message (e.g. "<X> has Supreme Commander and must be your Warlord"): the player
+  // picks a Warlord from the dropdown, as the message says, and confirms again
+  const problem = page.locator('.uk-hud-prompt [data-uk-problem]');
+  const warlord = page.locator('.uk-hud-prompt select[data-uk-assign="warlord"]');
+  if (shown && /Warlord/.test(String(await problem.textContent().catch(() => ''))) && (await warlord.count())) {
+    const named = String(await problem.textContent()).match(/^(?:[A-Z_]+: )?(.+?) has /)?.[1] ?? '';
+    const opts = await warlord.locator('option').evaluateAll((os) => os.map((o) => ({ v: (o as HTMLOptionElement).value, t: o.textContent ?? '' })));
+    const pick = opts.find((o) => o.v !== '' && named !== '' && o.t.includes(named)) ?? opts.find((o) => o.v !== '');
+    if (pick) {
+      await warlord.selectOption(pick.v);
+      await form.click({ timeout: 5000 });
+    }
+  }
   return { shown, title: title.slice(0, 80), character, bodyguard };
 }
 /** The room's results of `player` whose action type is `type` (a page holding the Room: hot-seat / vs AI play.local, host play.hosted). */
@@ -186,6 +200,32 @@ try {
   await d.waitForSelector('#game-over', { timeout: 10000 });
   check(/Player 1 wins[\s\S]*by surrender/.test(String(await d.locator('#game-over').textContent())), `surrender ends the game (game over dialog: ${String(await d.locator('#game-over').textContent()).trim()})`);
   await d.click('#game-over button[data-act="menu"]');
+
+  // ── hot-seat with the cover OFF (Settings): the waiting seat gets the screen at once ─────────
+  await d.click('#btn-settings');
+  await d.uncheck('#set-handoff');
+  await d.click('#btn-save-settings');
+  await d.click('#btn-back');
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'hotseat');
+  await d.click('#btn-start');
+  await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await d.waitForFunction(() => Number(document.getElementById('net-strip')?.dataset.seq) >= 1, null, { timeout: 30000 });
+  const n1 = await declareFormations(d, 'desktop-5b-nocover-p1-formations');
+  await d.waitForFunction(() => /Player 2 — Declare Battle Formations/.test(document.querySelector('.uk-hud-prompt')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined);
+  const covered = await d.locator('#handoff').count();
+  const seatNow = await strip(d, 'seat');
+  const n2 = await declareFormations(d, 'desktop-5c-nocover-p2-formations');
+  await d.waitForTimeout(400);
+  const nc2 = (await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length;
+  check(n1.shown && n2.shown && covered === 0 && seatNow === '2' && nc2 === 1,
+    `hot-seat, cover off: after P1 confirms, P2 is shown at once (no cover: ${covered === 0}, seat ${seatNow}) and confirms its own formations ("${n2.title}"; P1 form ${n1.shown}, P2 confirms ${nc2}, problem "${await d.locator('.uk-hud-prompt [data-uk-problem]').textContent().catch(() => '')}")`);
+  await d.click('#btn-menu');
+  await d.click('#btn-settings');
+  await d.check('#set-handoff');
+  await d.click('#btn-save-settings');
+  await d.click('#btn-back');
 
   // ── vs AI ──────────────────────────────────────────────────────────────
   await d.click('#btn-new');
