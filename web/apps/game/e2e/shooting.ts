@@ -219,6 +219,26 @@ async function playShooting(page: Page, id: string, dir: string, opts: { split: 
       continue;
     }
     // a stratagem prompt (a window, or the defender's reactive dialog): the first card not used yet, else "No stratagem"
+    // Z4-10: the activation's attacks confirmed (a window open after CONFIRM_AND_RESOLVE_ATTACKS, or ROLL_DICE due after it):
+    // no assignment UI left on the board — neither the dialog nor the #fight-targets / #weapons fallback
+    if (opts.flow === 'fight') {
+      const r = await page.evaluate(() => { const f = (window as any).__game.play.mounted.ui.session.state.phase_state?.fight ?? {}; return { confirmed: (f.confirmed_attacks ?? []).length, rollDue: (f.confirmed_attacks ?? []).length > 0 && Object.keys(f.staged_fight_state ?? {}).length === 0 && f.awaiting_melee_saves !== true, window: !!(window as any).__game.play.mounted.ui.session.state.phase_state?.base?._window_pending?.window_id, dialog: document.querySelectorAll('#AttackAssignmentDialog').length, fallback: document.querySelectorAll('#board-host #fight-targets, #board-host #weapons, #board-host button[data-ui="attack"]').length }; });
+      const k = r.confirmed > 0 ? (r.window ? 'z4-10-window' : r.rollDue ? 'z4-10-roll' : 'z4-10-resolving') : '';
+      if (k !== '' && !run.dialogs.has(k)) {
+        run.dialogs.set(k, 1);
+        // the player taps the fighting unit (the board's #fight-targets fallback is drawn for the selected fighter)
+        const fid = await page.evaluate(() => String((window as any).__game.play.mounted.ui.session.state.phase_state?.fight?.active_fighter_id ?? ''));
+        if (fid !== '' && !r.window) {
+          await tapUnit(page, fid);
+          await page.waitForTimeout(300);
+          const n = await page.evaluate(() => ({ dialog: document.querySelectorAll('#AttackAssignmentDialog').length, fallback: document.querySelectorAll('#board-host #fight-targets, #board-host #weapons, #board-host button[data-ui="attack"]').length }));
+          r.dialog = n.dialog;
+          r.fallback = n.fallback;
+        }
+        await shot(`confirmed-${k.slice(6)}-no-assignment-ui`);
+        check(r.dialog === 0 && r.fallback === 0, `${id}: attacks confirmed${r.window ? ', a window open' : r.rollDue ? ', ROLL_DICE due' : ', resolving'}: no AttackAssignmentDialog (${r.dialog}) and no #fight-targets / #weapons (${r.fallback}) on the board (Z4-10)`);
+      }
+    }
     if (v.prompt && v.prompt.dialog === 'StratagemDialog') {
       const who = v.window?.player ?? (/Player (\d)/.exec(v.prompt.title) ? Number(/Player (\d)/.exec(v.prompt.title)![1]) : v.seat);
       const where = v.window?.id ?? (v.rsPhase === 'awaiting_reactive_stratagem' ? 'enemy_targets_unit_shooting (reactive)' : v.prompt.title);
@@ -471,7 +491,8 @@ try {
       try {
         const sc = JSON.parse(readFileSync(join(SCEN, `${id}.json`), 'utf8'));
         // passes: each replays the scenario skipping the cards earlier passes used, until a pass uses no new card
-        const exclude = new Set<string>();
+        // cards the scenario declines (its window answered with "No stratagem"), e.g. to reach a declined window's state
+        const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
           const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8) });
