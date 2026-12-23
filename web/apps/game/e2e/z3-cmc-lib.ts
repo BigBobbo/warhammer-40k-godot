@@ -384,8 +384,9 @@ kase('ork_war_cry_reactive', { fixture: 'cus11e_c5_active', prep: { detachments:
   { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && !i.prompt.theirs && i.prompt.buttons.includes('Use War Cry') && i.decisions.includes('stratagem_window:P2')", what: 'P2 resumed at the same pending decision (the War Cry window)', mode: 'online' },
   { click: 'Use War Cry', in: 'prompt', label: 'P2: War Cry' },
   { expect: "st.faction_ability_manager.waaagh_active['2'] === true && st.units.U_BOYZ_B.flags.effect_invuln === 5", what: "War Cry: P2's Orks riled up in P1's turn" },
-  { expect: "i.handoff && i.decisions.includes('command_reroll:P1')", what: 'cover hands back to P1', online: "i.prompt.theirs && i.decisions.includes('command_reroll:P1')" },
-  { expect: "i.prompt.dialog === 'SecondaryMissionReviewDialog' && i.prompt.theirs && !/Waiting for Player 1/.test(i.prompt.text)", what: "GAP (Y5, ui-kit): the REJOINED phone shows P1's \"Secondary Missions Drawn\" (P1's missions, no Waiting line) instead of waiting on P1's Command Re-roll — P1's Continue was local UI bookkeeping a fresh client never saw", mode: 'online' },
+  { expect: "i.handoff && i.decisions.includes('command_reroll:P1')", what: 'cover hands back to P1', online: "i.prompt.theirs && i.prompt.dialog === 'CommandRerollDialog' && /Waiting for Player 1/.test(i.prompt.text) && i.decisions.includes('command_reroll:P1')" },
+  // was GAP (Y5, ui-kit, online): the rejoined phone showed P1's "Secondary Missions Drawn" (P1's missions) instead of
+  // waiting on P1's Command Re-roll — fixed in Y5 add77563 (the review is seat-local; another seat's prompt is "Waiting for Player N…")
 ]);
 
 // The turn timer (online games the host runs: Settings > Turn timer): P2 lets its War Cry window run out.
