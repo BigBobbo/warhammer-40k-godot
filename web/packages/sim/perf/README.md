@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-8.4.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-8.4.sh                   # -> "perf tree 8.4 OK: 8369644a…"  (then: cd web && npm install)
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-8.5.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-8.5.sh                   # -> "perf tree 8.5 OK: 36ba00b9…"  (then: cd web && npm install)
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -28,7 +28,8 @@ not part of any package build or test.
 | 8.2 | cbb4e61b3369b003651c095fec38831d6f64419b | tree 8.1 | + C1 a3ebeb78 + Z1 e70f0e9f + Y4 3e99ecfe + Y3 f58beeef + AI4 d184355b; C1 objective-control caches taken out (3x200 A/B: no gain); games identical to trees 6-8.1 |
 | 8.3 | 04ac3d8a1af0e90ba9d43f212f13a37cd76cf188 | tree 8.2 | + AI2 f32ee315 + Y5 b7277469 + Y6 ec19fc63 + AI3 724bf7ce + AI1 7f1296a1 + AI4 584b58fe (b65d3ec6) + C1 movement L5 patch (9bac806b); games identical to trees 6-8.2 |
 | 8.4 | 8369644a61ce67014e6e2fc84b126e3d15fae9dd | tree 8.3 | + AI2 88b409fb + Z1 fe8f3f31 + C1 90acc1af (314fe0dc1 loadSave layouts, e41deb92); games identical to trees 6-8.3 |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (8.4).
+| 8.5 | 36ba00b9d3d6fd35d92915a566f0af6b3c6a3e8d | tree 8.4 | + AI2 ed581f87 + C1 tree83-c1-candidate.patch (2e6be72a) + Y2 5a6895a9; games identical to trees 6-8.4 (normal + freeze) |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (8.5).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -195,3 +196,8 @@ Details, owners and the gap: `tree-8.3/lever-map.md`.
 
 Same-session chain 8.3 -> 8.4: orks 106.9 -> 106.1 s, ironhands 246.9 -> 240.1 s (3x200, W=4).
 After 1 / 2 rounds: orks 26.8 / 57.1 s, ironhands 33.1 / 110.8 s. Per-step table: `tree-8.4/README.md`.
+
+## Tree 8.5 measurements
+
+Same-session chain 8.4 -> 8.5: orks 110.2 -> 104.3 s, ironhands 242.3 -> 209.9 s (3x200, W=4).
+After 1 / 2 rounds: orks 22.7 / 49.3 s, ironhands 29.1 / 102.8 s. Details: `tree-8.5/README.md`.
