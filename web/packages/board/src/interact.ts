@@ -46,6 +46,8 @@ import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measurin
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, shootingAidsUnderSvg, shotEffectSvg, shotLines } from './shooting-aids.ts';
 import type { ShotEffect } from './shooting-aids.ts';
+import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
+import type { FightMoveDraft } from './engagement.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -2087,6 +2089,7 @@ export class BoardUI {
       d.moved = true;
       this.#move.live = this.#draftWith(d.dx, d.dy, d.only);
       this.#draftGhost();
+      this.#fightMoveLayer();
       return;
     }
     if (!d && this.placing) {
@@ -2125,6 +2128,7 @@ export class BoardUI {
         cur.placeable = cur.group && !cur.verdict.valid && cur.only ? this.#placeable(cur.unitId, cur.dx, cur.dy, [...cur.only]) : null;
         this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
         this.#overlay(cur.preview ?? null, cur);
+        if (cur.kind === 'PILE_IN' || cur.kind === 'CONSOLIDATE') this.#fightMoveLayer();
       });
     }
   }
@@ -2531,13 +2535,54 @@ export class BoardUI {
   }
 
   /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
+  /**
+   * The fight move in progress (FightController pile_in_active): a drafted / host-asked pile-in or consolidation,
+   * else the selected unit while the engine offers it PILE_IN / CONSOLIDATE; `draft` = the models' current positions
+   * (the drag's or the draft's), null when nothing has moved.
+   */
+  #fightMoveNow(): { unitId: string; kind: 'pile_in' | 'consolidate'; draft: FightMoveDraft | null; objective: string } | null {
+    if (this.session.phase !== F.Phase.FIGHT) return null;
+    const m = this.#move;
+    if (m) {
+      if (m.spec.kind !== 'pile_in' && m.spec.kind !== 'consolidate') return null;
+      return { unitId: m.spec.unitId, kind: m.spec.kind, draft: { ...m.draft, ...(m.live ?? {}) }, objective: m.spec.objective ?? '' };
+    }
+    if (!this.selected || !this.state.units?.[this.selected]) return null;
+    const unitId = F.actingUnit(this.state, this.selected);
+    const kind = this.#dragKind(unitId);
+    if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return null;
+    const d = this.#drag;
+    const draft = d && d.unitId === unitId && d.moved && d.kind === kind ? (F.fightMoveAction(this.state, kind, unitId, d.dx, d.dy, d.only).movements as FightMoveDraft) : null;
+    return { unitId, kind: kind === 'PILE_IN' ? 'pile_in' : 'consolidate', draft, objective: '' };
+  }
+
+  /** board parity #6: FightController._create_pile_in_visuals / _update_pile_in_visuals (+ PileInMovementVisual) over the tokens. */
+  #fightMoveLayer(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.fight-move')?.remove();
+    const fm = this.#fightMoveNow();
+    if (!fm) return;
+    let html = '';
+    try {
+      html = fightMoveSvg(fightMoveAids(this.session.ctx, this.state, fm.unitId, fm.kind, fm.draft, fm.objective));
+    } catch (err) {
+      console.warn('[board] fight move aids failed', err);
+      return;
+    }
+    if (!html) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = html;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
   #toolOverlays(rebuild = false): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
-    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line')) g.remove();
+    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under')) g.remove();
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2577,6 +2622,19 @@ export class BoardUI {
         else svg.appendChild(uh.firstElementChild);
       }
     }
+    // board parity #6: the persistent engaged rings + the active fighter's pulsing ER rings under the tokens
+    // (PersistentEngagementOverlay z 5, FightController range_visual), the pile-in / consolidate aids over them
+    const eu = engagementUnderSvg(persistentEngagementRings(this.state), this.session.phase === F.Phase.FIGHT ? fighterEngagementRings(this.state) : []);
+    if (eu) {
+      const eh = document.createElementNS(SVGNS, 'g');
+      eh.innerHTML = eu;
+      const first = svg.querySelector('g.unit');
+      if (eh.firstElementChild) {
+        if (first?.parentNode) first.parentNode.insertBefore(eh.firstElementChild, first);
+        else svg.appendChild(eh.firstElementChild);
+      }
+    }
+    this.#fightMoveLayer();
     const sl = this.session.phase === F.Phase.SHOOTING ? shotLines(this.session.ctx, this.state) : null;
     if (sl && sl.key !== this.#shotKey) {
       const seat = this.session.seat || 0;
