@@ -38,6 +38,12 @@ func _initialize() -> void:
 	super._initialize()
 	if _out_path == "user://parity/godot-shooting-goldens.json":
 		_out_path = "user://parity/godot-shooting-effects-goldens.json"
+	for a in OS.get_cmdline_user_args():
+		if str(a).begins_with("--only="):
+			_only = str(a).split("=", true, 1)[1]
+
+## --only=<prefix>: export only the cases whose name starts with it (probing; the committed golden has all).
+var _only := ""
 
 ## A used case and its declined twin (same prep, same shot, same seed).
 func _pair(out: Array, name: String, fixture: String, det: Dictionary, shot: Dictionary, use: Dictionary, extra: Dictionary = {}) -> void:
@@ -99,6 +105,9 @@ func _cases() -> Array:
 	out.append({"name": "speediest_freeks_declined", "fixture": "ork11e_orks_reactive", "prep": {"detachments": {"2": "Kult of Speed"}, "unready": true, "move_to": {"U_WARBIKERS_A": [38.0, 36.0]}},
 		"shots": [allarus], "reactive": {"decline": true}})
 	_batch_2(out)
+	_batch_3(out)
+	if _only != "":
+		return out.filter(func(c): return Array(_only.split(",")).any(func(pre): return str(c.name).begins_with(pre)))
 	return out
 
 const ORK_DETACHMENTS := ["War Horde", "Madcap Meks", "Wurrband", "Runt Swarm", "Wreckas", "Brute Bosses", "Bully Boyz", "Da Big Hunt", "Dread Mob", "Shoota Boyz", "Flyboyz", "Kult of Speed", "Blitz Brigade", "Green Tide", "Taktikal Brigade"]
@@ -149,6 +158,101 @@ func _batch_2(out: Array) -> void:
 		"shots": [pros], "use": {"unit_selected_to_shoot": {"id": "faction_ac_aquilan_shield_tip_of_the_talon", "target": "U_PROSECUTORS_A"}}})
 	out.append({"name": "tip_of_the_talon_declined", "fixture": "cus11e_c5_active", "prep": {"detachments": {"1": "Aquilan Shield"}, "unready": true}, "shots": [pros]})
 
+## Batch 3: the rules no earlier save offered (gen_ork11e_z3_fixtures.gd boards and the WP-O6 / WP-C7
+## ability fixtures).
+func _batch_3(out: Array) -> void:
+	# ork11e_ab_shoot (P1 Orks, War Horde): every shooter, windows declined.
+	var ab := [["U_BOYZ_C", "U_WITCHSEEKERS_C"], ["U_TANKBUSTAS_A", "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"], ["U_RUKKATRUKK_SQUIGBUGGIES_A", "U_WITCHSEEKERS_D"],
+		["U_WARTRAKKS_A", "U_WITCHSEEKERS_D"], ["U_WARBIKERS_A", "U_TELEMON_HEAVY_DREADNOUGHT_I"], ["U_MEK_GUNZ_A", "U_TELEMON_HEAVY_DREADNOUGHT_I"],
+		["U_DAKKAJET_A", "U_CUSTODIAN_GUARD_B"]]
+	out.append({"name": "z3_ab_shoot_declined", "fixture": "ork11e_ab_shoot", "prep": {}, "shots": _shots(ab, 900)})
+	# Post-shot abilities: split fire at two units (one hit unit resolves automatically, two open unit_has_shot).
+	var post := {"rokkit": ["U_TANKBUSTAS_A", "U_WITCHSEEKERS_D", "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"],
+		"squig": ["U_RUKKATRUKK_SQUIGBUGGIES_A", "U_WITCHSEEKERS_D", "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"],
+		"bust": ["U_WARTRAKKS_A", "U_WITCHSEEKERS_D", "U_TELEMON_HEAVY_DREADNOUGHT_I"],
+		"madcap": ["U_MEK_GUNZ_A", "U_TELEMON_HEAVY_DREADNOUGHT_I", "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"],
+		# Two INFANTRY units hit (Squig Barrage skips MONSTER / VEHICLE): the window rather than the automatic pick.
+		"rokkit2": ["U_TANKBUSTAS_A", "U_WITCHSEEKERS_C", "U_WITCHSEEKERS_D"],
+		"squig2": ["U_RUKKATRUKK_SQUIGBUGGIES_A", "U_WITCHSEEKERS_D", "U_WITCHSEEKERS_C"]}
+	for k in post:
+		for sd in [1, 2, 3]:
+			var row: Array = post[k]
+			out.append({"name": "z3_post_%s_s%d" % [k, sd], "fixture": "ork11e_ab_shoot", "prep": {"detachments": {"1": "Madcap Meks" if k == "madcap" else "War Horde"}},
+				"shots": [{"unit": row[0], "target": row[1], "split": [row[1], row[2]], "rng_seed": 960 + sd}]})
+	# cus11e_c7_enemy_shoot (P1 Orks shoot P2 Custodes): Vengeful Surge (Shield-Captain), Repulsor Suspensor Technology (Coronus).
+	for sd in [1]:
+		out.append({"name": "z3_enemy_shoot_s%d" % sd, "fixture": "cus11e_c7_enemy_shoot", "prep": {},
+			"shots": [{"unit": "U_FLASH_GITZ_A", "target": "U_SHIELD_CAPTAIN_A", "rng_seed": 920 + sd}, {"unit": "U_TANKBUSTAS_A", "target": "U_SHIELD_CAPTAIN_A", "rng_seed": 925 + sd}]})
+	out.append({"name": "z3_enemy_shoot_declined", "fixture": "cus11e_c7_enemy_shoot", "prep": {},
+		"shots": _shots([["U_TANKBUSTAS_A", "U_SHIELD_CAPTAIN_A"], ["U_FLASH_GITZ_A", "U_CORONUS_A"]], 920)})
+	# cus11e_c5_reactive (P1 Orks shoot P2 Custodes): Moment Shackle at the start of the opponent's Shooting phase,
+	# Trajann moved in front of Boyz B.
+	# ork11e_z3_drive_by (Wreckas): the Trukk with Boyz D embarked shoots Custodian Guard B.
+	out.append({"name": "z3_drive_by_declined", "fixture": "ork11e_z3_drive_by", "prep": {}, "shots": _shots([["U_TRUKK_A", "U_CUSTODIAN_GUARD_B"]], 940)})
+	# ork11e_z3_lub_fly (Flyboyz): the Dakkajet shoots the Caladius (FLY).
+	out.append({"name": "z3_lub_fly_declined", "fixture": "ork11e_z3_lub_fly", "prep": {}, "shots": _shots([["U_DAKKAJET_A", "U_CALADIUS_GRAV-TANK_E"]], 950)})
+	# Used variants.
+	var sel := "unit_selected_to_shoot"
+	out.append({"name": "z3_boss_ammo_runt", "fixture": "ork11e_ab_shoot", "prep": {}, "shots": _shots([["U_BOYZ_C", "U_WITCHSEEKERS_C"]], 900),
+		"use": {sel: {"id": "ork11e_ab_boss_ammo_runt", "target": "U_WARBOSS_A"}}})
+	out.append({"name": "z3_ammo_runts_ab", "fixture": "ork11e_ab_shoot", "prep": {}, "shots": _shots([["U_BOYZ_C", "U_WITCHSEEKERS_C"]], 900),
+		"use": {sel: {"id": "ork11e_ab_ammo_runts", "target": "U_BOYZ_C"}}})
+	out.append({"name": "z3_pulsa_rokkit", "fixture": "ork11e_ab_shoot", "prep": {}, "shots": _shots([["U_TANKBUSTAS_A", "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"]], 901),
+		"use": {sel: {"id": "ork11e_ab_pulsa_rokkit", "target": "U_TANKBUSTAS_A"}}})
+	out.append({"name": "z3_pulsa_rokkit_declined", "fixture": "ork11e_ab_shoot", "prep": {}, "shots": _shots([["U_TANKBUSTAS_A", "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"]], 901)})
+	for k in ["rokkit2", "squig2", "bust", "madcap"]:
+		var row: Array = post[k]
+		out.append({"name": "z3_post_%s_used" % k, "fixture": "ork11e_ab_shoot", "prep": {"detachments": {"1": "Madcap Meks" if k == "madcap" else "War Horde"}},
+			"shots": [{"unit": row[0], "target": row[1], "split": [row[1], row[2]], "rng_seed": 961}],
+			"use": {"unit_has_shot": {"id": "ork11e_ab_" + {"rokkit": "rokkit_barrage", "rokkit2": "rokkit_barrage", "squig": "squig_barrage", "squig2": "squig_barrage", "bust": "bust_em", "madcap": "madcap_artillery"}[k]}}})
+	var vs := [{"unit": "U_FLASH_GITZ_A", "target": "U_SHIELD_CAPTAIN_A", "rng_seed": 921}, {"unit": "U_TANKBUSTAS_A", "target": "U_SHIELD_CAPTAIN_A", "rng_seed": 926}]
+	out.append({"name": "z3_vengeful_surge_used", "fixture": "cus11e_c7_enemy_shoot", "prep": {}, "shots": vs,
+		"use": {"enemy_has_shot": {"id": "cus11e_ab_vengeful_surge"}}})
+	out.append({"name": "z3_repulsor_used", "fixture": "cus11e_c7_enemy_shoot", "prep": {},
+		"shots": _shots([["U_TANKBUSTAS_A", "U_SHIELD_CAPTAIN_A"], ["U_FLASH_GITZ_A", "U_CORONUS_A"]], 920),
+		"use": {"enemy_has_shot": {"id": "cus11e_ab_repulsor_suspensor_technology"}}})
+	var ms := {"move_to": {"U_TRAJANN_A": [12.0, 36.0]}}
+	out.append({"name": "z3_moment_shackle_used", "fixture": "cus11e_c5_reactive", "prep": ms, "shots": _shots([["U_DEFF_DREAD_A", "U_TRAJANN_A"]], 934),
+		"use": {"phase_start": {"id": "cus11e_ab_moment_shackle"}}})
+	out.append({"name": "z3_moment_shackle_invuln", "fixture": "cus11e_c5_reactive", "prep": ms, "shots": _shots([["U_DEFF_DREAD_A", "U_TRAJANN_A"]], 934),
+		"use": {"phase_start": {"id": "cus11e_ab_moment_shackle", "variant": "invuln"}}})
+	out.append({"name": "z3_moment_shackle_declined", "fixture": "cus11e_c5_reactive", "prep": ms, "shots": _shots([["U_DEFF_DREAD_A", "U_TRAJANN_A"]], 934)})
+	out.append({"name": "z3_drive_by_used", "fixture": "ork11e_z3_drive_by", "prep": {}, "shots": _shots([["U_TRUKK_A", "U_CUSTODIAN_GUARD_B"]], 940),
+		"use": {sel: {"csv": "drive-by-bustin-wreckas", "target": "U_TRUKK_A"}}})
+	out.append({"name": "z3_lub_fly_used", "fixture": "ork11e_z3_lub_fly", "prep": {}, "shots": _shots([["U_DAKKAJET_A", "U_CALADIUS_GRAV-TANK_E"]], 950),
+		"use": {sel: {"csv": CSV_LUB, "target": "U_DAKKAJET_A"}}})
+	out.append({"name": "z3_lub_not_fly_used", "fixture": "ork11e_z3_lub_fly", "prep": {}, "shots": _shots([["U_DAKKAJET_A", "U_CUSTODIAN_GUARD_B"]], 950),
+		"use": {sel: {"csv": CSV_LUB, "target": "U_DAKKAJET_A"}}})
+
+## A split-fire SHOOT: each (weapon, model) pair in turn goes to the next of `targets` it is in range of.
+func _split_assignments(shooter: String, targets: Array) -> Array:
+	var board: Dictionary = GS.create_snapshot()
+	var elig: Dictionary = RE.get_eligible_targets(shooter, board)
+	var uw: Dictionary = RE.get_unit_weapons(shooter, board)
+	var groups := {}
+	var order: Array = []
+	var k := 0
+	for mid in uw:
+		for wid in uw[mid]:
+			var tgt := ""
+			for j in range(targets.size()):
+				var t := str(targets[(k + j) % targets.size()])
+				if wid in elig.get(t, {}).get("weapons_in_range", []):
+					tgt = t
+					break
+			if tgt == "":
+				continue
+			k += 1
+			var key := str(wid) + "|" + tgt
+			if not groups.has(key):
+				groups[key] = {"weapon_id": str(wid), "target_unit_id": tgt, "model_ids": []}
+				order.append(key)
+			groups[key].model_ids.append(str(mid))
+	var out: Array = []
+	for key in order:
+		out.append(groups[key])
+	return out
+
 func _shots(pairs: Array, seed0: int) -> Array:
 	var sh: Array = []
 	var i := 0
@@ -178,6 +282,13 @@ func _next_actions(phase, c: Dictionary) -> Array:
 					var use := {"type": "USE_WINDOW_STRATAGEM", "player": int(pend.get("player", 0)), "window_id": wid, "stratagem_id": str(o.stratagem_id), "target_unit_id": tgt}
 					if want.has("variant"):
 						use["context"] = {"variant_id": str(want.variant)}
+					# An option to pick (variants + require_variant): a try without it (refused), then the case's
+					# variant or the first one offered.
+					var vs: Array = t.get("variants", [])
+					if not want.has("variant") and bool(t.get("require_variant", false)) and not vs.is_empty():
+						var with_variant := use.duplicate(true)
+						with_variant["context"] = {"variant_id": str(vs[0].get("id", ""))}
+						return [use, with_variant]
 					var sec = t.get("secondary", null)
 					if sec is Dictionary and not sec.get("options", []).is_empty():
 						# As Y6's: a try without the secondary choice (refused), then the first option offered.
@@ -188,6 +299,12 @@ func _next_actions(phase, c: Dictionary) -> Array:
 						return [use, with_choice]
 					return [use]
 	var actions: Array = super._next_actions(phase, c)
+	for a in actions:
+		if str(a.get("type", "")) != "SHOOT":
+			continue
+		for sh in c.get("shots", []):
+			if str(sh.unit) == str(a.get("actor_unit_id", "")) and sh.has("split"):
+				a.payload["assignments"] = _split_assignments(str(sh.unit), sh.split)
 	var rw: Dictionary = c.get("reactive", {})
 	if rw.has("variant"):
 		for a in actions:

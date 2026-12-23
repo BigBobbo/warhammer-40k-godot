@@ -37,6 +37,7 @@ var _out_path := ""
 var _allow_dirty := false
 var _verbose := false
 var _probe := false
+var _only := ""
 var _frames := 0
 var _done := false
 var GS
@@ -56,6 +57,8 @@ func _initialize() -> void:
 			_verbose = true
 		elif s == "--probe":
 			_probe = true
+		elif s.begins_with("--only="):
+			_only = s.split("=", true, 1)[1]
 	if _out_path == "":
 		_out_path = "user://parity/godot-command-effects-goldens.json"
 
@@ -111,7 +114,46 @@ func _cases() -> Array:
 	out.append({"name": "custodes_insane_bravery", "fixture": "cus11e_c5_active", "prep": {"detachments": sh, "kill": CUS_KILLS},
 		"actions": [{"type": "USE_STRATAGEM", "stratagem_id": "insane_bravery", "target_unit_id": "U_WITCHSEEKERS_A"}]})
 	out.append({"name": "custodes_nothing_below_half", "fixture": "cus11e_c5_active", "prep": {"detachments": sh}})
+	_batch_2(out)
+	if _only != "":
+		return out.filter(func(c): return Array(_only.split(",")).any(func(pre): return str(c.name).begins_with(pre)))
 	return out
+
+## Batch 2: the rules no batch-1 save offered (gen_ork11e_z3_fixtures.gd, the WP-O6 / WP-C7 ability fixtures).
+func _batch_2(out: Array) -> void:
+	# Ork Command-phase datasheet abilities (Crude Surgery, Fix Dat Armour Up, Push Dat Bit Back In, Full
+	# Throttle, Shokk Attack Engine, That'll Learn Ya): the WP-O6 command board, windows declined.
+	out.append({"name": "z3_ab_command_declined", "fixture": "ork11e_ab_command", "prep": {}})
+	# MOB MENTALITY (Green Tide): Boyz C (20 models), Boyz D below half strength.
+	out.append({"name": "z3_mob_mentality_declined", "fixture": "ork11e_z3_mob_mentality", "prep": {}})
+	# Sword of the Throne (battle round 1, Command phase start).
+	out.append({"name": "z3_sword_of_the_throne_declined", "fixture": "cus11e_c7_round1", "prep": {}})
+	# Neutronium Cascade Mine (Venatari within 3" of Gretchin C) at the Command phase start.
+	out.append({"name": "z3_neutronium_declined", "fixture": "cus11e_c7_fight", "prep": {}})
+	# Da Boss for the active Ork player (Warboss warlord), and the secondary missions in tactical mode (draws).
+	out.append({"name": "z3_da_boss_active", "fixture": "cus11e_c5_reactive", "prep": {}})
+	out.append({"name": "z3_tactical_orks", "fixture": "ork11e_orks_active", "prep": {"tactical": true, "kill": ORK_KILLS}})
+	out.append({"name": "z3_tactical_custodes", "fixture": "cus11e_c5_active", "prep": {"tactical": true, "kill": CUS_KILLS}})
+	# Used variants.
+	for ab in ["crude_surgery", "fix_dat_armour_up", "push_dat_bit_back_in", "full_throttle"]:
+		out.append({"name": "z3_ab_" + ab, "fixture": "ork11e_ab_command", "prep": {}, "use": {"battle_shock_step_start": {"id": "ork11e_ab_" + ab}}})
+	for v in ["shokk", "pulse"]:
+		out.append({"name": "z3_ab_full_throttle_" + v, "fixture": "ork11e_ab_command", "prep": {},
+			"use": {"battle_shock_step_start": {"id": "ork11e_ab_full_throttle", "variant": v}}})
+	out.append({"name": "z3_ab_thatll_learn_ya", "fixture": "ork11e_ab_command", "prep": {"rng_burn": 2},
+		"use": {"unit_battle_shocked": {"id": "ork11e_ab_thatll_learn_ya"}}})
+	out.append({"name": "z3_ab_shokk_attack_engine", "fixture": "ork11e_ab_command", "prep": {},
+		"use": {"battle_shock_step_start": [{"id": "ork11e_ab_full_throttle", "variant": "shokk"}, {"id": "ork11e_ab_shokk_attack_engine"}]}})
+	# rng_burn 2: Gretchin A fail their test (That'll Learn Ya offered).
+	out.append({"name": "z3_ab_thatll_learn_ya_declined", "fixture": "ork11e_ab_command", "prep": {"rng_burn": 2}})
+	out.append({"name": "z3_mob_mentality_used", "fixture": "ork11e_z3_mob_mentality", "prep": {},
+		"use": {"battle_shock_step_start": {"id": "faction_ork_green_tide_mob_mentality", "target": "U_BOYZ_C"}}})
+	out.append({"name": "z3_mob_mentality_no_cp", "fixture": "ork11e_z3_mob_mentality", "prep": {}, "cp_after_entry": {"1": 0},
+		"use": {"battle_shock_step_start": {"id": "faction_ork_green_tide_mob_mentality", "target": "U_BOYZ_C"}}})
+	out.append({"name": "z3_sword_of_the_throne_used", "fixture": "cus11e_c7_round1", "prep": {},
+		"use": {"phase_start": {"id": "cus11e_ab_sword_of_the_throne"}}})
+	out.append({"name": "z3_neutronium_used", "fixture": "cus11e_c7_fight", "prep": {},
+		"use": {"phase_start": {"id": "cus11e_ab_neutronium_cascade_mine"}}})
 
 # ── run ──────────────────────────────────────────────────────────────────
 
@@ -159,7 +201,7 @@ func _apply_prep(prep: Dictionary) -> void:
 		SM.load_faction_stratagems_for_player(int(p))
 	# Both players' secondary missions in fixed mode: the Command entry draws no card.
 	var smm = root.get_node_or_null("SecondaryMissionManager")
-	if smm != null:
+	if smm != null and not prep.get("tactical", false):
 		for p in ["1", "2"]:
 			smm._player_state[p]["mode"] = "fixed"
 	# Models removed from the end of each unit (alive false, 0 wounds).
@@ -183,6 +225,9 @@ func _apply_prep(prep: Dictionary) -> void:
 		for k in flags[uid]:
 			f[k] = flags[uid][k]
 		GS.state.units[uid]["flags"] = f
+	# RNG draws burnt before the entry (shifts the phase's dice: a failed test where the rule needs one).
+	for i in range(int(prep.get("rng_burn", 0))):
+		RE.make_rng()
 
 func _run_case(c: Dictionary) -> Dictionary:
 	_stage_fixture(str(c.fixture))
@@ -239,7 +284,9 @@ func _next_actions(phase, c: Dictionary) -> Array:
 		var pend: Dictionary = phase.get_pending_stratagem_window()
 		var wid := str(pend.get("window_id", ""))
 		var player := int(pend.get("player", 0))
-		var want: Dictionary = c.get("use", {}).get(wid, {})
+		# A list = several uses in this window, in order (each once).
+		var wv = c.get("use", {}).get(wid, {})
+		var want: Dictionary = (wv[0] if not wv.is_empty() else {}) if wv is Array else wv
 		if not want.is_empty():
 			for o in pend.get("offers", []):
 				var sid := str(o.get("stratagem_id", ""))
@@ -252,10 +299,22 @@ func _next_actions(phase, c: Dictionary) -> Array:
 					var tgt := str(t.get("unit_id", ""))
 					if str(want.get("target", "")) != "" and tgt != str(want.target):
 						continue
-					c.use.erase(wid)  # once per case
+					if wv is Array:
+						wv.pop_front()
+						if wv.is_empty():
+							c.use.erase(wid)
+					else:
+						c.use.erase(wid)  # once per case
 					var use := {"type": "USE_WINDOW_STRATAGEM", "player": player, "window_id": wid, "stratagem_id": sid, "target_unit_id": tgt}
 					if want.has("variant"):
 						use["context"] = {"variant_id": str(want.variant)}
+					# An option to pick (variants + require_variant): a try without it (refused), then the case's
+					# variant or the first one offered.
+					var vs: Array = t.get("variants", [])
+					if not want.has("variant") and bool(t.get("require_variant", false)) and not vs.is_empty():
+						var with_variant := use.duplicate(true)
+						with_variant["context"] = {"variant_id": str(vs[0].get("id", ""))}
+						return [use, with_variant]
 					var sec = t.get("secondary", null)
 					if sec is Dictionary and not sec.get("options", []).is_empty():
 						# A try without the secondary choice (refused), then the first option offered.
@@ -293,7 +352,12 @@ func _next_actions(phase, c: Dictionary) -> Array:
 			return [t]
 	return [{"type": "END_COMMAND", "player": active}]
 
-func _on_completed(_phase) -> void:
+## PhaseManager._on_phase_completed (held): the Custodes phase_end window first
+## (BasePhase.cus11e_open_phase_end_window, as export_shooting_goldens.gd); a window waiting for a
+## decision keeps the phase open, and its resume completes the phase again.
+func _on_completed(phase) -> void:
+	if phase.cus11e_open_phase_end_window():
+		return
 	_phase_done = true
 
 func _counter() -> int:
@@ -329,6 +393,16 @@ func _digest(phase) -> Dictionary:
 		"_reroll_pending_roll": phase._reroll_pending_roll.duplicate(true),
 		"_bss_window_opened": bool(phase._bss_window_opened),
 	}
-	return {"units": units, "players": players, "window": window, "members": members,
+	var secondary := {}
+	var smm = root.get_node_or_null("SecondaryMissionManager")
+	if smm != null:
+		for p in ["1", "2"]:
+			var st: Dictionary = smm._player_state.get(p, {})
+			var act: Array = []
+			for m in st.get("active", []):
+				act.append(str(m.get("id", "")) if m is Dictionary else str(m))
+			secondary[p] = {"mode": str(st.get("mode", "")), "deck": Array(st.get("deck", [])).map(func(x): return str(x)),
+				"active": act, "discard": Array(st.get("discard", [])).map(func(x): return str(x))}
+	return {"units": units, "players": players, "window": window, "members": members, "secondary": secondary,
 		"faction_ability_manager": GS.state.get("faction_ability_manager", {}).duplicate(true),
 		"rng_counter": _counter(), "phase_done": _phase_done, "phase": int(GS.state.meta.phase)}
