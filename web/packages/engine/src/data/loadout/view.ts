@@ -49,5 +49,20 @@ export function stampSafeView<T extends Dict>(state: T): T {
     copy ??= { ...units };
     copy[id] = stampAbsorbingCopy(units[id]);
   }
-  return copy === null ? state : ({ ...state, units: copy } as T);
+  if (copy === null) return state;
+  const view = { ...state, units: copy } as T;
+  viewSources.set(view, state);
+  return view;
+}
+
+/**
+ * Perf (not in Godot): the state a stampSafeView was made from (the board itself otherwise). A view
+ * shares every unit with that state except the not-yet-stamped ones, copied with the same content,
+ * and a query on the view writes only the copies' loadout stamps (which visibility never reads); so
+ * while that query runs, any read the stamps cannot affect (visibility, geometry) answers the same on
+ * the source state, which can be the TRACKED state and so reach its caches.
+ */
+const viewSources = new WeakMap<object, object>();
+export function stampSafeViewSource<T extends Dict>(board: T): T {
+  return (viewSources.get(board) as T | undefined) ?? board;
 }
