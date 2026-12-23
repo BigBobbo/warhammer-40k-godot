@@ -180,6 +180,8 @@ export function isCounterOffensiveAvailable(ctx: EngineContext, state: State, pl
  * is eligible to fight (the sequencer's 12.04 list when given, else in
  * engagement range of an enemy).
  */
+// GODOT DEFECT Y6-10: no 15.01 filter (StratagemManager.get_counter_offensive_eligible_units, StratagemManager.gd:3718): a unit already
+// targeted by a stratagem this phase is offered, and the USE is then refused by can_use_stratagem (:1040-1055).
 export function counterOffensiveEligibleUnits(ctx: EngineContext, state: State, player: number, unitsThatFought: unknown[], fightEligibleIds: unknown[] | null = null): Dict[] {
   const out: Dict[] = [];
   if (!canUseStratagem(ctx, state, player, 'counter_offensive').can_use) return out;
