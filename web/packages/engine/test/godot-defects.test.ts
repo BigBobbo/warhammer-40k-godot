@@ -27,9 +27,14 @@ test('a context is Godot-faithful by default: every copied defect reproduced', (
   assert.equal(new Set(GODOT_DEFECT_IDS).size, GODOT_DEFECT_IDS.length, 'ids are unique');
 });
 
-test('wave 0 fixes nothing: no fixed ids, and stamping a new game writes nothing', () => {
-  assert.deepEqual(FIXED_DEFECT_IDS, []);
-  assert.deepEqual(rulesProfileChange(), []);
+test('the fixes this build implements: known, unique, sorted ids, and a new game stamps exactly them (wave 1: Y4-10, Y4-13 among them)', () => {
+  // (wave 0 asserted FIXED_DEFECT_IDS = [] and an empty stamp; each wave-1 fix appends its id)
+  for (const id of ['Y4-10', 'Y4-13'] as const) assert.ok(FIXED_DEFECT_IDS.includes(id), id);
+  for (const id of FIXED_DEFECT_IDS) assert.ok((GODOT_DEFECT_IDS as readonly string[]).includes(id), id);
+  assert.equal(new Set(FIXED_DEFECT_IDS).size, FIXED_DEFECT_IDS.length, 'unique');
+  assert.deepEqual([...FIXED_DEFECT_IDS], [...FIXED_DEFECT_IDS].sort(), 'sorted');
+  assert.deepEqual(rulesProfileChange(), [{ op: 'set', path: 'meta.rules_profile', value: { fixed: [...FIXED_DEFECT_IDS] } }]);
+  assert.deepEqual(rulesProfileChange([]), [], 'no fixes: nothing stamped');
   assert.deepEqual(rulesProfileChange(['Y1-3', 'Y1-2', 'Y1-3']), [{ op: 'set', path: 'meta.rules_profile', value: { fixed: ['Y1-2', 'Y1-3'] } }]);
 });
 
@@ -80,8 +85,8 @@ test('the profile is game state: a save keeps it, and a faithful save is byte-id
   const plain = cloneValue(r.state) as Record<string, any>;
   assert.equal(plain.meta.rules_profile, undefined, 'Godot saves carry no profile');
   const before = serializeGameState(plain, { codec: nodeGzipCodec });
-  applyChanges(plain, rulesProfileChange());
-  assert.equal(serializeGameState(plain, { codec: nodeGzipCodec }), before, 'wave 0: stamping a new game changes nothing');
+  applyChanges(plain, rulesProfileChange([]));
+  assert.equal(serializeGameState(plain, { codec: nodeGzipCodec }), before, 'stamping no fixes changes nothing (a faithful game saves as before)');
   const stamped = cloneValue(r.state) as Record<string, any>;
   applyChanges(stamped, rulesProfileChange(['Y1-2']));
   const back = loadSave(serializeGameState(stamped, { codec: nodeGzipCodec }), { codec: nodeGzipCodec });
