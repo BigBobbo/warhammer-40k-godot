@@ -68,6 +68,15 @@ export function godotDefectsWithout(...ids: GodotDefectId[]): ReadonlySet<GodotD
   return out;
 }
 
+/**
+ * Set `ctx.settings.godotDefects` to GODOT_FAITHFUL minus `ids` on an existing context and return it
+ * (a fixed-mode test's context; a host building a game context should use the state's profile instead).
+ */
+export function withGodotDefectsFixed<C extends { settings: { godotDefects?: ReadonlySet<GodotDefectId> } }>(ctx: C, ...ids: GodotDefectId[]): C {
+  ctx.settings = { ...ctx.settings, godotDefects: godotDefectsWithout(...ids) };
+  return ctx;
+}
+
 /** The stored form of a game's rules: the defects it plays fixed, sorted (meta.rules_profile). */
 export interface RulesProfile {
   fixed: GodotDefectId[];

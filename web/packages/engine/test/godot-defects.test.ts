@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createContext, DEFAULT_SETTINGS } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import {
-  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId,
+  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId, withGodotDefectsFixed,
   rulesProfileChange, rulesProfileFixed,
 } from '../src/engine/defects.ts';
 import { applyChanges, cloneValue } from '../src/core/diff.ts';
@@ -51,6 +51,10 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
   assert.equal(godotDefect({ settings: { godotDefects: w } }, 'Y1-2'), false);
   assert.equal(godotDefect({ settings: { godotDefects: w } }, 'Y1-4'), true);
   assert.equal(w.size, GODOT_DEFECT_IDS.length - 2);
+  const fctx = withGodotDefectsFixed(createContext({ registry: new PhaseRegistry() }), 'R2');
+  assert.equal(godotDefect(fctx, 'R2'), false);
+  assert.equal(godotDefect(fctx, 'R5'), true);
+  assert.equal(fctx.settings.offersSuppressed, false, 'other settings kept');
 });
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
