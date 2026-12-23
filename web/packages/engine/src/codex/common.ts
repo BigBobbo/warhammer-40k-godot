@@ -25,8 +25,10 @@
 // returns the net writes as diffs, so a hook can return them (hooks.ts) with
 // the same final state.
 
-import type { HookEnv } from './hooks.ts';
-import { cloneValue } from '../core/diff.ts';
+import type { HookEnv, HookName, HookSpec } from './hooks.ts';
+import { HOOK_SPECS } from './hooks.ts';
+import { applyChanges, cloneValue, owned } from '../core/diff.ts';
+import { godotIsValidInt, godotToInt, isDict as isPlainDict, splitPath } from '../core/paths.ts';
 import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
@@ -111,15 +113,53 @@ export function phaseKey(state: Dict): string {
 
 /** CustodesCommon.norm_name: curly apostrophes straightened, stripped, lower case. */
 export function normName(n: string): string {
-  return n.replace(/\u2019/g, "'").replace(/\u2018/g, "'").trim().toLowerCase();
+  // Memoized: a pure string function on the few names a game has (perf: every ability test normalizes).
+  let v = NORM_NAMES.get(n);
+  if (v === undefined) {
+    v = n.replace(/\u2019/g, "'").replace(/\u2018/g, "'").trim().toLowerCase();
+    if (NORM_NAMES.size >= 8192) NORM_NAMES.clear();
+    NORM_NAMES.set(n, v);
+  }
+  return v;
 }
+const NORM_NAMES = new Map<string, string>();
 
 /** Case-insensitive keyword test (to_upper on both sides). */
 export function hasKeyword(u: Dict, keyword: string): boolean {
-  const want = keyword.toUpperCase();
-  for (const kw of dictOr(u?.meta).keywords ?? []) if (gstr(kw).toUpperCase() === want) return true;
-  return false;
+  const kws = dictOr(u?.meta).keywords;
+  if (!Array.isArray(kws)) {
+    const want = keyword.toUpperCase();
+    for (const kw of kws ?? []) if (gstr(kw).toUpperCase() === want) return true;
+    return false;
+  }
+  return upperKeywords(kws).has(upperOf(keyword));
 }
+
+/**
+ * The upper-cased keyword set of a unit's keyword list (perf: hasKeyword runs per unit per query).
+ * Cached per array and re-checked element by element (identity) on every use, so a list edited in
+ * place (a keyword grant on a working copy) is re-read: the answer is always the list's current one.
+ */
+function upperKeywords(kws: unknown[]): Set<string> {
+  const hit = KEYWORD_SETS.get(kws);
+  if (hit !== undefined && hit.items.length === kws.length && hit.items.every((k, i) => k === kws[i])) return hit.set;
+  const set = new Set<string>();
+  for (const kw of kws) set.add(gstr(kw).toUpperCase());
+  KEYWORD_SETS.set(kws, { items: kws.slice(), set });
+  return set;
+}
+const KEYWORD_SETS = new WeakMap<unknown[], { items: unknown[]; set: Set<string> }>();
+
+function upperOf(keyword: string): string {
+  let v = UPPER.get(keyword);
+  if (v === undefined) {
+    v = keyword.toUpperCase();
+    if (UPPER.size >= 4096) UPPER.clear();
+    UPPER.set(keyword, v);
+  }
+  return v;
+}
+const UPPER = new Map<string, string>();
 
 export function hasAnyKeyword(u: Dict, keywords: readonly string[]): boolean {
   return keywords.some((k) => hasKeyword(u, k));
@@ -280,16 +320,20 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
   if (isDict(before) && isDict(after)) {
     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
     for (const k of Object.keys(after)) {
-      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
+      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: owned(cloneValue(after[k])) } as Change);
       else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
     }
     return;
   }
-  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: owned(cloneValue(after)) } as Change);
 }
+// The values diffValues / inPlaceDiffs emit are fresh copies nothing else holds: owned()
+// lets the applier store them without a second copy (C1's M3; core/diff.ts).
 
 /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
 function diffsNothing(before: unknown, after: unknown): boolean {
+  // The same value (an untouched sub-dict or primitive): nothing to emit — as jsonEqual says, except NaN / ±Infinity (text "null").
+  if (before === after && (typeof before !== 'number' || Number.isFinite(before))) return true;
   if (isDict(before) && isDict(after)) {
     const kb = Object.keys(before);
     if (kb.length !== Object.keys(after).length) return false;
@@ -314,10 +358,55 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
   const out: Change[] = [];
   for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(work.units)) {
-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
+    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(work.units[uid])) } as Change);
     else if (!diffsNothing(before[uid], work.units[uid])) diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
+}
+
+/**
+ * The state after `diffs`, for reading (Godot: GameState after
+ * apply_state_changes, in place), without copying the whole state: only the
+ * dicts / arrays on each diff's path are copied (one level each, once), so the
+ * applier's writes land in the copies and everything else is shared with
+ * `state`. Reads equal applyChanges(cloneValue(state), diffs); the caller must
+ * only READ the result (a write outside the copied paths would reach `state`).
+ */
+export function stateWithApplied(state: Dict, diffs: readonly Change[]): Dict {
+  if (diffs.length === 0) return state;
+  const root: Dict = { ...state };
+  const fresh = new Set<object>([root]);
+  for (const d of diffs) {
+    const path = (d as { path?: unknown }).path;
+    if (typeof path !== 'string') continue;
+    const parts = splitPath(path);
+    // set / remove-by-key write the container that holds the last segment; add / remove-at-index the array at the path.
+    const n = d.op === 'add' || (d.op === 'remove' && has(d as unknown as Dict, 'index')) ? parts.length : parts.length - 1;
+    let cur: Dict | unknown[] = root;
+    for (let i = 0; i < n; i++) {
+      const part = parts[i];
+      let key: string | number;
+      if (Array.isArray(cur)) {
+        if (!godotIsValidInt(part)) break;
+        key = godotToInt(part);
+        if (key < 0 || key >= cur.length) break;
+      } else {
+        if (!has(cur, part)) break;
+        key = part;
+      }
+      let child = (cur as Dict)[key as string];
+      // Only the containers the applier walks into (core/diff.ts setValue: plain dicts, arrays).
+      if (!(Array.isArray(child) && Object.getPrototypeOf(child) === Array.prototype) && !isPlainDict(child)) break;
+      if (!fresh.has(child as object)) {
+        child = Array.isArray(child) ? child.slice() : { ...(child as Dict) };
+        fresh.add(child as object);
+        (cur as Dict)[key as string] = child;
+      }
+      cur = child as Dict | unknown[];
+    }
+  }
+  applyChanges(root, diffs);
+  return root;
 }
 
 /** A faction for forFaction: its faction keyword and its army names (state.factions.<p>.name). */
@@ -342,29 +431,45 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
   const out: Change[] = [];
   for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(wu)) {
-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
+    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(wu[uid])) } as Change);
     else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
   }
   return out;
 }
 
 /**
- * True when the faction has a unit in the game (any status, destroyed
- * included): a unit with its keyword, or a unit of a player whose army is that
- * faction (units without the faction keyword, e.g. Anathema Psykana in a
- * Custodes army, act through its abilities too).
+ * True when the faction can be in the game: a player's army is that faction
+ * (state.factions.<p>.name, units or not — list building runs before any unit
+ * exists), or a unit of any status (destroyed included) carries its keyword,
+ * or neither army is named (a bare test board: nothing to rule it out by).
+ * Units without the faction keyword in that faction's army (Anathema Psykana
+ * in a Custodes army) are covered by the army name.
+ *
+ * The keyword scan is cached per `state.units` object and its unit count
+ * (hooks are called many times per action on the same units): a game's units
+ * never change faction, and a unit added in place changes the count.
  */
 export function factionInGame(state: Dict, f: FactionId): boolean {
   const factions = dictOr(state.factions);
-  const armyOf = (p: number): boolean => f.names.includes(gstr(dictOr(factions[String(p)]).name ?? ''));
-  if (armyOf(1) || armyOf(2)) {
-    const all = units(state);
-    for (const uid of Object.keys(all)) if (armyOf(gint(dictOr(all[uid]).owner, 0))) return true;
-  }
+  const n1 = gstr(dictOr(factions['1']).name ?? '');
+  const n2 = gstr(dictOr(factions['2']).name ?? '');
+  // Neither army named: not a game the faction can be ruled out of (unit-test boards without
+  // state.factions; every game and recording names both armies).
+  if (n1 === '' && n2 === '') return true;
+  if (f.names.includes(n1) || f.names.includes(n2)) return true;
   const all = units(state);
-  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) return true;
-  return false;
+  let byFaction = KEYWORD_SCAN.get(all);
+  if (byFaction === undefined) KEYWORD_SCAN.set(all, (byFaction = new Map()));
+  const n = Object.keys(all).length;
+  const hit = byFaction.get(f.keyword);
+  if (hit !== undefined && hit.n === n) return hit.v;
+  let v = false;
+  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) { v = true; break; }
+  byFaction.set(f.keyword, { n, v });
+  return v;
 }
+
+const KEYWORD_SCAN = new WeakMap<object, Map<string, { n: number; v: boolean }>>();
 
 export const ORKS: FactionId = { keyword: 'ORKS', names: ['Orks'] };
 export const ADEPTUS_CUSTODES: FactionId = { keyword: 'ADEPTUS CUSTODES', names: ['Adeptus Custodes'] };
@@ -387,6 +492,60 @@ export function forFaction<A extends unknown[]>(f: FactionId, hook: (env: HookEn
 
 /** forFaction's hook without the gate (the exactness test). */
 export const UNGATED = new WeakMap<object, (env: HookEnv, ...a: never[]) => Change[]>();
+
+/**
+ * What a skipped implementation of hook `name` returns: the value its hook
+ * kind's combination treats as "this implementation says nothing" (CodexHooks:
+ * each / concat / accumulate add no items, any false, all true, fold hands its
+ * argument on, sum / min_positive 0, first / pipe undefined = skipped).
+ */
+export function skippedValue(name: HookName, args: readonly unknown[]): unknown {
+  const spec = HOOK_SPECS[name] as HookSpec;
+  switch (spec.kind) {
+    case 'each':
+    case 'concat':
+    case 'accumulate':
+      return [];
+    case 'any':
+      return false;
+    case 'all':
+      return true;
+    case 'fold':
+      return args[spec.foldArg ?? 0];
+    case 'sum':
+    case 'min_positive':
+      return 0;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Any hook implementation of a faction's module, skipped (skippedValue) when
+ * the faction cannot be in the game (factionInGame): registerCodexModules gates
+ * every hook of the Orks, Adeptus Custodes and Space Marines / Space Wolves
+ * modules this way (perf: their per-action hooks ran in every game). Exactness: codex-faction-gate.test.ts
+ * replays every recorded game without the faction with each skipped call run
+ * ungated, and its answer must equal the skipped value under the hook's kind.
+ */
+export function factionGated(name: HookName, f: FactionId, impl: (env: HookEnv, ...a: any[]) => unknown): (env: HookEnv, ...a: any[]) => unknown {
+  // skippedValue, resolved once per hook (perf: per-model hooks such as model_oc).
+  const spec = HOOK_SPECS[name] as HookSpec;
+  const kind = spec.kind;
+  const foldArg = spec.foldArg ?? 0;
+  const list = kind === 'each' || kind === 'concat' || kind === 'accumulate';
+  const constant = skippedValue(name, []);
+  const gated = (env: HookEnv, ...a: any[]): unknown => {
+    if (factionInGame(env.state, f)) return impl(env, ...a);
+    return list ? [] : kind === 'fold' ? a[foldArg] : constant;
+  };
+  UNGATED.set(gated, impl as never);
+  GATED_FACTION.set(gated, f);
+  return gated;
+}
+
+/** factionGated's faction for each wrapped implementation (the exactness test). */
+export const GATED_FACTION = new WeakMap<object, FactionId>();
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
 export function flagsOf(u: Dict): Dict {
