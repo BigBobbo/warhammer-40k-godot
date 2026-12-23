@@ -47,6 +47,7 @@
     "./driver/secondary-responder": "./src/driver/secondary-responder.ts",
     "./driver/replay-oracle": "./src/driver/replay-oracle.ts",
     "./driver/available": "./src/driver/available.ts",
+    "./suggest": "./src/suggest.ts",
     "./phases/command": "./src/phases/command.ts",
     "./phases/scoring": "./src/phases/scoring.ts",
     "./reactive/decider": "./src/reactive/decider.ts",
