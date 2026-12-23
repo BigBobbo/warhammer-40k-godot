@@ -6,7 +6,7 @@
 import type { Action, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
-import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
+import type { BranchReport, Choice, Executor, JsonValue, RunStats, Scenario, ScenarioRef } from '@w40k/sim';
 import { adaptReport, luckSummary, margins } from './adapt.ts';
 import { loadStartFile } from './files.ts';
 import { isBundleSource } from './bundle.ts';
@@ -46,6 +46,8 @@ export interface MountOptions {
 
 export interface WhatIfHandle {
   readonly session: WhatIfSession;
+  /** The executor's timing split of the last run (worker compute / scenario load / idle), when it keeps one. */
+  readonly lastRunStats: RunStats | null;
   /** Resolves when the current run (if any) has finished or was cancelled. */
   idle(): Promise<void>;
   destroy(): void;
@@ -499,6 +501,9 @@ ${luck}
   return {
     get session() {
       return s;
+    },
+    get lastRunStats() {
+      return executor?.lastRunStats?.() ?? null;
     },
     idle: () => runPromise,
     destroy() {

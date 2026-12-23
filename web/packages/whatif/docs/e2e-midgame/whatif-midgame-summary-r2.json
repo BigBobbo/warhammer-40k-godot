@@ -15,8 +15,8 @@
   "horizonLabel": "Round 2 (fastest)",
   "pageDefaultHorizon": "full",
   "seconds": [
-    153.35,
-    134.879
+    127.425,
+    128.335
   ],
   "rows": [
     {
@@ -40,7 +40,7 @@
   ],
   "table": [
     "Let the AI play | 69%62–75 | +4.2+3.7…+4.6 | 158 | 82 | baseline | ",
-    "End movement now (nobody moves) | 87%82–91≈ | +3.3+2.9…+3.7▼0.8 | 23▼135 | 1▼81 | worse-0.8 VP-1.4…-0.2 | ",
+    "End movement now (nobody moves) | 87%82–91▲18% | +3.3+2.9…+3.7▼0.8 | 23▼135 | 1▼81 | mixed-0.8 VP-1.4…-0.2 | ",
     "Push one unit 4\" toward the enemy | 70%63–76≈ | +4.1+3.7…+4.6≈ | 164≈ | 83≈ | within the dice-0.0 VP-0.3…+0.3 | "
   ],
   "stops": [],

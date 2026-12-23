@@ -181,6 +181,17 @@ try {
   await page.screenshot({ path: join(out, `whatif-midgame-compare${TAG}.png`), fullPage: true });
   await page.locator('#whatif-results').screenshot({ path: join(out, `whatif-midgame-table${TAG}.png`) });
 
+  // The headline follows the rows' paired verdicts: better > trade-off (mixed) > worse > within the dice.
+  const kinds = await page.evaluate<{ rows: string[]; verdict: string; text: string }>(`({ rows: [...document.querySelectorAll('#whatif-stats tbody td.wi-pv')].map((td) => td.dataset.paired), verdict: document.querySelector('#whatif-verdict')?.dataset.kind ?? '', text: document.querySelector('#whatif-verdict')?.textContent ?? '' })`);
+  const others = kinds.rows.slice(1);
+  const want = others.includes('better') ? 'better' : others.includes('mixed') ? 'mixed' : others.length > 0 && others.includes('worse') ? 'baseline' : 'close';
+  check(kinds.verdict === want, `headline "${kinds.text}" (${kinds.verdict}) agrees with the rows ${JSON.stringify(kinds.rows)}`);
+
+  // The run as the page made it (options with their actions, run settings, the report with every
+  // play-out) and the pool's timing split: scripts/midgame-node.ts replays it in Node.
+  const sessionDump = await page.evaluate<unknown>(`(() => { const h = window.__whatif; const s = h.session; return { options: s.options, baseline: s.baseline, run: s.run, report: s.report, stats: h.lastRunStats }; })()`);
+  writeFileSync(join(out, `whatif-midgame-session${TAG}.json`), JSON.stringify({ bundle: BUNDLE, point: POINT, seconds: a.ms / 1000, ...(sessionDump as object) }));
+
   // Same seed again: the same table (play-outs are seeded per option and index; common random numbers).
   const b = await run(page);
   check(JSON.stringify(b.rows) === JSON.stringify(a.rows) && JSON.stringify(b.text) === JSON.stringify(a.text), `run 2 with seed ${SEED}: identical table (${b.rows.length} rows)`);

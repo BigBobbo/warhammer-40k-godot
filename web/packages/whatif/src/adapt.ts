@@ -49,7 +49,11 @@ export interface OptionRow {
   lostThem: Range;
   unitsLostMe: number;
   unitsLostThem: number;
-  /** Absent on the baseline. win = score (win 1, draw ½) in percentage points. */
+  /**
+   * Absent on the baseline. win = the paired win-rate difference in percentage points: the same
+   * metric as the Win column (a draw is not a win). Reports saved before the paired 'win' metric
+   * existed fall back to the score (win 1, draw ½).
+   */
   diff?: { win: Diff; margin: Diff; lostMe: Diff; lostThem: Diff };
   /** This option against the baseline in the same games (VP margin, then wins). */
   paired: PairedVerdict;
@@ -82,7 +86,7 @@ export interface WhatIfView {
   rows: OptionRow[];
   /** Per option: the units most likely destroyed (>= 5%, top 3), per side. */
   risk: Record<string, { mine: UnitRisk[]; theirs: UnitRisk[] }>;
-  verdict: { text: string; best: string | null; kind: 'better' | 'baseline' | 'close' | 'invalid' };
+  verdict: { text: string; best: string | null; kind: 'better' | 'mixed' | 'baseline' | 'close' | 'invalid' };
   /** Seeds per option and the seed base, for the note. */
   n: number;
 }
@@ -139,21 +143,29 @@ function verdict(rows: OptionRow[], baseline: OptionRow): WhatIfView['verdict'] 
   if (rows.some((r) => r.valid === 0)) return { text: 'No verdict: an option has no finished play-out (see the errors).', best: null, kind: 'invalid' };
   if (rows.some((r) => r.n > 0 && r.errors / r.n > 0.1)) return { text: 'No verdict: more than 10% of the play-outs of an option failed (see the errors).', best: null, kind: 'invalid' };
   const others = rows.filter((r) => !r.baseline && r.diff);
-  const better = others.filter((r) => r.diff!.margin.tone === 1 || r.diff!.win.tone === 1);
+  const winText = (w: Diff): string => (Math.abs(w.mean) >= 0.5 ? `${w.mean >= 0 ? 'wins' : 'loses'} ${Math.abs(w.mean).toFixed(0)}% ${w.mean >= 0 ? 'more' : 'less'} of the same games` : 'the same wins');
+  // The headline follows each row's paired verdict (better / mixed / worse / within the dice).
+  const better = others.filter((r) => r.paired.kind === 'better');
   if (better.length > 0) {
     const best = better.reduce((a, b) => (b.diff!.margin.mean > a.diff!.margin.mean ? b : a));
     const d = best.diff!;
     return {
-      text: `${best.label} is better than ${baseline.label}: ${signed(d.margin.mean)} VP (95% CI ${signed(d.margin.lo)}…${signed(d.margin.hi)})${Math.abs(d.win.mean) >= 0.5 ? `, ${d.win.mean >= 0 ? 'wins' : 'loses'} ${Math.abs(d.win.mean).toFixed(0)}% ${d.win.mean >= 0 ? 'more' : 'less'} of the same games` : ', the same wins'}.`,
+      text: `${best.label} is better than ${baseline.label}: ${signed(d.margin.mean)} VP (95% CI ${signed(d.margin.lo)}…${signed(d.margin.hi)}), ${winText(d.win)}.`,
       best: best.id,
       kind: 'better',
     };
   }
-  if (others.length > 0 && others.every((r) => r.diff!.margin.tone === -1 || r.diff!.win.tone === -1)) {
+  // A trade-off (more wins but fewer VP, or the reverse): neither is better; say what each gives.
+  const mixed = others.filter((r) => r.paired.kind === 'mixed');
+  if (mixed.length > 0) {
+    const parts = mixed.map((r) => `${r.label} ${winText(r.diff!.win)} but ${r.diff!.margin.mean >= 0 ? 'gains' : 'loses'} ${Math.abs(r.diff!.margin.mean).toFixed(1)} VP (95% CI ${signed(r.diff!.margin.lo)}…${signed(r.diff!.margin.hi)})`);
+    return { text: `A trade-off against ${baseline.label}, no clear best: ${parts.join('; ')}.`, best: null, kind: 'mixed' };
+  }
+  const worse = others.filter((r) => r.paired.kind === 'worse');
+  if (others.length > 0 && worse.length === others.length) {
     return { text: `${baseline.label} is best: every other option does worse in the same games.`, best: baseline.id, kind: 'baseline' };
   }
   // Nothing beats the baseline but some options do worse: say which, not "within the dice" for all.
-  const worse = others.filter((r) => r.diff!.margin.tone === -1 || r.diff!.win.tone === -1);
   if (worse.length > 0) {
     const names = worse.map((r) => r.label).join(', ');
     return { text: `No option beats ${baseline.label}: ${names} ${worse.length === 1 ? 'does' : 'do'} worse in the same games; the rest are within the dice.`, best: baseline.id, kind: 'baseline' };
@@ -187,7 +199,7 @@ export function adaptReport(report: BranchReport, root: State): WhatIfView {
     const vb = o.vsBaseline;
     if (vb) {
       row.diff = {
-        win: diff(vb.score, true, 100),
+        win: diff(vb.win ?? vb.score, true, 100),
         margin: diff(vb.vpMargin, true),
         lostMe: diff(vb.pointsLost, false),
         lostThem: diff(vb.pointsKilled, true),

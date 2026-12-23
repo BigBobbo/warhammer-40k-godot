@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
-import { branch, parseReport, serializeReport } from '@w40k/sim';
-import type { Choice } from '@w40k/sim';
+import { branch, paired, parseReport, serializeReport, sideView, summarize } from '@w40k/sim';
+import type { BranchReport, Choice, PairedMetric, PlayoutResult } from '@w40k/sim';
 import { createMiniScenario, miniState } from '@w40k/sim/testing/mini';
 import { adaptReport, margins, pairedVerdict } from '../src/adapt.ts';
 import { BASELINE, defaultLabel, describeAction, legalIn, nextOptionId, stateAfter, whereOf } from '../src/options.ts';
@@ -93,6 +93,48 @@ test('adapt: nothing beats the baseline, one option does worse: the verdict name
   assert.equal(v.verdict.kind, 'baseline');
   assert.equal(v.verdict.best, 'objective');
   assert.equal(v.verdict.text, 'No option beats All to objective: Let the AI play does worse in the same games; the rest are within the dice.');
+});
+
+// A synthetic report: per option, one result per seed index (winner, VP), as branch() would build it.
+function syntheticReport(options: Array<{ id: string; label: string; games: Array<[0 | 1 | 2, number, number]> }>): BranchReport {
+  const res = (games: Array<[0 | 1 | 2, number, number]>): PlayoutResult[] =>
+    games.map(([winner, a, b], index) => ({ index, seed: 1000 + index, stop: 'horizon', ended: false, winner, vp: [a, b], kills: [0, 0], losses: [0, 0], modelsLost: [0, 0], pointsLost: [0, 0], destroyed: [], round: 2, phase: 0, actions: 10, rejected: 0 }) as PlayoutResult);
+  const all = options.map((o) => res(o.games));
+  const metrics: PairedMetric[] = ['win', 'score', 'vpMargin', 'kills', 'losses', 'pointsMargin', 'pointsLost', 'pointsKilled'];
+  return {
+    format: 'w40k-sim-report/1',
+    kind: 'branch',
+    meta: { seeds: all[0].map((r) => r.seed), perspective: 1, baseline: options[0].id },
+    options: options.map((o, i) => {
+      const summary = summarize(all[i]);
+      return { id: o.id, label: o.label, summary, view: sideView(summary, 1), results: all[i], ...(i === 0 ? {} : { vsBaseline: Object.fromEntries(metrics.map((m) => [m, paired(all[0], all[i], 1, m)])) }) };
+    }),
+  } as unknown as BranchReport;
+}
+
+test('adapt: the Win column and its paired test are the same metric (a draw is not a win); a trade-off is worded as one', () => {
+  // 100 paired games. Baseline: 60 wins (+4 VP), 30 draws, 10 losses. "Hold": 85 wins of the same games but
+  // 2-3 VP less in each: more wins, fewer VP. The score (win 1, draw ½) moves only 87.5 - 75 = +12.5%, the wins +25%.
+  const base: Array<[0 | 1 | 2, number, number]> = [];
+  const hold: Array<[0 | 1 | 2, number, number]> = [];
+  for (let i = 0; i < 100; i++) {
+    const w: 0 | 1 | 2 = i < 60 ? 1 : i < 90 ? 0 : 2;
+    base.push([w, w === 1 ? 10 : w === 0 ? 6 : 4, 6]);
+    const h: 0 | 1 | 2 = i < 85 ? 1 : i < 90 ? 0 : 2;
+    hold.push([h, (w === 1 ? 10 : w === 0 ? 6 : 4) - 2 - (i % 2), 6]);
+  }
+  const v = adaptReport(syntheticReport([{ id: 'ai', label: 'Let the AI play', games: base }, { id: 'hold', label: 'Hold', games: hold }]), miniState({ start: 'movement' }));
+  const row = v.rows[1];
+  assert.equal(Math.round(row.win.p * 100), 85);
+  assert.equal(Math.round(row.diff!.win.mean), 25, 'the paired win difference is the Win column difference (85% - 60%)');
+  assert.equal(row.diff!.win.tone, 1, '+25% wins in the same games is beyond the dice');
+  assert.equal(row.paired.kind, 'mixed');
+  assert.equal(v.verdict.kind, 'mixed');
+  assert.match(v.verdict.text, /^A trade-off against Let the AI play, no clear best: Hold wins 25% more of the same games but loses 2.5 VP \(95% CI -2\.6…-2\.4\)\.$/);
+  // A report saved before the paired 'win' metric: the score stands in.
+  const old = syntheticReport([{ id: 'ai', label: 'Let the AI play', games: base }, { id: 'hold', label: 'Hold', games: hold }]);
+  delete (old.options[1].vsBaseline as Partial<Record<PairedMetric, unknown>>).win;
+  assert.equal(Math.round(adaptReport(old, miniState({ start: 'movement' })).rows[1].diff!.win.mean * 10) / 10, 12.5);
 });
 
 test('adapt: no verdict when play-outs fail', async () => {
