@@ -20,7 +20,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, cpSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -214,7 +214,11 @@ test('set-up errors are fatal and named (AIBenchmarkRunner._finish_with_error)',
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-override=/no/such/override.json');
   assert.match(g.result.note, /--bench-override: \/no\/such\/override.json is not a JSON array/, 'AIBenchmarkRunner._kick_off: an unreadable override is fatal');
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-p1-ai=V0');
-  assert.match(g.result.note, /not supported by the Node runner yet: --bench-p1-ai=V0/, 'per-seat AI code asked for and not honoured: fatal');
+  assert.match(g.result.note, /AI version for P1 could not be loaded: V0 \(not found\)/, 'AIBenchmarkRunner._kick_off: a seat version that cannot be loaded is fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', `--bench-p2-ai=${tmp()}`);
+  assert.match(g.result.note, /AI version for P2 could not be loaded: .* \(no decide.ts in it/, 'a directory that is not a copy of @w40k/ai: fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--exam=x.json');
+  assert.match(g.result.note, /not supported by the Node runner yet: --exam=x.json/, 'B4 exams asked for and not honoured: fatal');
   assert.deepEqual(validateRecord(g.record), [], 'an errored game still writes a valid record');
 });
 
@@ -282,6 +286,43 @@ test('--bench-override: the rollout override forces the decision, is marked used
   const gamma = (g) => g.record.action_log.find((e) => e.player === 2 && String(e.description).startsWith('Custodian Guard Sodality Gamma'));
   assert.match(gamma(b).description, /obj_center/, `B: ${gamma(b).description}`);
   assert.doesNotMatch(gamma(a).description, /obj_center/, `A (the AI's own choice): ${gamma(a).description}`);
+});
+
+test('AB-SEAT --bench-p2-ai: P2 decides with the copy (decide + window stratagems, never for P1); a copy of the current code plays the same game', () => {
+  // A copy of @w40k/ai's src under ai_versions/ (gitignored; the copy's bare imports resolve to
+  // the current engine, as ai_versions.py extract lays it out), instrumented to count its calls.
+  const dir = join(REPO, 'web', 'tools', 'ai-lab', 'ai_versions', `_test_${process.pid}`);
+  rmSync(dir, { recursive: true, force: true });
+  cpSync(join(REPO, 'web', 'packages', 'ai', 'src'), join(dir, 'src'), { recursive: true });
+  try {
+    const dec = join(dir, 'src', 'decide.ts');
+    const head = 'export function decide(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number): Dict {';
+    const src = readFileSync(dec, 'utf8');
+    assert.ok(src.includes(head), 'decide() signature');
+    writeFileSync(dec, src.replace(head, `${head}\n  const g = globalThis as { abSeat?: number[] }; (g.abSeat ??= []).push(player);`));
+    const win = join(dir, 'src', 'reactive', 'window.ts');
+    const whead = 'codexAi: WindowCodexAi = defaultWindowCodexAi()): Dict {';
+    const wsrc = readFileSync(win, 'utf8');
+    assert.ok(wsrc.includes(whead), 'decideWindowStratagem() signature');
+    writeFileSync(win, wsrc.replace(whead, `${whead}\n  const g = globalThis as { abSeatWin?: number[] }; (g.abSeatWin ??= []).push(player);`));
+    const run = (extra) => playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=9101', '--bench-11e', '--bench-stop-round=2', '--bench-out=test_results/bench/abseat.json', ...extra]));
+    const base = run([]);
+    assert.equal(globalThis.abSeat, undefined, 'no seat version: the copy is never called');
+    const lines = [];
+    const seat = playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=9101', '--bench-11e', '--bench-stop-round=2', '--bench-out=test_results/bench/abseat.json', `--bench-p2-ai=${dir}`]), { log: (m) => lines.push(m) });
+    assert.equal(seat.result.status, 'completed', seat.result.note);
+    assert.ok(lines.some((l) => l === `AIPlayer: AB-SEAT P2 plays with ${join(dir, 'src')}`), 'AIPlayer.set_seat_decision_maker log line');
+    assert.ok(globalThis.abSeat.length > 50, `P2's decisions go through the copy (${globalThis.abSeat.length})`);
+    assert.deepEqual([...new Set(globalThis.abSeat)], [2], 'only P2 decides with the copy');
+    assert.ok((globalThis.abSeatWin ?? []).length > 0, "P2's window stratagem decisions go through the copy (BasePhase._ai_dm / AIPlayer._dm)");
+    assert.deepEqual([...new Set(globalThis.abSeatWin)], [2]);
+    assert.deepEqual(seat.record.action_log, base.record.action_log, 'the same code in a copy (own memory, RNG seeded with the game seed) plays the same game');
+    assert.deepEqual(seat.result.final_vp ?? null, base.result.final_vp ?? null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    delete globalThis.abSeat;
+    delete globalThis.abSeatWin;
+  }
 });
 
 /** run_ai_benchmark.sh's embedded aggregation (its python3 heredoc), run as written. */

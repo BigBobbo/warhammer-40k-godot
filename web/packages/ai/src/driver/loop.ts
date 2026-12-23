@@ -25,11 +25,9 @@ import type { AiData } from '../data.ts';
 import type { AbilityEffectsTable } from '../eval/abilities.ts';
 import type { AiLogger, AiMemory } from '../memory.ts';
 import { get, gdInt, isEmpty, type Dict } from '../gd.ts';
-import { decide } from '../decide.ts';
 import { enginePorts } from '../ports/engine.ts';
 import { phasePlugin } from '../phases/registry.ts';
 import { registerAll } from '../phases/register.ts';
-import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
@@ -37,11 +35,11 @@ import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefend
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
-import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 import { installAi } from './install.ts';
 import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 import { cloneStructured, cloneValue } from '@w40k/engine/core';
+import { CURRENT_DM as CURRENT, seatDmResolver, type DmCall, type SeatDecisionMakers } from './decision-maker.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -107,6 +105,11 @@ export interface DriverOptions {
    * changed path throws LiveStateWrite (src/driver/snapshot.ts). Costs a state copy per region.
    */
   writeCheck?: boolean;
+  /**
+   * AB-SEAT (AIPlayer._seat_dm): per-seat decision maker versions (src/driver/decision-maker.ts).
+   * Default none: both seats play with this package's decision maker.
+   */
+  seatDecisionMakers?: SeatDecisionMakers;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -132,6 +135,7 @@ export class AiDriver implements ScoutDriver {
   submitted = 0;
   accepted = 0;
   #c: AiContext | null = null;
+  #dm: ((player: number, current: AiContext, state: Dict) => DmCall) | null = null;
 
   constructor(o: DriverOptions) {
     this.o = o;
@@ -151,9 +155,24 @@ export class AiDriver implements ScoutDriver {
 
   /** The AiContext over the live state (ports are cheap; rebuilt lazily). */
   get c(): AiContext {
-    this.#c ??= createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: this.state,
-      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, this.state, this.o.loadout), ...(this.o.ports ?? {}) } });
+    this.#c ??= createAiContext(this.#contextOptions(this.state));
     return this.#c;
+  }
+
+  /** The context options over a state (the live one or a snapshot copy). */
+  #contextOptions(st: State): AiContextOptions {
+    return { mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: st,
+      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, st, this.o.loadout), ...(this.o.ports ?? {}) } };
+  }
+
+  /**
+   * AIPlayer._dm(player): the seat's decision maker version and its context over `c`'s
+   * state `st`, or the current decision maker with `c` itself (src/driver/decision-maker.ts).
+   */
+  dm(player: number, c: AiContext = this.c, st: State = this.state): DmCall {
+    if (this.o.seatDecisionMakers === undefined) return { dm: CURRENT, c };
+    this.#dm ??= seatDmResolver(this.o.seatDecisionMakers, (x) => this.#contextOptions(x as State));
+    return this.#dm(player, c, st as Dict);
   }
 
   /** writeCheck: run an AI decision region and assert it wrote nothing into the live state. */
@@ -168,9 +187,7 @@ export class AiDriver implements ScoutDriver {
 
   /** An AiContext whose state and engine ports are the given snapshot copy ('clone' decisions). */
   #snapshotContext(snapshot: Dict): AiContext {
-    const st = snapshot as State;
-    return createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: st,
-      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, st, this.o.loadout), ...(this.o.ports ?? {}) } });
+    return createAiContext(this.#contextOptions(snapshot as State));
   }
 
   get mem(): AiMemory {
@@ -232,6 +249,7 @@ export class AiDriver implements ScoutDriver {
         return { success: r.success, error: r.error, errors: r.errors, ...(r.result ?? {}) };
       },
       snapshot: () => this.snapshot(),
+      dm: (player) => this.dm(player),
     };
   }
 
@@ -446,7 +464,8 @@ export class AiDriver implements ScoutDriver {
     }
     let action: Dict = { type: 'DECLINE_WINDOW_STRATAGEM', player: decider, window_id: wid, _ai_description: `AI (took over Player ${decider}) declines the ${wid} stratagem window` };
     if (attempt === 0) {
-      const d = decideWindowStratagem(this.c, decider, wid, get(w, 'offers', []) as Dict[], wctx);
+      const s = this.dm(decider);
+      const d = s.dm.decideWindowStratagem(s.c, decider, wid, get(w, 'offers', []) as Dict[], wctx);
       if (get(d, 'use', false) === true) {
         action = { type: 'USE_WINDOW_STRATAGEM', player: decider, window_id: wid, stratagem_id: String(get(d, 'stratagem_id', '')), target_unit_id: String(get(d, 'target_unit_id', '')),
           context: get(d, 'context', {}), _ai_description: `AI (took over Player ${decider}) uses ${String(get(d, 'stratagem_id', ''))} in ${wid}` };
@@ -516,7 +535,8 @@ export class AiDriver implements ScoutDriver {
     // ports are bound to the snapshot then; 'view' / 'check' read the live state (proven
     // write-free by the check guard).
     const dc = (this.o.snapshotMode ?? 'view') === 'clone' ? this.#snapshotContext(snapshot) : this.c;
-    let decision = this.#noWrites(`decide (phase ${phase}, P${player})`, () => decide(dc, phase, snapshot, available, player));
+    const sd = this.dm(player, dc, dc === this.c ? this.state : (snapshot as State));
+    let decision = this.#noWrites(`decide (phase ${phase}, P${player})`, () => sd.dm.decide(sd.c, phase, snapshot, available, player));
     if (isEmpty(decision)) {
       for (const fa of available) {
         const ft = String(get(fa, 'type', ''));
@@ -693,7 +713,8 @@ export class AiDriver implements ScoutDriver {
       case 'BEGIN_FALL_BACK': {
         const uid = String(get(decision, 'actor_unit_id', ''));
         if (uid === '') return;
-        clearMovementIntent(this.c, player, uid);
+        const s = this.dm(player);
+        s.dm.clearMovementIntent(s.c, player, uid);
         d.currentPhaseActions += 1;
         this.submit({ type: 'REMAIN_STATIONARY', actor_unit_id: uid, player, _ai_description: `${name(uid)} remained stationary — movement failed` });
         return;

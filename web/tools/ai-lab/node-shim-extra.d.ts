@@ -2,6 +2,10 @@
 declare module 'node:fs' {
   export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
   export function readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null): number;
+  export function statSync(path: string): { isDirectory(): boolean };
+}
+declare module 'node:module' {
+  export function createRequire(url: string): (id: string) => unknown;
 }
 declare module 'node:path' {
   export function extname(p: string): string;

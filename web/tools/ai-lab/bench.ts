@@ -48,6 +48,8 @@ import { loadConfigOverrides, loadPlayerProfile } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import { AiDriver } from '@w40k/ai/driver/loop';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
+import type { SeatDecisionMakers } from '@w40k/ai/driver/decision-maker';
+import { loadSeatDecisionMaker } from './seat-dm.ts';
 import { validatePlan } from '@w40k/ai/plans/validate';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
 import { DEPLOYMENT_TYPES } from '@w40k/engine/data';
@@ -92,13 +94,18 @@ export interface BenchArgs {
   deployment: string;
   /** --bench-override=<json>: AIDecisionMaker rollout overrides (one-shot forced move / shoot / charge decisions). */
   override: string;
+  /**
+   * --bench-p1-ai / --bench-p2-ai (AB-SEAT): a seat's decision maker version, a copy of
+   * web/packages/ai (its directory, or its src/) from tools/ai_lab/ai_versions.py extract.
+   */
+  p1Ai: string;
+  p2Ai: string;
   /** Node only: a safety bound on AI evaluation steps (a stall without a clock). */
   maxSteps: number;
   /** Flags accepted and ignored, as Godot does (--bench-difficulty) or not applicable here (objective-cache modes). */
   ignored: string[];
   /**
-   * Flags that ask for something the Node runner cannot honour yet: per-seat AI code from a git
-   * ref (--bench-p1-ai / --bench-p2-ai, AB-SEAT), B4 exams (--exam / --exam-out). Asked for and not honoured is FATAL, as a profile
+   * Flags that ask for something the Node runner cannot honour yet: B4 exams (--exam / --exam-out). Asked for and not honoured is FATAL, as a profile
    * that cannot be loaded is in Godot: the game would otherwise report a normal result.
    */
   unsupported: string[];
@@ -109,7 +116,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   const a: BenchArgs = {
     fixture: 'mirror_custodes_2000_postdeploy', seed: -1, out: 'test_results/bench/result.json', recordOut: '',
     p1Profile: '', p2Profile: '', p1Plan: '', p2Plan: '', arm: '', gitSha: '', maxSeconds: 600, timeScale: 3,
-    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', maxSteps: 200000, ignored: [], unsupported: [],
+    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', p1Ai: '', p2Ai: '', maxSteps: 200000, ignored: [], unsupported: [],
   };
   const val = (s: string): string => s.slice(s.indexOf('=') + 1);
   for (const s of argv) {
@@ -132,7 +139,9 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
     else if (s.startsWith('--bench-deployment=')) a.deployment = val(s);
     else if (s.startsWith('--bench-max-steps=')) a.maxSteps = Math.trunc(Number(val(s)));
     else if (s.startsWith('--bench-override=')) a.override = val(s);
-    else if (s.startsWith('--bench-p1-ai=') || s.startsWith('--bench-p2-ai=') || s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
+    else if (s.startsWith('--bench-p1-ai=')) a.p1Ai = val(s);
+    else if (s.startsWith('--bench-p2-ai=')) a.p2Ai = val(s);
+    else if (s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
     else if (s.startsWith('--bench-')) a.ignored.push(s);
   }
   // Default the record alongside the result file: run_1.json -> run_1.record.json
@@ -336,7 +345,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   // _finish_with_error: Godot writes the minimal dict for set-up failures.
   const setupError = (note: string): BenchGame => finish({ status: 'error', note, fixture: args.fixture, seed }, 'error');
 
-  if (args.unsupported.length > 0) return setupError(`not supported by the Node runner yet: ${args.unsupported.join(' ')} (AB-SEAT seat code / B4 exams); run these through Godot`);
+  if (args.unsupported.length > 0) return setupError(`not supported by the Node runner yet: ${args.unsupported.join(' ')} (B4 exams); run these through Godot`);
   // 1) The start state.
   const ref = resolveFixture(args.fixture);
   if (ref === null) return setupError(`fixture load failed: ${args.fixture}`);
@@ -401,7 +410,20 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   loadConfigOverrides(mem, configLayers(data));
   setAiSeed(mem, seed);
   mem.driver.maxDecisionRecordBatches = BENCH_RECORD_BATCH_CAP;
-  engine.windowDecider = new AiWindowDecider({ mem, data, abilityEffects, loadout, engine });
+  // AB-SEAT (_kick_off: AIPlayer.set_seat_decision_maker, then the seat's reset_caches and
+  // set_ai_seed): asked for and not loadable is FATAL.
+  const seatDecisionMakers: SeatDecisionMakers = {};
+  for (const p of [1, 2] as const) {
+    const path = p === 1 ? args.p1Ai : args.p2Ai;
+    if (path === '') continue;
+    const resolved = resolveInputPath(path);
+    const dm = resolved === '' ? 'not found' : loadSeatDecisionMaker(resolved, data, seed);
+    if (typeof dm === 'string') return setupError(`AI version for P${p} could not be loaded: ${path} (${dm})`);
+    seatDecisionMakers[p] = dm;
+    say(`AIPlayer: AB-SEAT P${p} plays with ${dm.label}`);
+  }
+  const seats = Object.keys(seatDecisionMakers).length > 0 ? seatDecisionMakers : undefined;
+  engine.windowDecider = new AiWindowDecider({ mem, data, abilityEffects, loadout, engine, seatDecisionMakers: seats });
   const st = state;
   const collectEvents = (events: readonly Dict[] | undefined): void => {
     for (const ev of events ?? []) {
@@ -416,7 +438,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     }
   };
   drv = new AiDriver({
-    engine, state: st, mem, data, abilityEffects, loadout,
+    engine, state: st, mem, data, abilityEffects, loadout, seatDecisionMakers: seats,
     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
     observer: opts.observer,
     dispatch: (action: Action) => {
