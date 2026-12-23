@@ -22,7 +22,7 @@ import { beginConsolidationStep, pileInEligibleUnits } from '../../../src/phases
 import { SCORING_DEFAULT } from '../../../src/phases/state.generated.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
-import { planBulkAssign, shootingAssignValidator } from '../../../src/preview/shooting.ts';
+import { planBulkAssign, shootingAssignValidator, weaponRows, pendingAssignmentsOf, weaponAssignmentsOf } from '../../../src/preview/shooting.ts';
 import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
 import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
@@ -1257,6 +1257,7 @@ export class ScenarioRun {
       if (resolving !== '' && resolving !== 'idle') not(`a shooting sequence is resolving (${resolving})`);
       if (L.pending_save_data && Object.keys(L.pending_save_data as Dict).length > 0) not('the save allocation dialog is up');
       if (L.awaiting_reactive_stratagem === true) not('a reactive stratagem decision is open');
+      if (this.ctx.seats.isAi(ap)) not('a click in an AI seat\'s Shooting phase');
       if (!own) not('an enemy token (ShootingController target assignment)');
       if (attached) not('an attached character token (hit-tested to its bodyguard)');
       const active = String(L.active_shooter_id ?? '');
@@ -1264,7 +1265,7 @@ export class ScenarioRun {
       const selectable = uid !== active && !shot.includes(uid) && sp.canUnitShoot(unit);
       if (!selectable) {
         if (active === '') return { status: 'pass' }; // _try_click_select_shooter declines and no shooter: nothing happens
-        not('the click falls through to _handle_board_click (target assignment)');
+        return this.shootingBoardClick(uid, active);
       }
       return this.clickDispatch({ type: 'SELECT_SHOOTER', actor_unit_id: uid }, uid);
     }
@@ -1530,6 +1531,50 @@ export class ScenarioRun {
       }
     }
     throw new Error(`attackDialogStep: ${op}`);
+  }
+
+  /**
+   * ShootingController._handle_board_click (Z2): a click _try_click_select_shooter declines — on the active shooter's own
+   * token (the controller's active_shooter_id is the phase's: a loaded save's shooter is re-selected by set_phase's
+   * auto-select, SELECT_SHOOTER {auto_selected}), or on a unit that shot / cannot shoot — aims at the enemy model
+   * nearest the click (ScenarioRunner clicks the unit's first token; attached characters are skipped; 500 px at most):
+   * with no weapon row selected (a shooter with more than one usable row; _try_auto_select_single_weapon selects the
+   * only one) every usable row goes at an eligible target (_on_quick_assign_all_to_target), an ineligible one only
+   * toasts. Not emulated: the selected-row path (_select_target_for_current_weapon, split fire), so a single-row shooter
+   * is a run-time cut.
+   */
+  private shootingBoardClick(uid: string, shooter: string): StepOutcome {
+    const units = (this.state.units ?? {}) as Dict;
+    const at = ((units[uid]?.models ?? []) as Dict[]).find((m) => m.alive !== false && m.position);
+    if (!at) throw new UnsupportedScript(`click_unit ${uid}: no token on the board`);
+    const px = Number(at.position.x);
+    const py = Number(at.position.y);
+    const owner = Number(units[shooter]?.owner ?? 0);
+    let best = '';
+    let bestD = Infinity;
+    for (const [tid, u] of Object.entries(units)) {
+      if (Number(u.owner ?? 0) === owner) continue;
+      if (u.attached_to !== null && u.attached_to !== undefined && u.attached_to !== '') continue;
+      for (const m of (u.models ?? []) as Dict[]) {
+        if (m.alive === false || !m.position) continue;
+        const d = Math.hypot(Number(m.position.x) - px, Number(m.position.y) - py);
+        if (d < bestD) [best, bestD] = [tid, d];
+      }
+    }
+    if (best === '' || bestD >= 500) {
+      this.ctx.logger.info(`[scenario harness] click_unit ${uid}: no enemy model near the click — "Click missed" in Godot`);
+      return { status: 'pass' };
+    }
+    const assigned = weaponAssignmentsOf(pendingAssignmentsOf(this.state as Dict));
+    const usable = weaponRows(this.ctx, this.state as Dict, shooter).filter((r) => !r.disabled);
+    if (usable.length === 1 && !Object.hasOwn(assigned, usable[0].weapon_id)) throw new UnsupportedScript(`click_unit ${uid}: the single usable weapon row is selected — _select_target_for_current_weapon (split fire) is not emulated`);
+    const plan = planBulkAssign(this.ctx, this.state as Dict, shooter, best, { mode: 'quick_assign', validate: shootingAssignValidator(this.ctx, this.state as Dict) });
+    if (plan === null) {
+      this.ctx.logger.info(`[scenario harness] click_unit ${uid}: nearest enemy ${best} is not an eligible target — a toast in Godot`);
+      return { status: 'pass' };
+    }
+    for (const p of plan.payloads ?? []) this.controllerDispatch({ type: 'ASSIGN_TARGET', payload: p }, 0, false);
+    return { status: 'pass' };
   }
 
   /**
