@@ -41,3 +41,46 @@ parked (2026-12-23).
 - **Remaining AI-side** (after the landed memos): getOcAtPosition ≈ 2.5 %, minMoves ≈ 2.1 %, the
   rapid-ingress evaluator's formation loop (evaluators.ts:771, the same obstacle-grid hoist as
   8f9653ea2) ≈ 1 %.
+
+## AI movement collision / move-staging (coordinator 2026-12-23 evening) — no exact lever ≥ 2 %
+
+Tree: claude/w40k-ai3-movement 8ddd84879 (cp13). whatif `bench-game.ts`, 3 seeds, AI policy, single core,
+`--cpu-prof`; shares are of the samples under `runPlayout` (startup / module compile excluded).
+
+| inclusive % of play-out time | ironhands | orks |
+|---|---|---|
+| decideMovement | 19.1 | 16.7 |
+| computeMovementTowardTargetImpl | 16.2 | 9.2 |
+| tryMoveWithCollisionCheck | 9.7 | 3.6 |
+| resolveMovementCollision | 4.5 | 1.3 |
+| canMoveThrough11eAdapter (all callers) | 3.3 | 1.6 |
+| ↳ piecesForMoveThrough (prefilter scan) | 0.9 | 0.5 |
+| ↳ terrainFeatures() getter | 0.3 | 0.2 |
+| ↳ sweptBaseHitsPiece (narrowphase) | 1.4 | 0.6 |
+| pathBlockedByTerrain (legacy polygon rule) | 2.3 | 1.6 |
+| ↳ unitCanPassMemo (2 WeakMap lookups / piece / call) | 0.35 | 0.31 |
+| estimateChargeTerrainPenalty | 1.6 | 1.8 |
+| normalMoveTerrainPenalty | 0.7 | 1.1 |
+| modelOverlapsAnyWall | 1.3 | 0.5 |
+| destReallyOverlaps | 1.2 | 0.9 |
+| buildObstacleGrid | 0.5 | 0.0 |
+
+Model-vs-model collision is small (positionCollidesWithDeployed 0.4 %, buildObstacleGrid 0.5 %);
+the cost is the terrain queries every candidate makes.
+
+Exact-key repeats over the whole run (temporary counters, reverted):
+
+| query | ironhands calls / repeats | orks calls / repeats |
+|---|---|---|
+| can_move_through_11e (terrain, kw, from, to, model) | 37 865 / 9 233 (24 %) | 6 512 / 541 (8 %) |
+| model_overlaps_any_wall (terrain, dest, base, kw) | 22 056 / 3 556 (16 %) | 3 501 / 50 (1 %) |
+| charge terrain penalty (terrain, from, to, fly, kw) | 4 093 / 430 (11 %) | 1 070 / 41 (4 %) |
+| computeMovementTowardTarget (all args, same snapshot) | 289 / 0 | 155 / 0 |
+
+Ceilings (ironhands, the larger root): result memos ≈ 0.8 % (move-through) + 0.2 % (wall) + 0.2 %
+(penalty), less the key-building cost; hoists — a per-(terrain array, keywords) non-passable
+polygon list for pathBlockedByTerrain (≈ 0.4 %), a spatial index for piecesForMoveThrough
+(≤ 0.6 %), the terrainFeatures() getter per decision (≤ 0.3 %), per-obstacle bound radius in
+destReallyOverlaps (≈ 0.4 %). Each lever < 1 %, all together ≈ 1.5–2 % on ironhands and < 1 % on
+orks: under the 2 % bar per lever, so none was built. On g20, decideMovement's 37.6 % is 30.2 %
+reserves arrival (AI1's memo); the non-reserves movement share is ≈ 7 %.
