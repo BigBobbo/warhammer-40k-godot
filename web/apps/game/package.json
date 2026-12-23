@@ -13,7 +13,7 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
-    "typecheck:app": "tsc -p tsconfig.app.json",
+    
     "dev": "vite -c vite.config.mjs",
     "build": "vite build -c vite.config.mjs",
     "test:e2e": "node e2e/run.ts"

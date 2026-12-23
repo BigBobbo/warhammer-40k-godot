@@ -148,7 +148,7 @@ export interface ExitCheck {
   deferred?: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -692,7 +692,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = after || prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts;
+    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);

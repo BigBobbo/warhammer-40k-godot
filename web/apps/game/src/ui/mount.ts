@@ -11,6 +11,7 @@ import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 export interface Mounted {
@@ -27,6 +28,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   let seat = viewer;
   const log: LogEntry[] = [];
   const available = (ctx: never, state: Dict) => availableActionsFor(ctx, state).actions;
+  // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
   const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
   const syncLog = (): void => {

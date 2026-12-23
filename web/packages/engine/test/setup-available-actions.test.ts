@@ -16,6 +16,10 @@
 //     Godot offers it for every active move, also while the models are still
 //     being placed (coherency not yet restored). It must validate where Godot's
 //     player actually confirmed (the recorded next action).
+//   * budget-priced offers: FormationsPhase lists DECLARE_RESERVES for every undeclared
+//     unit (with attached_character_ids, so a caller can price the 50% reserves budget)
+//     and only validate refuses one over the limit. Such an offer may fail on the
+//     reserves points / unit limits only; the recorded declaration must validate.
 // And every recorded setup action is among the offers at its hash point, except
 // the per-model staging steps (SET_SCOUT_MODEL_DEST / SET_REDEPLOY_MODEL_POS,
 // which Godot never lists) and PLACE_IN_RESERVES (DeploymentPhase keeps it in
@@ -63,6 +67,10 @@ const TEMPLATE: { [type: string]: RegExp } = {
   SCOUT_RESERVES_DEPLOY: /^Must provide a position for each alive model/,
   DECLARE_TRANSPORT_EMBARKATION: /^No units specified for embarkation$/,
 };
+/** Offers Godot lists without pricing a budget: the only errors they may fail with. */
+const BUDGETED: { [type: string]: RegExp } = {
+  DECLARE_RESERVES: /^Exceeds 50% reserves (points limit: \d+ \+ \d+ > \d+ \(of \d+ total\)|unit limit: \d+ \+ \d+ > \d+ \(of \d+ total units\))$/,
+};
 const STAGED_CONFIRM = new Set(['CONFIRM_SCOUT_MOVE', 'CONFIRM_REDEPLOY']);
 const NEVER_OFFERED = new Set(['SET_SCOUT_MODEL_DEST', 'SET_REDEPLOY_MODEL_POS', 'PLACE_IN_RESERVES']);
 
@@ -88,6 +96,7 @@ interface Tally {
   points: number;
   offers: number;
   recordedChecked: number;
+  budgetRefused: number;
   types: Set<string>;
   failures: string[];
 }
@@ -113,6 +122,12 @@ function checkPoint(ctx: EngineContext, state: State, recorded: Action | null, w
         const filled = h.validate(ctx, state, { ...(recorded as Obj), ...o, ...pick(recorded as Obj, ['model_positions', 'model_rotations', 'unit_ids']) } as Action);
         if (!filled.valid) t.failures.push(`${tag}: with the recorded payload: ${JSON.stringify(filled.errors)}`);
       }
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(BUDGETED, String(o.type)) && !v.valid) {
+      t.budgetRefused++;
+      if (errs.length === 0 || !errs.every((e) => BUDGETED[String(o.type)].test(e))) t.failures.push(`${tag}: budget-priced offer fails on more than the budget: ${JSON.stringify(errs)}`);
+      if (isNext) t.failures.push(`${tag}: the recorded declaration is refused: ${JSON.stringify(errs)}`);
       continue;
     }
     if (STAGED_CONFIRM.has(String(o.type)) && !isNext) continue;
@@ -141,14 +156,14 @@ test('every registered setup handler exposes availableActions', () => {
   for (const p of SETUP) assert.equal(typeof (ctx.registry.get(p) as unknown as Obj).availableActions, 'function', `registered ${PHASE_NAMES[p]}`);
 });
 
-const all = { points: 0, offers: 0, recordedChecked: 0, types: new Set<string>(), failures: [] as string[], bundles: 0 };
+const all = { points: 0, offers: 0, recordedChecked: 0, budgetRefused: 0, types: new Set<string>(), failures: [] as string[], bundles: 0 };
 
 for (const { dir, file, url } of corpus()) {
   test(`every offer validates at every recorded setup hash point: ${dir}${file}`, () => {
     const source = fromBundle(JSON.parse(gunzipSync(readFileSync(url)).toString()), file);
     const firstPlay = source.steps.find((s) => s.kind === 'action' && !SETUP.has(s.phase));
     const ctx = engineContextFor(source);
-    const t: Tally = { points: 0, offers: 0, recordedChecked: 0, types: new Set(), failures: [] };
+    const t: Tally = { points: 0, offers: 0, recordedChecked: 0, budgetRefused: 0, types: new Set(), failures: [] };
     const pending: Array<{ step: number; run: () => void }> = [];
     const r = replay(source, {
       mode: 'engine',
@@ -174,6 +189,7 @@ for (const { dir, file, url } of corpus()) {
     all.points += t.points;
     all.offers += t.offers;
     all.recordedChecked += t.recordedChecked;
+    all.budgetRefused += t.budgetRefused;
     for (const x of t.types) all.types.add(x);
   });
 }
@@ -187,6 +203,13 @@ test('corpus coverage of the setup offers', () => {
   }
   if (corpus().some((c) => c.dir === 'replay-astartes/')) {
     for (const k of ['SCOUT:BEGIN_SCOUT_MOVE', 'SCOUT:SKIP_SCOUT_MOVE', 'SCOUT:CONFIRM_SCOUT_MOVE']) assert.ok(all.types.has(k), `${k} offered somewhere`);
+  }
+  // replay-extra g70-g73 (replay-coverage-bundles.test.ts) start at FORMATIONS.
+  if (corpus().some((c) => c.dir === 'replay-extra/' && /^g7[0-3]_/.test(c.file))) {
+    for (const k of ['FORMATIONS:DECLARE_LEADER_ATTACHMENT', 'FORMATIONS:DECLARE_TRANSPORT_EMBARKATION', 'FORMATIONS:DECLARE_RESERVES', 'FORMATIONS:CONFIRM_FORMATIONS', 'ROLL_OFF:ROLL_OFF_DEPLOYMENT']) {
+      assert.ok(all.types.has(k), `${k} offered somewhere`);
+    }
+    assert.ok(all.budgetRefused > 0, 'an over-budget DECLARE_RESERVES offer is seen (the BUDGETED rule is exercised)');
   }
   assert.ok(all.recordedChecked > 0);
 });

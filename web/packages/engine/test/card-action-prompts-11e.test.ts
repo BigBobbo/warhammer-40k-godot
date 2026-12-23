@@ -49,11 +49,11 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   // -- Triangulate: enumerate / resolve / auto stands down --
   mgr.initializeDispositions11e('reconnaissance', 'purge_the_foe');
   resetVp(mgr);
-  mgr.mm.kills_this_round = { '1': 0, '2': 0 };
-  mgr.mm.kills_per_round = {};
+  mgr.put(['kills_this_round'], { '1': 0, '2': 0 });
+  mgr.put(['kills_per_round'], {});
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
-  mgr.mm.objective_control_state[home1] = 1;
+  mgr.put(['objective_control_state', nml], 1);
+  mgr.put(['objective_control_state', home1], 1);
   let pending = mgr.getPendingCardAction11e(1);
   check('Triangulate pending is single-pick', (pending.mode ?? '') === 'single', pending);
   check('Triangulate lists both controlled objectives', targetIds(pending).includes(nml) && targetIds(pending).includes(home1), targetIds(pending));
@@ -70,7 +70,7 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   mgr.initializeDispositions11e('reconnaissance', 'purge_the_foe');
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   const bad = mgr.resolveCardAction11e(1, ['obj_bogus']);
   check('ineligible target rejected', !(bad.success ?? true), bad);
   const two = mgr.resolveCardAction11e(1, [nml, nml]);
@@ -85,13 +85,13 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   // -- Consecrate: kill-gated eligibility --
   mgr.initializeDispositions11e('purge_the_foe', 'reconnaissance');
   resetVp(mgr);
-  mgr.mm.kills_this_round = { '1': 0, '2': 0 };
-  mgr.mm.kills_per_round = {};
+  mgr.put(['kills_this_round'], { '1': 0, '2': 0 });
+  mgr.put(['kills_per_round'], {});
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
-  mgr.mm.objective_control_state[home1] = 1;
+  mgr.put(['objective_control_state', nml], 1);
+  mgr.put(['objective_control_state', home1], 1);
   check('no kills this turn -> no Consecrate prompt', isEmpty(mgr.getPendingCardAction11e(1)));
-  mgr.mm.kills_this_round = { '1': 1, '2': 0 };
+  mgr.put(['kills_this_round'], { '1': 1, '2': 0 });
   pending = mgr.getPendingCardAction11e(1);
   check('kill unlocks Consecrate on controlled non-home only', eqJ(targetIds(pending), [nml]), targetIds(pending));
   res = mgr.resolveCardAction11e(1, [nml]);
@@ -102,8 +102,8 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   resetVp(mgr);
   clearControl(mgr);
   const centralId = objectiveIdsByDesignation(state, 'central')[0] as string;
-  mgr.mm.objective_control_state[nml] = 1;
-  if (centralId !== nml) mgr.mm.objective_control_state[centralId] = 1;
+  mgr.put(['objective_control_state', nml], 1);
+  if (centralId !== nml) mgr.put(['objective_control_state', centralId], 1);
   pending = mgr.getPendingCardAction11e(1);
   check('Decoy pending is multi-pick', (pending.mode ?? '') === 'multi', pending);
   const decoyTargets = targetIds(pending);
@@ -117,7 +117,7 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   mgr.initializeDispositions11e('disruption', 'reconnaissance');
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   spawnUnit(state, 'U_SCRUB', 2, objPosition(state, nml));
   res = mgr.resolveCardAction11e(1, [nml]);
   check('decoy pick allowed with an enemy in range (parity with auto)', res.success ?? false, res);
@@ -148,16 +148,16 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   check('PA vs DI resolves Extract Relic', (mgr.getPrimaryMissionForPlayer(1).id ?? '') === 'extract_relic');
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[centralId] = 1;
+  mgr.put(['objective_control_state', centralId], 1);
   spawnUnit(state, 'U_SWEEP', 1, objPosition(state, centralId));
-  mgr.mm.relic_markers_11e = ['T_A', 'T_B', 'T_C'];
+  mgr.put(['relic_markers_11e'], ['T_A', 'T_B', 'T_C']);
   pending = mgr.getPendingCardAction11e(1);
   check('Sensor Sweep lists all remaining markers', eqJ(targetIds(pending), ['T_A', 'T_B', 'T_C']), targetIds(pending));
   res = mgr.resolveCardAction11e(1, ['T_A']);
   check('chosen marker removed, others kept', (res.success ?? false) && eqJ(mgr.mm.relic_markers_11e, ['T_B', 'T_C']) && pst().sensor_swept_this_turn === true, mgr.mm.relic_markers_11e);
-  mgr.mm.relic_markers_11e = ['T_B'];
-  pst().card_action_resolved_this_turn = false;
-  pst().sensor_swept_this_turn = false;
+  mgr.put(['relic_markers_11e'], ['T_B']);
+  mgr.put(['primary_state_11e', '1', 'card_action_resolved_this_turn'], false);
+  mgr.put(['primary_state_11e', '1', 'sensor_swept_this_turn'], false);
   check('one marker left -> no Sensor Sweep prompt', isEmpty(mgr.getPendingCardAction11e(1)));
   delete gs.state.units.U_SWEEP;
 
@@ -212,14 +212,14 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   check('valid revision replaces the markers', (rres.success ?? false) && eqJ(mgr.mm.relic_markers_11e, ['T_R0', 'T_R1', 'T_R2', 'T_R3', 'T_R4']), mgr.mm.relic_markers_11e);
   check('window closed after resolution', isEmpty(mgr.getPendingRelicSetup11e(2)) && !mgr.mm.relic_setup_prompt_pending);
   mgr.initializeDispositions11e('priority_assets', 'disruption');
-  mgr.mm.relic_markers_11e.pop();
+  mgr.put(['relic_markers_11e'], mgr.mm.relic_markers_11e.slice(0, -1)); // Godot: relic_markers_11e.pop_back()
   check('a consumed marker (sweep) closes the setup window', isEmpty(mgr.getPendingRelicSetup11e(2)) && !mgr.mm.relic_setup_prompt_pending);
   mgr.initializeDispositions11e('priority_assets', 'disruption');
   const rdis = mgr.dismissRelicSetup11e(2);
   check('dismiss keeps the auto locations', (rdis.success ?? false) && (rdis.markers ?? []).length === 5 && !mgr.mm.relic_setup_prompt_pending);
   mgr.initializeDispositions11e('priority_assets', 'disruption');
   const relicSave = mgr.getStateForSave();
-  mgr.mm.relic_setup_prompt_pending = false;
+  mgr.put(['relic_setup_prompt_pending'], false);
   mgr.loadState(relicSave);
   check('setup-pending flag round-trips through save/load', mgr.mm.relic_setup_prompt_pending === true);
   tm.terrain_features = savedFeatures;
@@ -292,8 +292,8 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   gs.state.meta.active_player = 1;
   const centralObj = objectiveIdsByDesignation(state, 'central')[0] as string;
   const expansionObj = objectiveIdsByDesignation(state, 'expansion')[0] as string;
-  mgr.mm.objective_control_state[expansionObj] = 1;
-  mgr.mm.objective_control_state[centralObj] = 1;
+  mgr.put(['objective_control_state', expansionObj], 1);
+  mgr.put(['objective_control_state', centralObj], 1);
   spawnUnit(state, 'U_SAB', 1, objPosition(state, expansionObj));
   const startableIds = getStartableActions(mgr.ctx, 'U_SAB', gs.state, 1, 2).map((s) => String(s.id ?? ''));
   check('Sabotage action offered to the card owner\'s eligible unit', startableIds.includes('mission_sabotage_p1'), startableIds);
@@ -312,7 +312,7 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   mgr.initializeDispositions11e('priority_assets', 'priority_assets');
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   mgr.scorePrimaryEot11e(1);
   check('without an action the approximation still scores', pvp() >= 3, String(pvp()));
 
@@ -336,7 +336,7 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   mgr.initializeDispositions11e('priority_assets', 'priority_assets');
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   spawnUnit(state, 'U_SAB2', 1, objPosition(state, nml));
   const s2 = startAction(mgr.ctx, 'U_SAB2', 'mission_sabotage_p1', gs.state, 1, 2);
   pm.applyStateChanges(s2.changes ?? []);
@@ -351,10 +351,10 @@ test('test_card_action_prompts_11e (all 87 Godot checks)', () => {
   // -- save/load: resolved flag round-trips --
   mgr.initializeDispositions11e('reconnaissance', 'purge_the_foe');
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   mgr.resolveCardAction11e(1, [nml]);
   const saveData = mgr.getStateForSave();
-  pst().card_action_resolved_this_turn = false;
+  mgr.put(['primary_state_11e', '1', 'card_action_resolved_this_turn'], false);
   mgr.loadState(saveData);
   check('card_action_resolved_this_turn persists through save/load', pst().card_action_resolved_this_turn === true);
   check('old saves without the key default to auto-resolve', !isEmpty(gs.state.meta) && (({} as O).card_action_resolved_this_turn ?? false) === false);

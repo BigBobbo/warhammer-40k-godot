@@ -12,10 +12,11 @@
 //     surrenders -> both show the game over
 //   6 PWA: manifest + service worker; offline reload of the menu works
 // Screenshots: web/test-results/game/*.png.
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LegacyRelay } from '../../../packages/net/test/support/legacy-relay.ts';
+import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
 
 type Page = any;
 const here = fileURLToPath(new URL('.', import.meta.url));

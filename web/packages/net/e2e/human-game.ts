@@ -10,6 +10,7 @@
 // restarted from SQLite. Asserts game end, equal final hashes on both pages and
 // the room, 0 desyncs; reports clicks vs assisted moves.
 //   node packages/net/e2e/human-game.ts [--out DIR]   (needs @w40k/ai's driver + @w40k/board + Y4's human save allocation)
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -19,7 +20,7 @@ import { fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
-import { nodeEngineData } from '../../engine/src/replay/node-data.ts';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { Room, stateHashes } from '../src/index.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
@@ -198,6 +199,8 @@ try {
     if (Date.now() - last.at > 45000) {
       const ring = await pages[1].evaluate(() => JSON.stringify({ ring: (window as any).__seat.ai.ring.slice(-14), last: (window as any).__seat.ai.lastOutcome, inflight: (window as any).__seat.ai.replica.inFlight, mism: (window as any).__seat.ai.replica.mismatches.slice(-3), rej: (window as any).__seat.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`AI page at stall: ${ring}`);
+      const drv = await pages[1].evaluate(() => { const d = (window as any).__seat.ai.driver; const st = d.state; return JSON.stringify({ avail: d.available().map((a: any) => a.type), isAi1: d.isAi(1), isAi2: d.isAi(2), aiSeats2: d.o.aiSeats?.(2), active: st.meta.active_player, fighter: st.phase_state?.fight?.active_fighter_id, owner: st.units?.[st.phase_state?.fight?.active_fighter_id]?.owner, sel: st.phase_state?.fight?.current_selecting_player, stage: st.phase_state?.fight?.staged_fight_state?.stage, outcome: d.evaluateAndAct() }); }).catch((e: unknown) => String(e));
+      say(`AI driver at stall: ${drv}`);
       const hp = await pages[2].evaluate(() => JSON.stringify({ net: { ...document.getElementById('net')!.dataset }, buttons: [...document.querySelectorAll('button')].filter((b) => !(b as HTMLButtonElement).disabled && (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}: ${b.textContent?.trim().slice(0, 40)}`), rej: (window as any).__human.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`human page at stall: ${hp}`);
       const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
@@ -210,6 +213,9 @@ try {
       say(`room decisions: ${JSON.stringify(room.openDecisions()).slice(0, 1500)}; engine offers: ${String(JSON.stringify(av)).slice(0, 1500)}`);
       const tail = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; result?: Dict }> }).log.slice(-10);
       say(`last results:\n${tail.map((r) => `  #${r.seq} P${r.by} ${JSON.stringify({ ...r.action, _ai_assignment: undefined, _ai_model_destinations: undefined }).slice(0, 260)} -> ${JSON.stringify(r.result ? { message: r.result.message, trigger_counter_offensive: r.result.trigger_counter_offensive, staged: r.result.staged_pause ?? r.result.stage } : null).slice(0, 200)}`).join('\n')}`);
+      say(`shooting locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.shooting ?? {}) as Dict).filter(([k, v]) => /awaiting|pending|active_shooter|resolution|reactive/.test(k) && v !== null && v !== '' && v !== false && !(Array.isArray(v) && v.length === 0)))).slice(0, 1500)}`);
+      say(`AI ring tail: ${await pages[1].evaluate(() => JSON.stringify((window as any).__seat.ai.ring.slice(-8))).catch(() => '?')}`);
+      say(`last result data: ${JSON.stringify((room.lastResult() as unknown as { result?: Dict }).result ?? null).slice(0, 800)}`);
       say(`fight locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.fight ?? {}) as Dict).filter(([k]) => /awaiting|staged|active_fighter|counter|selecting/.test(k)))).slice(0, 1200)}`);
       failures.push(`stalled at seq ${seq} (phase ${room.state.meta.phase}, R${room.state.meta.battle_round}, active P${room.state.meta.active_player}, waiting on P${room.waitingOn()}, decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))})`);
       break;

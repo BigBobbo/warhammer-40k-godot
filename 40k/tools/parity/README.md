@@ -126,7 +126,15 @@ Same format version 2; a reader tells the bundles apart by these top-level keys
 | `unit_order: {initial, final}` | insertion order of `GameState.state.units` (Godot iterates it; the JSON writer sorts keys) |
 | `secondary_rng_in_snapshots: true` | `SecondaryMissionManager._rng` as `secondary_missions.rng = {seed, state}` (decimal strings, int64 as Godot prints them) in `initial_snapshot`, every sampled snapshot and `final_snapshot`. NOT in the hashes, diffs or phase events (the TS extended hash drops it: `EXTENDED_HASH_TS_ONLY`). |
 
-**Web corpus (2026-12-22).** `test/fixtures/replay/cf_*.json.gz` are the 2.1.0
+**Web corpus (2026-12-22).** The whole batch (g01–g24, the 4 cf games, g25–g45) is
+re-recorded with exporter 2.1.0 from a08ded1, each game twice (all IDENTICAL); every
+game that also had a 2.0.0 recording here differs from it only by its inserted
+phase-completing actions (48–50 per game). `test/fixtures/replay/` holds 14 codex + 4
+cf 2.1.0 bundles, the same set as before: 12.23 MB. The corpus budget is 12.5 MB (raised
+from 12 MB: 2.1.0 bundles are ~4% larger, and phase tests assert the corpus size: >=18
+games, >=190 SCORING segments, >=10 CALL_WAAAGH segments). g20 is the one to move to
+manifest-only if the budget has to shrink (matchup covered by g09, no unique action
+type or stratagem). `test/fixtures/replay/cf_*.json.gz` are the 2.1.0
 re-recordings (from a08ded1; each re-exported twice, IDENTICAL; vs 2.0.0 only the
 50 phase-completing actions per game differ). The 2.0.0 recordings moved to
 `test/fixtures/replay-legacy-2.0/` for the inference regression test
@@ -329,6 +337,18 @@ g25–g32, one per pairing).
 - Results, per-game table and coverage: `batch-report-sm-sw.md` (summary in
   `batch-report.md`).
 
+### Extra games (session R1, 2026-12-22, exporter 2.1.0)
+
+- **g46–g49, g66–g69** (milestone `jetbike_sweeping_advance`): `40k/armies/adeptus_custodes.json`
+  (Guardians of the Throne, with the Shield-Captain on Dawneagle Jetbike, the only Sweeping
+  Advance unit) vs Orks / Space Wolves (`custodes_gott_*_2000_predeploy`). Only g68 recorded a
+  SWEEPING_ADVANCE (action 522); it is in `test/fixtures/replay-extra/` (IDENTICAL rerun,
+  recorded-mode exact). The other seven recorded no offer (the Jetbike did not fight or died).
+- **g50–g65** (milestone `ai1_smsw`): 2 more games per SM/SW pairing, fresh seeds 5050–5065,
+  for the AI parity measurement. All IDENTICAL reruns, recorded-mode exact. In
+  `test/fixtures/replay-ai-parity/` (16.2 MB, own MANIFEST.json; not scanned by the batch tests).
+  Recorded from 3c7ffc3 / cd699fc (game code identical: only batch-matrix.json differs).
+
 ### Non-JSON values in the state (inputs for the engine state schema)
 
 - `Vector2`: `board.objectives[].position`, `board.terrain[]/terrain_features[].position|size`,
@@ -511,3 +531,15 @@ and writes `<tag>.prof.json/.time/.meta/.log`. `ai_speed_report.py <out> --prefi
 prints the table and medians, and `--profile=<tag>` parses a `GODOT_PRE="-d --profiling"` run.
 `--bench-time-scale=1000` is the fastest faithful pacing: a full seed-1001 game gave the same
 action digest and final state hash at 3 and at 1000.
+
+## FORMATIONS-start and Firing Deck recordings (rows g70-g77, session R1)
+
+`make_formations_fixture.py IN_predeploy OUT_preformations` resets a predeploy fixture to
+meta.phase 0 and drops meta.formations*, roll_off_* and attacker/defender, so AIBenchmarkRunner
+(which starts at the save's phase) plays FORMATIONS and ROLL_OFF before deployment.
+`build_sm_sw_fixtures.sh` builds `{orks_bw_custodes,custodes_orks_bw}_2000_predeploy`
+(40k/armies/battlewagons.json: three Battlewagons with Firing Deck 11) and their
+`_preformations` variants. Rows g70-g73 (milestone `y5_formations_firing_deck`) play those;
+g74-g77 (`ovc_whatif`) are Orks-vs-Custodes games on the corpus fixtures. All recorded with
+exporter 2.1.0 from a clean a39015a, re-exported IDENTICAL; bundles and MANIFEST in
+`web/packages/engine/test/fixtures/replay-extra/` (see its README).

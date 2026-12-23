@@ -83,7 +83,11 @@ export function fightGame(units: Obj, opts: FightGameOptions = {}): FightGame {
     last: null,
     fp: () => state.phase_state.fight as FightLocal,
     setFp(f) {
-      f(state.phase_state.fight as FightLocal);
+      // A GUT-style member poke: on a fresh copy of the section (the stored one may be an owned,
+      // shared value, core/diff.ts owned), same values.
+      const L = structuredClone(state.phase_state.fight) as FightLocal;
+      f(L);
+      state.phase_state.fight = L;
     },
     exec(action) {
       const r = dispatch(ctx, state, structuredClone(action));
