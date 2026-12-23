@@ -30,7 +30,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, '../../..');
 const ARMY_NAME = process.env.E2E_ARMY_NAME || 'Z4_E2E_Custodes_Game';
 const ARMY_LABEL = `${ARMY_NAME.replace(/_/g, ' ')} (Cloud)`;
-const ROUNDS = Number(process.env.ROUNDS ?? 2);
+const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const MODE = process.env.MODE ?? 'hotseat';
 // Cards left unused (declined) until a routed gap is fixed: SWIFT AS THE EAGLE's reactive normal move waits on the wrong seat
 // (the room's waitingOn lacks MovementPhase.get_pending_stratagem_window_decider's follow-up owner). SKIP_SIDS='' uses them.
@@ -236,6 +236,15 @@ async function tapNearestEnemy(page: Page, unitId: string): Promise<string> {
   return id;
 }
 
+/** Click the first enabled board button whose data-action-type is one of `types` (in that order); returns the type. */
+async function clickFirstAction(page: Page, types: string[]): Promise<string> {
+  for (const t of types) {
+    const b = page.locator(`#board-host button[data-action-type="${t}"]:not([disabled])`).first();
+    if (await b.count()) { const txt = String(await b.textContent()).trim().slice(0, 60); await b.click({ timeout: 3000 }).catch(() => undefined); return `${t} (${txt})`; }
+  }
+  return '';
+}
+
 async function tapUnit(page: Page, unitId: string): Promise<void> {
   const p = await page.evaluate((u: string) => {
     const st = (window as any).__game.play.mounted.ui.session.state;
@@ -304,9 +313,16 @@ async function gameHalf(): Promise<void> {
     const triedShooters = new Set<string>();
     const movesTried = new Set<string>();
     const begun = new Set<string>();
+    const chargeTried = new Set<string>();
+    const snapped = new Set<string>();
+    const fighterTapped = new Set<string>();
+    const repeats = new Map<string, number>();
+    const fightProbe = new Set<string>();
+    const promptRepeats = new Map<string, number>();
+    const usedKatah = new Set<string>();
     const tapped = new Set<string>();
     const promptsSeen = new Set<string>();
-    const conservaiRounds = new Set<number>();
+    const conservaiRounds = new Set<string>();
     const availSeen = new Set<string>();
     let lastSig = '';
     let lastBeat = Date.now();
@@ -327,6 +343,7 @@ async function gameHalf(): Promise<void> {
         }, logged);
         actLog.push(...add);
         logged = s.history;
+        writeFileSync(join(SHOT_DIR, 'actions.log'), actLog.join('\n'));
       }
       if (s.round > ROUNDS && s.phase === PH.COMMAND) break;
       const pk = `R${s.round} P${s.active} ${PHASE_NAME[s.phase] ?? s.phase}`;
@@ -364,6 +381,8 @@ async function gameHalf(): Promise<void> {
           } else {
             const dec: any = { counter_offensive: 'DECLINE_COUNTER_OFFENSIVE', heroic_intervention: 'DECLINE_HEROIC_INTERVENTION', rapid_ingress: 'DECLINE_RAPID_INGRESS' };
             if (dec[d.kind]) a = { type: dec[d.kind], player: d.player };
+            // the defender's saves (the board's Roll saves: ALLOCATE_SAVES, auto allocation, its own seed)
+            if (d.kind === 'saves') a = { type: 'ALLOCATE_SAVES', player: d.actingPlayer ?? d.player, payload: { rng_seed: 4242 + Number(st.meta.battle_round ?? 0) } };
           }
           if (!a) return { kind: d.kind, answered: false, data: JSON.stringify(d.data).slice(0, 300) };
           const dec2 = ui.session.decide ?? g.play?.local?.room?.decide?.bind(g.play.local.room);
@@ -402,16 +421,28 @@ async function gameHalf(): Promise<void> {
       const ro = page.locator('#rolloff-ai button[data-act="rolloff-ai"]').first();
       if (await ro.count()) { await ro.click({ timeout: 3000 }).catch(() => undefined); note(`roll-off dialog for the AI seat clicked (${await page.locator('#rolloff-ai').getAttribute('data-type').catch(() => '?')})`); await page.waitForTimeout(200); continue; }
       if (!s.mine) { await page.waitForTimeout(200); continue; }
+      if (s.phase === PH.FIGHT && s.prompt && /^Fight — /.test(s.prompt.title)) {
+        const av: string[] = await page.evaluate(() => (window as any).__game.play.mounted.ui.available().actions.map((a: any) => String(a.type)));
+        const fl = await page.evaluate(() => { const f = (window as any).__game.play.mounted.ui.session.state.phase_state?.fight ?? {}; return Object.fromEntries(Object.entries(f).filter(([k, v]) => /pending|awaiting|confirmed|active_fighter|resolv/i.test(k) && v !== false && v !== '' && v != null && !(Array.isArray(v) && !v.length)).map(([k, v]) => [k, JSON.stringify(v).slice(0, 160)])); });
+        const fk = `${s.round}:${s.history}`;
+        if (!fightProbe.has(fk)) { fightProbe.add(fk); note(`R${s.round} "Fight —" prompt with available [${[...new Set(av)].join(', ')}] fight state ${JSON.stringify(fl).slice(0, 700)}`); }
+        const step = await clickFirstAction(page, ['ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES']);
+        if (step) { note(`R${s.round} P${s.active} ${step} (instead of the "Fight —" prompt)`); await page.waitForTimeout(300); continue; }
+      }
       if (s.prompt) {
         const legends = s.prompt.groups.join(' | ');
         const offers = s.window?.offers ?? [];
         // Martial Ka'tah stance (army rule): always answered, stances rotate
         const p1 = s.window?.player === 1;
         const katah = p1 ? offers.filter((o: any) => o.sid.startsWith('cus11e_katah_')) : [];
-        const conservaiDone = s.window?.id === 'command_phase_main' && conservaiRounds.has(s.round);
-        if (katah.length && !conservaiDone) {
-          if (s.window?.id === 'command_phase_main') conservaiRounds.add(s.round);
-          const pick = katah[katahN++ % katah.length];
+        // CONSERVAI / CALISTUS: one unit per round, so the others stay readied for SALVUS and the fight stances
+        const limited = s.window?.id === 'command_phase_main' || s.window?.id === 'unit_selected_to_move' || s.window?.id === 'fight_phase_start';
+        const limitKey = `${s.round}:${s.window?.id}`;
+        if (katah.length && !(limited && conservaiRounds.has(limitKey))) {
+          if (limited) conservaiRounds.add(limitKey);
+          // prefer a stance not used yet (KAPTARIS after DACATARAI, ...), else rotate
+          const pick = katah.find((o: any) => !usedKatah.has(o.sid)) ?? katah[katahN++ % katah.length];
+          usedKatah.add(pick.sid);
           const cp = s.cp1;
           const legend = await clickGroup(page, new RegExp(pick.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
           await page.waitForTimeout(300);
@@ -436,6 +467,18 @@ async function gameHalf(): Promise<void> {
           await shot(`use-${uses.length}-${card.sid}`);
           continue;
         }
+        // AttackAssignmentDialog (Fight — <unit>): its Confirm submits ASSIGN_ATTACKS per weapon + CONFIRM_AND_RESOLVE_ATTACKS
+        const submit = page.locator('.uk-hud-prompt .uk-prompt button[data-uk-submit]:not([disabled])').first();
+        if (await submit.count()) {
+          await submit.click().catch(() => undefined);
+          await page.waitForTimeout(300);
+          const why = await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { problem: document.querySelector('.uk-hud-prompt .uk-prompt [data-uk-problem]')?.textContent ?? '', rej: ui.session.lastRejection ?? null, html: document.querySelector('.uk-hud-prompt .uk-prompt')?.outerHTML.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 500) ?? '' }; });
+          const k = `submit:${s.history}:${s.prompt.title}`;
+          repeats.set(k, (repeats.get(k) ?? 0) + 1);
+          note(`R${s.round} P${s.active} "${s.prompt.title}": submit -> ${JSON.stringify(why).slice(0, 700)}`);
+          if ((repeats.get(k) ?? 0) > 3) { check(false, `"${s.prompt.title}" Confirm does nothing (${JSON.stringify(why).slice(0, 300)})`); await shot('submit-stuck'); break; }
+          continue;
+        }
         const prefBtn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*(Fast roll|Roll saves|Allocate)/i }).first();
         const dec = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
         if (await prefBtn.count()) await prefBtn.click().catch(() => undefined);
@@ -447,6 +490,12 @@ async function gameHalf(): Promise<void> {
           const nb = await all.count();
           let pref = -1;
           for (let i = 0; i < nb && pref < 0; i++) { const t = String(await all.nth(i).textContent()); if (/^\s*(Fast roll|Roll saves|Allocate|Continue|Confirm|Keep|OK|Done|Accept)/i.test(t)) pref = i; }
+          for (let i = 0; i < nb && pref < 0; i++) { const t = String(await all.nth(i).textContent()); if (/gain \d+ CP/i.test(t)) pref = i; }
+          // a prompt that keeps coming back after the same click (e.g. HOLD_SECONDARY on "Discard secondaries?"): rotate to the next button
+          const pk2 = `${s.round}:${s.phase}:${s.prompt.title}`;
+          const seenN = (promptRepeats.get(pk2) ?? 0) + 1;
+          promptRepeats.set(pk2, seenN);
+          if (seenN > 8 && nb > 1) pref = (Math.max(0, pref) + Math.floor(seenN / 8)) % nb;
           if (pref >= 0) pickI = pref;
           else for (let i = 0; i < nb; i++) { const t = String(await all.nth(i).textContent()); if (!/\bCP\b/.test(t) || /gain \d+ CP/i.test(t)) { pickI = i; break; } }
           const first = all.nth(pickI);
@@ -518,6 +567,65 @@ async function gameHalf(): Promise<void> {
           }
           continue;
         }
+      }
+      // CHARGE (either seat): roll / complete a declared charge, else declare one per unit that can (nearest target)
+      if (s.phase === PH.CHARGE) {
+        const step = await clickFirstAction(page, ['CHARGE_ROLL', 'COMPLETE_UNIT_CHARGE']);
+        if (step) { note(`R${s.round} P${s.active} ${step}`); await page.waitForTimeout(250); continue; }
+        const snap = page.locator('#board-host #snap-to-contact').first();
+        if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); continue; }
+        const cands: string[] = await page.evaluate(() => [...new Set((window as any).__game.play.mounted.ui.available().actions.filter((a: any) => a.type === 'DECLARE_CHARGE').map((a: any) => String(a.actor_unit_id ?? a.unit_id ?? '')))].filter(Boolean) as string[]);
+        const cu = cands.find((u) => !chargeTried.has(`${s.round}:${u}`));
+        if (cu) {
+          chargeTried.add(`${s.round}:${cu}`);
+          await tapUnit(page, cu);
+          await page.waitForTimeout(200);
+          const tgt = page.locator('#board-host #charge-targets button[data-ui="charge-target"]').first();
+          if (await tgt.count()) {
+            const tname = String(await tgt.textContent());
+            await tgt.click().catch(() => undefined);
+            await page.waitForTimeout(150);
+            await page.locator('#board-host #declare-charge:not([disabled])').first().click().catch(() => undefined);
+            note(`R${s.round} P${s.active} ${cu} declares a charge on ${tname}`);
+            await page.waitForTimeout(300);
+          } else note(`R${s.round} P${s.active} ${cu}: no charge target in range`);
+          continue;
+        }
+      }
+      // FIGHT (either seat): fighter, target, weapon, resolve, saves; pile-in / consolidation skipped through their End buttons
+      if (s.phase === PH.FIGHT) {
+        const fav: string[] = await page.evaluate(() => (window as any).__game.play.mounted.ui.available().actions.map((a: any) => String(a.type)));
+        const assigning = !fav.some((t) => /^(ROLL_DICE|CONTINUE_TO_|APPLY_MELEE_SAVES|ALLOCATE_SAVES|USE_FIGHT_REROLL)/.test(t));
+        const ft = page.locator('#board-host #fight-targets button[data-ui="fight-target"]');
+        if (assigning && await ft.count() && !(await page.locator('#board-host #fight-targets button[data-ui="fight-target"].on').count())) { await ft.first().click().catch(() => undefined); await page.waitForTimeout(200); continue; }
+        const wpn = page.locator('#board-host #weapons button[data-ui="attack"]').first();
+        if (assigning && await wpn.count()) { note(`R${s.round} P${s.active} attack with ${String(await wpn.textContent()).trim()}`); await wpn.click().catch(() => undefined); await page.waitForTimeout(250); continue; }
+        const step = await clickFirstAction(page, ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'END_PILE_IN', 'END_CONSOLIDATION', 'SELECT_FIGHTER']);
+        if (step) {
+          const rk = `${s.history}:${step}`;
+          repeats.set(rk, (repeats.get(rk) ?? 0) + 1);
+          if ((repeats.get(rk) ?? 0) > 5) {
+            const d = await page.evaluate(() => { const g = (window as any).__game; const ui = g.play.mounted.ui; return { rej: ui.session.lastRejection ?? null, decisions: (ui.session.openDecisions?.() ?? g.play?.local?.room?.openDecisions?.() ?? []).map((x: any) => JSON.stringify(x).slice(0, 600)), fight: JSON.stringify(ui.session.state.phase_state?.fight ?? {}).slice(0, 1500), lines: (g.lines ?? []).slice(-12) }; });
+            say(`REPEAT dump (${step}): ${JSON.stringify(d, null, 1).slice(0, 5000)}`);
+            check(false, `${step} repeated without effect (R${s.round} P${s.active} FIGHT)`);
+            await shot('repeat');
+            break;
+          }
+        }
+        if (!step) {
+          // SELECT_FIGHTER is a unit action: tap the fighter, then its button
+          const fu: string = await page.evaluate(() => String((window as any).__game.play.mounted.ui.available().actions.find((a: any) => a.type === 'SELECT_FIGHTER')?.unit_id ?? ''));
+          if (fu && !fighterTapped.has(`${s.round}:${s.history}:${fu}`)) {
+            fighterTapped.add(`${s.round}:${s.history}:${fu}`);
+            await tapUnit(page, fu);
+            await page.waitForTimeout(200);
+            const sel = await clickFirstAction(page, ['SELECT_FIGHTER']);
+            note(`R${s.round} P${s.active} tapped fighter ${fu}: ${sel || 'no SELECT_FIGHTER button'}`);
+            await page.waitForTimeout(250);
+            continue;
+          }
+        }
+        if (step) { note(`R${s.round} P${s.active} ${step}`); await page.waitForTimeout(250); continue; }
       }
       const pressed = await advance(page);
       if (pressed) { await page.waitForTimeout(100); continue; }

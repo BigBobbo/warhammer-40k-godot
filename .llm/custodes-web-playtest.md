@@ -11,6 +11,11 @@ seats), `orks` in vs AI.
 
 Result (hot-seat, SEED=23): rounds 1 and 2 complete, battle round 3 starts; no page errors.
 
+Update (charge + fight driver, ROUNDS=3 default): rounds 1-3 complete (battle round 4 starts), RC=0,
+no page errors. Charges declared by the board's charge-target buttons + Declare charge, CHARGE_ROLL,
+Snap to Contact; fights by tapping the fighter, its SELECT_FIGHTER, the AttackAssignmentDialog
+Confirm, ROLL_DICE / CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES, End Pile-in / End Consolidation.
+
 ## Custodes rules exercised (all worked)
 
 | Rule | Where | Outcome |
@@ -26,9 +31,15 @@ Result (hot-seat, SEED=23): rounds 1 and 2 complete, battle round 3 starts; no p
 | IN AURAMITE CLAD | shooting reactive (Orks shoot) | used (see gap 2) |
 | Eagle's Eye (enhancement) | on the Shield-Captain in game; its free once-per-battle rule card in the shooting reactive list | used (see gap 2) |
 | Aquila Commander | warlord flags each round | +CP flags set |
+| Martial Ka'tah DACATARAI | fight_phase_start | used (charge + fight run) |
+| Martial Ka'tah KAPTARIS | fight_phase_start | used (charge + fight run) |
+| Martial Mastery (rule card) | unit_selected_to_fight | used |
+| IN AURAMITE CLAD | enemy_targets_unit_fight (Orks attack the Allarus) | 1 CP |
 
 No Custodes-owned defect found: every Custodes offer / use / flag above matches the Godot port.
-Not reached (the driver does not charge): DACATARAI / KAPTARIS / RENDAX (fight-range windows).
+Not reached: RENDAX (unit_selected_to_fight needs a still-readied fighter; every fighter had spent its
+readied state on CONSERVAI / CALISTUS / DACATARAI / KAPTARIS). Y6's fight goldens (83 cases, Ka'tah
+stances included) match Godot, so this is coverage, not a defect.
 
 ## Gaps (repro: the driver above; routed, none Custodes-owned)
 
@@ -62,3 +73,14 @@ Not reached (the driver does not charge): DACATARAI / KAPTARIS / RENDAX (fight-r
    no Keep / decline; a player clicking through pays 1 CP each Command phase.
 9. **vs AI roll-off dialog appears only after ~30 s** (game app, Y1 4942bba66): the AI seat's roll-off
    step dialog shows about 30 s after the roll-off phase starts.
+10. **The AttackAssignmentDialog stays up after Confirm** (ui-kit, Y4 porting the melee dialog). After
+   CONFIRM_AND_RESOLVE_ATTACKS (and a declined enemy_targets_unit_fight window) the engine offers
+   ROLL_DICE, but the "Fight — <unit>" prompt is still shown; its Confirm re-sends ASSIGN_ATTACKS +
+   CONFIRM_AND_RESOLVE_ATTACKS, the window opens again: a player clicking it loops. Also the board's
+   #weapons buttons stay visible during resolution and the engine accepts ASSIGN_ATTACKS after ROLL_DICE;
+   later CONFIRM_AND_RESOLVE_ATTACKS is listed as available but refused ("No active fighter selected").
+   Whether Godot accepts ASSIGN_ATTACKS mid-resolution is for the fight owner (Y6 / Y4) to check.
+11. **"Discard secondaries?": HOLD_SECONDARY does not close the prompt** (ui-kit / missions): the
+   engine accepts HOLD_SECONDARY again and again (2,605 times in one run) and the prompt stays.
+12. Gap 2 also covers the melee **`saves` room decision** for the hot-seat defender (no Roll saves
+   prompt after the handoff); the driver answers it with ALLOCATE_SAVES through session.decide.
