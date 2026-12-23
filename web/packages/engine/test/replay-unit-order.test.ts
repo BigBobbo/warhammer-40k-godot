@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { fromBundle, orderUnits } from '../src/replay/source.ts';
 import { FIXTURE_UNIT_ORDER } from '../src/replay/fixture-unit-order.generated.ts';
 import { render, readFixtureUnitOrder } from '../scripts/gen-fixture-unit-order.ts';
-import { bundleUrl } from './support/bundle-path.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { computeStateHash as stateHash } from '../src/state/hash.ts';
 
 const gz = (u: URL): any => JSON.parse(gunzipSync(readFileSync(u)).toString('utf8'));
@@ -28,7 +28,7 @@ test('orderUnits: listed ids first in order, unknown ids keep their place after'
 
 test('fromBundle: initial units in the fixture save order (bundle stores them sorted); hash unchanged; bundle unit_order wins', () => {
   const name = 'g09_ovc_purge_the_foe_vs_reconnaissance_1_4009';
-  const u = bundleUrl(name);
+  const u = oracleBundleUrl(name); // the 2.0.0 recording (no unit_order: the fixture table is used); replay/ holds the 2.1.0 one
   if (u === null) throw new Error(name);
   const b = gz(u);
   const sorted = Object.keys(b.initial_snapshot.units);

@@ -91,6 +91,11 @@ export class NetClient {
     this.o.send({ t: 'log_note', text });
   }
 
+  /** Surrender: the room ends the game and the other seat wins (a `game_over` with reason 'concede'). */
+  concede(): void {
+    this.o.send({ t: 'concede' });
+  }
+
   /** Godot-parity hashes of the local copy (tests, recordings). */
   hashes(): StateHashes | null {
     return this.state === null ? null : stateHashes(this.state);

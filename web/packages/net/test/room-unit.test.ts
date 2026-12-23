@@ -1,10 +1,11 @@
 // Room / client / store behaviour on a toy phase (fast; no recorded game).
 import { test } from 'node:test';
+import { Phase } from '@w40k/engine/state';
 import assert from 'node:assert/strict';
 import { createContext, PhaseRegistry } from '@w40k/engine/core';
 import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
-import { InProcessLink, MemoryRoomStore, NetClient, Room, TURN_EXEMPT_ACTIONS, stateHashes, validateSeatAction, wire } from '../src/index.ts';
+import { InProcessLink, MemoryRoomStore, NetClient, Room, TURN_EXEMPT_ACTIONS, stagedRevealDefender, stateHashes, validateSeatAction, wire } from '../src/index.ts';
 import type { ResultMessage } from '../src/index.ts';
 
 const PHASE = 7;
@@ -48,6 +49,31 @@ test('validate_action layers 1-3: schema, authority (missing player = the seat),
   assert.equal(validateSeatAction(ctx, room.state, { type: 'ADD', player: 2 }, 2).reason, 'Not your turn');
   assert.ok(TURN_EXEMPT_ACTIONS.has('APPLY_SAVES'));
   assert.equal(validateSeatAction(ctx, room.state, { type: 'APPLY_SAVES', player: 2 }, 2).valid, true);
+  // FIGHT staged steps (a TS addition Godot's list cannot name): the active fighter's owner only, in its opponent's turn too
+  const fight = { ...room.state, meta: { ...room.state.meta, phase: Phase.FIGHT, active_player: 1 }, units: { F2: { owner: 2 } }, phase_state: { fight: { active_fighter_id: 'F2' } } };
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_SAVES', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).reason, "Player 2's fighter", 'not even the active player resolves the other seat\'s fighter');
+  for (const t of ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']) assert.equal(validateSeatAction(ctx, fight, { type: t, player: 1 }, 1).reason, "Player 2's fighter", t);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'ROLL_DICE', player: 2 }, 2).valid, true, 'the fighter\'s owner, exempt from the turn (Godot)');
+  assert.equal(validateSeatAction(ctx, fight, { type: 'ASSIGN_ATTACKS', unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit");
+  for (const t of ['SKIP_UNIT', 'SELECT_FIGHTER', 'PILE_IN', 'CONSOLIDATE']) assert.equal(validateSeatAction(ctx, fight, { type: t, unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit", `${t} of the other seat's unit`);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'SKIP_UNIT', unit_id: 'F2', player: 2 }, 2).valid, true);
+  // AI-owned units: Godot's AIPlayer acts for either AI seat — no owner check (AI-vs-AI games replay as Godot plays them)
+  const aiCtx = { ...ctx, seats: { isAi: (p: number) => p === 2, networked: true } } as EngineContext;
+  assert.equal(validateSeatAction(aiCtx, fight, { type: 'PILE_IN', unit_id: 'F2', player: 1 }, 1).valid, true);
+  assert.equal(validateSeatAction(aiCtx, fight, { type: 'ROLL_DICE', player: 1 }, 1).valid, true);
+  // an AI seat's staged melee reveal: the HUMAN defender continues it (AIPlayer._staged_melee_reveal_defender), even out of turn
+  const reveal = { ...fight, meta: { ...fight.meta, active_player: 2 }, units: { A2: { owner: 2 }, T1: { owner: 1 } }, phase_state: { fight: { active_fighter_id: 'A2', staged_fight_state: { stage: 'hits_pending', current_index: 0, assignments: [{ attacker: 'A2', target: 'T1' }] } } } };
+  assert.equal(stagedRevealDefender(aiCtx, reveal as never), 1);
+  assert.equal(validateSeatAction(aiCtx, reveal, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).valid, true);
+  assert.equal(stagedRevealDefender(ctx, reveal as never), 0, 'human attacker: the attacker continues');
+  assert.equal(stagedRevealDefender(aiCtx, { ...reveal, phase_state: { fight: { ...reveal.phase_state.fight, staged_fight_state: { ...reveal.phase_state.fight.staged_fight_state, stage: '' } } } } as never), 0, 'no reveal pending');
+  assert.equal(validateSeatAction(ctx, { ...fight, phase_state: { fight: { active_fighter_id: '' } } }, { type: 'ROLL_DICE', player: 1 }, 1).valid, true, 'no active fighter: no owner check');
+  const fight1 = { ...fight, units: { F1: { owner: 1 } }, phase_state: { fight: { active_fighter_id: 'F1' } } };
+  assert.equal(validateSeatAction(ctx, fight1, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, "Player 1's fighter", 'not for the other seat');
+  const shooting = { ...fight, meta: { ...fight.meta, phase: Phase.SHOOTING } };
+  assert.equal(validateSeatAction(ctx, shooting, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, 'Not your turn', 'outside the Fight phase: the active player only');
 });
 
 test('results are broadcast to both seats; refusals go to the submitter only; a thrown dispatch rolls back', () => {

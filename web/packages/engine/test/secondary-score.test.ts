@@ -66,6 +66,7 @@ import { parseGodotJson } from '../src/state/index.ts';
 import { applyStateChanges } from '../src/core/index.ts';
 import { createContext, PhaseRegistry } from '../src/core/registry.ts';
 import { Tx } from '../src/core/tx.ts';
+import { applyStrictOps } from '../src/core/diff.ts';
 import { sanitizeForJson } from '../src/state/serializer.ts';
 import { Phase } from '../src/state/schema.ts';
 import {
@@ -176,10 +177,10 @@ test('evaluate_mission_progress matches the Godot golden (tactical, fixed, oppon
   s.active = [createActiveMission(missionById(CARD_CTX, 'bring_it_down')), createActiveMission(missionById(CARD_CTX, 'assassination')), createActiveMission(missionById(CARD_CTX, 'display_of_might')), att, createActiveMission(missionById(CARD_CTX, 'no_prisoners'))];
   w.commit();
   assert.equal(canon(evaluateMissionProgress(gs, 1)), canon(PROGRESS_TACTICAL));
-  gs.secondary_missions.player_state['1'].mode = 'fixed';
+  applyStrictOps(gs, [{ op: 'put', segs: ['secondary_missions', 'player_state', '1', 'mode'], value: 'fixed' }]); // Godot's `s["mode"] = ...`, through the applier
   assert.equal(canon(evaluateMissionProgress(gs, 1)), canon(PROGRESS_FIXED));
   gs.meta.active_player = 2;
-  gs.secondary_missions.player_state['1'].mode = 'tactical';
+  applyStrictOps(gs, [{ op: 'put', segs: ['secondary_missions', 'player_state', '1', 'mode'], value: 'tactical' }]); // Godot's `s["mode"] = ...`, through the applier
   assert.equal(canon(evaluateMissionProgress(gs, 1)), canon(PROGRESS_TACTICAL));
 });
 

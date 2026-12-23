@@ -31,6 +31,13 @@ import { Phase } from '../../state/schema.ts';
 import { FIGHT_DEFAULT } from '../state.generated.ts';
 import type { FightLocal } from '../state.generated.ts';
 import { unported } from '../unported.ts';
+import { withEngagementMemo } from '../../rules/fight-sequencer.ts';
+import { owned } from '../../core/diff.ts';
+import { logText } from '../../engine/context.ts';
+import type { LogMessage } from '../../engine/context.ts';
+
+/** FIGHT_DEFAULT is JSON data: parsing its string is the cheap deep copy (same value as structuredClone). */
+const FIGHT_DEFAULT_JSON = JSON.stringify(FIGHT_DEFAULT);
 
 export type Dict = { [key: string]: any };
 
@@ -71,9 +78,9 @@ export class FightRt {
     this.state = state;
     this.tx = tx;
     this.spec = spec;
-    const cur = state.phase_state?.[SECTION];
-    this.L = { ...structuredClone(FIGHT_DEFAULT), ...(cur && typeof cur === 'object' ? structuredClone(cur) : {}) } as FightLocal;
-    this.#saved = JSON.stringify(cur ?? null);
+    this.#saved = '';
+    this.L = FIGHT_DEFAULT as FightLocal; // replaced by reload()
+    this.reload();
   }
 
   /** The window framework's view of this dispatch (same WindowRun per Tx). */
@@ -88,7 +95,8 @@ export class FightRt {
     if (Number(this.state.meta?.phase) !== FIGHT) return;
     const now = JSON.stringify(this.L);
     if (now === this.#saved) return;
-    this.tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: structuredClone(this.L) }]);
+    // The members are JSON data: the string just built is the deep copy (structuredClone was a fight hot spot).
+    this.tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(JSON.parse(now)) }]);
     this.#saved = now;
   }
 
@@ -97,7 +105,15 @@ export class FightRt {
     const cur = this.state.phase_state?.[SECTION];
     // One stringify gives both the snapshot flush() compares against and the working copy (phase_state is JSON data).
     this.#saved = JSON.stringify(cur ?? null);
-    this.L = { ...structuredClone(FIGHT_DEFAULT), ...(cur && typeof cur === 'object' ? JSON.parse(this.#saved) : {}) } as FightLocal;
+    this.L = { ...(JSON.parse(FIGHT_DEFAULT_JSON) as FightLocal), ...(cur && typeof cur === 'object' ? JSON.parse(this.#saved) : {}) } as FightLocal;
+  }
+
+  /**
+   * The codex hook env right after an explicit flush() with no member write in between (perf:
+   * `env` would stringify the members a second time to find them unchanged).
+   */
+  get flushedEnv(): HookEnv {
+    return { ctx: this.ctx, state: this.state };
   }
 
   /** The codex hook env: the working copy is flushed first, so hooks read current phase members (phase_state.fight). */
@@ -115,6 +131,8 @@ export class FightRt {
     if (this.#moveEnv === null) {
       const eng = engagementDeps({ memo: createTargetingMemo(), env: this.env, log: (l: string) => this.ctx.logger.debug(l) });
       this.#moveEnv = { ctx: this.ctx, state: this.state, eng };
+      // A read-only runtime (no Tx: get_available_actions, previews, gates) never writes the board.
+      if ((this.tx as Tx | null) === null) this.#moveEnv = withEngagementMemo(this.#moveEnv);
     }
     return this.#moveEnv;
   }
@@ -130,11 +148,12 @@ export class FightRt {
   }
 
   /** log_phase_message: `[<phase int>][INFO] msg` (DebugLogger). */
-  log(msg: string, level = 'INFO'): void {
-    this.ctx.logger.info(`[${FIGHT}][${level}] ${msg}`);
+  /** A phase log line; a thunk is formatted only when the logger keeps the line (the text is the same). */
+  log(msg: LogMessage, level = 'INFO'): void {
+    this.ctx.logger.info(() => `[${FIGHT}][${level}] ${logText(msg)}`);
   }
 
-  debug(msg: string): void {
+  debug(msg: LogMessage): void {
     this.ctx.logger.debug(msg);
   }
 
