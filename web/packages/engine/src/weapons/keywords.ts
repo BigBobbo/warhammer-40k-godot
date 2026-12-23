@@ -264,16 +264,7 @@ export function hunterProfileTargetKeywords(weaponId: string, board: Dict, table
 
 /** RulesEngine.weapon_profile_can_target: false only for a Hunter profile the target (or its attached characters) does not satisfy. */
 export function weaponProfileCanTarget(weaponId: string, targetUnit: Dict, board: Dict, tables: WeaponTables = {}): boolean {
-  return weaponCanTargetGiven(hunterProfileTargetKeywords(weaponId, board, tables), targetUnit, board);
-}
-
-/**
- * weaponProfileCanTarget with the weapon's hunterProfileTargetKeywords already in hand (perf, not in
- * Godot: a caller that asks for one weapon against many targets computes them once; they depend on the
- * profile only, which a build's D-CAT-3 keyword append cannot change: target_restrictions, abilities
- * and special_rules are read before it).
- */
-export function weaponCanTargetGiven(required: readonly string[], targetUnit: Dict, board: Dict): boolean {
+  const required = hunterProfileTargetKeywords(weaponId, board, tables);
   if (required.length === 0) return true;
   const kws: string[] = [];
   for (const k of get<unknown[]>(dictOr(get(targetUnit, 'meta', {})), 'keywords', [])) kws.push(toUpper(gdStr(k)));
