@@ -8,9 +8,10 @@
 //   Charge (-1 CP), Never Too Busy to Fight, Get Out da Way!, Full Throttle
 //   engines, Shokk-boosta, battle-shock rolls, strategic-reserves diffs.
 //
-// attack_mods: Godot ends with `_enh().merge_attack_mods(m, ...)` (WP-O5);
-// the engine site (src/attack/faction.ts ork11eAbMods) calls the
-// `merge_attack_mods` hook itself after this one, so it is not called here.
+// attack_mods: Godot ends with `return _enh().merge_attack_mods(m, ...)` (WP-O5,
+// OrkAbilities11e.gd:821-822), and so does attackMods here. No Ork
+// `merge_attack_mods` hook is registered: src/attack/faction.ts ork11eAbMods runs
+// the other factions' merge_attack_mods after this hook, as Godot does.
 
 import type { Change } from '../../core/diff.ts';
 import type { DiceRng } from '../../rules/dice.ts';
@@ -131,20 +132,15 @@ export function inProphetAura(state: Dict, actorId: string, owner: number): bool
 }
 
 /**
- * OrkAbilities11e.attack_mods as Godot returns it to a direct caller (the scenario harness's
- * static `load("res://scripts/codex/orks/OrkAbilities11e.gd").attack_mods(...)`): attackMods,
- * then OrkEnhancements11e.merge_attack_mods, except where Godot returns before its last line
- * (no actor, or the actor's group is not ORKS). The engine's own attack path keeps the two
- * hooks separate (src/attack/faction.ts ork11eAbMods).
+ * OrkAbilities11e.attack_mods as a direct caller sees it (the scenario harness's static
+ * `load(".../OrkAbilities11e.gd").attack_mods(...)`): attackMods itself, which ends with
+ * OrkEnhancements11e.merge_attack_mods as Godot does. Kept for its callers.
  */
 export function attackModsWithEnhancements(env: HookEnv, actorUnit: Dict, targetUnit: Dict, weaponProfile: Dict, isMelee: boolean, board: Dict = {}, bearerIds: unknown[] = []): Dict {
-  const m = attackMods(env, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
-  const actorId = uidOf(actorUnit);
-  if (actorId === '' || Object.keys(actorUnit ?? {}).length === 0 || !groupHasKeyword(env.state, actorId, 'ORKS')) return m;
-  return mergeAttackMods(env.state, m, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
+  return attackMods(env, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
 }
 
-/** OrkAbilities11e.attack_mods(actor_unit, target_unit, weapon_profile, is_melee, _board, bearer_ids) (without the enhancement merge: see the header). */
+/** OrkAbilities11e.attack_mods(actor_unit, target_unit, weapon_profile, is_melee, _board, bearer_ids), ending with the enhancement merge. */
 export function attackMods(env: HookEnv, actorUnit: Dict, targetUnit: Dict, weaponProfile: Dict, isMelee: boolean, _board: Dict = {}, bearerIds: unknown[] = []): Dict {
   const state = env.state;
   const m = emptyMods();
@@ -345,7 +341,8 @@ export function attackMods(env: HookEnv, actorUnit: Dict, targetUnit: Dict, weap
     src(m, 'Prophet of da Great Waaagh!', 'hit', 'plus_one', 'within 6" of Ghazghkull');
     src(m, 'Prophet of da Great Waaagh!', 'wound', 'plus_one', 'within 6" of Ghazghkull');
   }
-  return m;
+  // WP-O5: Codex: Orks (11e) enhancements of the attacker (OrkAbilities11e.gd:821-822).
+  return mergeAttackMods(state, m, actorUnit, targetUnit, weaponProfile, isMelee, _board, bearerIds);
 }
 
 // --- defence (:855-890) ----------------------------------------------------------------
