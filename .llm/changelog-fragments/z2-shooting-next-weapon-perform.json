@@ -1,7 +1,6 @@
 {
-  "summary": "Board: Next weapon after a reload or on a networked seat, and Perform for units that cannot shoot",
+  "summary": "Board: Perform for units that cannot shoot",
   "changes": [
-    "Shooting one weapon at a time: the Next weapon / Complete shooting buttons now also show when the game is reloaded or played over the network (before, the pause could be left without a button)",
     "A unit that cannot be selected to shoot (for example a Blade Champion with no ranged weapon) but can perform a secondary-mission action now shows the usual \"Instead of shooting\" Perform button when it is selected"
   ]
 }

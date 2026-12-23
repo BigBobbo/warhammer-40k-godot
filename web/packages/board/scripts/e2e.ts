@@ -2632,13 +2632,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
 
   // Y1 (g70 networked seat): the sequence pause ("Next weapon") with no dispatch result on this side (a networked seat /
-  // a reload / the other hot-seat player). Setup, not under test: the pause written into the state as the engine leaves it
-  // after the first of two weapons (sequential mode, current_index 1, the shooter not yet in units_that_shot, where the
-  // engine's own "safety net" offer does not apply), and the result dropped.
+  // a reload / the other hot-seat player) is still offered: the engine's own CONTINUE_SEQUENCE offer (ShootingPhase
+  // get_available_actions' sequential "safety net") reads the state. Setup, not under test: the pause written into the
+  // state as the engine leaves it after the first of two weapons, and the result dropped.
   {
     await live('live=shooting');
     const sq = await page.evaluate(() => {
-      const { ui, session, F } = (window as any).__board;
+      const { ui, session } = (window as any).__board;
       const L = session.state.phase_state.shooting;
       const a = ui.available().actions.find((x: any) => x.type === 'SELECT_SHOOTER');
       const u = String(a?.actor_unit_id ?? L.active_shooter_id);
@@ -2646,11 +2646,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       L.resolution_state = { mode: 'sequential', current_index: 1, weapon_order: [{ weapon_id: 'w1' }, { weapon_id: 'w2' }], completed_weapons: [{}] };
       ui.lastResult = null;
       ui.render();
-      return { u, engineOffers: ui.available().actions.some((x: any) => x.type === 'CONTINUE_SEQUENCE'), valid: session.validate({ type: 'CONTINUE_SEQUENCE', player: session.state.units[u].owner }).valid, rebuilt: F.sequencePauseActions(session.state).map((x: any) => x.type) };
+      return { engineOffers: ui.available().actions.some((x: any) => x.type === 'CONTINUE_SEQUENCE'), valid: session.validate({ type: 'CONTINUE_SEQUENCE', player: session.state.units[u].owner }).valid };
     });
     const nb = page.locator('#phase-actions button[data-action-type="CONTINUE_SEQUENCE"]');
-    check(!sq.engineOffers && sq.valid && (await nb.count()) === 1 && ((await nb.textContent()) ?? '').includes('Next weapon (1 left)'),
-      `sequence pause without its dispatch result: "${(await nb.textContent().catch(() => '')) ?? ''}" offered from the state (engine list: ${sq.engineOffers ? 'has it' : 'none'}; rebuilt ${sq.rebuilt.join(',')})`);
+    check(sq.engineOffers && sq.valid && (await nb.count()) === 1, `sequence pause without its dispatch result: "${(await nb.textContent().catch(() => '')) ?? ''}" offered (the engine's state-based offer)`);
     await page.screenshot({ path: join(out, `board-continue-sequence-state${SFX}.png`), fullPage: true });
   }
 

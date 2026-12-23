@@ -3104,11 +3104,6 @@ export class BoardUI {
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
     const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor, st).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
-    // the sequence pause from the state, when the result that paused is not here (a networked seat, a reload)
-    if (!w && prompts && (!s.seat || s.seat === Number(st.meta?.active_player))) {
-      const offered = new Set([...follow, ...av.actions].map((a) => String(a.type)));
-      for (const a of F.sequencePauseActions(st)) if (!offered.has(String(a.type)) && !decided.has(String(a.type)) && !shootHidden.has(String(a.type)) && s.validate(a).valid) follow.push(a);
-    }
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
