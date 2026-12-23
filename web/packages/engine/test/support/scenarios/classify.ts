@@ -35,6 +35,8 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc']),
   // (Z5) EffectPrimitivesData (EffectPrimitives.gd's class_name): the effect queries (src/effects/query.ts).
   EffectPrimitivesData: new Set(['get_effect_minus_damage', 'get_effect_worsen_ap']),
+  // (Z5) InputDeviceManager: the keyboard-and-mouse mode the harness plays (harness.ts inputDeviceManagerHost).
+  InputDeviceManager: new Set(['input_mode', 'InputMode', 'is_pad_active']),
   SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck']),
   AIDecisionMaker: new Set(['_compute_charge_move']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
@@ -101,6 +103,12 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
+  // (Z5) The CommandPanel's own End Command Phase button (CommandController._on_end_command_pressed: END_COMMAND) and
+  // the Saga of the Great Wolf HOWLING ONSLAUGHT button (SWDetachments11e.build_command_ui).
+  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton') return 'command_end_button';
+  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eHowlingOnslaughtButton') return 'sw_howling_button';
+  // (Z5) The CommandPanel's Combat Doctrines block (SWArmyRules11e.build_command_ui): a doctrine button / "No doctrine this turn".
+  if (/^\/root\/Main\/HUD_Right\/VBoxContainer\/CommandScrollContainer\/CommandPanel\/FactionAbilitiesSection\/SW11eDoctrinesBox\/SW11eDoctrine_(?:assault|devastator|tactical|skip)$/.test(node)) return 'sw_doctrine_button';
   // (Z5) CommandController's roll call card (BattleShockSequenceDialog): its ButtonBar (harness.ts rollCallButton).
   if (/^\/root\/BattleShockSequenceDialog\/Content\/ButtonBar\/(?:RollButton|InsaneBraveryButton|CommandRerollButton|KeepRollButton|NextButton|AutoResolveButton|CloseButton)$/.test(node)) return 'roll_call_button';
   // FightController's AttackAssignmentDialog (harness.ts attackDialogStep; the model is injected by run-all).

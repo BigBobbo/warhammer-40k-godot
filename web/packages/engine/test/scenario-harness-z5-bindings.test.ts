@@ -111,3 +111,28 @@ for (const id of ['sm11e_annihilating_force_linebreaker', 'sm11e_annihilating_fo
     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
   });
 }
+
+// Block 5 (SM / SW): the CommandPanel's Combat Doctrines / HOWLING ONSLAUGHT / End Command Phase buttons, MoveTypes
+// select_mode, InputDeviceManager (KBM), MovementPhase._validate_confirm_disembark, JSON.stringify / PI / cos / sin, and
+// the Tempered in Battle game-log line (CommandPhase.gd:1031).
+test('CommandPanel buttons map to their controller actions', () => {
+  const CP = '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/';
+  const click = (node: string) => classifyStep({ act: 'click_node', node });
+  assert.equal(click(`${CP}FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_assault`).map, 'sw_doctrine_button');
+  assert.equal(click(`${CP}FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_skip`).map, 'sw_doctrine_button');
+  assert.equal(click(`${CP}FactionAbilitiesSection/SW11eHowlingOnslaughtButton`).map, 'sw_howling_button');
+  assert.equal(click(`${CP}EndCommandPhaseButton`).map, 'command_end_button');
+  assert.equal(cls('sm11e_det_ironstorm', 28).cls, 'engine');
+  assert.equal(cls('sm11e_ab_a_drop_pod', 19).cls, 'engine');
+});
+
+for (const id of ['sm11e_ab_a_drop_pod', 'sm11e_ab_a_movement_cards', 'sm11e_det_codex_discipline', 'sm11e_det_ironstorm', 'sm11e_enh_tempered_in_battle']) {
+  test(`${id}: plays with no cut`, () => {
+    const sc = scenario(id);
+    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+    assert.equal(c.status, 'converted', `${id}: ${c.status}`);
+    const r = runConverted(c);
+    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+  });
+}

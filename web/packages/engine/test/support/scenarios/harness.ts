@@ -73,6 +73,8 @@ import { scoutReserveUnitsForPlayer, scoutUnitsForPlayer, unitHasInfiltrators, u
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/phases/command/battle-shock.ts';
+import { doctrineAvailable as swDoctrineAvailable, selectionOpen as swSelectionOpen, showCommandUi as swShowCommandUi } from '../../../src/codex/astartes/doctrines.ts';
+import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive as swHowlingActive, howlingOnslaughtAvailable as swHowlingAvailable } from '../../../src/codex/space_wolves/detachments.ts';
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
@@ -123,7 +125,7 @@ import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
-import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
+import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/movement/transports.ts';
 import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
 import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
@@ -312,6 +314,30 @@ function diceTrayLabel(db: Dict): string {
     case 'heroic_intervention_charge_roll': return 'Heroic Intervention Charge (2D6)';
   }
   return t === '' ? cap(context) : `${cap(context)} (need ${t})`;
+}
+
+/**
+ * InputDeviceManager (Z5): input_mode / InputMode / is_pad_active. The harness plays keyboard-and-mouse (the gamepad
+ * scenarios are a decision cut), so a script setting KBM changes nothing; switching to PAD is not emulated.
+ */
+function inputDeviceManagerHost(): HostObject {
+  const InputMode = { KBM: 0, PAD: 1 };
+  return {
+    __host: 'InputDeviceManager',
+    getMember: (n: string) => {
+      if (n === 'InputMode') return { ...InputMode };
+      if (n === 'input_mode') return InputMode.KBM;
+      throw new UnsupportedScript(`InputDeviceManager.${n}`);
+    },
+    setMember: (n: string, v: unknown) => {
+      if (n === 'input_mode' && Number(v) === InputMode.KBM) return;
+      throw new UnsupportedScript(`InputDeviceManager.${n} = ${String(v)} (gamepad input is not emulated)`);
+    },
+    callMethod: (n: string) => {
+      if (n === 'is_pad_active') return false;
+      throw new UnsupportedScript(`InputDeviceManager.${n}()`);
+    },
+  };
 }
 
 /** EffectPrimitivesData (EffectPrimitives.gd's class_name; Z5): get_effect_minus_damage / get_effect_worsen_ap(unit) with the codex grants (src/effects/query.ts). */
@@ -1231,6 +1257,26 @@ export class ScenarioRun {
     if (Number(this.state.meta.phase) !== Phase.COMMAND) return { status: 'fail', error: 'BattleShockRollCallButton outside the Command phase' };
     this.rollCallStart(false);
     return { status: 'pass' };
+  }
+
+  /**
+   * The CommandPanel's Combat Doctrines block (Z5; SWArmyRules11e.build_command_ui, CommandController.gd:743): built for
+   * the active player when show_command_ui; a doctrine button is enabled while selection_open and doctrine_available, the
+   * "No doctrine this turn" button exists only while selection_open. A pressed button sends SELECT_COMBAT_DOCTRINE
+   * {doctrine_key, player} / SKIP_COMBAT_DOCTRINE {player} (command_action_requested). A real click on a disabled button
+   * does nothing (ScenarioRunner's click still passes); emit_pressed fires the handler regardless.
+   */
+  private swDoctrineButton(s: ScenarioStep): StepOutcome {
+    const optional = !!s.optional;
+    const d = String(s.node ?? '').split('_').pop()!;
+    const player = Number(this.state.meta.active_player);
+    const env = { ctx: this.ctx, state: this.state as Dict };
+    const shown = Number(this.state.meta.phase) === Phase.COMMAND && swShowCommandUi(this.state as Dict, player) && (d !== 'skip' || swSelectionOpen(env, player));
+    if (!shown) return optional ? { status: 'pass' } : { status: 'fail', error: `${String(s.node)}: no node (Combat Doctrines block not built)` };
+    const enabled = d === 'skip' || (swSelectionOpen(env, player) && swDoctrineAvailable(env, player, d));
+    if (!enabled && s.emit_pressed !== true) return { status: 'pass' };
+    const action = d === 'skip' ? { type: 'SKIP_COMBAT_DOCTRINE', player } : { type: 'SELECT_COMBAT_DOCTRINE', doctrine_key: d, player };
+    return this.windowDispatch(action, `SW11eDoctrine_${d}`);
   }
 
   /**
@@ -3508,6 +3554,10 @@ export class ScenarioRun {
           const p = (a[2] ?? {}) as Dict;
           return positionOverlapsOtherModels(run.ctx, run.state, String(a[0]), String(a[1]), toV(p), (a[3] ?? {}) as Dict);
         }
+        // MovementPhase._validate_confirm_disembark(action) (Z5, src/phases/movement/transports.ts): {valid, errors}, a read.
+        if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_validate_confirm_disembark') {
+          return structuredClone(validateConfirmDisembark(mctx(run.ctx, run.state, new Tx(run.state)), structuredClone(a[0] ?? {}) as Action));
+        }
         // MovementPhase._ork11e_greedy_disembark_payload(unit_id, group, transport_id, player) (Z1, src/phases/movement/assault-disembark.ts)
         if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_ork11e_greedy_disembark_payload') {
           return ork11eGreedyDisembarkPayload(run.ctx, run.state, String(a[0]), ((a[1] ?? []) as unknown[]).map(String), String(a[2]), Number(a[3]));
@@ -4110,7 +4160,7 @@ export class ScenarioRun {
         return file;
       },
     };
-    // StateSerializer._decompress_json (StateSerializer.gd:1008: base64 -> gzip -> utf8) and JSON.parse_string (Z4).
+    // StateSerializer._decompress_json (StateSerializer.gd:1008: base64 -> gzip -> utf8) (Z4; JSON.parse_string is the gdscript.ts builtin).
     const stateSerializer: HostObject = {
       __host: 'StateSerializer',
       getMember: (n) => { throw new UnsupportedScript(`StateSerializer.${n}`); },
@@ -4119,21 +4169,7 @@ export class ScenarioRun {
         throw new UnsupportedScript(`StateSerializer.${n}()`);
       },
     };
-    const json: HostObject = {
-      __host: 'JSON',
-      getMember: (n) => { throw new UnsupportedScript(`JSON.${n}`); },
-      callMethod: (n, a) => {
-        if (n === 'parse_string') {
-          try {
-            return JSON.parse(String(a[0] ?? ''));
-          } catch {
-            return null;
-          }
-        }
-        throw new UnsupportedScript(`JSON.${n}()`);
-      },
-    };
-    return { StateSerializer: stateSerializer, JSON: json, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run) };
+    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost() };
   }
 
   /** Run one step. */
@@ -4273,6 +4309,22 @@ export class ScenarioRun {
           return this.battleShockRollCall();
         case 'roll_call_button':
           return this.rollCallButton(s);
+        case 'sw_doctrine_button':
+          return this.swDoctrineButton(s);
+        case 'command_end_button':
+          // CommandController._on_end_command_pressed: END_COMMAND through Main._on_command_action_requested (a refusal is a
+          // log line there, the click itself still lands). The panel exists in the Command phase only.
+          if (Number(this.state.meta.phase) !== Phase.COMMAND) return s.optional ? { status: 'pass' } : { status: 'fail', error: 'EndCommandPhaseButton: no CommandPanel outside the Command phase' };
+          this.rollCallRoute({ type: 'END_COMMAND' });
+          return { status: 'pass' };
+        case 'sw_howling_button': {
+          // SWDetachments11e.build_command_ui: the button exists while HOWLING ONSLAUGHT is available and not active.
+          const p = Number(this.state.meta.active_player);
+          const st = this.state as Dict;
+          const shown = Number(this.state.meta.phase) === Phase.COMMAND && swShowCommandUi(st, p) && swHasDet(st, p, SW_GREAT_WOLF) && !swHowlingActive(st, p) && swHowlingAvailable(st, p);
+          if (!shown) return s.optional ? { status: 'pass' } : { status: 'fail', error: 'SW11eHowlingOnslaughtButton: not shown' };
+          return this.windowDispatch({ type: 'USE_HOWLING_ONSLAUGHT', player: p }, 'HOWLING ONSLAUGHT');
+        }
         case 'roll_call_read':
           return this.rollCallRead(s);
         case 'command_controller_refresh':

@@ -19,6 +19,7 @@
 // (CommandPhase.gd:1707-1888, 2658-2775) stop with UnportedRuleError naming their owner. The Space
 // Marines doctrine / Howling Onslaught actions call their codex hooks.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { addActionToPhaseLog } from '../../core/history.ts';
 import { completePhase } from '../../core/phase-machine.ts';
@@ -544,6 +545,8 @@ function handleSw11eDoctrine(ctx: EngineContext, state: State, tx: Tx, action: A
   const res = dictOf(type === 'SELECT_COMBAT_DOCTRINE' ? ctx.codex.first('select_doctrine_diffs', env, player, gdStr(action.doctrine_key ?? '')) : ctx.codex.first('skip_doctrine_diffs', env, player));
   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', 'Combat Doctrines: not available')));
   logPhase(ctx, state, `COMBAT DOCTRINES: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
+  // GameEventLog.add_player_entry(player, message) on a selection (CommandPhase.gd:1676-1679; Z5).
+  if (type === 'SELECT_COMBAT_DOCTRINE') gameLog(ctx, player, gdStr(get(res, 'message', '')));
   addActionToPhaseLog(state, tx, { type, player, doctrine: gdStr(get(res, 'doctrine', '')), turn: battleRoundOf(state) });
   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
   out.message = gdStr(get(res, 'message', ''));
@@ -558,6 +561,8 @@ function handleHowlingOnslaught(ctx: EngineContext, state: State, tx: Tx): Proce
   const res = dictOf(ctx.codex.first('use_howling_onslaught_diffs', { ctx, state, tx }, player));
   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', '')));
   logPhase(ctx, state, `HOWLING ONSLAUGHT: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
+  // GameEventLog.add_player_entry(player, message) (CommandPhase.gd:1696-1698; Z5).
+  gameLog(ctx, player, gdStr(get(res, 'message', '')));
   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
   out.message = gdStr(get(res, 'message', ''));
   return out;

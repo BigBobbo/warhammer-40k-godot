@@ -878,6 +878,29 @@ const BUILTINS: Record<string, unknown> = {
   print: () => null,
   push_warning: () => null,
   print_debug: () => null,
+  // (Z5) PI / TAU / cos / sin (@GlobalScope), and JSON.stringify(v) with Godot's defaults (no indent, sort_keys = true).
+  // Numbers print in their JS form (an integral float has no ".0"): enough for the scripts' contains() checks on the text.
+  PI: Math.PI,
+  TAU: 2 * Math.PI,
+  cos: (v: number) => Math.cos(v),
+  sin: (v: number) => Math.sin(v),
+  JSON: {
+    __host: 'JSON',
+    getMember: (n: string) => { throw new UnsupportedScript(`JSON.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      // JSON.parse_string(text) (Z4): the parsed value, null when the text is not JSON (Godot returns null).
+      if (n === 'parse_string') {
+        try {
+          return JSON.parse(String(a[0] ?? ''));
+        } catch {
+          return null;
+        }
+      }
+      if (n !== 'stringify' || (a.length > 1 && String(a[1]) !== '') || (a.length > 2 && a[2] !== true)) throw new UnsupportedScript(`JSON.${n}() (only stringify(v) / parse_string(s) are emulated)`);
+      const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : isDict(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v);
+      return JSON.stringify(sorted(a[0]) ?? null);
+    },
+  } as HostObject,
 };
 export const BUILTIN_NAMES: ReadonlySet<string> = new Set(Object.keys(BUILTINS));
 

@@ -59,6 +59,7 @@ import { curseSource as swCurseSource, doctrineAvailable as swDoctrineAvailable 
 import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
 import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
 import { fightMoveEnv } from '../../../src/phases/fight/preview.ts';
+import { getMoveType } from '../../../src/rules/movetypes/registry.ts';
 import * as CustodesDet from '../../../src/codex/custodes/detachments.ts';
 import * as CustodesEnh from '../../../src/codex/custodes/enhancements.ts';
 import { UnsupportedScript } from './gdscript.ts';
@@ -767,6 +768,20 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   },
   // ConsolidationMove.new().select_mode(unit_id, board, context) (AI3): the 12.08 mode pick (src/rules/movetypes/fight-moves.ts)
   // over the Fight phase's move env (engagement deps); the result as the Dictionary Godot returns.
+  // (Z5) MoveTypes.get_type(id) (MoveTypes.gd:15, src/rules/movetypes/registry.ts): the move type's select_mode(unit_id,
+  // board, context) over the move environment the phases use (fightMoveEnv: GameState-reading, as Godot's move types).
+  'res://scripts/rules/movetypes/MoveTypes.gd': {
+    methods: new Set(['get_type']),
+    make: (run) => hostOf('MoveTypes.gd', {
+      get_type: (id: string) => {
+        const mt = getMoveType(String(id));
+        if (mt === null) return null;
+        return hostOf(`MoveType(${String(id)})`, {
+          select_mode: (uid: string, board?: Dict, context?: Dict) => ({ ...mt.selectMode(fightMoveEnv(run.ctx, run.state as State), String(uid), (board ?? run.state) as Dict, context ?? {}) }),
+        });
+      },
+    }),
+  },
   'res://scripts/rules/movetypes/ConsolidationMove.gd': {
     methods: new Set(['new']),
     make: (run) => hostOf('ConsolidationMove.gd', {

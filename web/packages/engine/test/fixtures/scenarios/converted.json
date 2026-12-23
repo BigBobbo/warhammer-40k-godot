@@ -768,7 +768,7 @@
   "cut": {
    "index": 1,
    "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager, node, GameStateData), mutates"
+   "why": "UI script (reaches node, GameStateData), mutates"
   }
  },
  {
@@ -788,7 +788,7 @@
   "cut": {
    "index": 1,
    "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager, node), mutates"
+   "why": "UI script (reaches node), mutates"
   }
  },
  {
@@ -3254,9 +3254,20 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 4,
-  "dropped": [],
+  "keptSteps": 6,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -3286,12 +3297,19 @@
     "equals": 11,
     "multiline": true,
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "index": 8,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -18207,21 +18225,10 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "converted",
-  "keptSteps": 31,
-  "asserts": 4,
-  "dropped": [
-   {
-    "index": 12,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
-   },
-   {
-    "index": 33,
-    "act": "execute_script",
-    "why": "UI script (reaches main)"
-   }
-  ],
+  "status": "prefix",
+  "keptSteps": 3,
+  "asserts": 1,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -18238,167 +18245,13 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
-   },
-   {
-    "act": "execute_script",
-    "multiline": true,
-    "comment": "setup privileges (see description): the C3 Caladius joins P2",
-    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Grav-Assault Force\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar txt := StateSerializer._decompress_json(FileAccess.get_file_as_string(\"res://tests/saves/cus11e_c3_custodes_active.w40ksave\"))\nvar save = JSON.parse_string(txt)\nvar gs = save.get(\"game_state\", save)\nvar cal: Dictionary = gs[\"units\"][\"U_CALADIUS_GRAV-TANK_E\"].duplicate(true)\ncal[\"owner\"] = 2\ncal[\"flags\"] = {}\ncal[\"models\"][0][\"position\"] = {\"x\": 320.0, \"y\": 1800.0}\nGameState.state.units[\"U_CALADIUS_GRAV-TANK_E\"] = cal\ntree.current_scene._recreate_unit_visuals()\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nreturn \"%d %d\" % [D.invuln_save(cal, false), D.invuln_save(cal, true)]",
-    "equals": "4 0",
-    "_i": 3
-   },
-   {
-    "act": "execute_script",
-    "script": "RulesEngine.set_test_seed(42)",
-    "_i": 4
-   },
-   {
-    "act": "click_unit_board",
-    "_i": 5,
-    "unit_id": "U_MEK_GUNZ_A",
-    "ctrl": false,
-    "shift": false
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.7,
-    "_i": 6
-   },
-   {
-    "act": "decline_pending_window",
-    "_i": 7,
-    "node": "/root/StratagemDialog/Content/DeclineButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.5,
-    "_i": 8
-   },
-   {
-    "act": "decline_pending_window",
-    "_i": 9,
-    "node": "/root/StratagemDialog/Content/DeclineButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.5,
-    "_i": 10
-   },
-   {
-    "act": "execute_script",
-    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
-    "equals": "U_MEK_GUNZ_A",
-    "_i": 11
-   },
-   {
-    "act": "quick_assign",
-    "_i": 13,
-    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CALADIUS_GRAV-TANK_E"
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.5,
-    "_i": 14
-   },
-   {
-    "act": "confirm_targets_button",
-    "_i": 15,
-    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.8,
-    "_i": 16
-   },
-   {
-    "act": "decline_pending_window",
-    "_i": 17,
-    "node": "/root/StratagemDialog/Content/DeclineButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.6,
-    "_i": 18
-   },
-   {
-    "act": "decline_pending_window",
-    "_i": 19,
-    "node": "/root/StratagemDialog/Content/DeclineButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.6,
-    "_i": 20
-   },
-   {
-    "act": "shooting_dock_fast",
-    "_i": 21,
-    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 1.5,
-    "_i": 22
-   },
-   {
-    "act": "saves_done",
-    "_i": 23,
-    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.8,
-    "_i": 24
-   },
-   {
-    "act": "shooting_dock_fast",
-    "_i": 25,
-    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 1,
-    "_i": 26
-   },
-   {
-    "act": "saves_done",
-    "_i": 27,
-    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
-    "optional": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.8,
-    "_i": 28
-   },
-   {
-    "act": "execute_script",
-    "multiline": true,
-    "comment": "the Smasha Gun (AP-3) save block rolled against the 4+ invulnerable save, not the 5+ armour",
-    "script": "var ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")).begins_with(\"save\"):\n\t\tprint(\"[cus11e flare] save block: threshold=\", d.get(\"threshold\", \"\"), \" invuln=\", d.get(\"using_invuln\", false), \" ap=\", d.get(\"ap\", 0))\n\t\tif bool(d.get(\"using_invuln\", false)) and str(d.get(\"threshold\", \"\")) == \"4+\":\n\t\t\treturn true\nreturn false",
-    "equals": true,
-    "_i": 29
-   },
-   {
-    "act": "game_log_tab",
-    "_i": 31,
-    "tab": "dice",
-    "returns": true,
-    "equals": true
-   },
-   {
-    "act": "wait_seconds",
-    "seconds": 0.4,
-    "_i": 32
    }
-  ]
+  ],
+  "cut": {
+   "index": 3,
+   "act": "execute_script",
+   "why": "UI script (reaches StateSerializer, FileAccess, tree, load), mutates"
+  }
  },
  {
   "id": "cus11e_det_guardians_of_the_throne",
@@ -32557,7 +32410,7 @@
   "cut": {
    "index": 10,
    "act": "execute_script",
-   "why": "UI script (reaches ToastManager, is_instance_valid, InputDeviceManager, tree), mutates"
+   "why": "UI script (reaches ToastManager, is_instance_valid, tree), mutates"
   }
  },
  {
@@ -33249,10 +33102,26 @@
    "disable_ai": true
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 14,
+  "asserts": 8,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches GameStateData)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -33270,13 +33139,73 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_units_requiring_selection(1).size() > 0",
+    "equals": true,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_TELEMON_HEAVY_DREADNOUGHT_I\"].get(\"flags\", {}).get(\"remained_stationary\", false)",
+    "equals": false,
+    "_i": 5
+   },
+   {
+    "act": "phase_action",
+    "_i": 6,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "phase_end_read",
+    "_i": 8,
+    "dialog": "confirm",
+    "form": "open",
+    "equals": true
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 11,
+    "guarded": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 12
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 8,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_TELEMON_HEAVY_DREADNOUGHT_I\"].flags.get(\"moved_max_inches\", -1.0)",
+    "equals": 0,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var touched = 0\nfor uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 2 and u.get(\"flags\", {}).get(\"remained_stationary\", false):\n\t\ttouched += 1\nreturn touched",
+    "equals": 0,
+    "_i": 17
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
-  }
+  ]
  },
  {
   "id": "engaged_vehicle_confirm_split_11e",
@@ -35742,8 +35671,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
+  "keptSteps": 5,
+  "asserts": 4,
   "dropped": [],
   "steps": [
    {
@@ -35768,12 +35697,19 @@
     "equals": 11,
     "multiline": true,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 5,
    "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "why": "UI script (reaches AIPlayer), mutates"
   }
  },
  {
@@ -35781,54 +35717,6 @@
   "file": "fire_overwatch_decline_11e.json",
   "fixture": "ork11e_orks_reactive",
   "totalSteps": 28,
-  "options": {
-   "fixture": "ork11e_orks_reactive",
-   "rng_seed": 42,
-   "transition_to_phase": 7,
-   "disable_ai": true,
-   "edition": 11
-  },
-  "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
-  "dropped": [],
-  "steps": [
-   {
-    "act": "wait_seconds",
-    "seconds": 1,
-    "_i": 0
-   },
-   {
-    "act": "expect_phase",
-    "equals": 7,
-    "_i": 1
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.active_player",
-    "equals": 1,
-    "_i": 2
-   },
-   {
-    "act": "execute_script",
-    "script": "return GameConstants.edition",
-    "equals": 11,
-    "multiline": true,
-    "_i": 3
-   }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
-  }
- },
- {
-  "id": "fire_overwatch_end_of_movement_11e",
-  "file": "fire_overwatch_end_of_movement_11e.json",
-  "fixture": "ork11e_orks_reactive",
-  "totalSteps": 78,
   "options": {
    "fixture": "ork11e_orks_reactive",
    "rng_seed": 42,
@@ -35859,6 +35747,72 @@
     "_i": 2
    },
    {
+    "act": "execute_script",
+    "script": "return GameConstants.edition",
+    "equals": 11,
+    "multiline": true,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 4
+   }
+  ],
+  "cut": {
+   "index": 5,
+   "act": "click_node",
+   "why": "click_node"
+  }
+ },
+ {
+  "id": "fire_overwatch_end_of_movement_11e",
+  "file": "fire_overwatch_end_of_movement_11e.json",
+  "fixture": "ork11e_orks_reactive",
+  "totalSteps": 78,
+  "options": {
+   "fixture": "ork11e_orks_reactive",
+   "rng_seed": 42,
+   "transition_to_phase": 7,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "prefix",
+  "keptSteps": 6,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 0
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 2
+   },
+   {
     "act": "expect_state",
     "path": "meta.battle_round",
     "equals": 2,
@@ -35870,12 +35824,19 @@
     "equals": 11,
     "multiline": true,
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "index": 8,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -35892,9 +35853,20 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
-  "dropped": [],
+  "keptSteps": 6,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 6,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -35918,12 +35890,30 @@
     "equals": 11,
     "multiline": true,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var rows = StratagemManager.get_fire_overwatch_offer_targets_11e(2)\nvar ids = []\nfor r in rows:\n\tids.append(str(r.unit_id))\nids.sort()\nreturn ids",
+    "equals": [
+     "U_FLASH_GITZ_A",
+     "U_TANKBUSTAS_A"
+    ],
+    "comment": "a REAL offer exists: the Ork player has FIRE OVERWATCH rows",
+    "_i": 7
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 8,
    "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "why": "UI script (GDScript outside the subset: expected ')', got 'for'), not parseable"
   }
  },
  {
@@ -89124,18 +89114,13 @@
   },
   "phase": 13,
   "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "keptSteps": 3,
+  "asserts": 2,
   "dropped": [
    {
     "index": 2,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
-   },
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches InputDeviceManager)"
    }
   ],
   "steps": [
@@ -89149,6 +89134,12 @@
     "path": "meta.phase",
     "equals": 13,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 3
    }
   ],
   "cut": {
@@ -90531,9 +90522,30 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 7,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 3,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -90545,12 +90557,42 @@
     "path": "meta.phase",
     "equals": 7,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 2
+   },
+   {
+    "act": "phase_action",
+    "_i": 4,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 5
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 7,
+    "_i": 6
+   },
+   {
+    "act": "phase_end_read",
+    "_i": 7,
+    "dialog": "confirm",
+    "form": "open",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 12,
    "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -91315,9 +91357,30 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 6,
-  "dropped": [],
+  "keptSteps": 17,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -91366,12 +91429,64 @@
     "equals": 11,
     "multiline": true,
     "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 8
+   },
+   {
+    "act": "phase_action",
+    "_i": 10,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 11
+   },
+   {
+    "act": "phase_end_read",
+    "_i": 12,
+    "dialog": "confirm",
+    "form": "open",
+    "equals": true
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 13,
+    "guarded": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "comment": "the phase waits for the Rapid Ingress decision",
+    "_i": 15
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "_awaiting_rapid_ingress",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "_rapid_ingress_player",
+    "equals": 1,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 8,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "index": 22,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -91388,9 +91503,25 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 6,
-  "dropped": [],
+  "keptSteps": 18,
+  "asserts": 11,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -91439,12 +91570,71 @@
     "equals": 11,
     "multiline": true,
     "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "InputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn InputDeviceManager.is_pad_active()",
+    "equals": false,
+    "_i": 8
+   },
+   {
+    "act": "phase_action",
+    "_i": 10,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 11
+   },
+   {
+    "act": "phase_end_read",
+    "_i": 12,
+    "dialog": "confirm",
+    "form": "open",
+    "equals": true
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 13,
+    "guarded": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "comment": "the phase waits for the Rapid Ingress decision",
+    "_i": 15
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "_awaiting_rapid_ingress",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "_rapid_ingress_player",
+    "equals": 1,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "StratagemManager.get_fire_overwatch_offer_targets_11e(1).size()",
+    "equals": 0,
+    "comment": "P1 has no FIRE OVERWATCH row here (no unit within 24\" of an enemy) — so no FO prompt can follow",
+    "_i": 21
    }
   ],
   "cut": {
-   "index": 8,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "index": 22,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -95120,9 +95310,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 13,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 17,
+  "asserts": 9,
   "dropped": [
    {
     "index": 1,
@@ -95136,6 +95326,11 @@
    },
    {
     "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -95214,13 +95409,45 @@
     "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_INTERCESSOR_SQUAD_A\")",
     "equals": true,
     "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "var mt = load(\"res://scripts/rules/movetypes/MoveTypes.gd\")\nreturn str(mt.get_type(\"disembark\").select_mode(\"U_INTERCESSOR_SQUAD_A\", GameState.state).mode)",
+    "comment": "an assault disembark move",
+    "equals": "assault",
+    "multiline": true,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar pod = GameState.get_unit(\"U_DROP_POD_A\").models[0].position\nvar c := Vector2(float(pod.x), float(pod.y)) / 40.0\nvar n: int = GameState.get_unit(\"U_INTERCESSOR_SQUAD_A\").models.size()\nvar pos := []\nfor i in range(n):\n\tvar a := PI + PI * float(i) / float(maxi(1, n - 1))\n\tvar p := c + Vector2(cos(a), sin(a)) * 2.3\n\tpos.append([p.x * 40.0, p.y * 40.0])\nvar boyz = GameState.get_unit(\"U_BOYZ_B\")\nvar saved := []\nfor i in range(boyz.models.size()):\n\tsaved.append(boyz.models[i].position)\n\tboyz.models[i].position = {\"x\": (c.x - 6.0 + (i % 10) * 1.3) * 40.0, \"y\": (c.y - 9.0 - (i / 10) * 1.3) * 40.0}\nvar v: Dictionary = ph._validate_confirm_disembark({\"type\": \"CONFIRM_DISEMBARK\", \"actor_unit_id\": \"U_INTERCESSOR_SQUAD_A\", \"player\": 1, \"payload\": {\"positions\": pos}})\nfor i in range(boyz.models.size()):\n\tboyz.models[i].position = saved[i]\nvar v2: Dictionary = ph._validate_confirm_disembark({\"type\": \"CONFIRM_DISEMBARK\", \"actor_unit_id\": \"U_INTERCESSOR_SQUAD_A\", \"player\": 1, \"payload\": {\"positions\": pos}})\nprint(\"[sm11e-m4a] drop pod near-enemy disembark: \", v, \" | Boyz back far away: \", v2)\nreturn str(v.get(\"errors\", [])).contains(\"more than 8\") and bool(v2.get(\"valid\", false))",
+    "comment": "setup privilege: the Boyz are moved ~6\" from the set-up ring for this check only (restored after); the same set-up is refused within 8\" (Drop Pod Assault) and valid once the Boyz are back",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "event_log_count",
+    "_i": 21,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Drop Pod Assault: the units embarked within",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4a] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 22
    }
-  ],
-  "cut": {
-   "index": 17,
-   "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_evade_and_survive",
@@ -95802,9 +96029,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 47,
-  "asserts": 14,
+  "status": "converted",
+  "keptSteps": 50,
+  "asserts": 16,
   "dropped": [
    {
     "index": 3,
@@ -95858,6 +96085,11 @@
    },
    {
     "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 63,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -96145,13 +96377,37 @@
     "comment": "the Terminators may disembark although the Land Raider moved",
     "equals": true,
     "_i": 61
+   },
+   {
+    "act": "execute_script",
+    "script": "var mt = load(\"res://scripts/rules/movetypes/MoveTypes.gd\")\nreturn str(mt.get_type(\"disembark\").select_mode(\"U_TERMINATOR_SQUAD_A\", GameState.state).mode)",
+    "comment": "an ASSAULT DISEMBARK MOVE (18.06)",
+    "equals": "assault",
+    "multiline": true,
+    "_i": 62
+   },
+   {
+    "act": "event_log_count",
+    "_i": 64,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Assault Ramp: units embarked within",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean debug log: no ERROR line was written during the scenario",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_real_log_file_path(), FileAccess.READ)\nvar n := 0\nwhile f != null and not f.eof_reached():\n\tvar l := f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tprint(\"[sm11e-m4a] debug-log ERROR: \", l)\nreturn n",
+    "equals": 0,
+    "_i": 66
    }
-  ],
-  "cut": {
-   "index": 62,
-   "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
-  }
+  ]
  },
  {
   "id": "sm11e_ab_a_parabolic_jetleap",
@@ -96574,8 +96830,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
+  "keptSteps": 6,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -96593,12 +96849,30 @@
     "path": "meta.active_player",
     "equals": 2,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "SettingsService.set(\"auto_allocate_wounds\", true)\nInputDeviceManager.input_mode = InputDeviceManager.InputMode.KBM\nreturn true",
+    "equals": true,
+    "_i": 3
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 4,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches InputDeviceManager), mutates"
+   "index": 6,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/HUD_Bottom/HBoxContainer/AutoDeclineOverwatch"
   }
  },
  {
@@ -101101,8 +101375,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 3,
+  "keptSteps": 41,
+  "asserts": 11,
   "dropped": [
    {
     "index": 1,
@@ -101133,6 +101407,31 @@
     "index": 11,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 48,
+    "act": "execute_script",
+    "why": "known UI script: camera framing (view transform only): no engine effect"
    }
   ],
   "steps": [
@@ -101180,12 +101479,222 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 12
+   },
+   {
+    "act": "sw_doctrine_button",
+    "_i": 14,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_assault"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 15
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrine",
+    "equals": "assault",
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrines_used.assault",
+    "equals": 1,
+    "_i": 17
+   },
+   {
+    "act": "event_log_count",
+    "_i": 20,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Assault Doctrine active",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "command_end_button",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 30
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return GameState.get_current_phase() == 7",
+    "equals": true,
+    "timeout_s": 8,
+    "poll_s": 0.5,
+    "_i": 31
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 33
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nreturn true",
+    "comment": "setup privilege: P2 at 0 CP (no Ork reactions — not under test), auto wound allocation",
+    "equals": true,
+    "_i": 36
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_ADVANCE",
+     "actor_unit_id": "U_INTERCESSOR_SQUAD_A",
+     "player": 1
+    },
+    "comment": "the movement panel's Advance",
+    "_i": 37
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "keep_roll",
+    "_i": 40,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.settle()",
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.move(\"U_INTERCESSOR_SQUAD_A\", 0.0, -3.0)",
+    "comment": "the advance move (drag + Confirm Move)",
+    "equals": true,
+    "_i": 43
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 44
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 45,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 46
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_INTERCESSOR_SQUAD_A.flags.advanced",
+    "equals": true,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "PhaseManager.transition_to_phase(9)\nreturn int(GameState.get_current_phase())",
+    "comment": "setup privilege: straight to the Charge phase",
+    "equals": 9,
+    "_i": 50
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 51
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 53
+   },
+   {
+    "act": "charge_panel",
+    "_i": 54,
+    "op": "read_units",
+    "find": "U_INTERCESSOR_SQUAD_A",
+    "bool": false,
+    "expect_min": 0
    }
   ],
   "cut": {
-   "index": 14,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 55,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -102709,9 +103218,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 6,
   "dropped": [
    {
     "index": 1,
@@ -102740,6 +103249,31 @@
    },
    {
     "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 25,
+    "act": "click_if_visible",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 32,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
    }
@@ -102793,13 +103327,90 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 14
+   },
+   {
+    "act": "sw_doctrine_button",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_assault"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrine",
+    "equals": "assault",
+    "_i": 18
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrines_used.assault",
+    "equals": 2,
+    "_i": 19
+   },
+   {
+    "act": "event_log_count",
+    "_i": 20,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Codex Discipline",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state.factions[\"1\"][\"sw11e_doctrine_decided_round\"] = 0\nPhaseManager.transition_to_phase(6)\nreturn int(GameState.state.factions[\"1\"][\"sw11e_doctrines_used\"][\"assault\"])",
+    "comment": "setup privilege: a later Command phase (the decision marker cleared, the panel rebuilt)",
+    "equals": 2,
+    "_i": 23
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 24
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 26
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_log_file_path(), FileAccess.READ)\nif f == null:\n\treturn -1\nvar n = 0\nvar bad = []\nwhile not f.eof_reached():\n\tvar l = f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tbad.append(l)\nprint(\"[sm11e log] \", DebugLogger.get_real_log_file_path(), \" ERROR lines = \", n, \" \", bad.slice(0, 3))\nreturn n",
+    "comment": "clean log: no ERROR line in this session's debug log",
+    "equals": 0,
+    "_i": 35
    }
-  ],
-  "cut": {
-   "index": 16,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_det_codex_fire_patterns",
@@ -103691,14 +104302,19 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 30,
+  "asserts": 10,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "known UI script: camera framing (view transform only): no engine effect"
    }
   ],
   "steps": [
@@ -103724,13 +104340,176 @@
     "comment": "setup privilege: the Repulsor has lost 3 wounds",
     "expect_min": 1,
     "_i": 4
+   },
+   {
+    "act": "sw_doctrine_button",
+    "_i": 5,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_skip"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 6
+   },
+   {
+    "act": "command_end_button",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 8
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 9,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 11,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 12
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return GameState.get_current_phase() == 7",
+    "equals": true,
+    "timeout_s": 8,
+    "poll_s": 0.5,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var m = GameState.state.units[\"U_REPULSOR_A\"].models[0]\nreturn int(m.wounds) - int(m.current_wounds)",
+    "comment": "Redoubtable Machine Spirit healed 1 wound (3 lost -> 2)",
+    "equals": 2,
+    "_i": 14
+   },
+   {
+    "act": "event_log_count",
+    "_i": 15,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Redoubtable Machine Spirit",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nreturn true",
+    "comment": "setup privilege: P2 at 0 CP (no Ork reactions — not under test), auto wound allocation",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "PhaseManager.transition_to_phase(8)\nreturn int(GameState.get_current_phase())",
+    "comment": "setup privilege: straight to the Shooting phase",
+    "equals": 8,
+    "_i": 20
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 21
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 22,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.shoot(1, \"U_IMPULSOR_A\", \"U_GRETCHIN_C\", \"storm\", 11)",
+    "comment": "the Impulsor shoots the Gretchin (the shooting panel's SHOOT)",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "integration: the detachment's WP-M3a stratagems now open unit_selected_to_shoot first — declined (not under test); the held action then applies",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nif ph.has_pending_stratagem_window() and str(ph.get_pending_stratagem_window().get(\"window_id\", \"\")) == \"unit_selected_to_shoot\":\n\tvar w = ph.get_pending_stratagem_window()\n\tph.execute_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": int(w.get(\"player\", 1)), \"window_id\": \"unit_selected_to_shoot\"})\nreturn true",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nvar found = false\nfor b in H.phase().dice_log:\n\tif typeof(b) == TYPE_DICTIONARY:\n\t\tvar t = JSON.stringify(b)\n\t\tif t.contains(\"Ironstorm Auto-targeters\"):\n\t\t\tprint(\"[sm11e scen] ironstorm block: \", t.substr(0, 500))\n\t\t\tfound = true\nreturn found",
+    "comment": "a hit / wound die re-rolled by Ironstorm Auto-targeters (named in the dice log)",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.settle()",
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_log_file_path(), FileAccess.READ)\nif f == null:\n\treturn -1\nvar n = 0\nvar bad = []\nwhile not f.eof_reached():\n\tvar l = f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tbad.append(l)\nprint(\"[sm11e log] \", DebugLogger.get_real_log_file_path(), \" ERROR lines = \", n, \" \", bad.slice(0, 3))\nreturn n",
+    "comment": "clean log: no ERROR line in this session's debug log",
+    "equals": 0,
+    "_i": 33
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_det_shadow_masters",
@@ -106758,14 +107537,19 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 8,
+  "status": "converted",
+  "keptSteps": 17,
   "asserts": 3,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
    }
   ],
   "steps": [
@@ -106814,13 +107598,66 @@
     "script": "var H = load(\"res://tests/helpers/sm11e_m2b_scen.gd\")\nH.frame(34, 40, 1.3)\nreturn true",
     "equals": true,
     "_i": 8
+   },
+   {
+    "act": "command_end_button",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 10
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 11,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 12
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 13,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 14
+   },
+   {
+    "act": "keep_roll",
+    "_i": 15,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "event_log_count",
+    "_i": 17,
+    "mode": "all",
+    "clauses": [
+     {
+      "needle": "Tempered in Battle",
+      "min": 1
+     }
+    ],
+    "wait": true,
+    "timeout_s": 8,
+    "poll_s": 0.5,
+    "equals": true
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sm11e_for_the_emperor",
@@ -117676,8 +118513,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
+  "keptSteps": 36,
+  "asserts": 11,
   "dropped": [
    {
     "index": 1,
@@ -117708,6 +118545,31 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -117736,12 +118598,202 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 10
+   },
+   {
+    "act": "sw_doctrine_button",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_assault"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrine",
+    "equals": "assault",
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrines_used.assault",
+    "equals": 1,
+    "_i": 15
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 21
+   },
+   {
+    "act": "command_end_button",
+    "_i": 23,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 24
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 26
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return GameState.get_current_phase() == 7",
+    "equals": true,
+    "timeout_s": 8,
+    "poll_s": 0.5,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state.players[\"2\"][\"cp\"] = 0\nreturn true",
+    "equals": true,
+    "comment": "setup privilege: P2 0 CP (no Fire Overwatch / reactions, not under test)",
+    "_i": 31
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_ADVANCE",
+     "actor_unit_id": "U_GREY_HUNTERS_A",
+     "player": 1
+    },
+    "comment": "the movement panel's Advance",
+    "_i": 32
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 34
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "keep_roll",
+    "_i": 36,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.settle()",
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the advance roll carries Encircling Jaws +1 (Master of Wolves, assault doctrine)",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"type\", \"\")) == \"Encircling Jaws\":\n\t\tprint(\"[sw11e scen] \", d)\n\t\treturn true\nreturn false",
+    "equals": true,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.move(\"U_GREY_HUNTERS_A\", 0.0, -3.0)",
+    "comment": "the advance move (drag + Confirm Move)",
+    "equals": true,
+    "_i": 40
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GREY_HUNTERS_A.flags.advanced",
+    "equals": true,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privilege: straight to the Charge phase",
+    "script": "PhaseManager.transition_to_phase(9)\nreturn int(GameState.get_current_phase())",
+    "equals": 9,
+    "_i": 45
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 46
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 47,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 48
+   },
+   {
+    "act": "charge_panel",
+    "_i": 49,
+    "op": "read_units",
+    "find": "U_GREY_HUNTERS_A",
+    "bool": false,
+    "expect_min": 0
    }
   ],
   "cut": {
-   "index": 12,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 50,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -119319,14 +120371,59 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 6,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 7,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -119344,13 +120441,189 @@
     "act": "expect_phase",
     "equals": 6,
     "_i": 3
+   },
+   {
+    "act": "sw_doctrine_button",
+    "_i": 4,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_tactical"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 5
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_doctrine",
+    "equals": "tactical",
+    "_i": 6
+   },
+   {
+    "act": "sw_howling_button",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eHowlingOnslaughtButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 10
+   },
+   {
+    "act": "expect_state",
+    "path": "factions.1.sw11e_howling_onslaught_used",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "event_log_count",
+    "_i": 14,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Howling Onslaught",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges: CP 0, auto wound allocation, straight to the Fight phase",
+    "script": "GameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nPhaseManager.transition_to_phase(10)\nreturn int(GameState.get_current_phase())",
+    "equals": 10,
+    "_i": 19
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 20
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 21,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 22
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 23,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 24
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 26,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 27
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 28,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 29
+   },
+   {
+    "act": "select_fighter",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BLOOD_CLAWS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 34
+   },
+   {
+    "act": "aad_all",
+    "_i": 36,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 37,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 38
+   },
+   {
+    "act": "fight_dock",
+    "_i": 39,
+    "op": "click_through",
+    "max": 16
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Blood Claws' melee hit rolls carry [SUSTAINED HITS 1] (Ferocious Strike)",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar found := false\nfor d in ph.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\tprint(\"[sw11e ferocious] hit_roll_melee: weapon=\", d.get(\"weapon\", \"\"), \" sustained=\", d.get(\"sustained_hits_value\", 0))\n\t\tif int(d.get(\"sustained_hits_value\", 0)) >= 1:\n\t\t\tfound = true\nreturn found",
+    "equals": true,
+    "_i": 41
+   },
+   {
+    "act": "game_log_tab",
+    "_i": 43,
+    "tab": "dice",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean log: no ERROR line in this session's debug log",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_log_file_path(), FileAccess.READ)\nif f == null:\n\treturn -1\nvar n = 0\nvar bad = []\nwhile not f.eof_reached():\n\tvar l = f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tbad.append(l)\nprint(\"[sw11e log] \", DebugLogger.get_real_log_file_path(), \" ERROR lines = \", n, \" \", bad.slice(0, 3))\nreturn n",
+    "equals": 0,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sw11e_enh_grimnars_mark",
