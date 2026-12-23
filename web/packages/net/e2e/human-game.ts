@@ -141,7 +141,7 @@ const attr = async (seat: number, n: string): Promise<string> => (await pages[se
 const shot = (name: string, seats = [1, 2]): Promise<unknown> => Promise.all(seats.map((s) => pages[s].screenshot({ path: join(out, `human-p${s}-${name}.png`), fullPage: true })));
 const stats = { clicks: 0, assisted: 0, refused: 0, clickFails: 0, byKind: {} as { [k: string]: number }, trace: [] as string[] };
 /** --active: decisions asked, performed through the board, and the board gaps (kind -> first repro) */
-const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', repeat: 0, lastSig: '', loops: new Map<string, string>() };
+const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', loops: new Map<string, string>() };
 /** Room decision kinds the AI driver answers with a reactive handler (driver/reactive.ts reactiveHandlerFor). */
 const REACTIVE_KINDS = new Set(['reactive_stratagem', 'fire_overwatch', 'rapid_ingress', 'counter_offensive', 'epic_challenge', 'ability_reroll', 'command_reroll']);
 /** The room's active (uncompleted) move of the unit (phase_state.movement.active_moves). */
@@ -369,7 +369,11 @@ try {
       if (begun !== null) act.begun = null;
       // an open room decision of the human's: the AI's own reactive handler answers it (AIPlayer's signal handlers)
       const mine = room.openDecisions().find((x) => x.player === H && REACTIVE_KINDS.has(x.kind));
-      let d = begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : null;
+      // a Rapid Ingress the human USEd for the AI: its set-up, as the AI planned it (AIPlayer routes it right after USE)
+      const riUnit = String(((room.state.phase_state?.movement as Dict | undefined)?._rapid_ingress_unit_id as string | undefined) ?? '');
+      const riPlace = act.riPlace !== null && riUnit !== '' && riUnit === String(act.riPlace.unit_id ?? '') ? act.riPlace : null;
+      if (riUnit === '') act.riPlace = null;
+      let d = riPlace !== null ? { actions: [riPlace], outcome: 'rapid ingress set-up' } : begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : null;
       if (d === null || d.actions.length === 0) d = policy.decide(room.state, room.ctx.seeds.snapshot());
       act.asked += 1;
       const a0 = d.actions[0];
@@ -442,6 +446,7 @@ try {
             act.performed += 1;
             act.byType[String(a0.type)] = (act.byType[String(a0.type)] ?? 0) + 1;
             stats.clicks += 1;
+            if (String(a0.type) === 'USE_RAPID_INGRESS') act.riPlace = (d.actions.find((x) => x.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') as typeof act.riPlace) ?? null;
             if (/^BEGIN_(ADVANCE|FALL_BACK)$/.test(String(a0.type))) {
               act.begun = a0 as { [k: string]: unknown; actor_unit_id?: unknown };
               act.begunPhase = `${room.state.meta?.battle_round}:${room.state.meta?.phase}`;

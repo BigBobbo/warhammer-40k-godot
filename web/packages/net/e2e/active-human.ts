@@ -266,24 +266,52 @@ function meanShift(state: StateView, unitId: string, dest: Map<string, { x: numb
 }
 
 /** Set the unit up from reserves / deployment near board px `c`: the board's Place button, then pointer moves until the placement ghost is legal, then a click. */
-async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<boolean> {
-  if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return false;
+async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<{ ok: boolean; why: string }> {
+  if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return { ok: false, why: `no Place / select button for ${unitId}` };
   const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
-  if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return false;
+  if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return { ok: false, why: `the board did not enter placing for ${unitId} (placing "${placing}")` };
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const R = 40; // px per inch
   const spots: Array<[number, number]> = [[0, 0]];
   for (const r of [0.5, 1, 1.5, 2, 3, 4, 6]) for (let k = 0; k < 8; k++) spots.push([Math.cos((k * Math.PI) / 4) * r * R, Math.sin((k * Math.PI) / 4) * r * R]);
+  let why = '';
   for (const [ox, oy] of spots) {
     const p = await screenAt(page, c.x + ox, c.y + oy);
     await page.mouse.move(p.x, p.y, { steps: 3 });
-    if ((await ghostVerdict(page, 'g.ghost.placement', 1200)) === 'true') {
+    const v = await ghostVerdict(page, 'g.ghost.placement', 1200);
+    if (v === 'true') {
       await press(page, p);
-      return true;
+      return { ok: true, why: '' };
+    }
+    if (why === '') why = `at the AI's spot: ghost ${v === '' ? 'not judged' : 'illegal'}${String(await page.locator('g.ghost.placement .ghost-reason').first().getAttribute('data-reason').catch(() => null) ?? '').replace(/^(.)/, ' — $1')}`;
+  }
+  // nothing legal near the AI's spot (it may use rules the board does not offer, e.g. Deep Strike for a unit in Strategic
+  // Reserves): a player sets the unit up wherever the board's placement allows — the legal spot nearest the AI's, found
+  // with the board's own placement preview (BoardUI.placementVerdict), then clicked
+  const spot = await page.evaluate(([cx, cy]: [number, number]) => {
+    const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } } } }).__human.ui;
+    let best: { x: number; y: number; d: number } | null = null;
+    for (let y = 20; y < 2400; y += 40) for (let x = 20; x < 1760; x += 40) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (best !== null && d >= best.d) continue;
+      try {
+        if (ui.placementVerdict(x, y).valid) best = { x, y, d };
+      } catch {
+        // a spot the preview cannot judge
+      }
+    }
+    return best;
+  }, [c.x, c.y] as [number, number]);
+  if (spot !== null) {
+    const p = await screenAt(page, spot.x, spot.y);
+    await page.mouse.move(p.x, p.y, { steps: 3 });
+    if ((await ghostVerdict(page, 'g.ghost.placement', 1500)) === 'true') {
+      await press(page, p);
+      return { ok: true, why: `${why}; set up instead at the nearest legal spot, ${(spot.d / 40).toFixed(1)}" away` };
     }
   }
   await clickSel(page, 'button[data-ui="cancel-place"]');
-  return false;
+  return { ok: false, why };
 }
 
 export interface Performed {
@@ -347,8 +375,11 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const p = a.payload ?? {};
     const c = centroid((a.model_positions ?? p.model_positions ?? p.positions ?? a.positions ?? []) as unknown[]);
     if (!c) return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}` };
-    if (await placeNear(page, unit, c)) return { done: true, what: `place ${unit} at (${(c.x / 40).toFixed(1)}", ${(c.y / 40).toFixed(1)}")` };
-    return { done: false, what: `place ${unit}`, gap: `placement: no legal spot within 6" of the AI's centroid for ${unit}` };
+    const pl = await placeNear(page, unit, c);
+    // set up elsewhere than the AI chose: done, but the AI's own choice was a gap
+    if (pl.ok && pl.why !== '') return { done: true, what: `place ${unit} (${pl.why})`, gap: `placement: the AI's set-up of ${unit} is not one the board offers (${pl.why})` };
+    if (pl.ok) return { done: true, what: `place ${unit} at (${(c.x / 40).toFixed(1)}", ${(c.y / 40).toFixed(1)}")` };
+    return { done: false, what: `place ${unit}`, gap: `placement: no legal spot within 6" of the AI's centroid for ${unit} (${pl.why})` };
   }
 
   // charge: toggle each target, declare
@@ -457,6 +488,15 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     await clickSel(page, `button[data-ui="weapon"][data-weapon="${w}"]:not(.on)`);
     if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${tgt}"]`)) return { done: true, what: `shoot ${unit} ${w} -> ${tgt}` };
     return { done: false, what: type, gap: `shooting: no target button ${tgt} for ${unit}'s ${w}` };
+  }
+
+  // a secondary-mission action instead of shooting: the board offers it in the selected shooter's panel ("Instead of
+  // shooting"), so the unit is selected to shoot first (SELECT_SHOOTER), then its Perform button
+  if (type === 'PERFORM_SECONDARY_ACTION') {
+    await tapUnit(page, unit);
+    if (!(await page.locator(`#shoot-actions button[data-action-type="${type}"]`).count())) await clickSel(page, `button[data-action-type="SELECT_SHOOTER"][data-unit="${unit}"], #actions button[data-action-type="SELECT_SHOOTER"]`);
+    if (await clickSel(page, `#shoot-actions button[data-action-type="${type}"][data-unit="${unit}"], #shoot-actions button[data-action-type="${type}"]`)) return { done: true, what: `${type} ${unit}` };
+    return { done: false, what: type, gap: `secondary-action: no Perform button in ${unit}'s shooting panel` };
   }
 
   // a stratagem window (the board's window panel: Use <stratagem> [on a target] / Decline)
