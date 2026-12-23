@@ -1,7 +1,7 @@
 {
  "format": "w40k-replay-batch-manifest",
  "version": 1,
- "description": "Coverage bundles (session R1, for Y5): batch-matrix.json rows g70-g77, exporter 2.1.0. g70-g73 (milestone y5_formations_firing_deck) start at FORMATIONS (make_formations_fixture.py) with the Orks Battlewagon list (Firing Deck 11) vs Custodes; g74-g77 (ovc_whatif) are more Orks-vs-Custodes games. committed=true files are in this directory; the others are generated artefacts: regenerate with the command below from the listed Godot commit, then check sha256. The other bundles in this directory (g02, g06, g08, g68) are described in README.md.",
+ "description": "Coverage bundles (session R1, for Y5): batch-matrix.json rows g70-g77 and g79/g80, exporter 2.1.0. g70-g73 (milestone y5_formations_firing_deck) start at FORMATIONS (make_formations_fixture.py) with the Orks Battlewagon list (Firing Deck 11) vs Custodes; g74-g77 (ovc_whatif) are more Orks-vs-Custodes games; g79/g80 (purgation_sweep, AI1) put a Null Maiden Vigil Custodes list (Witchseeker Squads) against Orks and use PURGATION SWEEP. committed=true files are in this directory; the others are generated artefacts: regenerate with the command below from the listed Godot commit, then check sha256. The other bundles in this directory (g02, g06, g08, g68) are described in README.md.",
  "regenerate": "export PATH=\"$HOME/bin:$PATH\"; git checkout <git_commit>; godot --headless --path 40k --import; bash 40k/tools/parity/run_batch.sh --jobs=2 --only=<id> --out=<dir>  (bundle: <dir>/<id>.json.gz, written with gzip -9 -n)",
  "bundles": [
   {
@@ -217,6 +217,60 @@
     "--bench-dispositions=reconnaissance,reconnaissance",
     "--bench-layout=reconnaissance_vs_reconnaissance_1",
     "--bench-out=parity/batch_results/g77_cvo_reconnaissance_vs_reconnaissance_1_4077.result.json"
+   ],
+   "rerun": "IDENTICAL (compare_bundles.py)"
+  },
+  {
+   "file": "g79_cvo_take_and_hold_vs_reconnaissance_3_4079.json.gz",
+   "id": "g79_cvo_take_and_hold_vs_reconnaissance_3_4079",
+   "committed": true,
+   "bytes": 744862,
+   "sha256": "7d42405bc13a70c06ccbeaf0875984a00f42a8ab3435a09d110f983033f33e7b",
+   "git_commit": "f58dfab8e664f645f7303077f8ca19c00f4ab69e",
+   "exporter_version": "2.1.0",
+   "actions": 798,
+   "status": "completed",
+   "pairing": "custodes_nmv_vs_orks",
+   "layout": "take_and_hold_vs_reconnaissance_3",
+   "deployment": "search_and_destroy",
+   "milestone": "purgation_sweep",
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=custodes_nmv_orks_2000_predeploy",
+    "--bench-seed=4079",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=take_and_hold,reconnaissance",
+    "--bench-layout=take_and_hold_vs_reconnaissance_3",
+    "--bench-out=parity/batch_results/g79_cvo_take_and_hold_vs_reconnaissance_3_4079.result.json"
+   ],
+   "rerun": "IDENTICAL (compare_bundles.py)"
+  },
+  {
+   "file": "g80_ovc_disruption_vs_priority_assets_2_4080.json.gz",
+   "id": "g80_ovc_disruption_vs_priority_assets_2_4080",
+   "committed": true,
+   "bytes": 685087,
+   "sha256": "fe90733cb36e83beb21efa6b563b8e06355e8476c9f8bf93a19d73d62caddd9a",
+   "git_commit": "f58dfab8e664f645f7303077f8ca19c00f4ab69e",
+   "exporter_version": "2.1.0",
+   "actions": 720,
+   "status": "completed",
+   "pairing": "orks_vs_custodes_nmv",
+   "layout": "disruption_vs_priority_assets_2",
+   "deployment": "tipping_point",
+   "milestone": "purgation_sweep",
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=orks_custodes_nmv_2000_predeploy",
+    "--bench-seed=4080",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=disruption,priority_assets",
+    "--bench-layout=disruption_vs_priority_assets_2",
+    "--bench-out=parity/batch_results/g80_ovc_disruption_vs_priority_assets_2_4080.result.json"
    ],
    "rerun": "IDENTICAL (compare_bundles.py)"
   }

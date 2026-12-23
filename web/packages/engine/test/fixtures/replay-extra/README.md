@@ -36,3 +36,15 @@ Engine mode (a39015a + this tree): all four FORMATIONS games pass FORMATIONS, RO
 DEPLOYMENT; g71/g72 then stop at the first CONFIRM_UNIT_MOVE after a CONFIRM_DISEMBARK
 ("No active move for unit": Godot opens a move for the disembarked unit, the engine does
 not), the rest at the unported `AIPlayer._on_secondary_requires_interaction` (AI4).
+
+## g79, g80: PURGATION SWEEP (Null Maiden Vigil Custodes vs Orks, exporter 2.1.0, from f58dfab8e)
+
+For AI1 (the stratagem cannot be reached by pokes: Godot re-stamps loadouts on load). Custodes =
+`40k/armies/adeptus_custodes.json` as a Null Maiden Vigil army
+(`40k/tools/parity/make_custodes_nmv_army_list.py`, two Witchseeker Squads with [TORRENT] flamers),
+vs Orks `recon_stomps`. Both re-exported IDENTICAL, recorded mode hash-exact, in `MANIFEST.json`.
+
+| bundle | Custodes seat | PURGATION SWEEP (AI window decisions; actions carrying `cus11e_purgation_sweep`) |
+|---|---|---|
+| g79 | P1 | 3 (actions 214, 396, 650) |
+| g80 | P2 | 1 (action 542) |

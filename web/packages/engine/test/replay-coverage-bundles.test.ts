@@ -6,6 +6,8 @@
 //     (make_formations_fixture.py): leader attachments, transport embarkations, reserves,
 //     CONFIRM_FORMATIONS, the ROLL_OFF phase, then deployment; embarked units shoot through
 //     the Firing Deck (units.<transport>.flags.firing_deck_weapons, an unrecorded write).
+//   g79, g80 (milestone purgation_sweep, AI1): Null Maiden Vigil Custodes (two Witchseeker
+//     Squads) vs Orks; the Custodes AI uses PURGATION SWEEP on a Witchseeker [TORRENT] shot.
 //   g74-g77 (milestone ovc_whatif): more Orks-vs-Custodes games (the corpus fixtures);
 //     g74 and g76 are manifest-only (replay-extra/MANIFEST.json, sha256; size).
 // Every committed bundle must match its MANIFEST sha256 and replay hash-exact in recorded
@@ -24,6 +26,7 @@ type Obj = { [key: string]: any };
 const DIR = new URL('./fixtures/replay-extra/', import.meta.url);
 const FORMATIONS = ['g70', 'g71', 'g72', 'g73'];
 const WHATIF = ['g75', 'g77'];
+const PURGATION: { [id: string]: number } = { g79: 3, g80: 1 };
 const MANIFEST_ONLY = ['g74', 'g76'];
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json.gz'));
 const MANIFEST = JSON.parse(readFileSync(new URL('MANIFEST.json', DIR), 'utf8')) as Obj;
@@ -35,7 +38,7 @@ const entry = (id: string): Obj => {
 
 test('replay-extra MANIFEST lists g70-g77, committed exactly where a file is present', () => {
   assert.equal(MANIFEST.format, 'w40k-replay-batch-manifest');
-  for (const id of [...FORMATIONS, ...WHATIF]) assert.equal(entry(id).committed, true, id);
+  for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION)]) assert.equal(entry(id).committed, true, id);
   for (const id of MANIFEST_ONLY) {
     const e = entry(id);
     assert.equal(e.committed, false, id);
@@ -51,7 +54,7 @@ const fileFor = (id: string): string => {
 const load = (file: string): Obj =>
   parseGodotJson(gunzipSync(readFileSync(new URL(file, DIR))).toString('utf8')) as Obj;
 
-for (const id of [...FORMATIONS, ...WHATIF]) {
+for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION)]) {
   test(`coverage bundle ${id}: exporter 2.1.0 from a clean commit, recorded mode hash-exact`, (t) => {
     const file = fileFor(id);
     const e = entry(id);
@@ -86,5 +89,16 @@ for (const id of FORMATIONS) {
     const fd = B.actions.filter((a: Obj) =>
       a.action.type === 'SHOOT' && (a.unrecorded_diffs ?? []).some((d: Obj) => /^units\.[^.]+\.flags\.firing_deck_weapons$/.test(d.path) && d.op === 'set'));
     assert.ok(fd.length > 0, 'at least one SHOOT loans embarked weapons onto a transport (Firing Deck)');
+  });
+}
+
+for (const [id, n] of Object.entries(PURGATION)) {
+  test(`coverage bundle ${id}: the Custodes AI uses PURGATION SWEEP on a Witchseeker Squad ${n} time(s)`, () => {
+    const B = load(fileFor(id));
+    const decisions = (B.ai_window_decisions ?? []).filter((d: Obj) => d.decision?.name === 'PURGATION SWEEP' && d.decision?.use === true && /^U_WITCHSEEKERS_/.test(String(d.decision?.target_unit_id)));
+    assert.equal(decisions.length, n, 'AI window decisions naming PURGATION SWEEP');
+    const shots = B.actions.filter((a: Obj) => a.action.type === 'SHOOT' && JSON.stringify(a).includes('cus11e_purgation_sweep'));
+    assert.ok(shots.length >= n, 'SHOOT actions carrying the Purgation Sweep flag');
+    for (const a of shots) assert.match(String(a.action.actor_unit_id), /^U_WITCHSEEKERS_/, `action ${a.index}: a Witchseeker Squad shoots`);
   });
 }
