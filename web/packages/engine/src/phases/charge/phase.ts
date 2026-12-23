@@ -35,6 +35,7 @@
 
 import type { Change } from '../../core/diff.ts';
 import { owned } from '../../core/diff.ts';
+import { gameLog } from '../../core/game-log.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -173,10 +174,9 @@ function info(r: Run, message: string): void {
   r.ctx.logger.info(message);
 }
 
-/** GameEventLog.add_player_entry(player, text): the player-facing Game Log line, as an event (and logged). */
+/** GameEventLog.add_player_entry(player, text): the player-facing Game Log line (core gameLog: a game_log event), logged as before. */
 function eventLog(r: Run, player: number, text: string): void {
-  r.ctx.logger.info(() => `GameEventLog P${player}: ${text}`);
-  r.tx.emit({ type: 'phase_signal', name: 'game_event_log', data: { player, text } });
+  gameLog(r.ctx, player, text, () => `GameEventLog P${player}: ${text}`);
 }
 
 /** ChargePhase.create_result(success, changes, error, additional_data). */
