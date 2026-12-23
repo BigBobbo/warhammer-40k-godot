@@ -25,7 +25,7 @@ import { gdFormat, str } from '../compat/format.ts';
 import { buildPairContext, buildPairContextPx, lineClear11ePxShared, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
 import { buildAreaGroupMap, registerStableTerrain, categoryOf, modelTerrainKey, modelTerrainPx, obscuredByDense11e, piecesModelWithin, pointInPiecePx, prepPieces } from '../geometry/terrain.ts';
 import type { ModelTerrainPx, PxPiece, TerrainPiece } from '../geometry/terrain.ts';
-import type { GeomModel } from '../geometry/bases.ts';
+import type { GeomModel, Shape } from '../geometry/bases.ts';
 import type { PairContext11e } from '../geometry/los.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { toPx } from '../compat/f32.ts';
@@ -318,7 +318,11 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
   if (isZero(sPos) || isZero(tPos)) return false;
   const sg = geomModel(shooterModel);
   const tg = geomModel(targetModel);
-  const sp = samplePointsPx(losShape(sg), sPos, sg.rotation ?? 0.0, losShape(tg), tPos, tg.rotation ?? 0.0);
+  const sShape = losShape(sg);
+  const tShape = losShape(tg);
+  const sRot = sg.rotation ?? 0.0;
+  const tRot = tg.rotation ?? 0.0;
+  const sp = samplePointsPx(sShape, sPos, sRot, tShape, tPos, tRot);
   const ctx = pairContextOf(sg, tg, pt); // = buildPairContextPx(sg, tg, pt.px, pt.groupMap)
   let x0 = Math.min(sPos.x, tPos.x);
   let y0 = Math.min(sPos.y, tPos.y);
@@ -330,23 +334,78 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
     if (v.x > x1) x1 = v.x;
     if (v.y > y1) y1 = v.y;
   }
+  // Point-in-piece answers of each model's sample points, kept across pairs (modelPipTable).
+  const sTab = modelPipTable(pt, sampleKey(sShape, sPos, sRot, sp.density), sp.shooter.length);
+  const tTab = modelPipTable(pt, sampleKey(tShape, tPos, tRot, sp.density), sp.target.length);
   const near: PxPiece[] = [];
+  const nearIx: number[] = [];
   const grown: Array<Float64Array | null> = [];
   for (let i = 0; i < pt.px.length; i++) {
-    if (losPieceMayBeTouched(pt, i, x0, y0, x1, y1, sPos, tPos, sp.shooter, sp.target)) {
-      near.push(pt.px[i]);
-      grown.push(pt.edgeBoxes[i]);
+    if (pt.boxes[i] === null) continue;
+    const g = pt.edgeBoxes[i];
+    if (!(g !== null && meetsAny(g, x0, y0, x1, y1))) {
+      // No line of the pair can hit an edge or wall: the piece counts only if an end point tests inside it.
+      const r = pt.rays[i];
+      if (r === null || !(anyInsideCached(pt, i, r, sp.shooter, sTab) || anyInsideCached(pt, i, r, sp.target, tTab))) continue;
+    }
+    near.push(pt.px[i]);
+    nearIx.push(i);
+    grown.push(g);
+  }
+  // The end-point tables are the models' own (slot j * P + piece index): no copy per pair.
+  const P = pt.px.length;
+  // = lineClear11ePx (the centre line, sample point 0 of each model), through the shared form (same answers: los-shared-endpoints.test.ts).
+  if (lineClear11ePxShared(sPos, tPos, near, ctx, sTab, tTab, grown, nearIx, 0, 0)) return true;
+  // The sample lines share their end points: one point-in-piece table row per sample point.
+  for (let a = 0; a < sp.shooter.length; a++) {
+    for (let j = 0; j < sp.target.length; j++) {
+      if (lineClear11ePxShared(sp.shooter[a], sp.target[j], near, ctx, sTab, tTab, grown, nearIx, a * P, j * P)) return true;
     }
   }
-  // = lineClear11ePx (the centre line), through the shared form (same answers: los-shared-endpoints.test.ts).
-  if (lineClear11ePxShared(sPos, tPos, near, ctx, new Uint8Array(near.length), new Uint8Array(near.length), grown)) return true;
-  // The sample lines share their end points: one point-in-piece table per sample point.
-  const tIn = sp.target.map(() => new Uint8Array(near.length));
-  for (const a of sp.shooter) {
-    const aIn = new Uint8Array(near.length);
-    for (let j = 0; j < sp.target.length; j++) if (lineClear11ePxShared(a, sp.target[j], near, ctx, aIn, tIn[j], grown)) return true;
-  }
   return false;
+}
+
+/**
+ * Perf (not in Godot): point-in-piece answers of one model's sample points, per prepared terrain,
+ * kept across pairs and epochs. pointInPiecePx is a pure function of the point and the polygon,
+ * and the key holds everything shapeSamplePx builds the points from (density, position, rotation,
+ * shape), so a hit is the same answer. Per sample point j and piece i: table[j * P + i] = 0 unknown,
+ * 1 outside, 2 inside; row n (after the points): whether ANY point tests inside (same codes).
+ */
+const modelPipCache = new WeakMap<PreparedTerrain, Map<string, Uint8Array>>();
+const MODEL_PIP_CACHE_MAX = 50000;
+
+function modelPipTable(pt: PreparedTerrain, key: string, n: number): Uint8Array {
+  let m = modelPipCache.get(pt);
+  if (m === undefined) {
+    m = new Map();
+    modelPipCache.set(pt, m);
+  }
+  let t = m.get(key);
+  if (t === undefined) {
+    if (m.size >= MODEL_PIP_CACHE_MAX) m.clear();
+    t = new Uint8Array((n + 1) * pt.px.length);
+    m.set(key, t);
+  }
+  return t;
+}
+
+/** A number as a key part: distinct doubles give distinct text (-0 too). */
+const nk = (x: number): string => (Object.is(x, -0) ? '-0' : String(x));
+
+function sampleKey(shape: Shape, pos: V, rot: number, density: number): string {
+  const dims = shape.type === 'circular' ? nk(shape.radius) : shape.type === 'oval' ? `${nk(shape.a)},${nk(shape.b)}` : `${nk(shape.length)},${nk(shape.width)}`;
+  return `${density}|${nk(pos.x)}|${nk(pos.y)}|${nk(rot)}|${shape.type}|${dims}`;
+}
+
+/** endPointsInside(pt.px[i], r, pts[0], pts) through the model's table (rows: the points, then "any"). */
+function anyInsideCached(pt: PreparedTerrain, i: number, r: PieceRay, pts: readonly V[], tab: Uint8Array): boolean {
+  const P = pt.px.length;
+  const anyIx = pts.length * P + i;
+  if (tab[anyIx] !== 0) return tab[anyIx] === 2;
+  const inside = endPointsInsideTab(pt.px[i], r, pts, tab, P, i);
+  tab[anyIx] = inside ? 2 : 1;
+  return inside;
 }
 
 /**
@@ -371,8 +430,27 @@ function endPointInside(piece: PxPiece, r: PieceRay, sPos: V, tPos: V, shooter: 
   return endPointsInside(piece, r, sPos, shooter) || endPointsInside(piece, r, tPos, target);
 }
 
+/** endPointsInside over pts (pts[0] = the centre), recording each point answer it computes in `tab` (modelPipTable). */
+function endPointsInsideTab(piece: PxPiece, r: PieceRay, pts: readonly V[], tab: Uint8Array, P: number, i: number): boolean {
+  if (!raysMayReachBox(r, pts[0], pts)) return false;
+  for (let j = 0; j < pts.length; j++) {
+    const ix = j * P + i;
+    if (tab[ix] === 0) tab[ix] = rayMayReach(pts[j].x, pts[j].y, r) && pointInPiecePx(pts[j], piece) ? 2 : 1;
+    if (tab[ix] === 2) return true;
+  }
+  return false;
+}
+
 /** endPointInside for one model: its centre and samples; a coarse region test first (all their extended rays). */
 function endPointsInside(piece: PxPiece, r: PieceRay, c: V, pts: readonly V[]): boolean {
+  if (!raysMayReachBox(r, c, pts)) return false;
+  if (rayMayReach(c.x, c.y, r) && pointInPiecePx(c, piece)) return true;
+  for (const v of pts) if (rayMayReach(v.x, v.y, r) && pointInPiecePx(v, piece)) return true;
+  return false;
+}
+
+/** Whether some extended ray (rayMayReach) of c or a point of pts may reach the piece's grown bbox: false is a proof. */
+function raysMayReachBox(r: PieceRay, c: V, pts: readonly V[]): boolean {
   let bx0 = c.x;
   let by0 = c.y;
   let bx1 = c.x;
@@ -394,9 +472,7 @@ function endPointsInside(piece: PxPiece, r: PieceRay, c: V, pts: readonly V[]): 
     const ry1 = Math.max(2 * by1 - r.qy, 2 * r.qy - by0);
     if (rx0 > r.fx + 1.0 || rx1 < r.ox - 1.0 || ry0 > r.fy + 1.0 || ry1 < r.oy - 1.0) return false;
   }
-  if (rayMayReach(c.x, c.y, r) && pointInPiecePx(c, piece)) return true;
-  for (const v of pts) if (rayMayReach(v.x, v.y, r) && pointInPiecePx(v, piece)) return true;
-  return false;
+  return true;
 }
 
 function hookAny(env: HookEnv | undefined, name: 'cannot_be_hidden', unit: Dict): boolean {

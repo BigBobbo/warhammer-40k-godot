@@ -6,7 +6,7 @@
 // the edge's end, i.e. outside the piece's plain bounding box (the old 2 px box filter missed it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPairContextPx, lineClear11ePxShared, segmentTouchesPiecePx } from '../src/geometry/los.ts';
+import { buildPairContextPx, lineClear11ePxShared, lineOfSight11ePx, losShape, samplePointsPx, segmentTouchesPiecePx } from '../src/geometry/los.ts';
 import { checkLineOfSight, createTargetingMemo, enhancedHasLos, losPieceMayBeTouched, prepared } from '../src/rules/visibility.ts';
 
 type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -34,7 +34,10 @@ function board(rnd: () => number, n: number): Dict {
     const s = Math.sin(ang);
     const pts = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => ({ x: 40 * (cx + (x * c - y * s) / 2), y: 40 * (cy + (x * s + y * c) / 2) }));
     const walls = rnd() < 0.3 ? [{ start: pts[0], end: pts[2], blocks_los: true }] : [];
-    terrain.push({ id: `p${k}`, type: 'ruins', piece_class: 'area', height_category: 'tall', traits: ['dense'], polygon: pts, walls });
+    // Area ruins (a model standing in one does not block its own lines) and dense features /
+    // unclassed pieces (they do: an end point inside one matters).
+    const cls = ['area', 'area', 'feature', ''][k % 4];
+    terrain.push({ id: `p${k}`, type: cls === 'area' ? 'ruins' : 'container', piece_class: cls, height_category: 'tall', traits: ['dense'], polygon: pts, walls });
   }
   return { meta: { phase: 8, battle_round: 1, active_player: 1 }, board: { terrain_features: terrain }, units: {} };
 }
@@ -153,4 +156,73 @@ test('the prefilter keeps a far piece an end point tests inside (is_point_in_pol
     }
   }
   assert.ok(farInside > 20, `${farInside} far end points test inside`);
+});
+
+/**
+ * Just outside the middle of a random piece edge (6 px out): a model whose centre is outside the
+ * piece but whose base, and so some sample points, are inside it. For a dense feature that is the
+ * case where an end point's point-in-piece answer decides a line (the centre-in rule excludes it otherwise).
+ */
+function pieceSpot(pt: ReturnType<typeof prepared>, rnd: () => number): V {
+  const poly = pt.px[Math.floor(rnd() * pt.px.length)].poly;
+  const e = Math.floor(rnd() * poly.length);
+  const a = poly[e];
+  const b = poly[(e + 1) % poly.length];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  let nx = (b.y - a.y) / len;
+  let ny = -(b.x - a.x) / len;
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  // Outward: away from the polygon's vertex average.
+  const ox = poly.reduce((acc, v) => acc + v.x, 0) / poly.length;
+  const oy = poly.reduce((acc, v) => acc + v.y, 0) / poly.length;
+  if ((mx - ox) * nx + (my - oy) * ny < 0) { nx = -nx; ny = -ny; }
+  return { x: f(mx + 6 * nx), y: f(my + 6 * ny) };
+}
+
+/** EnhancedLineOfSight.check_enhanced_visibility's has_los from the full kernels: centre line, then every sample pair, every piece. */
+function referenceHasLos(s: Dict, t: Dict, pt: ReturnType<typeof prepared>): boolean {
+  const sPos = { x: f(s.position.x), y: f(s.position.y) };
+  const tPos = { x: f(t.position.x), y: f(t.position.y) };
+  const sg = { ...s, position: { x: sPos.x / 40, y: sPos.y / 40 } };
+  const tg = { ...t, position: { x: tPos.x / 40, y: tPos.y / 40 } };
+  const sp = samplePointsPx(losShape(sg as never), sPos, s.rotation ?? 0, losShape(tg as never), tPos, t.rotation ?? 0);
+  const ctx = buildPairContextPx(sg as never, tg as never, pt.px, pt.groupMap);
+  if (lineOfSight11ePx(sPos, tPos, pt.px, ctx).hasLos) return true;
+  for (const a of sp.shooter) for (const b of sp.target) if (lineOfSight11ePx(a, b, pt.px, ctx).hasLos) return true;
+  return false;
+}
+
+test('enhancedHasLos (per-model point-in-piece tables kept across pairs) == the full kernels on every piece, models reused', () => {
+  const rnd = lcg(9090);
+  let n = 0;
+  let clear = 0;
+  for (let g = 0; g < 30; g++) {
+    const b = board(rnd, 14);
+    const pt = prepared(b, createTargetingMemo());
+    // Clustered (pairs from 1" to ~25": sample densities 8 / 6 / 4) with round, oval and
+    // rectangular bases (rotation moves their samples).
+    const cx = 500 + rnd() * 1400;
+    const cy = 400 + rnd() * 900;
+    const models: Dict[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `m${i}`, alive: true, base_mm: [25, 32, 40, 60][i % 4],
+      ...(i % 3 === 1 ? { base_type: 'oval', base_dimensions: { length: 90, width: 52 } } : i % 3 === 2 ? { base_type: 'rectangular', base_dimensions: { length: 100, width: 60 } } : {}),
+      position: i % 2 === 0 ? pieceSpot(pt, rnd) : { x: f(cx + (rnd() - 0.5) * 900), y: f(cy + (rnd() - 0.5) * 700) }, rotation: rnd() * 6.28,
+    }));
+    // Second pass: some models turn in place (same position, new rotation: a new key).
+    const turned = models.map((m, i) => (i % 2 === 0 ? { ...m, rotation: m.rotation + 1.1 } : m));
+    for (let pass = 0; pass < 3; pass++) {
+      const ms = pass === 1 ? turned : models;
+      for (const s of ms) {
+        for (const t of ms) {
+          if (s === t) continue;
+          const want = referenceHasLos(s, t, pt);
+          assert.equal(enhancedHasLos(s, t, pt), want, `layout ${g} pass ${pass} ${s.id} -> ${t.id}`);
+          n++;
+          if (want) clear++;
+        }
+      }
+    }
+  }
+  assert.ok(clear > n * 0.2 && clear < n * 0.95, `${clear}/${n} clear`);
 });

@@ -216,7 +216,9 @@ export function lineClear11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx: 
  * same tests in the same order otherwise.
  */
 export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[], ctx: PairContext11e, fromIn: Uint8Array, toIn: Uint8Array,
-  grown?: readonly (Float64Array | null)[]): boolean {
+  grown?: readonly (Float64Array | null)[], ix?: ArrayLike<number>, fromBase = 0, toBase = 0): boolean {
+  // `ix` / `fromBase` / `toBase` (optional): the end-point tables are larger ones indexed by
+  // fromBase + ix[k] / toBase + ix[k] instead of k (a caller keeping answers per model and piece).
   // `grown` (optional, per piece: 4 numbers (minX, minY, maxX, maxY) per edge and wall, the
   // segment's box extended by its own length at both ends + slack; null = no claim). A line whose
   // box meets none of them cannot hit the piece's edges or walls (the hit lies on the line and on
@@ -234,7 +236,8 @@ export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[],
   };
   for (let k = 0; k < pieces.length; k++) {
     const p = pieces[k];
-    if (!segmentTouchesPieceShared(from, to, p, k, fromIn, toIn, far(k))) continue;
+    const slot = ix === undefined ? k : ix[k];
+    if (!segmentTouchesPieceShared(from, to, p, fromBase + slot, toBase + slot, fromIn, toIn, far(k))) continue;
     const pid = p.id;
     const cat = categoryOf(p.src);
     const pclass = String(p.src.piece_class ?? '');
@@ -254,14 +257,14 @@ export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[],
   return true;
 }
 
-/** = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables; `noEdgeHit`: the edge test is known false. */
-function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, k: number, aIn: Uint8Array, bIn: Uint8Array, noEdgeHit = false): boolean {
+/** = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables (slots ka / kb); `noEdgeHit`: the edge test is known false. */
+function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, ka: number, kb: number, aIn: Uint8Array, bIn: Uint8Array, noEdgeHit = false): boolean {
   if (piece.poly.length === 0) return false;
   if (!noEdgeHit && segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) return true;
-  if (aIn[k] === 0) aIn[k] = pointInPiecePx(a, piece) ? 2 : 1;
-  if (aIn[k] === 2) return true;
-  if (bIn[k] === 0) bIn[k] = pointInPiecePx(b, piece) ? 2 : 1;
-  return bIn[k] === 2;
+  if (aIn[ka] === 0) aIn[ka] = pointInPiecePx(a, piece) ? 2 : 1;
+  if (aIn[ka] === 2) return true;
+  if (bIn[kb] === 0) bIn[kb] = pointInPiecePx(b, piece) ? 2 : 1;
+  return bIn[kb] === 2;
 }
 
 /** _resolve_block_point (debug overlay): nearest point along the line where a blocker starts. */
