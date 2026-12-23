@@ -955,6 +955,89 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (c.reserve) await page.screenshot({ path: join(out, `board-p5-aerial-manoover${SFX}.png`), fullPage: true });
   }
 
+  // Phase 7: Godot's board tool keys, real key presses (desktop; KeybindingManager defaults). T arms the measuring tape
+  // (MeasureModeHint shown), two board clicks make a persisted 6" line, ESC cancels a line in progress then exits, Y
+  // clears (Godot scenario measuring_tape_click_to_measure); L held draws the unit -> unit sight lines, released clears
+  // them, in Movement and Shooting (los_overlay_l_key).
+  if (!PHONE) {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const at = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const p = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, [x, y]);
+    const tape = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const t = b.ui.tape; return { armed: t.measureModeActive, measuring: t.isMeasuring, n: t.measurements.length, d: t.measurements.map((m: any) => m.distance), hint: !!document.querySelector('#measure-mode-hint'), svg: document.querySelectorAll('#board svg g.measuring-tape g.measurement').length, h: b.session.history.length }; });
+    const clickAt = async (q: { x: number; y: number }): Promise<void> => { await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.mouse.up(); };
+    const h0 = (await tape()).h;
+    await page.keyboard.press('t');
+    let t = await tape();
+    check(t.armed && t.hint && !t.measuring, `T arms the measuring tape (hint "${await page.locator('#measure-mode-hint').textContent().catch(() => '')}")`);
+    const a = await at(700, 1000);
+    const b = await at(940, 1000);
+    await clickAt(a);
+    t = await tape();
+    check(t.measuring, 'the first board click places the start');
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    const pv = await page.evaluate(() => document.querySelector('#board svg g.measuring-tape g.measurement.preview')?.getAttribute('data-distance') ?? '');
+    check(Math.abs(Number(pv) - 6) < 0.3, `the preview line follows the cursor (${pv}")`);
+    await clickAt(b);
+    t = await tape();
+    check(!t.measuring && t.n === 1 && Math.abs(t.d[0] - 6) < 0.5 && t.svg === 1 && t.h === h0, `the second click finalises a ${t.d[0]?.toFixed(2)}" line (drawn; no game action)`);
+    await page.screenshot({ path: join(out, `board-p7-measuring-tape${SFX}.png`), fullPage: true });
+    const c = await at(700, 1400);
+    await clickAt(c);
+    await page.keyboard.press('Escape');
+    t = await tape();
+    check(!t.measuring && t.armed && t.n === 1, 'ESC cancels the line in progress (the tool stays armed)');
+    await page.keyboard.press('Escape');
+    t = await tape();
+    check(!t.armed && !t.hint && t.n === 1 && t.svg === 1, 'ESC again exits the tool (hint gone, the line stays)');
+    await page.keyboard.press('y');
+    t = await tape();
+    check(t.n === 0 && t.svg === 0, 'Y clears every measurement');
+    for (const [phase, label] of [[7, 'Movement'], [8, 'Shooting']] as const) {
+      // a Godot save with terrain (44 features): blocked lines too
+      await page.goto(`${url}?save=ork11e_ab_fight_end&phase=${phase}&seed=1&auto=0`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+      const los = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const g = document.querySelector('#board svg g.los-overview'); return { held: b.ui.losHeld, lines: b.ui.losLines.length, drawn: g ? g.querySelectorAll('g.los-line').length : 0, verdicts: [...new Set([...document.querySelectorAll('#board svg g.los-line')].map((x) => x.getAttribute('data-verdict')))] }; });
+      await page.keyboard.down('l');
+      const on = await los();
+      check(on.held && on.lines >= 1 && on.drawn === on.lines && on.verdicts.includes('blocked'), `${label}: L held draws ${on.drawn} sight line(s) (${on.verdicts.join(', ')}; terrain blocks some)`);
+      await page.screenshot({ path: join(out, `board-p7-los-${label.toLowerCase()}${SFX}.png`), fullPage: true });
+      await page.keyboard.up('l');
+      const off = await los();
+      check(!off.held && off.drawn === 0, `${label}: releasing L clears them`);
+    }
+  }
+
+  // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
+  // the Command phase is quick-saved, played on (setup), then quick-loaded twice: the state hash, CP and phase are the
+  // saved ones each time (a load re-runs no start-of-Command step).
+  if (!PHONE) {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const snap = (): Promise<any> => page.evaluate(() => { const s = (window as any).__board.session; return { hash: s.hash, phase: Number(s.state.meta.phase), cp1: Number(s.state.players['1'].cp), cp2: Number(s.state.players['2'].cp), n: s.history.length, panel: document.querySelector('#state-hash')?.textContent ?? '' }; });
+    const s0 = await snap();
+    await page.keyboard.press('[');
+    await page.waitForFunction(() => document.body.dataset.quicksave !== undefined, undefined, { timeout: 10000 });
+    check(Number(await page.evaluate(() => document.body.dataset.quicksave)) === s0.hash, `[ quick-saves the game (toast "${await page.locator('#toast').textContent()}")`);
+    // setup (not under test): the game moves on
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 8; i++) { const w = F.pendingWindow(ui.session.state); if (w) { ui.run(F.declineWindowAction(w)); continue; } const a = ui.available().actions.find((x: any) => x.type === 'END_COMMAND'); if (a) ui.run(a); break; } });
+    const s1 = await snap();
+    check(s1.n > s0.n, `setup: the game moved on (phase ${s1.phase}, ${s1.n} action(s))`);
+    for (const k of [1, 2]) {
+      await page.keyboard.press(']');
+      await page.waitForFunction((n: number) => Number(document.body.dataset.quickload ?? 0) === n, k, { timeout: 30000 });
+      const s2 = await snap();
+      check(s2.hash === s0.hash && s2.n === s0.n && s2.phase === 6 && s2.cp1 === s0.cp1 && s2.cp2 === s0.cp2 && s2.panel === String(s0.hash),
+        `] quick load ${k}: the saved game again (hash ${s2.hash}, ${s2.n} actions, Command phase, CP ${s2.cp1}/${s2.cp2} — no extra CP)`);
+    }
+    await page.screenshot({ path: join(out, `board-p7-quick-load${SFX}.png`), fullPage: true });
+  }
+
   // Phase 5: sweep — WAR CRY (Ork rule, its own ork11e_war_cry window after the Custodes' Command phase: no target) and
   // PURITY OF EXECUTION (Custodes ability, an enemy secondary pick: two taps). Godot save cus11e_c5_active.
   {

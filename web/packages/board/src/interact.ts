@@ -39,6 +39,8 @@ import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
+import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
+import type { LosLine } from './hotkeys.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -213,6 +215,11 @@ export class BoardUI {
   #steps: number[] = [];
   #av: AvailableActions | null = null;
   #layers: readonly BoardLayer[] = [];
+  /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
+  readonly tape = new MeasuringTape();
+  /** Held-L sight-line overview (LoSDebugVisual.debug_enabled + overview_lines). */
+  losHeld = false;
+  losLines: LosLine[] = [];
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
@@ -221,7 +228,9 @@ export class BoardUI {
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
+    opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
+      if (this.#toolKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#rdrag) {
@@ -1581,6 +1590,15 @@ export class BoardUI {
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    // the armed measuring tape owns board clicks (Main: MeasuringTapeManager.handle_measure_click); right-click cancels
+    if (this.tape.measureModeActive) {
+      if (e.button === 2) this.tape.cancelOrExit();
+      else this.tape.click(p);
+      this.#down = null;
+      e.preventDefault();
+      this.render();
+      return;
+    }
     const clicked = g?.getAttribute('data-unit') ?? '';
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
@@ -1649,6 +1667,11 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    if (this.tape.isMeasuring) {
+      const p = this.#point(e);
+      if (p && this.tape.move(p)) this.#toolOverlays();
+      return;
+    }
     const rd = this.#rdrag;
     if (rd) {
       const p = this.#point(e);
@@ -1959,6 +1982,7 @@ export class BoardUI {
     this.#reactiveOverlay();
     this.#bannerRings();
     this.#savePickRings();
+    this.#toolOverlays(true);
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -1968,6 +1992,64 @@ export class BoardUI {
       this.#overlay(this.last.preview ?? null);
     }
     this.#panel(targets);
+  }
+
+  /**
+   * Godot's board tool keys (KeybindingManager defaults; plain key, no modifier): T measuring tape,
+   * Y clear measurements, ESC cancels / exits an armed tape (before the other ESC uses), L held =
+   * sight-line overview. Keys typed into a form field are not ours. True when the key was consumed.
+   */
+  #toolKeyDown(e: KeyboardEvent): boolean {
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    const k = e.key.toLowerCase();
+    if (e.key === 'Escape' && this.tape.measureModeActive) {
+      this.tape.cancelOrExit();
+      this.render();
+      return true;
+    }
+    if (!plain || e.repeat) return plain && (k === 'l' || k === 't');
+    if (k === 't') {
+      this.tape.toggleMeasureMode();
+      this.render();
+      return true;
+    }
+    if (k === 'y') {
+      this.tape.clearAll();
+      this.render();
+      return true;
+    }
+    if (k === 'l') {
+      this.setLosOverview(true);
+      return true;
+    }
+    return false;
+  }
+
+  /** L released (any modifiers: the held overlay must not stick ON, Main T32). */
+  #toolKeyUp(e: KeyboardEvent): void {
+    if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
+  }
+
+  /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */
+  setLosOverview(on: boolean): void {
+    this.losHeld = on;
+    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '') : [];
+    this.#toolOverlays();
+  }
+
+  /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
+  #toolOverlays(rebuild = false): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.measuring-tape')?.remove();
+    svg.querySelector('g.los-overview')?.remove();
+    if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
+    this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
   }
 
   #unitGroup(svg: Element, unitId: string): Element | null {
@@ -2378,6 +2460,7 @@ export class BoardUI {
     out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
+    if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;

@@ -146,6 +146,55 @@ async function runSave(name: string): Promise<void> {
   $('label').textContent = label;
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
+  quickSaveKeys(tables, () => ui);
+}
+
+/**
+ * Main._perform_quick_save / _perform_quick_load (KeybindingManager quick_save '[', quick_load ']'): the live game
+ * saved in the browser under "quicksave" (setup.saveGame: the recipe + the actions, hash-checked) and loaded back by
+ * replaying it, so a load re-runs nothing the game already did (Godot scenario command_phase_reload_no_extra_cp_11e:
+ * no second Command-phase CP or card draw). A toast (#toast) says what happened.
+ */
+function quickSaveKeys(tables: Parameters<typeof loadGame>[0], ui: () => BoardUI | null): void {
+  const toast = (t: string): void => {
+    let el = document.getElementById('toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1a140d;color:#ffe9b0;padding:6px 14px;border-radius:4px;font:16px sans-serif;z-index:50';
+      document.body.appendChild(el);
+    }
+    el.textContent = t;
+  };
+  document.addEventListener('keydown', async (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.key !== '[' && e.key !== ']')) return;
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const u = ui();
+    if (!u) return;
+    const b = (window as unknown as { __board: { session: LiveSession } }).__board;
+    if (e.key === '[') {
+      const s = saveGame(b.session, `Quick save @ ${b.session.history.length}`);
+      await idbSave('quicksave', s);
+      toast(`Quick saved (${s.history.length} actions)`);
+      document.body.dataset.quicksave = String(s.hash);
+      return;
+    }
+    const save = await idbLoad('quicksave');
+    if (!save) {
+      toast('No quick save to load');
+      return;
+    }
+    try {
+      const s = loadGame(tables, save);
+      u.setSession(s);
+      b.session = s;
+      toast(`Quick loaded (${save.history.length} actions)`);
+      document.body.dataset.quickload = String(Number(document.body.dataset.quickload ?? 0) + 1);
+    } catch (err) {
+      toast(`Quick load failed: ${String(err)}`);
+    }
+  });
 }
 
 async function runSetup(): Promise<void> {
@@ -191,6 +240,7 @@ async function runSetup(): Promise<void> {
     (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
     renderSaves(session);
   };
+  quickSaveKeys(tables, () => ui);
   $('start').addEventListener('click', async () => {
     const text = async (name: string) => fetch(armies.find((a) => a.name === name)!.url).then((r) => r.text());
     const [t1, t2] = await Promise.all([text(v('p1-army')), text(v('p2-army'))]);
