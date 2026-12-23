@@ -3,11 +3,13 @@
 // protocol, net/test/support/legacy-relay.ts; RELAY_URL=ws://… for a real relay-server.js):
 //   1 main menu: version badge = version_history.json head, What's New, "Got it" persists
 //   2 settings persist (relay URL, turn timer) across a reload
-//   3 hot-seat game: board + HUD mounted, handoff cover between seats, a reload resumes
+//   3 hot-seat game: board + HUD mounted, P1's Battle Formations form (FormationsDeclarationDialog: a leader by
+//     dropdown, Confirm Formations), handoff cover between seats, a reload resumes
 //     it from the Resume list at the same result, surrender -> confirm -> game over
 //   4 vs AI: the AI seat plays in a Web Worker (results by P2 arrive); topbar status + Pause/Resume AI
 //     the AI wins the deployment roll-off (Custodes vs tutorial Orks, seed 1): the human acknowledges, it deploys second
-//   5 online: desktop hosts (code + invite link), a PHONE joins from the invite link; the
+//   5 online: desktop hosts (code + invite link), a PHONE joins from the invite link; the host's and then the
+//     phone's Battle Formations forms; the
 //     turn timer HUD counts; the phone closes -> the host gets the disconnect dialog with the
 //     60 s grace; the phone resumes from its menu -> the dialog closes; the phone
 //     surrenders -> both show the game over
@@ -47,6 +49,37 @@ async function advance(page: Page): Promise<boolean> {
     }
   }
   return false;
+}
+/**
+ * Godot's FormationsDeclarationDialog on the seat's screen: the form is shown ("Player N — Declare Battle Formations"),
+ * the first LEADER ATTACHMENTS row is set to its first bodyguard by a real <select> pick, then "Confirm Formations".
+ * Returns what was shown and picked (the caller checks the room's log).
+ */
+async function declareFormations(page: Page, name: string): Promise<{ shown: boolean; title: string; character: string; bodyguard: string }> {
+  const form = page.locator('.uk-hud-prompt [data-uk-submit="assign"]');
+  await form.waitFor({ state: 'visible', timeout: 20000 }).catch(() => undefined);
+  const title = String(await page.locator('.uk-hud-prompt').textContent().catch(() => '')).replace(/\s+/g, ' ').trim();
+  const shown = (await form.count()) > 0 && /Declare Battle Formations/.test(title);
+  let character = '';
+  let bodyguard = '';
+  const row = page.locator('.uk-hud-prompt select[data-uk-assign^="leader:"]').first();
+  if (await row.count()) {
+    character = String(await row.getAttribute('data-uk-assign')).slice('leader:'.length);
+    bodyguard = String(await row.locator('option').nth(1).getAttribute('value'));
+    await row.selectOption(bodyguard);
+  }
+  await shot(page, name);
+  if (shown) await form.click({ timeout: 5000 });
+  return { shown, title: title.slice(0, 80), character, bodyguard };
+}
+/** The room's results of `player` whose action type is `type` (a page holding the Room: hot-seat / vs AI play.local, host play.hosted). */
+async function roomActions(page: Page, player: number, type: string): Promise<Array<{ [k: string]: unknown }>> {
+  return page.evaluate(([p, t]: [number, string]) => {
+    type R = { room?: { log?: Array<{ by?: number; action?: { [k: string]: unknown } }> } };
+    const play = (window as unknown as { __game?: { play?: { local?: R; hosted?: R } } }).__game?.play;
+    const log = (play?.local ?? play?.hosted)?.room?.log ?? [];
+    return log.filter((r) => r.by === p && r.action?.type === t).map((r) => r.action ?? {});
+  }, [player, type] as [number, string]);
 }
 const history = JSON.parse(readFileSync(join(web, '..', '40k', 'data', 'version_history.json'), 'utf8')) as { releases: Array<{ version: string }> };
 const VERSION = history.releases[0].version;
@@ -113,6 +146,13 @@ try {
   await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
   check(true, 'hot-seat game started: board mounted inside the HUD');
   await d.waitForFunction(() => Number(document.getElementById('net-strip')?.dataset.seq) >= 1, null, { timeout: 30000 });
+  // Battle Formations: P1's FormationsDeclarationDialog (a leader attached by a dropdown pick, Confirm Formations)
+  const f1 = await declareFormations(d, 'desktop-3a-formations');
+  await d.waitForTimeout(400);
+  const att1 = await roomActions(d, 1, 'DECLARE_LEADER_ATTACHMENT');
+  const conf1 = await roomActions(d, 1, 'CONFIRM_FORMATIONS');
+  check(f1.shown && f1.character !== '' && att1.some((a) => a.character_id === f1.character && a.bodyguard_id === f1.bodyguard) && conf1.length === 1,
+    `hot-seat: the Battle Formations form ("${f1.title}"): ${f1.character} -> ${f1.bodyguard} picked, Confirm Formations sent DECLARE_LEADER_ATTACHMENT + CONFIRM_FORMATIONS (${att1.length}, ${conf1.length})`);
   // play the seat on screen through its board buttons until the game waits on the other seat (handoff)
   let handoff = false;
   for (let i = 0; i < 60 && !handoff; i++) {
@@ -257,11 +297,20 @@ try {
   check((await strip(p, 'mode')) === 'join' && (await strip(p, 'seat')) === '2', 'the phone joined from the invite link as P2');
   await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
   check(await d.locator('#lobby-panel').count() === 0 && /P2 online/.test(String(await d.locator('#presence').textContent())), 'the host sees P2 online (lobby panel closed)');
+  // Battle Formations over the relay: the host (P1) confirms its form, then the PHONE (P2) gets its own and declares
+  const fh = await declareFormations(d, 'desktop-7b-host-formations');
+  const f2 = await declareFormations(p, 'phone-0-formations');
+  await d.waitForTimeout(800);
+  const att2 = await roomActions(d, 2, 'DECLARE_LEADER_ATTACHMENT');
+  const conf2 = await roomActions(d, 2, 'CONFIRM_FORMATIONS');
+  check(fh.shown && f2.shown && (f2.character === '' || att2.some((a) => a.character_id === f2.character && a.bodyguard_id === f2.bodyguard)) && conf2.length === 1,
+    `online: the phone's Battle Formations form ("${f2.title}"), ${f2.character || 'no leader row'} -> ${f2.bodyguard || '-'}, confirmed over the relay (host room: ${att2.length} attachment(s), ${conf2.length} confirm)${conf2.length === 1 ? '' : `; host seq ${await strip(d, 'seq')}, phone seq ${await strip(p, 'seq')}, host log ${JSON.stringify(await d.evaluate(() => ((window as unknown as { __game?: { play?: { hosted?: { room?: { log?: Array<{ by?: number; action?: { type?: string } }> } } } } }).__game?.play?.hosted?.room?.log ?? []).slice(-6).map((r) => `P${r.by} ${r.action?.type}`)))}, phone problem "${await p.locator('.uk-hud-prompt [data-uk-problem]').textContent().catch(() => '?')}", phone lines ${JSON.stringify(await p.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).slice(-6)))}`}`);
   await d.waitForSelector('#timer:not([hidden])', { timeout: 15000 }).catch(() => undefined);
   const timerText = String(await d.locator('#timer').textContent());
   check(/\d:\d\d/.test(timerText), `turn timer HUD counts on the host (${timerText})`);
-  await p.waitForFunction(() => document.getElementById('net-strip')?.dataset.seq === document.getElementById('net-strip')?.dataset.seq, null);
-  check((await strip(p, 'seq')) === (await strip(d, 'seq')) && (await strip(p, 'desyncs')) === '0', `phone and host at the same result (#${await strip(d, 'seq')}), no desync`);
+  // the formations just sent: both pages settle on the same result first (the relay delivers in order)
+  for (let i = 0; i < 50 && (await strip(p, 'seq')) !== (await strip(d, 'seq')); i++) await d.waitForTimeout(200);
+  check((await strip(p, 'seq')) === (await strip(d, 'seq')) && (await strip(p, 'desyncs')) === '0', `phone and host at the same result (#${await strip(d, 'seq')}), no desync (phone #${await strip(p, 'seq')}, desyncs ${await strip(p, 'desyncs')}${(await strip(p, 'desyncs')) === '0' ? '' : `: ${await p.evaluate(() => JSON.stringify((window as unknown as { __game?: { play?: { client(): { desyncs: unknown[] } | null } } }).__game?.play?.client()?.desyncs ?? null))}; host log ${JSON.stringify(await d.evaluate(() => ((window as unknown as { __game?: { play?: { hosted?: { room?: { log?: Array<{ seq?: number; by?: number; action?: { type?: string } }> } } } } }).__game?.play?.hosted?.room?.log ?? []).map((r) => `#${r.seq} P${r.by} ${r.action?.type}`)))}`})`);
   await shot(p, 'phone-1-joined');
   await shot(d, 'desktop-8-host-playing');
 
