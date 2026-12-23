@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { applyStateChanges, cloneValue, type EngineContext, type State } from '@w40k/engine/core';
-import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
+import { engineContextFor, fromBundle, nodeLoadoutContext, type ReplaySource } from '@w40k/engine/replay';
 import { getAllWindowOffers, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { createAiContext } from '../../src/context.ts';
 import { configLayers, type AiData } from '../../src/data.ts';
@@ -53,6 +53,9 @@ export const STRATAGEM_COVERAGE_FIXTURES: ReadonlyArray<{ name: string; file: st
   // --mode=events: a really destroyed / battle-shocked unit (FLYIN' HEADBUTT, INFESTED WAR ZONE, BREAKIN' HEADS,
   // VICTORY BEFORE DEATH), every bundle.
   { name: 'event windows', file: join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-events.json.gz'), min: 1 },
+  // --mode=cases: hand-built states on the fixture saves session Z3's effect goldens use (MOB MENTALITY,
+  // KEEP IT RUNNIN', MOW 'EM DOWN, WHILE THEIR BACKS ARE TURNED, NO ESCAPE), the state recorded (case_states).
+  { name: 'hand-built cases', file: join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-cases.json.gz'), min: 1 },
 ];
 const FIXTURES = join(here, '..', '..', '..', 'engine', 'test', 'fixtures');
 
@@ -126,12 +129,20 @@ export function coverageBundles(golden: Obj): string[] {
 /** Every recorded call of every sample of `bundle` ("dir/file"), re-asked of the TS AI. */
 export function runCoverageGoldens(golden: Obj, bundle: string, data: AiData = loadAiData()): CoverageCheck[] {
   const samples = (golden.samples as Obj[]).map((s, i) => ({ s, i })).filter(({ s }) => `${s.at.dir}/${s.at.file}` === bundle);
-  const b = loadGz(join(FIXTURES, bundle))!;
   const file = bundle.split('/').pop()!;
-  const source = fromBundle(b, file);
-  const engCtx: EngineContext = engineContextFor(source, { data: engineDataTables() as never });
+  let engCtx: EngineContext;
+  let states: Map<string, Obj>;
+  if (bundle.startsWith('case/')) {
+    // --mode=cases: the exporter's prepared state (fixture save + prep), recorded in golden.case_states.
+    const st = golden.case_states[file] as Obj;
+    engCtx = engineContextFor({ initialState: st } as unknown as ReplaySource, { data: engineDataTables() as never });
+    states = new Map([['0:0', st]]);
+  } else {
+    const b = loadGz(join(FIXTURES, bundle))!;
+    engCtx = engineContextFor(fromBundle(b, file), { data: engineDataTables() as never });
+    states = statesAt(b, new Set(samples.map(({ s }) => `${s.at.actions}:${s.at.events}`)));
+  }
   const loadout = nodeLoadoutContext();
-  const states = statesAt(b, new Set(samples.map(({ s }) => `${s.at.actions}:${s.at.events}`)));
   const out: CoverageCheck[] = [];
   for (const { s, i } of samples) {
     const base = states.get(`${s.at.actions}:${s.at.events}`);

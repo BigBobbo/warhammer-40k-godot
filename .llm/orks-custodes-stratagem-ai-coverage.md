@@ -36,10 +36,14 @@ Godot's AI use it on a state where it is legal, and does the web AI answer the s
     destroyed (every model alive = false) and another unit (an Attached unit's head where there is one)
     battle-shocked, then unit_destroyed / enemy_unit_has_attacked / unit_battle_shocked (3,772 calls,
     `godot-ai-stratagem-coverage-events.json.gz`);
+  - `--mode=cases`: hand-built states on the fixture saves session Z3's rule-effect goldens use (Z3's placements /
+    flags, data-only; the prepared state is recorded so TS asks the same state): MOB MENTALITY (Z3's
+    `ork11e_z3_mob_mentality`), KEEP IT RUNNIN', MOW 'EM DOWN (`ork11e_orks_active`), WHILE THEIR BACKS ARE TURNED
+    (`ork11e_orks_reactive`), NO ESCAPE (`cus11e_c5_reactive`): 23 calls, `godot-ai-stratagem-coverage-cases.json.gz`;
   - plus the Shooting phase fixture `godot-ai-shooting-windows.json.gz` (18,317 calls, earlier).
 - `web/packages/ai/test/stratagem-coverage-goldens.test.ts`: the TS AI answers every one of those calls as
   Godot did, and the TS engine offers the same ids (`getAllWindowOffers`) on every full-offer call.
-- Table: `node web/packages/ai/scripts/stratagem-coverage-report.ts` (191,913 TS calls re-run).
+- Table: `node web/packages/ai/scripts/stratagem-coverage-report.ts` (191,936 TS calls re-run).
 
 Caveat: synthesized ctx is plausible, not recorded. The event windows name a unit that is not actually
 destroyed / battle-shocked in the state, so e.g. VICTORY BEFORE DEATH and SELFLESS SERVICE are "used" on
@@ -47,44 +51,40 @@ such states. The parity claim (TS == Godot on the same call) holds regardless.
 
 ## Result
 
-No port gap: on every call (191,913) the web AI answers as Godot's AI does, and the engine offers the same ids.
+No port gap: on every call (191,936) the web AI answers as Godot's AI does, and the engine offers the same ids.
 
-- never offered on these states: 9
-- Godot AI uses it; TS matches: 63
-- Godot AI never uses it (offered, always declined); TS matches: 9
-- TS calls re-run: 191913
+- Godot AI never uses it (offered, always declined); TS matches: 11
+- Godot AI uses it; TS matches: 66
+- never offered on these states: 4
+- TS calls re-run: 191936
 
-### Offered, always declined by Godot's AI (9)
+### Offered, never used by Godot's AI (11)
 
-STOMPING JUGGERNAUT, GLOWIN' DAKKA, MIND MOSTLY ON THE MISSION, LIGHTNING WRATH, SWIFT AS THE EAGLE (Guardians,
-Honoured Companions), EMPEROR'S DOMAIN, UNSTOPPABLE MOMENTUM, INEXORABLE. Their codex `ai_score` returns 0 or
-stays below the threshold on every state seen (e.g. STOMPING JUGGERNAUT / MIND MOSTLY ON THE MISSION score 0:
-"the AI movement planner does not path through dense terrain, and it never starts actions").
+- Declined on every state seen (thousands of offers; codex `ai_score` 0 or below the threshold there): STOMPING
+  JUGGERNAUT, GLOWIN' DAKKA, MIND MOSTLY ON THE MISSION (both score 0: "the AI movement planner does not path through
+  dense terrain, and it never starts actions"), LIGHTNING WRATH, SWIFT AS THE EAGLE (Guardians, Honoured Companions),
+  EMPEROR'S DOMAIN, UNSTOPPABLE MOMENTUM, INEXORABLE.
+- Offered only on the one hand-built state, declined there; their scores are situational, so Godot's AI may use them
+  elsewhere: MOW 'EM DOWN (melee offence score), KEEP IT RUNNIN' (repositioning utility score).
 
-### Still never offered (9): why
+### Never offered (4): why
 
-| stratagem | window / timing | why not offered here |
-|---|---|---|
-| GILDED CHAMPION (Auric Champions) | proactive, any phase | Godot AI never uses it: its codex `ai_score` is 0 (`.llm/godot-defects-copied.md` AI1-7). Asked proactively; Godot holds, TS holds. |
-| HONOURED INTERRED (Might of the Moritoi) | proactive, shooting/fight | Godot AI never uses it: max score 1.5 < the 2.0 threshold (AI1-8). Godot holds, TS holds. |
-| UNLEASH THE LIONS (Lions) | its own action (USE_UNLEASH_THE_LIONS) | Not a window / proactive stratagem; fires in the recordings, covered by the replay parity tests. |
-| MOW 'EM DOWN (War Horde) | unit_selected_to_fight | An ORKS VEHICLE that is not a WALKER and has charged this turn (flags.charged_this_turn), the unit selected to fight. The keyword variants add WALKER, which excludes it. |
-| KEEP IT RUNNIN' (Blitz Brigade) | fight_phase_end | An unengaged ORKS INFANTRY unit eligible to fight this phase with a transport it can embark within. |
-| MOB MENTALITY (Green Tide) | battle_shock_step_start | An ORKS INFANTRY unit (with its Attached unit) of 13+ alive models. |
-| WHILE THEIR BACKS ARE TURNED (Taktikal Brigade) | movement_phase_end, opponent's turn | A BOYZ/KOMMANDOS/STORMBOYZ unit engaged at the start of the phase and unengaged now. |
-| NO ESCAPE (Shadowkeepers) | enemy_ended_move | An unengaged Custodes INFANTRY unit within 6" of the enemy unit that just moved. |
-| INDOMITABLE GUARDIANS (Shadowkeepers) | enemy_has_fought | A Custodes unit within range of an objective and engaged. |
-
-The last six need positioned / hand-built states (shared with Z3's rule-effect fixtures).
+| stratagem | why |
+|---|---|
+| GILDED CHAMPION (Auric Champions) | Proactive; Godot's AI never uses it: its codex `ai_score` is 0 (`.llm/godot-defects-copied.md` AI1-7). Asked proactively; Godot holds, TS holds. |
+| HONOURED INTERRED (Might of the Moritoi) | Proactive; max score 1.5 < the 2.0 threshold (AI1-8). Godot holds, TS holds. |
+| UNLEASH THE LIONS (Lions) | Its own action (USE_UNLEASH_THE_LIONS), not a window / proactive stratagem; it fires in the recordings and the replay parity tests cover it. |
+| INDOMITABLE GUARDIANS (Shadowkeepers) | Offered only inside a running Fight phase: "eligible to fight" comes from the live FightPhase sequencer (Godot `_eligible_to_fight`, the engine's injected `group_eligible_to_fight`), false in a static state on both sides (their offers agree on every enemy_has_fought call). An AI probe in Y6's live fight oracle would cover it. |
 
 Caveat: synthesized ctx is plausible, not recorded (the ctx-only event windows name a unit that is still
-alive; the events fixture has a really destroyed / shocked one). The parity claim holds regardless.
+alive; the events fixture has a really destroyed / shocked one; the cases are hand-built). The parity claim
+holds regardless.
 
 ## Table
 
 | faction | detachment | stratagem | id | IMPL | Godot offered (alone) | Godot used (alone / proactive) | TS == Godot | verdict |
 |---|---|---|---|---|---|---|---|---|
-| Orks | Blitz Brigade | KEEP IT RUNNIN' | `faction_ork_blitz_brigade_keep_it_runnin` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
+| Orks | Blitz Brigade | KEEP IT RUNNIN' | `faction_ork_blitz_brigade_keep_it_runnin` | yes | 1 (1) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
 | Orks | Blitz Brigade | READIED BRAWLERS | `faction_ork_blitz_brigade_readied_brawlers` | yes | 46 (46) | 4 (4 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Blitz Brigade | IMPENDING KRUNCH | `faction_ork_blitz_brigade_impending_krunch` | yes | 19 (19) | 6 (6 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Bully Boyz | TOO ARROGANT TO DIE | `faction_ork_bully_boyz_too_arrogant_to_die` | yes | 3940 (3940) | 1537 (1537 / 0) | yes | Godot AI uses it; TS matches |
@@ -100,7 +100,7 @@ alive; the events fixture has a really destroyed / shocked one). The parity clai
 | Orks | Flyboyz | LONG, UNCONTROLLED BURSTS | `faction_ork_flyboyz_long_uncontrolled_bursts` | yes | 284 (278) | 26 (24 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Flyboyz | WHIRLIGIG EVASION | `faction_ork_flyboyz_whirligig_evasion` | yes | 103 (103) | 3 (3 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Green Tide | UNBRIDLED CARNAGE | `faction_ork_green_tide_unbridled_carnage` | yes | 34 (27) | 23 (23 / 0) | yes | Godot AI uses it; TS matches |
-| Orks | Green Tide | MOB MENTALITY | `faction_ork_green_tide_mob_mentality` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
+| Orks | Green Tide | MOB MENTALITY | `faction_ork_green_tide_mob_mentality` | yes | 1 (1) | 1 (1 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Green Tide | 'ERE WE GO | `faction_ork_green_tide_ere_we_go` | yes | 7 (7) | 7 (7 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Kult of Speed | DELICIOUS EATING SQUIGS | `faction_ork_kult_of_speed_delicious_eating_squigs` | yes | 0 (0) | 65 (0 / 65) | yes | Godot AI uses it; TS matches |
 | Orks | Kult of Speed | DAKKASTORM | `faction_ork_kult_of_speed_dakkastorm` | yes | 402 (396) | 114 (112 / 0) | yes | Godot AI uses it; TS matches |
@@ -114,11 +114,11 @@ alive; the events fixture has a really destroyed / shocked one). The parity clai
 | Orks | Shoota Boyz | NEVER ENOUGH DAKKA | `faction_ork_shoota_boyz_never_enough_dakka` | yes | 436 (218) | 27 (15 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Taktikal Brigade | DUBIOUS RESTRAINT | `faction_ork_taktikal_brigade_dubious_restraint` | yes | 77 (77) | 3 (3 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Taktikal Brigade | MIND MOSTLY ON THE MISSION | `faction_ork_taktikal_brigade_mind_mostly_on_the_mission` | yes | 684 (649) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
-| Orks | Taktikal Brigade | WHILE THEIR BACKS ARE TURNED | `faction_ork_taktikal_brigade_while_their_backs_are_turned` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
+| Orks | Taktikal Brigade | WHILE THEIR BACKS ARE TURNED | `faction_ork_taktikal_brigade_while_their_backs_are_turned` | yes | 2 (1) | 1 (1 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | War Horde | BREAKIN' HEADS | `faction_ork_war_horde_breakin_heads` | yes | 105 (105) | 93 (93 / 0) | yes | Godot AI uses it; TS matches |
-| Orks | War Horde | HIT 'EM HARDER | `faction_ork_war_horde_hit_em_harder` | yes | 3061 (3037) | 107 (107 / 0) | yes | Godot AI uses it; TS matches |
+| Orks | War Horde | HIT 'EM HARDER | `faction_ork_war_horde_hit_em_harder` | yes | 3063 (3038) | 107 (107 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | War Horde | ORKS IS NEVER BEATEN | `faction_ork_war_horde_orks_is_never_beaten` | yes | 5859 (5859) | 2214 (2214 / 0) | yes | Godot AI uses it; TS matches |
-| Orks | War Horde | MOW 'EM DOWN | `faction_ork_war_horde_mow_em_down` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
+| Orks | War Horde | MOW 'EM DOWN | `faction_ork_war_horde_mow_em_down` | yes | 2 (1) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
 | Orks | War Horde | FUNGUS-FUEL INJECTION | `faction_ork_war_horde_fungus_fuel_injection` | yes | 1548 (1478) | 14 (14 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | War Horde | CLOSE-RANGE DAKKA | `faction_ork_war_horde_close_range_dakka` | yes | 534 (525) | 40 (40 / 0) | yes | Godot AI uses it; TS matches |
 | Orks | Wreckas | DRIVE-BY BUSTIN' | `faction_ork_wreckas_drive_by_bustin` | yes | 13 (13) | 10 (10 / 0) | yes | Godot AI uses it; TS matches |
@@ -144,12 +144,12 @@ alive; the events fixture has a really destroyed / shocked one). The parity clai
 | Adeptus Custodes | Guardians of the Throne | SUPERHUMAN FOCUS | `faction_ac_guardians_of_the_throne_superhuman_focus` | yes | 252 (252) | 53 (53 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Guardians of the Throne | SHIELD OF HONOUR | `faction_ac_guardians_of_the_throne_shield_of_honour` | yes | 261 (261) | 108 (108 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Guardians of the Throne | UNLIMITED ENDURANCE | `faction_ac_guardians_of_the_throne_unlimited_endurance` | yes | 1368 (1368) | 419 (419 / 0) | yes | Godot AI uses it; TS matches |
-| Adeptus Custodes | Guardians of the Throne | SWIFT AS THE EAGLE | `faction_ac_guardians_of_the_throne_swift_as_the_eagle` | yes | 141 (141) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
+| Adeptus Custodes | Guardians of the Throne | SWIFT AS THE EAGLE | `faction_ac_guardians_of_the_throne_swift_as_the_eagle` | yes | 142 (142) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
 | Adeptus Custodes | Guardians of the Throne | IN AURAMITE CLAD | `faction_ac_guardians_of_the_throne_in_auramite_clad` | yes | 4201 (4201) | 2957 (2957 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Guardians of the Throne | PRIME TARGET | `faction_ac_guardians_of_the_throne_prime_target` | yes | 978 (946) | 826 (796 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Honoured Companions | AVENGE THE FALLEN | `faction_ac_honoured_companions_avenge_the_fallen` | yes | 303 (303) | 124 (124 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Honoured Companions | EMPEROR'S DOMAIN | `faction_ac_honoured_companions_emperors_domain` | yes | 1660 (1660) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
-| Adeptus Custodes | Honoured Companions | SWIFT AS THE EAGLE | `faction_ac_honoured_companions_swift_as_the_eagle` | yes | 141 (141) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
+| Adeptus Custodes | Honoured Companions | SWIFT AS THE EAGLE | `faction_ac_honoured_companions_swift_as_the_eagle` | yes | 142 (142) | 0 (0 / 0) | yes | Godot AI never uses it (offered, always declined); TS matches |
 | Adeptus Custodes | Lions of the Emperor | FURY OF THE EMPEROR | `faction_ac_lions_of_the_emperor_fury_of_the_emperor` | yes | 112 (112) | 112 (112 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Lions of the Emperor | UNLEASH THE LIONS | `faction_ac_lions_of_the_emperor_unleash_the_lions` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
 | Adeptus Custodes | Lions of the Emperor | VIGIL UNENDING | `faction_ac_lions_of_the_emperor_vigil_unending` | yes | 4927 (4927) | 116 (116 / 0) | yes | Godot AI uses it; TS matches |
@@ -160,7 +160,7 @@ alive; the events fixture has a really destroyed / shocked one). The parity clai
 | Adeptus Custodes | Null Maiden Vigil | PURGATION SWEEP | `faction_ac_null_maiden_vigil_purgation_sweep` | yes | 32 (32) | 16 (16 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Null Maiden Vigil | ANATHEMA BLADEMASTERY | `faction_ac_null_maiden_vigil_anathema_blademastery` | yes | 2132 (2132) | 320 (320 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Shadowkeepers | INDOMITABLE GUARDIANS | `faction_ac_shadowkeepers_indomitable_guardians` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
-| Adeptus Custodes | Shadowkeepers | NO ESCAPE | `faction_ac_shadowkeepers_no_escape` | yes | 0 (0) | 0 (0 / 0) | - | never offered on these states |
+| Adeptus Custodes | Shadowkeepers | NO ESCAPE | `faction_ac_shadowkeepers_no_escape` | yes | 1 (1) | 1 (1 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Shadowkeepers | GRIM RESPONSIBILITY | `faction_ac_shadowkeepers_grim_responsibility` | yes | 2866 (2866) | 55 (55 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Solar Watch | AT SPEAR'S LENGTH | `faction_ac_solar_watch_at_spears_length` | yes | 2722 (1361) | 2722 (1361 / 0) | yes | Godot AI uses it; TS matches |
 | Adeptus Custodes | Solar Watch | GRAVIMETRIC GRENADE | `faction_ac_solar_watch_gravimetric_grenade` | yes | 117 (117) | 117 (117 / 0) | yes | Godot AI uses it; TS matches |
