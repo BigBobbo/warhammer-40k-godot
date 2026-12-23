@@ -1353,6 +1353,54 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     } else check(false, 'END_SHOOTING never offered after the confirm');
   }
 
+  // parity #8: objective labels, control-change flash, mission badges (Godot ObjectiveVisual.gd:180-211, 269-297, 323-383,
+  // 385-461; Main._setup_objectives :5444-5466). Every objective carries its id and control state; a real drag puts
+  // Trajann (M8, 6.8" off) on HOME 2 and End Movement's control check hands it to P1: the label turns to P1's army in
+  // its border colour and the control circle flashes (red: P1 took it, as seen from the AI's side). TEST SETUP for the
+  // badges only (not under test): an active A Tempting Target card and P2's HERE BE LOOT pick are written into the
+  // state the way SecondaryMissionManager / FactionAbilityManager store them, then the board re-renders.
+  {
+    const OBJ = 'obj_home_2';
+    const U = 'U_TRAJANN_A';
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const labels = (): Promise<any> => page.evaluate((o: string) => { const all = [...document.querySelectorAll('#board svg g.objective-labels')]; const g = document.querySelector(`#board svg g.objective-labels[data-objective="${o}"]`); const t = g?.querySelector('text.objective-control'); return { n: all.length, objs: document.querySelectorAll('#board svg circle.objective').length, text: g?.getAttribute('data-control-text'), fill: t?.getAttribute('fill'), id: g?.querySelector('text.objective-id')?.textContent, underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, ctl: (window as any).__board.session.state.mission_manager?.objective_control_state?.[o] ?? 0, faction: (window as any).__board.session.state.factions?.['1']?.name }; }, OBJ);
+    const l0 = await labels();
+    check(l0.n === l0.objs && l0.n > 0, `parity #8: every objective is labelled (${l0.n}/${l0.objs})`);
+    check(l0.id === 'HOME 2' && l0.underUnits, `parity #8: ${OBJ} shows its id "HOME 2" under the tokens (${l0.id})`);
+    check(l0.ctl === 0 && (l0.text === 'Uncontrolled' || l0.text === 'CONTESTED'), `parity #8: before the move ${OBJ} reads "${l0.text}"`);
+    // the drag: straight at the marker, far enough to end within 3" + 20 mm of it
+    const step = await page.evaluate(([u, o]: [string, string]) => { const st = (window as any).__board.session.state; const m = st.units[u].models.find((q: any) => q.alive !== false); const ob = st.board.objectives.find((q: any) => q.id === o); const dx = ob.position.x - m.position.x; const dy = ob.position.y - m.position.y; const d = Math.hypot(dx, dy); const k = (d - 1.5 * 40) / d; return [Math.round(dx * k), Math.round(dy * k)]; }, [U, OBJ] as [string, string]);
+    const a = await screenOf(U);
+    const b = await screenOf(U, step[0], step[1]);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 12 });
+    await page.mouse.up();
+    if (await has('#panel button[data-action-type="CONFIRM_UNIT_MOVE"]')) await page.locator('#panel button[data-action-type="CONFIRM_UNIT_MOVE"]').first().click();
+    const moved = await page.evaluate((u: string) => { const h = (window as any).__board.session.history; return h.some((x: any) => x.action.type === 'CONFIRM_UNIT_MOVE' && (x.action.actor_unit_id === u || x.action.unit_id === u)); }, U);
+    check(moved, `parity #8: ${U} dragged onto ${OBJ} and the move confirmed`);
+    await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+    await page.waitForSelector(`#board svg g.objective-flashes g.objective-flash[data-objective="${OBJ}"]`, { timeout: 5000 }).catch(() => {});
+    const fl = await page.evaluate((o: string) => { const f = document.querySelector(`#board svg g.objective-flash[data-objective="${o}"]`); return { on: !!f, color: f?.getAttribute('data-color'), from: f?.getAttribute('data-old-controller'), to: f?.getAttribute('data-new-controller'), underUnits: !!f && (f.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, data: document.querySelector('#board')!.getAttribute('data-objective-flash') }; }, OBJ);
+    await page.screenshot({ path: join(out, `board-parity-8-objective-flash${SFX}.png`), fullPage: true });
+    const l1 = await labels();
+    check(l1.ctl === 1 && l1.text === l1.faction, `parity #8: End Movement gives ${OBJ} to P1: the label reads "${l1.text}" (${l1.faction})`);
+    check(l1.fill === 'rgb(217,170,36)', `parity #8: in the Custodes border colour, font_color * modulate (${l1.fill})`);
+    check(fl.on && fl.from === '0' && fl.to === '1' && fl.color === 'rgb(255,38,13)' && fl.underUnits, `parity #8: the control circle flashes (0 -> 1, ${fl.color}, ${fl.data})`);
+    await new Promise((r) => setTimeout(r, 1300));
+    check((await page.locator('#board svg g.objective-flashes').count()) === 0, 'parity #8: the flash is gone after 1 s (0.8 s pulses + 0.2 s fade)');
+    // badges (test setup: the state as the managers write it), on NML 1: room below it on the board
+    const BOBJ = 'obj_nml_1';
+    await page.evaluate((o: string) => { const { ui } = (window as any).__board; const st = ui.session.state; st.secondary_missions = st.secondary_missions ?? {}; st.secondary_missions.player_state = st.secondary_missions.player_state ?? {}; const ps = st.secondary_missions.player_state; ps['2'] = { ...(ps['2'] ?? {}), active: [...(ps['2']?.active ?? []), { id: 'a_tempting_target', mission_data: { tempting_target_id: o } }] }; st.board.loot_objective = { '1': '', '2': o }; ui.render(); }, BOBJ);
+    const badges = await page.evaluate((o: string) => { const g = document.querySelector(`#board svg g.objective-labels[data-objective="${o}"]`); return { tt: g?.querySelector('text.objective-tempting')?.textContent, loot: g?.querySelector('text.objective-loot')?.textContent, ttFill: g?.querySelector('text.objective-tempting')?.getAttribute('fill'), lootFill: g?.querySelector('text.objective-loot')?.getAttribute('fill') }; }, BOBJ);
+    check(badges.tt === 'TEMPTING TARGET (P2)' && badges.ttFill === 'rgb(255,153,26)', `parity #8: Tempting Target badge (${badges.tt}, ${badges.ttFill})`);
+    check(badges.loot === 'LOOT OBJECTIVE (P2)' && badges.lootFill === 'rgb(0,255,51)', `parity #8: LOOT OBJECTIVE badge (${badges.loot}, ${badges.lootFill})`);
+    const clip = await page.evaluate((o: string) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ob = (window as any).__board.session.state.board.objectives.find((q: any) => q.id === o); const m = svg.getScreenCTM()!; const c = new DOMPoint(ob.position.x, ob.position.y).matrixTransform(m); const r = 240 * m.a; return { x: Math.max(0, c.x - r), y: Math.max(0, c.y + window.scrollY - r), width: 2 * r, height: 2 * r }; }, BOBJ);
+    await page.screenshot({ path: join(out, `board-parity-8-objective-badges${SFX}.png`), fullPage: true, clip });
+  }
+
   // 03.03 Regaining Coherency (Godot CoherencyWarningVisual via ScoringController._spawn_coherency_markers): END_SCORING
   // with the Ork blobs out of their 9" envelope raises the removal choice, and every pending offender flashes red on the
   // board, ringed by its dashed 2" reach; each unit's most isolated model carries the OUT OF COHERENCY label. A removal
