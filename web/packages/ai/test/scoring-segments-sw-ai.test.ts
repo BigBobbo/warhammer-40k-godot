@@ -8,10 +8,7 @@
 // a_tempting_target, beacon), as Godot's AIPlayer did in the recording. Lives in the ai
 // package because the engine cannot import the AI.
 //
-// The count is exact, per game and per segment: EXPECTED is this tree's (53/80). With Y6's
-// fight work (faf9384e) and Y3's rebuildLeavingPhaseState (7b82f2a4) on top of epic-bell
-// e67878f70 all 80 are exact (measured by R1): when that lands this test fails on the newly
-// exact segments; set every EXPECTED entry to ALL (the assertion then pins 80/80).
+// The count is exact, per game and per segment: all 80 SCORING segments are exact (checkpoint 6).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -44,17 +41,15 @@ const SW_GAMES = [
 /** The SCORING segments (by index) that replay exactly in this tree; every game has 10. */
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 const EXPECTED: { [game: string]: number[] } = {
-  // 53/80 in this tree (epic-bell e67878f70, without Y3/Y6). The 27 others diverge on their
-  // state hash or stop at a step the leaving-phase rebuild cannot set up yet: all exact with
-  // Y6 faf9384e + Y3 7b82f2a4 (R1, 2026-12-22) -> every entry becomes ALL.
+  // 80/80 since checkpoint 6 (epic-bell 3cfd2fd2b: Y6 31adc8eec's fight work); 53/80 at e67878f70.
   g25_mvw_take_and_hold_vs_purge_the_foe_3_4025: ALL,
-  g26_wvm_purge_the_foe_vs_reconnaissance_2_4026: [0, 4, 6, 7, 8, 9],
-  g28_wvc_disruption_vs_purge_the_foe_1_4028: [0, 1, 5, 9],
-  g33_mvw_priority_assets_vs_priority_assets_3_4033: [0, 1, 3, 5, 6, 8, 9],
-  g36_wvc_take_and_hold_vs_reconnaissance_2_4036: [0, 1, 2, 6, 9],
-  g38_wvw_disruption_vs_reconnaissance_1_4038: [0, 1, 2, 6, 8, 9],
-  g39_ovw_priority_assets_vs_reconnaissance_3_4039: [0, 1, 4, 5, 6, 8, 9],
-  g44_wvc_priority_assets_vs_reconnaissance_2_4044: [0, 1, 2, 3, 5, 6, 7, 8],
+  g26_wvm_purge_the_foe_vs_reconnaissance_2_4026: ALL,
+  g28_wvc_disruption_vs_purge_the_foe_1_4028: ALL,
+  g33_mvw_priority_assets_vs_priority_assets_3_4033: ALL,
+  g36_wvc_take_and_hold_vs_reconnaissance_2_4036: ALL,
+  g38_wvw_disruption_vs_reconnaissance_1_4038: ALL,
+  g39_ovw_priority_assets_vs_reconnaissance_3_4039: ALL,
+  g44_wvc_priority_assets_vs_reconnaissance_2_4044: ALL,
 };
 
 const data = loadAiData();
