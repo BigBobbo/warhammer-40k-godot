@@ -35,7 +35,7 @@ import {
   units,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { anyEnemyWithinInches, arrOr, dictOr, engagedEnemyIds, gdFormat, isDict, katahGroupUnion, logInfo, nearestEnemyInches, withScratch } from './common.ts';
+import { anyEnemyWithinInches, arrOr, dictOr, engagedEnemyIds, gdFormat, isDict, gameLog, katahGroupUnion, logInfo, nearestEnemyInches, withScratch } from './common.ts';
 import type { Scratch } from './common.ts';
 import { favouredKatah, favouredKatahExtraEffect, favouredKatahSecondary, favouredKatahText, allowsAnathemaPsykanaWarlord } from './detachments.ts';
 
@@ -225,7 +225,7 @@ export function onCommandPhaseStart(env: HookEnv, player: number): Change[] {
   }
   if (readied.length > 0) {
     logInfo(env, gdFormat("[CustodesKatah] Martial Ka'tah: start of P%d's Command phase — %d unit(s) readied: %s", [player, readied.length, gdStrArr(readied)]));
-    logInfo(env, gdFormat("Martial Ka'tah: %d unit(s) readied", [readied.length]));
+    gameLog(env, player, gdFormat("Martial Ka'tah: %d unit(s) readied", [readied.length]));
   }
   return diffs;
 }
@@ -260,7 +260,8 @@ export function onBattleRoundStart(env: HookEnv, round: number): Change[] {
     diffs.push({ op: 'set', path: `players.${p}.cp`, value: cpBefore + 1 } as Change);
     diffs.push({ op: 'set', path: `units.${wid}.flags.${FLAG_AQUILA_ROUND}`, value: round } as Change);
     diffs.push({ op: 'set', path: `units.${wid}.flags.${FLAG_AQUILA_CP_ROUND}`, value: round } as Change);
-    logInfo(env, gdFormat("[CustodesKatah] Aquila Commander: P%d's WARLORD %s — +1CP at the start of battle round %d (%d -> %d)", [p, unitName(state, wid), round, cpBefore, cpBefore + 1]));
+    // Common.log_info + Common.game_log (CustodesKatah.gd:313-314): the debug line and the Game Log entry
+    gameLog(env, p, `Aquila Commander (${unitName(state, wid)}, Warlord): +1CP`, gdFormat("[CustodesKatah] Aquila Commander: P%d's WARLORD %s — +1CP at the start of battle round %d (%d -> %d)", [p, unitName(state, wid), round, cpBefore, cpBefore + 1]));
   }
   return diffs;
 }
@@ -418,7 +419,7 @@ export function useKatah(env: HookEnv, player: number, sid: string, unitId: stri
   const label = gstr(offered.label ?? unitName(state, head));
   let msg = `Martial Ka'tah: ${label} uses ${katahDisplayName(kid)} — ${katahShort(kid)}`;
   if (viaMaster) msg = `Master of Ka'tahs: ${label} is readied. ${msg}`;
-  logInfo(env, gdFormat('[CustodesKatah] P%d %s (%s, %d diff(s))', [player, msg, windowId, diffs.length]));
+  gameLog(env, player, msg, gdFormat('[CustodesKatah] P%d %s (%s, %d diff(s))', [player, msg, windowId, diffs.length]));
   return { success: true, diffs, stratagem_name: `${katahDisplayName(kid)} (ka'tah)`, katah_id: kid, via_master: viaMaster };
 }
 
