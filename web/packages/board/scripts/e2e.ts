@@ -1291,6 +1291,68 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!v.panel && v.unit === '', 'Close (✕) closes the panel and clears the shading');
   }
 
+  // Shooting-phase keys (ShootingController._handle_shooting_keyboard_shortcut, desktop, real key presses): Tab /
+  // Shift+Tab cycle the units that can still shoot, Space confirms the assigned targets (then continues the paused
+  // resolution), N skips the active shooter, E ends the phase.
+  if (!PHONE) {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const decline = (): Promise<void> => page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 8; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    await decline();
+    const sk = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const st = b.session.state; return { active: String(st.phase_state?.shooting?.active_shooter_id ?? ''), phase: Number(st.meta.phase), last: b.session.history.at(-1)?.action.type ?? '', n: b.session.history.length, ring: Object.keys(st.units).filter((u) => b.ui.available().actions.some((a: any) => a.type === 'SELECT_SHOOTER' && a.actor_unit_id === u)) }; });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    const s0 = await sk();
+    await page.keyboard.press('Tab');
+    await decline();
+    const s1 = await sk();
+    check(s1.active !== '' && s1.active !== s0.active && s0.ring.includes(s1.active), `Tab selects a unit that can shoot (${s1.active}; ring of ${s0.ring.length})`);
+    await page.keyboard.press('Tab');
+    await decline();
+    const s2 = await sk();
+    check(s2.active !== '' && s2.active !== s1.active, `Tab again cycles to the next (${s2.active})`);
+    await page.keyboard.press('Shift+Tab');
+    await decline();
+    const s3 = await sk();
+    check(s3.active === s1.active, `Shift+Tab cycles back (${s3.active})`);
+    // N: skip the active shooter
+    await page.keyboard.press('n');
+    const s4 = await sk();
+    check(s4.last === 'SKIP_UNIT' && s4.active !== s1.active, `N skips ${s1.active} (last action ${s4.last})`);
+    // Space: confirm the targets of the next shooter (assigned through the panel's own quick-assign)
+    await page.keyboard.press('Tab');
+    await decline();
+    const shooter = (await sk()).active;
+    const assigned = await page.evaluate((u: string) => { const { ui, F } = (window as any).__board; for (const t of F.shootingTargets(ui.session.ctx, ui.session.state, u)) { const acts = F.shootingAssignActions(ui.session.ctx, ui.session.state, u, t); if (acts.length) { for (const a of acts) ui.run(a); return t; } } return ''; }, shooter);
+    check(assigned !== '' && await has('#panel button[data-action-type="CONFIRM_TARGETS"]'), `${shooter} has targets assigned (${assigned}) and Confirm Targets shows`);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    const before = (await sk()).n;
+    await page.keyboard.press('Space');
+    await page.waitForFunction((n: number) => (window as any).__board.session.history.slice(n).some((h: any) => h.action.type === 'CONFIRM_TARGETS'), before, { timeout: 10000 }).catch(() => {});
+    const types = await page.evaluate((n: number) => (window as any).__board.session.history.slice(n).map((h: any) => h.action.type), before);
+    check(types.includes('CONFIRM_TARGETS'), `Space confirms the targets (${types.join(', ')})`);
+    if (await has('#shoot-stage-continue')) {
+      const n0 = (await sk()).n;
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      await page.keyboard.press('Space');
+      check((await sk()).n > n0, 'Space presses the paused resolution\'s Continue');
+    }
+    await page.screenshot({ path: join(out, `board-p7-shoot-keys${SFX}.png`), fullPage: true });
+    // E: End Shooting Phase (the button the panel shows; a decision may need the dice to finish first)
+    for (let i = 0; i < 20 && !(await has('#panel button[data-action-type="END_SHOOTING"]')); i++) {
+      if (await has('#shoot-stage-fast')) await page.locator('#shoot-stage-fast').click();
+      else await page.evaluate(() => { const { ui, F } = (window as any).__board; const w = F.pendingWindow(ui.session.state); if (w) ui.run(F.declineWindowAction(w)); });
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (await has('#panel button[data-action-type="END_SHOOTING"]')) {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      const n0 = (await sk()).n;
+      await page.keyboard.press('e');
+      await new Promise((r) => setTimeout(r, 200));
+      const types2 = await page.evaluate((n: number) => (window as any).__board.session.history.slice(n).map((h: any) => h.action.type), n0);
+      check(types2.includes('END_SHOOTING') || (await sk()).phase !== 8, `E ends the Shooting phase (${types2.join(', ') || 'no action'}; phase ${(await sk()).phase})`);
+    } else check(false, 'END_SHOOTING never offered after the confirm');
+  }
+
   // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
   // opens the card with what the AI would do and draws it on the board (SUGGESTED ring, a dashed path + ghost per planned
   // model) without dispatching anything; Esc closes card and overlay; the K key opens it again; Accept carries the move

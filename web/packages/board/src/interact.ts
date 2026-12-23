@@ -273,6 +273,7 @@ export class BoardUI {
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (this.#toolKeyDown(e)) return;
+      if (this.#shootKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#rdrag) {
@@ -2432,6 +2433,57 @@ export class BoardUI {
     }
     if (k === 'l') {
       this.setLosOverview(true);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * ShootingController._handle_shooting_keyboard_shortcut (T5-UX12, KeybindingManager shoot_* defaults), on the
+   * buttons the panel shows (so a seat, a pause or a window that hides a button also stands the key down):
+   * Space / Enter = the resolution's Continue while it is paused (B2), else Confirm Targets; N = skip the active
+   * shooter (SKIP_UNIT); E = End Shooting Phase; Tab / Shift+Tab = the next / previous unit that can still shoot
+   * (_keyboard_cycle_units over _pad_cycle_ring), selected and made the shooter (SELECT_SHOOTER). Keys typed into a form field, a
+   * Space / Enter on a focused button (the browser presses it) and the datasheet card (Godot stands down) are not ours.
+   */
+  #shootKeyDown(e: KeyboardEvent): boolean {
+    if (this.session.phase !== F.Phase.SHOOTING || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return false;
+    const t = e.target instanceof HTMLElement ? e.target.tagName : '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t) || this.datasheetUnit !== '' || this.tape.measureModeActive || this.#drag) return false;
+    const press = (sel: string): boolean => {
+      const b = this.opts.panel.querySelector<HTMLButtonElement>(sel);
+      if (!b || b.disabled) return false;
+      b.click();
+      return true;
+    };
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if ((k === ' ' || k === 'Enter') && !e.shiftKey) {
+      if (t === 'BUTTON') return false;
+      if (press('#shoot-stage-continue') || press('button[data-action-type="CONFIRM_TARGETS"]')) {
+        e.preventDefault();
+        return true;
+      }
+      return false;
+    }
+    if (k === 'n' && !e.shiftKey) {
+      const shooter = F.activeShooter(this.state);
+      return shooter !== '' && press(`button[data-action-type="SKIP_UNIT"][data-unit="${CSS.escape(shooter)}"]`);
+    }
+    if (k === 'e' && !e.shiftKey) return press('button[data-action-type="END_SHOOTING"]');
+    if (k === 'Tab') {
+      const offered = new Set(this.available().actions.filter((a) => a.type === 'SELECT_SHOOTER').map(actionUnit));
+      const active = F.activeShooter(this.state);
+      const ring = Object.keys((this.state.units ?? {}) as Dict).filter((u) => offered.has(u) || (u === active && active !== ''));
+      if (ring.length === 0) return false;
+      e.preventDefault();
+      const cur = ring.indexOf(active !== '' ? active : this.selected);
+      const next = ring[e.shiftKey ? (cur > 0 ? cur - 1 : ring.length - 1) : (cur + 1) % ring.length];
+      if (next === active) return true; // "No other units to cycle to"
+      // _select_shooter_by_unit_id: the unit is selected and becomes the shooter (SELECT_SHOOTER)
+      this.select(next);
+      const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === next);
+      const act = sel ? F.asDispatchable(sel) : null;
+      if (act) this.run(act);
       return true;
     }
     return false;
