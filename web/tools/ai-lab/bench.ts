@@ -34,7 +34,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { performance } from 'node:perf_hooks';
-import { applyStateChanges, cloneValue, dispatch, enterPipeline, exitPipeline, startPhase, trackState, Tx } from '@w40k/engine/core';
+import { applyStateChanges, bumpStateEpoch, cloneValue, dispatch, enterPipeline, exitPipeline, startPhase, trackState, Tx } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
@@ -403,6 +403,9 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   if (ref.kind === 'save') {
     applyStateChanges(state, loadAllFactionStratagemsDiffs(engine, state));
     const err = kickOff11e(engine, state, args, seed);
+    // kickOff11e writes board / meta directly (Godot's own direct writes): a new epoch, so no
+    // epoch-keyed rules cache filled earlier can answer for the old layout (Z5 review).
+    bumpStateEpoch(state);
     if (typeof err === 'string') return setupError(err);
     dispositions = err.dispositions;
   }
