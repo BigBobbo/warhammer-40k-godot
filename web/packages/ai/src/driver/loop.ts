@@ -31,7 +31,7 @@ import { registerAll } from '../phases/register.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -404,6 +404,10 @@ export class AiDriver implements ScoutDriver {
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
+    // An AI seat's Advance roll waits on its Command Re-roll answer: answer it, never re-BEGIN.
+    if (this.#answerPendingAdvanceReroll()) return 'acted';
+    // This AI seat owes the saves of another player's attack (a human's staged shooting / melee).
+    if (this.#answerAiDefenderSaves(active)) return 'acted';
     let acting = active;
     // A driver for ONE seat (per-seat drivers: a networked room, a worker seat): an activation's
     // attack steps are the active fighter's OWNER's (Y6 fightSeatGate), never the other seat's
@@ -449,6 +453,56 @@ export class AiDriver implements ScoutDriver {
       return 'acted';
     }
     return this.#executeNextAction(acting);
+  }
+
+  /**
+   * A paused Advance roll of an AI seat's unit (MovementPhase._awaiting_reroll_decision) with no
+   * answer queued. Godot answers it only from the one-shot command_reroll_opportunity signal
+   * (AIPlayer._on_command_reroll_opportunity); a seat whose queued answer was dropped (a replica
+   * resync clears call_deferred work) never heard it again and re-sent BEGIN_ADVANCE, which the
+   * phase accepts and re-rolls, pausing again (Z4-4: x250). Re-raise the opportunity from the
+   * phase's pending data through the same handler, as the stall recovery re-emits a missed one-shot
+   * signal (AIPlayer._attempt_gate_recovery). In a game whose answer was not lost this never fires:
+   * the answer is drained before the next evaluation.
+   */
+  #answerPendingAdvanceReroll(): boolean {
+    if (Number(this.state.meta?.phase) !== Phase.MOVEMENT) return false;
+    const ms = (this.state.phase_state?.movement ?? {}) as Dict;
+    if (ms._awaiting_reroll_decision !== true) return false;
+    const uid = String(get(ms, '_reroll_pending_unit_id', ''));
+    const unit = get(get(this.state, 'units', {}), uid, {}) as Dict;
+    const owner = gdInt(get(unit, 'owner', queries.activePlayer(this.state)));
+    if (!this.isAi(owner)) return false;
+    if (this.deferred.length > 0) return true;
+    const pd = (get(ms, '_reroll_pending_data', {}) ?? {}) as Dict;
+    const roll = gdInt(get(pd, 'advance_roll', 0));
+    const unitName = String(get(pd, 'unit_name', uid));
+    this.c.log(`AIPlayer: ${unitName}'s Advance roll (${roll}) is waiting on this AI's Command Re-roll answer — answering it (no BEGIN re-send)`);
+    const h = reactiveHandlerFor('command_reroll', Phase.MOVEMENT);
+    if (h === null) return false;
+    // the shape MovementPhase emits (engine movement/advance.ts): {unit_id, player, roll_context}
+    h(this, owner, { unit_id: uid, player: owner, roll_context: { roll_type: 'advance_roll', original_rolls: [roll], total: roll, unit_id: uid, unit_name: unitName, free_ability_name: String(get(pd, 'free_ability', '')) } });
+    return this.deferred.length > 0;
+  }
+
+  /**
+   * The saves another player's attack left for this AI seat's unit (the shooting / fight phase
+   * holds the batch: pending_save_data, pending_melee_save_data). In Godot nobody in AIPlayer rolls
+   * them: the save overlay does, in its auto mode for an AI defender in local play
+   * (AllocationGroupOverlay._compute_auto_mode -> _on_confirm_pressed: CasualtyPreference order,
+   * roll, finalize, APPLY_SAVES), and AIPlayer's stall recovery re-emits saves_required. The
+   * engine's ALLOCATE_SAVES is that overlay flow (src/damage/allocate-saves.ts; an empty payload =
+   * default order + auto picks, CasualtyPreference in auto mode). Without it a human's staged
+   * attack on an AI unit waits forever (Y1: g70 seq 34). Never on this seat's own turn: an AI
+   * attacker's saves are rolled inside its action (ai_atomic), so AI-vs-AI is unchanged.
+   */
+  #answerAiDefenderSaves(active: number): boolean {
+    const d = pendingSavesDefender(this.state);
+    if (d <= 0 || d === active || !this.isAi(d)) return false;
+    if (this.deferred.length > 0) return true;
+    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${active}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
+    this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
+    return true;
   }
 
   /** AI-01 case 1: a pending BasePhase stratagem window owned by an AI seat. */

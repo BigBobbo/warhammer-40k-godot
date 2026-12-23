@@ -99,6 +99,11 @@ export function suggestAction(c: AiContext, phase: number, snapshot: Dict, avail
  * _suggest_in_progress_move: a move the player began themselves leaves only Confirm / Reset for
  * that unit; plan THAT unit as if its move were just starting and say where the AI would take it.
  * `activeMoves` is MovementPhase.active_moves (the engine's phase_state.movement.active_moves).
+ *
+ * GODOT DEFECT AI4-SUGGEST-DISEMBARK (copied): after a disembark the phase offers
+ * CONFIRM_UNIT_MOVE for the disembarked unit with no active move behind it; this still answers
+ * an "in-progress" plan, and Accept's RESET_UNIT_MOVE and every STAGE_MODEL_MOVE are refused
+ * ("No active move for unit") — "The AI's planned positions could not be placed".
  */
 export function suggestInProgressMove(c: AiContext, snapshot: Dict, available: readonly Dict[], player: number): Dict {
   let uid = '';

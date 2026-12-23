@@ -1,9 +1,0 @@
-{
-  "summary": "Board: ask the AI what it would do (K), with its full reasoning",
-  "changes": [
-    "\"Suggest (K)\" (or the K key) shows what the AI would do now for whoever has to decide, and why — it does not take the action",
-    "The card explains the pick as in the desktop game: which unit acts first and why (◀ / ▶ or a click shows any other unit's plan), what the pick was mostly based on, \"Why not\" the runner-up with only the values that differed, every option as a bar, and details for any option",
-    "The suggestion is drawn on the board: the unit ringed, a dashed path and a ghost base for every model's planned spot, the target ringed and linked, the objective it is heading for marked GOAL; pointing at an option in the card shows that option on the board",
-    "Accept carries the suggestion out for you (the unit moves where the AI planned) and the card moves on to the next unit; ESC closes it"
-  ]
-}
