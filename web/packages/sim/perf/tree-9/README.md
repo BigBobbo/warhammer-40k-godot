@@ -106,3 +106,36 @@ Tree **bc86c207** (`perf-tree-9.3.sh`, verified from a clean worktree). AI3's ch
 | Node 3 × 200, W = 4 | — | 130.7 s (856 ms compute per play-out) |
 
 The host drifted strongly during the browser pairs: 9.2 alone ran 112.8 s and then 136.1 s. The single-core interleaved figure is the reliable one.
+
+## § 9.4 on checkpoint 13 (`perf-tree-9.4.sh`, tree e43f17b3)
+
+Tree 9.4 is claude/w40k-sim cb59789eb (cp13 ce41d8c19 + the what-if default horizon) plus seven commits.
+The recipe checks the tree hash and was verified from a clean worktree.
+
+| commit | what |
+|---|---|
+| Y1 38e17e9e3 | objective host areas |
+| AI3 627bbd3d7 | reserves: objectives computed once |
+| AI3 dcae54be0 | gap switch |
+| AI2 64d98c182 | attachedUnitTargetId index |
+| AI3 8f9653ea2 | reserves candidate loop |
+| AI3 f8edc4704 | per-model objective memo |
+| C1 f8173f7c2 | LoS pair tables keyed on the terrain content |
+
+**Exactness:**
+- `bench-game --check` against cb59789eb (seeds 11–13) is identical on both roots, in plain,
+  `W40K_OWNED_FREEZE=1`, and `W40K_LOS_CHECK=1 W40K_ATTACH_INDEX_CHECK=1` modes.
+- All four A/B pairs give identical exit-harness outcome tables (3600 play-outs per tree).
+
+**3 × 200, W = 4, policy ai, Node, interleaved A/B/A/B** (exit-harness `--horizon full`, then
+`--root g20-reserves` at the default horizon):
+
+| root | cb59789eb (cp13) | tree 9.4 | change (means) |
+|---|---|---|---|
+| orks-vs-custodes, full game | 142.6 / 132.9 s | 118.4 / 142.1 s | −5% (noisy: run 2 inverted) |
+| ironhands-vs-wolves, full game | 311.2 / 306.9 s | 258.0 / 295.5 s | −10% |
+| g20-reserves (tracked), to the end of R2 | 145.3 / 161.9 s | 99.2 / 101.4 s | **−35%** (both runs) |
+
+Most of the g20 gain comes from AI3's reserves commits (627bbd3d7, 8f9653ea2, f8edc4704) and Y1's
+objective host areas: decideReservesArrival and evaluateAllObjectives were 30% and 23% of the g20 time
+(`../g20-cost.md`).
