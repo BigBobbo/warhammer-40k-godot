@@ -209,7 +209,10 @@ export class Room {
       if (offered === undefined) offered = this.offeredSeats();
       return offered !== null && offered.size > 0 && !offered.has(p);
     };
-    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player) || ((kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player)));
+    // A HUMAN seat's open decision goes first: its dialog is modal (Godot) and the AI's flow waits on it (g70 R5 #818:
+    // P2's fight_phase_end window after its END_CONSOLIDATION, while the AI's attack_assignment from its SELECT_FIGHTER
+    // in the Consolidate step (Y6-7) was still open — the AI waited for the window, the room for the AI).
+    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player)) ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
     if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];

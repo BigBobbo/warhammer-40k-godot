@@ -263,6 +263,15 @@ test('an AI seat\'s decision the engine offers it nothing for does not hold the 
   assert.equal(r2.waitingOn(), 2, 'an offer without a player: the AI seat\'s decision keeps the turn');
 });
 
+test('a human seat\'s open decision goes before an AI seat\'s (its dialog is modal; the AI waits on it: g70 R5 #818)', () => {
+  const room = makeRoom(undefined, [2]);
+  const { a } = join(room);
+  a.client.submit({ type: 'AI_PILE_IN' });
+  a.client.submit({ type: 'ADVANCE' });
+  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['pile_in', 2], ['command_reroll', 1]]);
+  assert.equal(room.waitingOn(), 1, 'the human\'s prompt first, though the AI\'s decision is older');
+});
+
 test('a kind without a state predicate closes on its seat\'s answer or a phase change; unrelated actions keep it open', () => {
   const room = makeRoom();
   const { a, b } = join(room);
