@@ -13,13 +13,14 @@
 //     returns its diffs.
 //   - Godot's Common.apply_diffs(...) inside a rule returns the diffs here
 //     (the caller applies them). Godot's GameEventLog lines (Common.game_log)
-//     are UI (Phase 5): the same text goes to the debug log (_log).
+//     go through core gameLog (gameLine), after the debug log line (_log).
 //   - Common.roll_dice (Shadow Masters D6) uses RulesEngine.make_rng() =
 //     ctx.stratagemRules.make_rng() (the shared test-seed counter).
 //   - The list-build half (apply_list_build, :347-403) is ported in
 //     src/data/army/listbuild/sm-detachments-a.ts (the army loader calls it);
 //     the hook delegates to it.
 
+import { gameLog } from '../../core/game-log.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { playerDetachmentKeys, playerDetachments } from '../../data/army/army-detachments.ts';
@@ -35,7 +36,7 @@ import type { DiceRng } from '../../rules/dice.ts';
 import { stratagemRules } from '../../stratagems/deps.ts';
 import { ledgerHas, ledgerSetDiffs } from '../ledgers.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, headId, inPlaceDiffs, isAlive, setFlagDiffs, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, headId, inPlaceDiffsOn, isAlive, setFlagDiffs, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import {
   DOCTRINES,
@@ -52,6 +53,8 @@ import {
   isSmArmy,
   logInfo,
   nearestEnemyInches,
+  flagHolders,
+  unitNumberMemo,
 } from '../astartes/common.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -153,6 +156,11 @@ export const F_SHOT_RULE_USED = 'sm11e_shot_rule_used';
 
 function log(env: HookEnv | null | undefined, msg: string): void {
   logInfo(env, `[SMDetachmentsA] ${msg}`);
+}
+
+/** Common.game_log(player, line): GameEventLog.add_player_entry (core gameLog: the logger line + a game_log event). */
+function gameLine(env: HookEnv | null | undefined, player: number, line: string): void {
+  if (env) gameLog(env.ctx, player, line);
 }
 
 /** SMDetachmentsA.detachments_of (:179). */
@@ -536,7 +544,22 @@ export function onPhaseTransition(env: HookEnv, _from: number, _to: number): Cha
 }
 
 export function refreshAdeptOfTheCodexDiffs(env: HookEnv): Change[] {
-  return inPlaceDiffs(env.state, (work) => refreshAdeptOfTheCodexInPlace(env, work));
+  return inPlaceDiffsOn(env.state, adeptOfTheCodexTouch(env.state), (work) => refreshAdeptOfTheCodexInPlace(env, work));
+}
+
+/**
+ * The units refresh_adept_of_the_codex can write: every unit without a flags dictionary (it
+ * gets {}), the units an alive Adept of the Codex bearer covers and the units still marked.
+ */
+export function adeptOfTheCodexTouch(state: Dict): Set<string> {
+  const ids = flagHolders(state, [F_ADEPT], true);
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    if (!hasEnh(state, u, ADEPT) || !isAlive(u)) continue;
+    for (const gid of attachedGroupIds(state, uid)) ids.add(gid);
+  }
+  return ids;
 }
 
 /** SMDetachmentsA.on_command_phase_end (:604): Redoubtable Machine Spirit heals 1 wound (diffs; Godot applied them). */
@@ -554,7 +577,9 @@ export function onCommandPhaseEnd(env: HookEnv, player: number): Change[] {
       const cw = gint(own(mm, 'current_wounds') ? mm.current_wounds : (mm.wounds ?? 1), 1);
       if (cw < gint(mm.wounds ?? 1, 1)) {
         diffs.push({ op: 'set', path: `units.${bid}.models.${idx}.current_wounds`, value: cw + 1 } as Change, { op: 'set', path: `units.${bid}.flags.${F_REDOUBTABLE_PHASE}`, value: phaseStamp(state) } as Change);
-        log(env, `Redoubtable Machine Spirit: ${unitName(state, bid)} heals 1 wound (${cw} -> ${cw + 1} W)`);
+        const line = `Redoubtable Machine Spirit: ${unitName(state, bid)} heals 1 wound (${cw} -> ${cw + 1} W)`;
+        log(env, line);
+        gameLine(env, player, line);
         break;
       }
     }
@@ -574,8 +599,11 @@ export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
     diffs.push(...setFlagDiffs(attachedGroupIds(state, head), F_AMBUSH, turnStamp(state)));
     names.push(groupLabel(state, head));
   }
-  if (diffs.length > 0) log(env, `Vanguard Ambushers (Phobos Shock Force): ${names.join(', ')} hidden — re-roll wound rolls of 1 until the end of the turn`);
-  else log(env, `Vanguard Ambushers: no hidden PHOBOS unit at the end of P${player}'s Movement phase`);
+  if (diffs.length > 0) {
+    const line = `Vanguard Ambushers (Phobos Shock Force): ${names.join(', ')} hidden — re-roll wound rolls of 1 until the end of the turn`;
+    log(env, line);
+    gameLine(env, player, line);
+  } else log(env, `Vanguard Ambushers: no hidden PHOBOS unit at the end of P${player}'s Movement phase`);
   return diffs;
 }
 
@@ -658,6 +686,7 @@ function useExhortation(env: HookEnv, player: number, uid: string): Dict {
   diffs.push({ op: 'set', path: `factions.${player}.${FK_EXHORTATION_USED}`, value: true } as Change);
   const line = `ANCIENT EXHORTATION — ${groupLabel(state, head)}: melee attacks +1 A until the end of the phase`;
   log(env, line);
+  gameLine(env, player, line);
   return { success: true, diffs, stratagem_name: 'Ancient Exhortation', message: line };
 }
 
@@ -703,6 +732,7 @@ function useCombined(env: HookEnv, player: number, shooter: string, ctx: Dict): 
   const diffs = setFlagDiffs(attachedGroupIds(state, eid), F_ASSAILED, turnStamp(state));
   const line = `COMBINED DEPLOYMENT — ${groupLabel(state, eid)} is assailed until the end of the turn (units that disembarked this turn get [SUSTAINED HITS 1] against it)`;
   log(env, line);
+  gameLine(env, player, line);
   return { success: true, diffs, stratagem_name: 'Combined Deployment', message: line };
 }
 
@@ -757,12 +787,14 @@ function useShadow(env: HookEnv, player: number, shooter: string, ctx: Dict): Di
     }
     const line = `SHADOW MASTERS — ${label}: those attacks do not prevent it from being hidden`;
     log(env, line);
+    gameLine(env, player, line);
     return { success: true, diffs, stratagem_name: 'Shadow Masters', message: line };
   }
   const d6 = rollDice(env, 1)[0];
   const cdiffs = setFlagDiffs(group, 'cannot_charge', true);
   const mline = `SHADOW MASTERS — ${label} rolls D6 = ${d6}: a normal move of up to ${d6}" (not eligible to declare a charge this turn)`;
   log(env, mline);
+  gameLine(env, player, mline);
   return {
     success: true,
     diffs: cdiffs,
@@ -805,6 +837,7 @@ function useExecute(env: HookEnv, player: number, shooter: string): Dict {
   diffs.push({ op: 'set', path: `units.${gstr(own(b, 'id') ? b.id : head)}.flags.${F_EXECUTE_PHASE}`, value: phaseStamp(state) } as Change);
   const line = `EXECUTE AND REDEPLOY — ${groupLabel(state, head)} can make a normal move of up to 6" (not eligible to declare a charge this turn)`;
   log(env, line);
+  gameLine(env, player, line);
   return { success: true, diffs, stratagem_name: 'Execute and Redeploy', message: line, followup: { type: 'reactive_normal_move', unit_id: head, max_inches: EXECUTE_MOVE_IN, source: 'EXECUTE AND REDEPLOY' } };
 }
 
@@ -856,6 +889,7 @@ function useAuspex(env: HookEnv, player: number, targetUnitId: string, ctx: Dict
   diffs.push({ op: 'set', path: `units.${bid}.flags.${F_AUSPEX_PHASE}`, value: phaseStamp(state) } as Change);
   const line = `AUSPEX TRIANGULATION SHRINES — ${unitName(state, bid)} spots ${groupLabel(state, eid)}: +3" detection range until the end of the turn`;
   log(env, line);
+  gameLine(env, player, line);
   return { success: true, diffs, stratagem_name: 'Auspex Triangulation Shrines', message: line };
 }
 
@@ -907,6 +941,7 @@ function useDamocles(env: HookEnv, player: number, targetUnitId: string, ctx: Di
   diffs.push({ op: 'set', path: `units.${bid}.flags.${F_DAMOCLES_PHASE}`, value: phaseStamp(state) } as Change);
   const line = `DAMOCLES-CLASS UPLINK (${unitName(state, bid)}): ${DOCTRINE_LABELS[doc]} active for ${groupLabel(state, head)} until the start of your next Command phase`;
   log(env, line);
+  gameLine(env, player, line);
   return { success: true, diffs, stratagem_name: 'Damocles-class Uplink', message: line, doctrine: doc };
 }
 
@@ -1063,7 +1098,8 @@ export function registerSmDetachmentsA(codex: CodexHooks): CodexHooks {
   codex.register('charge_reroll_source', (env, u) => chargeRerollSource(env.state, u), `${S}.charge_reroll_source`);
   codex.register('snap_block_reason', (env, t) => snapBlockReason(env.state, t), `${S}.snap_block_reason`);
   codex.register('scouts_distance', (env, u) => scoutsDistance(env.state, u), `${S}.scouts_distance`);
-  codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env.state, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => unitNumberMemo(env.state, 'smda:detection', u, () => detectionRangeBonus(env.state, u)), `${S}.detection_range_bonus`);
   codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, from: number, to: number) => onPhaseTransition(env, from, to)), `${S}.on_phase_transition`);
   codex.register('on_command_phase_end', (env, player) => onCommandPhaseEnd(env, player), `${S}.on_command_phase_end`);
   codex.register('on_movement_phase_end', (env, player) => onMovementPhaseEnd(env, player), `${S}.on_movement_phase_end`);
