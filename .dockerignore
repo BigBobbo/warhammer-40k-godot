@@ -22,3 +22,8 @@ web/spikes/*/dist
 web/packages/*/test
 web/apps/*/tests
 web/apps/*/e2e
+# The game app (/game/) is not deployed yet (shipping it needs the user's go-ahead: .llm/phase0-workspace-design.md
+# deploy note). Only its package.json enters the context (npm ci checks every workspace against the lockfile);
+# without its vite.config.mjs, build-all.mjs builds builder, calc and terrain only.
+web/apps/game/*
+!web/apps/game/package.json

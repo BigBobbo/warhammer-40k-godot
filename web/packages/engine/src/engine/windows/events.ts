@@ -23,6 +23,7 @@ import { base, hasPendingStratagemWindow, setBase } from './state.ts';
 import type { Dict, WindowCtx, WindowEntry } from './state.ts';
 import { consumeWindowDiffs, openStratagemWindows } from './queue.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { jsonTextEqual } from '../../core/json-text-equal.ts'; // JSON.stringify(a) === JSON.stringify(b), without the strings
 
 const isDestroyed = (u: Dict): boolean => {
   const models = (u.models ?? []) as Dict[];
@@ -75,6 +76,16 @@ export function windowEventsEnd(w: WindowCtx): boolean {
   return w.run.evDepth === 0;
 }
 
+/**
+ * No event to raise (perf fast path of windowEventsDetect): every unit alive at the baseline is
+ * still alive (or gone from state.units), and every battle-shocked unit already was.
+ */
+function noEvents(baseline: { alive: { [id: string]: true }; shocked: { [id: string]: true } }, now: { alive: { [id: string]: true }; shocked: { [id: string]: true } }, units: Dict): boolean {
+  for (const uid of Object.keys(baseline.alive)) if (!now.alive[uid] && Object.prototype.hasOwnProperty.call(units, uid)) return false;
+  for (const uid of Object.keys(now.shocked)) if (!baseline.shocked[uid]) return false;
+  return true;
+}
+
 /** BasePhase._window_events_detect: compare with the baseline and queue the event windows. */
 export function windowEventsDetect(w: WindowCtx): void {
   if (w.run.evBaseline === null) {
@@ -84,6 +95,13 @@ export function windowEventsDetect(w: WindowCtx): void {
   const now = evSnapshot(w.state);
   const units = w.state.units ?? {};
   const b = base(w.state);
+  if (noEvents(w.run.evBaseline, now, units) && Object.keys(b._ev_attacks).length === 0) {
+    // Nothing raised and no attacks pending: the copies below would equal the base members, so
+    // no setBase would fire. Only the baseline moves on (and the destroyed-by map is cleared).
+    w.run.evBaseline = now;
+    if (Object.keys(b._ev_destroyed_by).length > 0) setBase(w, '_ev_destroyed_by', {});
+    return;
+  }
   const attacker = b._ev_action_attacker !== '' ? b._ev_action_attacker : attackingUnit(w);
   const attackerOwner = attacker !== '' ? Math.trunc(Number(units[attacker]?.owner ?? 0)) : 0;
   const deferred = [...(b._ev_deferred as WindowEntry[])];
@@ -135,10 +153,10 @@ export function windowEventsDetect(w: WindowCtx): void {
     for (const p of order) deferred.push({ player: Number(p), window_id: 'enemy_unit_has_attacked', ctx: { attacker_unit_id: atk, destroyed_unit_ids: byOwner[p] } });
     delete attacks[atk];
   }
-  if (JSON.stringify(deferred) !== JSON.stringify(b._ev_deferred)) setBase(w, '_ev_deferred', deferred);
-  if (JSON.stringify(destroyedOpen) !== JSON.stringify(b._ev_destroyed_open)) setBase(w, '_ev_destroyed_open', destroyedOpen as never);
-  if (JSON.stringify(ddHeld) !== JSON.stringify(b._ev_dd_held)) setBase(w, '_ev_dd_held', ddHeld as never);
-  if (JSON.stringify(attacks) !== JSON.stringify(b._ev_attacks)) setBase(w, '_ev_attacks', attacks);
+  if (!jsonTextEqual(deferred, b._ev_deferred)) setBase(w, '_ev_deferred', deferred);
+  if (!jsonTextEqual(destroyedOpen, b._ev_destroyed_open)) setBase(w, '_ev_destroyed_open', destroyedOpen as never);
+  if (!jsonTextEqual(ddHeld, b._ev_dd_held)) setBase(w, '_ev_dd_held', ddHeld as never);
+  if (!jsonTextEqual(attacks, b._ev_attacks)) setBase(w, '_ev_attacks', attacks);
   if (Object.keys(b._ev_destroyed_by).length > 0) setBase(w, '_ev_destroyed_by', {});
 }
 

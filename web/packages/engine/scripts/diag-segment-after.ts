@@ -63,5 +63,5 @@ for (const r of reports) {
     console.log(`  --- ${name}: ${out.length} differences`);
     for (const l of out) console.log('    ' + l);
   }
-  console.log('  godot rng counter before/after:', source.steps[stepIdx].rngCounterBefore ?? '?', source.steps[stepIdx].rngCounterAfter ?? '?');
+  console.log('  godot rng counter before/after:', (source.steps[stepIdx] as unknown as { rngCounterBefore?: number }).rngCounterBefore ?? '?', source.steps[stepIdx].rngCounterAfter ?? '?');
 }

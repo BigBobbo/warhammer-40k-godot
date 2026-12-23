@@ -110,14 +110,9 @@ const apply = (r: Rig, res: Obj): void => {
   if (res.success) r.tx.apply('result', (res.changes ?? []) as Change[]);
 };
 
-test('Throat Slittas matches Godot (prompt, USE / DECLINE, AI auto-resolve)', { skip: golden === null ? 'golden not exported' : false }, () => {
-  const g = (golden as Obj).throat_slittas;
-  const seed = Number((golden as Obj).header.test_seed);
-  const tally: Obj = { cases: 0, prompted: 0, used: 0, declined: 0, ai_resolved: 0, mw: 0 };
-  for (const c of g.cases as Obj[]) {
-    const label = `${c.unit_id} ${c.placement} ${c.branch}`;
-    const s = save(g.save);
-    place(s, c.unit_id, c.moved);
+/** One recorded Throat Slittas case on board `s` (the golden's save with the case's moves, or a fixture save of that board). */
+function runThroatSlittasCase(c: Obj, s: Obj, seed: number, tally: Obj, prefix = ''): void {
+    const label = `${prefix}${c.unit_id} ${c.placement} ${c.branch}`;
     const r = rig(s, c.player, c.branch === 'ai' ? c.player : 0, 0, seed);
     same(r.sp.throatSlittasTargets(c.unit_id), c.targets, `${label}: targets`);
     if (c.branch === 'ai') {
@@ -155,9 +150,38 @@ test('Throat Slittas matches Godot (prompt, USE / DECLINE, AI auto-resolve)', { 
     }
     same(unitsView(r.s), c.units, `${label}: units after`);
     tally.cases += 1;
+}
+
+test('Throat Slittas matches Godot (prompt, USE / DECLINE, AI auto-resolve)', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = (golden as Obj).throat_slittas;
+  const seed = Number((golden as Obj).header.test_seed);
+  const tally: Obj = { cases: 0, prompted: 0, used: 0, declined: 0, ai_resolved: 0, mw: 0 };
+  for (const c of g.cases as Obj[]) {
+    const s = save(g.save);
+    place(s, c.unit_id, c.moved);
+    runThroatSlittasCase(c, s, seed, tally);
   }
   console.log(`throat slittas: ${JSON.stringify(tally)}`);
   assert.ok(tally.prompted > 0 && tally.used > 0 && tally.declined > 0 && tally.ai_resolved > 0 && tally.mw > 0, 'every path reached');
+});
+
+// The board / e2e fixture tests/saves/ork11e_throat_slittas_pretrigger.w40ksave (Godot-built by
+// tests/helpers/gen_ork11e_throat_slittas_fixture.gd: the golden's save with the "close" moves,
+// saved in the Command phase): it IS the golden's "close" board, and each "close" case (use,
+// decline, AI) played on it gives Godot's recorded results.
+test('Throat Slittas fixture save (ork11e_throat_slittas_pretrigger) = the golden "close" board, and plays as Godot', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = (golden as Obj).throat_slittas;
+  const seed = Number((golden as Obj).header.test_seed);
+  const tally: Obj = { cases: 0, prompted: 0, used: 0, declined: 0, ai_resolved: 0, mw: 0 };
+  const close = (g.cases as Obj[]).filter((c) => c.placement === 'close' && c.unit_id === 'MIR_U_KOMMANDOS_H');
+  assert.equal(close.length, 3);
+  for (const c of close) {
+    const s = save('ork11e_throat_slittas_pretrigger.w40ksave');
+    assert.equal(s.meta.phase, 6, 'saved in the Command phase (board: &phase=8)');
+    for (const m of s.units[c.unit_id].models) if (c.moved[String(m.id)] !== undefined) same(m.position, c.moved[String(m.id)], `${c.unit_id} ${String(m.id)} position`);
+    runThroatSlittasCase(c, s, seed, tally, 'fixture ');
+  }
+  assert.ok(tally.prompted === 2 && tally.used === 1 && tally.declined === 1 && tally.ai_resolved === 1, JSON.stringify(tally));
 });
 
 test('Big Booms matches Godot (supa-kannon assignment wave, mortal wounds at the end of the activation)', { skip: golden === null ? 'golden not exported' : false }, () => {

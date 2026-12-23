@@ -2621,26 +2621,38 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await press('CONFIRM_TARGETS');
   await press('RESOLVE_SHOOTING', SHOOTER);
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
-  let seqChecked = false;
   for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
     await press('ALLOCATE_SAVES');
-    if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) {
-      // Y1 (networked seat): the pause's buttons come from the STATE too, not only from the result that paused
-      // (setup, not under test: the result dropped, as a networked seat / a reload has none)
-      if (!seqChecked) {
-        seqChecked = true;
-        await page.evaluate(() => { const { ui } = (window as any).__board; ui.lastResult = null; ui.render(); });
-        check(await has('#phase-actions button[data-action-type="CONTINUE_SEQUENCE"]'), 'sequence pause without its dispatch result: "Next weapon" still offered (from the state)');
-        await page.screenshot({ path: join(out, `board-continue-sequence-state${SFX}.png`), fullPage: true });
-      }
-      await press('CONTINUE_SEQUENCE');
-    }
+    if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) await press('CONTINUE_SEQUENCE');
   }
   if (await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await press('COMPLETE_SHOOTING_FOR_UNIT');
   check((await flag(SHOOTER, 'has_shot')) === true, 'shooter done (flags.has_shot)');
   check(await has('#dice tr[data-context*="wound"]'), 'wound rolls in the dice panel');
   check((await alive(TGT)) <= aliveBefore, `results applied to ${TGT}`);
   await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
+
+  // Y1 (g70 networked seat): the sequence pause ("Next weapon") with no dispatch result on this side (a networked seat /
+  // a reload / the other hot-seat player). Setup, not under test: the pause written into the state as the engine leaves it
+  // after the first of two weapons (sequential mode, current_index 1, the shooter not yet in units_that_shot, where the
+  // engine's own "safety net" offer does not apply), and the result dropped.
+  {
+    await live('live=shooting');
+    const sq = await page.evaluate(() => {
+      const { ui, session, F } = (window as any).__board;
+      const L = session.state.phase_state.shooting;
+      const a = ui.available().actions.find((x: any) => x.type === 'SELECT_SHOOTER');
+      const u = String(a?.actor_unit_id ?? L.active_shooter_id);
+      L.active_shooter_id = u;
+      L.resolution_state = { mode: 'sequential', current_index: 1, weapon_order: [{ weapon_id: 'w1' }, { weapon_id: 'w2' }], completed_weapons: [{}] };
+      ui.lastResult = null;
+      ui.render();
+      return { u, engineOffers: ui.available().actions.some((x: any) => x.type === 'CONTINUE_SEQUENCE'), valid: session.validate({ type: 'CONTINUE_SEQUENCE', player: session.state.units[u].owner }).valid, rebuilt: F.sequencePauseActions(session.state).map((x: any) => x.type) };
+    });
+    const nb = page.locator('#phase-actions button[data-action-type="CONTINUE_SEQUENCE"]');
+    check(!sq.engineOffers && sq.valid && (await nb.count()) === 1 && ((await nb.textContent()) ?? '').includes('Next weapon (1 left)'),
+      `sequence pause without its dispatch result: "${(await nb.textContent().catch(() => '')) ?? ''}" offered from the state (engine list: ${sq.engineOffers ? 'has it' : 'none'}; rebuilt ${sq.rebuilt.join(',')})`);
+    await page.screenshot({ path: join(out, `board-continue-sequence-state${SFX}.png`), fullPage: true });
+  }
 
   // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here). The
   // recording's seats were AI: their ShootingController made no auto-selection, so none here (&auto=0).

@@ -71,6 +71,35 @@ target)` calls and every per-unit passive hook — equal in the port. It took
 the "no web evidence" abilities from 47 to 7 (50 slugs exercised with a
 non-default answer, all asserted).
 
+## Update 2026-12-23 (after the coordinator's decisions)
+
+| gap | status | SHA |
+|---|---|---|
+| Engine: Taktikal Know-wotz split | **closed** — engine action `ORK11E_SPLIT_UNIT` (Deployment phase; `codex/orks/split.ts`, registered in `phases/setup/deployment.ts`), Godot golden `godot-ork-split-goldens.json.gz` (`tools/parity/export_ork_split_goldens.gd`: split, no `flags` key, id collision, dead model, deployed, no ability, re-split) — every unit after equals Godot's, key order included (`test/ork-split-unit.test.ts`). Not in get_available_actions (Godot's DeploymentPhase has none); prompt: Z2 (`splitCandidates`). Godot itself splits outside the action pipeline (UI → GameState), so a Godot replay never carries it. | 5cbcf05db |
+| Tests: the 7 ported-but-untested rows | **closed** — Godot pokes `godot-ork-ability-pokes.json.gz` (`tools/parity/export_ork_ability_pokes.gd`, Z5's pattern): Paired Krumpas (attack_mods on/off), Speednob Support (lone operative far/near), Turbo Engine / Pulse Jet (Full Throttle offer, use per variant, Pulse after Turbo), Mobbed (10 / 13 models, seeds 1-4), Waaagh! Energy / Wurrboy (psyker levels, budget before/after a use): 59 calls equal (`test/ork-ability-pokes.test.ts`). | see report |
+| AI: AIDecisionMaker service | **closed** on AI4's head (72236967d, `installAi` injects `computeDisembarkPositions`): AI4's oracle test passes, and the four READIED BRAWLERS AI cases run end to end through the engine follow-up with installAi's service (no golden injection) equal to Godot's diffs (scratch test on a merge of Z1 + AI4). Gut Hatch takes the same `assault_disembark` follow-up. | — |
+| Perf: read-after-write sites | on C1's core `appliedView` (one mechanism) | 2751fa5b8 |
+
+Remaining: the UI items routed to Z2 (Shooting-phase reactive move panel, assault-disembark placement — Y5, the split prompt; unverified: engine-started Movement reactive moves, the free Waaagh! re-roll label).
+
+### 10e-only rows — not reachable in Godot 11e, out by decision
+
+Kept as `UnportedRuleError('10e')` (user decision: 11e only; coordinator 2026-12-23):
+
+| row | action | why Godot 11e cannot reach it |
+|---|---|---|
+| Lissen 'Ere Taktiks | `ISSUE_TAKTIK` | FactionAbilityManager.get_taktik_issuers / can_issue_taktik answer nothing at GameConstants.edition >= 11 ("a 10th-edition Taktikal Brigade rule") |
+| Da Kaptin | `USE_DA_KAPTIN` | needs the 10e detachment "Freebooter Krew" (not in data/40kdc) |
+| Here Be Loot | `SELECT_LOOT_OBJECTIVE` | needs "Freebooter Krew" |
+| Krump and Run | `USE_/DECLINE_KRUMP_AND_RUN` | 10e flow; no 11e data row or ability |
+| Scatter! | `USE_/DECLINE_SCATTER` | 10e flow; no 11e data row or ability |
+
+Throat Slittas (ShootingPhase P1-12) is reachable only with the 10e Kommandos ability named "Throat Slittas"
+(no 11e datasheet has it); it is ported, Godot-golden tested, and has the fixture
+`tests/saves/ork11e_throat_slittas_pretrigger.w40ksave`. AERIAL MANOOVER fixture:
+`tests/saves/ork11e_aerial_manoover_pretrigger.w40ksave` (the existing Ork saves carry the 10e
+"Aerial Manoeuvres" name, so they never offered it).
+
 ## Method
 
 - **Engine**: the slug (`'slug'`, `ork11e_ab_<slug>`, csv id) referenced in
