@@ -179,7 +179,11 @@ test('schema: the result has every _collect_result key, the record passes AIGame
     assert.equal(game.record.decision_batches_total, game.record.decisions.length);
     assert.equal(game.record.decision_batches_dropped, 0);
     assert.equal(game.result.actions_taken, game.record.action_log.length, 'actions_taken = _action_log.size()');
-    for (const e of game.record.action_log) assert.deepEqual(Object.keys(e), ['phase', 'action_type', 'description', 'player']);
+    // _append_action_log's shape; record_window_stratagem_use's entries add stratagem_id / window_id (AIPlayer.gd:756-763).
+    for (const e of game.record.action_log) {
+      const keys = e.action_type === 'USE_WINDOW_STRATAGEM' ? ['phase', 'action_type', 'description', 'player', 'stratagem_id', 'window_id'] : ['phase', 'action_type', 'description', 'player'];
+      assert.deepEqual(Object.keys(e), keys);
+    }
     const { resultPath, recordPath } = writeBenchGame(args, game);
     assert.equal(resultPath, join(ud, 'test_results', 'bench', 's_game_1.json'), 'user:// = the user-data dir');
     assert.equal(recordPath, join(ud, 'test_results', 'bench', 's_game_1.record.json'));
