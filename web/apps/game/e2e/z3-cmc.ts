@@ -6,11 +6,9 @@
 // used through its button -> the effect checked on the board / HUD / state, with a screenshot per step. Reactive
 // prompts of the non-active seat are answered after the hot-seat handoff cover.
 // A known UI gap is pinned by its broken behaviour (an expect whose label starts "GAP (<owner>"): it passes while
-// the gap is there and fails as "GAP FIXED?" once it is gone, so that step can then be played for real:
-//   Y1 room.waitingOn: after SWIFT AS THE EAGLE the hot-seat cover passes to P1 while P2 owes the reactive move;
-//   Y5 ui-kit: no RapidIngressDialog request for an open rapid_ingress decision (P2 cannot answer);
-//   Z2 board: a charge drop / Snap to Contact sends APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE as one batch, refused
-//      when APPLY opens a unit_ended_charge_move window (IMPENDING KRUNCH).
+// the gap is there and fails as "GAP FIXED?" once it is gone; then the step is played for real ("was GAP" comments
+// keep the history). All three found here are fixed and played for real (they need wave 9: Y1 9e5cb6611 Swift
+// reactive-move owner + Y3 movementAllowsCrossTurnAction, Z2 0767a148 charge-move batch, Y5 6b4e74f7a Rapid Ingress).
 // Phone: taps are touch taps; drags are pointer (mouse) drags on the touch-emulated viewport.
 // The cases, the prepped-save server and the step driver are in z3-cmc-lib.ts (shared with z3-cmc-online.ts).
 //   node apps/game/e2e/z3-cmc.ts [--only <case,...>] [--device desktop|phone|both]   (from web/; npm run test:e2e:z3-cmc -w apps/game)

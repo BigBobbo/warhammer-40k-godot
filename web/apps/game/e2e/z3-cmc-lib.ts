@@ -202,6 +202,7 @@ type StepBody =
   | { action: string; text?: string; optional?: boolean; label?: string } // a board action button (data-action-type), optionally by its text
   | { tap: string; label?: string } // a unit's model on the board
   | { at: [number, number]; label?: string } // a board point, in inches
+  | { atAny: Array<[number, number]>; label?: string } // the first of these board points not covered (e.g. by the prompt sheet)
   | { handoff: true; label?: string } // the hot-seat cover's "I'm Player N" button
   | { drag: string; dx: number; dy: number; all?: boolean; label?: string } // a unit's first model (every alive model with `all`), by inches
   | { dragTry: string; dx: number; dys: number[]; label?: string } // drags by each dy in turn until the room takes one (the board refuses an illegal drop)
@@ -239,6 +240,20 @@ export async function runStep(page: Page, st: Step): Promise<void> {
     await btn.click();
   } else if ('tap' in st) await tapUnit(page, st.tap);
   else if ('at' in st) await tapAt(page, st.at[0], st.at[1]);
+  else if ('atAny' in st) {
+    const pick = await page.evaluate((pts: Array<[number, number]>) => {
+      const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+      for (const [x, y] of pts) {
+        const q = new DOMPoint(x * 40, y * 40).matrixTransform(svg.getScreenCTM()!);
+        const el = document.elementFromPoint(q.x, q.y);
+        if (el && svg.contains(el)) return [x, y];
+      }
+      return null;
+    }, st.atAny);
+    if (!pick) throw new Error(`every candidate point is covered: ${JSON.stringify(st.atAny)}`);
+    say(`     atAny -> ${JSON.stringify(pick)}`);
+    await tapAt(page, pick[0], pick[1]);
+  }
   else if ('handoff' in st) await page.locator('#handoff button').first().click();
   else if ('dragTry' in st) {
     for (const dy of st.dys) {
@@ -283,6 +298,8 @@ export function diffState(a: any, b: any, path = '', out: string[] = []): string
 // ════ COMMAND ════
 // ork11e_ab_command (P1 Orks, R2 Command): WAAAGH!, then the battle-shock step's datasheet abilities.
 const WAAAGH: Step[] = [
+  // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
+  { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },
   { expect: "i.prompt && i.prompt.dialog === 'OrkWaaaghBox'", what: 'WAAAGH! offered (OrkWaaaghBox)' },
   { click: 'CALL DA WAAAGH!', in: 'prompt', label: 'call WAAAGH' },
   { expect: "i.log.some((l) => l.endsWith('CALL_WAAAGH'))", what: 'CALL_WAAAGH applied' },
@@ -319,6 +336,8 @@ kase('ork_command_abilities', { fixture: 'ork11e_ab_command', martial_katah: tru
   { expect: "!i.window && i.prompt.dialog === 'BattleShockSequenceDialog' && !/Gretchin/.test(i.prompt.text)", what: 'back to the battle-shock list (Big Mek left)' },
 ]);
 kase('ork_breakin_heads', { fixture: 'ork11e_ab_command', martial_katah: true, rng_seed: 4242 }, [
+  // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
+  { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },
   { click: 'CALL DA WAAAGH!', in: 'prompt', label: 'call WAAAGH' }, ...BSS, { click: 'No stratagem', in: 'prompt', label: 'decline the abilities' },
   { click: 'Decline re-roll for Gretchin', in: 'prompt' },
   { expect: "i.window.id === 'unit_battle_shocked' && " + offered('faction_ork_war_horde_breakin_heads'), what: "BREAKIN' HEADS offered for the battle-shocked Gretchin" },
@@ -327,6 +346,8 @@ kase('ork_breakin_heads', { fixture: 'ork11e_ab_command', martial_katah: true, r
   { expect: "/P1 · 0 VP · 6 CP|6 CP/.test(document.body.innerText)", what: 'HUD shows 6 CP' },
 ]);
 kase('ork_mob_mentality', { fixture: 'ork11e_z3_mob_mentality', martial_katah: true, rng_seed: 4242 }, [
+  // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
+  { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },
   { click: 'CALL DA WAAAGH!', in: 'prompt', label: 'call WAAAGH' },
   { click: 'Battle-shock test for Boyz', in: 'prompt', label: 'test Boyz Beta' },
   { expect: "i.window.id === 'battle_shock_step_start' && " + offered('faction_ork_green_tide_mob_mentality'), what: 'MOB MENTALITY offered (Boyz Alpha, 20 models -> Boyz Beta)' },
@@ -351,6 +372,8 @@ kase('cus_neutronium_cascade_mine', { fixture: 'cus11e_c7_fight', custodes_abili
   { expect: "st.units.U_GRETCHIN_C.models[0].alive === false && st.unit_ability_manager.once_per_battle_used['U_VENATARI_KD_A:Neutronium Cascade Mine'] === true", what: 'Neutronium: a Gretchin slain, once per battle spent', mode: 'hotseat' },
 ]);
 kase('ork_war_cry_reactive', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Shield Host' }, kill: { U_CUSTODIAN_GUARD_A: 2, U_PROSECUTORS_A: 3, U_WITCHSEEKERS_A: 3 } }, martial_katah: true, rng_seed: 4242 }, [
+  // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
+  { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },
   { click: 'Battle-shock test for Custodian Guard', in: 'prompt', label: 'P1 tests Custodian Guard' },
   { expect: "i.window.id === 'command_phase_main' && i.window.player === 1", what: "P1's Command-phase ka'tah window first" },
   { click: 'No stratagem', in: 'prompt', label: 'P1 declines' },
@@ -361,11 +384,14 @@ kase('ork_war_cry_reactive', { fixture: 'cus11e_c5_active', prep: { detachments:
   { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && !i.prompt.theirs && i.prompt.buttons.includes('Use War Cry') && i.decisions.includes('stratagem_window:P2')", what: 'P2 resumed at the same pending decision (the War Cry window)', mode: 'online' },
   { click: 'Use War Cry', in: 'prompt', label: 'P2: War Cry' },
   { expect: "st.faction_ability_manager.waaagh_active['2'] === true && st.units.U_BOYZ_B.flags.effect_invuln === 5", what: "War Cry: P2's Orks riled up in P1's turn" },
-  { expect: "i.handoff && i.decisions.includes('command_reroll:P1')", what: 'cover hands back to P1', online: "i.prompt.theirs && /Waiting for Player 1/.test(i.prompt.text) && i.decisions.includes('command_reroll:P1')" },
+  { expect: "i.handoff && i.decisions.includes('command_reroll:P1')", what: 'cover hands back to P1', online: "i.prompt.theirs && i.decisions.includes('command_reroll:P1')" },
+  { expect: "i.prompt.dialog === 'SecondaryMissionReviewDialog' && i.prompt.theirs && !/Waiting for Player 1/.test(i.prompt.text)", what: "GAP (Y5, ui-kit): the REJOINED phone shows P1's \"Secondary Missions Drawn\" (P1's missions, no Waiting line) instead of waiting on P1's Command Re-roll — P1's Continue was local UI bookkeeping a fresh client never saw", mode: 'online' },
 ]);
 
 // The turn timer (online games the host runs: Settings > Turn timer): P2 lets its War Cry window run out.
 kase('online_turn_timer_war_cry', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Shield Host' }, kill: { U_CUSTODIAN_GUARD_A: 2, U_PROSECUTORS_A: 3, U_WITCHSEEKERS_A: 3 } }, martial_katah: true, rng_seed: 4242, turn_timer_s: 6 }, [
+  // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
+  { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },
   { click: 'Battle-shock test for Custodian Guard', in: 'prompt', label: 'P1 tests Custodian Guard' },
   { click: 'No stratagem', in: 'prompt', label: 'P1 declines' },
   { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && i.prompt.theirs", what: 'War Cry waits for Player 2' },
@@ -378,6 +404,8 @@ kase('online_turn_timer_war_cry', { fixture: 'cus11e_c5_active', prep: { detachm
 // A host restart WITHOUT its browser storage (another browser / cleared data): the room cannot be resumed — the
 // menu offers no Resume entry for it and the joiner keeps waiting for a new code (nothing hangs, no error).
 kase('online_host_restart_no_storage', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Shield Host' }, kill: { U_CUSTODIAN_GUARD_A: 2, U_PROSECUTORS_A: 3, U_WITCHSEEKERS_A: 3 } }, martial_katah: true, rng_seed: 4242 }, [
+  // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
+  { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },
   { click: 'Battle-shock test for Custodian Guard', in: 'prompt', label: 'P1 tests Custodian Guard' },
   { click: 'No stratagem', in: 'prompt', label: 'P1 declines' },
   { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2", what: 'War Cry waits for Player 2' },
@@ -433,7 +461,15 @@ kase('core_rapid_ingress_reactive', { fixture: 'cus11e_c5_reactive', prep: { sta
   { action: 'END_MOVEMENT', label: 'P1 ends the Movement phase' },
   { expect: "i.handoff && i.decisions.includes('rapid_ingress:P2')", what: 'Rapid Ingress decision for P2: hot-seat cover', online: "i.decisions.includes('rapid_ingress:P2')" },
   { handoff: true, label: 'hand off to P2' },
-  { expect: "i.decisions.includes('rapid_ingress:P2') && i.prompt === null && document.querySelectorAll('[data-ui=room-decide]').length === 0 && i.phase === 7", what: 'GAP (Y5, ui-kit): no RapidIngressDialog prompt for the open rapid_ingress decision — P2 cannot answer, the game waits' },
+  // was GAP (Y5, ui-kit): no RapidIngressDialog prompt for the open rapid_ingress decision — fixed in Y5 6b4e74f7a (dba24f0d)
+  { expect: "i.prompt.dialog === 'RapidIngressDialog' && !i.prompt.theirs && i.prompt.buttons.includes('Arrive (1 CP)') && i.decisions.includes('rapid_ingress:P2')", what: 'P2 sees Rapid Ingress Available (Arrive 1 CP / Decline)' },
+  { click: 'Arrive (1 CP)', in: 'prompt', label: 'P2: RAPID INGRESS (Custodian Wardens)' },
+  { expect: "i.cp[1] === 7 && i.log.some((l) => l.endsWith('P2 USE_RAPID_INGRESS')) && st.phase_state.movement._rapid_ingress_unit_id === 'U_CUSTODIAN_WARDENS_A'", what: 'RAPID INGRESS: 1 CP, the Wardens to be set up' },
+  { click: 'Rapid Ingress: Custodian Wardens', in: 'prompt', label: 'the set-up (board move)' },
+  { atAny: [[41, 42], [41, 50], [3, 50], [41, 56], [3, 56], [22, 57], [10, 57]], label: 'click an arrival spot (an edge, >8" from enemies)' },
+  { click: 'Confirm move', in: 'prompt', label: 'Confirm move' },
+  { expect: "i.log.some((l) => l.endsWith('P2 PLACE_RAPID_INGRESS_REINFORCEMENT')) && st.units.U_CUSTODIAN_WARDENS_A.status !== 7 && st.units.U_CUSTODIAN_WARDENS_A.models.every((m) => !!m.position)", what: 'RAPID INGRESS: the Wardens set up on the board' },
+  { expect: "!i.decisions.includes('rapid_ingress:P2')", what: 'the Rapid Ingress decision is closed' },
 ]);
 
 // ════ CHARGE ════
