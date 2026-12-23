@@ -359,7 +359,7 @@ if (params.has('live')) {
     // window.__room.play(action) is the other seat acting.
     const seat = Number(params.get('seat')) || 1;
     const room = session;
-    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map<string, unknown>(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a };
+    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map<string, unknown>(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a, gameOver: null as { winner: number; reason: string } | null };
     const net = new NetBoardSession(client as never, await loadTables(), seat);
     let seq = 0;
     let ui: BoardUI | null = null;
@@ -382,7 +382,13 @@ if (params.has('live')) {
     ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
     $('label').textContent += ` · networked seat P${seat}`;
     (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows, recorded, anchor };
-    (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions };
+    // __room.endGame(winner, reason): the room ends the game outside the engine (@w40k/net Room.endGame: a `game_over` message)
+    const endGame = (winner: number, reason: string): void => {
+      client.gameOver = { winner, reason };
+      net.received({ t: 'game_over', winner, reason } as never);
+      ui?.render();
+    };
+    (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions, endGame };
   } else {
     // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
     const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });

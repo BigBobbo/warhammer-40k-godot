@@ -3306,6 +3306,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check(last?.type === 'ASSIGN_ATTACKS' && last?.unit_id === fighter && last?.target_id === ft[0], `the room applied seat 1's ASSIGN_ATTACKS (${JSON.stringify(last)})`);
       }
     }
+    // the room ends the game outside the engine (Main._on_network_game_over: a turn timeout here): the seat's board goes
+    // inert — no action button anywhere in the panel — and shows the result (Z3 Phase 6 SEED 23 evidence)
+    check((await page.locator('#panel button[data-ui="act"]').count()) > 0, 'networked: before the room ends the game, the seat has actions');
+    await page.evaluate(() => (window as any).__room.endGame(2, 'turn_timeout'));
+    const over = await page.evaluate(() => ({ title: document.querySelector('#game-over .game-over-title')?.textContent ?? '', reason: document.querySelector('#game-over .game-over-reason')?.textContent ?? '', acts: [...document.querySelectorAll('#panel button[data-ui="act"], #panel button[data-ui="use-window"]')].map((b) => b.getAttribute('data-action-type') ?? b.getAttribute('data-stratagem')), phaseActions: !!document.querySelector('#phase-actions'), offered: (window as any).__board.ui.available().actions.length }));
+    check(over.title === 'DEFEAT' && over.reason === 'Player 1 ran out of time', `networked game over: seat 1 sees "${over.title}" — ${over.reason}`);
+    check(over.acts.length === 0 && !over.phaseActions && over.offered === 0, `networked game over: every action surface is inert (${over.acts.join(',') || 'none'})`);
+    await page.screenshot({ path: join(out, `board-net-game-over${SFX}.png`), fullPage: true });
   }
 
   // ================= reactive stratagem (Y1: SMOKESCREEN while P1 shoots P2's Wazdakka, cf_g01 #507) =================

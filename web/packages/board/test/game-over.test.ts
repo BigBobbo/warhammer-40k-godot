@@ -21,3 +21,22 @@ test('gameOverView: Godot GameOverDialog lines', () => {
   const html = gameOverHtml(g);
   assert.ok(html.includes('id="game-over"') && html.includes('class="game-over-title p1"') && html.includes('FINAL SCORE'));
 });
+
+test('gameOverView: a room ended the game outside the engine (turn timeout, concede) while the state still plays on', () => {
+  const live = st({ battle_round: 3 });
+  assert.equal(gameOverView(live), null);
+  const g = gameOverView(live, 2, { winner: 1, reason: 'concede' })!;
+  assert.equal(g.title, 'DEFEAT', 'the seat that conceded');
+  assert.equal(g.reason, 'Player 2 surrendered');
+  assert.equal(g.rounds, 'Battle Rounds: 3 / 5');
+  assert.equal(gameOverView(live, 1, { winner: 1, reason: 'turn_timeout' })!.reason, 'Player 2 ran out of time');
+});
+
+test('NetBoardSession.gameOver mirrors the client (the room game_over / snapshot)', async () => {
+  const { NetBoardSession } = await import('../src/net-session.ts');
+  const client = { state: { meta: { phase: 11, battle_round: 3 } }, decisions: new Map(), submit() {}, decide() {}, gameOver: null as { winner: number; reason: string } | null };
+  const s = new NetBoardSession(client as never, {} as never, 2);
+  assert.equal(s.gameOver(), null);
+  client.gameOver = { winner: 1, reason: 'concede' };
+  assert.deepEqual(s.gameOver(), { winner: 1, reason: 'concede' });
+});

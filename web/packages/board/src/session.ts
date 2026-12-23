@@ -133,6 +133,8 @@ export interface BoardSession {
   readonly lastResults?: ReadonlyArray<{ action: Dict; result: Dict }>;
   /** Decisions a room asks THIS seat for (networked); answered with decide(). */
   openDecisions?(): ReadonlyArray<RoomDecision>;
+  /** A networked room ended the game outside the engine (Godot _broadcast_game_over: a turn timeout, a concede); null while it goes on. */
+  gameOver?(): { winner: number; reason: string } | null;
   decide?(id: string, action: Dict): void;
 }
 

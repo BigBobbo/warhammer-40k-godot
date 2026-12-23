@@ -79,7 +79,8 @@ function reasonText(reason: string, winner: number): string {
   switch (reason) {
     case 'turn_timeout': return `Player ${3 - winner} ran out of time`;
     case 'disconnect': return 'Opponent disconnected';
-    case 'surrender': return `Player ${3 - winner} surrendered`;
+    case 'surrender':
+    case 'concede': return `Player ${3 - winner} surrendered`; // @w40k/net names Godot's surrender 'concede'
     case 'tabled': return `Player ${3 - winner} has no models remaining`;
     case 'rounds_complete': return 'All 5 battle rounds completed';
     default: return reason !== '' ? reason : 'Game concluded';
@@ -91,17 +92,18 @@ function reasonText(reason: string, winner: number): string {
  * GameOverDialog shows — the winner line (meta.winner, the VP winner), the reason, the final score, the rounds played.
  * null while the game goes on. `localPlayer` is the networked seat (0 = hot seat).
  */
-export function gameOverView(state: Dict, localPlayer = 0): GameOverView | null {
+export function gameOverView(state: Dict, localPlayer = 0, room: { winner: number; reason: string } | null = null): GameOverView | null {
   const round = num(state.meta?.battle_round);
-  if (state.meta?.game_ended !== true && round <= 5) return null;
-  const winner = num(state.meta?.winner);
+  if (room === null && state.meta?.game_ended !== true && round <= 5) return null;
+  // a room's own end (Main._on_network_game_over: winner + reason from the host) wins over the state's
+  const winner = room !== null ? num(room.winner) : num(state.meta?.winner);
   const name = (p: number): string => String(state.factions?.[String(p)]?.name ?? '') || `Player ${p}`;
   const title = localPlayer > 0 && winner > 0 ? (winner === localPlayer ? 'VICTORY!' : 'DEFEAT') : winner > 0 ? `${name(winner)} Wins!` : 'DRAW';
   const players = [1, 2].map((p) => {
     const pl = state.players?.[String(p)] ?? {};
     return { player: p, name: name(p), vp: num(pl.vp), primary: num(pl.primary_vp), secondary: num(pl.secondary_vp) };
   });
-  return { winner, title, reason: reasonText(String(state.meta?.game_end_reason ?? 'rounds_complete'), winner), players, rounds: `Battle Rounds: ${Math.min(round, 5)} / 5` };
+  return { winner, title, reason: reasonText(room !== null ? room.reason : String(state.meta?.game_end_reason ?? 'rounds_complete'), winner), players, rounds: `Battle Rounds: ${Math.min(round, 5)} / 5` };
 }
 
 const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

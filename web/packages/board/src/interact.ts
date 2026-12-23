@@ -675,7 +675,7 @@ export class BoardUI {
     if (this.#av) return this.#av;
     const av = availableActionsFor(this.session.ctx, this.state);
     // the game is over: Main's exclusive GameOverDialog takes every input (the phase still lists END_SCORING / DISCARD)
-    if (gameOverView(this.state)) return (this.#av = { ...av, actions: [] });
+    if (gameOverView(this.state, 0, this.session.gameOver?.() ?? null)) return (this.#av = { ...av, actions: [] });
     let actions = F.seatActions(this.state, av.actions, this.session.seat);
     // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
     if (F.reactivePending(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
@@ -3122,7 +3122,7 @@ export class BoardUI {
     const out: string[] = [];
     if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
     // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
-    const over = gameOverView(st, s.seat || 0);
+    const over = gameOverView(st, s.seat || 0, s.gameOver?.() ?? null);
     if (over) out.push(gameOverHtml(over));
     out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
@@ -3208,7 +3208,7 @@ export class BoardUI {
     }
 
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
-    const room = prompts && s.openDecisions ? s.openDecisions() : [];
+    const room = prompts && s.openDecisions && !over ? s.openDecisions() : []; // game over: nothing left to answer
     for (const d of room) {
       const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
       const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
