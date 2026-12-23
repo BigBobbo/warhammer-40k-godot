@@ -4,6 +4,8 @@
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { logText } from '../../engine/context.ts';
+import type { LogMessage } from '../../engine/context.ts';
 import { windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx } from '../../engine/windows/state.ts';
 import { MOVEMENT_WINDOW_SPEC } from './spec.ts';
@@ -31,9 +33,9 @@ export function result(success: boolean, changes: Change[] = [], error = '', ext
 }
 
 /** BasePhase.log_phase_message: "[<phase_type>][INFO] msg" to the debug log. */
-export function logPhase(m: MCtx | EngineContext, message: string, level = 'INFO'): void {
+export function logPhase(m: MCtx | EngineContext, message: LogMessage, level = 'INFO'): void {
   const ctx = 'ctx' in m ? m.ctx : m;
-  ctx.logger.info(`[7][${level}] ${message}`);
+  ctx.logger.info(() => `[7][${level}] ${logText(message)}`);
 }
 
 export type { Action, Change, ProcessResult };

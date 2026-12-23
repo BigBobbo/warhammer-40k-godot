@@ -44,6 +44,7 @@ import type { MCtx } from './context.ts';
 import { activeMoves, appendDiceLog, ml, mlGet, setMl } from './local.ts';
 import type { Dict } from './local.ts';
 import { remainStationaryChanges, withEnemyEndedMove } from './moves.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -73,7 +74,7 @@ export function endMovementRemainStationaryChanges(m: MCtx, player: number): Cha
   const changes: Change[] = [];
   for (const id of unitsRequiringSelection(m, player)) {
     const u = getUnit(m.state, id);
-    logPhase(m, `[09.02] ${gdStr(u.meta?.name ?? id)} was not selected to move — it remains stationary (09.04)`);
+    logPhase(m, () => `[09.02] ${gdStr(u.meta?.name ?? id)} was not selected to move — it remains stationary (09.04)`);
     changes.push(...remainStationaryChanges(m, id, u));
   }
   return changes;
@@ -97,7 +98,7 @@ export function validateEndMovement(m: MCtx, _action: Action): Dict {
   }
   for (const [id, u] of unitsForPlayer(m.state, player)) {
     if (truthy(u.flags?.movement_active ?? false) && !truthy(u.flags?.moved ?? false)) {
-      logPhase(m, `  → BLOCKING (via GameState): Unit ${id} has movement_active=true but moved=false`);
+      logPhase(m, () => `  → BLOCKING (via GameState): Unit ${id} has movement_active=true but moved=false`);
       return { valid: false, errors: ['There are active moves that need to be confirmed or reset'] };
     }
   }
@@ -117,7 +118,7 @@ export function processEndMovement(m: MCtx, _action: Action): ProcessResult {
   }
   for (const [id, u] of unitsForPlayer(m.state, player)) {
     if (truthy(u.flags?.movement_active ?? false)) {
-      logPhase(m, `Cleaning up stale movement_active flag for unit ${id}`);
+      logPhase(m, () => `Cleaning up stale movement_active flag for unit ${id}`);
       changes.push({ op: 'remove', path: `units.${id}.flags.movement_active` });
     }
   }
@@ -133,8 +134,8 @@ export function continueEndMovementRapidIngress(m: MCtx, changes: Change[]): Pro
       setMl(m.tx, '_awaiting_rapid_ingress', true);
       setMl(m.tx, '_rapid_ingress_player', defender);
       setMl(m.tx, '_rapid_ingress_eligible_units', eligible);
-      logPhase(m, `RAPID INGRESS available for Player ${defender} (${eligible.length} eligible reserve units)`);
-      m.tx.emit({ type: 'decision_required', kind: 'rapid_ingress', player: defender, data: { eligible_units: structuredClone(eligible) } });
+      logPhase(m, () => `RAPID INGRESS available for Player ${defender} (${eligible.length} eligible reserve units)`);
+      m.tx.emit({ type: 'decision_required', kind: 'rapid_ingress', player: defender, data: { eligible_units: cloneStructured(eligible) } });
       return result(true, changes, '', { trigger_rapid_ingress: true, awaiting_rapid_ingress: true, rapid_ingress_player: defender, rapid_ingress_eligible_units: eligible });
     }
   }
@@ -153,12 +154,12 @@ export function rapidIngressEligibleUnits(m: MCtx, player: number): Dict[] {
     if (att !== null && att !== undefined && att !== '') continue;
     const reserveType = Object.prototype.hasOwnProperty.call(u, 'reserve_type') ? u.reserve_type : 'strategic_reserves';
     if (((u.meta?.keywords ?? []) as unknown[]).some((k) => gdStr(k).toUpperCase() === 'AIRCRAFT')) {
-      logPhase(m, `[11e 15.07] ${id} is AIRCRAFT — not offered RAPID INGRESS`);
+      logPhase(m, () => `[11e 15.07] ${id} is AIRCRAFT — not offered RAPID INGRESS`);
       continue;
     }
     if (u.embarked_in !== null && u.embarked_in !== undefined) continue;
     if (truthy(u.flags?.battle_shocked ?? false)) {
-      logPhase(m, `[11e 15.07] ${id} is battle-shocked — not offered RAPID INGRESS`);
+      logPhase(m, () => `[11e 15.07] ${id} is battle-shocked — not offered RAPID INGRESS`);
       continue;
     }
     let name = gdStr(u.meta?.name ?? id);
@@ -190,7 +191,7 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
     }
     const wctx = { phase: 'movement', engaged_at_phase_start: Object.keys(ml(m.state)._engagement_at_phase_start ?? {}) };
     if (openStratagemWindowBothPlayers(m.w, 'movement_phase_end', wctx, '_resume_after_movement_phase_end')) {
-      logPhase(m, `Movement phase end waits for Player ${getPendingStratagemWindowDecider(m.state)}'s movement_phase_end stratagem decision`);
+      logPhase(m, () => `Movement phase end waits for Player ${getPendingStratagemWindowDecider(m.state)}'s movement_phase_end stratagem decision`);
       const paused = result(true, out);
       mergeMissing(paused, consumeWindowResultExtra(m.w));
       return paused;
@@ -230,7 +231,7 @@ export function snapEndOfPhaseCleanup(m: MCtx): Change[] {
   setMl(m.tx, '_snap_after_shooting_units', []);
   if (diffs.length > 0) {
     m.tx.apply('mid_action', diffs);
-    logPhase(m, `[11e 15.09] end of phase — snap shooters may start actions again (${diffs.length} unit(s))`);
+    logPhase(m, () => `[11e 15.09] end of phase — snap shooters may start actions again (${diffs.length} unit(s))`);
   }
   return diffs;
 }
@@ -255,7 +256,7 @@ function snapGameLog(m: MCtx, text: string): void {
 /** A deep copy of the state as GameState.create_snapshot() (the board resolve_shoot writes in place). */
 function snapshotBoard(state: Dict): Dict {
   const { history: _h, phase_log: _p, ...rest } = state;
-  return structuredClone(rest);
+  return cloneStructured(rest);
 }
 
 /**
@@ -272,7 +273,7 @@ export function resolveSnapShootingFollowup(m: MCtx, player: number, followup: D
   const reason = fireOverwatchShooterReason11e(m.ctx, board, stratagemRules(m.ctx), player, shooterId);
   const targetOk = snapShootingTargets11e(env, shooterId, board).some((t) => gdStr(t.unit_id ?? '') === targetId);
   if (reason !== '' || !targetOk) {
-    m.ctx.logger.error(`[StratagemWindow] ${source}: snap shooting ${shooterId} -> ${targetId} refused (${reason !== '' ? reason : 'not a legal snap-shooting target (15.09)'})`);
+    m.ctx.logger.error(() => `[StratagemWindow] ${source}: snap shooting ${shooterId} -> ${targetId} refused (${reason !== '' ? reason : 'not a legal snap-shooting target (15.09)'})`);
     return false;
   }
   const shooterName = unitDisplayName(m, shooterId);
@@ -285,7 +286,7 @@ export function resolveSnapShootingFollowup(m: MCtx, player: number, followup: D
     return false;
   }
   const names = assignments.map((a) => `${gdStr(getWeaponProfile(gdStr(a.weapon_id), board, { legacy: loadoutOf(m.ctx).legacy }).name ?? a.weapon_id)} x${(a.model_ids ?? []).length}`);
-  logPhase(m, `[11e 15.09] ${source}: P${player} ${shooterName} snap-shoots ${targetName} with ${names.join(', ')}`);
+  logPhase(m, () => `[11e 15.09] ${source}: P${player} ${shooterName} snap-shoots ${targetName} with ${names.join(', ')}`);
   snapGameLog(m, '>>> FIRE OVERWATCH <<<');
   snapGameLog(m, `P${player}: ${shooterName} fires at ${targetName} (snap shooting — only unmodified 6s hit, no hit re-rolls)`);
   const headId = attachedUnitTargetId(shooterId, board);
@@ -300,28 +301,28 @@ export function resolveSnapShootingFollowup(m: MCtx, player: number, followup: D
     // uses. Roll the hits and wounds now; the defender allocates each wound batch (APPLY_SAVES).
     const uw = resolveShootUntilWounds(env, shootAction, board, m.ctx.seeds.make()) as Dict;
     setOutOfPhaseActive(m.state, m.tx, false);
-    const pre = structuredClone((uw.one_shot_diffs ?? []) as Change[]);
+    const pre = cloneStructured((uw.one_shot_diffs ?? []) as Change[]);
     if (pre.length > 0) {
       m.tx.apply('window_followup', pre);
       m.w.run.syncDiffs.push(...pre);
     }
-    snap.dice = structuredClone((uw.dice ?? []) as Dict[]);
+    snap.dice = cloneStructured((uw.dice ?? []) as Dict[]);
     snap.diffs = pre;
-    snap.hazardous_weapons = structuredClone((uw.hazardous_weapons ?? []) as Dict[]);
+    snap.hazardous_weapons = cloneStructured((uw.hazardous_weapons ?? []) as Dict[]);
     snap.log_text = gdStr(uw.log_text ?? '');
-    const batches = structuredClone((uw.save_data_list ?? []) as Dict[]);
+    const batches = cloneStructured((uw.save_data_list ?? []) as Dict[]);
     snap.batches = batches;
     setMl(m.tx, '_snap_saves', snap);
     if (batches.length === 0) {
-      logPhase(m, `[11e 15.09] ${source}: no wounds — nothing for Player ${defender} to allocate`);
+      logPhase(m, () => `[11e 15.09] ${source}: no wounds — nothing for Player ${defender} to allocate`);
       snapFinish(m);
       return false;
     }
-    setMl(m.tx, 'pending_save_data', [structuredClone(batches[0])]);
-    m.w.run.resultExtra.save_data_list = [structuredClone(batches[0])];
+    setMl(m.tx, 'pending_save_data', [cloneStructured(batches[0])]);
+    m.w.run.resultExtra.save_data_list = [cloneStructured(batches[0])];
     m.w.run.resultExtra.fire_overwatch_awaiting_saves = true;
-    logPhase(m, `[11e 05.03] ${source}: ${batches.length} wound batch(es) — Player ${defender} allocates the wounds`);
-    m.tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [structuredClone(batches[0])], decider: defender } });
+    logPhase(m, () => `[11e 05.03] ${source}: ${batches.length} wound batch(es) — Player ${defender} allocates the wounds`);
+    m.tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [cloneStructured(batches[0])], decider: defender } });
     return true;
   }
   const res = resolveShoot(env, shootAction, board, m.ctx.seeds.make());
@@ -329,8 +330,8 @@ export function resolveSnapShootingFollowup(m: MCtx, player: number, followup: D
   const shotDiffs = (res.diffs ?? []) as Change[];
   if (shotDiffs.length > 0) m.tx.apply('window_followup', shotDiffs);
   m.w.run.syncDiffs.push(...shotDiffs);
-  snap.dice = structuredClone(res.dice ?? []);
-  snap.diffs = structuredClone(shotDiffs);
+  snap.dice = cloneStructured(res.dice ?? []);
+  snap.diffs = cloneStructured(shotDiffs);
   snap.log_text = gdStr(res.log_text ?? '');
   setMl(m.tx, '_snap_saves', snap);
   snapFinish(m);
@@ -348,7 +349,7 @@ export function snapFinish(m: MCtx): Change[] {
   setMl(m.tx, '_snap_saves', {});
   setMl(m.tx, 'pending_save_data', []);
   const out: Change[] = [];
-  const dice = structuredClone((st.dice ?? []) as Dict[]);
+  const dice = cloneStructured((st.dice ?? []) as Dict[]);
   // [HAZARDOUS] after the saves (the interactive path stops before them; resolve_shoot already
   // rolled it on the automatic path): on GameState.create_snapshot(), make_rng() per weapon.
   for (const hw of (st.hazardous_weapons ?? []) as Dict[]) {
@@ -518,7 +519,7 @@ export function processSnapApplySaves(m: MCtx, action: Action): ProcessResult {
   const batches = (snap.batches ?? []) as Dict[];
   const idx = gdInt(snap.index);
   const saveData = batches[idx];
-  const diffs = structuredClone((summary.diffs ?? []) as Change[]);
+  const diffs = cloneStructured((summary.diffs ?? []) as Change[]);
   diffs.push(...snapSaveCommandReroll(m, summary, saveData));
   if (diffs.length > 0) m.tx.apply('mid_action', diffs);
   const targetId = gdStr(saveData.target_unit_id ?? snap.target_id ?? '');
@@ -532,13 +533,13 @@ export function processSnapApplySaves(m: MCtx, action: Action): ProcessResult {
   snap.index = idx + 1;
   setMl(m.tx, '_snap_saves', snap);
   const cas = gdInt(summary.casualties ?? 0);
-  logPhase(m, `[11e 05.03] FIRE OVERWATCH saves (batch ${idx + 1}/${batches.length}): ${gdInt(summary.saves_passed ?? 0)} saved, ${gdInt(summary.saves_failed ?? 0)} failed, ${cas} casualt${cas === 1 ? 'y' : 'ies'} (order ${gdStr(summary.order_used ?? [])})`);
+  logPhase(m, () => `[11e 05.03] FIRE OVERWATCH saves (batch ${idx + 1}/${batches.length}): ${gdInt(summary.saves_passed ?? 0)} saved, ${gdInt(summary.saves_failed ?? 0)} failed, ${cas} casualt${cas === 1 ? 'y' : 'ies'} (order ${gdStr(summary.order_used ?? [])})`);
   if (idx + 1 < batches.length) {
     const next = batches[idx + 1];
-    setMl(m.tx, 'pending_save_data', [structuredClone(next)]);
-    m.tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [structuredClone(next)], decider: gdInt(snap.defender) } });
+    setMl(m.tx, 'pending_save_data', [cloneStructured(next)]);
+    m.tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [cloneStructured(next)], decider: gdInt(snap.defender) } });
     const cont = result(true, diffs);
-    cont.save_data_list = [structuredClone(next)];
+    cont.save_data_list = [cloneStructured(next)];
     cont.dice = saveBlocks;
     return cont;
   }
@@ -560,7 +561,7 @@ function snapSaveCommandReroll(m: MCtx, summary: Dict, saveData: Dict): Change[]
     unit_name: gdStr(getUnit(m.state, targetUnitId).meta?.name ?? targetUnitId),
   });
   if (!truthy(r.success ?? false)) {
-    logPhase(m, `⚠ FIRE OVERWATCH save Command Re-roll by player ${gdInt(cr.player ?? 0)} could not be paid (${gdStr(r.error ?? '')})`);
+    logPhase(m, () => `⚠ FIRE OVERWATCH save Command Re-roll by player ${gdInt(cr.player ?? 0)} could not be paid (${gdStr(r.error ?? '')})`);
     return [];
   }
   return (r.diffs ?? []) as Change[];
@@ -607,7 +608,7 @@ export function processUseRapidIngress(m: MCtx, action: Action): ProcessResult {
   const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
   const r = useStratagem(m.ctx, m.state, m.tx, player, 'rapid_ingress', unitId);
   if (!r.success) return result(false, [], `Failed to use Rapid Ingress: ${gdStr(r.error ?? 'unknown')}`);
-  logPhase(m, `Player ${player} uses RAPID INGRESS — ${name} selected to arrive from reserves!`);
+  logPhase(m, () => `Player ${player} uses RAPID INGRESS — ${name} selected to arrive from reserves!`);
   setMl(m.tx, '_rapid_ingress_unit_id', unitId);
   setMl(m.tx, '_awaiting_rapid_ingress', false);
   setMl(m.tx, '_rapid_ingress_eligible_units', []);
@@ -617,7 +618,7 @@ export function processUseRapidIngress(m: MCtx, action: Action): ProcessResult {
 /** MovementPhase._process_decline_rapid_ingress: then the phase ends. */
 export function processDeclineRapidIngress(m: MCtx, action: Action): ProcessResult {
   const player = Object.prototype.hasOwnProperty.call(action, 'player') ? gdInt(action.player) : gdInt(ml(m.state)._rapid_ingress_player);
-  logPhase(m, `Player ${player} declined RAPID INGRESS`);
+  logPhase(m, () => `Player ${player} declined RAPID INGRESS`);
   setMl(m.tx, '_awaiting_rapid_ingress', false);
   setMl(m.tx, '_rapid_ingress_player', 0);
   setMl(m.tx, '_rapid_ingress_eligible_units', []);

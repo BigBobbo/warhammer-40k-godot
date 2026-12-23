@@ -2,9 +2,10 @@
 import '@w40k/ui-kit/ui-kit.css';
 import './style.css';
 import { App } from './ui/app.ts';
+import { installAppTestHost } from './ui/test-host.ts';
 
 const app = new App(document.getElementById('app') as HTMLElement);
-(window as unknown as { __game: App }).__game = app;
+installAppTestHost(app); // window.__game: @w40k/game-test's API (the App is __game.app; ?scenario=<id>)
 window.addEventListener('error', (e) => app.log(`ERROR ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => app.log(`ERROR (promise) ${String((e as PromiseRejectionEvent).reason)}`));
 await app.start();

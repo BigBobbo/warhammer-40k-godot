@@ -152,7 +152,7 @@ function warlordBlockReason(ctx: EngineContext, state: State, unitId: string, pl
 
 const warlordEligible = (ctx: EngineContext, state: State, ids: string[], player: number): string[] => ids.filter((c) => warlordBlockReason(ctx, state, c, player) === '');
 
-/** FormationsPhase._find_supreme_commander_unit. */
+/** FormationsPhase._find_supreme_commander_unit (exported for the AI's warlord pick: findSupremeCommanderUnit). */
 function supremeCommander(state: State, player: number): string {
   for (const id of Object.keys(state.units ?? {})) {
     const u = state.units[id];
@@ -684,3 +684,6 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
   out.push({ type: 'CONFIRM_FORMATIONS', player: cur, description: 'Confirm Battle Formations' });
   return out;
 }
+
+/** FormationsPhase._find_supreme_commander_unit: the player's unit that must be the Warlord ('' when none). */
+export const findSupremeCommanderUnit = (state: State, player: number): string => supremeCommander(state, player);
