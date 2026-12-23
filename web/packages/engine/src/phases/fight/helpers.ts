@@ -162,7 +162,7 @@ export function moveChanges(rt: FightRt, unitId: string, movements: Dict, rotati
     const route = splitMoveKey(unitId, key);
     const idx = modelIndexForKey(modelsOf(rt.unit(route.unit_id)), route.model_key);
     if (idx < 0) {
-      rt.log(`${what}: movement key ${key} did not resolve to a model — skipped`);
+      rt.log(() => `${what}: movement key ${key} did not resolve to a model — skipped`);
       continue;
     }
     const np = posOf(movements[key]);
@@ -274,7 +274,7 @@ export function fightPriority(rt: FightRt, unit: Dict): number {
   if (!ff && rt.ctx.codex.any('has_fights_first', rt.env, unit)) ff = true;
   const fl = truthy(get(get(unit, 'status_effects', {}), 'fights_last', false));
   if (ff && fl) {
-    rt.log(`Unit ${metaName(unit, 'Unknown')} has both Fights First and Fights Last — cancellation applies, fighting in Remaining Combats`);
+    rt.log(() => `Unit ${metaName(unit, 'Unknown')} has both Fights First and Fights Last — cancellation applies, fighting in Remaining Combats`);
     return NORMAL;
   }
   if (ff) return FIGHTS_FIRST;
@@ -306,7 +306,7 @@ export function setEngagementFlags(rt: FightRt): void {
     count++;
   }
   rt.apply(changes);
-  rt.log(`T5-V13: Set is_engaged flag on ${count} units`);
+  rt.log(() => `T5-V13: Set is_engaged flag on ${count} units`);
 }
 
 /** T5-V13 _clear_engagement_flags */
@@ -322,7 +322,7 @@ export function clearEngagementFlags(rt: FightRt): Change[] {
     }
     if (Object.prototype.hasOwnProperty.call(f, 'fight_priority')) changes.push({ op: 'remove', path: `units.${uid}.flags.fight_priority` });
   }
-  if (cleared > 0) rt.log(`T5-V13: Cleared is_engaged flag from ${cleared} units`);
+  if (cleared > 0) rt.log(() => `T5-V13: Cleared is_engaged flag from ${cleared} units`);
   return changes;
 }
 
@@ -340,7 +340,7 @@ export function stampFightEligibility(rt: FightRt): void {
     }
   }
   rt.apply(changes);
-  if (changes.length > 0) rt.log(`[11e 12.08] Stamped was_eligible_to_fight on ${changes.length} unit(s)`);
+  if (changes.length > 0) rt.log(() => `[11e 12.08] Stamped was_eligible_to_fight on ${changes.length} unit(s)`);
 }
 
 /** _clear_fight_eligibility_stamps_11e */

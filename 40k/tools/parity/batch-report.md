@@ -209,7 +209,7 @@ phase event, AI window decision and snapshot equal (wall clock excluded).
 | purge_the_foe_vs_purge_the_foe_3 | sweeping_engagement | g37 SM v SM (manifest) |
 | purge_the_foe_vs_reconnaissance_1 | hammer_anvil | g09 Ork v Cus (committed) |
 | purge_the_foe_vs_reconnaissance_2 | dawn_of_war | g26 SW v SM (committed) |
-| purge_the_foe_vs_reconnaissance_3 | crucible_of_battle | g20 Ork v Cus (committed) |
+| purge_the_foe_vs_reconnaissance_3 | crucible_of_battle | g20 Ork v Cus (manifest) |
 | reconnaissance_vs_reconnaissance_1 | sweeping_engagement | g21 Cus v Cus (committed) |
 | reconnaissance_vs_reconnaissance_2 | crucible_of_battle | g27 SM v Ork (committed) |
 | reconnaissance_vs_reconnaissance_3 | tipping_point | g10 Ork v Cus (manifest) |

@@ -85,7 +85,8 @@ async function ensureConnected(): Promise<void> {
   }
 }
 await link.connect();
-ai = new AiSeat({ seat, client: link.client, tables, aiData, aiSeed: Number(q.get('aiSeed') ?? 1), inActionSeed: Number(q.get('inActionSeed') ?? 777), localEffect, log: (s) => { if (s.includes('executing') || s.includes('threw')) log(s.slice(0, 160)); } });
+const humanSeats = (q.get('human') ?? '').split(',').filter((x) => x !== '').map(Number);
+ai = new AiSeat({ seat, client: link.client, tables, aiData, aiSeed: Number(q.get('aiSeed') ?? 1), inActionSeed: Number(q.get('inActionSeed') ?? 777), humanSeats, started: q.get('started') === '1', localEffect, log: (s) => { if (s.includes('executing') || s.includes('threw')) log(s.slice(0, 160)); } });
 setInterval(() => void ensureConnected(), 200);
 (window as unknown as { __seat: unknown }).__seat = { link, ai };
 document.body.dataset.ready = '1';

@@ -84,10 +84,40 @@ export function eligibleToFight(env: MoveEnv, seq: FightSequencerState, unitId: 
   const unit = unitAt(board, unitId);
   if (isEmpty(unit) || !anyAlive(unit)) return false;
   if (str(get(get(unit, 'flags', {}), FIGHT_DONE_FLAG, '')) === turnKey(board)) return false;
-  if (env.eng.isUnitEngaged(unitId, board)) return true;
+  // Godot checks engagement first; it is a pure function of the board, so the cheap reads go first.
   if (truthy(get(seq.engaged_at_step_start, unitId, false))) return true;
-  return truthy(get(get(unit, 'flags', {}), 'charged_this_turn', false));
+  if (truthy(get(get(unit, 'flags', {}), 'charged_this_turn', false))) return true;
+  return env.eng.isUnitEngaged(unitId, board);
 }
+
+/**
+ * Perf (not in Godot): `env` with RulesEngine.is_unit_engaged answered once per unit per board
+ * object. Only for code that reads a constant board while it holds the result (a selection
+ * walk, a read-only query): isUnitEngaged is a pure function of the board.
+ */
+export function withEngagementMemo(env: MoveEnv): MoveEnv {
+  if (MEMOIZED.has(env.eng)) return env;
+  const inner = env.eng;
+  const memo = new Map<string, boolean>();
+  let memoBoard: Dict | null = null;
+  // Same keys in the same order as the wrapped deps (no shape change for their callers).
+  const eng = { ...inner };
+  eng.isUnitEngaged = (id: string, board: Dict): boolean => {
+    if (board !== memoBoard) {
+      memo.clear();
+      memoBoard = board;
+    }
+    let v = memo.get(id);
+    if (v === undefined) {
+      v = inner.isUnitEngaged(id, board);
+      memo.set(id, v);
+    }
+    return v;
+  };
+  MEMOIZED.add(eng);
+  return { ...env, eng };
+}
+const MEMOIZED = new WeakSet<object>();
 
 /** FightSequencer.group_eligible_to_fight (19.03): any component eligible. */
 export function groupEligibleToFight(env: MoveEnv, seq: FightSequencerState, unitId: string, board: Dict): boolean {
@@ -155,7 +185,8 @@ export function canPass(env: MoveEnv, seq: FightSequencerState, board: Dict, pla
 }
 
 /** The selection walk shared by next_selection (advancing) and peek_selection (pure). */
-function walk(env: MoveEnv, seq: FightSequencerState, board: Dict): { picker: number; step: string; sel: FightSelection } {
+function walk(envIn: MoveEnv, seq: FightSequencerState, board: Dict): { picker: number; step: string; sel: FightSelection } {
+  const env = withEngagementMemo(envIn); // the walk reads one constant board
   let p = seq.picker;
   let s = seq.step;
   for (;;) {
