@@ -223,6 +223,9 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
   let rmAuto = false;
   let fdChecked = false;
   const promptTries = new Map<string, number>();
+  // a Fast Roll All shooter: it must never wait on CONTINUE_SEQUENCE between its weapons (checked until it has shot)
+  let fastAll: { shooter: string; weapons: number; stopped: boolean } | null = null;
+  let fastAllChecked = false;
   let stuck = 0;
   let lastSig = '';
   const passStart = Date.now();
@@ -236,6 +239,15 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     }
     let v = await view(page);
     if (!v) { await page.waitForTimeout(200); continue; }
+    if (fastAll !== null && !fastAllChecked) {
+      const f = await page.evaluate((u: string) => { const sh = (window as any).__game.play.mounted.ui.session.state.phase_state?.shooting ?? {}; const rs = sh.resolution_state ?? {}; return { shot: (sh.units_that_shot ?? []).includes(u), auto: rs.auto_continue === true, done: (rs.completed_weapons ?? []).length }; }, fastAll.shooter);
+      if (f.auto && v.buttons.includes('CONTINUE_SEQUENCE')) fastAll.stopped = true;
+      if (f.shot) {
+        fastAllChecked = true;
+        await shot('fast-roll-all-done');
+        check(!fastAll.stopped, `${id}: Fast roll (all at once) for ${fastAll.shooter}: its ${fastAll.weapons} assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)${fastAll.stopped ? ' — the board offered CONTINUE_SEQUENCE between weapons' : ''}`);
+      }
+    }
     // ONLINE: the defender's phone goes away while its saves prompt is pending, and comes back from the invite link
     if (on && !on.rejoined && page === on.pages[1] && v.prompt?.dialog === 'WoundAllocation') {
       on.rejoined = true;
@@ -386,6 +398,19 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       const seen = run.dialogs.get(key) ?? 0;
       run.dialogs.set(key, seen + 1);
       if (seen === 0) await shot(`dialog-${key}`);
+      // the first WeaponOrderDialog of a run: "Fast roll (all at once)" (RESOLVE_WEAPON_SEQUENCE fast_roll: true). Godot then
+      // continues between the weapons by itself (ShootingPhase._auto_continue_next_weapon): no Next Weapon click (see below)
+      if (key === 'WeaponOrderDialog' && fastAll === null) {
+        const btn = page.locator('.uk-hud-prompt .uk-prompt button:text-is("Fast roll (all at once)")').first();
+        if (await btn.count()) {
+          const n = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.resolution_state?.assignments ?? []).length);
+          fastAll = { shooter: v.shooter, weapons: n, stopped: false };
+          await shot('weapon-order-fast-roll-all');
+          await btn.click();
+          await page.waitForTimeout(300);
+          continue;
+        }
+      }
       // one shooter's staged resolution is fast-rolled (the atomic path from the dock)
       const fast = page.locator('.uk-hud-prompt .uk-prompt button:text-matches("Fast Roll", "i")').first();
       if (!fastDone && (await fast.count()) && run.dialogs.has('staged-seen')) { fastDone = true; run.notes.push('fast roll used'); await fast.click(); await page.waitForTimeout(250); continue; }
