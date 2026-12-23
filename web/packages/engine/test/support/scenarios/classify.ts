@@ -35,6 +35,9 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   MissionManager: new Set(['initialize_mission']),
   SecondaryMissionManager: new Set(['initialize_for_game']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
+  // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
+  DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
+  FileAccess: new Set(['open', 'READ']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));

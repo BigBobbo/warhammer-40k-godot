@@ -33,6 +33,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
 import type { Action, EngineContext, State } from '../../../src/core/index.ts';
+import { logText } from '../../../src/engine/index.ts';
+import type { Logger, LogMessage } from '../../../src/engine/index.ts';
 import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
 import { SeedSource } from '../../../src/rng/seeds.ts';
 import { loadSave } from '../../../src/state/serializer.ts';
@@ -154,6 +156,13 @@ export function aiActionDelay(ctx: EngineContext): number {
   return ctx.seats.isAi(1) && ctx.seats.isAi(2) ? 0.5 : 0.2;
 }
 
+/** DebugLogger._get_timestamp: "YYYY-MM-DD HH:MM:SS" (system time when the line was logged). */
+function debugLogTimestamp(t: number): string {
+  const d = new Date(t);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 export class ScenarioRun {
   readonly ctx: EngineContext;
   ai: ScenarioAi | null = null;
@@ -161,6 +170,15 @@ export class ScenarioRun {
   lastResult: Dict | null = null;
   startCp: Dict = {};
   private readonly interp: Interpreter;
+  /**
+   * DebugLogger's file for this run (Z1): every engine logger line, kept unformatted (a LogMessage thunk is formatted
+   * only when a script reads the file, so a run that never does pays one push per line) and written as
+   * DebugLogger._format_log_entry writes it: "[YYYY-MM-DD HH:MM:SS] [LEVEL] message" (Logger.warn is WARNING).
+   */
+  private readonly logEntries: Array<{ t: number; level: string; m: LogMessage }> = [];
+  debugLogLines(): string[] {
+    return this.logEntries.map((e) => `[${debugLogTimestamp(e.t)}] [${e.level}] ${logText(e.m)}`);
+  }
 
   readonly scenario: Scenario;
 
@@ -209,6 +227,12 @@ export class ScenarioRun {
       settings: { offersSuppressed: !optIn },
     });
     this.ctx.stratagemRules = liveStratagemRules(this.ctx);
+    // The debug log (DebugLogger + FileAccess bindings): set after createContext, which would format every thunk.
+    const entries = this.logEntries;
+    const keep = (level: string) => (m: LogMessage): void => {
+      entries.push({ t: Date.now(), level, m });
+    };
+    (this.ctx as { logger: Logger }).logger = { debug: keep('DEBUG'), info: keep('INFO'), warn: keep('WARNING'), error: keep('ERROR') };
     // CommandPhase statics other modules call (forced battle-shock tests): ctx.services.CommandPhase, as createEngineContext binds it.
     withCommandPhaseService(this.ctx);
     // AIPlayer is configured before Main enters the saved phase (its window answers are synchronous).
@@ -1441,7 +1465,45 @@ export class ScenarioRun {
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager };
+    // DebugLogger + FileAccess (Z1): the debug-log reads ("count the [ERROR lines"), over the run's engine logger lines.
+    const LOG_PATH = 'user://logs/debug_scenario_harness.log';
+    const debugLogger: HostObject = {
+      __host: 'DebugLogger',
+      getMember: (n) => { throw new UnsupportedScript(`DebugLogger.${n}`); },
+      callMethod: (n) => {
+        if (n === '_flush_buffer') return null;
+        if (n === 'get_real_log_file_path') return LOG_PATH;
+        throw new UnsupportedScript(`DebugLogger.${n}()`);
+      },
+    };
+    const fileAccess: HostObject = {
+      __host: 'FileAccess',
+      getMember: (n) => {
+        if (n === 'READ') return 1;
+        throw new UnsupportedScript(`FileAccess.${n}`);
+      },
+      callMethod: (n, a) => {
+        if (n !== 'open' || String(a[0]) !== LOG_PATH || Number(a[1]) !== 1) throw new UnsupportedScript(`FileAccess.${n}(${gdStr(a[0])})`);
+        // A snapshot of the file as written so far: the lines, then eof (DebugLogger ends each entry with "\n").
+        const lines = run.debugLogLines();
+        let i = 0;
+        const file: HostObject = {
+          __host: 'FileAccess(file)',
+          getMember: (m) => { throw new UnsupportedScript(`FileAccess file .${m}`); },
+          callMethod: (m) => {
+            switch (m) {
+              case 'eof_reached': return i >= lines.length;
+              case 'get_line': return i < lines.length ? lines[i++] : '';
+              case 'get_as_text': return lines.map((l) => `${l}\n`).join('');
+              case 'close': return null;
+            }
+            throw new UnsupportedScript(`FileAccess file .${m}()`);
+          },
+        };
+        return file;
+      },
+    };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
   }
 
   /** Run one step. */
