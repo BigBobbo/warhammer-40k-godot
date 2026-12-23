@@ -58,5 +58,7 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
   }
   // 265 (was 266): iss064e_decoy_prompt_11e's pass was false. Its objective_control_state read was dropped as UI; it
   // now plays and fails at step 10 exactly as Godot does (expected-y6.json: Godot scenario defect, _known_failures.txt).
-  assert.ok(pass >= 265, `${pass} scenarios pass`);
+  // 264: engaged_vehicle_confirm_split_11e now plays ShootingController's sole-target auto-assign (Y4) and fails at #13
+  // (pending assignments 6 vs 2) exactly as Godot does: Y4 ran run_scenarios.sh, Godot fails at #13 and #18 with 2 vs 6.
+  assert.ok(pass >= 264, `${pass} scenarios pass`);
 });

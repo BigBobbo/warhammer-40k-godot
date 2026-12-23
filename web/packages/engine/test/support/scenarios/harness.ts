@@ -93,7 +93,7 @@ import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
 import { allocationAutoMode, finalizeAllocation, pickCasualties, rerollSave, startAllocation } from '../../../src/damage/allocate-saves.ts';
 import { applyChanges } from '../../../src/core/diff.ts';
-import { autoAssignSoleTarget, soleAutoAssignTarget, weaponRows } from '../../../src/preview/shooting.ts';
+import { autoAssignSoleTarget, soleAutoAssignTarget } from '../../../src/preview/shooting.ts';
 import type { AllocationSession } from '../../../src/damage/allocate-saves.ts';
 import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-command.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
