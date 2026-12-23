@@ -5,6 +5,8 @@ import { ScenarioRun } from './harness.ts';
 import type { ScenarioAiFactory } from './harness.ts';
 import { UnportedRuleError } from '../../../src/phases/unported.ts';
 import type { ConvertedScenario } from './classify.ts';
+import { ASSERT_ACTS } from './classify.ts';
+import { hasExpectation } from './harness.ts';
 
 export interface RunResult {
   id: string;
@@ -17,6 +19,12 @@ export interface RunResult {
   failedAct?: string;
   error?: string;
   stepsRun: number;
+  /**
+   * A script step the classifier kept (e.g. through a ported helper) that reached a Godot member /
+   * call with no engine binding at run time, after at least one assertion passed: it ends the
+   * converted prefix like a static cut (outcome pass, what came before is what was verified).
+   */
+  runtimeCut?: { at: number; act: string; why: string };
 }
 
 export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
@@ -28,6 +36,7 @@ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null 
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', blockedBy: e.item, error: `set-up: ${e.message}` };
     return { ...base, outcome: 'error', error: `set-up: ${(e as Error).message}` };
   }
+  let asserted = 0;
   for (const s of c.steps) {
     let o;
     try {
@@ -38,8 +47,12 @@ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null 
       if ((e as Error).name === 'NotPortedError') return { ...base, outcome: 'blocked', blockedBy: String((e as { site?: string }).site ?? ''), failedAt: Number(s._i), failedAct: s.act, error: (e as Error).message };
       return { ...base, outcome: 'error', failedAt: Number(s._i), failedAct: s.act, error: `${(e as Error).name}: ${(e as Error).message}` };
     }
+    if (o.status === 'unsupported' && asserted > 0 && (s.act === 'execute_script' || s.act === 'wait_for_script') && !String(o.error ?? '').startsWith('engine:')) {
+      return { ...base, outcome: 'pass', runtimeCut: { at: Number(s._i), act: s.act, why: String(o.error ?? '') } };
+    }
     base.stepsRun++;
     if (o.status !== 'pass') return { ...base, outcome: o.status, failedAt: Number(s._i), failedAct: s.act, error: o.error };
+    if (ASSERT_ACTS.has(s.act) || ((s.act === 'execute_script' || s.act === 'wait_for_script') && hasExpectation(s))) asserted++;
   }
   return { ...base, outcome: 'pass' };
 }

@@ -654,6 +654,12 @@ export interface LoadOptions {
   codec?: GzipCodec;
   /** GameState._max_history_entries: 200 on desktop, 40 on web exports. */
   maxHistoryEntries?: number;
+  /**
+   * loadSave only: return Godot's typed GameState.state (GodotVector2 / GodotPackedVector2Array
+   * values) instead of the engine's plain-JSON state. For the save-format parity oracles; never
+   * hand such a state to the rules.
+   */
+  godotTypes?: boolean;
 }
 
 /** StateSerializer.deserialize_game_state(text). */
@@ -856,7 +862,14 @@ export type LoadResult =
   | ({ ok: true; state: GodotState; notes: LoadNotes } & Omit<DeserializeOk, 'ok' | 'state'>)
   | DeserializeError;
 
-/** SaveLoadManager._load_game_from_path, minus the file IO: save text or bytes -> the new GameState.state. */
+/**
+ * SaveLoadManager._load_game_from_path, minus the file IO: save text or bytes -> the new GameState.state,
+ * as the engine's plain-JSON state (sanitizeForJson, the form every engine path and the replay
+ * bundles use): Godot's PackedVector2Array terrain polygons / Vector2 positions become {x, y}
+ * dicts here, so no caller can hand a GodotPackedVector2Array to the rules (polyToPx would read
+ * it as [] — terrain invisible: no hidden, no cover, no LoS blocking). Hash-neutral:
+ * godotStateHash sanitizes the same way.
+ */
 export function loadSave(input: string | Uint8Array, opts: LoadOptions = {}): LoadResult {
   const text = typeof input === 'string' ? input : decodeSaveBytes(input);
   const d = deserializeGameState(text, opts);
@@ -865,7 +878,7 @@ export function loadSave(input: string | Uint8Array, opts: LoadOptions = {}): Lo
   const { state, notes } = loadFromSnapshot(d.state, opts);
   notes.schemaErrors = schemaErrors;
   const { ok: _ok, state: _s, ...rest } = d;
-  return { ok: true, state, notes, ...rest };
+  return { ok: true, state: opts.godotTypes ? state : (sanitizeForJson(state) as unknown as GodotState), notes, ...rest };
 }
 
 // ------------------------------------------------------------------ save
