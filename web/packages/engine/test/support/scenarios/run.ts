@@ -27,6 +27,9 @@ export interface RunResult {
   runtimeCut?: { at: number; act: string; why: string };
 }
 
+/** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel']);
+
 export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
   let run: ScenarioRun;
@@ -47,7 +50,7 @@ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null 
       if ((e as Error).name === 'NotPortedError') return { ...base, outcome: 'blocked', blockedBy: String((e as { site?: string }).site ?? ''), failedAt: Number(s._i), failedAct: s.act, error: (e as Error).message };
       return { ...base, outcome: 'error', failedAt: Number(s._i), failedAct: s.act, error: `${(e as Error).name}: ${(e as Error).message}` };
     }
-    if (o.status === 'unsupported' && asserted > 0 && (s.act === 'execute_script' || s.act === 'wait_for_script') && !String(o.error ?? '').startsWith('engine:')) {
+    if (o.status === 'unsupported' && asserted > 0 && (s.act === 'execute_script' || s.act === 'wait_for_script' || UI_EMULATION_ACTS.has(String(s.act))) && !String(o.error ?? '').startsWith('engine:')) {
       return { ...base, outcome: 'pass', runtimeCut: { at: Number(s._i), act: s.act, why: String(o.error ?? '') } };
     }
     base.stepsRun++;

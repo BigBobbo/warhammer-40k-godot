@@ -45,14 +45,14 @@ for (const file of FILES) {
         for (const a of CHARGE_PHASE_HANDLER.availableActions(ctx, s)) {
           offered++;
           const errs = (v: { valid: boolean; errors?: string[]; reason?: string }): string[] => (v.valid ? [] : (v.errors ?? [v.reason ?? '?']));
-          const v = CHARGE_PHASE_HANDLER.validate(ctx, s, a as Obj);
+          const v = CHARGE_PHASE_HANDLER.validate(ctx, s, a as never);
           if ((a.type === 'APPLY_CHARGE_MOVE' || a.type === 'APPLY_HEROIC_INTERVENTION_MOVE') && a.per_model_paths === undefined) {
             templates.move++;
             if (errs(v).join() === 'Missing per_model_paths') continue;
           } else if (a.type === 'USE_HEROIC_INTERVENTION' && (a.unit_id ?? '') === '') {
             templates.hi++;
             const units = heroicInterventionEligibleUnits11e(ctx, s, Number(a.player)).map((e: Obj) => String(e.unit_id ?? e.id ?? ''));
-            if (units.some((u) => CHARGE_PHASE_HANDLER.validate(ctx!, s, { ...a, unit_id: u } as Obj).valid)) continue;
+            if (units.some((u) => CHARGE_PHASE_HANDLER.validate(ctx!, s, { ...a, unit_id: u } as never).valid)) continue;
             bad.push(`step ${st.step}: no eligible unit validates USE_HEROIC_INTERVENTION (${units.join(', ')})`);
             continue;
           } else if (a.type === 'USE_TANK_SHOCK' && ((a.payload as Obj | undefined)?.target_unit_id ?? '') === '') {
@@ -61,7 +61,7 @@ for (const file of FILES) {
             templates.tankShock++;
             const owner = Number(s.units?.[String(a.actor_unit_id)]?.owner ?? 0);
             const enemies = Object.keys(s.units ?? {}).filter((u) => Number(s.units[u]?.owner ?? 0) !== owner);
-            if (enemies.some((u) => CHARGE_PHASE_HANDLER.validate(ctx!, s, { ...a, payload: { ...((a.payload as Obj | undefined) ?? {}), target_unit_id: u } } as Obj).valid)) continue;
+            if (enemies.some((u) => CHARGE_PHASE_HANDLER.validate(ctx!, s, { ...a, payload: { ...((a.payload as Obj | undefined) ?? {}), target_unit_id: u } } as never).valid)) continue;
             bad.push(`step ${st.step}: no enemy target validates USE_TANK_SHOCK (${String(a.actor_unit_id)})`);
             continue;
           }

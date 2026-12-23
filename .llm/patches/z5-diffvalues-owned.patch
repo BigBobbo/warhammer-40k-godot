@@ -1,0 +1,37 @@
+diff --git a/web/packages/engine/src/codex/common.ts b/web/packages/engine/src/codex/common.ts
+index d5f73f609..8370197c8 100644
+--- a/web/packages/engine/src/codex/common.ts
++++ b/web/packages/engine/src/codex/common.ts
+@@ -27,7 +27,7 @@
+ 
+ import type { HookEnv, HookName, HookSpec } from './hooks.ts';
+ import { HOOK_SPECS } from './hooks.ts';
+-import { cloneValue } from '../core/diff.ts';
++import { cloneValue, owned } from '../core/diff.ts';
+ import { jsonTextEqual } from '../core/json-text-equal.ts';
+ import type { Change } from '../core/diff.ts';
+ import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
+@@ -340,12 +340,12 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
+   if (isDict(before) && isDict(after)) {
+     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
+     for (const k of Object.keys(after)) {
+-      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
++      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: owned(cloneValue(after[k])) } as Change);
+       else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
+     }
+     return;
+   }
+-  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
++  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: owned(cloneValue(after)) } as Change);
+ }
+ 
+ /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
+@@ -404,7 +404,7 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
+   const out: Change[] = [];
+   for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+   for (const uid of Object.keys(wu)) {
+-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
++    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(wu[uid])) } as Change);
+     else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
+   }
+   return out;

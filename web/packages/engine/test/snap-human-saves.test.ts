@@ -162,7 +162,7 @@ test('a human-seat game allocates FIRE OVERWATCH wounds through dispatch (END_MO
     const al = resolveAllocateSaves({ ctx, state: cloneValue(s) }, pending[0] as never, active, {}, cloneValue(s), new GodotRng(1000 + batches));
     assert.ok(al.success, (al.errors ?? []).join('; '));
     const summary = { ...cloneValue(al.batch as Obj), diffs: cloneValue(al.diffs) };
-    assert.equal(summary.is_allocation_11e, true);
+    assert.equal((summary as { [k: string]: unknown }).is_allocation_11e, true);
     const res = dispatch(ctx, s, { type: 'APPLY_SAVES', player: active, payload: { save_results_list: [summary] } });
     assert.ok(res.success, res.error);
     batches++;

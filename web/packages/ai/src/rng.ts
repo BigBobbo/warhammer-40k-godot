@@ -81,15 +81,26 @@ export function suggestBoardSeed(phase: number, player: number, unitsGodotJson: 
  * :3502-3521), then restore the live one. `unitsGodotJson` is Godot's
  * JSON.stringify(snapshot.units) — only read when the live AI is unseeded.
  */
-export function withSuggestRng<T>(m: AiMemory, phase: number, player: number, unitsGodotJson: () => string, fn: () => T, entropy?: Entropy): T {
-  const live = aiRng(m, entropy);
+/**
+ * The board seed of an unseeded suggestion. Injectable: a TS state cannot tell Godot's float 275.0
+ * (every number of a parsed save) from an int 275, so stringifyGodotJson(units) — and the seed —
+ * differ from Godot's once the units carry numbers loaded from JSON (see suggestAction). The
+ * Godot goldens inject Godot's seed; a seeded AI (the web game's) copies the live generator.
+ */
+export type BoardSeedFn = (phase: number, player: number, unitsGodotJson: () => string) => number;
+
+export function withSuggestRng<T>(m: AiMemory, phase: number, player: number, unitsGodotJson: () => string, fn: () => T, entropy?: Entropy, boardSeed?: BoardSeedFn): T {
   const liveSeeded = m.rng.seeded;
+  // Godot's _rng() creates a randomize()d live generator here when there is none; an unseeded
+  // preview never reads it (board seed below), so with no entropy source the live one stays
+  // uncreated (null) and is restored as such: no observable difference.
+  const live = liveSeeded || entropy !== undefined ? aiRng(m, entropy) : m.rng.gen;
   const preview = new GodotRng(0);
-  if (liveSeeded) {
+  if (liveSeeded && live !== null) {
     preview.seed = live.seed;
     preview.state = live.state;
   } else {
-    preview.seed = suggestBoardSeed(phase, player, unitsGodotJson());
+    preview.seed = boardSeed !== undefined ? boardSeed(phase, player, unitsGodotJson) : suggestBoardSeed(phase, player, unitsGodotJson());
   }
   m.rng.gen = preview;
   try {

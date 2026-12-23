@@ -1,0 +1,63 @@
+diff --git a/web/packages/ai/src/decide.ts b/web/packages/ai/src/decide.ts
+index bb12f7413..75a9515d4 100644
+--- a/web/packages/ai/src/decide.ts
++++ b/web/packages/ai/src/decide.ts
+@@ -26,6 +26,7 @@ import { PIXELS_PER_INCH, getEnemyUnits, getObjectives, isMeleeFocusedUnit } fro
+ import { phasePlugin } from './phases/registry.ts';
+ import { PHASE_OWNERS, registerAll } from './phases/register.ts';
+ import { AiNotPortedError } from './errors.ts';
++import { cloneStructured } from '@w40k/engine/core';
+ 
+ export { AiNotPortedError };
+ 
+@@ -274,9 +275,9 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
+ 
+   attachMoveWaypoints(c, result);
+   if (caches.thinkingSteps.length > 0 && !isEmpty(result)) result._ai_thinking_steps = caches.thinkingSteps.slice();
+-  if (caches.decisionRecords.length > 0 && !isEmpty(result)) result._ai_decision_records = structuredClone(caches.decisionRecords);
++  if (caches.decisionRecords.length > 0 && !isEmpty(result)) result._ai_decision_records = cloneStructured(caches.decisionRecords);
+   if (!isEmpty(m.persist.thinkingContext) && !isEmpty(result)) {
+-    result._ai_thinking_context = structuredClone(m.persist.thinkingContext);
++    result._ai_thinking_context = cloneStructured(m.persist.thinkingContext);
+     m.persist.thinkingContext = {};
+   }
+   caches.thinkingSteps.length = 0;
+diff --git a/web/packages/ai/src/driver/loop.ts b/web/packages/ai/src/driver/loop.ts
+index 6e3b4a73d..3c4f5582f 100644
+--- a/web/packages/ai/src/driver/loop.ts
++++ b/web/packages/ai/src/driver/loop.ts
+@@ -41,6 +41,7 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
+ import { reactiveHandlerFor } from './reactive.ts';
+ import { installAi } from './install.ts';
+ import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
++import { cloneStructured } from '@w40k/engine/core';
+ 
+ /** AIPlayer.MAX_ACTIONS_PER_PHASE */
+ export const MAX_ACTIONS_PER_PHASE = 200;
+@@ -177,7 +178,7 @@ export class AiDriver implements ScoutDriver {
+   snapshot(): Dict {
+     const mode = this.o.snapshotMode ?? 'view';
+     if (mode === 'view') return this.state as Dict;
+-    if (mode === 'clone') return structuredClone(this.state) as Dict;
++    if (mode === 'clone') return cloneStructured(this.state) as Dict;
+     patchStructuredCloneForGuards();
+     return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
+   }
+@@ -227,7 +228,7 @@ export class AiDriver implements ScoutDriver {
+ 
+   /** NetworkIntegration.route_action(action) through the engine pipeline. */
+   submit(action: Dict): SubmitResult {
+-    const act = structuredClone(action) as Action;
++    const act = cloneStructured(action) as Action;
+     this.o.beforeSubmit?.(this.state);
+     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
+     this.submitted += 1;
+@@ -462,7 +463,7 @@ export class AiDriver implements ScoutDriver {
+     // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
+     // export / the M1 game record's `decisions`) and the action-log entry, before routing.
+     this.#recordDecision(player, phase, snapshot, decision);
+-    this.o.onDecision?.(player, structuredClone(decision));
++    this.o.onDecision?.(player, cloneStructured(decision));
+     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
+     delete decision._ai_thinking_steps;
+     delete decision._ai_decision_records;

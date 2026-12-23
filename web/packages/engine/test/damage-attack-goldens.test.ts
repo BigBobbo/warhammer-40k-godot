@@ -182,7 +182,7 @@ test('11e attack goldens: the save / allocation / damage stage of every batch re
         if (inHalf > 0) meltaWounds = inHalf >= b.models.length ? woundsToSave + crits : Math.ceil(((woundsToSave + crits) * inHalf) / b.models.length);
       }
       const result = { diffs: [] as O[], dice: [] as O[] };
-      const out = applySavesViaAllocation11e(env, result, target, b.target, woundsToSave, crits, saveBlk ? saveBlk.ap : 0,
+      const out = applySavesViaAllocation11e(env, result as never, target, b.target, woundsToSave, crits, saveBlk ? saveBlk.ap : 0,
         String(profile.damage_raw ?? String(profile.damage ?? 1)), rec.rng, {
           actor_unit: board.units[actorId],
           is_melee: b.melee,

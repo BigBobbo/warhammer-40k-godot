@@ -4,15 +4,15 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
-import { mountHud, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
-import type { Hud, LogEntry, UiModel } from '@w40k/ui-kit';
+import { formationsRequest, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
+import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
+import { Phase } from '@w40k/engine/state';
 import { availableActionsFor } from '@w40k/board/actions';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 
 export interface Mounted {
   ui: BoardUI;
@@ -50,11 +50,84 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     onHighlight: (ids) => ui.setHighlights(ids),
     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
   }, { boardPanel: true, tab: 'controls' });
+  // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
+  // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
+  // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
+  let formations: DecisionRequest | null = null;
+  host.addEventListener('change', (e) => {
+    const t = e.target as HTMLSelectElement | null;
+    const row = t?.getAttribute?.('data-uk-assign');
+    if (row == null || formations?.assign === undefined) return;
+    formations.assign.selected = { ...(formations.assign.selected ?? {}), [row]: t!.value };
+  });
+  const formationsFor = (): DecisionRequest | null => {
+    if (Number(s.state.meta?.phase) !== Phase.FORMATIONS || Number(s.state.meta?.active_player) !== seat) return null;
+    const req = formationsRequest(s.ctx, s.state as never, seat);
+    // The form's pre-check dispatches its whole sequence on a copy; past CONFIRM_FORMATIONS the phase moves on to the
+    // roll-offs, which need dice a network client does not hold (SeedSource throws): no local verdict then, the room
+    // validates the actions it receives (and a refusal comes back as a rejection).
+    const problem = req?.assign?.problem;
+    if (req?.assign && problem) {
+      req.assign.problem = (map) => {
+        try {
+          return problem(map);
+        } catch {
+          return null;
+        }
+      };
+    }
+    // the same seat's form rebuilt (after a codex row's action, or a server message): its picks carry over where the row still exists
+    if (req?.assign && formations?.key === req.key && formations.assign) {
+      const rows = new Set(req.assign.rows.map((r) => r.id));
+      const kept = Object.fromEntries(Object.entries(formations.assign.selected ?? {}).filter(([r]) => rows.has(r)));
+      req.assign.selected = { ...(req.assign.selected ?? {}), ...kept };
+    }
+    return req;
+  };
+  // A Command Re-roll (or free ability re-roll) the phase's offers do not list: MovementPhase / ChargePhase hold it in
+  // their locals and Godot opens CommandRerollDialog from the dispatch result, which a net session does not keep (nor a
+  // reload). Built from the room's decision data as ui-kit's own awaiting_reroll prompt (requestFromResult).
+  const rerollRequest = (ev: Dict): DecisionRequest | null => {
+    if (ev.kind !== 'command_reroll' && ev.kind !== 'ability_reroll') return null;
+    const data = (ev.data ?? {}) as Dict;
+    const rc = (data.roll_context ?? {}) as Dict;
+    const uid = String(data.unit_id ?? rc.unit_id ?? '');
+    const req = requestFromResult(s.state, { type: 'REROLL_PROMPT', actor_unit_id: uid, player: Number(ev.player ?? seat) } as never, { awaiting_reroll: true });
+    if (req === null) return null;
+    if (ev.kind === 'ability_reroll') {
+      // the free re-roll's own answers (USE_ / DECLINE_ABILITY_REROLL), Godot's label with the ability's name
+      const name = String(rc.free_ability_name ?? data.ability_name ?? 'ability');
+      req.options = req.options.map((o) => ({ ...o, label: `${name} — Free Re-roll`, action: { ...(o.action as Dict), type: 'USE_ABILITY_REROLL' } as never }));
+      if (req.decline) req.decline = { ...req.decline, action: { ...(req.decline.action as Dict), type: 'DECLINE_ABILITY_REROLL' } as never };
+    }
+    // a free re-roll offered through the Command Re-roll (MovementPhase: Waaagh! on an Advance roll): no CP, Godot's label
+    const free = String(rc.free_ability_name ?? '');
+    if (ev.kind === 'command_reroll' && free !== '') req.options = req.options.map((o) => ({ ...o, label: `${free} — Free Re-roll` }));
+    if (typeof rc.context_text === 'string' && rc.context_text !== '') req.body = `${rc.context_text}\n${req.body ?? ''}`;
+    return req;
+  };
   const refresh = (): void => {
     syncLog();
+    formations = formationsFor();
+    if (formations !== null) {
+      // hud.update re-mounts the prompt it holds: give it the form first
+      hud.prompt(formations);
+      hud.update(model());
+      return;
+    }
     hud.update(model());
-    const ev = (s.lastEvents ?? []).find((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window' && Number(e.player ?? 0) === seat);
-    const req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    // the prompt's event: the last result's, else (after a reload / rejoin, the result long gone) the room's open
+    // decision for this seat, which the room re-sends on every hello (a Command Re-roll left unanswered before a reload
+    // otherwise had no prompt and the game could not go on)
+    const open = [...((s as unknown as { client?: { decisions?: Map<string, { kind: string; player: number; data: Dict }> } }).client?.decisions?.values() ?? [])]
+      .filter((d) => d.kind !== 'stratagem_window' && Number(d.player) === seat)
+      .map((d) => ({ type: 'decision_required', kind: d.kind, player: d.player, data: d.data }) as Dict);
+    const ev = (s.lastEvents ?? []).find((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window' && Number(e.player ?? 0) === seat) ?? open[0];
+    let req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    // Two seats' prompts open at once (P2's Beacon pick while P1's War Cry window waits): requestFromEvent has no
+    // dialog for every kind (secondary_interaction) and falls back to the FIRST pending request — the other seat's
+    // window, shown here as "Waiting for Player 1" while the room waits on this seat. This seat's own prompt wins.
+    if (ev && (req === null || req.player !== seat)) req = pendingRequests(s.ctx, s.state, available as never).find((r) => r.player === seat) ?? req;
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
