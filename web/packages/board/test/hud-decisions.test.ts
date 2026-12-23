@@ -1,7 +1,7 @@
 // Phase 5.5: score / VP HUD view model; decision_required prompts answered with engine-validated actions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { availableActionsFor, liveSessionFromBundle, stateAtAction } from '../src/index.ts';
+import { availableActionsFor, liveSessionFromBundle, resolveAnchor, stateAtAction } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { scoreHtml, scoreView } from '../src/hud.ts';
 import { B, engineTables } from './support/cf-g01.ts';
@@ -23,7 +23,7 @@ test('HUD: VP / CP / objectives / missions from the engine state (cf_g01 at its 
 });
 
 test('decision_required: the advance roll asks for a Command Re-roll; the answers are engine-valid USE / DECLINE', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 31, { seats: 'human' });
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
   const r = s.dispatch({ type: 'BEGIN_ADVANCE', actor_unit_id: 'U_CUSTODIAN_GUARD_B' });
   assert.ok(r.success);
   const ds = F.decisionsFrom(s.lastEvents);
@@ -34,8 +34,8 @@ test('decision_required: the advance roll asks for a Command Re-roll; the answer
   assert.equal(F.decisionAnswers((a) => s.validate(a), availableActionsFor(s.ctx, s.state).actions, ds[0]).length, 0, 'answered: no longer offered');
 });
 
-test('decision_required: the charge roll asks for a Command Re-roll too (CHARGE, #286)', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 286, { seats: 'human' });
+test('decision_required: the charge roll asks for a Command Re-roll too (first CHARGE with a declaration)', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'charge'), { seats: 'human' });
   assert.ok(s.dispatch({ type: 'DECLARE_CHARGE', actor_unit_id: 'U_CUSTODIAN_GUARD_C', payload: { target_unit_ids: ['U_WAZDAKKA_GUTSMEK_A'] } }).success);
   assert.ok(s.dispatch({ type: 'CHARGE_ROLL', actor_unit_id: 'U_CUSTODIAN_GUARD_C' }).success);
   const ds = F.decisionsFrom(s.lastEvents);

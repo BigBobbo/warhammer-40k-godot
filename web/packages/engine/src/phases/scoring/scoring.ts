@@ -42,6 +42,8 @@ import {
   endedTurnFlagResetChanges,
   flagResetChanges,
 } from './turn-end.ts';
+import { owned } from '../../core/diff.ts';
+import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
 
 type Dict = { [key: string]: any };
 const SECTION = 'scoring';
@@ -70,7 +72,7 @@ export const END_TURN_REDEPLOY_ABILITIES: ReadonlyArray<{ ability_name: string; 
 ];
 
 const sl = (state: State): ScoringLocal => ({ ...SCORING_DEFAULT, ...local<Partial<ScoringLocal>>(state, SECTION) });
-const set = (tx: Tx, field: keyof ScoringLocal, value: unknown): void => tx.apply('mid_action', [setLocal(SECTION, field, structuredClone(value))]);
+const set = (tx: Tx, field: keyof ScoringLocal, value: unknown): void => tx.apply('mid_action', [setLocal(SECTION, field, owned(cloneForState(value)))]);
 const opponentOf = (p: number): number => (p === 1 ? 2 : 1);
 const battleRound = (state: State): number => Number(state.meta?.battle_round ?? 1);
 
@@ -608,7 +610,7 @@ const base = setupPhaseHandler({
   phase: Phase.SCORING,
   section: SECTION,
   availableActions: scoringAvailableActions,
-  defaults: () => structuredClone(SCORING_DEFAULT) as unknown as Dict,
+  defaults: () => cloneStructured(SCORING_DEFAULT) as unknown as Dict,
   actionTypes: SCORING_ACTIONS,
   onEnter: (ctx, state, tx) => onEnter(ctx, state, tx),
   onExit: (ctx) => ctx.logger.info('ScoringPhase: Exiting scoring phase'),
