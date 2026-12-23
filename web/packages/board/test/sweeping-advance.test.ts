@@ -37,7 +37,7 @@ test('SWEEPING_ADVANCE {movements} as the board sends it: moves the drafted mode
       return;
     }
     const pick = (t: string, pred: (a: Dict) => boolean = () => true) => av.find((a) => a.type === t && pred(a));
-    const a = pick('SELECT_FIGHTER', (x) => /JETBIKE/.test(String(x.unit_id ?? x.actor_unit_id))) ?? ['DECLINE_EPIC_CHALLENGE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'END_CONSOLIDATION', 'END_FIGHT'].map((t) => pick(t)).find(Boolean);
+    const a = pick('SELECT_FIGHTER', (x) => /JETBIKE/.test(String(x.unit_id ?? x.actor_unit_id))) ?? ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'END_CONSOLIDATION', 'END_FIGHT'].map((t) => pick(t)).find(Boolean);
     assert.ok(a, `stuck: ${av.map((x) => x.type).join(',')}`);
     if (a.type === 'ASSIGN_ATTACKS_UI') {
       const f = F.fightAttackTargets(s.ctx, s.state, av)!;

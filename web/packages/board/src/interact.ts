@@ -455,6 +455,19 @@ export class BoardUI {
 
   /** Dispatch one action as a user step; records dice and the result. */
   run(action: Dict): boolean {
+    // A networked room's open decision for this seat (A Tempting Target / Marked for Death, re-rolls, ...)
+    // is answered with session.decide: the room then sets the action's acting player (the opponent's
+    // mission for a when-drawn interaction). A host prompt (@w40k/ui-kit, kit mode: prompts off) hands
+    // its answer here; a plain submit would be refused ("Player ID mismatch").
+    const open = this.session.openDecisions?.() ?? [];
+    const d = open.find((x) => x.responses.length > 0 && x.responses.includes(String(action.type)));
+    if (d && this.session.decide) {
+      const { description: _d, ...clean } = stripUi(action);
+      this.session.decide(d.id, clean);
+      this.render();
+      this.opts.onChange?.();
+      return true;
+    }
     return this.#step(() => {
       const r = this.session.dispatch(stripUi(action));
       if (!r.success) {

@@ -1633,7 +1633,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const c = acts.find((x: any) => x.type === 'CONSOLIDATE');
       if (c) return { kind: 'consolidate', unit: String(c.unit_id) };
       const btn = (t: string) => document.querySelector(`#panel button[data-action-type="${t}"]`);
-      for (const t of ['DECLINE_EPIC_CHALLENGE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
+      // the defender's Counter-Offensive prompt (2 CP: fight next) is declined, as the Epic Challenge one
+      for (const t of ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
       if (document.querySelector('#weapons button[data-ui="attack"]')) return { kind: 'weapon' };
       const fa = ui.activeFight(); if (fa && fa.targets.length && !fa.target) return { kind: 'target', unit: fa.targets[0] };
       const sel = acts.find((x: any) => x.type === 'SELECT_FIGHTER');
