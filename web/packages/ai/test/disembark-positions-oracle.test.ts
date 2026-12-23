@@ -17,7 +17,7 @@ import { cloneValue } from '@w40k/engine/core';
 import type { State } from '@w40k/engine/core';
 import { engineContextFor, nodeLoadoutContext } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
-import { installAi } from '../src/driver/install.ts';
+import { installAi, installAiServices } from '../src/driver/install.ts';
 import { decisionOwner, pendingWindowDecider } from '../src/driver/gates.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -51,6 +51,11 @@ test("READIED BRAWLERS: the AI's disembark set-up equals Godot's AIDecisionMaker
       const got = (svc.computeDisembarkPositions(state.units[uid], state.units[golden.transport_id], state.units, c.player, state) as Obj[]).map(xy);
       const want = (adm[uid] as Obj[]).map(xy);
       assert.deepEqual(got, want, `${c.kind} ${JSON.stringify(c.place)} ${uid}`);
+      // a host context with only the services (installAiServices: a room's engine, the AI elsewhere)
+      const host = installAiServices(engineContextFor({ initialState: state as State }), { data, abilityEffects: ABILITY_EFFECTS, loadout: nodeLoadoutContext() });
+      assert.equal(host.decider ?? null, null, 'installAiServices installs no decider');
+      const hostSvc = (host.services as Obj).AIDecisionMaker;
+      assert.deepEqual((hostSvc.computeDisembarkPositions(state.units[uid], state.units[golden.transport_id], state.units, c.player, state) as Obj[]).map(xy), want, `host ${uid}`);
       units += 1;
       positions += want.length;
     }

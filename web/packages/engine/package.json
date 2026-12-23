@@ -15,6 +15,9 @@
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
     "./phases/movement": "./src/phases/movement/index.ts",
+    "./phases/shooting": "./src/phases/shooting/index.ts",
+    "./phases/fight": "./src/phases/fight/index.ts",
+    "./phases/scoring": "./src/phases/scoring/index.ts",
     "./replay": "./src/replay/index.ts",
     "./replay/warm-entry": "./src/replay/warm-entry.ts",
     "./replay/node-data": "./src/replay/node-data.ts",
@@ -34,9 +37,6 @@
     "./rules/movement": "./src/rules/movement.ts",
     "./rules/charge": "./src/rules/charge.ts",
     "./phases/charge": "./src/phases/charge/index.ts",
-    "./phases/scoring": "./src/phases/scoring/index.ts",
-    "./phases/shooting": "./src/phases/shooting/index.ts",
-    "./phases/fight": "./src/phases/fight/index.ts",
     "./preview/charge": "./src/preview/charge.ts",
     "./preview/movement": "./src/preview/movement.ts",
     "./rules/fight": "./src/rules/fight.ts",
@@ -61,6 +61,7 @@
     "replay": "node src/replay/cli.ts",
     "replay:coverage": "node src/replay/coverage.ts",
     "build:data": "node src/data/build.ts",
-    "test:browser": "node scripts/browser-context-check.ts"
+    "test:browser": "node scripts/browser-context-check.ts",
+    "typecheck": "tsc -p tsconfig.json"
   }
 }

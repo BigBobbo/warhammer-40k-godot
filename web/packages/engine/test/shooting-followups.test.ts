@@ -57,7 +57,7 @@ function unitsView(s: Obj): Obj {
 }
 
 /** A gate answer as Godot's dictionary ({} = not gated). */
-const gateAnswer = (a: { valid: boolean; errors: string[] } | null): Obj => (a === null ? {} : { valid: a.valid, errors: a.errors });
+const gateAnswer = (a: { valid: boolean; errors?: string[] } | null): Obj => (a === null ? {} : { valid: a.valid, errors: a.errors });
 
 test('Shooting window follow-ups match Godot (reactive normal / surge moves, forced shooting, human move actions)', { skip: golden === null ? 'golden not exported' : false }, () => {
   const g = golden as Obj;

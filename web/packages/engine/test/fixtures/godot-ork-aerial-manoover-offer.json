@@ -1,0 +1,24 @@
+{
+	"active_player": 2,
+	"offers": [
+		{
+			"cost_text": "Ability",
+			"cp_cost": 0,
+			"effect_text": "This unit is unengaged: place this unit in strategic reserves.",
+			"is_ability": true,
+			"name": "Aerial Manoover",
+			"stratagem_id": "ork11e_ab_aerial_manoover",
+			"targets": [
+				{
+					"label": "Deffkoptas",
+					"unit_id": "U_DEFFKOPTAS_A"
+				}
+			],
+			"type": "Datasheet ability"
+		}
+	],
+	"phase": 10,
+	"player": 1,
+	"save": "ork11e_aerial_manoover_pretrigger.w40ksave",
+	"window_id": "fight_phase_end"
+}

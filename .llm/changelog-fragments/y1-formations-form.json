@@ -1,0 +1,8 @@
+{
+  "summary": "Web game: declare Battle Formations in the same form as the desktop game, and online games stay in sync from the first move",
+  "changes": [
+    "At the start of a game the web game shows the desktop game's \"Declare Battle Formations\" form for the player declaring: a dropdown per leader for the unit it joins, the warlord, transport embarkation and Strategic Reserves / Deep Strike, then Confirm Formations (or Skip)",
+    "The form works on phones too, and in online games each player fills in their own form on their own device",
+    "Fixed: in online games the joining player's screen could fall out of sync with the host after every move of a new game (terrain sent in a different format) and kept re-downloading the game"
+  ]
+}
