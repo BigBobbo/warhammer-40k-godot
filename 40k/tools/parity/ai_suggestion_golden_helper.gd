@@ -52,6 +52,18 @@ static func suggest(tag: String, focus: String = "") -> Dictionary:
 	return d
 
 
+# Suggest, then AIPlayer.accept_suggestion (the card's Accept button); the result rides on the row.
+static func accept(tag: String) -> Dictionary:
+	var ai = Engine.get_main_loop().root.get_node("/root/AIPlayer")
+	var d := suggest(tag)
+	var r: Dictionary = ai.accept_suggestion(d)
+	var rows: Array = Engine.get_meta(META_KEY, [])
+	rows[-1]["accept_result"] = _norm(r)
+	Engine.set_meta(META_KEY, rows)
+	print("[SuggestionGolden] %s: accept -> %s" % [tag, str(r)])
+	return r
+
+
 static func decline_windows() -> int:
 	var pi = Engine.get_main_loop().root.get_node("/root/PhaseManager").get_current_phase_instance()
 	var n := 0
