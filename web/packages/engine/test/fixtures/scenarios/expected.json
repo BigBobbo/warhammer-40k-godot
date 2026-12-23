@@ -5,6 +5,11 @@
    "at": 1,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.board_style)"
   },
+  "charge_base_contact_enforced": {
+   "outcome": "fail",
+   "at": 17,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-23 by running the Godot scenario: it fails at the same step 17 with the same message, then at 18 and 21): APPLY_CHARGE_MOVE of the Battlewagon short of base contact is accepted (success true) where the scenario expects a refusal. Reached since the harness binds ChargePhase.get_charge_distance (Z1); before, step 15 was a run-time cut"
+  },
   "infantry_enters_ruin_wall": {
    "outcome": "fail",
    "at": 14,
@@ -14,6 +19,11 @@
    "outcome": "fail",
    "at": 18,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): PLACE_IN_RESERVES for the AIRCRAFT is refused by the Deployment phase, \"Exceeds 50% reserves points limit: 915 + 175 > 920 (of 1840 total)\" (the scenario frees only two units); it expects success"
+  },
+  "ork11e_where_dya_fink": {
+   "outcome": "fail",
+   "at": 28,
+   "cause": "engine (movement fall-back / Orks, Y3 + Z1): MovementPhase.gd:2934 calls _ork11e_log_where_dya_fink_hazards (MovementPhase.gd:6809) when WHERE D'YA FINK forces the desperate escape — it appends dice_log {type: \"Desperate escape (WHERE D'YA FINK?)\", rolls}; src/phases/movement/moves.ts sets fall_back_mode_forced_by but writes no dice_log entry (reached since Y2's move_panel Fall Back emulation)"
   },
   "reinforcement_no_overlap": {
    "outcome": "fail",

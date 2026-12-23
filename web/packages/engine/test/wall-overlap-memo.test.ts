@@ -82,7 +82,7 @@ test('wall-overlap memo: writes outside board keep the conversion; board / root 
   assert.notEqual(second, first, 'a write under board drops it');
   assert.deepEqual(second, first, 'the same conversion');
   applyChanges(s, [{ op: 'set', path: 'board.terrain_features.0.walls', value: [] }]);
-  assert.equal(terrainFeaturesMemo(s)[0].walls.length, 0, 'a terrain write is seen');
+  assert.equal(terrainFeaturesMemo(s)[0].walls!.length, 0, 'a terrain write is seen');
 });
 
 test('wall-overlap memo: inside the pipeline the conversion is kept across writes outside board', async () => {
@@ -101,7 +101,7 @@ test('wall-overlap memo: inside the pipeline the conversion is kept across write
     assert.notEqual(second, first, 'a replaced piece drops it');
     assert.deepEqual(second[0].polygon[0], terrainFeaturesMemo({ board: { terrain_features: [wall(420)] } } as never)[0].polygon[0]);
     applyChanges(s, [{ op: 'set', path: 'board.terrain_features.0.walls', value: [] }]);
-    assert.equal(terrainFeaturesMemo(s)[0].walls.length, 0, 'an applied terrain write is seen inside the pipeline');
+    assert.equal(terrainFeaturesMemo(s)[0].walls!.length, 0, 'an applied terrain write is seen inside the pipeline');
   } finally {
     exitPipeline(s);
   }
