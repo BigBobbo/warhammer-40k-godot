@@ -188,7 +188,9 @@ func _batch_3(out: Array) -> void:
 	# cus11e_c5_reactive (P1 Orks shoot P2 Custodes): Moment Shackle at the start of the opponent's Shooting phase,
 	# Trajann moved in front of Boyz B.
 	# ork11e_z3_drive_by (Wreckas): the Trukk with Boyz D embarked shoots Custodian Guard B.
-	out.append({"name": "z3_drive_by_declined", "fixture": "ork11e_z3_drive_by", "prep": {}, "shots": _shots([["U_TRUKK_A", "U_CUSTODIAN_GUARD_B"]], 940)})
+	# Selected first (SELECT_SHOOTER): the Firing Deck loan is auto-resolved then (one gun per Boy, 10 <= 12).
+	var trukk := [{"unit": "U_TRUKK_A", "target": "U_CUSTODIAN_GUARD_B", "rng_seed": 941, "select": true}]
+	out.append({"name": "z3_drive_by_declined", "fixture": "ork11e_z3_drive_by", "prep": {}, "shots": trukk})
 	# ork11e_z3_lub_fly (Flyboyz): the Dakkajet shoots the Caladius (FLY).
 	out.append({"name": "z3_lub_fly_declined", "fixture": "ork11e_z3_lub_fly", "prep": {}, "shots": _shots([["U_DAKKAJET_A", "U_CALADIUS_GRAV-TANK_E"]], 950)})
 	# Used variants.
@@ -217,7 +219,7 @@ func _batch_3(out: Array) -> void:
 	out.append({"name": "z3_moment_shackle_invuln", "fixture": "cus11e_c5_reactive", "prep": ms, "shots": _shots([["U_DEFF_DREAD_A", "U_TRAJANN_A"]], 934),
 		"use": {"phase_start": {"id": "cus11e_ab_moment_shackle", "variant": "invuln"}}})
 	out.append({"name": "z3_moment_shackle_declined", "fixture": "cus11e_c5_reactive", "prep": ms, "shots": _shots([["U_DEFF_DREAD_A", "U_TRAJANN_A"]], 934)})
-	out.append({"name": "z3_drive_by_used", "fixture": "ork11e_z3_drive_by", "prep": {}, "shots": _shots([["U_TRUKK_A", "U_CUSTODIAN_GUARD_B"]], 940),
+	out.append({"name": "z3_drive_by_used", "fixture": "ork11e_z3_drive_by", "prep": {}, "shots": trukk,
 		"use": {sel: {"csv": "drive-by-bustin-wreckas", "target": "U_TRUKK_A"}}})
 	out.append({"name": "z3_lub_fly_used", "fixture": "ork11e_z3_lub_fly", "prep": {}, "shots": _shots([["U_DAKKAJET_A", "U_CALADIUS_GRAV-TANK_E"]], 950),
 		"use": {sel: {"csv": CSV_LUB, "target": "U_DAKKAJET_A"}}})
