@@ -207,6 +207,50 @@ export function lineClear11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx: 
   return true;
 }
 
+/**
+ * = lineClear11ePx(from, to, pieces, ctx), with the end points' point-in-piece answers kept in
+ * `fromIn` / `toIn` (per piece index: 0 not yet tested, 1 outside, 2 inside). A caller testing
+ * many lines between the same sample points (EnhancedLineOfSight: every shooter sample x every
+ * target sample) shares one table per sample point, so each (point, piece) is tested once instead
+ * of once per line. pointInPiecePx is a pure function of the point and the polygon: same answers,
+ * same tests in the same order otherwise.
+ */
+export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[], ctx: PairContext11e, fromIn: Uint8Array, toIn: Uint8Array,
+  ix?: ArrayLike<number>, fromBase = 0, toBase = 0): boolean {
+  // `ix` / `fromBase` / `toBase` (optional): the end-point tables are larger ones indexed by
+  // fromBase + ix[k] / toBase + ix[k] instead of k (a caller keeping answers per model and piece).
+  for (let k = 0; k < pieces.length; k++) {
+    const p = pieces[k];
+    const slot = ix === undefined ? k : ix[k];
+    if (!segmentTouchesPieceShared(from, to, p, fromBase + slot, toBase + slot, fromIn, toIn)) continue;
+    const pid = p.id;
+    const cat = categoryOf(p.src);
+    const pclass = String(p.src.piece_class ?? '');
+    if (pclass !== 'feature') {
+      if ((cat === 'light' || cat === 'dense') && !ctx.excludeGroups.has(ctx.groupMap.get(pid) ?? 'id:' + pid)) return false;
+    }
+    if (pclass !== 'area') {
+      if (cat === 'dense' && ctx.groundLevel && !ctx.excludeFeatureIds.has(pid)) return false;
+    }
+  }
+  for (const p of pieces) {
+    for (const w of p.src.walls ?? []) {
+      if ((w.blocks_los ?? true) && segmentHitsWallPx(from, to, w)) return false;
+    }
+  }
+  return true;
+}
+
+/** = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables (slots ka / kb). */
+function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, ka: number, kb: number, aIn: Uint8Array, bIn: Uint8Array): boolean {
+  if (piece.poly.length === 0) return false;
+  if (segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) return true;
+  if (aIn[ka] === 0) aIn[ka] = pointInPiecePx(a, piece) ? 2 : 1;
+  if (aIn[ka] === 2) return true;
+  if (bIn[kb] === 0) bIn[kb] = pointInPiecePx(b, piece) ? 2 : 1;
+  return bIn[kb] === 2;
+}
+
 /** _resolve_block_point (debug overlay): nearest point along the line where a blocker starts. */
 function resolveBlockPointPx(from: V, to: V, pieces: readonly PxPiece[], blockingIds: readonly string[]): { point: V; id: string } | null {
   const wanted = new Set(blockingIds.map(String));

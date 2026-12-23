@@ -6,7 +6,7 @@
 // so no px -> inch -> px round trip can change a bit.
 
 import { vec, ZERO } from '../compat/f32.ts';
-import { makeShape } from '../geometry/bases.ts';
+import { baseRadiusPx, makeShape } from '../geometry/bases.ts';
 import type { GeomModel, PxModel } from '../geometry/bases.ts';
 import { modelDistancePxPrepared } from '../geometry/measure.ts';
 
@@ -21,6 +21,9 @@ export function pxModelFromState(m: Dict): PxModel {
 
 /** Measurement.model_to_model_distance_px for two state models (px positions). */
 export function modelDistancePxState(m1: Dict, m2: Dict): number {
+  const r1 = circleRadiusPxOf(m1);
+  const r2 = circleRadiusPxOf(m2);
+  if (r1 !== null && r2 !== null) return circlesDistancePx(m1, r1, m2, r2);
   return modelDistancePxPrepared(pxModelFromState(m1), pxModelFromState(m2));
 }
 
@@ -42,7 +45,102 @@ export function pxModelCache(): PxOf {
   };
 }
 
-/** modelDistancePxState(m1, m2) through a pxModelCache (bit-identical). */
+/** modelDistancePxState(m1, m2) through a pxModelCache (bit-identical); two round bases take the scalar path. */
+/** modelDistancePxState(m1, m2) through a pxModelCache (bit-identical; two circles take the scalar path). */
 export function modelDistancePxCached(px: PxOf, m1: Dict, m2: Dict): number {
+  const r1 = circleRadiusPxOf(m1);
+  const r2 = circleRadiusPxOf(m2);
+  if (r1 !== null && r2 !== null) return circlesDistancePx(m1, r1, m2, r2);
   return modelDistancePxPrepared(px(m1), px(m2));
+}
+
+// ── circle / circle without allocation ───────────────────────────────────
+//
+// modelDistancePxPrepared(pxModelFromState(m1), pxModelFromState(m2)) for two circular bases, on
+// scalars: the same float32 steps as closestEdgePointPx's circular case (sub, length, normalized,
+// mulS, add) and as dist, with no Vector2 / shape / prepared-model objects. Bit-identical
+// (engine test/state-geometry-scalar.test.ts compares Object.is on random and degenerate pairs).
+
+const f = Math.fround;
+
+/** makeShape(m)'s circle radius, or null for an oval / rectangular base. */
+function circleRadiusPxOf(m: Dict): number | null {
+  const baseType = m.base_type ?? 'circular';
+  if (baseType === 'rectangular' || baseType === 'oval') return null;
+  return baseRadiusPx(m.base_mm ?? 32);
+}
+
+// closestEdgePointPx's result (scratch: no object per call). A Float64Array, not two module
+// `let`s: a double stored in a context slot is boxed (one heap number per write).
+const EDGE = new Float64Array(2);
+
+/** closestEdgePointPx({ type: 'circular', radius: r }, from, pos, rot) into EDGE. */
+function circleEdge(fromX: number, fromY: number, posX_: number, posY_: number, r: number): void {
+  const dx = f(fromX - posX_);
+  const dy = f(fromY - posY_);
+  const l2 = f(f(dx * dx) + f(dy * dy));
+  const t = f(r);
+  if (f(Math.sqrt(l2)) === 0) {
+    // add(pos, vec(radius, 0))
+    EDGE[0] = f(posX_ + t);
+    EDGE[1] = f(posY_ + 0);
+    return;
+  }
+  // add(pos, mulS(normalized(d), radius))
+  let nx = dx;
+  let ny = dy;
+  if (l2 !== 0) {
+    const l = f(Math.sqrt(l2));
+    nx = f(dx / l);
+    ny = f(dy / l);
+  }
+  EDGE[0] = f(posX_ + f(nx * t));
+  EDGE[1] = f(posY_ + f(ny * t));
+}
+
+/** dist(a, b): length(sub(a, b)). */
+function distXY(ax: number, ay: number, bx: number, by: number): number {
+  const dx = f(ax - bx);
+  const dy = f(ay - by);
+  return f(Math.sqrt(f(f(dx * dx) + f(dy * dy))));
+}
+
+/** modelDistancePxPrepared for two circles (the same iteration, on scalars). */
+function circlesDistancePx(m1: Dict, r1: number, m2: Dict, r2: number): number {
+  // pxModelFromState(m).pos (missing / null position: ZERO), read inline (a double returned
+  // from a helper is boxed).
+  const q1 = Object.hasOwn(m1, 'position') ? m1.position : null;
+  const q2 = Object.hasOwn(m2, 'position') ? m2.position : null;
+  const none1 = q1 === null || q1 === undefined;
+  const none2 = q2 === null || q2 === undefined;
+  const p1x = none1 ? 0 : f(Number(q1.x ?? 0));
+  const p1y = none1 ? 0 : f(Number(q1.y ?? 0));
+  const p2x = none2 ? 0 : f(Number(q2.x ?? 0));
+  const p2y = none2 ? 0 : f(Number(q2.y ?? 0));
+  circleEdge(p2x, p2y, p1x, p1y, r1);
+  let e1x = EDGE[0];
+  let e1y = EDGE[1];
+  circleEdge(e1x, e1y, p2x, p2y, r2);
+  let e2x = EDGE[0];
+  let e2y = EDGE[1];
+  for (let i = 0; i < 4; i++) {
+    circleEdge(e2x, e2y, p1x, p1y, r1);
+    const n1x = EDGE[0];
+    const n1y = EDGE[1];
+    circleEdge(n1x, n1y, p2x, p2y, r2);
+    const n2x = EDGE[0];
+    const n2y = EDGE[1];
+    if (distXY(n1x, n1y, e1x, e1y) < 0.1 && distXY(n2x, n2y, e2x, e2y) < 0.1) {
+      e1x = n1x;
+      e1y = n1y;
+      e2x = n2x;
+      e2y = n2y;
+      break;
+    }
+    e1x = n1x;
+    e1y = n1y;
+    e2x = n2x;
+    e2y = n2y;
+  }
+  return distXY(e1x, e1y, e2x, e2y);
 }
