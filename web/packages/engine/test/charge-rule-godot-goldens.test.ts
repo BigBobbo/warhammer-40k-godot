@@ -4,7 +4,8 @@
 // saves. The harness is session Y6's charge-godot-goldens.test.ts (same digest, same replay);
 // its cases are the rules Y6's goldens do not cover: IMPENDING KRUNCH, Blitz Brigade's
 // UNSTOPPABLE MOMENTUM charge re-roll, KRUSHIN' IMPETUS, MOBBED, STOMPING JUGGERNAUT and
-// SALLY FORTH, each used / declined (or refused without its choice).
+// SALLY FORTH, each used / declined (or refused without its choice); the charge re-rolls of
+// Dread Host (Instruments of the Emperor's Wrath) and Competitive Streak; Auric Eagle's +1 (A/B).
 // Left out of both digests (as Y6's): pending_charges[*].declared_at and
 // heroic_intervention_pending_charge.declared_at, failed_charge_attempts' timestamp / texts.
 import { test } from 'node:test';
@@ -229,7 +230,7 @@ const byName = (name: string): Obj => CASES.find((c) => c.name === name)!;
 test('the Godot charge rule goldens are present and from a clean tree', () => {
   assert.equal(GOLDENS.header?.format, 'w40k-charge-rule-goldens');
   assert.ok(!String(GOLDENS.header?.git_commit ?? '').endsWith('-dirty'), String(GOLDENS.header?.git_commit));
-  assert.ok(CASES.length >= 11, `${CASES.length} cases`);
+  assert.ok(CASES.length >= 16, `${CASES.length} cases`);
 });
 
 // ── coverage: each case must still exercise what it exists for ──────────
@@ -259,6 +260,11 @@ const EXPECT: { [name: string]: (st: Obj[]) => boolean } = {
   stomping_juggernaut_used: (st) => usedOk(st, 'stomping_juggernaut') && charged(st, 'U_KILLA_KANS_A'),
   stomping_juggernaut_declined: (st) => declinedIn(st, 'unit_declares_charge') && charged(st, 'U_KILLA_KANS_A'),
   sally_forth_used: (st) => usedOk(st, 'sally_forth') && typeOk(st, 'DECLARE_CHARGE', true, (a) => a.actor_unit_id === 'U_WITCHSEEKERS_D') && charged(st, 'U_WITCHSEEKERS_D'),
+  dread_host_charge_reroll_used: (st) => typeOk(st, 'USE_ABILITY_REROLL', true, (a) => a.actor_unit_id === 'U_ALLARUS_CUSTODIANS_A') && charged(st, 'U_ALLARUS_CUSTODIANS_A'),
+  dread_host_charge_reroll_declined: (st) => typeOk(st, 'DECLINE_ABILITY_REROLL', true, (a) => a.actor_unit_id === 'U_ALLARUS_CUSTODIANS_A'),
+  auric_eagle_charge_bonus: (st) => dice(st, 'charge_roll', 'U_ALLARUS_CUSTODIANS_A').some((d) => d.charge_bonus === 1),
+  auric_eagle_absent: (st) => dice(st, 'charge_roll', 'U_ALLARUS_CUSTODIANS_A').some((d) => d.charge_bonus === 0),
+  competitive_streak_reroll_used: (st) => typeOk(st, 'USE_ABILITY_REROLL', true, (a) => a.actor_unit_id === 'U_WARBOSS_IN_MEGA_ARMOUR_A') && charged(st, 'U_WARBOSS_IN_MEGA_ARMOUR_A'),
   sally_forth_declined: (st) => declinedIn(st, 'cus11e_phase_start') && typeOk(st, 'DECLARE_CHARGE', false, (a) => a.actor_unit_id === 'U_WITCHSEEKERS_D'),
 };
 
@@ -273,6 +279,11 @@ test('every golden case exercises its feature (Godot ran it)', () => {
   const ua = dice(byName('blitz_unstoppable_momentum_reroll_used').steps, 'charge_roll', 'U_BATTLEWAGON_A');
   const ub = dice(byName('blitz_unstoppable_momentum_reroll_declined').steps, 'charge_roll', 'U_BATTLEWAGON_A');
   assert.ok(ua.length >= 1 && ub.length >= 1, 'UNSTOPPABLE MOMENTUM A/B: charge rolls logged');
+  // Auric Eagle A/B: the same seeded dice, the roll +1 with the enhancement.
+  const ea = dice(byName('auric_eagle_charge_bonus').steps, 'charge_roll', 'U_ALLARUS_CUSTODIANS_A')[0];
+  const eb = dice(byName('auric_eagle_absent').steps, 'charge_roll', 'U_ALLARUS_CUSTODIANS_A')[0];
+  assert.deepEqual(ea.rolls, eb.rolls, 'Auric Eagle A/B: same dice');
+  assert.equal(ea.total, eb.total + 1, 'Auric Eagle A/B: the charge roll +1');
 });
 
 for (const c of CASES) {

@@ -212,7 +212,7 @@ const CASES = GOLDENS.cases as Obj[];
 
 test('the Godot movement rule goldens are present', () => {
   assert.equal(GOLDENS.header?.format, 'w40k-movement-rule-goldens');
-  assert.ok(CASES.length >= 30, `${CASES.length} cases`);
+  assert.ok(CASES.length >= 33, `${CASES.length} cases`);
 });
 
 // ── coverage: each case must still exercise what it exists for ──────────
@@ -258,6 +258,8 @@ const EXPECT: { [name: string]: (st: Obj[]) => boolean } = {
   rapid_reactions_used: (st) => usedOk(st, 'rapid_reactions') && stageOk(st, 'U_BOYZ_B'),
   teleport_shunter_used: (st) => usedOk(st, 'teleport_shunter') && actRefused(st, 'END_MOVEMENT') && actOk(st, 'PLACE_REINFORCEMENT'),
   huntress_eye_used: (st) => refusedUse(st, 'huntress_eye') && usedOk(st, 'huntress_eye'),
+  waaagh_free_advance_reroll_used: (st) => actOk(st, 'USE_COMMAND_REROLL') && st.some((s) => (s.digest.dice as Obj[]).some((d) => String(d.result ?? '').includes('(free)'))) && st.every((s) => s.digest.cp['1'] === st[0].digest.cp['1']),
+  waaagh_free_advance_reroll_declined: (st) => actOk(st, 'DECLINE_COMMAND_REROLL') && !actOk(st, 'USE_COMMAND_REROLL') && stageOk(st, 'U_KOMMANDOS_A'),
 };
 
 test('every golden case exercises its feature (Godot ran it)', () => {

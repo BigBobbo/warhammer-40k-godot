@@ -15,6 +15,9 @@ extends SceneTree
 #   - STOMPING JUGGERNAUT (Dread Mob, unit_declares_charge, MOBILE), used and declined
 #   - SALLY FORTH (Solar Watch enhancement, charge_phase_start), used and declined
 #     (declined: the advanced unit's DECLARE_CHARGE is refused)
+#   - Instruments of the Emperor's Wrath (Dread Host free charge re-roll), used / declined
+#   - Auric Eagle (Solar Watch enhancement, +1 charge roll), with / without (same seed)
+#   - Competitive Streak (Kult of Speed enhancement, free charge re-roll), used
 #
 # Recorded per action: the action ChargePhase.execute_action ran (concrete), its
 # success / error and a digest (units' models / flags, CP, the pending window,
@@ -90,6 +93,14 @@ func _sj_prep() -> Dictionary:
 	return {"detachments": {"1": "Dread Mob"}, "cp": {"1": 1, "2": 0},
 		"model_pos": {"U_KILLA_KANS_A": [[1480.0, 1864.0], [1584.0, 1864.0], [1688.0, 1864.0]]}}
 
+func _allarus_prep(det: String, enh: Array) -> Dictionary:
+	# Y6's FURY geometry (test_custodes_codex_other.gd _fury_charge): the Allarus 8" from the Nobz, P2 no CP.
+	var p := {"detachments": {"1": det}, "unready": true, "cp": {"2": 0},
+		"move_to": {"U_ALLARUS_CUSTODIANS_A": [38.0, 25.0], "U_NOBZ_A": [38.0, 17.0]}}
+	if not enh.is_empty():
+		p["enhancements"] = {"U_ALLARUS_CUSTODIANS_A": enh}
+	return p
+
 func _cases() -> Array:
 	var out: Array = []
 	# IMPENDING KRUNCH (Blitz Brigade, 1 CP, unit_ended_charge_move): the Battlewagon charges Custodian Guard E (seed 11).
@@ -124,6 +135,20 @@ func _cases() -> Array:
 		"declares": [{"unit": "U_WITCHSEEKERS_D", "targets": ["U_GRETCHIN_C"], "rng_seed": 9}]})
 	out.append({"name": "sally_forth_declined", "fixture": "cus11e_c3_custodes_active", "prep": _sally_prep(),
 		"declares": [{"unit": "U_WITCHSEEKERS_D", "targets": ["U_GRETCHIN_C"], "rng_seed": 9}]})
+	# Instruments of the Emperor's Wrath (Dread Host): a CUSTODES unit's free charge re-roll, used / declined.
+	out.append({"name": "dread_host_charge_reroll_used", "fixture": "cus11e_c5_active", "prep": _allarus_prep("Dread Host", []),
+		"declares": [{"unit": "U_ALLARUS_CUSTODIANS_A", "targets": ["U_NOBZ_A"], "rng_seed": 61}], "ability_reroll": true})
+	out.append({"name": "dread_host_charge_reroll_declined", "fixture": "cus11e_c5_active", "prep": _allarus_prep("Dread Host", []),
+		"declares": [{"unit": "U_ALLARUS_CUSTODIANS_A", "targets": ["U_NOBZ_A"], "rng_seed": 61}]})
+	# Auric Eagle (Solar Watch enhancement on a non-CHARACTER unit): +1 to the charge roll (A/B: same seed).
+	out.append({"name": "auric_eagle_charge_bonus", "fixture": "cus11e_c5_active", "prep": _allarus_prep("Solar Watch", ["Auric Eagle"]),
+		"declares": [{"unit": "U_ALLARUS_CUSTODIANS_A", "targets": ["U_NOBZ_A"], "rng_seed": 61}]})
+	out.append({"name": "auric_eagle_absent", "fixture": "cus11e_c5_active", "prep": _allarus_prep("Solar Watch", []),
+		"declares": [{"unit": "U_ALLARUS_CUSTODIANS_A", "targets": ["U_NOBZ_A"], "rng_seed": 61}]})
+	# Competitive Streak (Kult of Speed enhancement): the bearer's unit re-rolls its charge roll (free).
+	out.append({"name": "competitive_streak_reroll_used", "fixture": "ork11e_ab_charge",
+		"prep": {"detachments": {"1": "Kult of Speed"}, "enhancements": {"U_WARBOSS_IN_MEGA_ARMOUR_A": ["Competitive Streak"]}},
+		"declares": [{"unit": "U_WARBOSS_IN_MEGA_ARMOUR_A", "targets": ["U_CUSTODIAN_GUARD_B"], "rng_seed": 11}], "ability_reroll": true})
 	if _only != "":
 		var keep: Array = []
 		for c in out:

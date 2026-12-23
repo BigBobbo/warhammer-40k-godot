@@ -209,6 +209,11 @@ func _cases() -> Array:
 	out.append({"name": "teleport_shunter_used", "fixture": "cus11e_c7_move", "prep": {"cp": {"2": 0}},
 		"use": {"movement_phase_start": {"offer": "cus11e_ab_archeotech_teleport_shunter", "target": "U_ALLARUS_A"}},
 		"script": [{"end": true}, {"action": {"type": "PLACE_REINFORCEMENT", "unit_id": "U_ALLARUS_A", "model_positions": [{"x": 60.0, "y": 1180.0}, {"x": 60.0, "y": 1244.0}, {"x": 60.0, "y": 1308.0}], "player": 1}}]})
+	# WAAAGH! army rule: a free advance re-roll (no CP), used / declined on the same dice.
+	out.append({"name": "waaagh_free_advance_reroll_used", "fixture": "ork11e_o34_active", "prep": {}, "reroll": true,
+		"script": [{"begin": "advance", "unit": "U_KOMMANDOS_A"}, {"stage": "U_KOMMANDOS_A", "deltas": [[0.0, -6.0], [0.0, 6.0], [6.0, 0.0], [-6.0, 0.0], [0.0, -4.0], [0.0, 4.0]]}, {"confirm": "U_KOMMANDOS_A"}]})
+	out.append({"name": "waaagh_free_advance_reroll_declined", "fixture": "ork11e_o34_active", "prep": {},
+		"script": [{"begin": "advance", "unit": "U_KOMMANDOS_A"}, {"stage": "U_KOMMANDOS_A", "deltas": [[0.0, -6.0], [0.0, 6.0], [6.0, 0.0], [-6.0, 0.0], [0.0, -4.0], [0.0, 4.0]]}, {"confirm": "U_KOMMANDOS_A"}]})
 	# Huntress' Eye (Null Maiden Vigil enhancement, start of the Movement phase).
 	out.append({"name": "huntress_eye_used", "fixture": "cus11e_c3_custodes_active",
 		"prep": {"detachments": {"1": "Null Maiden Vigil"}, "cp": {"1": 0, "2": 0}, "enhancements": {"U_WITCHSEEKERS_D": ["Huntress' Eye"]}},
@@ -391,6 +396,9 @@ func _next_actions(phase, c: Dictionary) -> Array:
 					return [use]
 		return [{"type": "DECLINE_WINDOW_STRATAGEM", "player": player, "window_id": wid}]
 	if phase._awaiting_reroll_decision:
+		if bool(c.get("reroll", false)) and not c.has("_rerolled"):
+			c["_rerolled"] = true
+			return [{"type": "USE_COMMAND_REROLL", "actor_unit_id": str(phase._reroll_pending_unit_id), "player": active}]
 		return [{"type": "DECLINE_COMMAND_REROLL", "actor_unit_id": str(phase._reroll_pending_unit_id), "player": active}]
 	if phase._awaiting_fire_overwatch:
 		return [{"type": "DECLINE_FIRE_OVERWATCH", "player": int(phase._fire_overwatch_player)}]
