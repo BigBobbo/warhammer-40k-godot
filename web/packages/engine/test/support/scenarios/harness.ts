@@ -274,6 +274,12 @@ function resourceLoaderHost(load: (p: unknown) => HostObject): HostObject {
   };
 }
 
+/** Godot phase script vars that scenarios test with `in`, by the phases whose script declares them (`var <name>` in 40k/phases/*.gd). */
+const PHASE_MEMBER_DECLARED_IN: Readonly<Record<string, readonly number[]>> = {
+  awaiting_reactive_stratagem: [Phase.SHOOTING], // ShootingPhase.gd
+  heroic_intervention_unit_id: [Phase.CHARGE], // ChargePhase.gd
+};
+
 export class ScenarioRun {
   readonly ctx: EngineContext;
   ai: ScenarioAi | null = null;
@@ -1901,6 +1907,13 @@ export class ScenarioRun {
       // phases read the live state, so it reads as the state and a refresh (`= create_snapshot()`)
       // is a no-op.
       getMember: (n) => (n === 'game_state_snapshot' ? run.state : run.phaseProperty(n)),
+      // `"<member>" in phase` (GDScript: the phase script declares the var): the members scenarios test, by the Godot
+      // class that declares them (read in 40k/phases/*.gd); any other member is unsupported, never guessed.
+      hasMember: (n) => {
+        const declaredIn = PHASE_MEMBER_DECLARED_IN[n];
+        if (declaredIn === undefined) throw new UnsupportedScript(`'${n}' in <PhaseInstance>: which phase scripts declare it is not tabled`);
+        return declaredIn.includes(Number(run.state.meta.phase));
+      },
       setMember: (n) => {
         if (n === 'game_state_snapshot') return;
         throw new UnsupportedScript(`phase.${n} = ... (Godot phase member)`);
@@ -2434,6 +2447,7 @@ export class ScenarioRun {
             return null;
           }
           case 'is_ai_player': return run.ctx.seats.isAi(Number(a[0]));
+          case 'set_ai_speed_preset': { const preset = Number(a[0]); if (preset >= 0 && preset <= 2) run.aiSpeedPreset = preset; return null; }
           case '_request_evaluation':
             if (run.ai === null) throw new UnsupportedScript('AIPlayer._request_evaluation without an AI seat');
             return null;
@@ -2689,17 +2703,39 @@ export class ScenarioRun {
           // back in the same snippet, so no epoch cache is read or filled while it runs, and leaving
           // bumps the epoch (nothing cached before the snippet is read after it).
           const script = parseScript(String(s.script ?? ''), multiline);
-          let actual: unknown;
-          enterPipeline(this.state);
-          try {
-            actual = this.interp.run(script);
-          } finally {
-            exitPipeline(this.state);
-          }
+          const evalScript = (): unknown => {
+            enterPipeline(this.state);
+            try {
+              return this.interp.run(script);
+            } finally {
+              exitPipeline(this.state);
+            }
+          };
+          let actual: unknown = evalScript();
           const probe = s.act === 'wait_for_script' && !hasExpectation(s) ? { ...s, equals: true } : s;
           if (!hasExpectation(probe)) return { status: 'pass' };
-          // wait_for_script polls; the engine has no frames: the state cannot change while waiting.
-          return compare(probe, actual, `script[${String(s.script).slice(0, 60)}]`);
+          const what = `script[${String(s.script).slice(0, 60)}]`;
+          if (s.act === 'wait_for_script' && this.ai !== null) {
+            // ScenarioRunner._do_wait_for_script (ScenarioRunner.gd:1741-1763) with an AI seat playing: check, then wait
+            // poll_s (AIPlayer acts once per action delay meanwhile), until it holds or timeout_s has elapsed.
+            const timeout = Number(s.timeout_s ?? 60.0);
+            const poll = Math.max(0.1, Number(s.poll_s ?? 1.0));
+            const n = Math.floor(poll / aiActionDelay(this.ctx, this.aiSpeedPreset));
+            let elapsed = 0.0;
+            for (;;) {
+              const o = compare(probe, actual, what);
+              if (o.status === 'pass') return o;
+              if (n > 0) {
+                this.ai.tick(n);
+                this.endOfFrame();
+              }
+              elapsed += poll;
+              if (!(elapsed <= timeout)) return o;
+              actual = evalScript();
+            }
+          }
+          // wait_for_script polls; with no AI seat the engine has no frames: the state cannot change while waiting.
+          return compare(probe, actual, what);
         }
       }
       return { status: 'unsupported', error: `act ${s.act} is UI-only` };

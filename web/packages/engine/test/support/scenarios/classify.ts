@@ -40,7 +40,7 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
   FileAccess: new Set(['open', 'READ']),
   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
-  AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation']),
+  AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset']),
   // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
   Engine: new Set(['set_meta', 'get_meta', 'has_meta']),
   TransportManager: new Set(['embark_unit']),

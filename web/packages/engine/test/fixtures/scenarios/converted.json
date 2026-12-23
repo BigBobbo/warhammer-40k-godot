@@ -2587,7 +2587,7 @@
   "cut": {
    "index": 2,
    "act": "execute_script",
-   "why": "UI script (reaches AIPlayer, tree), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -51551,10 +51551,26 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
+  "status": "needs_ai",
+  "keptSteps": 10,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -51576,13 +51592,49 @@
     "act": "execute_script",
     "script": "SettingsService.set(\"auto_allocate_wounds\", true)",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"2\"].merge({\"detachment\": \"Runt Swarm\"}, true)\nStratagemManager.load_faction_stratagems_for_player(2)\nPhaseManager.get_current_phase_instance()._window_suppressed[\"2:enemy_ended_move\"] = true\nvar gc = GameState.state.meta.get(\"game_config\", {})\ngc[\"player1_type\"] = \"AI\"\ngc[\"player2_type\"] = \"HUMAN\"\nGameState.state.meta[\"game_config\"] = gc\nAIPlayer.configure({1: \"AI\", 2: \"HUMAN\"}, {1: 1, 2: 1})\nAIPlayer.set_ai_speed_preset(0)\nAIPlayer._request_evaluation()\nreturn AIPlayer.enabled and AIPlayer.is_ai_player(1) and not AIPlayer.is_ai_player(2)",
+    "equals": true,
+    "_i": 4
+   },
+   {
+    "act": "wait_for_script",
+    "timeout_s": 240,
+    "poll_s": 0.5,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn GameState.get_current_phase() == 8 and \"awaiting_reactive_stratagem\" in p and p.awaiting_reactive_stratagem",
+    "comment": "the AI moves, enters Shooting and declares its first attack against the Orks",
+    "_i": 5
+   },
+   {
+    "act": "decline_dont_offer_again",
+    "_i": 10,
+    "node": "/root/StratagemDialog/Content/DontOfferAgainButton"
+   },
+   {
+    "act": "wait_for_script",
+    "timeout_s": 30,
+    "poll_s": 0.5,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn not (\"awaiting_reactive_stratagem\" in p and p.awaiting_reactive_stratagem) or GameState.get_current_phase() != 8",
+    "comment": "the decline reaches the phase and the AI resolves its attack",
+    "_i": 11
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 12
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 14,
+    "returns": true,
+    "equals": true
    }
   ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches AIPlayer), mutates"
-  }
+  "reason": "AIPlayer plays seat(s)  during the steps"
  },
  {
   "id": "ork11e_ai_selected_to_shoot",

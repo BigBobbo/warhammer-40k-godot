@@ -467,6 +467,8 @@ export interface HostObject {
   getMember(name: string): unknown;
   setMember?(name: string, value: unknown): void;
   callMethod?(name: string, args: unknown[]): unknown;
+  /** `"name" in object` (Object: whether the script declares the property); absent: `in` on this host is unsupported. */
+  hasMember?(name: string): boolean;
 }
 const isHost = (v: unknown): v is HostObject => v !== null && typeof v === 'object' && '__host' in (v as object);
 
@@ -706,6 +708,7 @@ export class Interpreter {
         if (Array.isArray(b)) return b.some((x) => gdEquals(x, a));
         if (isDict(b)) return Object.prototype.hasOwnProperty.call(b, this.key(a));
         if (typeof b === 'string') return b.includes(String(a));
+        if (isHost(b) && b.hasMember !== undefined) return b.hasMember(String(a));
         throw new ScriptRuntimeError(`'in' on ${gdStr(b)}`);
       case '+':
         if (isVec(a) && isVec(b)) return { x: a.x + b.x, y: a.y + b.y };
