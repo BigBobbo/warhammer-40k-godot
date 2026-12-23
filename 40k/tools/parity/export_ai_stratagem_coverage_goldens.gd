@@ -1,0 +1,279 @@
+extends SceneTree
+# Parity oracle (session AI1): does Godot's AI use each Codex: Orks / Codex: Adeptus Custodes
+# detachment stratagem on a state where it is legal, and on which states? The recorded games
+# play only a few detachments (Kult of Speed, Blitz Brigade, Lions of the Emperor, Guardians of
+# the Throne, Null Maiden Vigil), so most detachment stratagems are never offered there. This
+# exporter asks the AI on the recorded states with the decider's detachment swapped to EVERY
+# detachment of its codex:
+#
+#   window    AIDecisionMaker.decide_window_stratagem(decider, window_id, offers, ctx) at every
+#             --stride-th recorded AI window decision of each window id (all of the rarer ones:
+#             see ALWAYS), on the state before the action that opened it, with the recorded ctx
+#             and the offers StratagemManager.get_all_window_offers computes on the swapped state
+#             (stratagems, detachment-rule cards, datasheet abilities); the whole list, then each
+#             offer alone when there are several (so a stratagem outranked by another is still
+#             asked about on its own).
+#   proactive AIDecisionMaker.evaluate_proactive_faction_stratagems(snapshot, p, phase) at every
+#             Command / Movement / Fight phase entry, for both players (the Shooting phase has its
+#             own exporter, export_ai_shooting_window_goldens.gd).
+#
+# Variants per sample: "base" (the detachment swap only) and "kw" (both players at 6 CP and every
+# unit given the keywords the Orks / Custodes stratagems gate on: KW_POKE). The swaps
+# and pokes are recorded as state diffs; the TS test applies the same. The AI statics are reset
+# before every call (a fresh memory, as the TS test asks it).
+#
+# Usage (repo root; refuses a dirty 40k/ unless --allow-dirty):
+#   export PATH="$HOME/bin:$PATH"; R=$PWD/web/packages/engine/test/fixtures/replay
+#   godot --headless --path 40k -s tools/parity/export_ai_stratagem_coverage_goldens.gd -- \
+#       --bundles=$R/g03_....json.gz,... --stride=6 --out=/tmp/sc.json
+#
+# Pure tooling: changes no game behaviour, writes nothing into res://.
+
+const Lib = preload("res://tools/parity/data_goldens_lib.gd")
+const FORMAT := "w40k-ai-stratagem-coverage-goldens"
+const FORMAT_VERSION := 1
+const COMMAND := 6
+const MOVEMENT := 7
+const FIGHT := 10
+const PROACTIVE_PHASES := {COMMAND: "command", MOVEMENT: "movement", FIGHT: "fight"}
+const FACTIONS := ["Orks", "Adeptus Custodes"]
+# Window ids recorded often: every --stride-th record; every other window id: every record.
+const FREQUENT := ["unit_selected_to_move", "unit_selected_to_shoot", "fight_phase_start", "movement_phase_end",
+	"fight_phase_end", "command_phase_main"]
+# The keywords the Orks / Custodes detachment stratagems and their AI scorers gate on.
+const KW_POKE := ["GRAV-ASSAULT", "PROSECUTOR SQUAD", "WITCHSEEKER SQUAD", "VIGILATOR SQUAD", "TERMINATOR", "MEK GUNZ",
+	"AIRCRAFT", "DEFFKOPTAS", "MEGANOBZ", "NOBZ", "SPEED FREEKS", "FLASH GITZ", "TANKBUSTAS", "BREAKA BOYZ",
+	"BEAST SNAGGA", "GRETCHIN", "GROTS", "BIG MEK", "WARBOSS", "MOUNTED", "BATTLELINE", "WARTRAKKS", "WAGON",
+	"KILL RIG", "CUSTODIAN WARDENS", "ANATHEMA PSYKANA", "TRUSTED SENTINEL", "PSYKER", "WALKER", "DREADNOUGHT"]
+const VARIANTS := ["base", "kw"]
+
+var _out_path := ""
+var _bundles: PackedStringArray = []
+var _stride := 6
+var _allow_dirty := false
+var _frames := 0
+var _done := false
+
+var _dir := ""  # the current bundle's directory name (replay, replay-extra)
+var _gs
+var _sm
+var _dets := {}  # faction name -> [detachment names] (sorted)
+var DM  # AIDecisionMaker.gd, loaded at run time (it names autoloads)
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		var s := str(a)
+		if s.begins_with("--out="):
+			_out_path = s.split("=", true, 1)[1]
+		elif s.begins_with("--bundles="):
+			_bundles = s.split("=", true, 1)[1].split(",", false)
+		elif s.begins_with("--stride="):
+			_stride = max(1, int(s.split("=", true, 1)[1]))
+		elif s == "--allow-dirty":
+			_allow_dirty = true
+
+func _process(_delta: float) -> bool:
+	# Autoloads are ready after the first frame.
+	_frames += 1
+	if _frames < 2 or _done:
+		return _done
+	_done = true
+	var code := _run()
+	quit(code)
+	return true
+
+func _run() -> int:
+	if _out_path == "" or _bundles.is_empty():
+		push_error("[AiStratCov] usage: --bundles=a.json.gz,b.json.gz --out=file.json [--stride=N]")
+		return 2
+	var commit := Lib.git_commit()
+	if commit.ends_with("-dirty") and not _allow_dirty:
+		push_error("[AiStratCov] 40k/ has local changes (%s); refusing (pass --allow-dirty to override)" % commit)
+		return 3
+	_gs = root.get_node("GameState")
+	_sm = root.get_node("StratagemManager")
+	DM = load("res://scripts/AIDecisionMaker.gd")
+	GameConstants.edition = 11
+	if _sm._faction_loader == null:
+		_sm._init_faction_loader()
+	for f in FACTIONS:
+		var names: Array = _sm._faction_loader.load_all_faction_stratagems(f).keys()
+		names = names.filter(func(n): return str(n) != "")
+		names.sort()
+		_dets[f] = names
+		print("[AiStratCov] %s: %d detachments %s" % [f, names.size(), str(names)])
+	var out := {
+		"header": Lib.header("ai_stratagem_coverage", {"format": FORMAT, "format_version": FORMAT_VERSION}),
+		"detachments": _dets,
+		"samples": [],
+	}
+	var t0 := Time.get_ticks_msec()
+	for path in _bundles:
+		var b = _read_gz_json(path)
+		if not b is Dictionary:
+			push_error("[AiStratCov] cannot read %s" % path)
+			return 2
+		_dir = path.get_base_dir().get_file()
+		var n := _bundle(b, path.get_file(), out.samples)
+		print("[AiStratCov] %s: %d samples (%d ms)" % [path.get_file(), n, Time.get_ticks_msec() - t0])
+	if not Lib.write_text(_out_path, Lib.to_json(out)):
+		return 2
+	var calls := 0
+	var offered := {}
+	var used := {}
+	for s in out.samples:
+		calls += s.calls.size()
+		for c in s.calls:
+			for o in c.get("offers", []):
+				var sid := str(o.get("stratagem_id", ""))
+				offered[sid] = int(offered.get(sid, 0)) + 1
+			var d: Dictionary = c.get("decision", {})
+			var used_id := str(d.get("stratagem_id", "")) if (c.kind == "proactive" or d.get("use", false)) else ""
+			if used_id != "":
+				used[used_id] = int(used.get(used_id, 0)) + 1
+	var ids: Array = offered.keys()
+	ids.sort()
+	for sid in ids:
+		print("[AiStratCov] offer %s: offered %d, used %d" % [sid, offered[sid], int(used.get(sid, 0))])
+	for sid in used:
+		if not offered.has(sid):
+			print("[AiStratCov] proactive %s: used %d" % [sid, used[sid]])
+	print("[AiStratCov] wrote %s (%d samples, %d calls)" % [_out_path, out.samples.size(), calls])
+	return 0
+
+# ───────────────────────────────────────────────────── bundle replay ──
+
+func _bundle(b: Dictionary, file: String, samples: Array) -> int:
+	_gs.state = b.get("initial_snapshot", {}).duplicate(true)
+	var actions: Array = b.get("actions", [])
+	var events: Array = b.get("phase_events", [])
+	# Recorded window decisions by the position they were made at (before action next_action_index,
+	# after phase_events_before events), strided per window id.
+	var windows := {}
+	var seen := {}
+	for w in b.get("ai_window_decisions", []):
+		var wid := str(w.get("window_id", ""))
+		seen[wid] = int(seen.get(wid, 0)) + 1
+		if wid in FREQUENT and (int(seen[wid]) - 1) % _stride != 0:
+			continue
+		var key := "%d:%d" % [int(w.get("next_action_index", -1)), int(w.get("phase_events_before", -1))]
+		if not windows.has(key):
+			windows[key] = []
+		windows[key].append(w)
+	var ai := 0
+	var ei := 0
+	var n := 0
+	while true:
+		var key := "%d:%d" % [ai, ei]
+		if windows.has(key):
+			var saved: Dictionary = _gs.state.duplicate(true)
+			for w in windows[key]:
+				n += _samples_at({"file": file, "actions": ai, "events": ei}, saved, int(w.player), samples,
+					func(s): _window(s.calls, int(w.player), str(w.window_id), w.get("ctx", {})))
+			windows.erase(key)
+			_gs.state = saved
+		if ei < events.size() and int(events[ei].get("after_action_index", -2)) == ai - 1:
+			_gs.state = _apply(_gs.state, events[ei].get("state_diffs", []))
+			ei += 1
+			var ph := int(_gs.state.meta.phase)
+			if PROACTIVE_PHASES.has(ph):
+				var saved2: Dictionary = _gs.state.duplicate(true)
+				var at := {"file": file, "actions": ai, "events": ei}
+				for p in [1, 2]:
+					n += _samples_at(at, saved2, p, samples, func(s): _proactive(s.calls, p, PROACTIVE_PHASES[ph]))
+				_gs.state = saved2
+			continue
+		if ai >= actions.size():
+			break
+		var a: Dictionary = actions[ai]
+		_gs.state = _apply(_gs.state, a.get("action", {}).get("_replay_diffs", []))
+		_gs.state = _apply(_gs.state, a.get("unrecorded_diffs", []))
+		ai += 1
+	if not windows.is_empty():
+		push_warning("[AiStratCov] %s: %d window positions not reached" % [file, windows.size()])
+	return n
+
+## One sample per (detachment of player p's codex, variant): the pokes, then `ask` fills s.calls.
+func _samples_at(at: Dictionary, saved: Dictionary, p: int, samples: Array, ask: Callable) -> int:
+	var f := str(saved.get("factions", {}).get(str(p), {}).get("name", ""))
+	if not _dets.has(f):
+		return 0
+	var n := 0
+	for det in _dets[f]:
+		for variant in VARIANTS:
+			var pokes := _pokes(saved, p, det, variant)
+			_load(saved, pokes)
+			var s := {"at": at.merged({"dir": _dir}), "player": p, "detachment": det, "variant": variant, "pokes": pokes, "calls": []}
+			ask.call(s)
+			if not s.calls.is_empty():
+				samples.append(s)
+				n += 1
+	_gs.state = saved
+	return n
+
+func _apply(st: Dictionary, diffs) -> Dictionary:
+	if not diffs is Array or diffs.is_empty():
+		return st
+	_gs.state = st
+	_gs.apply_state_changes(diffs)
+	return _gs.state
+
+# ─────────────────────────────────────────────────────────── sample ──
+
+func _pokes(st: Dictionary, p: int, det: String, variant: String) -> Array:
+	var out: Array = [{"op": "set", "path": "factions.%d.detachment" % p, "value": det}]
+	if variant != "base":
+		for q in ["1", "2"]:
+			out.append({"op": "set", "path": "players.%s.cp" % q, "value": 6})
+	if variant == "kw":
+		var ids: Array = st.get("units", {}).keys()
+		ids.sort()
+		for uid in ids:
+			var kws: Array = st.units[uid].get("meta", {}).get("keywords", []).duplicate()
+			for kw in KW_POKE:
+				if not kw in kws:
+					kws.append(kw)
+			out.append({"op": "set", "path": "units.%s.meta.keywords" % uid, "value": kws})
+	return out
+
+func _load(st: Dictionary, pokes: Array) -> void:
+	_gs.state = st.duplicate(true)
+	if not pokes.is_empty():
+		_gs.apply_state_changes(pokes.duplicate(true))
+	_gs.load_from_snapshot(_gs.state.duplicate(true))
+	_sm.load_all_faction_stratagems()
+
+func _reset_ai() -> void:
+	DM.reset_caches()
+	DM.clear_all_plans()
+	DM.clear_all_profiles()
+	DM.reset_army_archetype_cache()
+
+func _proactive(calls: Array, p: int, phase_name: String) -> void:
+	_reset_ai()
+	var d: Dictionary = DM.evaluate_proactive_faction_stratagems(_gs.create_snapshot(false), p, phase_name)
+	calls.append({"kind": "proactive", "player": p, "phase_name": phase_name, "decision": _json_safe(d)})
+
+func _window(calls: Array, p: int, w: String, ctx: Dictionary) -> void:
+	var offers: Array = _sm.get_all_window_offers(p, w, ctx)
+	if offers.is_empty():
+		return
+	_reset_ai()
+	var d: Dictionary = DM.decide_window_stratagem(p, w, offers.duplicate(true), ctx.duplicate(true))
+	calls.append({"kind": "window", "player": p, "window_id": w, "ctx": _json_safe(ctx), "offers": _json_safe(offers), "decision": _json_safe(d)})
+	if offers.size() > 1:
+		for o in offers:
+			_reset_ai()
+			var d1: Dictionary = DM.decide_window_stratagem(p, w, [o.duplicate(true)], ctx.duplicate(true))
+			calls.append({"kind": "window", "player": p, "window_id": w, "ctx": _json_safe(ctx), "offers": _json_safe([o]), "decision": _json_safe(d1)})
+
+## JSON round trip (Callables / objects dropped the way the writer would refuse them).
+func _json_safe(v):
+	return JSON.parse_string(JSON.stringify(v))
+
+func _read_gz_json(path: String):
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		return null
+	var raw := bytes.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+	return JSON.parse_string(raw.get_string_from_utf8())
