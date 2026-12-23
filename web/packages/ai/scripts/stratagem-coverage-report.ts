@@ -1,14 +1,14 @@
 // Orks / Custodes detachment stratagems vs the AI (session AI1): for every detachment stratagem of
 // both codexes, how often Godot's AI was offered it and used it in the coverage goldens
-// (test/fixtures/godot-ai-stratagem-coverage.json.gz: Command / Movement / Charge / Fight windows +
-// proactive passes; test/fixtures/godot-ai-shooting-windows.json.gz: the Shooting phase), and whether
+// (test/fixtures/godot-ai-stratagem-coverage.json.gz: recorded Command / Movement / Charge / Fight
+// windows + proactive passes; godot-ai-stratagem-coverage-synth.json.gz: synthesized windows; test/fixtures/godot-ai-shooting-windows.json.gz: the Shooting phase), and whether
 // the TS AI answered every one of those calls as Godot did. Markdown on stdout.
 //
 //   node scripts/stratagem-coverage-report.ts [--no-ts]   (--no-ts: Godot tallies only, no TS re-run)
 import { applyStateChanges, cloneValue, type State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle } from '@w40k/engine/replay';
 import { loadFactionStratagems } from '@w40k/engine/stratagems';
-import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_GOLDENS } from '../test/support/stratagem-coverage-goldens.ts';
+import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_GOLDENS, STRATAGEM_COVERAGE_SYNTH_GOLDENS } from '../test/support/stratagem-coverage-goldens.ts';
 import { loadShootingWindowGoldens, runShootingWindowGoldens } from '../test/support/shooting-window-goldens.ts';
 import { engineDataTables } from '../test/support/engine-data.ts';
 
@@ -51,15 +51,18 @@ function countGodot(samples: Obj[], reactiveWindow: string): void {
 
 const cov = loadGz(STRATAGEM_COVERAGE_GOLDENS);
 if (cov === null) throw new Error(`no ${STRATAGEM_COVERAGE_GOLDENS}`);
+const synth = loadGz(STRATAGEM_COVERAGE_SYNTH_GOLDENS);
+if (synth === null) throw new Error(`no ${STRATAGEM_COVERAGE_SYNTH_GOLDENS}`);
 const shoot = loadShootingWindowGoldens();
 if (shoot === null) throw new Error('no shooting-window goldens');
 countGodot(cov.samples, '');
+countGodot(synth.samples, '');
 countGodot(shoot.samples, 'enemy_targets_unit_shooting');
 
 let tsCalls = 0;
 if (withTs) {
-  for (const b of coverageBundles(cov)) {
-    for (const c of runCoverageGoldens(cov, b)) {
+  for (const g of [cov, synth]) for (const b of coverageBundles(g)) {
+    for (const c of runCoverageGoldens(g, b)) {
       tsCalls++;
       if (!c.ok || c.offersDetail !== '') for (const id of new Set([...c.offered, c.godotUsed].filter((x) => x !== ''))) tally(id).tsMismatch++;
     }

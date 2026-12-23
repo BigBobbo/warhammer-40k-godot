@@ -33,6 +33,8 @@ type Obj = { [k: string]: any };
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const STRATAGEM_COVERAGE_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage.json.gz');
+/** --mode=synth: the windows the recorded games never opened with an offer, ctx built per unit (see the exporter). */
+export const STRATAGEM_COVERAGE_SYNTH_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-synth.json.gz');
 const FIXTURES = join(here, '..', '..', '..', 'engine', 'test', 'fixtures');
 
 export function loadGz(file: string): Obj | null {

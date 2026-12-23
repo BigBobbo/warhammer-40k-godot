@@ -8,19 +8,24 @@
 // Command / Movement / Fight passes at every phase entry. The TS AI must answer each call as Godot
 // did, and the TS engine must offer the same ids (getAllWindowOffers). See
 // test/support/stratagem-coverage-goldens.ts. The Shooting phase has its own fixture
-// (shooting-window-goldens.test.ts).
+// (shooting-window-goldens.test.ts). A second fixture (--mode=synth) asks the windows the recorded
+// games never opened with an offer, ctx built per unit as the phases build it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_GOLDENS, type CoverageCheck } from './support/stratagem-coverage-goldens.ts';
+import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_GOLDENS, STRATAGEM_COVERAGE_SYNTH_GOLDENS } from './support/stratagem-coverage-goldens.ts';
 
-const golden = loadGz(STRATAGEM_COVERAGE_GOLDENS);
-test('AI stratagem coverage goldens fixture is present', () => assert.ok(golden));
+const fixtures = [
+  { name: 'recorded windows + proactive', golden: loadGz(STRATAGEM_COVERAGE_GOLDENS) },
+  // --mode=synth: movement_phase_start, enemy_ended_move, enemy_selected_to_fall_back, unit_ended_*_move,
+  // ingress, charge windows, fight pile-in / consolidate / enemy_targets_unit_fight / enemy_has_fought,
+  // battle_shock_step_start and the unit_destroyed / enemy_unit_has_attacked / unit_battle_shocked events.
+  { name: 'synthesized windows', golden: loadGz(STRATAGEM_COVERAGE_SYNTH_GOLDENS) },
+];
+test('AI stratagem coverage goldens fixtures are present', () => assert.ok(fixtures.every((f) => f.golden !== null)));
 
-const all: CoverageCheck[] = [];
-for (const bundle of golden === null ? [] : coverageBundles(golden)) {
-  test(`Ork / Custodes stratagem answers (every detachment) == Godot: ${bundle}`, () => {
+for (const { name, golden } of fixtures) for (const bundle of golden === null ? [] : coverageBundles(golden)) {
+  test(`Ork / Custodes stratagem answers (every detachment, ${name}) == Godot: ${bundle}`, () => {
     const checks = runCoverageGoldens(golden!, bundle);
-    all.push(...checks);
     assert.ok(checks.length > 100, `only ${checks.length} calls`);
     assert.deepEqual(checks.filter((c) => !c.ok).slice(0, 10).map((c) => `s${c.sample} c${c.call} ${c.detachment}/${c.variant} ${c.window} [${c.offered.join(', ')}]: ${c.detail}`), []);
     assert.deepEqual(checks.filter((c) => c.offersDetail !== '').slice(0, 10).map((c) => `s${c.sample} ${c.detachment}/${c.variant} ${c.window}: ${c.offersDetail}`), []);
