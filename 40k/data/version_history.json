@@ -2,6 +2,35 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.229.0",
+      "date": "2026-12-23",
+      "summary": "Web game: Battle Formations form, hot-seat and re-roll fixes, AI suggestions and board tools (measuring tape, sight lines, vision map, datasheet)",
+      "changes": [
+        "At the start of a game the web game shows the desktop game's \"Declare Battle Formations\" form for the player declaring: a dropdown per leader for the unit it joins, the warlord, transport embarkation and Strategic Reserves / Deep Strike, then Confirm Formations (or Skip)",
+        "The form works on phones too, and in online games each player fills in their own form on their own device",
+        "Fixed: in online games the joining player's screen could fall out of sync with the host after every move of a new game (terrain sent in a different format) and kept re-downloading the game",
+        "Fixed: with Settings → \"Hot-seat: cover the board between players\" unchecked, a hot-seat game never switched to Player 2 (\"waiting for P2\" forever). The screen now switches straight to the player who has to act.",
+        "Fixed: after an Advance (or another roll you may re-roll), the web game never showed the Command Re-roll prompt, so the game could not go on. The prompt now shows the roll (\"Advance roll: 5 (M 6\" + 5\" = 11\" total)\") with Use Command Re-roll / Keep the roll",
+        "The prompt also comes back when you reload the page or resume the game before answering it",
+        "A free re-roll from an ability (Waaagh!) is labelled \"<ability> — Free Re-roll\"",
+        "While a unit's shooting is being rolled step by step (hit pause, wound pause, next weapon), the board no longer shows a \"Resolve shooting\" button. Pressing it re-rolled the whole attack and left the unit free to shoot again, so one Shokk Attack Gun could fire twice in a phase",
+        "The desktop game never offers that button to a player either; the resolution panel's own buttons (Roll to Wound, Continue to Saving Throws, Fast Roll, Complete Shooting) are the way through",
+        "\"Suggest (K)\" (or the K key) shows what the AI would do now for whoever has to decide, and why — it does not take the action",
+        "The card explains the pick as in the desktop game: which unit acts first and why (◀ / ▶ or a click shows any other unit's plan), what the pick was mostly based on, \"Why not\" the runner-up with only the values that differed, every option as a bar, and details for any option",
+        "The suggestion is drawn on the board: the unit ringed, a dashed path and a ghost base for every model's planned spot, the target ringed and linked, the objective it is heading for marked GOAL; pointing at an option in the card shows that option on the board",
+        "Accept carries the suggestion out for you (the unit moves where the AI planned) and the card moves on to the next unit; ESC closes it",
+        "T arms the measuring tape: click a start point, then an end point, to measure in inches (the line stays, with inch ticks); ESC cancels a line, then leaves the tape; Y clears every measurement",
+        "Hold L to see sight lines from your units to every enemy unit: green you can see (in the Shooting phase: you can shoot), amber visible but not a legal target with the reason, dashed red blocked, cut where the terrain stops it",
+        "[ quick-saves the game in the browser and ] loads it back exactly as it was (a load in the Command phase no longer gives anyone extra CP)",
+        "I opens the datasheet of the selected unit (or, with nothing selected, of the unit under the pointer — the way to read an enemy datasheet); I again or ESC closes it",
+        "When piling in or consolidating, \"Pick models\" then a tap on each model chooses which models move, so a phone can move just some of them (on a keyboard, Shift-drag still moves one)",
+        "\"Move models one by one\" in a pile-in or consolidation lets you place each model where it goes (models can move different distances and directions), then Confirm sends the whole move; Reset starts over and Cancel leaves it",
+        "Shift+L opens the Vision Map panel: pick any unit on the board and the whole board is shaded by what it can see (warm) and what is hidden from it (cool), at any range, with the shadows following the terrain exactly",
+        "The panel says how much of the board the unit can see; the Off row or ✕ clears the shading",
+        "Using a stratagem whose target needs a unit or objective choice (e.g. Fire Overwatch) now always sends that choice, as the desktop game requires, so the game no longer refuses it"
+      ]
+    },
+    {
       "version": "1.228.0",
       "date": "2026-12-23",
       "summary": "Web game: shooting rolls pause after the hits and wounds, with Command Re-roll dice",
@@ -523,16 +552,16 @@
       ]
     },
     {
-    "version": "1.190.0",
-    "date": "2026-12-08",
-    "summary": "Combat Calc: the practice score sheet says when each part is scored, with its own box for each",
-    "changes": [
-      "Still one row per battle round, now with a column for each scoring moment: Primary (Command phase, End of turn) and Secondary (End of turn, Opponent's turn), plus an End row for the end of the battle",
-      "Primary boxes show what the objectives held then score in grey; type what you would score instead and it keeps updating as you move units",
-      "\"When is each part scored?\" explains the timing and the 15-a-round / 45 caps"
-    ]
-  },
-  {
+      "version": "1.190.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: the practice score sheet says when each part is scored, with its own box for each",
+      "changes": [
+        "Still one row per battle round, now with a column for each scoring moment: Primary (Command phase, End of turn) and Secondary (End of turn, Opponent's turn), plus an End row for the end of the battle",
+        "Primary boxes show what the objectives held then score in grey; type what you would score instead and it keeps updating as you move units",
+        "\"When is each part scored?\" explains the timing and the 15-a-round / 45 caps"
+      ]
+    },
+    {
       "version": "1.189.1",
       "date": "2026-12-08",
       "summary": "Combat Calc: an Advance's line shows its Move plus the Advance it needs",

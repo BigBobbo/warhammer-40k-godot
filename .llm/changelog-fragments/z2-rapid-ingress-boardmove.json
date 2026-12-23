@@ -1,0 +1,6 @@
+{
+  "summary": "Game: setting up a Rapid Ingress unit works from the game's prompt",
+  "changes": [
+    "After choosing Rapid Ingress, the arriving unit follows the pointer on the board and a click sets it up; the prompt's Confirm sends it (before, a hot-seat game could get stuck after the Rapid Ingress choice)"
+  ]
+}
