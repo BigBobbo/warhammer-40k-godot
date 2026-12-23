@@ -92,9 +92,13 @@ import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { add, dist, divS, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
 import type { V } from '../../../src/compat/f32.ts';
-import { modelDistancePxState } from '../../../src/rules/state-geometry.ts';
-import { clampDragToBudget } from '../../../src/preview/movement.ts';
-import { modelOutsideBoard, modelsOverlapPx } from '../../../src/phases/setup/placement.ts';
+import { modelDistancePxState, pxModelFromState } from '../../../src/rules/state-geometry.ts';
+import { checkUnitCoherency, modelOutsideBoard, modelOverlapsAnyWall, modelsOverlapPx, shapeWhollyInPolygon, zonePolyPx } from '../../../src/phases/setup/placement.ts';
+import { deploymentZoneForPlayer } from '../../../src/phases/base.ts';
+import { UnitStatus } from '../../../src/state/schema.ts';
+import { pmOverlapsPolygonPx } from '../../../src/geometry/polygon.ts';
+import { enemyModelPositions, omniScramblerPositions } from '../../../src/phases/movement/reserves.ts';
+import { clampDragToBudget, REINFORCEMENT_ENEMY_STANDOFF_INCHES, reinforcementExclusionBubbles } from '../../../src/preview/movement.ts';
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
 import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
@@ -536,6 +540,7 @@ export class ScenarioRun {
     this.rollCallObserve(events as ReadonlyArray<{ type: string; [k: string]: unknown }>);
     // Every dispatch path passes here: note the reactive dialog's cards (ShootingController._on_reactive_stratagem_opportunity).
     for (const e of events as ReadonlyArray<{ type: string; name?: string; data?: unknown }>) {
+      if (e.type === 'phase_signal' && e.name === 'cus11e_ingress_unit_ready') this.ingressReady = String(((e.data ?? {}) as Dict).unit_id ?? '');
       if (e.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') this.reactiveCards = (((e.data ?? {}) as Dict).available_stratagems ?? []) as Dict[];
     }
     if (this.scenario.martial_katah) return;
@@ -553,6 +558,7 @@ export class ScenarioRun {
     this.logEvents(endOfFrame(this.ctx, this.state).events);
     this.mainWindowPolicy();
     this.rollCallFrame();
+    if (this.ingressReady !== null) this.runIngressReady();
   }
 
   /**
@@ -2483,6 +2489,229 @@ export class ScenarioRun {
     return this.clickDispatch({ type: 'ORK11E_REACTIVE_MOVE_STAGE', player: Number(fu.player ?? 0), payload: { translation: { x: t.x, y: t.y } } }, String(fu.unit_id ?? ''));
   }
 
+  // ── Reserves arrival from the Movement unit list (AI3) ─────────────────────────────────────────────
+  // MovementController._on_unit_selected on a REINFORCEMENTS row -> Main._begin_reinforcement_placement (or, for a
+  // Custodes unit_selected_to_ingress owner, CUS11E_SELECT_INGRESS_UNIT first and the placement on the phase's
+  // cus11e_ingress_unit_ready) -> DeploymentController in reinforcement mode (SINGLE formation): each board click is
+  // try_place_at, Confirm (UnitCard ConfirmButton / deployment_controller.confirm()) is _on_reinforcement_confirmed's
+  // PLACE_REINFORCEMENT. Main writes the unit's status DEPLOYING for the session and IN_RESERVES back before the
+  // action (PhaseManager.apply_state_changes). Not modelled (unsupported): the Deep Strike placement-type dialog
+  // (strategic reserves + Deep Strike), a combined arrival (attached characters in reserves), the model-type picker,
+  // the exclusion clamp (a click inside an enemy / Omni-scramblers bubble), the vehicle-collision setting, switching
+  // to another unit mid-session, Shift-click repositioning.
+  private reinf: { key: string; unitId: string; positions: Array<V | null>; rotations: number[]; modelIdx: number } | null = null;
+  // DeploymentController._last_deploy_rotation: carried across the controller's sessions; the controller is freed
+  // at phase transitions (Main recreates it on demand), so it is keyed by the turn's phase.
+  private lastDeployRot: { key: string; rot: number | null } = { key: '', rot: null };
+  private ingressReady: string | null = null;
+
+  private reinfKey(): string {
+    return `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
+  }
+
+  private reinfSession(): NonNullable<ScenarioRun['reinf']> | null {
+    if (this.reinf !== null && this.reinf.key !== this.reinfKey()) this.reinf = null;
+    return this.reinf;
+  }
+
+  /** MovementController._refresh_unit_list's REINFORCEMENTS block: [header, reserve rows..., "--- DEPLOYED UNITS ---"]. */
+  private movementListReserveRows(): Array<string | null> {
+    const rows: Array<string | null> = [];
+    const seen = new Set<string>();
+    for (const a of movementAvailableActions(this.ctx, this.state) as Dict[]) {
+      if (a.type !== 'PLACE_REINFORCEMENT') continue;
+      const uid = String(a.unit_id ?? '');
+      if (uid === '' || seen.has(uid)) continue;
+      if (rows.length === 0) rows.push(null);
+      rows.push(uid);
+      seen.add(uid);
+    }
+    if (rows.length > 0) rows.push(null);
+    return rows;
+  }
+
+  /** click_item_list on MovementUnitList (index) or a script's select + item_selected.emit by row metadata (unit_id). */
+  private movementListSelect(s: ScenarioStep): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript('MovementUnitList outside the Movement phase');
+    if (this.reinfSession() !== null) throw new UnsupportedScript('MovementUnitList while a reinforcement placement hides it');
+    const rows = this.movementListReserveRows();
+    let uid: string;
+    if (s.unit_id !== undefined) {
+      const i = rows.indexOf(String(s.unit_id));
+      if (i < 0) throw new UnsupportedScript(`MovementUnitList: ${String(s.unit_id)} is not a REINFORCEMENTS row (the other rows are not modelled)`);
+      uid = String(s.unit_id);
+    } else {
+      const i = Number(s.index);
+      if (!(i >= 0 && i < rows.length)) throw new UnsupportedScript(`MovementUnitList row ${i}: past the REINFORCEMENTS block (the other rows are not modelled)`);
+      if (rows[i] === null) return this.mappedOutcome(s, { status: 'pass' }, false);
+      uid = rows[i]!;
+    }
+    const out = this.selectReserveUnit(uid);
+    return this.mappedOutcome(s, out, true);
+  }
+
+  /** MovementController._on_unit_selected for a unit IN_RESERVES (Main's routing). */
+  private selectReserveUnit(uid: string): StepOutcome {
+    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict;
+    const active = this.moveCtlActive();
+    const mv = ((((this.state.phase_state ?? {}) as Dict).movement ?? {}) as Dict).active_moves?.[active] as Dict | undefined;
+    if (active !== '' && active !== uid && mv !== undefined && mv.completed !== true) throw new UnsupportedScript(`MovementUnitList: auto-confirming ${active}'s open move is not modelled`);
+    if (Number(unit.status) !== UnitStatus.IN_RESERVES) throw new UnsupportedScript(`MovementUnitList: ${uid} is not in reserves`);
+    const reserveType = unit.reserve_type === undefined || unit.reserve_type === null ? 'strategic_reserves' : String(unit.reserve_type);
+    if (reserveType === 'strategic_reserves' && unitHasDeepStrike(this.ctx, this.state, uid)) throw new UnsupportedScript(`${uid}: the Deep Strike placement-type dialog is not modelled`);
+    return this.beginReinforcement(uid, true);
+  }
+
+  /** Main._begin_reinforcement_placement (routeIngress: _cus11e_route_ingress_selection first). */
+  private beginReinforcement(uid: string, routeIngress: boolean): StepOutcome {
+    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict;
+    if (routeIngress) {
+      const M = ((((this.state.phase_state ?? {}) as Dict).movement ?? {}) as Dict);
+      const asked = ((M._cus11e_ingress_asked ?? {}) as Dict);
+      const owner = Number(unit.owner ?? 0);
+      if (!Object.prototype.hasOwnProperty.call(asked, uid) && this.ctx.codex.anyOf('player_has_window_stratagem', ['CustodesCodex11e'], { ctx: this.ctx, state: this.state }, owner, 'unit_selected_to_ingress')) {
+        const r = dispatch(this.ctx, this.state, { type: 'CUS11E_SELECT_INGRESS_UNIT', unit_id: uid, player: owner } as Action);
+        this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+        this.endOfFrame();
+        if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+        if (r.success) return { status: 'pass' };
+        this.ctx.logger.info(`[scenario harness] CUS11E_SELECT_INGRESS_UNIT failed for ${uid} (${r.error ?? ''}) — placing without the window`);
+      }
+    }
+    for (const cid of (((unit.attachment_data ?? {}) as Dict).attached_characters ?? []) as string[]) {
+      if (Number(((this.state.units ?? {}) as Dict)[cid]?.status) === UnitStatus.IN_RESERVES) throw new UnsupportedScript(`${uid}: a combined arrival (attached ${cid} in reserves) is not modelled`);
+    }
+    const models = (unit.models ?? []) as Dict[];
+    const profiles = ((unit.meta ?? {}) as Dict).model_profiles as Dict | undefined;
+    if (profiles !== undefined && profiles !== null && Object.keys(profiles).length > 1 && new Set(models.map((m) => String(m.model_type ?? ''))).size > 1) throw new UnsupportedScript(`${uid}: the model-type picker is not modelled`);
+    applyStateChanges(this.state, [{ op: 'set', path: `units.${uid}.status`, value: UnitStatus.DEPLOYING }] as never);
+    const key = this.reinfKey();
+    if (this.lastDeployRot.key !== key) this.lastDeployRot = { key, rot: null };
+    this.reinf = { key, unitId: uid, positions: models.map(() => null), rotations: models.map(() => 0.0), modelIdx: 0 };
+    this.ctx.logger.info(`[scenario harness] reinforcement placement started for ${uid}`);
+    return { status: 'pass' };
+  }
+
+  /** Main._on_cus11e_ingress_unit_ready: call_deferred("_begin_reinforcement_placement") — at the end of the frame. */
+  private runIngressReady(): void {
+    const uid = this.ingressReady;
+    this.ingressReady = null;
+    if (uid === null || Number(this.state.meta.phase) !== Phase.MOVEMENT) return;
+    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict | undefined;
+    if (unit === undefined) return;
+    this.beginReinforcement(uid, false);
+  }
+
+  /** BoardState.get_default_facing_for_player: own deployment-zone centroid -> the opponent's, as a token rotation. */
+  private defaultFacing(player: number): number {
+    const own = zonePolyPx(deploymentZoneForPlayer(this.state, player));
+    const enemy = zonePolyPx(deploymentZoneForPlayer(this.state, 3 - player));
+    if (own.length === 0 || enemy.length === 0) return 0.0;
+    const centroid = (poly: V[]): V => divS(poly.reduce((a, p) => add(a, p), vec(0, 0)), poly.length);
+    let d = sub(centroid(enemy), centroid(own));
+    if (d.x * d.x + d.y * d.y < 0.0001) return 0.0;
+    d = normalized(d);
+    return Math.atan2(d.x, -d.y);
+  }
+
+  /** click_board_at during a reinforcement placement: DeploymentController._unhandled_input -> try_place_at (SINGLE). */
+  private boardClick(s: ScenarioStep): StepOutcome {
+    const sw = Number(this.state.meta.phase) === Phase.MOVEMENT ? this.reinfSession() : null;
+    if (sw === null) throw new UnsupportedScript('click_board_at outside a reinforcement placement (DeploymentController / board clicks are not modelled)');
+    if (s.shift) throw new UnsupportedScript('click_board_at with Shift (repositioning a placed model)');
+    if (this.ctx.settings.disableVehicleCollision) throw new UnsupportedScript('reinforcement placement with the vehicle collision override');
+    if (sw.modelIdx >= sw.positions.length) return { status: 'pass' };
+    const units = (this.state.units ?? {}) as Dict;
+    const unit = units[sw.unitId] as Dict;
+    const model = ((unit.models ?? []) as Dict[])[sw.modelIdx];
+    const owner = Number(unit.owner ?? this.state.meta.active_player);
+    const rotation = this.lastDeployRot.rot ?? this.defaultFacing(owner);
+    const pos = vec(Number(s.x), Number(s.y));
+    const toast = (m: string): StepOutcome => { this.ctx.logger.info(`[scenario harness] reinforcement click (${pos.x}, ${pos.y}): ${m} — a toast in Godot`); return { status: 'pass' }; };
+    // _clamped_placement_position (placement_clamp_to_exclusion, on by default): unchanged outside every bubble.
+    const bubbles = reinforcementExclusionBubbles(this.state, sw.unitId, Number(model.base_mm ?? 32));
+    if (bubbles.some((b) => b.radius_px - dist(pos, b.center) > 0.0)) throw new UnsupportedScript('reinforcement click inside an exclusion bubble (the placement clamp is not modelled)');
+    if (modelOutsideBoard(pos, { ...model, rotation })) return toast('Models cannot be placed off the board');
+    // _validate_reinforcement_position
+    const size = (this.state.board?.size ?? {}) as Dict;
+    const bw = Number(size.width), bh = Number(size.height);
+    if (pos.x < 0 || pos.x > bw * 40 || pos.y < 0 || pos.y > bh * 40) return toast('Must be on the battlefield');
+    const myR = Number(model.base_mm ?? 32) / 2.0 / 25.4;
+    for (const e of enemyModelPositions(this.state, owner)) {
+      if (dist(pos, vec(e.x, e.y)) / 40.0 - myR - e.base_mm / 2.0 / 25.4 < REINFORCEMENT_ENEMY_STANDOFF_INCHES) return toast('Must be >8" from enemy models');
+    }
+    const reserveType = unit.reserve_type === undefined || unit.reserve_type === null ? 'strategic_reserves' : String(unit.reserve_type);
+    if (reserveType === 'strategic_reserves') {
+      const probe = { ...model, position: { x: pos.x, y: pos.y }, rotation };
+      const w = bw * 40.0, h = bh * 40.0, b = 6.0 * 40.0;
+      const bands: V[][] = [[vec(0, 0), vec(w, 0), vec(w, b), vec(0, b)], [vec(0, h - b), vec(w, h - b), vec(w, h), vec(0, h)], [vec(0, 0), vec(b, 0), vec(b, h), vec(0, h)], [vec(w - b, 0), vec(w, 0), vec(w, h), vec(w - b, h)]];
+      if (!bands.some((band) => shapeWhollyInPolygon(pos, probe, rotation, band))) return toast('Strategic Reserves must be set up wholly within 6" of a board edge');
+      if (Number(this.state.meta.battle_round) < 3) {
+        const zone = zonePolyPx(deploymentZoneForPlayer(this.state, 3 - owner));
+        if (zone.length >= 3 && pmOverlapsPolygonPx(pxModelFromState(probe), zone)) return toast("Strategic Reserves cannot arrive in the opponent's deployment zone before battle round 3");
+      }
+    }
+    for (const o of omniScramblerPositions(this.state, owner)) {
+      if (dist(pos, vec(o.x, o.y)) / 40.0 - myR - o.base_mm / 2.0 / 25.4 < 12.0) return toast('Cannot deploy within 12" of Omni-scramblers');
+    }
+    // _overlaps_with_existing_models_shape: this session's placed models, then every DEPLOYED unit's positioned models.
+    const me = { ...model, position: { x: pos.x, y: pos.y }, rotation };
+    const placedHit = sw.positions.some((p, i) => p !== null && modelsOverlapPx(me, { ...((unit.models ?? []) as Dict[])[i], position: { x: p.x, y: p.y }, rotation: sw.rotations[i] }));
+    const deployedHit = (Object.values(units) as Dict[]).some((u) => Number(u.status) === UnitStatus.DEPLOYED && ((u.models ?? []) as Dict[]).some((m) => {
+      const mp = m.position;
+      if (mp === null || mp === undefined || typeof mp !== 'object' || (Number(mp.x ?? 0) === 0 && Number(mp.y ?? 0) === 0)) return false;
+      return modelsOverlapPx(me, { ...m, rotation: m.rotation ?? 0.0 });
+    }));
+    if (placedHit || deployedHit) return toast('Cannot overlap with existing models');
+    if (modelOverlapsAnyWall(this.ctx, this.state, model, pos, rotation, ((unit.meta ?? {}) as Dict).keywords ?? [])) return toast("Cannot overlap with walls this unit can't cross");
+    sw.positions[sw.modelIdx] = pos;
+    sw.rotations[sw.modelIdx] = rotation;
+    this.lastDeployRot.rot = rotation;
+    sw.modelIdx += 1;
+    this.ctx.logger.info(`[scenario harness] reinforcement ${sw.unitId} model ${sw.modelIdx - 1} placed at (${pos.x}, ${pos.y})`);
+    return { status: 'pass' };
+  }
+
+  /** The deployment_controller reads / confirm() the scripts make (main.deployment_controller is null outside a session only before Main creates it). */
+  private deployCtl(s: ScenarioStep): StepOutcome {
+    const sw = Number(this.state.meta.phase) === Phase.MOVEMENT ? this.reinfSession() : null;
+    const placed = sw === null ? 0 : sw.positions.filter((p) => p !== null).length;
+    switch (String(s.op)) {
+      case 'is_reinforcement_mode': return this.mappedOutcome(s, { status: 'pass' }, sw !== null);
+      case 'is_placing': return this.mappedOutcome(s, { status: 'pass' }, sw !== null);
+      case 'not_placing': return this.mappedOutcome(s, { status: 'pass' }, sw === null);
+      case 'placing_reinf': return this.mappedOutcome(s, { status: 'pass' }, sw !== null);
+      case 'placed_count': return this.mappedOutcome(s, { status: 'pass' }, placed);
+      case 'confirm': return this.mappedOutcome(s, this.reinforcementConfirm(), true);
+      default: throw new UnsupportedScript(`deployment_controller ${String(s.op)}`);
+    }
+  }
+
+  /** UnitCard ConfirmButton (Main._on_confirm_pressed): in the Movement phase, the reinforcement placement's confirm. */
+  private unitCardConfirm(): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT || this.reinfSession() === null) throw new UnsupportedScript('UnitCard ConfirmButton outside a reinforcement placement (Confirm Move) is not modelled');
+    return this.reinforcementConfirm();
+  }
+
+  /** DeploymentController.confirm (reinforcement mode) -> Main._on_reinforcement_confirmed. */
+  private reinforcementConfirm(): StepOutcome {
+    const sw = Number(this.state.meta.phase) === Phase.MOVEMENT ? this.reinfSession() : null;
+    if (sw === null) return { status: 'pass' };
+    const unit = ((this.state.units ?? {}) as Dict)[sw.unitId] as Dict;
+    const placedIdx = sw.positions.map((p, i) => (p === null ? -1 : i)).filter((i) => i >= 0);
+    if (placedIdx.length > 1 && placedIdx.length === sw.positions.length) {
+      const coh = checkUnitCoherency(placedIdx.map((i) => ({ ...((unit.models ?? []) as Dict[])[i], position: { x: sw.positions[i]!.x, y: sw.positions[i]!.y }, rotation: sw.rotations[i], alive: true, id: `coh_${i}` })));
+      if (!coh.coherent) {
+        this.ctx.logger.info(`[scenario harness] reinforcement confirm ${sw.unitId}: not in coherency — a toast in Godot`);
+        return { status: 'pass' };
+      }
+    }
+    this.reinf = null;
+    applyStateChanges(this.state, [{ op: 'set', path: `units.${sw.unitId}.status`, value: UnitStatus.IN_RESERVES }] as never);
+    const action: Dict = { type: 'PLACE_REINFORCEMENT', unit_id: sw.unitId, model_positions: sw.positions.map((p) => (p === null ? null : { x: p.x, y: p.y })), model_rotations: [...sw.rotations], phase: Phase.MOVEMENT };
+    return this.clickDispatch(action, sw.unitId);
+  }
+
   /**
    * The SweepingAdvanceDialog's Confirm Move / Confirm Fall Back by its text (_on_confirm_pressed ->
    * FightController._on_sweeping_advance_accepted): the moved models (get_pile_in_movements) by model index,
@@ -4055,6 +4284,14 @@ export class ScenarioRun {
           return this.declineEpicChallenge(s);
         case 'decline_counter_offensive':
           return this.declineCounterOffensive(!!s.optional);
+        case 'movement_list_select':
+          return this.movementListSelect(s);
+        case 'board_click':
+          return this.boardClick(s);
+        case 'deploy_ctl':
+          return this.deployCtl(s);
+        case 'unit_card_confirm':
+          return this.unitCardConfirm();
         case 'sweeping_confirm_text':
           return this.sweepingConfirmText(String(s.text ?? ''));
         case 'pile_in_dialog_confirm':

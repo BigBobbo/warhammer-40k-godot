@@ -240,6 +240,16 @@ function rollCallRead(src: string): { [k: string]: unknown } | null {
 }
 
 const GAME_LOG_DICE_TAB = 'var panel = tree.root.get_node("Main").get_node_or_null("HUD_Left/GameLogPanel")\nif panel == null:\n\tfor n in tree.root.get_node("Main").find_children("*", "", true, false):\n\t\tif n.get("_tab_dice_button") != null:\n\t\t\tpanel = n\n\t\t\tbreak\nif panel == null:\n\treturn "panel not found"\npanel._tab_dice_button.emit_signal("pressed")\nreturn true';
+const DEPLOY_CTL_SCRIPTS: { readonly [src: string]: string } = {
+  'main.deployment_controller.is_reinforcement_mode': 'is_reinforcement_mode',
+  'main.deployment_controller.is_placing()': 'is_placing',
+  'main.deployment_controller.get_placed_count()': 'placed_count',
+  'return main.deployment_controller.get_placed_count()': 'placed_count',
+  'return main.deployment_controller == null or not main.deployment_controller.is_placing()': 'not_placing',
+  'return main.deployment_controller.is_placing() and main.deployment_controller.is_reinforcement_mode': 'placing_reinf',
+  'main.deployment_controller.confirm()\nreturn true': 'confirm',
+};
+const MOVEMENT_LIST_SELECT = /^var list = main\.movement_controller\.unit_list\nfor i in range\(list\.item_count\):\n\tif str\(list\.get_item_metadata\(i\)\) == "([A-Za-z0-9_]+)":\n\t\tlist\.select\(i\)\n\t\tlist\.item_selected\.emit\(i\)\n\t\treturn true\nreturn false$/;
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
   'var n = 0\nfor w in tree.root.find_children("*", "AcceptDialog", true, false):\n\tif w.visible and w.get_script() != null and str(w.get_script().resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tw._on_decline_pressed()\n\t\tn += 1\nreturn n': 'count',
@@ -374,6 +384,15 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     const b = new RegExp(`^${KL}var cg_marked := 0\\nvar cg_tokens := 0\\nvar sc_marked := 0\\nfor c in layer\\.get_children\\(\\):\\n\\tif not c\\.has_meta\\("unit_id"\\):\\n\\t\\tcontinue\\n\\tvar uid := str\\(c\\.get_meta\\("unit_id"\\)\\)\\n\\tif uid == "([A-Z0-9_\\-]+)":\\n\\t\\tcg_tokens \\+= 1\\n\\t\\tif bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\t\\tcg_marked \\+= 1\\n\\telif uid == "([A-Z0-9_\\-]+)" and bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\tsc_marked \\+= 1\\n(?:print\\([^\\n]*\\)\\n)?return cg_tokens == (\\d+) and cg_marked == (\\d+) and sc_marked == (\\d+)$`).exec(src);
     if (b) return { what: 'TokenLayer katah_readied_marker: one unit\'s tokens / badges, another\'s badges', map: 'token_badges', args: { op: 'katah_unit', unit: b[1], other: b[2], tokens: Number(b[3]), badges: Number(b[4]), otherBadges: Number(b[5]) } };
   }
+  // DeploymentController reads / confirm() during a Movement-phase reinforcement placement, and the Movement unit list's
+  // REINFORCEMENTS row selected by its metadata (AI3, harness.ts deployCtl / movementListSelect).
+  {
+    const body = src.replace(/^var main = tree\.current_scene\n(?:var H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+\.gd"\)\n)?/, '');
+    const op = DEPLOY_CTL_SCRIPTS[body];
+    if (op !== undefined) return { what: `deployment_controller ${op}`, map: 'deploy_ctl', args: { op } };
+    const sel = MOVEMENT_LIST_SELECT.exec(body);
+    if (sel) return { what: `MovementUnitList select ${sel[1]}`, map: 'movement_list_select', args: { unit_id: sel[1] } };
+  }
   // The FightPanel step's end button by its text ("End Pile In (Player N)" / "End Consolidation (Player N)", FightController).
   {
     const pb = PRESS_BUTTON_BY_TEXT.exec(src);
@@ -465,6 +484,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (NEUTRAL.has(s.act)) return r('neutral');
   if (ENGINE_ACTS.has(s.act)) return r('engine');
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
+  // A Movement-phase reinforcement placement (AI3): DeploymentController's board click and the UnitCard Confirm
+  // (harness.ts boardClick / unitCardConfirm; unsupported at run time outside such a placement).
+  if (s.act === 'click_board_at') return r('mapped', 'click_board_at (reinforcement placement)', 'board_click', { x: s.x, y: s.y, shift: !!s.shift });
+  if (s.act === 'click_node' && s.node === '/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton') return r('mapped', 'UnitCard ConfirmButton', 'unit_card_confirm');
   // MovementController's panel (Section3 mode radios + Confirm Movement Mode, Section4 End This Unit's Move), by text or path.
   {
     const MP = '/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/';
@@ -481,6 +504,7 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // Snap to Contact, Confirm Charge Moves (harness.ts chargePanel / chargeConfirm).
   {
     const CP = '/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/';
+    if (s.act === 'click_item_list' && s.node === '/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section1_UnitList/MovementUnitList' && !s.empty && !s.ctrl) return r('mapped', 'MovementUnitList row', 'movement_list_select', { index: s.index });
     if (s.act === 'click_item_list' && s.node === `${CP}ChargeUnitSelector` && !s.empty) return r('mapped', 'ChargeUnitSelector row', 'charge_panel', { op: 'unit_row', index: s.index });
     if (s.act === 'click_item_list' && s.node === `${CP}ChargeTargetList` && !s.empty) return r('mapped', 'ChargeTargetList row', 'charge_panel', { op: 'target_row', index: s.index, ctrl: !!s.ctrl });
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/DeclareChargeButton`) return r('mapped', 'DeclareChargeButton', 'charge_panel', { op: 'declare' });

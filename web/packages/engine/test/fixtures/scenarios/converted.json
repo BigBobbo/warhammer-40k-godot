@@ -21944,14 +21944,39 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 11,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 34,
+    "act": "click_if_visible",
+    "why": "/root/FireOverwatchDialog/Content/Buttons/DeclineButton: no engine effect"
    }
   ],
   "steps": [
@@ -22001,13 +22026,175 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 8
+   },
+   {
+    "act": "movement_list_select",
+    "_i": 9,
+    "unit_id": "U_ALLARUS_CUSTODIANS_A",
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "unit_selected_to_ingress",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 13
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 14,
+    "op": "not_placing",
+    "equals": true
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 18,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ac_dread_host_golden_light_of_the_moiraides/Buttons/Use_faction_ac_dread_host_golden_light_of_the_moiraides_U_ALLARUS_CUSTODIANS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 19
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -2,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.flag(\"U_ALLARUS_CUSTODIANS_A\", \"cus11e_golden_light\")",
+    "equals": true,
+    "_i": 21
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 23,
+    "op": "placing_reinf",
+    "equals": true
+   },
+   {
+    "act": "board_click",
+    "_i": 24,
+    "x": 240,
+    "y": 2280,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 25
+   },
+   {
+    "act": "board_click",
+    "_i": 26,
+    "x": 320,
+    "y": 2280,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 27
+   },
+   {
+    "act": "board_click",
+    "_i": 28,
+    "x": 400,
+    "y": 2280,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 29
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 30,
+    "op": "placed_count",
+    "equals": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 31,
+    "op": "confirm",
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.tag_prompts()",
+    "_i": 33
+   },
+   {
+    "act": "keep_roll",
+    "_i": 35,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.settle()",
+    "comment": "belt-and-braces: nothing else left waiting",
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn int(H.unit(\"U_ALLARUS_CUSTODIANS_A\").status) != int(GameState.UnitStatus.IN_RESERVES)",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "",
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.hit_fx(\"U_NOBZ_A\", \"U_ALLARUS_CUSTODIANS_A\", false).minus",
+    "comment": "-1 to hit for attacks that target it",
+    "equals": true,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn StratagemManager.get_fire_overwatch_eligible_units(2, \"U_ALLARUS_CUSTODIANS_A\", GameState.state).is_empty()",
+    "comment": "no snap shooting at it",
+    "equals": true,
+    "_i": 41
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_gravimetric_grenade",
@@ -31253,7 +31440,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 16,
   "asserts": 3,
   "dropped": [
    {
@@ -31270,6 +31457,21 @@
     "index": 8,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches tree, is_instance_valid)"
    }
   ],
   "steps": [
@@ -31301,12 +31503,77 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 5
+   },
+   {
+    "act": "movement_list_select",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section1_UnitList/MovementUnitList",
+    "index": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 11,
+    "op": "is_placing",
+    "equals": true
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 12,
+    "op": "is_reinforcement_mode",
+    "equals": true
+   },
+   {
+    "act": "board_click",
+    "_i": 17,
+    "x": 700,
+    "y": 1200,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.2,
+    "_i": 18
+   },
+   {
+    "act": "board_click",
+    "_i": 19,
+    "x": 780,
+    "y": 1200,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.2,
+    "_i": 20
+   },
+   {
+    "act": "board_click",
+    "_i": 21,
+    "x": 740,
+    "y": 1130,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 23,
+    "op": "placed_count",
+    "equals": 3
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "click_item_list",
-   "why": "click_item_list"
+   "index": 24,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -69171,9 +69438,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 19,
+  "asserts": 7,
   "dropped": [
    {
     "index": 7,
@@ -69184,6 +69451,11 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -69231,13 +69503,73 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 8
+   },
+   {
+    "act": "movement_list_select",
+    "_i": 10,
+    "node": "/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section1_UnitList/MovementUnitList",
+    "index": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 11
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 12,
+    "op": "is_reinforcement_mode",
+    "equals": true
+   },
+   {
+    "act": "board_click",
+    "_i": 13,
+    "x": 150,
+    "y": 640,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 14
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 15,
+    "op": "placed_count",
+    "equals": 1
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 17,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 18
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WAZBOM_BLASTAJET_A.status",
+    "equals": 2,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "\"%s %s %s\" % [str(GameState.get_unit(\"U_DAKKAJET_A\").flags.get(\"ork11e_riled_up\", false)), str(GameState.get_unit(\"U_DEFFKOPTAS_A\").flags.get(\"ork11e_riled_up\", false)), str(GameState.get_unit(\"U_BOYZ_C\").flags.get(\"ork11e_riled_up\", false))]",
+    "equals": "true true false",
+    "comment": "the Dakkajet (AIRCRAFT) and the Deffkoptas within 6\" of the arrived Wazbom are riled up; the Boyz are not (not AIRCRAFT/DEFFKOPTAS, and too far)",
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "str(GameState.get_unit(\"U_WAZBOM_BLASTAJET_A\").flags.get(\"ork11e_riled_up\", false))",
+    "equals": "false",
+    "comment": "the Flyboss itself is not riled up by its own enhancement",
+    "_i": 21
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "click_item_list",
-   "why": "click_item_list"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_follow_me_ladz",
@@ -69435,9 +69767,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 19,
+  "asserts": 6,
   "dropped": [
    {
     "index": 7,
@@ -69458,6 +69790,11 @@
     "index": 11,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 25,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -69505,13 +69842,71 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 8
+   },
+   {
+    "act": "movement_list_select",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section1_UnitList/MovementUnitList",
+    "index": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 14
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 15,
+    "op": "is_placing",
+    "equals": true
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 16,
+    "op": "is_reinforcement_mode",
+    "equals": true
+   },
+   {
+    "act": "board_click",
+    "_i": 17,
+    "x": 880,
+    "y": 112,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 18
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 19,
+    "op": "placed_count",
+    "equals": 1
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 22
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DAKKAJET_A.status",
+    "equals": 2,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BURNA_BOMMER_A.status",
+    "equals": 7,
+    "_i": 24
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "click_item_list",
-   "why": "click_item_list"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_kaptins_hat",
@@ -91404,7 +91799,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 9,
+  "keptSteps": 16,
   "asserts": 7,
   "dropped": [
    {
@@ -91414,6 +91809,21 @@
    },
    {
     "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 22,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
    }
@@ -91484,12 +91894,53 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 9
+   },
+   {
+    "act": "movement_list_select",
+    "_i": 11,
+    "node": "/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section1_UnitList/MovementUnitList",
+    "index": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 13,
+    "op": "is_reinforcement_mode",
+    "equals": true
+   },
+   {
+    "act": "board_click",
+    "_i": 16,
+    "x": 880,
+    "y": 120,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 17
+   },
+   {
+    "act": "board_click",
+    "_i": 20,
+    "x": 880,
+    "y": 2280,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 21
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "click_item_list",
-   "why": "click_item_list"
+   "index": 24,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
