@@ -35,6 +35,7 @@ import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
+import { setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
@@ -110,7 +111,7 @@ export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
  * dispatches on its Confirm.
  */
 export interface BoardMoveSpec {
-  kind: 'pile_in' | 'consolidate' | 'disembark' | 'sweeping_advance' | 'acrobatic_escape';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'sweeping_advance' | 'acrobatic_escape';
   unitId: string;
   player: number;
   maxInches?: number;
@@ -127,9 +128,13 @@ const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_adv
   SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
   ACROBATIC_ESCAPE: { decline: 'DECLINE_ACROBATIC_ESCAPE', kind: 'acrobatic_escape', title: 'ACROBATIC ESCAPE' },
 };
+/** ShootingController's "instead of shooting" buttons (Perform Action, Start Action, Burn Objective). */
+const INSTEAD_OF_SHOOTING = new Set(['PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 /** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
 const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
 const IN_RESERVES = 7;
+/** Host-requested moves set up by pointer placement (the formation follows the pointer; a click places it): disembark, a reserves set-up (ui-kit 'reinforcement': Rapid Ingress). */
+const placedKind = (kind: BoardMoveSpec['kind'] | undefined): boolean => kind === 'disembark' || kind === 'reinforcement';
 const DEPLOYMENT = 1;
 
 interface Drag {
@@ -181,6 +186,11 @@ export class BoardUI {
   error = '';
   /** DEPLOYMENT: the unit being placed (its formation follows the pointer; a click deploys it). */
   placing = '';
+  /**
+   * Main._reinforcement_placement_type (P2-80): the rules a Deep Strike unit arriving from Strategic Reserves is set up
+   * with, chosen in DeepStrikePlacementDialog ('deep_strike' / 'strategic_reserves'); '' = the unit's own reserve_type.
+   */
+  placementType = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
   /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
@@ -355,7 +365,7 @@ export class BoardUI {
     return m.spec.validate(m.draft);
   }
 
-  /** Disembark: place the formation centred at (x, y). */
+  /** Disembark / reserves set-up ('reinforcement'): place the formation centred at (x, y). */
   draftPlace(x: number, y: number): { valid: boolean; errors: string[] } {
     const m = this.#move;
     if (!m) return { valid: false, errors: ['no board move requested'] };
@@ -376,7 +386,9 @@ export class BoardUI {
   }
 
   #placeDraft(x: number, y: number): BoardDraft {
-    const pos = formationPositions(this.state, this.#move!.spec.unitId, x, y);
+    const m = this.#move!;
+    // a reserves set-up: the arrival formation (along the edge for Strategic Reserves), as the board's own reserves placement
+    const pos = m.spec.kind === 'reinforcement' ? arrivalPositions(this.state, m.spec.unitId, x, y) : formationPositions(this.state, m.spec.unitId, x, y);
     return Object.fromEntries(pos.map((p, i) => [String(i), p]));
   }
 
@@ -392,6 +404,12 @@ export class BoardUI {
     const v = m.spec.validate(draft);
     const colour = v.valid ? '#1ea84a' : '#e01e1e';
     const parts: string[] = [];
+    // a reserves set-up (Main._begin_rapid_ingress_placement -> _show_deep_strike_exclusion): the no-go discs, as the board's own reserves placement
+    if (m.spec.kind === 'reinforcement') {
+      for (const b of reinforcementExclusionBubbles(this.state as never, m.spec.unitId)) {
+        parts.push(`<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`);
+      }
+    }
     for (const k of keys) {
       const sep = k.indexOf(':');
       const uid = sep < 0 ? m.spec.unitId : k.slice(0, sep);
@@ -417,8 +435,9 @@ export class BoardUI {
   // ------------------------------------------------------------------ deployment
 
   /** Start placing an undeployed unit (its formation follows the pointer). */
-  startPlacing(unitId: string): void {
+  startPlacing(unitId: string, placementType = ''): void {
     this.placing = unitId;
+    this.placementType = placementType;
     this.selected = unitId;
     this.#placeAt = null;
     this.error = '';
@@ -436,7 +455,28 @@ export class BoardUI {
   #placeAction(x: number, y: number): Dict {
     if (!this.placingReinforcement()) return deployAction(this.state, this.placing, x, y);
     const pos = arrivalPositions(this.state, this.placing, x, y);
-    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) }).action;
+    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() }).action;
+  }
+
+  /** The placement_type the arrival carries: the DeepStrikePlacementDialog choice, for a PLACE_REINFORCEMENT only (Main's Rapid Ingress set-up sends none). */
+  #placementTypeFor(): string | undefined {
+    if (!this.placementType || F.rapidIngressPending(this.state)?.unitId === this.placing) return undefined;
+    return this.#unitActions(this.placing).some((a) => a.type === 'PLACE_REINFORCEMENT') ? this.placementType : undefined;
+  }
+
+  /**
+   * Main._on_unit_selected (Main.gd:9873, P2-80): a unit in Strategic Reserves that has Deep Strike chooses which rules it
+   * arrives with (DeepStrikePlacementDialog) before it is set up.
+   */
+  deepStrikeChoice(unitId: string): boolean {
+    const u = this.state.units?.[unitId];
+    if (!u || (u.reserve_type ?? 'strategic_reserves') !== 'strategic_reserves') return false;
+    if (!this.#unitActions(unitId).some((a) => a.type === 'PLACE_REINFORCEMENT')) return false;
+    try {
+      return setupQueries.unitHasDeepStrike(this.session.ctx as never, this.state as never, unitId);
+    } catch {
+      return false;
+    }
   }
 
   /** The verdict for setting the placed unit up centred at (x, y) board px (a reserves arrival: the phase validator's own per-model errors). */
@@ -444,7 +484,7 @@ export class BoardUI {
     if (!this.placing) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
     if (this.placingReinforcement()) {
       const pos = arrivalPositions(this.state, this.placing, x, y);
-      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) });
+      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() });
       return { valid: p.valid, reason: p.errors.join('; '), failedAt: p.valid ? -1 : 0 };
     }
     return this.session.trial([deployAction(this.state, this.placing, x, y)]);
@@ -901,6 +941,7 @@ export class BoardUI {
    * the move waits for it.
    */
   routeStepUnit(unitId: string): boolean {
+    if (this.session.phase === F.Phase.MOVEMENT) return this.#beginOnSelect(unitId);
     if (this.session.phase !== F.Phase.FIGHT || this.#move) return false;
     const kind = this.#dragKind(unitId);
     if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
@@ -913,6 +954,26 @@ export class BoardUI {
     // only where the phase takes it (the 11e Pile In / Consolidate step): otherwise the move starts at once
     if (!this.session.validate(route as Dict).valid) return false;
     if (!this.run(route as Dict)) return false;
+    return F.pendingWindow(this.state) !== null;
+  }
+
+  /**
+   * MovementController._on_unit_selected (MovementController.gd:1323): selecting a unit with no move in progress sends
+   * BEGIN_NORMAL_MOVE at once, so a unit_selected_to_move window it opens (Custodes CALISTUS on a readied unit) is
+   * answered before the drag. The board folds BEGIN into the drag instead, which would pause on that window, so it
+   * sends BEGIN on selection only when BEGIN opens a window. true: a window is open, so the move waits for it.
+   */
+  #beginOnSelect(unitId: string): boolean {
+    if (this.#move || !unitId) return false;
+    const st = this.state;
+    if (F.pendingWindow(st)) return false;
+    if (F.movementReactiveMove(st) || F.activeMove(st, unitId) || st.units?.[unitId]?.embarked_in) return false;
+    if (this.#dragKind(unitId) !== 'move') return false;
+    if (this.session.seat && this.session.seat !== Number(st.units?.[unitId]?.owner ?? 0)) return false;
+    const begin: Dict = { type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId };
+    const t = this.session.trialState?.([begin]);
+    if (!t?.verdict.valid || !F.pendingWindow(t.state as Dict)) return false;
+    if (!this.run(begin)) return false;
     return F.pendingWindow(this.state) !== null;
   }
 
@@ -1463,7 +1524,7 @@ export class BoardUI {
     const st = this.state;
     const u = st.units?.[unitId];
     if (!u) return null;
-    if (this.#move) return this.#move.spec.kind !== 'disembark' && this.#move.spec.unitId === unitId ? 'draft' : null;
+    if (this.#move) return !placedKind(this.#move.spec.kind) && this.#move.spec.unitId === unitId ? 'draft' : null;
     const phase = this.session.phase;
     const acts = this.#unitActions(unitId);
     if (phase === F.Phase.MOVEMENT) {
@@ -1801,7 +1862,7 @@ export class BoardUI {
       return;
     }
     const d = this.#drag;
-    if (!d && this.#move?.spec.kind === 'disembark') {
+    if (!d && this.#move && placedKind(this.#move.spec.kind)) {
       const p = this.#point(e);
       if (!p) return;
       this.#move.live = this.#placeDraft(p.x, p.y);
@@ -1903,7 +1964,7 @@ export class BoardUI {
       if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
       return;
     }
-    if (this.#move?.spec.kind === 'disembark' && p && !d) {
+    if (placedKind(this.#move?.spec.kind) && p && !d) {
       this.draftPlace(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
     }
@@ -2036,7 +2097,7 @@ export class BoardUI {
         this.opts.onChange?.();
       }
     }
-    else if (ui === 'place') this.startPlacing(String(t.dataset.unit));
+    else if (ui === 'place') this.startPlacing(String(t.dataset.unit), t.dataset.placement ?? '');
     else if (ui === 'cancel-place') {
       this.placing = '';
       this.#placeAt = null;
@@ -2914,6 +2975,13 @@ export class BoardUI {
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
       if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : 'consolidate'} (validated live by the engine).</div>`);
+      // SHOOTING: a unit that cannot be selected to shoot (no ranged weapon / no target: no SELECT_SHOOTER) but that the
+      // engine offers an action instead (PERFORM_SECONDARY_ACTION, START_ACTION, BURN_OBJECTIVE) gets the shooter's
+      // "Instead of shooting" buttons too. Godot shows them for the active shooter only, so a unit it cannot select never
+      // gets them (only its AI performs those); the board lets the player do what the engine offers.
+      const selActs = this.#unitActions(this.selected);
+      const insteadOnly = av.phase === F.Phase.SHOOTING && !stagePause && F.activeShooter(st) !== this.selected && !w
+        && !selActs.some((a) => a.type === 'SELECT_SHOOTER') && selActs.some((a) => INSTEAD_OF_SHOOTING.has(String(a.type)));
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
@@ -2921,7 +2989,7 @@ export class BoardUI {
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
-      }
+      } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
       if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
@@ -3003,10 +3071,17 @@ export class BoardUI {
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
       if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {
         const ri = this.#unitActions(this.selected).some((a) => a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT');
-        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : ''}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`}</div>`);
+        const ds = !ri && this.deepStrikeChoice(this.selected);
+        const pt = this.placing === this.selected ? this.#placementTypeFor() ?? '' : '';
+        const how = pt === 'deep_strike' ? ' (Deep Strike)' : pt === 'strategic_reserves' ? ' (Strategic Reserves: wholly within 6" of a battlefield edge)' : '';
+        // DeepStrikePlacementDialog: "This unit has Deep Strike and was placed in Strategic Reserves. Choose which placement rules to use"
+        const start = ds
+          ? `<span class="hint">Deep Strike unit in Strategic Reserves — choose which placement rules to use:</span> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="deep_strike" id="place-deep-strike">Deep Strike (anywhere more than 8" from enemies)</button> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="strategic_reserves" id="place-strategic-reserves">Strategic Reserves (within 6" of board edge)</button>`
+          : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`;
+        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : start}</div>`);
       }
       // the unit's own actions
-      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)));
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
