@@ -69439,7 +69439,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 19,
+  "keptSteps": 20,
   "asserts": 7,
   "dropped": [
    {
@@ -69451,11 +69451,6 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 22,
-    "act": "execute_script",
-    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -69568,6 +69563,19 @@
     "equals": "false",
     "comment": "the Flyboss itself is not riled up by its own enhancement",
     "_i": 21
+   },
+   {
+    "act": "event_log_count",
+    "_i": 22,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Flyboss",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
    }
   ]
  },
@@ -69768,7 +69776,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 19,
+  "keptSteps": 20,
   "asserts": 6,
   "dropped": [
    {
@@ -69790,11 +69798,6 @@
     "index": 11,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 25,
-    "act": "execute_script",
-    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -69905,6 +69908,19 @@
     "path": "units.U_BURNA_BOMMER_A.status",
     "equals": 7,
     "_i": 24
+   },
+   {
+    "act": "event_log_count",
+    "_i": 25,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "arrived from Reserves",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
    }
   ]
  },
