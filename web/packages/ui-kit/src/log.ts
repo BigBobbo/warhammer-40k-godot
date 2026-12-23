@@ -50,7 +50,8 @@ function stratagemUseText(ctx: EngineContext, state: State, ev: Dict, a: Action,
 /**
  * A LogEntry from a dispatch result (src/core/pipeline.ts DispatchResult) and the state it ran on. With
  * `opts.ctx`, a stratagem use (its stratagem_used event) reads as Godot's Game Log line, naming the card;
- * `opts.before` (the state before the dispatch) gives the CP actually spent.
+ * `opts.before` (the state before the dispatch) gives the CP actually spent. The step's game_log events (free
+ * abilities, codex rules: Godot's GameEventLog player entries) follow it.
  */
 export function logEntryFromDispatch(seq: number, state: State, result: { success: boolean; phase: number; action?: Action; result?: Dict; events?: readonly unknown[] }, fallback?: Action, opts: { ctx?: EngineContext; before?: State } = {}): LogEntry | null {
   if (!result.success) return null;
@@ -58,7 +59,10 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
   const r: Dict = isDict(result.result) ? result.result : {};
   const used = opts.ctx !== undefined ? ((result.events ?? []) as Dict[]).filter((e) => isDict(e) && e.type === 'stratagem_used') : [];
   const usedText = used.map((e) => stratagemUseText(opts.ctx!, state, e, a, opts.before)).filter((t) => t !== '').join(' · ');
-  const text = usedText || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
+  // The step's own Game Log lines (GameEventLog.add_player_entry in Godot; the engine's game_log events): a free
+  // ability's use ("Vengeful Surge (once per battle): … makes a surge move …"), a codex rule's outcome, …
+  const lines = gameLogLines(result.events);
+  const text = [usedText, ...lines].filter((t) => t !== '').join(' · ') || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
   const dice = Array.isArray(r.dice) ? (r.dice as Dict[]) : undefined;
   return {
     seq,
@@ -70,6 +74,13 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
     actorUnitId: String(a.actor_unit_id ?? a.unit_id ?? '') || undefined,
     dice: dice && dice.length > 0 ? dice : undefined,
   };
+}
+
+/** The Game Log lines a dispatch emitted (core gameLog: {type: 'game_log', player, text}), in order, without repeats. */
+export function gameLogLines(events: readonly unknown[] | undefined): string[] {
+  const out: string[] = [];
+  for (const e of events ?? []) if (isDict(e) && e.type === 'game_log' && typeof e.text === 'string' && e.text !== '' && !out.includes(e.text)) out.push(e.text);
+  return out;
 }
 
 /** A LogEntry from a recorded bundle action ({action, battle_round, phase, ...}). */

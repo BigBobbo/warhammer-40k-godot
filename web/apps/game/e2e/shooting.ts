@@ -346,7 +346,8 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         const v2 = await view(page);
         const cp1 = v2?.cp[who] ?? cp0;
         const badge = await page.evaluate(() => [...document.querySelectorAll('[data-uk-cp]')].map((e) => e.getAttribute('data-uk-cp')).join(','));
-        const logged = new RegExp(esc(fresh.name), 'i').test(v2?.logText ?? '');
+        // the card's name as the log line says it (an ability card's legend adds " · Ability" / " · FREE")
+        const logged = new RegExp(esc(fresh.name.split(' · ')[0]), 'i').test(v2?.logText ?? '');
         const use: CardUse = { card: fresh.name, id: fresh.id, player: who, window: where, cp: [cp0, cp1], logged, unit };
         run.used.push(use);
         await shot(`used-${fresh.name}`);
@@ -561,6 +562,19 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     await page.waitForTimeout(250);
   }
   await shot('done');
+  // the Game Log as the players read it (the HUD's Log tab): every card / ability named
+  for (const pg of on ? on.pages : [page]) {
+    page = pg;
+    const tab = pg.locator('button[data-uk-hud-tab="log"]').first();
+    if (await tab.isVisible().catch(() => false)) {
+      await tab.click().catch(() => undefined);
+      await pg.waitForTimeout(300);
+      // the newest entries in view (the last card / ability uses of the phase)
+      await pg.evaluate(() => { const es = document.querySelectorAll('.uk-log .uk-log-entry'); (es[Math.max(0, es.length - 6)] as HTMLElement | undefined)?.scrollIntoView({ block: 'start' }); });
+      await pg.waitForTimeout(200);
+      await shot('game-log');
+    }
+  }
   return run;
 }
 
