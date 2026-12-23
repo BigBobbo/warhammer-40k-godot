@@ -29,7 +29,7 @@ import { windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { windowEventsFlush } from '../../engine/windows/events.ts';
 import { executeGenericWindowFollowup } from '../../engine/windows/followups.ts';
-import { windowError } from '../../engine/windows/queue.ts';
+import { WINDOW_ACTION_TYPES, windowError } from '../../engine/windows/queue.ts';
 import { executeFightFollowup, fightMoveAction, fightMoveGate } from './codex-sites.ts';
 import { onPhaseEnd as uamPhaseEnd } from '../../abilities/unit.ts';
 import { onPhaseEnd as stratPhaseEnd } from '../../stratagems/effects.ts';
@@ -389,8 +389,25 @@ const inner: PhaseHandler = {
  * wrapper. `availableActions` is FightPhase.get_available_actions (the AI driver's duck-type);
  * `afkPlayer` / `timeoutAction` are the turn timer's (NetworkManager).
  */
+const windowed = withStratagemWindows(inner, SPEC);
+
 export const fightPhase: PhaseHandler & { availableActions: typeof fightAvailableActionsFor; afkPlayer: typeof fightAfkPlayer; timeoutAction: typeof fightTimeoutAction } = {
-  ...withStratagemWindows(inner, SPEC),
+  ...windowed,
+  /**
+   * FightPhase.execute_action runs its kill scan on EVERY successful result (FightPhase.gd:377-381),
+   * window answers included: a USE / DECLINE_WINDOW_STRATAGEM whose resumed attack destroys a unit gets
+   * its Deadly Demise, kill credit and secondary reports like any fight action. The window wrapper
+   * never calls inner.process for those, so the result's changes (BasePhase's window result: the USE's
+   * diffs and the resumed flow's) are kept here for afterAction.
+   */
+  process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
+    const mark = tx.batches.length;
+    const r = windowed.process(ctx, state, action, tx);
+    if (r.success && WINDOW_ACTION_TYPES.includes(String(action.type ?? ''))) {
+      pendingKillScan.set(tx, tx.batches.slice(mark).filter((b) => b.source === 'result').flatMap((b) => b.changes));
+    }
+    return r;
+  },
   afterAction: inner.afterAction,
   availableActions: fightAvailableActionsFor,
   // @w40k/net TurnTimer duck-types (NetworkManager FIGHT branches): pure queries.
