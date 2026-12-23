@@ -1,0 +1,6 @@
+{
+  "summary": "Board: the defending player gets the Roll saves button",
+  "changes": [
+    "Two-player games on one screen or over the network: when your unit has to take saves (in combat or when shot), the Roll saves button now shows for you, the defender, instead of for the attacking player"
+  ]
+}

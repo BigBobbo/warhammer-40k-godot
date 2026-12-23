@@ -647,6 +647,17 @@ export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId
 /** FIGHT actions that carry neither a player nor a unit but belong to the active fighter's owner (the room's FIGHTER_OWNED_ACTIONS). */
 const FIGHTER_OWNED_ACTIONS = ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION', 'ASSIGN_ATTACKS_UI', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'];
 
+/** The saves actions that name neither a player nor a unit: the shooting / melee defender's. */
+const SAVE_ACTIONS = new Set(['APPLY_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES']);
+
+/** The player who rolls the pending saves (SHOOTING pending_save_data / FIGHT pending_melee_save_data): the owner of the first batch's target; 0 = none. */
+export function pendingSavesDefender(state: Dict): number {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  const target = Array.isArray(pending) && pending.length > 0 ? String(pending[0]?.target_unit_id ?? '') : '';
+  return target !== '' && state.units?.[target] ? Number(state.units[target].owner ?? 0) : 0;
+}
+
 export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
   if (seat === undefined || seat === 0) return [...actions];
   const units = state.units ?? {};
@@ -660,6 +671,7 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
   const assignment = revealing ? ((staged.assignments ?? []) as Dict[])[Number(staged.current_index ?? 0)] : undefined;
   const target = String(assignment?.target ?? assignment?.target_unit_id ?? assignment?.target_id ?? '');
   const defender = target !== '' && units[target] ? Number(units[target].owner) : 0;
+  const saveDefender = pendingSavesDefender(state);
   return actions.filter((a) => {
     // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
     if (a.player !== undefined && a.player !== null && a.player !== '') return Number(a.player) === seat;
@@ -669,6 +681,9 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
     // the staged reveal (hits / wounds shown before the next step): the fighter's owner or the defender continues
     // (the room's stagedRevealDefender: an AI attacker's reveal waits on the human defender)
     if (revealing && (t === 'CONTINUE_TO_WOUNDS' || t === 'CONTINUE_TO_SAVES')) return seat === fighterOwner || seat === defender || (fighterOwner === 0 && defender === 0);
+    // the saves (no player, no unit): the defender's (the owner of the unit the pending saves are for; Y6's hot-seat
+    // fight e2e: APPLY_MELEE_SAVES went to the active player, so the defender's screen offered nothing)
+    if (SAVE_ACTIONS.has(t) && saveDefender !== 0) return seat === saveDefender;
     // the active fighter's own steps go to its owner
     if (fighterOwner !== 0 && FIGHTER_OWNED_ACTIONS.includes(t)) return seat === fighterOwner;
     // phase-level (END_SHOOTING, ...): the active player's
