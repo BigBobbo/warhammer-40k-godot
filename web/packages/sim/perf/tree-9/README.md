@@ -62,3 +62,31 @@ Every run's second pass with the same seed gives the identical table. The gain i
 | L6 clones | 4.0% | 3.5% |
 
 L6 (clones) is back to its 8.x level on ironhands: 3.5%, against 6.1% on cp11. The SM `use` hooks' whole-state `structuredClone` copies are gone in cp12 (Z5 9dd9d7b7c).
+
+## Tree 9.2 = tree 9 + AI3 dcae54be0 + AI2 64d98c182
+
+Tree **b4264db4** (`perf-tree-9.2.sh`, verified from a clean worktree). It adds:
+- AI3 dcae54be0: the AI context's `modelGapToObjectiveRangePx` is the engine missions' cached one.
+- AI2 64d98c182: `attachedUnitTargetId` from a per-state reverse index.
+
+**Exactness:**
+- `bench --check` is identical vs cp12 on both roots, in normal and freeze mode, with `W40K_ATTACH_INDEX_CHECK=1` (index vs scan).
+- Mid-game: 9.2 in Node (index check on) replays tree 9's browser run 600/600 identically.
+
+**Mid-game (g20 R2 · P1 · MOVEMENT → end of R2, 3 × 200, W = 4, browser), A/B interleaved ×2.** The host was slower again than for the tree 9 table above.
+
+| tree | run 1 | run 2 |
+|---|---|---|
+| tree 9 | 129.2 s | 131.3 s |
+| tree 9.2 | 128.3 s | 116.6 s (≈ −5%, noisy) |
+
+**Mid-game lever shares on 9.2** (12 play-outs, single core, 1223 ms per play-out):
+
+| lever | share | top items |
+|---|---|---|
+| L4a AI movement | 28.6% | `decideReservesArrival` 19.4% inclusive; ai/util.ts obstacle grid / collides / resolveFormationCollisions ≈ 5.4% self; gd.get 2.3%; getOmniScramblerPositionsFromSnapshot 0.6% |
+| L4b AI other | 11.7% | gd.get 0.9%; spread |
+| L1 LOS | 11.5% | `segmentTruthyHitsPolygonEdgePx` 3.0% self; pieceLinesMayHit 0.5% |
+| L16 engine tail | 10.8% | flat: top 0.26% (evSnapshot, phaseNoModelOverlaps, pipeline) |
+| L5 availableActions | 7.0% | |
+| L7 GC | 5.1% | |
