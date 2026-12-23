@@ -1,7 +1,8 @@
 // The app's data, loaded once and cached by the service worker: the engine tables
 // (ctx.data), the army tables + the 40k/armies lists for new games, the AI data, and the
 // bundled latest releases (What's New). Vite turns each URL into a hashed asset.
-import { engineDataFromJson, stampTokenLoadouts } from '@w40k/engine/engine-context';
+import { stampTokenLoadouts } from '@w40k/engine/engine-context';
+import { AI_DATA_URL, loadEngineTables } from './engine-data.ts';
 import { aiDataFrom } from '@w40k/ai';
 import type { AiData } from '@w40k/ai';
 import type { SetupTables } from '@w40k/board/setup';
@@ -10,19 +11,6 @@ import type { Release } from '../core/whats-new.ts';
 
 type Dict = { [key: string]: unknown };
 
-const DATA_URLS: { [file: string]: string } = {
-  'leaders-pairings.json': new URL('../../../../packages/engine/src/data/generated/leaders-pairings.json', import.meta.url).href,
-  'terrain-layouts.json': new URL('../../../../packages/engine/src/data/generated/terrain-layouts.json', import.meta.url).href,
-  'zones-deployment.json': new URL('../../../../packages/engine/src/data/generated/zones-deployment.json', import.meta.url).href,
-  'stratagems-faction.json': new URL('../../../../packages/engine/src/data/generated/stratagems-faction.json', import.meta.url).href,
-  'stratagems-core.json': new URL('../../../../packages/engine/src/data/generated/stratagems-core.json', import.meta.url).href,
-  'abilities-tables.json': new URL('../../../../packages/engine/src/data/generated/abilities-tables.json', import.meta.url).href,
-  'missions-cards.json': new URL('../../../../packages/engine/src/data/generated/missions-cards.json', import.meta.url).href,
-  'loadout-index.json': new URL('../../../../packages/engine/src/data/generated/loadout-index.json', import.meta.url).href,
-  'loadout-legacy-weapons.json': new URL('../../../../packages/engine/src/data/generated/loadout-legacy-weapons.json', import.meta.url).href,
-};
-const ARMY_TABLES_URL = new URL('../../../../packages/engine/src/data/generated/army-40kdc.json', import.meta.url).href;
-const AI_DATA_URL = new URL('../../../../packages/ai/src/data/generated/ai-data.json', import.meta.url).href;
 const ARMY_URLS = import.meta.glob('../../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 
 export const RELEASES: Release[] = releases as Release[];
@@ -49,13 +37,7 @@ let aiP: Promise<AiData> | null = null;
 
 /** The engine + army tables (once). */
 export function loadTables(): Promise<SetupTables> {
-  tablesP ??= (async () => {
-    const [entries, army] = await Promise.all([
-      Promise.all(Object.entries(DATA_URLS).map(async ([f, u]) => [f, await (await fetch(u)).json()] as const)),
-      fetch(ARMY_TABLES_URL).then((r) => r.json()),
-    ]);
-    return { ...engineDataFromJson(Object.fromEntries(entries) as never), armyTables: army } as SetupTables;
-  })();
+  tablesP ??= loadEngineTables().then((t) => t as unknown as SetupTables);
   return tablesP;
 }
 

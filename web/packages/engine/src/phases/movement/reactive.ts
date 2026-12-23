@@ -24,7 +24,7 @@ const CODEX = '3 Codex: Orks (Z1/Z2)';
 /** MovementPhase._check_fire_overwatch_opportunity: no per-move offer at 11e (15.08). Returns triggered. */
 export function checkFireOverwatchOpportunity(m: MCtx, unitId: string, trigger: string): boolean {
   const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
-  logPhase(m, `[11e 15.08] no per-move Fire Overwatch offer (${name}, ${trigger}) — it is offered at the end of the opponent's Movement phase`);
+  logPhase(m, () => `[11e 15.08] no per-move Fire Overwatch offer (${name}, ${trigger}) — it is offered at the end of the opponent's Movement phase`);
   return false;
 }
 

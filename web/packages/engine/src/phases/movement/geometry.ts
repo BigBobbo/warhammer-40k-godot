@@ -15,7 +15,7 @@ import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
 import type { GeomModel } from '../../geometry/bases.ts';
-import { canMoveThrough11e, movementTerrainPenalty } from '../../geometry/terrain.ts';
+import { canMoveThrough11e, isStableTerrain, movementTerrainPenalty } from '../../geometry/terrain.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
@@ -247,9 +247,43 @@ function canUnitMoveThroughTerrain(keywords: readonly unknown[], piece: TerrainP
   return keywords.some((k) => Object.prototype.hasOwnProperty.call(cm, String(k)) && truthy(cm[String(k)]));
 }
 
+/**
+ * Per stable terrain array (geometry isStableTerrain: frozen, never written; the pipeline state's
+ * terrainFeaturesMemo registers it): answers of the pure terrain functions below, keyed by their
+ * remaining inputs (px end points, keywords). A STAGE_MODEL_MOVE validates and then processes the
+ * same model path, so most process-side calls are hits. Other arrays are computed per call.
+ */
+const PURE_MEMO = new WeakMap<readonly TerrainPiece[], Map<string, number>>();
+const PURE_MEMO_CAP = 100000;
+function pureMemo(features: readonly TerrainPiece[]): Map<string, number> | undefined {
+  if (!isStableTerrain(features)) return undefined;
+  let t = PURE_MEMO.get(features);
+  if (t === undefined || t.size >= PURE_MEMO_CAP) {
+    t = new Map();
+    PURE_MEMO.set(features, t);
+  }
+  return t;
+}
+const kwKey = (kw: readonly unknown[]): string => JSON.stringify(kw.map(String));
+/** A number as a key: String() round-trips every double except -0, kept apart. */
+const nk = (x: number): string => (Object.is(x, -0) ? '-0' : String(x));
+const ptsKey = (tag: string, from: V, to: V): string => `${tag}\u0002${nk(from.x)}\u0002${nk(from.y)}\u0002${nk(to.x)}\u0002${nk(to.y)}`;
+
 /** MovementPhase._get_vertical_climb_cost (T-103). */
 export function verticalClimbCost(state: State, from: V, to: V, unitId = ''): number {
   const features = terrainFeaturesMemo(state);
+  const memo = pureMemo(features);
+  if (memo === undefined) return verticalClimbCostOn(features, state, from, to, unitId);
+  // The unit enters only through its keywords (canUnitMoveThroughTerrain), and only with an id.
+  const key = `${ptsKey('v', from, to)}\u0002${unitId === '' ? '-' : kwKey(keywordsOf(getUnit(state, unitId)))}`;
+  const hit = memo.get(key);
+  if (hit !== undefined) return hit;
+  const v = verticalClimbCostOn(features, state, from, to, unitId);
+  memo.set(key, v);
+  return v;
+}
+
+function verticalClimbCostOn(features: readonly TerrainPiece[], state: State, from: V, to: V, unitId: string): number {
   const fromT = terrainAt(from, features);
   const toT = terrainAt(to, features);
   if (unitId !== '' && toT !== null) {
@@ -261,13 +295,25 @@ export function verticalClimbCost(state: State, from: V, to: V, unitId = ''): nu
   return toH - fromH;
 }
 
+/** movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, features), kept per stable terrain (pureMemo). */
+function groundPenalty(from: V, to: V, kw: readonly string[], features: readonly TerrainPiece[]): number {
+  const memo = pureMemo(features);
+  if (memo === undefined) return movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, features);
+  const key = `${ptsKey('g', from, to)}\u0002${kwKey(kw)}`;
+  const hit = memo.get(key);
+  if (hit !== undefined) return hit;
+  const v = movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, features);
+  memo.set(key, v);
+  return v;
+}
+
 /** MovementPhase._get_movement_terrain_penalty(from, to, unit_id). */
 export function movementTerrainPenaltyMp(ctx: EngineContext, state: State, from: V, to: V, unitId: string, logIt = true): number {
   if (unitHasFly(state, unitId)) return 0.0;
   if (unitHasKustomShokkBox(state, unitId)) return 0.0;
   let penalty = 0.0;
   const kw = unitId !== '' ? keywordsOf(getUnit(state, unitId)).map(String) : [];
-  penalty += movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, terrainFeaturesMemo(state));
+  penalty += groundPenalty(from, to, kw, terrainFeaturesMemo(state));
   if (!ctx.codex.any('ignores_vertical_distance', { ctx, state }, unitId)) penalty += verticalClimbCost(state, from, to, unitId);
   if (logIt && penalty > 0.0) ctx.logger.info(`[7][INFO]   Terrain penalty: ${penalty.toFixed(1)}" (incl vertical, FLY=false)`);
   return penalty;

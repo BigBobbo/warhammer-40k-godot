@@ -76,6 +76,22 @@ export interface AiSeatOptions {
   localEffect: (s: State) => void;
   log?: (line: string) => void;
   debug?: boolean;
+  /** Think-time indicator: called when the seat starts / stops thinking or is paused. */
+  onStatus?: (s: AiSeatStatus) => void;
+  /** A clock in ms (performance.now). */
+  now?: () => number;
+}
+
+/** What the AI seat is doing (the topbar indicator). */
+export interface AiSeatStatus {
+  status: 'waiting' | 'thinking' | 'paused' | 'game_over';
+  /** Clock when the current thought started (thinking only). */
+  since: number | null;
+  /** The last finished thought: ms and steps that acted. */
+  lastThinkMs: number;
+  lastActions: number;
+  steps: number;
+  resyncs: number;
 }
 
 /** How long a seat waits on another seat before trying itself (deadlock guard; counted in `fallbacks`). */
@@ -94,6 +110,10 @@ export class AiSeat {
   #lastProgress = Date.now();
   #lastSeq = -1;
   readonly ring: string[] = [];
+  /** Paused (cancel): the seat takes no step until resume(). */
+  paused = false;
+  #status: AiSeatStatus = { status: 'waiting', since: null, lastThinkMs: 0, lastActions: 0, steps: 0, resyncs: 0 };
+  #streak = 0;
 
   constructor(o: AiSeatOptions) {
     this.o = o;
@@ -141,6 +161,40 @@ export class AiSeat {
     for (const f of w) f();
   }
 
+  #now(): number {
+    return this.o.now?.() ?? Date.now();
+  }
+
+  #set(patch: Partial<AiSeatStatus>): void {
+    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs };
+    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions;
+    this.#status = next;
+    if (changed) this.o.onStatus?.({ ...next });
+  }
+
+  get status(): AiSeatStatus {
+    return { ...this.#status };
+  }
+
+  /** Stop thinking after the current step (Pause); resume() continues. */
+  pause(): void {
+    this.paused = true;
+    this.#endThought('paused');
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.#set({ status: 'waiting' });
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  #endThought(status: AiSeatStatus['status']): void {
+    const since = this.#status.since;
+    this.#set({ status, since: null, lastThinkMs: since === null ? this.#status.lastThinkMs : this.#now() - since, lastActions: since === null ? this.#status.lastActions : this.#streak });
+    this.#streak = 0;
+  }
+
   gameEnded(): boolean {
     const s = this.o.client.state;
     return this.o.client.gameOver !== null || s?.meta?.game_ended === true;
@@ -161,6 +215,10 @@ export class AiSeat {
     // the room starts the game (START_GAME result): nothing to decide before it
     while (!this.stopped && (this.o.client.state === null || (!this.o.started && this.o.client.seq < 1))) await this.#next(500);
     while (!this.stopped && !this.gameEnded()) {
+      if (this.paused) {
+        await this.#next(500);
+        continue;
+      }
       if (this.replica.inFlight > 0) {
         await this.#next(1000);
         continue;
@@ -181,6 +239,7 @@ export class AiSeat {
         this.#lastProgress = Date.now();
       }
       let acted = false;
+      if (this.#status.status !== 'thinking') this.#set({ status: 'thinking', since: this.#now() });
       try {
         if (this.driver.deferred.length > 0) {
           this.driver.drainDeferred();
@@ -197,9 +256,15 @@ export class AiSeat {
         this.replica.resync();
       }
       this.steps += 1;
-      if (acted) await new Promise((r) => setTimeout(r, 0));
-      else await this.#next(500);
+      if (acted) {
+        this.#streak += 1;
+        await new Promise((r) => setTimeout(r, 0));
+      } else {
+        this.#endThought('waiting');
+        await this.#next(500);
+      }
     }
+    if (this.gameEnded()) this.#endThought('game_over');
   }
 
   stop(): void {
@@ -209,3 +274,79 @@ export class AiSeat {
 }
 
 export { startPhase };
+
+/** The page's handle on the AI seat in its Web Worker (ai-worker.ts). */
+export interface WorkerAiSeatOptions {
+  roomId: string;
+  seat: number;
+  token: string;
+  aiSeed: number;
+  inActionSeed: number;
+  humanSeats: number[];
+  started: boolean;
+  /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
+  toRoom: (msg: Dict) => void;
+  onStatus?: (s: AiSeatStatus) => void;
+  log?: (line: string) => void;
+  /** Tests / non-browser: the worker factory (default: the module worker ai-worker.ts). */
+  makeWorker?: () => Worker;
+}
+
+/**
+ * AiSeat off the main thread: the worker runs the seat's driver over its own NetClient; this
+ * bridges it to the room. Every ServerMessage the room sends the seat goes to onMessage().
+ */
+export class WorkerAiSeat {
+  readonly o: WorkerAiSeatOptions;
+  readonly worker: Worker;
+  status: AiSeatStatus = { status: 'waiting', since: null, lastThinkMs: 0, lastActions: 0, steps: 0, resyncs: 0 };
+  /** Wall clock (Date.now) when the current thought started, on the page's clock. */
+  thinkingSince: number | null = null;
+  stopped = false;
+
+  constructor(o: WorkerAiSeatOptions) {
+    this.o = o;
+    this.worker = o.makeWorker?.() ?? new Worker(new URL('./ai-worker.ts', import.meta.url), { type: 'module', name: `ai-seat-${o.seat}` });
+    this.worker.addEventListener('message', (ev: MessageEvent) => {
+      const m = ev.data as Dict;
+      if (this.stopped) return;
+      if (m.t === 'send') {
+        const msg = m.msg as Dict;
+        const t = String(msg?.t ?? '');
+        if (t === 'hello' || t === 'watch') return; // the page's client holds the seat's connection (as InProcessLink)
+        o.toRoom(msg);
+      } else if (m.t === 'status') {
+        const s = m.status as AiSeatStatus;
+        this.thinkingSince = s.status === 'thinking' ? (this.status.status === 'thinking' ? this.thinkingSince : Date.now()) : null;
+        this.status = s;
+        o.onStatus?.(s);
+      } else if (m.t === 'log') o.log?.(String(m.line));
+    });
+    this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started });
+  }
+
+  /** A ServerMessage the room sent the seat. */
+  onMessage(msg: ServerMessage): void {
+    if (!this.stopped) this.worker.postMessage({ t: 'msg', msg });
+  }
+
+  get paused(): boolean {
+    return this.status.status === 'paused';
+  }
+
+  pause(): void {
+    this.worker.postMessage({ t: 'pause' });
+  }
+
+  resume(): void {
+    this.worker.postMessage({ t: 'resume' });
+  }
+
+  stop(): void {
+    if (this.stopped) return;
+    this.worker.postMessage({ t: 'stop' });
+    this.stopped = true;
+    this.worker.terminate();
+  }
+}

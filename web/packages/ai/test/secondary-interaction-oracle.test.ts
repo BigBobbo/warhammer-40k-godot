@@ -20,3 +20,22 @@ test('when-drawn secondary interactions: the AI answers every draw of the record
   assert.ok(r.answers >= 64, `${r.answers} answers`);
   assert.equal(r.agree, r.answers);
 });
+
+// Y6's 2.1.0 cf games (engine test replay-scoring-entry-segments): without an AI 5 SCORING segments
+// stop at the draws the AI answers in Godot (g02 SCORING#3/#5/#6, g06 SCORING#1, g08 SCORING#1);
+// with the AI none stops there and every answer is Godot's. Segment-entry exactness is the engine
+// test's (Y6 measured 40/40 on claude/w40k-y6-fight ffd2cfb0); here only the AI's part is pinned.
+const REPLAY_DIR = new URL('../../engine/test/fixtures/replay/', import.meta.url).pathname;
+const cf = readdirSync(REPLAY_DIR).filter((f) => f.startsWith('cf_') && f.endsWith('.json.gz')).sort().map((f) => join(REPLAY_DIR, f));
+
+test('cf 2.1.0 SCORING segments: no when-drawn stop with the AI installed, every answer Godot\'s', () => {
+  assert.equal(cf.length, 4, cf.join(', '));
+  const r = runInteractionOracle(cf, [Phase.SCORING]);
+  assert.deepEqual(r.disagree, []);
+  assert.equal(r.aiInteractionStops, 0, r.notExact.filter((l) => l.includes('_on_secondary_requires_interaction')).join('\n'));
+  assert.ok(r.segments >= 40, `${r.segments} segments`);
+  assert.ok(r.answers >= 5, `${r.answers} answers`);
+  assert.equal(r.agree, r.answers);
+  const bare = runInteractionOracle(cf, [Phase.SCORING], false);
+  assert.equal(bare.aiInteractionStops, 5, 'without the AI the 5 draws stop the engine');
+});

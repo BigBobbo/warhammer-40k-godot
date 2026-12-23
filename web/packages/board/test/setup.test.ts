@@ -53,7 +53,7 @@ function drive(s: LiveSession): string[] {
     const dep = av.find((a) => a.type === 'DEPLOY_UNIT');
     // SCOUT (phase 4) lists BEGIN_/SKIP_SCOUT_MOVE per eligible unit (the Custodes list's
     // Witchseeker Squads have Scouts 7"); the driver declines each one.
-    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_|SKIP_SCOUT_MOVE|SKIP_REDEPLOY/.test(a.type));
+    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_|SKIP_SCOUT_MOVE/.test(a.type));
     if (act?.type === 'CONFIRM_FORMATIONS' && !s.trial([act]).valid) act = av.filter((a) => a.type === 'DESIGNATE_WARLORD').find((w) => s.trial([w, act!]).valid) ?? act;
     assert.ok(act, `stuck in phase ${s.phase}: ${av.map((a) => a.type).join()}`);
     const { description: _d, ...clean } = act!;
