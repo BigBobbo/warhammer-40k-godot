@@ -15,7 +15,9 @@ import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
 import { mountSecondaries } from './secondaries.ts';
-import { mountStratagems } from './stratagems.ts';
+import { PANEL_USE, mountStratagems } from './stratagems.ts';
+import { stratagemPanelNext, stratagemPanelRoute } from './stratagem-panel.ts';
+import type { StratagemPanelRoute } from './stratagem-panel.ts';
 import { mountUnitCard } from './unit-card.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice'] as const;
@@ -38,6 +40,8 @@ export interface Hud {
     prompt: ReturnType<typeof mountPrompt>;
   };
   update(model: UiModel): void;
+  /** A short notice over the board (Main._show_toast), gone after 3 s. */
+  notice(text: string): void;
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
   tab(name: HudTab): void;
@@ -66,7 +70,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="log"></div>
   <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="dice"></div>
 </aside>
-<div class="uk-hud-prompt"></div>`;
+<div class="uk-hud-prompt"></div>
+<div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
   host.appendChild(root);
   const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
   const boardMain = q('.uk-hud-board');
@@ -88,12 +93,36 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   // drawn-missions review's Continue) stays dismissed until its key changes.
   const dismissed = new Set<string>();
   let remounting = false;
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
   // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
   const skip = new Set<string>(opts.skipDialogs ?? []);
   const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null;
+  // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): a prompt chain, the use, or a toast.
+  const runPanel = (route: StratagemPanelRoute): void => {
+    if (route.kind === 'prompt') hud.prompt(route.request);
+    else if (route.kind === 'use') {
+      hud.prompt(null);
+      events.onAction?.(route.action);
+    } else {
+      hud.prompt(null);
+      hud.notice(route.text);
+    }
+  };
+  const panelEvents: UiEvents = {
+    ...events,
+    onAction(a) {
+      if (a.type === PANEL_USE) runPanel(stratagemPanelRoute(current.ctx, current.state, Number(a.player ?? current.viewer), String(a.stratagem_id ?? '')));
+      else events.onAction?.(a);
+    },
+  };
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
+      const next = stratagemPanelNext(a);
+      if (next !== null) {
+        runPanel(next);
+        return;
+      }
       if (a.type === '__UI_CANCEL__') {
         const key = panels.prompt.request()?.key;
         if (key !== undefined) dismissed.add(key);
@@ -114,7 +143,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     phaseBar: mountPhaseBar(q('.uk-hud-top'), model, barEvents),
     army: mountArmyStrip(q('.uk-hud-left'), model, events),
     unit: mountUnitCard(q('[data-uk-tabpane="unit"].uk-hud-pane'), model, events),
-    stratagems: mountStratagems(q('[data-uk-tabpane="stratagems"]'), model, events),
+    stratagems: mountStratagems(q('[data-uk-tabpane="stratagems"]'), model, panelEvents),
     secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
@@ -164,11 +193,24 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },
     setDraft: (d) => panels.prompt.setDraft(d),
+    notice(text) {
+      // Main._show_toast: a short-lived line over the board (events.onNotice for a host that shows its own).
+      const t = q('.uk-hud-toast');
+      t.textContent = text;
+      t.hidden = false;
+      if (toastTimer !== null) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.hidden = true;
+        toastTimer = null;
+      }, 3000);
+      events.onNotice?.(text);
+    },
     tab(name) {
       root.setAttribute('data-uk-tab-active', name);
       for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
     },
     destroy() {
+      if (toastTimer !== null) clearTimeout(toastTimer);
       win?.removeEventListener('resize', onResize);
       root.removeEventListener('click', onTab);
       for (const p of Object.values(panels)) p.destroy();
