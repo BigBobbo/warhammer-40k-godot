@@ -70,6 +70,20 @@ export function stagedRevealDefender(ctx: EngineContext, state: State): number {
   return attacker > 0 && defender > 0 && ctx.seats.isAi(attacker) && !ctx.seats.isAi(defender) ? defender : 0;
 }
 
+/**
+ * The owner of a reactive Normal move made in the opponent's Movement phase (MovementPhase._reactive_move_owner:
+ * SWIFT AS THE EAGLE, Krump and Run, Scatter! ... — set while the move is open, 0 once it is confirmed or reset),
+ * when that is not the active player, else 0. Godot's get_pending_stratagem_window_decider (:5910) names only
+ * the _ork11e_reactive_move follow-up and NetworkManager waits on the active player otherwise; Godot has no
+ * hot-seat cover, so this is the web room's own rule (Z3: SWIFT AS THE EAGLE left the cover on P1, whose screen
+ * said "Waiting for Player 2 to finish the move").
+ */
+export function reactiveMoveOwner(state: State): number {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return 0;
+  const owner = Math.trunc(Number((state.phase_state as Dict | undefined)?.movement?._reactive_move_owner ?? 0)) || 0;
+  return owner > 0 && owner !== Math.trunc(Number(state.meta?.active_player ?? 0)) ? owner : 0;
+}
+
 function activeFighterOwner(state: State): number {
   return unitOwner(state, String((state.phase_state as Dict | undefined)?.fight?.active_fighter_id ?? ''));
 }
@@ -121,6 +135,14 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
     const uid = String(a.unit_id ?? a.actor_unit_id ?? '');
     const owner = UNIT_OWNED_FIGHT_ACTIONS.has(type) ? (uid === '' ? -1 : unitOwner(state, uid)) : activeFighterOwner(state);
     if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
+  }
+  // Unit-coherency removal (end of turn): each seat removes models from its OWN units (Godot networked
+  // ScoringController filters _coherency_removal_pending by entry.player; the action is turn-exempt).
+  // A human owner's units are refused to the other seat; AI-owned units stay open, as for the fight.
+  if (type === 'REMOVE_MODEL_FOR_COHERENCY') {
+    const uid = String(a.unit_id ?? '');
+    const owner = uid === '' ? -1 : unitOwner(state, uid);
+    if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s unit`, action: a };
   }
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
   if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && (claimed === activeFighterOwner(state) || claimed === stagedRevealDefender(ctx, state))) return { valid: true, action: a };

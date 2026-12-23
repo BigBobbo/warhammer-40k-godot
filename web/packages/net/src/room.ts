@@ -36,8 +36,8 @@ import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
-import { stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
-import { asDecisionEvent, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
+import { reactiveMoveOwner, stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
+import { decisionEvents, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -226,7 +226,12 @@ export class Room {
     // A HUMAN seat's open decision goes first: its dialog is modal (Godot) and the AI's flow waits on it (g70 R5 #818:
     // P2's fight_phase_end window after its END_CONSOLIDATION, while the AI's attack_assignment from its SELECT_FIGHTER
     // in the Consolidate step (Y6-7) was still open — the AI waited for the window, the room for the AI).
-    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player)) ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
+    // ... and among the human ones, an open stratagem window first: while it is pending the engine refuses the other
+    // seats' answers ("Waiting for Player N to decide on a stratagem"), so it is the one that can move the game (Z4-13:
+    // P2's Beacon pick opened first, P1's phase_start window after it; the room waited on P2, whose every pick the engine
+    // refused). An open stratagem_window decision is always the pending window (its open predicate checks the decider).
+    const human = this.decisions.filter((d) => !this.ctx.seats.isAi(d.player));
+    const holding = human.find((d) => d.kind === 'stratagem_window') ?? human[0] ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
     if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];
@@ -235,6 +240,9 @@ export class Room {
     // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)
     const reveal = stagedRevealDefender(this.ctx, this.state);
     if (reveal > 0) return reveal;
+    // the opponent's reactive Normal move in this Movement phase (its owner moves the unit, then confirms)
+    const reactive = reactiveMoveOwner(this.state);
+    if (reactive > 0) return reactive;
     const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { afkPlayer?: (ctx: unknown, state: State) => number } | undefined;
     const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
     if (hook > 0) return hook;
@@ -397,6 +405,41 @@ export class Room {
 
   /** A message from a connected seat. */
   receive(player: number, msg: ClientMessage): void {
+    // A seat's message that arrives while the room is still handling one (an in-process seat answering a result
+    // synchronously from its broadcast: Z3's online e2e, the board's COMPLETE_UNIT_CHARGE follow-up of #9 handled
+    // before #9 reached the relay seat, which then saw #10 after #8 — a gap) waits until that one is done, so every
+    // seat receives the results in order.
+    if (this.busy > 0) {
+      this.inbox.push([player, msg]);
+      return;
+    }
+    this.busy += 1;
+    try {
+      this.handle(player, msg);
+    } finally {
+      this.busy -= 1;
+    }
+    this.drainInbox();
+  }
+
+  /** Messages queued by receive() while the room was busy, in arrival order. */
+  private readonly inbox: Array<[number, ClientMessage]> = [];
+  /** > 0 while a message or an action is being handled (receive / step). */
+  private busy = 0;
+
+  private drainInbox(): void {
+    while (this.busy === 0 && this.inbox.length > 0) {
+      const [p, m] = this.inbox.shift()!;
+      this.busy += 1;
+      try {
+        this.handle(p, m);
+      } finally {
+        this.busy -= 1;
+      }
+    }
+  }
+
+  private handle(player: number, msg: ClientMessage): void {
     if (!this.sinks.has(player)) return;
     switch (msg.t) {
       case 'action':
@@ -470,6 +513,19 @@ export class Room {
 
   /** One authoritative step: local effect, `run`, then the result (or a rollback and a rejection). */
   private step(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
+    // a direct submit (the turn timer, a host's own call) is busy too: a seat's synchronous reply waits for its end
+    this.busy += 1;
+    let out: SubmitOutcome;
+    try {
+      out = this.stepNow(action, by, run, ref);
+    } finally {
+      this.busy -= 1;
+    }
+    this.drainInbox();
+    return out;
+  }
+
+  private stepNow(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
     const type = String(action.type ?? '');
     // cloneValue, not structuredClone: a structured clone drops the Godot value classes, so a rejected
     // action restored terrain polygons (GodotPackedVector2Array) as plain {data} objects, which the
@@ -551,9 +607,7 @@ export class Room {
     });
     const opened: Decision[] = [];
     let n = 0;
-    for (const raw of r.events as Dict[]) {
-      const ev = asDecisionEvent(raw);
-      if (ev === null) continue;
+    for (const ev of (r.events as Dict[]).flatMap((raw) => decisionEvents(raw))) {
       const base = decisionFromEvent(ev, r.phase, r.seq);
       const key = decisionKey(base);
       if (this.decisions.some((d) => decisionKey(d) === key)) continue;

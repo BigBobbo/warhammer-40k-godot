@@ -246,3 +246,30 @@ test('sync hashes leave out the lazily-derived loadout memo fields; Godot-parity
   assert.deepEqual(b.client.desyncs, []);
   assert.deepEqual(a.client.desyncs, []);
 });
+
+test("a seat's synchronous reply to a result waits for the broadcast: every seat gets the results in order (Z3: online gap at #10)", () => {
+  // Seat 1 (connected first, so the room's broadcast reaches it first) answers result #1 from inside its delivery,
+  // as the board's COMPLETE_UNIT_CHARGE follow-up did. Without the room's inbox, #2 was handled re-entrantly and
+  // reached seat 2 before #1: a gap, a desync and a resync.
+  const room = makeRoom();
+  let replied = false;
+  const a = new InProcessLink(room, {
+    player: 1,
+    token: 'a',
+    onMessage: (msg, client) => {
+      if (msg.t === 'result' && msg.seq === 1 && !replied) {
+        replied = true;
+        client.submit({ type: 'ADD', n: 2 });
+      }
+    },
+  });
+  const b = new InProcessLink(room, { player: 2, token: 'b' });
+  assert.ok(a.connect() && b.connect());
+  a.client.submit({ type: 'ADD', n: 1 });
+  assert.equal(room.currentSeq, 2, 'both actions applied');
+  assert.deepEqual(b.received.filter((m) => m.t === 'result').map((m) => (m as ResultMessage).seq), [1, 2], 'seat 2 got #1 then #2');
+  assert.deepEqual(b.client.desyncs, [], 'no gap / desync on seat 2');
+  assert.deepEqual(a.client.desyncs, []);
+  assert.equal(b.client.state!.players['1'].vp, 3);
+  assert.deepEqual(b.client.hashes(), stateHashes(room.state));
+});

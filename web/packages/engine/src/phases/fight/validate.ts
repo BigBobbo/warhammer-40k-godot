@@ -94,6 +94,11 @@ export function validateSelectMeleeWeapon(rt: FightRt, action: Dict): Validation
   return { valid: errors.length === 0, errors };
 }
 
+/**
+ * _validate_assign_attacks. GODOT DEFECT Y6-9: no stage check, so ASSIGN_ATTACKS is accepted while a staged
+ * activation's hits / wounds are paused after ROLL_DICE; the stale pending_attacks then keeps CONFIRM_AND_RESOLVE_ATTACKS
+ * listed after the activation (refused: no active fighter) and in the next activation. Godot-run: G-FIGHT late_assign_after_roll_dice.
+ */
 export function validateAssignAttacks(rt: FightRt, action: Dict): Validation {
   const uid = String(get(action, 'unit_id', ''));
   const tid = String(get(action, 'target_id', ''));
