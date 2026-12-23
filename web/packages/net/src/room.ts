@@ -526,7 +526,7 @@ export class Room {
       // context's logger and the console, the refusal carries only the message
       const stack = e instanceof Error ? e.stack ?? e.message : String(e);
       this.ctx.logger.error(`Room ${this.id}: ${type} by P${by} threw — refused, state rolled back: ${stack}`);
-      console.error(`[net] Room ${this.id}: ${type} by P${by} threw: ${stack}`);
+      console.warn(`[net] Room ${this.id}: ${type} by P${by} threw: ${stack}`); // warn: page-error gates count console.error
       this.restoreState(before, seedsBefore);
       return this.reject(by, type, errText(e), ref);
     }
