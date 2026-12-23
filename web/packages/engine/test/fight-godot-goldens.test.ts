@@ -224,6 +224,32 @@ test('the Godot fight goldens are present and from a clean tree', () => {
   assert.ok(CASES.length >= 10, `${CASES.length} cases`);
 });
 
+// Each case must still exercise what it exists for (a regenerated golden cannot silently lose it).
+const EXPECT: { [name: string]: (steps: Obj[]) => boolean } = {
+  tatd_fight_on_death: (st) => usedOk(st, 'too_arrogant_to_die'),
+  oinb_fight_on_death: (st) => usedOk(st, 'orks_is_never_beaten'),
+  infested_war_zone: (st) => usedOk(st, 'infested_war_zone'),
+  flyin_headbutt: (st) => usedOk(st, 'flyin_headbutt') && refusedUse(st, 'flyin_headbutt'),
+  victory_before_death: (st) => usedOk(st, 'victory_before_death') && refusedUse(st, 'victory_before_death'),
+  superhuman_focus: (st) => usedOk(st, 'superhuman_focus'),
+  sweeping_advance: (st) => typeOk(st, 'SWEEPING_ADVANCE', true) && typeOk(st, 'SWEEPING_ADVANCE', false),
+  sweeping_advance_declined: (st) => typeOk(st, 'DECLINE_SWEEPING_ADVANCE', true),
+  acrobatic_escape: (st) => typeOk(st, 'ACROBATIC_ESCAPE', true) && typeOk(st, 'ACROBATIC_ESCAPE', false),
+  acrobatic_escape_declined: (st) => typeOk(st, 'DECLINE_ACROBATIC_ESCAPE', true),
+};
+const usedOk = (st: Obj[], key: string): boolean => st.some((s) => s.action.type === 'USE_WINDOW_STRATAGEM' && String(s.action.stratagem_id).includes(key) && s.success);
+const refusedUse = (st: Obj[], key: string): boolean => st.some((s) => s.action.type === 'USE_WINDOW_STRATAGEM' && String(s.action.stratagem_id).includes(key) && !s.success);
+const typeOk = (st: Obj[], type: string, ok: boolean): boolean => st.some((s) => s.action.type === type && s.success === ok);
+
+test('every golden case exercises its feature (Godot ran it)', () => {
+  for (const c of CASES) {
+    const check = EXPECT[String(c.name)];
+    assert.ok(check !== undefined, `no expectation for case ${c.name}`);
+    assert.ok(check(c.steps as Obj[]), `${c.name}: the golden does not exercise its feature`);
+    assert.equal(c.phase_done, true, `${c.name}: the Fight phase completed in Godot`);
+  }
+});
+
 for (const c of CASES) {
   test(`Godot FightPhase golden: ${String(c.name)} (${(c.steps as unknown[]).length} actions)`, () => runCase(c));
 }

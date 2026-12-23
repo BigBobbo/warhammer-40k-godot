@@ -12,6 +12,29 @@ Columns:
   board offers the engine's `availableActions` row and has no dedicated handling.
 - **AI**: `web/packages/ai/src` (AI2 owns fight AI).
 
+**Godot run (2026-12-23, Godot 4.4.1 headless in the container).** Every Godot test the ports
+come from was run in Godot itself, so the ported asserts are Godot's real behaviour, not
+assumptions:
+
+| Godot test | Godot result | Engine port |
+|---|---|---|
+| `test_fight_cancel_selection_11e.gd` | 27/0 | `fight-cancel-selection` |
+| `test_staged_fight_phase_flow.gd` | 20/3 (the 3 are the interactive-saves path, matching `ci/direct_known_failures.txt`) | `fight-staged-flow` (both paths) |
+| `test_melee_defender_allocation_11e.gd` | 9/0 | `fight-staged-flow` (E-1) |
+| `test_ork_codex_fight.gd` | 201/0 | `ork-fight-godot-ports` + earlier ports |
+| `test_custodes_codex_fight.gd` | 155/0 | `custodes-fight-godot-ports` + ai `custodes-fight-ai-godot-port` |
+
+- **G-FIGHT** (new): `40k/tools/parity/export_fight_goldens.gd` → `test/fixtures/godot-fight-goldens.json.gz`
+  (exported from the clean commit e9fb0302) → `test/fight-godot-goldens.test.ts`.
+  - Godot's real FightPhase is entered through PhaseManager on the Orks / Custodes saves.
+  - Each case plays every action to the end of the phase. A digest (models, flags, CP, window + offers,
+    members, dice, RNG counter) is compared after each action.
+  - 11 cases:
+    - TOO ARROGANT TO DIE, ORKS IS NEVER BEATEN (Fight On Death end to end)
+    - INFESTED WAR ZONE, FLYIN' HEADBUTT, VICTORY BEFORE DEATH, SUPERHUMAN FOCUS
+    - SWEEPING ADVANCE and ACROBATIC ESCAPE, each used and declined
+    - E-1
+
 Evidence that covers many rows at once:
 - **R-CF**: `replay-fight-segments.test.ts`: the 4 codex-free games, all 40 FIGHT segments exact
   to the exit (chained from CHARGE, extended hash).
@@ -46,8 +69,8 @@ Evidence that covers many rows at once:
 | END_FIGHT / SKIP_UNIT (p.74 pass) | flow.ts | R-CF; R-CX; `fight-no-targets-autoend`; turn-timer test | dialogs / forms | fight.ts, driver |
 | USE / DECLINE_EPIC_CHALLENGE | flow.ts | gut-ports `test_epic_challenge` (4 tests); R-CX (occurs) | flows / dialogs / prompt | reactive |
 | USE / DECLINE_COUNTER_OFFENSIVE | flow.ts, actions.ts | gut-ports `test_counter_offensive` (3); `fight-counter-offensive-offer`; R-CX (occurs) | flows / dialogs / prompt | reactive/charge-fight.ts |
-| SWEEPING_ADVANCE / DECLINE (Custodes) | flow.ts | hook-level `custodes-abilities-enhancements` (candidates); S-Y6 `cus11e_ab_sweeping_advance` (only 4 of 80 steps run: weak); the action itself: **none** (no Godot test drives SWEEPING_ADVANCE) | ui-kit codex/custodes + dialogs | fight.ts |
-| ACROBATIC_ESCAPE / DECLINE (Callidus) | flow.ts | **none**: no Godot test and no recording uses it | dialogs | fight.ts |
+| SWEEPING_ADVANCE / DECLINE (Custodes) | flow.ts | **G-FIGHT** `sweeping_advance` (an over-range move refused, then a legal move) and `sweeping_advance_declined`; hook-level `custodes-abilities-enhancements` | ui-kit codex/custodes + dialogs | fight.ts |
+| ACROBATIC_ESCAPE / DECLINE (Callidus) | flow.ts | **G-FIGHT** `acrobatic_escape` (D6 roll, over-range refused, legal move) and `acrobatic_escape_declined` | dialogs | fight.ts |
 | BATCH_FIGHT_ACTIONS | staged.ts | **new** `ork-fight-godot-ports` E (held BATCH pausing at `enemy_targets_unit_fight`, resume) and `custodes-fight-godot-ports` G | **none**: the board sends the sub-actions one at a time (fine) | n/a |
 | USE_STRATAGEM (fight stratagems through the phase) | flow.ts | R-CX; G-STRAT | flows (windows) | window decider |
 | HEROIC_INTERVENTION / END_CHARGE in FIGHT | index.ts: refused / no-op, as Godot | `charge-*` | n/a | n/a |
@@ -64,7 +87,7 @@ Evidence that covers many rows at once:
 | `sweeping_advance_available` / `acrobatic_escape_available` | decisions | see §1 | dialogs | fight.ts |
 | windows `fight_phase_start` / `unit_selected_to_fight` / `enemy_targets_unit_fight` / `enemy_has_fought` / `unit_has_fought` / `fight_phase_end` | flow.ts resumes | R-CX (when they occur); `fight-codex-sites`; **new** Ork GUT port E/H/H2/I and Custodes GUT port B/G/H (the real windows through dispatch) | flows (pending-window prompt) | window decider |
 | Custodes step-unit (`cus11e_step_unit_ready`: Lightning Wrath / Emperor's Domain) | codex_reactive_move | **new** Custodes GUT port J / K | ui-kit custodes | AI4 / AI2 |
-| `fight_move_info` (SM WIND-SWIFT EVASION panel query, `FightPhase.gd:65`) | **not exposed** (the hook is registered and never called) | none | **UI-1** | n/a |
+| `fight_move_info` (SM WIND-SWIFT EVASION panel query, `FightPhase.gd:64`) | preview `fightReactiveMoveInfo` (**UI-1 fixed**) | `fight-reactive-move-info`; sm11e-stratagems-a F | Z2 told | n/a |
 
 ## 3. Melee keywords (RulesEngine `_resolve_melee_assignment*`)
 
@@ -106,60 +129,52 @@ devastating 19, twin 26, lance 14, anti 11).
 
 ## 6. Gaps
 
-| kind | count | ids |
-|---|---|---|
-| Engine (fixed here, with an oracle test) | 1 | E-1 |
-| UI → Z2 | 1 | UI-1 |
-| AI → AI2 | 2 | AI-1, AI-2 |
-| Test-only (ported, no Godot evidence exists) | 2 | T-1, T-2 |
+| kind | count | ids | status |
+|---|---|---|---|
+| Engine | 3 | E-1, E-2, E-3 | all fixed, each with a Godot oracle |
+| UI → Z2 | 1 | UI-1 | the engine entry point added; Z2 told |
+| AI → AI2 | 2 | AI-1, AI-2 | sent to AI2 |
+| Test-only | 0 | T-1, T-2 | closed by G-FIGHT |
 
-Oracle ports added by this audit (all pass):
-- `fight-cancel-selection` (2 tests)
-- `fight-staged-flow` (3)
-- `ork-fight-godot-ports` (10 tests; 98 Godot checks plus per-roll checks)
-- `custodes-fight-godot-ports` (A–L: 11 tests, 128 checks plus per-roll), plus the ai package's
-  `custodes-fight-ai-godot-port` (M: 2 tests, 10 checks)
-- `replay-fight-codex-segments` (140/140 FIGHT segments)
+### Engine (fixed, with Godot oracles)
+- **E-1** APPLY_MELEE_SAVES with an 11e overlay summary (`is_allocation_11e`) now does what
+  Godot's `_process_apply_melee_saves` (FightPhase.gd:2270-2290) does:
+  - pays the defender's save Command Re-roll (`_apply_defender_save_command_reroll`, :2212);
+  - normalizes the save dice;
+  - writes the log line.
 
-Only E-1 showed the engine behaving differently from Godot.
-
-### Engine (fixed here, with oracle tests)
-- **E-1** APPLY_MELEE_SAVES with an 11e overlay summary (`is_allocation_11e`) dropped three
-  things that Godot's `_process_apply_melee_saves` (FightPhase.gd:2270-2290) does:
-  - the defender's save Command Re-roll (`_apply_defender_save_command_reroll`, :2212): no CP
-    was paid;
-  - the normalized save dice (`normalize_allocation_11e_dice`): the blocks are now logged and
-    emitted in the loop;
-  - the log line.
-
-  Fixed in `staged.ts`. Oracle: `fight-staged-flow.test.ts`, port of
-  `test_melee_defender_allocation_11e.gd`. It failed before the fix (CP 3, expected 2).
+  Oracles: `fight-staged-flow` (port) and G-FIGHT `apply_melee_saves_summary_command_reroll`
+  (Godot's own summary).
+- **E-2** `engine/windows/queue.ts` validateWindowAction accepted a USE_WINDOW_STRATAGEM
+  without `context` when the target needs a secondary (unit / objective) choice.
+  - Godot's `action.get("context", {})` turns a missing context into an empty dict, so BasePhase
+    refuses with "<name> needs a <kind> choice".
+  - Oracle: G-FIGHT `flyin_headbutt` / `victory_before_death` (refused, then used with the choice).
+  - Shared window code, not fight: reported to the coordinator.
+- **E-3** SWEEPING_ADVANCE / ACROBATIC_ESCAPE stored the movement's doubles. Godot builds a
+  `Vector2` (float32) first. The stored positions are now float32-rounded.
+  - Oracle: G-FIGHT `sweeping_advance` / `acrobatic_escape`.
 
 ### UI → Z2
-- **UI-1** (SM, low): `fight_move_info`, the WIND-SWIFT EVASION move panel's query
-  (`FightPhase.ork11e_reactive_move_info`, FightPhase.gd:65), has no engine entry point.
-  - The hook is registered (`space_marines/codex-a-movement.ts`) and is never called.
-  - A board panel needs either a preview function or a direct `ctx.codex.first('fight_move_info', …)`
-    call.
-  - Not an Orks / Custodes rule.
+- **UI-1** fixed on the engine side: `fightReactiveMoveInfo(ctx, state, positions)` in
+  `@w40k/engine/phases/fight` = FightPhase.ork11e_reactive_move_info, the WIND-SWIFT EVASION
+  panel's query. The board panel is Z2's.
 
 ### AI → AI2
 - **AI-1** `ai/src/phases/fight.ts:74-78` answers a pending APPLY_MELEE_SAVES with
   `save_results_list: []`.
   - It is copied from Godot `AIDecisionMaker.gd:20423-20433`.
-  - In both Godot and the engine an empty summary list applies no damage and ends the activation
-    (proven by the engine: the first draft of `fight-staged-flow` sent `[]` and 0 models died).
-  - It only fires when an AI seat must answer melee saves. AI2: send `payload: {}` (the engine
-    allocates), or record it as a GODOT DEFECT if it is kept for parity.
-- **AI-2** These Godot `test_ork_codex_fight.gd` AIPlayer / AIDecisionMaker checks have no AI
-  port yet:
-  - H: "AI decider used KEEP IT RUNNIN' synchronously (enemies within 12\")" and "…the phase
-    completed (no stall)".
-  - J: "AI uses ORKS IS NEVER BEATEN when Custodians charge into Boyz", "AI declines when the
-    unit has already fought", "AI enemy_targets_unit_fight window resolves synchronously", "AI
-    spent 1 CP and marked the Boyz", "synchronous diffs handed back".
+  - In both Godot and the engine an empty summary list applies no damage and ends the activation.
+  - AI2: send `payload: {}`, or record a GODOT DEFECT.
+- **AI-2** These AIPlayer / AIDecisionMaker checks of `test_ork_codex_fight.gd` have no AI port:
+  - H: KEEP IT RUNNIN' sync decider, no stall.
+  - J: ORKS IS NEVER BEATEN AI use / decline, sync window, CP, diffs handed back.
 
-### Test-only (engine ported; no Godot test or recording drives it)
-- **T-1** SWEEPING_ADVANCE / DECLINE_SWEEPING_ADVANCE, the move itself. The candidate hook is
-  tested.
-- **T-2** ACROBATIC_ESCAPE / DECLINE_ACROBATIC_ESCAPE (Callidus Assassin).
+### Detachments
+- Every Orks / Custodes detachment that has a Fight-phase stratagem now has at least one of them
+  checked against Godot:
+  - in the live phase, by the Godot tests (run in Godot), or
+  - by G-FIGHT (Bully Boyz, Flyboyz, Runt Swarm, Grav-Assault Force, Emperor's Chosen).
+- Detachments with no Fight-phase stratagem:
+  - Custodes: Aquilan Shield, Solar Watch, Lions of the Emperor (shooting only).
+  - Orks: Kult of Speed, Madcap Meks, Shoota Boyz, Taktikal Brigade, Wreckas.
