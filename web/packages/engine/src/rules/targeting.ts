@@ -342,6 +342,16 @@ function weaponFactsFor(board: Dict, tables: WeaponTables | undefined): Map<stri
   return facts;
 }
 
+/** weapons' facts entry for weaponId, computed on first use. */
+function weaponFactsOf(weapons: Map<string, WeaponFacts>, weaponId: string, board: Dict, tables: WeaponTables | undefined): WeaponFacts {
+  let f = weapons.get(weaponId);
+  if (f === undefined) {
+    f = { hunter: hunterProfileTargetKeywords(weaponId, board, tables), pistol: isPistolWeapon(weaponId, board, tables) };
+    weapons.set(weaponId, f);
+  }
+  return f;
+}
+
 function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
@@ -358,14 +368,7 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   // test (each a getWeaponProfile build) are the same for every target (AI1, tree 8 profile).
   // On a TRACKED board they are shared by every call in the epoch (weaponFactsFor): every shooter.
   const weaponFacts = weaponFactsFor(board, deps.tables);
-  const factsOf = (weaponId: string): WeaponFacts => {
-    let f = weaponFacts.get(weaponId);
-    if (f === undefined) {
-      f = { hunter: hunterProfileTargetKeywords(weaponId, board, deps.tables), pistol: isPistolWeapon(weaponId, board, deps.tables) };
-      weaponFacts.set(weaponId, f);
-    }
-    return f;
-  };
+  const factsOf = (weaponId: string): WeaponFacts => weaponFactsOf(weaponFacts, weaponId, board, deps.tables);
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -481,6 +484,8 @@ function hasEligibleTargetImpl(actorUnitId: string, board: Dict, deps: Targeting
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   // getEligibleTargetsImpl's per-target weapon order; a weapon its engagement test always skips
   // (not a [PISTOL] / close-quarters weapon of an engaged non-MONSTER, non-VEHICLE unit) dropped.
+  // The facts (Hunter keywords, [PISTOL]) from the same per-epoch map (weaponFactsFor).
+  const weaponFacts = weaponFactsFor(board, deps.tables);
   const ws: ExistenceWeapon[] = [];
   const seen = new Set<string>();
   for (const modelId of Object.keys(unitWeapons)) {
@@ -489,13 +494,14 @@ function hasEligibleTargetImpl(actorUnitId: string, board: Dict, deps: Targeting
     for (const weaponId of unitWeapons[modelId]) {
       if (seen.has(weaponId)) continue;
       seen.add(weaponId);
+      const facts = weaponFactsOf(weaponFacts, weaponId, board, deps.tables);
       let needsEr = false;
       if (inEng) {
-        const isPistol = isPistolWeapon(weaponId, board, deps.tables) || isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
+        const isPistol = facts.pistol || isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
         if (isPistol) needsEr = true;
         else if (!actorIsMV) continue;
       }
-      ws.push({ id: weaponId, hunter: hunterProfileTargetKeywords(weaponId, board, deps.tables), needsEr });
+      ws.push({ id: weaponId, hunter: facts.hunter, needsEr });
     }
   }
   const weaponInputs = new Map<string, WeaponVisInputs>();
