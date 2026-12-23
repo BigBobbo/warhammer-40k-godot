@@ -50,6 +50,7 @@ import * as secondaryQ from '@w40k/engine/missions/secondary';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
+import { SILENT_AI_LOG } from './memory.ts';
 
 /** Which porting session owns a not-yet-ported engine query (coordinator's session letters). */
 export type PortOwner = 'O (LoS / targeting / RulesEngine)' | 'R (movement / terrain movement / engagement)' | 'S (stratagems)' | 'U (codex / faction & unit abilities)' | 'missions (secondary deck)' | 'phases (phase_state)';
@@ -246,7 +247,7 @@ export interface AiContext {
   secondaries: SecondaryPort;
 }
 
-const noLog: AiLogger = () => {};
+const noLog: AiLogger = SILENT_AI_LOG;
 
 /**
  * MissionManager.model_oc(unit, model) (missions/oc.ts), memoised while the answer cannot change:

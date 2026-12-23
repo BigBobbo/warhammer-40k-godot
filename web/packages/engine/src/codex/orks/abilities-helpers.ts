@@ -10,7 +10,9 @@
 import type { HookEnv } from '../hooks.ts';
 import type { DiceRng } from '../../rules/dice.ts';
 import type { GodotRng } from '../../rng/pcg32.ts';
-import { modelDistancePxState } from '../../rules/state-geometry.ts';
+import { modelDistancePxState, pxModelFromState } from '../../rules/state-geometry.ts';
+import { modelDistancePxPrepared } from '../../geometry/measure.ts';
+import type { PxModel } from '../../geometry/bases.ts';
 import { inEngagementRange } from '../../rules/movetypes/common.ts';
 import { isUnitEngaged } from '../../rules/engagement.ts';
 import { createTargetingMemo, hasLosToTargetUnit, isModelHidden } from '../../rules/visibility.ts';
@@ -130,9 +132,29 @@ export function modelDistIn(a: Dict, b: Dict): number {
 
 /** OrkAbilities11e.dist_in: closest edge-to-edge distance between two Attached units. */
 export function distIn(state: Dict, aId: string, bId: string, board: Dict = {}): number {
+  // Perf (not in Godot; AI2, lever L3): each model's px geometry prepared once, and a pair whose lower
+  // bound (centre distance minus both base circumradii, rules/charge.ts boundedPx proof) is already past
+  // the running minimum by more than 0.05 px is not measured: it cannot lower it. Math.min is order-free
+  // (a NaN pair has a NaN bound, so it is still measured), so the result is bit-identical
+  // (test/orks-distin-exact.test.ts).
+  const as = modelsOf(state, aId, board).map(boundedModelPx);
+  const bs = as.length === 0 ? [] : modelsOf(state, bId, board).map(boundedModelPx);
   let best = Infinity;
-  for (const ma of modelsOf(state, aId, board)) for (const mb of modelsOf(state, bId, board)) best = Math.min(best, modelDistIn(ma, mb));
+  for (const pa of as) {
+    for (const pb of bs) {
+      if (Math.hypot(pa.px.pos.x - pb.px.pos.x, pa.px.pos.y - pb.px.pos.y) - pa.r - pb.r > best * PX_PER_INCH + 0.05) continue;
+      best = Math.min(best, modelDistancePxPrepared(pa.px, pb.px) / PX_PER_INCH);
+    }
+  }
   return best;
+}
+
+/** A model's prepared px geometry and its base's circumradius (rules/charge.ts boundedPx, local copy). */
+function boundedModelPx(m: Dict): { px: PxModel; r: number } {
+  const px = pxModelFromState(m);
+  const s = px.shape;
+  const r = s.type === 'circular' ? s.radius : s.type === 'oval' ? Math.max(s.a, s.b) : Math.hypot(s.length / 2, s.width / 2);
+  return { px, r };
 }
 
 export function within(state: Dict, aId: string, bId: string, inches: number, board: Dict = {}): boolean {

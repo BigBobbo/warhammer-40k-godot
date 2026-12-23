@@ -278,7 +278,17 @@ export function createAiMemory(): AiMemory {
 }
 
 export type AiLogger = (msg: string) => void;
-const noLog: AiLogger = () => {};
+/** The silent logger (no log / debug given): logf() skips building the line for it. */
+export const SILENT_AI_LOG: AiLogger = () => {};
+const noLog: AiLogger = SILENT_AI_LOG;
+/**
+ * Log a line built on demand: `logf(c.log, () => gdFormat(...))`. The line is built and logged
+ * exactly as `log(line)` would, except for the silent logger, which never formats. Every debug
+ * line stays (project rule); only the formatting cost of a line nobody reads is skipped.
+ */
+export function logf(log: AiLogger, line: () => string): void {
+  if (log !== SILENT_AI_LOG) log(line());
+}
 
 /** AIDecisionMaker.reset_caches() — the exact reset_caches list. */
 export function resetCaches(m: AiMemory, log: AiLogger = noLog): void {

@@ -1,0 +1,511 @@
+// The scenario helper scripts (40k/tests/helpers/*_scen.gd) the windowed
+// scenarios `load(...)` in their execute_script steps, ported for the engine
+// harness (Y2, Phase 7 whole-scenario passes). Only what a helper does to the
+// GAME (state writes as setup privileges, phase actions, state reads) is ported;
+// a helper method that drives or reads the UI is not, and the classifier keeps
+// a script that calls one as a UI step (cut / dropped), as before.
+//
+//   cus11e_c5_scen.gd (WP-C5 Custodes stratagems), sm11e_m3a / sm11e_m3b (WP-M3a/b SM
+//   stratagems), sw11e_s3_scen.gd (WP-S3 SW), sm11e_m2b_scen.gd (WP-M2b SM detachments)
+//
+// The classifier asks `portableHelperScript(src)`: a script counts as an engine
+// script only when every load() names a ported helper, every method it calls on
+// one is in that helper's ENGINE set, and `tree` appears only as the
+// `var main = tree.current_scene` header line with `main` unused.
+
+import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
+import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
+import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
+import { getWeaponProfile } from '../../../src/weapons/catalog.ts';
+import { applyStateChanges } from '../../../src/core/index.ts';
+import type { EngineContext, State } from '../../../src/core/index.ts';
+import { getFactionStratagemsForPlayer, loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
+import { createAttackEnv } from '../../../src/attack/env.ts';
+import { getEligibleTargets } from '../../../src/rules/targeting.ts';
+import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
+import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
+import { UnsupportedScript } from './gdscript.ts';
+import type { HostObject } from './gdscript.ts';
+
+type Dict = { [key: string]: any };
+
+/** What a helper needs of the harness run (ScenarioRun). */
+export interface HelperRun {
+  readonly ctx: EngineContext;
+  readonly state: State;
+  execute(action: Dict): Dict;
+  phaseProperty(name: string): unknown;
+  /** The phase instance host object (PhaseManager.get_current_phase_instance()). */
+  phaseObject(): HostObject;
+}
+
+const PX = 40.0;
+const HELPER_ROOT = 'res://tests/helpers/';
+
+interface HelperSpec {
+  /** Methods ported (the script is an engine script when it calls only these). */
+  engine: ReadonlySet<string>;
+  /** Methods that only read the UI (GameEventLog, dialogs): a script calling one with an expectation is a dropped UI read. */
+  uiRead: ReadonlySet<string>;
+  make(run: HelperRun): HostObject;
+}
+
+// ── the shared helper body (cus11e_c5 / sm11e_m3a / sm11e_m3b / sw11e_s3 / sm11e_m2b) ──
+
+type Fn = (...a: any[]) => unknown;
+
+function helperBase(run: HelperRun, name: string): { [m: string]: Fn } & { _refresh: () => null } {
+  const units = (): Dict => run.state.units as Dict;
+  const unit = (uid: string): Dict => (units()[uid] ?? {}) as Dict;
+  const loadout = (): LoadoutContext => {
+    const l = run.ctx.data.loadout as LoadoutContext | undefined;
+    if (!l) throw new UnsupportedScript('no loadout resolver in ctx.data.loadout');
+    return l;
+  };
+  const weapons = (uid: string): { [mid: string]: string[] } => getUnitWeapons(uid, run.state as Dict, loadout());
+  // Main._recreate_unit_visuals: the tokens stamp their resolved loadout (TokenVisual) again.
+  const refresh = (): null => {
+    applyTokenLoadoutStamping(run.state, loadout());
+    return null;
+  };
+  const pos = (m: Dict): { x: number; y: number } => ({ x: Number(m.position.x), y: Number(m.position.y) });
+  const errOf = (r: Dict): string => String(r.error ?? r.errors ?? 'failed');
+  const prop = (n: string): unknown => {
+    try {
+      return run.phaseProperty(n);
+    } catch (e) {
+      if (e instanceof UnsupportedScript) return undefined;
+      throw e;
+    }
+  };
+  const diceLog = (): Dict[] => ((prop('dice_log') ?? []) as unknown[]).filter((b): b is Dict => b !== null && typeof b === 'object' && !Array.isArray(b));
+  const lastDice = (pred: (b: Dict) => boolean): Dict => {
+    let out: Dict = {};
+    for (const b of diceLog()) if (pred(b)) out = b;
+    return out;
+  };
+  const pending = (): Dict | null => (hasPendingStratagemWindow(run.state) ? (getPendingStratagemWindow(run.state) as Dict) : null);
+  const declineWhile = (cond: (w: Dict) => boolean, max: number): number => {
+    let n = 0;
+    for (let w = pending(); w !== null && cond(w) && n < max; w = pending()) {
+      run.execute({ type: 'DECLINE_WINDOW_STRATAGEM', player: Math.trunc(Number(w.player ?? 0)), window_id: String(w.window_id ?? '') });
+      n++;
+    }
+    return n;
+  };
+  const eligibleWeapons = (shooter: string, target: string): string[] => {
+    const deps = createAttackEnv(run.ctx, structuredClone(run.state) as Dict, loadout()).targeting;
+    const elig = getEligibleTargets(shooter, structuredClone(run.state) as Dict, deps);
+    return Object.prototype.hasOwnProperty.call(elig, target) ? [...elig[target].weapons_in_range] : [];
+  };
+  const loadStratagems = (p: string): void => {
+    applyStateChanges(run.state, loadAllFactionStratagemsDiffs(run.ctx, run.state).filter((c) => !c.path.startsWith('stratagem_manager.player_faction_stratagems.') || c.path.endsWith(`.${p}`)) as never);
+  };
+  const setCommon = (opts: Dict): void => {
+    for (const [cp, v] of Object.entries((opts.cp ?? {}) as Dict)) (run.state.players as Dict)[String(cp)].cp = Math.trunc(Number(v));
+    for (const [uid, fl] of Object.entries((opts.flags ?? {}) as Dict)) for (const [k, v] of Object.entries(fl as Dict)) units()[uid].flags[k] = v;
+  };
+  const moveTo = (uid: string, x: number, y: number): boolean => {
+    const placed = ((unit(uid).models ?? []) as Dict[]).filter((m) => m.position != null);
+    if (placed.length === 0) return false;
+    const cx = placed.reduce((a, m) => a + pos(m).x, 0) / placed.length;
+    const cy = placed.reduce((a, m) => a + pos(m).y, 0) / placed.length;
+    const dx = x * PX - cx;
+    const dy = y * PX - cy;
+    for (const m of placed) m.position = { x: pos(m).x + dx, y: pos(m).y + dy };
+    refresh();
+    return true;
+  };
+  return {
+    _refresh: refresh,
+    _units: units as Fn,
+    _loadStratagems: loadStratagems as Fn,
+    _setCommon: setCommon as Fn,
+    _weapons: weapons as Fn,
+    _loadout: loadout as Fn,
+    _errOf: errOf as Fn,
+    _eligibleWeapons: eligibleWeapons as Fn,
+    _lastDice: lastDice as Fn,
+    phase: () => run.phaseObject(),
+    refresh,
+    unit: (uid: string) => units()[uid] ?? {},
+    keywords: (uid: string) => ((unit(uid).meta ?? {}) as Dict).keywords ?? [],
+    flag: (uid: string, key: string) => ((unit(uid).flags ?? {}) as Dict)[key] ?? null,
+    alive: (uid: string) => ((unit(uid).models ?? []) as Dict[]).filter((m) => m.alive !== false).length,
+    wounds: (uid: string) => ((unit(uid).models ?? []) as Dict[]).filter((m) => m.alive !== false).reduce((a, m) => a + Math.trunc(Number(m.current_wounds ?? m.wounds ?? 1)), 0),
+    window_id: () => String(pending()?.window_id ?? ''),
+    decider: () => Math.trunc(Number(run.phaseObject().callMethod!('get_pending_stratagem_window_decider', []))),
+    offered: (sid: string) => {
+      for (const o of (pending()?.offers ?? []) as Dict[]) if (String(o.stratagem_id ?? '') === sid) return ((o.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
+      return [];
+    },
+    sid: (player: number, csv: string) => {
+      for (const st of getFactionStratagemsForPlayer(run.ctx, run.state, Math.trunc(Number(player)))) if (String(st.csv_id ?? '') === csv) return String(st.id);
+      return '';
+    },
+    shift: (uid: string, dx: number, dy: number) => {
+      for (const m of (unit(uid).models ?? []) as Dict[]) if (m.position != null) m.position = { x: pos(m).x + dx * PX, y: pos(m).y + dy * PX };
+      refresh();
+      return true;
+    },
+    move_to: moveTo,
+    // STAGE_MODEL_MOVE per model (front first) by (dx, dy) inches, then CONFIRM_UNIT_MOVE.
+    move: (uid: string, dx: number, dy: number, confirm = true) => {
+      const entries = ((unit(uid).models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position != null);
+      entries.sort((a, b) => pos(b).x * dx + pos(b).y * dy - (pos(a).x * dx + pos(a).y * dy));
+      for (const m of entries) {
+        const p = pos(m);
+        const r = run.execute({ type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, payload: { model_id: String(m.id), dest: [p.x + dx * PX, p.y + dy * PX] } });
+        if (!r.success) return `stage ${m.id}: ${errOf(r)}`;
+      }
+      if (!confirm) return true;
+      const c = run.execute({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, payload: {} });
+      return c.success ? true : `confirm: ${errOf(c)}`;
+    },
+    // SHOOT with every weapon of `shooter` that reaches `target` (optionally only ids containing `contains`).
+    shoot: (shooter: string, target: string, contains = '') => {
+      const inRange = eligibleWeapons(shooter, target);
+      const per = new Map<string, string[]>();
+      const uw = weapons(shooter);
+      for (const mid of Object.keys(uw)) for (const wid of uw[mid]) if (inRange.includes(wid) && (contains === '' || String(wid).includes(contains))) per.set(wid, [...(per.get(wid) ?? []), mid]);
+      const asg = [...per].map(([wid, mids]) => ({ weapon_id: wid, target_unit_id: target, model_ids: mids }));
+      if (asg.length === 0) return `${shooter} cannot target ${target}`;
+      const r = run.execute({ type: 'SHOOT', actor_unit_id: shooter, player: Math.trunc(Number(unit(shooter).owner)), payload: { assignments: asg } });
+      return r.success ? true : errOf(r);
+    },
+    // ASSIGN_TARGET (the first weapon in range) + CONFIRM_TARGETS.
+    assign_and_confirm: (player: number, uid: string, tid: string) => {
+      const inRange = eligibleWeapons(uid, tid);
+      if (inRange.length === 0) return `${uid} cannot target ${tid}`;
+      const wid = inRange[0];
+      const w = weapons(uid);
+      const modelIds = Object.keys(w).filter((mid) => w[mid].includes(wid)).map(String);
+      let r = run.execute({ type: 'ASSIGN_TARGET', actor_unit_id: uid, player, payload: { weapon_id: wid, target_unit_id: tid, model_ids: modelIds } });
+      if (!r.success) return `assign: ${errOf(r)}`;
+      r = run.execute({ type: 'CONFIRM_TARGETS', player });
+      return r.success ? true : `confirm: ${errOf(r)}`;
+    },
+    decline_others: (player: number) => declineWhile((w) => Math.trunc(Number(w.player ?? 0)) !== Number(player), 6),
+    decline_until_window: (windowId: string) => declineWhile((w) => String(w.window_id ?? '') !== windowId, 8),
+    dice: (context: string, uid = '') =>
+      lastDice((b) => String(b.context ?? '') === context && (uid === '' || String(b.attacker_unit_id ?? b.unit_id ?? b.actor_unit_id ?? uid) === uid)),
+    ledger_names: (context: string, source: string) => diceLog().some((b) => String(b.context ?? '') === context && ((b.modifier_ledger ?? []) as Dict[]).some((e) => String(e.source ?? '') === source)),
+    ledger_has: (context: string, source: string) => diceLog().some((b) => String(b.context ?? '') === context && ((b.modifier_ledger ?? []) as Dict[]).some((e) => String(e.source ?? '').includes(source))),
+    charge_roll: (uid: string) => lastDice((d) => String(d.context ?? '') === 'charge_roll' && String(d.unit_id ?? '') === uid),
+    // Names the Fire Overwatch dialog for a click (UI only; its Decline is a mapped no-op at 11e).
+    tag_prompts: () => [],
+    // Declines any prompt not under test with the action its dialog sends.
+    settle: () => {
+      const done: string[] = [];
+      const active = Number(run.state.meta.active_player);
+      const on = (n: string): boolean => prop(n) === true;
+      for (let i = 0; i < 6; i++) {
+        if (on('_awaiting_fire_overwatch') || on('_awaiting_overwatch_decision')) {
+          run.execute({ type: 'DECLINE_FIRE_OVERWATCH', player: Math.trunc(Number(prop('_fire_overwatch_player') ?? 0)) });
+          done.push('fire_overwatch');
+        } else if (name === 'cus11e_c5_scen.gd' && on('awaiting_fire_overwatch')) {
+          run.execute({ type: 'DECLINE_FIRE_OVERWATCH', player: 3 - active });
+          done.push('fire_overwatch');
+        } else if (on('_awaiting_reroll_decision')) {
+          run.execute({ type: 'DECLINE_COMMAND_REROLL' });
+          done.push('command_reroll');
+        } else if (name === 'cus11e_c5_scen.gd' && on('awaiting_reroll_decision')) {
+          run.execute({ type: 'DECLINE_COMMAND_REROLL', player: active });
+          done.push('command_reroll');
+        } else if (name === 'cus11e_c5_scen.gd' && on('awaiting_ability_reroll')) {
+          run.execute({ type: 'DECLINE_ABILITY_REROLL', player: active });
+          done.push('ability_reroll');
+        } else if (on('_awaiting_krump_and_run')) {
+          run.execute({ type: 'DECLINE_KRUMP_AND_RUN' });
+          done.push('krump_and_run');
+        } else if (on('_awaiting_scatter')) {
+          run.execute({ type: 'DECLINE_SCATTER' });
+          done.push('scatter');
+        } else break;
+      }
+      return done;
+    },
+    // FightPhase: mark every fighter as fought, then END_FIGHT until the consolidation step is ACTIVE.
+    to_consolidation: () => {
+      const ph = run.phaseObject();
+      const seq = ph.getMember('sequencer_11e') as HostObject | null;
+      if (seq === null || !seq.callMethod) throw new UnsupportedScript('to_consolidation outside the 11e Fight phase');
+      for (const uid of Object.keys(units())) if (seq.callMethod('eligible_to_fight', [uid, run.state]) === true) seq.callMethod('mark_fought', [uid, run.state]);
+      const ACTIVE = 1;
+      for (let i = 0; i < 4; i++) {
+        if (Number(prop('consolidation_step_11e')) === ACTIVE) break;
+        run.execute({ type: 'END_FIGHT', player: Math.trunc(Number(run.state.meta.active_player)) });
+      }
+      return Number(prop('consolidation_step_11e')) === ACTIVE;
+    },
+  };
+}
+
+function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
+  return {
+    __host: name,
+    getMember: (n) => {
+      if (n === 'PX') return PX;
+      throw new UnsupportedScript(`${name}.${n}`);
+    },
+    callMethod: (n, a) => {
+      const f = n.startsWith('_') ? undefined : methods[n];
+      if (!f) throw new UnsupportedScript(`${name}.${n}() is not ported (UI or codex internals)`);
+      return f(...a);
+    },
+  };
+}
+
+// cus11e_c5_scen.gd: setup(player, det, opts), place / to_reserves / weapon pickers, the panel's SHOOT.
+function cus11eC5(run: HelperRun): HostObject {
+  const name = 'cus11e_c5_scen.gd';
+  const b = helperBase(run, name);
+  const units = b._units as () => Dict;
+  const unit = (uid: string): Dict => (units()[uid] ?? {}) as Dict;
+  const weapons = b._weapons as (uid: string) => { [mid: string]: string[] };
+  const errOf = b._errOf as (r: Dict) => string;
+  const weapon = (uid: string, contains = ''): string => {
+    const w = weapons(uid);
+    for (const mid of Object.keys(w)) for (const wid of w[mid]) if (!String(wid).endsWith('_melee') && (contains === '' || String(wid).toLowerCase().includes(contains.toLowerCase()))) return String(wid);
+    return '';
+  };
+  const assignment = (uid: string, wid: string, tid: string): Dict => {
+    const w = weapons(uid);
+    return { weapon_id: wid, target_unit_id: tid, model_ids: Object.keys(w).filter((mid) => w[mid].includes(wid)).map(String) };
+  };
+  const longestWeapon = (uid: string): string => {
+    let best = '';
+    let bestR = -1;
+    const w = weapons(uid);
+    for (const mid of Object.keys(w)) {
+      for (const wid of w[mid]) {
+        if (String(wid).endsWith('_melee')) continue;
+        // str(range).to_int(): the leading integer of the range text ("24\"" -> 24), else 0.
+        const prof = getWeaponProfile(String(wid), run.state as Dict, { legacy: (b._loadout() as LoadoutContext).legacy }) as Dict;
+        const r = Math.trunc(Number(/-?\d+/.exec(String(prof.range ?? '0'))?.[0] ?? 0));
+        if (r > bestR) {
+          bestR = r;
+          best = String(wid);
+        }
+      }
+    }
+    return best;
+  };
+  return hostOf(name, {
+    ...b,
+    // The Custodes player's detachment (stratagems reloaded), auto wound allocation, Trajann's Moment
+    // Shackle spent unless opts.keep_shackle, the Custodes unreadied, opts.cp / opts.flags.
+    setup: (player: number, det: string, opts: Dict = {}) => {
+      const p = String(Math.trunc(Number(player)));
+      const st = run.state as Dict;
+      st.factions[p] = { ...(st.factions[p] ?? {}), detachment: det };
+      b._loadStratagems(p);
+      (run.ctx.settings as Dict).autoAllocateWounds = true;
+      if (!opts.keep_shackle && units().U_TRAJANN_A) units().U_TRAJANN_A.flags.moment_shackle_used = true;
+      for (const u of Object.values(units()) as Dict[]) if (u.flags && typeof u.flags === 'object') delete u.flags.cus11e_readied;
+      b._setCommon(opts);
+      b._refresh();
+      return String(st.factions[p].detachment ?? '');
+    },
+    place: (uid: string, cx: number, frontY: number, cols = 3, dir = 1) => {
+      const models = (unit(uid).models ?? []) as Dict[];
+      const n = models.length;
+      if (n === 0) return false;
+      let r = 0;
+      for (const m of models) {
+        let mm = Number(m.base_mm ?? 32);
+        const dims = m.base_dimensions;
+        if (dims && typeof dims === 'object' && Object.keys(dims).length > 0) mm = Math.max(Number(dims.length ?? mm), Number(dims.width ?? mm));
+        r = Math.max(r, mm / 25.4 / 2.0);
+      }
+      const cell = r * 2.0 + 0.25;
+      const c = Math.max(1, Math.min(Math.trunc(cols), n));
+      for (let i = 0; i < n; i++) {
+        const row = Math.trunc(i / c);
+        const col = i % c;
+        const inRow = Math.min(c, n - row * c);
+        models[i].position = { x: (cx + (col - (inRow - 1) / 2.0) * cell) * PX, y: (frontY + dir * (r + row * cell)) * PX };
+        models[i].rotation = 0.0;
+      }
+      b._refresh();
+      return true;
+    },
+    to_reserves: (uid: string, reserveType = 'deep_strike') => {
+      const u = unit(uid);
+      u.status = UNIT_STATUS_NAMES.indexOf('IN_RESERVES');
+      u.reserve_type = reserveType;
+      for (const m of u.models ?? []) m.position = null;
+      b._refresh();
+      return true;
+    },
+    weapon,
+    assignment,
+    longest_weapon: longestWeapon,
+    // The atomic SHOOT the shooting panel's auto-resolve sends.
+    shoot: (player: number, uid: string, tid: string, contains = '', seed = 7) => {
+      const wid = weapon(uid, contains);
+      if (wid === '') return `no weapon matching '${contains}' on ${uid}`;
+      const r = run.execute({ type: 'SHOOT', actor_unit_id: uid, player, payload: { assignments: [assignment(uid, wid, tid)], rng_seed: seed } });
+      return r.success ? true : errOf(r);
+    },
+    // ASSIGN_TARGET + CONFIRM_TARGETS; contains == "" -> the longest-ranged weapon.
+    assign_and_confirm: (player: number, uid: string, tid: string, contains = '') => {
+      const wid = contains !== '' ? weapon(uid, contains) : longestWeapon(uid);
+      if (wid === '') return `no weapon matching '${contains}' on ${uid} (weapons: ${JSON.stringify(weapons(uid))})`;
+      let r = run.execute({ type: 'ASSIGN_TARGET', actor_unit_id: uid, player, payload: assignment(uid, wid, tid) });
+      if (!r.success) return `assign: ${errOf(r)}`;
+      r = run.execute({ type: 'CONFIRM_TARGETS', player });
+      return r.success ? true : `confirm: ${errOf(r)}`;
+    },
+  });
+}
+
+// sm11e_m3a / sm11e_m3b / sw11e_s3: setup(player, opts) gives the player the helper's detachment list.
+function detachmentSetup(name: string, dets: readonly string[], doctrine: boolean, ret: 'count' | 'join') {
+  return (run: HelperRun): HostObject => {
+    const b = helperBase(run, name);
+    return hostOf(name, {
+      ...b,
+      setup: (player: number, opts: Dict = {}) => {
+        const p = String(Math.trunc(Number(player)));
+        const st = run.state as Dict;
+        st.factions[p] = { ...(st.factions[p] ?? {}), detachment: dets[0], detachments: [...dets] };
+        b._loadStratagems(p);
+        (run.ctx.settings as Dict).autoAllocateWounds = true;
+        for (const [cp, v] of Object.entries((opts.cp ?? {}) as Dict)) (run.state.players as Dict)[String(cp)].cp = Math.trunc(Number(v));
+        if (doctrine && Object.prototype.hasOwnProperty.call(opts, 'doctrine')) st.factions[p].sw11e_doctrine = String(opts.doctrine);
+        for (const [uid, fl] of Object.entries((opts.flags ?? {}) as Dict)) for (const [k, v] of Object.entries(fl as Dict)) (b._units() as Dict)[uid].flags[k] = v;
+        b._refresh();
+        const list = (st.factions[p].detachments ?? []) as string[];
+        return ret === 'count' ? `${list.length} detachments` : list.join(' + ');
+      },
+    });
+  };
+}
+
+// sm11e_m2b_scen.gd: setup(opts) edits the fixture (P1 detachments, attachments, placement, wounds, ...).
+function sm11eM2b(run: HelperRun): HostObject {
+  const name = 'sm11e_m2b_scen.gd';
+  const b = helperBase(run, name);
+  const units = b._units as () => Dict;
+  return hostOf(name, {
+    ...b,
+    setup: (opts: Dict = {}) => {
+      const st = run.state as Dict;
+      (run.ctx.settings as Dict).autoAllocateWounds = true;
+      for (const [cp, v] of Object.entries((opts.cp ?? {}) as Dict)) st.players[String(cp)].cp = Math.trunc(Number(v));
+      if (Object.prototype.hasOwnProperty.call(opts, 'active')) st.meta.active_player = Math.trunc(Number(opts.active));
+      if (Object.prototype.hasOwnProperty.call(opts, 'round')) st.meta.battle_round = Math.trunc(Number(opts.round));
+      if (Object.prototype.hasOwnProperty.call(opts, 'dets')) {
+        st.factions['1'].detachment = String(opts.dets[0]);
+        st.factions['1'].detachments = [...opts.dets];
+      }
+      if (Object.prototype.hasOwnProperty.call(opts, 'faction')) st.factions['1'].name = String(opts.faction);
+      for (const [cid, bid] of Object.entries((opts.attach ?? {}) as Dict)) {
+        units()[cid].attached_to = String(bid);
+        units()[String(bid)].attachment_data = { attached_characters: [cid] };
+      }
+      for (const [uid, xy] of Object.entries((opts.place ?? {}) as Dict)) (b.move_to as Fn)(uid, Number(xy[0]), Number(xy[1]));
+      for (const [uid, w] of Object.entries((opts.wound ?? {}) as Dict)) units()[uid].models[0].current_wounds = Math.trunc(Number(w));
+      for (const [uid, k] of Object.entries((opts.kill ?? {}) as Dict)) {
+        let n = Math.trunc(Number(k));
+        for (const m of [...(units()[uid].models as Dict[])].reverse()) {
+          if (n <= 0) break;
+          m.alive = false;
+          m.current_wounds = 0;
+          n--;
+        }
+      }
+      for (const [uid, stats] of Object.entries((opts.stats ?? {}) as Dict)) for (const [k, v] of Object.entries(stats as Dict)) units()[uid].meta.stats[k] = v;
+      for (const [uid, enh] of Object.entries((opts.enh ?? {}) as Dict)) units()[uid].meta.enhancements = [...(enh as unknown[])];
+      for (const [uid, fl] of Object.entries((opts.flags ?? {}) as Dict)) for (const [k, v] of Object.entries(fl as Dict)) units()[uid].flags[k] = v;
+      if (Object.prototype.hasOwnProperty.call(opts, 'doctrine')) st.factions['1'].sw11e_doctrine = String(opts.doctrine);
+      if (Object.prototype.hasOwnProperty.call(opts, 'doctrines_used')) st.factions['1'].sw11e_doctrines_used = [...opts.doctrines_used];
+      for (const uid of (opts.reserves ?? []) as string[]) {
+        units()[uid].status = UNIT_STATUS_NAMES.indexOf('IN_RESERVES');
+        units()[uid].reserve_type = 'deep_strike';
+        for (const m of units()[uid].models) m.position = null;
+      }
+      b._refresh();
+      return true;
+    },
+  });
+}
+
+const BASE_ENGINE = ['phase', 'refresh', 'unit', 'keywords', 'flag', 'alive', 'wounds', 'window_id', 'decider', 'offered', 'sid', 'dice', 'ledger_names', 'ledger_has', 'charge_roll', 'tag_prompts'];
+// Methods that write the game state: a script calling one is never dropped as a UI read.
+const MUTATING: ReadonlySet<string> = new Set(['setup', 'refresh', 'place', 'to_reserves', 'shift', 'move_to', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'decline_until_window', 'settle', 'to_consolidation']);
+// Camera / Game Log / dialog / log-file reads: no game effect.
+const UI_READS = ['log_count', 'frame', 'error_lines', 'dialog_by_script', 'show_dice_tab', 'close_popups'];
+
+const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpec => ({ engine: new Set([...BASE_ENGINE, ...engine]), uiRead: new Set(UI_READS), make });
+
+export const HELPERS: { readonly [file: string]: HelperSpec } = {
+  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle']),
+  'sm11e_m3a_scen.gd': spec(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation']),
+  'sm11e_m3b_scen.gd': spec(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window']),
+  'sw11e_s3_scen.gd': spec(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others']),
+  'sm11e_m2b_scen.gd': spec(sm11eM2b, ['setup', 'move_to', 'shoot']),
+};
+
+/** The `load` global: a ported helper script as a host object, anything else unsupported. */
+export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
+  const cache = new Map<string, HostObject>();
+  return (path: unknown) => {
+    const p = String(path);
+    const spec = p.startsWith(HELPER_ROOT) ? HELPERS[p.slice(HELPER_ROOT.length)] : undefined;
+    if (!spec) throw new UnsupportedScript(`load("${p}")`);
+    let h = cache.get(p);
+    if (!h) cache.set(p, (h = spec.make(run)));
+    return h;
+  };
+}
+
+/** `tree` in a scenario script: only `tree.current_scene` (Main), itself unusable here. */
+export const TREE_HOST: HostObject = {
+  __host: 'SceneTree',
+  getMember: (n) => {
+    if (n === 'current_scene') return { __host: 'Main', getMember: (m: string) => { throw new UnsupportedScript(`main.${m} (UI)`); }, callMethod: (m: string) => { throw new UnsupportedScript(`main.${m}() (UI)`); } } as HostObject;
+    throw new UnsupportedScript(`tree.${n}`);
+  },
+};
+
+const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene[ \t]*$/m;
+
+/**
+ * How a script using `load` / `tree` classifies: 'engine' (every load is a ported helper, only its
+ * engine methods are called, `tree` only in the unused Main header), 'ui_read' (as engine, but it
+ * also calls a UI-read helper method), or null (not a helper script: the classifier's UI rules apply).
+ */
+export function portableHelperScript(src: string): 'engine' | 'ui_read' | null {
+  let rest = src;
+  if (MAIN_HEADER.test(rest)) rest = rest.replace(MAIN_HEADER, '');
+  if (/\btree\b/.test(rest) || /\bmain\b/.test(rest)) return null;
+  const loads = [...rest.matchAll(/\bload\(\s*"([^"]*)"\s*\)/g)];
+  if (loads.length === 0) return null;
+  if ((rest.match(/\bload\s*\(/g) ?? []).length !== loads.length) return null;
+  let ui = false;
+  let mutating = false;
+  for (const m of loads) {
+    const p = m[1];
+    const spec = p.startsWith(HELPER_ROOT) ? HELPERS[p.slice(HELPER_ROOT.length)] : undefined;
+    if (!spec) return null;
+    const called = new Set<string>();
+    // load("…").m(…) and VAR = load("…") … VAR.m(…)
+    const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const d of rest.matchAll(new RegExp(`load\\(\\s*"${esc}"\\s*\\)\\.(\\w+)`, 'g'))) called.add(d[1]);
+    for (const v of rest.matchAll(new RegExp(`\\b(\\w+)\\s*:?=\\s*load\\(\\s*"${esc}"\\s*\\)`, 'g'))) {
+      for (const c of rest.matchAll(new RegExp(`\\b${v[1]}\\.(\\w+)`, 'g'))) called.add(c[1]);
+      // the helper object itself passed around / returned: not followed
+      if (new RegExp(`\\b${v[1]}\\b(?!\\.)`, 'g').test(rest.replace(v[0], ''))) return null;
+    }
+    for (const c of called) {
+      if (spec.uiRead.has(c)) ui = true;
+      else if (!spec.engine.has(c)) return null;
+      if (MUTATING.has(c)) mutating = true;
+    }
+  }
+  // A UI read that also writes the game (setup + log_count) is neither: the classifier's UI rules decide (a cut).
+  if (ui && mutating) return null;
+  return ui ? 'ui_read' : 'engine';
+}
