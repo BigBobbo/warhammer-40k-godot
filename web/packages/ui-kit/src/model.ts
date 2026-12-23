@@ -83,7 +83,7 @@ export function mountPanel<V>(
   host: HTMLElement,
   cls: string,
   build: (model: UiModel) => V,
-  render: (view: V) => { html: string; actions: readonly Action[]; highlight?: { [key: string]: readonly string[] } },
+  render: (view: V) => { html: string; actions: readonly Action[]; highlight?: { [key: string]: readonly string[] }; then?: { [i: number]: readonly Action[] } },
   model: UiModel,
   events: UiEvents = {},
 ): Panel & { view(): V } {
@@ -92,12 +92,14 @@ export function mountPanel<V>(
   el.className = `uk-panel ${cls}`;
   host.appendChild(el);
   let actions: readonly Action[] = [];
+  let then: { [i: number]: readonly Action[] } = {};
   let highlight: { [key: string]: readonly string[] } = {};
   let current: V;
   const paint = (m: UiModel): void => {
     current = build(m);
     const r = render(current);
     actions = r.actions;
+    then = r.then ?? {};
     highlight = r.highlight ?? {};
     el.innerHTML = r.html;
   };
@@ -109,7 +111,10 @@ export function mountPanel<V>(
     const a = target(e, 'data-uk-action');
     if (a !== null && !a.hasAttribute('disabled')) {
       const i = Number(a.getAttribute('data-uk-action'));
-      if (Number.isInteger(i) && i >= 0 && i < actions.length) events.onAction?.(actions[i]);
+      if (Number.isInteger(i) && i >= 0 && i < actions.length) {
+        events.onAction?.(actions[i]);
+        for (const f of then[i] ?? []) events.onAction?.(f);
+      }
       return;
     }
     const t = target(e, 'data-uk-toggle');
@@ -163,8 +168,11 @@ export function actionButton(index: number, label: string, opts: { cls?: string;
 /** Collects actions while rendering: push() returns the index a button refers to. */
 export class ActionList {
   readonly list: Action[] = [];
-  push(a: Action): number {
+  /** actions sent right after list[i] (Godot sends several in one click: DISCARD_SECONDARY then END_SCORING) */
+  readonly then: { [i: number]: readonly Action[] } = {};
+  push(a: Action, then?: readonly Action[]): number {
     this.list.push(a);
+    if (then !== undefined && then.length > 0) this.then[this.list.length - 1] = then;
     return this.list.length - 1;
   }
 }

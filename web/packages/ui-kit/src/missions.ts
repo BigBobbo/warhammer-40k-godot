@@ -10,7 +10,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, Tx } from '@w40k/engine/core';
 import { initializeSecondariesForGame } from '@w40k/engine/missions';
 import { getPendingCondemnChoice11e, getPendingRelicSetup11e } from '@w40k/engine/missions/primary';
-import { beaconEligibleUnits, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
+import { beaconEligibleUnits, canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
 import { Phase } from '@w40k/engine/state';
 import { engineAccepts } from './forms.ts';
 import type { Dict, State } from './model.ts';
@@ -328,4 +328,67 @@ export function fixedMissionsRequest(ctx: EngineContext, player: number, state?:
 /** _update_status's ready line for two picks: "Ready: <A> + <B>". */
 export function fixedMissionsStatus(ctx: EngineContext, ids: readonly string[]): string {
   return ids.length === 2 ? `Ready: ${fixedMissionsButtonText(ctx, ids)}` : `Select 2 missions (${ids.length}/2 selected)`;
+}
+
+// ── MissionDiscardDialog (end of turn) ───────────────────────────────────
+
+/**
+ * MissionDiscardDialog (Main.gd:13069-13096 + _show_mission_discard_dialog, 40k/dialogs/MissionDiscardDialog.gd):
+ * at the end of the active player's turn, each active secondary as a card (name, category). A met Tactical card
+ * (pending_score_vp) gets the 11e "Score N VP" / "Hold" toggle (HOLD_SECONDARY, sent at once, Main
+ * _on_mission_hold_toggled_from_dialog); every card a "Discard (+1 CP)" ("+0 CP (cap)") that sends
+ * DISCARD_SECONDARY {mission_index} and then END_SCORING (_on_mission_discard_from_dialog); a card that may not be
+ * discarded (Fixed; scored this turn) stays listed with the button locked and the reason. "End Turn" ("End Turn
+ * Without Discarding" when nothing is pending) sends END_SCORING. Null when Main would end the turn without asking.
+ */
+export function missionDiscardRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  // Asked before END_SCORING: once the turn has ended (phase_state.scoring._turn_ended) there is nothing to ask.
+  if (Number(state.meta?.phase) !== Phase.SCORING || state.phase_state?.scoring?._turn_ended === true) return null;
+  const player = Number(state.meta?.active_player ?? 0);
+  const active = getActiveMissions(state, player) as unknown as Dict[];
+  if (active.length === 0) return null;
+  const gates = active.map((_, i) => canVoluntarilyDiscard(state, player, i));
+  const pendingScores = getPendingSecondaryScores(state, player);
+  if (!gates.some((g) => g.allowed) && pendingScores.length === 0) return null;
+  const hasPending = active.some((m) => Number(m.pending_score_vp ?? 0) > 0);
+  // GameState.can_gain_bonus_cp: under BONUS_CP_CAP_PER_ROUND (1) this battle round.
+  const canGain = Number(state.players?.[String(player)]?.bonus_cp_gained_this_round ?? 0) < 1;
+  const end: Action = { type: 'END_SCORING', player };
+  const capitalize = (c: string): string => c.replace(/_/g, ' ').replace(/\b\w/g, (x) => x.toUpperCase());
+  const options: PromptOption[] = [];
+  active.forEach((m, i) => {
+    const group = `${String(m.name ?? 'Unknown Mission')}${m.category ? ` — ${capitalize(String(m.category))}` : ''}`;
+    const vp = Number(m.pending_score_vp ?? 0);
+    if (vp > 0) {
+      const id = String(m.id ?? '');
+      const held = m.score_held === true;
+      // The toggle pair: the side that is on is shown pressed (not clickable).
+      options.push({ id: `score:${id}`, label: `Score ${vp} VP`, detail: 'Score this card now; it is then discarded as achieved.', group, tone: held ? 'decline' : 'primary', disabled: !held, action: { type: 'HOLD_SECONDARY', player, mission_id: id, hold: false } });
+      options.push({ id: `hold:${id}`, label: 'Hold', detail: "Don't score now — keep the card active to score it later.", group, tone: held ? 'primary' : 'decline', disabled: held, action: { type: 'HOLD_SECONDARY', player, mission_id: id, hold: true } });
+    }
+    const g = gates[i];
+    options.push({
+      id: `discard:${i}`,
+      label: `Discard (${canGain ? '+1 CP' : '+0 CP (cap)'})`,
+      detail: g.allowed ? undefined : g.reason,
+      group,
+      tone: 'danger',
+      disabled: !g.allowed,
+      action: { type: 'DISCARD_SECONDARY', player, mission_index: i },
+      then: [end],
+    });
+  });
+  const explain = `${hasPending ? 'Missions you achieved can be scored now (then discarded) or HELD to score later.\n' : ''}${canGain ? 'You may discard one Secondary Mission to gain +1 CP.' : 'You may discard one Secondary Mission (bonus CP cap reached — no CP gained).'}\nSelect a mission to discard, or end your turn without discarding.`;
+  const locked = active.map((m, i) => (gates[i].allowed ? '' : `${String(m.name ?? '')}: ${gates[i].reason}`)).filter((x) => x !== '');
+  return {
+    key: `discard:${player}`,
+    dialog: 'MissionDiscardDialog',
+    variant: 'choose',
+    player,
+    grouped: true,
+    title: hasPending ? 'Score or Hold Secondary Missions' : 'Discard a Secondary Mission?',
+    body: `${hasPending ? 'SCORE, HOLD OR DISCARD?' : 'DISCARD FOR CP?'}\n${explain}${locked.length ? `\n${locked.join('\n')}` : ''}`,
+    options,
+    decline: { id: 'end', label: hasPending ? 'End Turn' : 'End Turn Without Discarding', tone: 'decline', action: end },
+  };
 }

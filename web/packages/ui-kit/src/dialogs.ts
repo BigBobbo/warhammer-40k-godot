@@ -53,7 +53,7 @@ export const DIALOGS: readonly DialogSpec[] = [
   { id: 'HeroicInterventionDialog', variant: 'choose', title: 'Heroic Intervention', use: ['USE_HEROIC_INTERVENTION'], decline: ['DECLINE_HEROIC_INTERVENTION'], source: 'ChargePhase end-of-phase offer (11e 15.11)' },
   { id: 'KrumpAndRunDialog', variant: 'choose', title: 'Krump and Run', use: ['USE_KRUMP_AND_RUN'], decline: ['DECLINE_KRUMP_AND_RUN'], source: 'Ork stratagem offer (MovementPhase)' },
   { id: 'MarkedForDeathDialog', variant: 'multi', title: 'Marked for Death', use: ['RESOLVE_MARKED_FOR_DEATH'], decline: [], source: 'secondary interaction (opponent selects units)' },
-  { id: 'MissionDiscardDialog', variant: 'multi', title: 'Discard secondaries?', use: ['DISCARD_SECONDARY', 'HOLD_SECONDARY'], decline: [], source: 'end of turn with active secondaries' },
+  { id: 'MissionDiscardDialog', variant: 'choose', title: 'Discard a Secondary Mission?', use: ['DISCARD_SECONDARY', 'HOLD_SECONDARY'], decline: [], source: 'end of turn with active secondaries (missions.ts missionDiscardRequest: Score / Hold, Discard then END_SCORING, End Turn)' },
   { id: 'PileInDialog', variant: 'board', title: 'Pile in', use: ['PILE_IN'], decline: ['SKIP_PILE_IN', 'END_PILE_IN'], source: 'FightPhase pile-in step' },
   { id: 'RapidIngressDialog', variant: 'choose', title: 'Rapid Ingress', use: ['USE_RAPID_INGRESS'], decline: ['DECLINE_RAPID_INGRESS'], source: "core stratagem offer at the end of the opponent's Movement phase" },
   { id: 'RollOffDialog', variant: 'dice', title: 'Roll-off', use: ['ROLL_OFF_FIRST_TURN', 'CHOOSE_DEPLOYMENT'], decline: [], source: 'pre-deployment / first-turn roll-off' },

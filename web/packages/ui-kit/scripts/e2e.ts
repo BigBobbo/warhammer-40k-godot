@@ -175,6 +175,17 @@ try {
     check(st.ok === 'true' && /USE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} advance re-roll: Re-roll (Free) accepted (${st.text})`);
     check((await frr.count()) === 0, `${vp.name} advance re-roll: answered, the prompt closes`);
 
+    // scoring: MissionDiscardDialog with Godot's texts; one click on Discard sends DISCARD_SECONDARY then END_SCORING.
+    await page.goto(`${url}#scoring`);
+    await page.waitForFunction('window.__ukReady === true');
+    const md = page.locator('.uk-hud-prompt [data-uk-dialog="MissionDiscardDialog"]');
+    check(((await md.locator('h3').textContent()) ?? '') === 'Discard a Secondary Mission?', `${vp.name} scoring: Godot's discard title`);
+    check((await md.locator('.uk-prompt-foot [data-uk-action]').textContent()) === 'End Turn Without Discarding', `${vp.name} scoring: End Turn Without Discarding`);
+    await shot('mission-discard');
+    await md.locator('[data-uk-action]', { hasText: 'Discard (+1 CP)' }).first().click();
+    st = await status();
+    check(st.ok === 'true' && /END_SCORING: ok/.test(st.text), `${vp.name} scoring: Discard then END_SCORING accepted (${st.text})`);
+
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);
     await page.waitForFunction('window.__ukReady === true');

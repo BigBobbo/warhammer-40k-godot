@@ -18,7 +18,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { beaconRequest, cardActionRequest, missionRequests } from './missions.ts';
+import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
@@ -46,6 +46,10 @@ export interface PromptOption {
   highlight?: readonly string[];
   /** 'board' variant: the move the board drafts (forms.ts BoardMove); Confirm sends board.action(draft). */
   board?: BoardMove;
+  /** Actions sent right after `action` by the same click (MissionDiscardDialog: DISCARD_SECONDARY then END_SCORING). */
+  then?: readonly Action[];
+  /** Shown but not clickable (a locked Discard with its reason in `detail`, a toggle already on). */
+  disabled?: boolean;
 }
 
 export interface DecisionRequest {
@@ -233,6 +237,12 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
         out.push(co);
         continue;
       }
+    }
+    // MissionDiscardDialog (Main._show_mission_discard_dialog): Godot's Score / Hold / Discard card list (missions.ts).
+    if (spec.id === 'MissionDiscardDialog') {
+      const md = missionDiscardRequest(ctx, state);
+      if (md !== null) out.push(md);
+      continue;
     }
     // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
     if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
@@ -558,7 +568,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
         .map((o) => {
           if (o.highlight?.length) hl[o.id] = o.highlight;
           if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}>${esc(o.label)}</button>`;
-          return actionButton(acts.push(o.action), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined });
+          return actionButton(acts.push(o.action, o.then), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined, disabled: o.disabled });
         })
         .join('');
       return g ? `<fieldset class="uk-opt-group"><legend>${esc(g)}</legend>${btns}</fieldset>` : `<div class="uk-opt-row">${btns}</div>`;
@@ -566,10 +576,10 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
     .join('');
 }
 
-export function promptHtml(req: DecisionRequest | null, viewer: number): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] } } {
+export function promptHtml(req: DecisionRequest | null, viewer: number): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] }; then: { [i: number]: readonly Action[] } } {
   const acts = new ActionList();
   const hl: { [k: string]: readonly string[] } = {};
-  if (req === null) return { html: '', actions: [], highlight: hl };
+  if (req === null) return { html: '', actions: [], highlight: hl, then: {} };
   const theirs = req.player !== viewer;
   const dice = req.dice?.length
     ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
@@ -606,10 +616,10 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   if (!theirs && req.options.some((o) => o.board)) {
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
-  const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
+  const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
   const html = `<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
 <header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${decline}</div>`;
-  return { html, actions: acts.list, highlight: hl };
+  return { html, actions: acts.list, highlight: hl, then: acts.then };
 }
 
 /**
