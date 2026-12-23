@@ -12,6 +12,7 @@
 // env.ctx.seeds (RulesEngine.make_rng()); Godot's in-place clear is a diff
 // list; the Game Log line (Common.game_log, UI) is kept only as the logger line.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
@@ -71,9 +72,9 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-/** SWCodexMovement._log (Common.log_info + Common.game_log). */
-function log(env: HookEnv, msg: string): void {
-  logInfo(env, `SWCodexMovement: ${msg}`);
+/** SWCodexMovement._log (Common.log_info + Common.game_log): the debug line as before, and the Game Log entry (core gameLog). */
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SWCodexMovement: ${msg}`);
 }
 
 /** SWCodexMovement._name */
@@ -239,16 +240,17 @@ export const swCodexMovement: CodexStratagemGroup = {
     const csv = gstr(strat?.csv_id ?? '');
     const head = headId(state, targetUnitId);
     const group = attachedGroupIds(state, head);
+    const player = gint(unit(state, head).owner, 0);
     const label = groupLabel(state, head);
     switch (csv) {
       case CSV_IMPETUOSITY:
-        log(env, `IMPETUOSITY: ${label} can make a surge move of up to D6"`);
+        log(env, player, `IMPETUOSITY: ${label} can make a surge move of up to D6"`);
         return { diffs: [], followup: { type: 'surge_move', unit_id: head, source: 'IMPETUOSITY' } };
       case CSV_INSTINCTS: {
         // SWCommon.roll_dice(1, 3): one make_rng(), D3 = ceil(D6 * 3 / 6).
         const d3 = codexRollDice(env.ctx.seeds.make(), 1, 3)[0];
         const inches = d3 + 3;
-        log(env, `BATTLE INSTINCTS: ${label} rolls D3 = ${d3} — it can make a normal move of up to ${inches}"`);
+        log(env, player, `BATTLE INSTINCTS: ${label} rolls D3 = ${d3} — it can make a normal move of up to ${inches}"`);
         return { diffs: [], followup: { type: 'reactive_normal_move', unit_id: head, max_inches: inches, roll: d3, source: 'BATTLE INSTINCTS' } };
       }
       case CSV_FEROCITY: {
@@ -256,11 +258,11 @@ export const swCodexMovement: CodexStratagemGroup = {
         for (const gid of group) diffs.push({ op: 'set', path: `units.${gid}.flags.${FLAG_FEROCITY_HAD}`, value: gbool(dictOr(unit(state, gid).flags)[FLAG_MOBILE] ?? false) } as Change);
         diffs.push(...setFlagDiffs(group, FLAG_MOBILE, true));
         diffs.push(...setFlagDiffs(group, FLAG_FEROCITY, true));
-        log(env, `FENRISIAN FEROCITY: ${label} has MOBILE (moves through dense terrain) this phase`);
+        log(env, player, `FENRISIAN FEROCITY: ${label} has MOBILE (moves through dense terrain) this phase`);
         return diffs;
       }
       case CSV_STRIKE:
-        log(env, `CO-ORDINATED STRIKE: ${label} is placed in strategic reserves`);
+        log(env, player, `CO-ORDINATED STRIKE: ${label} is placed in strategic reserves`);
         return { diffs: [], followup: { type: 'strategic_reserves', unit_id: head, source: 'CO-ORDINATED STRIKE' } };
     }
     env.ctx.logger.error(`SWCodexMovement: apply() called for unimplemented ${csv}`);

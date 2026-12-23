@@ -10,6 +10,7 @@
 // Expiry: StratagemManager's next_own_command_phase active effect -> clear()
 // (Godot writes in place; here a diff list).
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { getFactionStratagemsForPlayer } from '../../stratagems/registry.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -57,8 +58,9 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-function log(env: HookEnv, msg: string): void {
-  logInfo(env, `SWCodexCommand: ${msg}`);
+/** SWCodexCommand._log (Common.log_info + Common.game_log): the debug line as before, and the Game Log entry (core gameLog). */
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SWCodexCommand: ${msg}`);
 }
 
 const doctrineLabel = (d: string): string => DOCTRINE_LABELS[d] ?? d;
@@ -158,7 +160,7 @@ export const swCodexCommand: CodexStratagemGroup = {
           diffs.push({ op: 'set', path: `units.${gid}.meta.keywords`, value: kws } as Change);
           diffs.push({ op: 'set', path: `units.${gid}.flags.${FLAG_BIRTH}`, value: true } as Change);
         }
-        log(env, `BIRTH OF A SAGA: ${label} has CHARACTER until the start of Player ${player}'s next Command phase`);
+        log(env, player, `BIRTH OF A SAGA: ${label} has CHARACTER until the start of Player ${player}'s next Command phase`);
         break;
       case CSV_GRIMNAR: {
         let doctrine = gstr(ctx?.variant_id ?? '');
@@ -169,7 +171,7 @@ export const swCodexCommand: CodexStratagemGroup = {
         diffs.push(...setFlagDiffs(group, FLAG_DOCTRINE, doctrine));
         diffs.push(...setFlagDiffs(group, FLAG_DOCTRINE_EXPIRES, player));
         diffs.push(...setFlagDiffs(group, FLAG_GRIMNAR, doctrine));
-        log(env, `GRIMNAR'S COMMAND: the ${doctrineLabel(doctrine)} is active for ${label} until the start of Player ${player}'s next Command phase`);
+        log(env, player, `GRIMNAR'S COMMAND: the ${doctrineLabel(doctrine)} is active for ${label} until the start of Player ${player}'s next Command phase`);
         break;
       }
       default:
