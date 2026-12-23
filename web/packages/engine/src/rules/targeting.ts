@@ -342,6 +342,16 @@ function weaponFactsFor(board: Dict, tables: WeaponTables | undefined): Map<stri
   return facts;
 }
 
+/** weapons' facts entry for weaponId, computed on first use. */
+function weaponFactsOf(weapons: Map<string, WeaponFacts>, weaponId: string, board: Dict, tables: WeaponTables | undefined): WeaponFacts {
+  let f = weapons.get(weaponId);
+  if (f === undefined) {
+    f = { hunter: hunterProfileTargetKeywords(weaponId, board, tables), pistol: isPistolWeapon(weaponId, board, tables) };
+    weapons.set(weaponId, f);
+  }
+  return f;
+}
+
 function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
@@ -358,14 +368,7 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   // test (each a getWeaponProfile build) are the same for every target (AI1, tree 8 profile).
   // On a TRACKED board they are shared by every call in the epoch (weaponFactsFor): every shooter.
   const weaponFacts = weaponFactsFor(board, deps.tables);
-  const factsOf = (weaponId: string): WeaponFacts => {
-    let f = weaponFacts.get(weaponId);
-    if (f === undefined) {
-      f = { hunter: hunterProfileTargetKeywords(weaponId, board, deps.tables), pistol: isPistolWeapon(weaponId, board, deps.tables) };
-      weaponFacts.set(weaponId, f);
-    }
-    return f;
-  };
+  const factsOf = (weaponId: string): WeaponFacts => weaponFactsOf(weaponFacts, weaponId, board, deps.tables);
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -428,6 +431,124 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
     }
   }
   return eligible;
+}
+
+/**
+ * Perf (not in Godot): whether getEligibleTargets(actorUnitId, board, deps, true) has an entry
+ * (ShootingPhase._has_eligible_targets' first test), with the same log lines. The same per-target
+ * tests in board order, but:
+ * - the weapons (alive bearers in model order, each weapon once) and their target-independent
+ *   filters (Hunter keywords, the engagement-range class) are computed once, not per target;
+ * - for a target that cannot log (no Lone Operative, no Psychic Veil), the friendly-engagement
+ *   test runs only once a weapon sees it, and the target's engagement-range test only when a
+ *   [PISTOL] weapon needs it (both are pure reads; the answer is their conjunction);
+ * - a target is not scanned when no weapon is left (nothing can see it, nothing logs).
+ */
+export function hasEligibleTarget(actorUnitId: string, board: Dict, deps: TargetingDeps): boolean {
+  if (ASSERT_HAS_ELIGIBLE_TARGET) return hasEligibleTargetAsserted(actorUnitId, board, deps);
+  return withEpochCaches(board, () => hasEligibleTargetImpl(actorUnitId, board, deps));
+}
+
+/**
+ * Assertion mode (environment W40K_ASSERT_HET=1, e.g. under bench-game --check): every call also
+ * runs getEligibleTargets(actorUnitId, board, deps, true) and throws unless both give the same
+ * answer and the same log lines (each run's lines captured, then the reference's logged once).
+ */
+const ASSERT_HAS_ELIGIBLE_TARGET = (globalThis as { process?: { env?: { [k: string]: string | undefined } } }).process?.env?.W40K_ASSERT_HET === '1';
+let assertedCalls = 0;
+
+function hasEligibleTargetAsserted(actorUnitId: string, board: Dict, deps: TargetingDeps): boolean {
+  const want: string[] = [];
+  const got: string[] = [];
+  const ref = Object.keys(getEligibleTargets(actorUnitId, board, { ...deps, log: (l: string) => { want.push(l); } }, true)).length > 0;
+  const fast = withEpochCaches(board, () => hasEligibleTargetImpl(actorUnitId, board, { ...deps, log: (l: string) => { got.push(l); } }));
+  if (ref !== fast || want.join('\n') !== got.join('\n')) {
+    throw new Error(`hasEligibleTarget(${actorUnitId}) = ${fast} with logs ${JSON.stringify(got)}; getEligibleTargets(first match) non-empty = ${ref} with logs ${JSON.stringify(want)}`);
+  }
+  for (const l of want) deps.log?.(l);
+  if (assertedCalls++ === 0) {
+    (globalThis as { process?: { on?: (e: string, f: () => void) => void } }).process?.on?.('exit', () => console.error(`W40K_ASSERT_HET: hasEligibleTarget == getEligibleTargets(first match) non-empty on all ${assertedCalls} calls (answers and logs)`));
+  }
+  return ref;
+}
+
+interface ExistenceWeapon { id: string; hunter: readonly string[]; needsEr: boolean }
+
+function hasEligibleTargetImpl(actorUnitId: string, board: Dict, deps: TargetingDeps): boolean {
+  const units = unitsOf(board);
+  const actor = get(units, actorUnitId, {}) as Dict;
+  if (isEmptyDict(actor)) return false;
+  const actorOwner = get(actor, 'owner', 0);
+  const inEng = truthy(get(get(actor, 'flags', {}), 'in_engagement', false));
+  const actorIsMV = isMonsterOrVehicle(actor);
+  const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
+  // getEligibleTargetsImpl's per-target weapon order; a weapon its engagement test always skips
+  // (not a [PISTOL] / close-quarters weapon of an engaged non-MONSTER, non-VEHICLE unit) dropped.
+  // The facts (Hunter keywords, [PISTOL]) from the same per-epoch map (weaponFactsFor).
+  const weaponFacts = weaponFactsFor(board, deps.tables);
+  const ws: ExistenceWeapon[] = [];
+  const seen = new Set<string>();
+  for (const modelId of Object.keys(unitWeapons)) {
+    const model = deps.resolveBearerModel(actor, modelId, board);
+    if (!truthy(model) || !truthy(get(model, 'alive', true))) continue;
+    for (const weaponId of unitWeapons[modelId]) {
+      if (seen.has(weaponId)) continue;
+      seen.add(weaponId);
+      const facts = weaponFactsOf(weaponFacts, weaponId, board, deps.tables);
+      let needsEr = false;
+      if (inEng) {
+        const isPistol = facts.pistol || isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
+        if (isPistol) needsEr = true;
+        else if (!actorIsMV) continue;
+      }
+      ws.push({ id: weaponId, hunter: facts.hunter, needsEr });
+    }
+  }
+  const weaponInputs = new Map<string, WeaponVisInputs>();
+  const sees = (targetUnitId: string, target: Dict): boolean => {
+    const rangeMemo: RangeVerdicts = { visibleAt: Infinity, hiddenAt: -Infinity };
+    let er: boolean | null = null;
+    for (const w of ws) {
+      if (!weaponCanTargetGiven(w.hunter, target, board)) continue;
+      if (w.needsEr) {
+        if (er === null) er = isTargetWithinEngagementRange(actorUnitId, targetUnitId, board);
+        if (!er) continue;
+      }
+      if (visibleWithMemo(actorUnitId, targetUnitId, w.id, board, deps, rangeMemo, weaponInputs)) return true;
+    }
+    return false;
+  };
+  for (const targetUnitId of Object.keys(units)) {
+    const target = units[targetUnitId] as Dict;
+    if (get(target, 'owner', 0) === actorOwner) continue;
+    if (!isNull(get(target, 'attached_to', null))) continue;
+    if (!isNull(get(target, 'embarked_in', null))) continue;
+    if (!hasAlive(target)) continue;
+    const veil = truthy(get(get(target, 'flags', {}), FLAG_PSYCHIC_VEIL, false));
+    if (veil || hasLoneOperative(target, deps)) {
+      // A target that may log: getEligibleTargetsImpl's order.
+      if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) continue;
+      const lo = loneOperativeBlocks(actorUnitId, targetUnitId, target, board, deps);
+      if (lo.blocked) {
+        deps.log?.(gdFormat("RulesEngine: Lone Operative — target '%s' cannot be targeted (closest actor model is %.1f\" away, must be within %d\")", [get(get(target, 'meta', {}), 'name', targetUnitId), lo.minDist, Math.trunc(lo.range)]));
+        continue;
+      }
+      if (veil) {
+        const minDist = minDistanceToTargetRules(actorUnitId, targetUnitId, board);
+        if (minDist > 18.0) {
+          deps.log?.(gdFormat("RulesEngine: Psychic Veil — target '%s' cannot be targeted (closest actor model is %.1f\" away, must be within 18\")", [get(get(target, 'meta', {}), 'name', targetUnitId), minDist]));
+          continue;
+        }
+      }
+      if (sees(targetUnitId, target)) return true;
+      continue;
+    }
+    if (ws.length === 0) continue;
+    if (!sees(targetUnitId, target)) continue;
+    if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) continue;
+    return true;
+  }
+  return false;
 }
 
 export interface Ineligibility {
