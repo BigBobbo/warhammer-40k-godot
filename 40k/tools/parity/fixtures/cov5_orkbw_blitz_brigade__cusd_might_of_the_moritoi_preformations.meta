@@ -1,0 +1,92 @@
+{
+	"created_at": 1798066894.11168,
+	"game_state": {
+		"active_player": 1,
+		"battle_round": 1,
+		"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+		"is_multiplayer": false,
+		"phase": 0,
+		"player1_type": "HUMAN",
+		"player2_type": "HUMAN",
+		"turn": 1,
+		"turn_number": 1
+	},
+	"preview": {
+		"battle_round": 1,
+		"players": {
+			"1": {
+				"alive_models": 91,
+				"alive_units": 21,
+				"cp": 4.0,
+				"detachment": "Blitz Brigade",
+				"faction": "Orks",
+				"points": 2000.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 91,
+				"total_units": 21,
+				"unit_names": [
+					"Big Mek",
+					"Big Mek",
+					"Mek",
+					"Mek",
+					"Mek",
+					"Battlewagon",
+					"Battlewagon",
+					"Battlewagon",
+					"Burna Boyz",
+					"Burna Boyz",
+					"Deffkoptas",
+					"Deffkoptas",
+					"Gretchin",
+					"Gretchin",
+					"Lootas",
+					"Lootas",
+					"Lootas",
+					"Stormboyz",
+					"Tankbustas",
+					"Warbikers",
+					"Warbikers"
+				],
+				"vp": 0.0
+			},
+			"2": {
+				"alive_models": 33,
+				"alive_units": 16,
+				"cp": 4.0,
+				"detachment": "Might of the Moritoi",
+				"faction": "Adeptus Custodes",
+				"points": 3000.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 33,
+				"total_units": 16,
+				"unit_names": [
+					"Shield-Captain",
+					"Blade Champion",
+					"Custodian Guard Sodality",
+					"Custodian Guard Sodality",
+					"Custodian Wardens",
+					"Vigilator Squad",
+					"Prosecutor Squad",
+					"Witchseeker Squad",
+					"Allarus Custodians",
+					"Contemptor-Achillus Dreadnought",
+					"Telemon Heavy Dreadnought",
+					"Caladius Grav-Tank",
+					"Trajann Valoris",
+					"Shield-Captain on Dawneagle Jetbike",
+					"Contemptor-Achillus Dreadnought",
+					"Telemon Heavy Dreadnought"
+				],
+				"vp": 0.0
+			}
+		}
+	},
+	"save_info": {
+		"description": "",
+		"save_type": "manual",
+		"tags": []
+	},
+	"version": "1.3.0"
+}

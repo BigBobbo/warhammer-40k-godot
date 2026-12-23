@@ -17,7 +17,14 @@ cov_ork_blitz_brigade (same Orks base) and cov_orkb_<slug> from 40k/armies/orks.
 Warbosses to lead them, a Battlewagon: MOB MENTALITY needs 13+ models, BREAKIN' HEADS an attached unit,
 IMPENDING KRUNCH a WAGON). Every round-4 pair is printed in both seat orders.
 
-Usage: python3 40k/tools/parity/make_detachment_lists.py [--swapped | --round4]
+Round 5 (--round5): lists built for the conditions of the AI-usable stratagems round 4 did not fire,
+started at FORMATIONS (make_formations_fixture.py: the AI declares reserves and transport embarks):
+cov_orkbw_<slug> from 40k/armies/battlewagons.json (three Firing Deck Battlewagons: DRIVE-BY BUSTIN',
+IMPENDING KRUNCH), cov_orkmg_madcap_meks (+2 Mek Gunz: VINDICTIVE ARTILLERISTS), cov_orkbs_da_big_hunt
+(+2 Beast Snagga Boyz: GOADED INTO ACTION, WHERE D'YA FINK), cov_cusg_grav_assault_force (+2 Caladius:
+ADVANCED STABILISERS), cov_cusd_might_of_the_moritoi (+ a Contemptor and a Telemon: UNCEASING ONSLAUGHT).
+
+Usage: python3 40k/tools/parity/make_detachment_lists.py [--swapped | --round4 | --round5]
 """
 import copy
 import json
@@ -111,8 +118,78 @@ def round4_pairs():
     return res
 
 
+# Round 5: (Orks list, Custodes list); fixtures start at FORMATIONS.
+ROUND5 = [
+    ("cov_orkbw_wreckas", "cov_cusg_grav_assault_force"),            # DRIVE-BY BUSTIN' / ADVANCED STABILISERS
+    ("cov_orkbw_blitz_brigade", "cov_cusd_might_of_the_moritoi"),    # IMPENDING KRUNCH / UNCEASING ONSLAUGHT
+    ("cov_orkmg_madcap_meks", "cov_cus_dread_host"),                 # VINDICTIVE ARTILLERISTS / GOLDEN LIGHT (ingress)
+    ("cov_orkbs_da_big_hunt", "cov_cus_emissaries_imperatus"),       # GOADED INTO ACTION, WHERE D'YA FINK / BEARERS
+    ("cov_orkb_green_tide", "cov_cus_lions_of_the_emperor"),         # MOB MENTALITY, UNBRIDLED CARNAGE / VIGIL UNENDING
+    ("cov_orkb_war_horde", "cov_cusg_grav_assault_force"),           # BREAKIN' HEADS / ADVANCED STABILISERS
+]
+
+
+def _with_copies(d, copies):
+    """copies: {source unit id: [new ids]}: the same datasheet again (no other change)."""
+    for src, ids in copies.items():
+        for nid in ids:
+            assert nid not in d["units"], nid
+            u = copy.deepcopy(d["units"][src])
+            u["id"] = nid
+            u["squad_id"] = nid
+            d["units"][nid] = u
+    return d
+
+
+def round5_lists():
+    arm = os.path.join(HERE, "fixtures", "armies")
+    def det(d, name, src):
+        d["faction"]["detachment"] = name
+        d["faction"]["detachments"] = [name]
+        d["faction"]["team_name"] = "%s (R1 rule coverage round 5, from %s)" % (name, src)
+        return d
+    bw = json.load(open(os.path.join(PROJ, "armies", "battlewagons.json")))
+    # Its two Battlewagons carry the Blitz Brigade upgrade Targetin' Gizmos: kept for Blitz Brigade
+    # (the g70-g73 list), removed for Wreckas.
+    bww = copy.deepcopy(bw)
+    for u in bww["units"].values():
+        u["meta"].pop("enhancements", None)
+    out = {
+        "cov_orkbw_wreckas": det(bww, "Wreckas", "battlewagons.json, Targetin' Gizmos removed"),
+        "cov_orkbw_blitz_brigade": det(copy.deepcopy(bw), "Blitz Brigade", "battlewagons.json"),
+        "cov_orkmg_madcap_meks": det(_with_copies(json.load(open(os.path.join(arm, "cov_ork_madcap_meks.json"))),
+                                                  {"U_MEK_GUNZ_A": ["U_MEK_GUNZ_B", "U_MEK_GUNZ_C"]}),
+                                     "Madcap Meks", "ork11e_codex_test.json + 2 Mek Gunz"),
+        "cov_orkbs_da_big_hunt": det(_with_copies(json.load(open(os.path.join(arm, "cov_ork_da_big_hunt.json"))),
+                                                  {"U_BEAST_SNAGGA_BOYZ_A": ["U_BEAST_SNAGGA_BOYZ_B", "U_BEAST_SNAGGA_BOYZ_C"]}),
+                                     "Da Big Hunt", "ork11e_codex_test.json + 2 Beast Snagga Boyz"),
+        "cov_cusg_grav_assault_force": det(_with_copies(json.load(open(os.path.join(arm, "cov_cus_grav_assault_force.json"))),
+                                                        {"U_CALADIUS_A": ["U_CALADIUS_B", "U_CALADIUS_C"]}),
+                                           "Grav-Assault Force", "cus11e_codex_test.json + Dawneagle Jetbike + 2 Caladius"),
+        "cov_cusd_might_of_the_moritoi": det(_with_copies(json.load(open(os.path.join(arm, "cov_cus_might_of_the_moritoi.json"))),
+                                                          {"U_CONTEMPTOR_A": ["U_CONTEMPTOR_B"], "U_TELEMON_A": ["U_TELEMON_B"]}),
+                                             "Might of the Moritoi", "cus11e_codex_test.json + Dawneagle Jetbike + a Contemptor + a Telemon"),
+    }
+    for name, d in out.items():
+        json.dump(d, open(os.path.join(arm, name + ".json"), "w"), indent="\t")
+
+
+def round5_pairs():
+    res = []
+    for o, c in ROUND5:
+        res.append(("cov5_%s__%s" % (o[4:], c[4:]), o, c))
+        res.append(("cov5_%s__%s" % (c[4:], o[4:]), c, o))
+    return res
+
+
 if __name__ == "__main__":
     names = lists()
+    if "--round5" in sys.argv[1:]:
+        round4_lists()
+        round5_lists()
+        for fx, p1, p2 in round5_pairs():
+            print(fx, p1, p2)
+        sys.exit(0)
     if "--round4" in sys.argv[1:]:
         round4_lists()
         for fx, p1, p2 in round4_pairs():
