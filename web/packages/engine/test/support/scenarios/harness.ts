@@ -25,6 +25,7 @@ import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting
 import { planBulkAssign, shootingAssignValidator, weaponRows, pendingAssignmentsOf, weaponAssignmentsOf } from '../../../src/preview/shooting.ts';
 import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
 import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
+import { cus11eRerollLabel } from '../../../src/phases/shooting/interactive.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
@@ -2720,6 +2721,8 @@ export class ScenarioRun {
           // ShootingPhase._check_reactive_stratagems (ShootingPhase.gd:5053; Z1): a read of the defender's reactive offers.
           if (ph === Phase.SHOOTING && n === '_check_reactive_stratagems') return new ShootingPhase(run.ctx, run.state, null).checkReactiveStratagems();
           if (ph === Phase.SHOOTING && n === 'ork11e_reactive_move_info') return new ShootingPhase(run.ctx, run.state, null).ork11eReactiveMoveInfo((a[0] ?? null) as never);
+          // ShootingPhase._cus11e_reroll_label(stage) (ShootingPhase.gd:4434; Z4): the dice panel's PRIME TARGET free re-roll header.
+          if (ph === Phase.SHOOTING && n === '_cus11e_reroll_label') return cus11eRerollLabel(new ShootingPhase(run.ctx, run.state, null), String(a[0]));
           if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
           if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
           if (ph === Phase.MOVEMENT && n === '_terrain_rule_keywords') return terrainRuleKeywords(run.state, String(a[0]), (a[1] ?? {}) as Dict);

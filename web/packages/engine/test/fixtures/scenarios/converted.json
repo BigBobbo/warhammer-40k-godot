@@ -16734,9 +16734,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 12,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -16753,12 +16759,64 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description); the target stands within range of an objective marker",
+    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Aquilan Shield\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar xs := [807.0, 880.0, 952.0]\nvar ms = GameState.state.units[\"U_CUSTODIAN_GUARD_D\"].models\nfor i in range(ms.size()):\n\tms[i][\"position\"] = {\"x\": xs[i % 3], \"y\": 1316.0}\ntree.current_scene._recreate_unit_visuals()\nreturn load(\"res://scripts/codex/custodes/CustodesDetachments.gd\").within_objective_range(GameState.state.units[\"U_CUSTODIAN_GUARD_D\"])",
+    "equals": true,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(42)",
+    "_i": 4
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 5,
+    "unit_id": "U_TANKBUSTAS_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 6
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 7,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_TANKBUSTAS_A",
+    "_i": 9
+   },
+   {
+    "act": "quick_assign",
+    "_i": 11,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_D"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
+   "index": 13,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -17076,10 +17134,21 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 23,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -17096,13 +17165,124 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Dread Host\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nreturn load(\"res://scripts/codex/custodes/CustodesDetachments.gd\").charge_reroll_source(GameState.state.units[\"U_WITCHSEEKERS_D\"])",
+    "equals": "Instruments of the Emperor's Wrath (Dread Host)",
+    "_i": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "read_units",
+    "equals": "U_CALADIUS_GRAV-TANK_E,U_TELEMON_HEAVY_DREADNOUGHT_I,U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 2
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 9,
+    "unit_id": "U_GRETCHIN_C",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 10
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "read_selected",
+    "equals": "U_GRETCHIN_C"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 14,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(4)",
+    "comment": "deterministic dice for the charge roll",
+    "_i": 16
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 18
+   },
+   {
+    "act": "use_reroll",
+    "_i": 22,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/UseRerollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 23
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 0,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ability_reroll_used",
+    "equals": true,
+    "_i": 25
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_det_emissaries_imperatus",
@@ -17737,9 +17917,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 14,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -17756,12 +17942,76 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description); the shooter stands within range of an objective marker, unengaged",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Honoured Companions\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar xs := [1430.0, 1503.0, 1576.0]\nvar ms = GameState.state.units[\"U_CUSTODIAN_GUARD_B\"].models\nfor i in range(ms.size()):\n\tms[i][\"position\"] = {\"x\": xs[i % 3], \"y\": 1440.0}\ntree.current_scene._recreate_unit_visuals()\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nvar ok: bool = D.within_objective_range(GameState.state.units[\"U_CUSTODIAN_GUARD_B\"]) and not RulesEngine.is_unit_engaged(\"U_CUSTODIAN_GUARD_B\", GameState.state)\nPhaseManager.transition_to_phase(8)\nreturn ok",
+    "equals": true,
+    "comment2": "the Shooting phase is re-entered so its shooter list sees the new position",
+    "_i": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 4
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 5,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(42)",
+    "_i": 6
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 7,
+    "unit_id": "U_CUSTODIAN_GUARD_B",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 8
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 9,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_CUSTODIAN_GUARD_B",
+    "_i": 11
+   },
+   {
+    "act": "quick_assign",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 14
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
+   "index": 15,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -17937,9 +18187,25 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 24,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -17961,12 +18227,126 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description); the undamaged DREADNOUGHT has +2 OC",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Might of the Moritoi\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nreturn D.oc_bonus(GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"])",
+    "equals": 2,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privilege: the Contemptor is down to 1 wound (below half-strength) — the OC bonus is gone",
+    "script": "GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0][\"current_wounds\"] = 1\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nvar u = GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"]\nreturn \"%d %s %s\" % [D.oc_bonus(u), D.below_starting_strength(u), D.below_half_strength(u)]",
+    "equals": "0 true true",
+    "_i": 5
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "select_fighter",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 14,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 15
+   },
+   {
+    "act": "aad_all",
+    "_i": 17,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 21
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 22,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "fight_dock",
+    "_i": 24,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Moritoi Ancients named in the melee hit AND wound blocks' modifier ledgers",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar hit := 0\nvar wound := 0\nfor d in ph.dice_log:\n\tvar c := str(d.get(\"context\", \"\"))\n\tfor e in d.get(\"modifier_ledger\", []):\n\t\tif str(e.get(\"source\", \"\")).begins_with(\"Moritoi Ancients\"):\n\t\t\tif c == \"hit_roll_melee\":\n\t\t\t\thit += 1\n\t\t\telif c == \"wound_roll_melee\":\n\t\t\t\twound += 1\nprint(\"[cus11e moritoi] hit=\", hit, \" wound=\", wound)\nreturn hit >= 1 and wound >= 1",
+    "equals": true,
+    "_i": 26
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 28,
    "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -18034,9 +18414,25 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 24,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -18058,12 +18454,123 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Shadowkeepers\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar xs := [807.0, 880.0, 952.0]\nvar ms = GameState.state.units[\"U_MEGANOBZ_A\"].models\nfor i in range(ms.size()):\n\tms[i][\"position\"] = {\"x\": xs[i % 3], \"y\": 1316.0}\ntree.current_scene._recreate_unit_visuals()\nreturn load(\"res://scripts/codex/custodes/CustodesDetachments.gd\").within_objective_range(GameState.state.units[\"U_CUSTODIAN_GUARD_A\"])",
+    "equals": true,
+    "_i": 4
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 5
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "select_fighter",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_MEGANOBZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 14,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 15
+   },
+   {
+    "act": "aad_all",
+    "_i": 17,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 21
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 22,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "fight_dock",
+    "_i": 24,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Wardens of the Dark Cells named in the melee wound block's modifier ledger",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar n := 0\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")) == \"wound_roll_melee\":\n\t\tfor e in d.get(\"modifier_ledger\", []):\n\t\t\tif str(e.get(\"source\", \"\")).begins_with(\"Wardens of the Dark Cells\"):\n\t\t\t\tprint(\"[cus11e shadowkeepers] \", e)\n\t\t\t\tn += 1\nreturn n",
+    "expect_min": 1,
+    "_i": 26
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 28,
    "act": "execute_script",
-   "why": "UI script (reaches tree, load), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -18079,10 +18586,16 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 43,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 45,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -18099,13 +18612,242 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Solar Watch\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nreturn load(\"res://scripts/codex/custodes/CustodesDetachments.gd\").fall_back_allows_charge(GameState.state.units[\"U_CUSTODIAN_GUARD_B\"])",
+    "equals": true,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CUSTODIAN_GUARD_B\", GameState.state)",
+    "equals": true,
+    "_i": 4
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 5,
+    "unit_id": "U_CUSTODIAN_GUARD_B",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 6
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 7,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 8
+   },
+   {
+    "act": "controller_read",
+    "_i": 9,
+    "read": "move_active",
+    "equals": "U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "move_panel",
+    "_i": 10,
+    "button": "fall_back"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 11
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 12,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_CUSTODIAN_GUARD_B\", {}).get(\"mode\", \"\")",
+    "equals": "FALL_BACK",
+    "_i": 14
+   },
+   {
+    "act": "select_all_models",
+    "_i": 15
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 16
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 17,
+    "from_x": 287,
+    "from_y": 1251,
+    "to_x": 287,
+    "to_y": 1411,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "move_panel",
+    "_i": 20,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 21
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 22,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_B.flags.fell_back",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CUSTODIAN_GUARD_B\", GameState.state)",
+    "equals": false,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privilege: skip the Shooting phase",
+    "script": "PhaseManager.transition_to_phase(9)\nreturn true",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 27
+   },
+   {
+    "act": "expect_phase",
+    "equals": 9,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").flags.get(\"fell_back\", false)",
+    "equals": true,
+    "_i": 31
+   },
+   {
+    "act": "charge_panel",
+    "_i": 32,
+    "op": "read_units",
+    "find": "U_CUSTODIAN_GUARD_B",
+    "bool": false,
+    "equals": 1
+   },
+   {
+    "act": "charge_panel",
+    "_i": 34,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 1
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 35
+   },
+   {
+    "act": "charge_panel",
+    "_i": 36,
+    "op": "read_active",
+    "equals": "U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 37,
+    "unit_id": "U_BOYZ_B",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 38
+   },
+   {
+    "act": "charge_panel",
+    "_i": 39,
+    "op": "read_selected",
+    "equals": "U_BOYZ_B"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 41
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges.has(\"U_CUSTODIAN_GUARD_B\")",
+    "equals": true,
+    "_i": 44
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_duty_unto_death",
@@ -18526,9 +19268,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 15,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -18545,12 +19293,83 @@
     "_i": 2,
     "node": "/root/StratagemDialog/Content/DeclineButton",
     "optional": true
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Emissaries Imperatus\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar u = GameState.state.units[\"U_SHIELD_CAPTAIN_JETBIKE_A\"]\nu.meta[\"enhancements\"] = [\"Auriferous Orb\"]\nload(\"res://scripts/codex/custodes/CustodesEnhancements.gd\").apply_list_build(\"U_SHIELD_CAPTAIN_JETBIKE_A\", u)\nu.models[0][\"position\"] = {\"x\": 1000.0, \"y\": 1900.0}\ntree.current_scene._recreate_unit_visuals()\nPhaseManager.transition_to_phase(8)\nvar names = []\nfor w in u.meta.weapons:\n\tnames.append(str(w.get(\"name\", \"\")))\nreturn \"Auriferous Orb\" in names",
+    "equals": true,
+    "_i": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 4
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 5,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(42)",
+    "_i": 6
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 7,
+    "unit_id": "U_SHIELD_CAPTAIN_JETBIKE_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 8
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 9,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_SHIELD_CAPTAIN_JETBIKE_A",
+    "_i": 11
+   },
+   {
+    "act": "quick_assign",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Auriferous Orb is among the declared weapons",
+    "script": "var pa = PhaseManager.get_current_phase_instance().pending_assignments\nvar out = []\nfor a in pa:\n\tout.append(str(a.get(\"weapon_id\", \"\")))\nprint(\"[cus11e orb] declared: \", out)\nreturn \",\".join(out).to_lower().contains(\"auriferous\")",
+    "equals": true,
+    "_i": 15
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches load, tree), mutates"
+   "index": 16,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -18584,9 +19403,40 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 28,
+  "asserts": 8,
+  "dropped": [
+   {
+    "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -18608,12 +19458,147 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Guardians of the Throne\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar u = GameState.state.units[\"U_BLADE_CHAMPION_A\"]\nu.meta[\"enhancements\"] = [\"Eagle's Eye\"]\nload(\"res://scripts/codex/custodes/CustodesEnhancements.gd\").apply_list_build(\"U_BLADE_CHAMPION_A\", u)\nreturn \"%d %d\" % [int(u.meta.stats.wounds), int(u.models[0].current_wounds)]",
+    "equals": "8 8",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_MEGANOBZ_A\", GameState.state)",
+    "equals": true,
+    "_i": 5
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "select_fighter",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_MEGANOBZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 14,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 15
+   },
+   {
+    "act": "aad_all",
+    "_i": 17,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "enemy_targets_unit_fight",
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 22
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_rule_enh_eagles_eye/Buttons/Use_cus11e_rule_enh_eagles_eye_U_BLADE_CHAMPION_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 26
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 28
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 0,
+    "_i": 29
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BLADE_CHAMPION_A.flags.cus11e_eagles_eye_used",
+    "equals": true,
+    "_i": 30
+   },
+   {
+    "act": "fight_dock",
+    "_i": 32,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Blade Champion's save rolled against the 3+ invulnerable save",
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nfor d in ph.dice_log:\n\tif str(d.get(\"context\", \"\")).begins_with(\"save\"):\n\t\tprint(\"[cus11e eagle] save block: \", d.get(\"context\", \"\"), \" threshold=\", d.get(\"threshold\", \"\"), \" invuln=\", d.get(\"using_invuln\", false), \" ap=\", d.get(\"ap\", 0))\n\t\tif bool(d.get(\"using_invuln\", false)) and str(d.get(\"threshold\", \"\")) == \"3+\":\n\t\t\treturn true\nreturn false",
+    "equals": true,
+    "_i": 34
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 35,
    "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -19206,9 +20191,20 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 17,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -19230,12 +20226,88 @@
     "act": "wait_seconds",
     "seconds": 0.4,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Shadowkeepers\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nGameState.state.units[\"U_BLADE_CHAMPION_A\"].meta[\"enhancements\"] = [\"Unstoppable Destroyer\"]\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nreturn \"%s %.0f\" % [str(D.any_consolidation_mode(\"U_BLADE_CHAMPION_A\")), D.fight_move_cap(\"U_BLADE_CHAMPION_A\", 3.0)]",
+    "equals": "true 4",
+    "_i": 4
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 6,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 7
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 8,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privilege: the owed fights are marked resolved (no attacks under test)",
+    "script": "var fp = PhaseManager.get_current_phase_instance()\nfor uid in GameState.state.units:\n\tif fp.sequencer_11e.eligible_to_fight(uid, GameState.state):\n\t\tfp.sequencer_11e.mark_fought(uid, GameState.state)\nreturn fp.get_end_fight_status().step_over",
+    "equals": true,
+    "_i": 10
+   },
+   {
+    "act": "phase_action",
+    "_i": 11,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
+   },
+   {
+    "act": "confirm_end_fight",
+    "_i": 13,
+    "node": "/root/EndFightConfirmationDialog/Content/Actions/ConfirmEndFight",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 15,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidation_step_11e",
+    "equals": 1,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 19,
    "act": "execute_script",
-   "why": "UI script (reaches load), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -57576,8 +58648,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 4,
+  "keptSteps": 40,
+  "asserts": 8,
   "dropped": [
    {
     "index": 14,
@@ -57586,6 +58658,21 @@
    },
    {
     "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "click_if_visible",
+    "why": "/root/KatahStanceDialog/Content/Buttons/DacataraiButton: no engine effect"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 41,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -57704,12 +58791,127 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 21
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "aad_all",
+    "_i": 25,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "RulesEngine.set_test_seed(5)\nreturn RulesEngine.get_test_seed()",
+    "equals": 5,
+    "comment": "WP-FIX1 setup privilege: re-seed the dice right before the Custodes' attacks are confirmed. The seed set in the Charge phase counted every RNG instance made since then (instance k is seeded hash([seed, k])); WP-C46's Superior Creation hook no longer makes one on the Charge->Fight transition, so at that seed the 'Ard as Nails D6 came up 1 (fail). Seed chosen so the D6 passes (the riled-up +1 makes it a 2+).",
+    "_i": 26
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 27,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 30
+   },
+   {
+    "act": "fight_dock",
+    "_i": 31,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 32
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 33,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"ork11e_fight_on_death\" and \"Ard as Nails\" in str(d)):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "'Ard as Nails rolled when the Warboss was destroyed",
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "var w = GameState.get_unit(\"U_WARBOSS_A\").models[0]\nreturn \"%s,%d\" % [str(bool(w.get(\"alive\", false))), int(w.get(\"current_wounds\", 1))]",
+    "multiline": true,
+    "equals": "true,0",
+    "comment": "kept on the battlefield (pass)",
+    "_i": 37
+   },
+   {
+    "act": "decline_counter_offensive",
+    "_i": 38,
+    "node": "/root/CounterOffensiveDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 39
+   },
+   {
+    "act": "select_fighter",
+    "_i": 42,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_WARBOSS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 43
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 44,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 45
    }
   ],
   "cut": {
-   "index": 22,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/KatahStanceDialog/Content/Buttons/DacataraiButton"
+   "index": 46,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {

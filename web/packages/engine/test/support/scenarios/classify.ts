@@ -60,6 +60,9 @@ export const ASSERT_ACTS = new Set(['expect_state', 'expect_cp', 'expect_action_
  *   SecondaryMissionReviewDialog Done -> CommandController._on_mission_review_completed:
  *     only clears the phase's newly-drawn list (UI bookkeeping): no-op
  *   FireOverwatchDialog Decline: the 10e per-move offer; never shown at 11e: no-op
+ *   KatahStanceDialog <Stance>Button: the dialog was removed from Godot (tests/test_custodes_army_rules_11e.gd:987
+ *     asserts res://dialogs/KatahStanceDialog.gd is gone; the ka'tah stances are the StratagemDialog window's offers),
+ *     so click_if_visible never finds it: no-op (Z4)
  *   AllocationGroupOverlay ResultPanel Done -> _on_done_pressed -> allocation_complete -> APPLY_SAVES / APPLY_MELEE_SAVES:
  *     the engine's ALLOCATE_SAVES for the pending batch (harness.ts savesDone; auto mode only)
  */
@@ -67,6 +70,7 @@ export const MAPPED_CLICKS: { readonly [node: string]: 'decline_pending_window' 
   '/root/StratagemDialog/Content/DeclineButton': 'decline_pending_window',
   '/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton': 'noop',
   '/root/FireOverwatchDialog/Content/Buttons/DeclineButton': 'noop',
+  '/root/KatahStanceDialog/Content/Buttons/DacataraiButton': 'noop',
   '/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton': 'saves_done',
 };
 

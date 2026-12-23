@@ -47,6 +47,8 @@ import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot, hasEffectFallBackA
 import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
 import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
 import { fightMoveEnv } from '../../../src/phases/fight/preview.ts';
+import * as CustodesDet from '../../../src/codex/custodes/detachments.ts';
+import * as CustodesEnh from '../../../src/codex/custodes/enhancements.ts';
 import { UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 
@@ -542,6 +544,29 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   'res://scripts/AIDecisionMaker.gd': { methods: new Set(['_compute_charge_move']), make: (run) => aiDecisionMakerHost(run) },
   // CustodesCodex11e.gd: its read queries (custodesCodexHost).
   'res://scripts/codex/custodes/CustodesCodex11e.gd': { methods: new Set(CUSTODES_CODEX_METHODS), make: (run) => custodesCodexHost(run) },
+  // CustodesDetachments.gd (Z4): the detachment-rule queries the cus11e_det_* / cus11e_enh_* setup scripts call once the
+  // script has set factions[p].detachment (src/codex/custodes/detachments.ts, the functions its codex hooks wrap).
+  // `board` (GameState.state or {}) is the live state the env carries.
+  'res://scripts/codex/custodes/CustodesDetachments.gd': {
+    methods: new Set(['within_objective_range', 'invuln_save', 'oc_bonus', 'charge_reroll_source', 'fall_back_allows_charge', 'fight_move_cap', 'any_consolidation_mode', 'below_starting_strength', 'below_half_strength']),
+    make: (run) => hostOf('CustodesDetachments.gd', {
+      within_objective_range: (u: Dict, board?: Dict) => CustodesDet.withinObjectiveRange(run.state as Dict, u, boardOr(run, board)),
+      invuln_save: (t: Dict, melee: boolean, board?: Dict) => CustodesDet.invulnSave(run.state as Dict, t, melee === true, boardOr(run, board)),
+      oc_bonus: (u: Dict) => CustodesDet.ocBonus(run.state as Dict, u),
+      charge_reroll_source: (u: Dict) => CustodesDet.chargeRerollSource(run.state as Dict, u),
+      fall_back_allows_charge: (u: Dict) => CustodesDet.fallBackAllowsCharge(run.state as Dict, u),
+      fight_move_cap: (uid: string, cap: number) => CustodesDet.fightMoveCap(envOf(run), String(uid), Number(cap)),
+      any_consolidation_mode: (uid: string) => String(uid) !== '' && CustodesEnh.anyConsolidationMode(run.state as Dict, String(uid)),
+      below_starting_strength: (u: Dict) => CustodesDet.belowStartingStrength(u),
+      below_half_strength: (u: Dict) => CustodesDet.belowHalfStrength(u),
+    }),
+  },
+  // CustodesEnhancements.apply_list_build(unit_id, unit) (Z4): the list-build stat / weapon / ability grants, written into
+  // the unit in place as Godot does (the setup script reads the same `u` back).
+  'res://scripts/codex/custodes/CustodesEnhancements.gd': {
+    methods: new Set(['apply_list_build']),
+    make: () => hostOf('CustodesEnhancements.gd', { apply_list_build: (uid: string, u: Dict) => CustodesEnh.applyListBuild(String(uid), u) }),
+  },
   // CustodesKatah.is_readied(unit_id): the unit (or its attached group) carries cus11e_readied.
   'res://scripts/codex/custodes/CustodesKatah.gd': {
     methods: new Set(['is_readied']),
@@ -655,6 +680,8 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   },
 };
 const envOf = (run: HelperRun): HookEnv => ({ ctx: run.ctx, state: run.state });
+/** A codex `board` argument: GameState.state (or an empty / missing board) is the live state; a copy board is used as is. */
+const boardOr = (run: HelperRun, board?: Dict): Dict | undefined => (board === undefined || board === null || board === run.state || Object.keys(board).length === 0 ? undefined : board);
 
 /** The `load` global: a ported helper script as a host object, anything else unsupported. */
 export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
