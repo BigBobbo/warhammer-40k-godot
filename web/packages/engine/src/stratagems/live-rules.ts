@@ -16,7 +16,7 @@ import { getWeaponProfile } from '../weapons/catalog.ts';
 import { checkUnitsInEngagementRange, isTargetWithinRangeInches, isUnitEngaged } from '../rules/engagement.ts';
 import { createAttackEnv } from '../attack/env.ts';
 import { resolveOverwatchShooting, snapShootingTargets11e } from '../attack/overwatch.ts';
-import { applyMortalWounds, resolveCrushingImpact11e, resolveExplosives11e } from '../damage/mortal-wounds.ts';
+import { applyMortalWounds, resolveCrushingImpact11e, resolveExplosives11e, resolveKrunchinDescent } from '../damage/mortal-wounds.ts';
 import { modelVisible11e } from '../geometry/terrain.ts';
 import { geomModel, terrainFeatures } from '../phases/setup/placement.ts';
 import type { GodotRng } from '../rng/pcg32.ts';
@@ -74,6 +74,8 @@ export function liveStratagemRules(ctx: EngineContext): StratagemRules {
     resolve_explosives_11e: (enemyUnitId: string, board: Dict, rng: StratagemRng): DamageResult => resolveExplosives11e(hook(board), enemyUnitId, board, rng as unknown as DiceRng) as DamageResult,
     resolve_crushing_impact_11e: (unitId: string, enemyUnitId: string, board: Dict, rng: StratagemRng): DamageResult =>
       resolveCrushingImpact11e(hook(board), unitId, enemyUnitId, board, rng as unknown as DiceRng) as DamageResult,
+    resolve_krunchin_descent: (unitId: string, enemyUnitId: string, board: Dict, rng: StratagemRng, threshold: number): DamageResult =>
+      resolveKrunchinDescent(hook(board), unitId, enemyUnitId, board, rng as unknown as DiceRng, threshold) as DamageResult,
     resolve_overwatch_shooting: (shooterUnitId: string, targetUnitId: string, board: Dict, rng: StratagemRng): DamageResult =>
       resolveOverwatchShooting(attackEnv(board), shooterUnitId, targetUnitId, board, rng as unknown as DiceRng) as DamageResult,
     find_nearest_controlled_objective: (unitId: string): string => unported('2.10 missions (Y1)', 'MissionManager.find_nearest_controlled_objective', unitId),

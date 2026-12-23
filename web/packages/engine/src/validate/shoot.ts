@@ -155,6 +155,7 @@ export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): V
     }
   }
 
+  // GODOT DEFECT D-VS-1 (copied; fix plan .llm/defect-fix-plan.md): [CLOSE-QUARTERS] weapons not counted with pistols (24.27); exclusivity itself is 11e (24.07).
   // MA-25 per-model Pistol exclusivity (see D-VS-1).
   if (!actorIsMV) {
     const types = new Map<unknown, { pistol: boolean; non_pistol: boolean }>();

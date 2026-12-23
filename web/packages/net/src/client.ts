@@ -10,6 +10,7 @@
 import { applyBatches } from './apply.ts';
 import { sameHashes, stateHashes, syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
+import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
 import type { ClientMessage, Dict, GameOver, ResultMessage, RngShare, ServerMessage, StateHashes } from './protocol.ts';
 import type { Decision } from './decisions.ts';
 
@@ -71,9 +72,11 @@ export class NetClient {
       const w: Extract<ClientMessage, { t: 'watch' }> = { t: 'watch', v: PROTOCOL_VERSION, room: this.o.room, id: sp.id };
       if (sp.token !== undefined) w.token = sp.token;
       if (this.state !== null && this.seq >= 0) w.lastSeq = this.seq;
+      if (FIXED_DEFECT_IDS.length > 0) w.fixes = [...FIXED_DEFECT_IDS];
       return w;
     }
-    const base = { t: 'hello' as const, v: PROTOCOL_VERSION, room: this.o.room, player: this.o.player, token: this.o.token };
+    const base: Extract<ClientMessage, { t: 'hello' }> = { t: 'hello' as const, v: PROTOCOL_VERSION, room: this.o.room, player: this.o.player, token: this.o.token };
+    if (FIXED_DEFECT_IDS.length > 0) base.fixes = [...FIXED_DEFECT_IDS];
     return this.state === null || this.seq < 0 ? base : { ...base, lastSeq: this.seq };
   }
 
