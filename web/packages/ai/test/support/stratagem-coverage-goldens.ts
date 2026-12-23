@@ -35,6 +35,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const STRATAGEM_COVERAGE_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage.json.gz');
 /** --mode=synth: the windows the recorded games never opened with an offer, ctx built per unit (see the exporter). */
 export const STRATAGEM_COVERAGE_SYNTH_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-synth.json.gz');
+/** --windows=fight_phase_start,phase_start: the windows decided while their phase is entered (meta.phase poked to it). */
+export const STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-phase-entry.json.gz');
 const FIXTURES = join(here, '..', '..', '..', 'engine', 'test', 'fixtures');
 
 export function loadGz(file: string): Obj | null {
