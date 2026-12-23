@@ -34,6 +34,7 @@ import { registerCodexModules } from '../src/codex/register.ts';
 import { CodexHooks } from '../src/codex/hooks.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { getStratagem } from '../src/stratagems/registry.ts';
+import { getFactionStratagemsForPlayer, loadAllFactionStratagemsDiffs } from '../src/stratagems/index.ts';
 import { liveStratagemRules } from '../src/stratagems/live-rules.ts';
 import { missionCoreHooks } from '../src/missions/index.ts';
 import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../src/engine/windows/state.ts';
@@ -743,4 +744,119 @@ test('END_MOVEMENT from the active player while RAPID INGRESS waits for the defe
   assert.ok(again.events.some((e) => e.type === 'decision_required' && (e as Dict).kind === 'rapid_ingress' && (e as Dict).player === 2), 'the prompt is emitted again (_continue_end_movement_rapid_ingress)');
   assert.equal(withoutLog(s), before, 'nothing else changes');
   assert.equal((s.phase_log as unknown[]).length, logLen + 1, 'the action is logged, as every processed action');
+});
+
+// ─────────────── test_ork_codex_movement J (WHERE D'YA FINK YOU'RE GOING?) ──
+// The phase part of section J through the pipeline: BEGIN_FALL_BACK, the
+// opponent's enemy_selected_to_fall_back window, USE (P2 -1 CP), the
+// fall-back resumed in desperate escape mode with one hazard roll per model,
+// and _ork11e_log_where_dya_fink_hazards' dice_log entry (MovementPhase.gd
+// :2934 -> :6809; Y2's ork11e_where_dya_fink scenario pin, step 28). The
+// declined A/B keeps ordered retreat and writes no such entry.
+
+function wdyfBoard(): { ctx: EngineContext; st: State; sidWdyf: string } {
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/ork11e_orks_reactive.w40ksave', import.meta.url)), { codec: nodeGzipCodec });
+  assert.ok(r.ok, 'load ork11e_orks_reactive');
+  const st = r.state as State;
+  const ctx = makeCtx(5);
+  (st.factions as Dict)['2'].detachment = 'Da Big Hunt';
+  applyStateChanges(st, loadAllFactionStratagemsDiffs(ctx, st));
+  let sidWdyf = '';
+  for (const s of getFactionStratagemsForPlayer(ctx, st, 2)) if (String(s.csv_id ?? '') === 'where-dya-fink-youre-going-da-big-hunt') sidWdyf = String(s.id);
+  st.meta.phase = Phase.MOVEMENT;
+  (st.players as Dict)['2'].cp = 6;
+  startPhase(ctx, st);
+  return { ctx, st, sidWdyf };
+}
+
+/** Decline every pending window that is not P2's enemy_selected_to_fall_back. */
+function drainTo(ctx: EngineContext, st: State, stopAt: string): Dict {
+  for (let i = 0; i < 20 && hasPendingStratagemWindow(st); i++) {
+    const p = getPendingStratagemWindow(st) as Dict;
+    if (String(p.window_id) === stopAt) return p;
+    const d = dispatch(ctx, st, { type: 'DECLINE_WINDOW_STRATAGEM', player: Number(p.player) } as Action);
+    assert.ok(d.success, `decline ${String(p.window_id)}: ${d.error}`);
+  }
+  return {};
+}
+
+const wdyfEntries = (st: State): Dict[] => ((st.phase_state as Dict).movement.dice_log as Dict[]).filter((d) => d.type === "Desperate escape (WHERE D'YA FINK?)");
+
+test("test_ork_codex_movement J: WHERE D'YA FINK forces a desperate escape and logs its hazard rolls in dice_log", () => {
+  const { ctx, st, sidWdyf } = wdyfBoard();
+  assert.notEqual(sidWdyf, '', 'WDYF loaded for P2');
+  drainTo(ctx, st, '');
+  const rb = dispatch(ctx, st, { type: 'BEGIN_FALL_BACK', actor_unit_id: 'U_ALLARUS_CUSTODIANS_A', player: 1 } as Action);
+  assert.ok(rb.success, `BEGIN_FALL_BACK: ${rb.error}`);
+  const pend = drainTo(ctx, st, 'enemy_selected_to_fall_back');
+  assert.equal(pend.window_id, 'enemy_selected_to_fall_back', 'P2 window pending');
+  assert.equal(Number(pend.player), 2);
+  assert.ok(!Object.hasOwn(activeMoves(st), 'U_ALLARUS_CUSTODIANS_A'), 'move not set up before the window');
+  const cp2 = Number((st.players as Dict)['2'].cp);
+  const use = dispatch(ctx, st, { type: 'USE_WINDOW_STRATAGEM', player: 2, stratagem_id: sidWdyf, target_unit_id: 'U_BEAST_SNAGGA_BOYZ_A' } as Action);
+  assert.ok(use.success, `USE: ${use.error}`);
+  assert.equal(Number((st.players as Dict)['2'].cp), cp2 - 1, 'P2 CP -1');
+  const md = activeMoves(st).U_ALLARUS_CUSTODIANS_A as Dict;
+  assert.equal(md.fall_back_mode, 'desperate_escape', 'fall-back resumed in desperate escape mode');
+  assert.equal(md.fall_back_mode_forced_by, "WHERE D'YA FINK YOU'RE GOING?");
+  const hz = (md.desperate_escape_ctx as Dict).hazard as Dict;
+  assert.equal((hz.rolls as unknown[]).length, 5, 'one hazard roll per model');
+  assert.ok(!Object.hasOwn(hz, 'extra_rolls'), 'no extra rolls (not MONSTER/VEHICLE)');
+  const entries = wdyfEntries(st);
+  assert.equal(entries.length, 1, 'one WDYF dice_log entry');
+  const f = Math.trunc(Number(hz.failures));
+  const mw = Math.trunc(Number(hz.mortal_wounds));
+  assert.deepEqual(entries[0], {
+    unit_id: 'U_ALLARUS_CUSTODIANS_A',
+    unit_name: String((st.units.U_ALLARUS_CUSTODIANS_A.meta as Dict).name),
+    type: "Desperate escape (WHERE D'YA FINK?)",
+    rolls: hz.rolls,
+    result: `${f} failed — ${mw} mortal wound(s)`,
+  });
+  // A/B: declined -> ordered retreat, no WDYF entry.
+  const b = wdyfBoard();
+  drainTo(b.ctx, b.st, '');
+  assert.ok(dispatch(b.ctx, b.st, { type: 'BEGIN_FALL_BACK', actor_unit_id: 'U_ALLARUS_CUSTODIANS_A', player: 1 } as Action).success);
+  drainTo(b.ctx, b.st, '__none__');
+  assert.equal((activeMoves(b.st).U_ALLARUS_CUSTODIANS_A as Dict).fall_back_mode, 'ordered_retreat', 'declined: ordered retreat');
+  assert.equal(wdyfEntries(b.st).length, 0, 'declined: no WDYF dice_log entry');
+});
+
+// ─────────── MovementPhase.allows_cross_turn_action (:5929): the non-decider branches ──
+// The Godot oracles (reactive normal move / READIED BRAWLERS / snap saves) pin the decider
+// override and its cross-turn answers; no oracle pauses on Rapid Ingress or on a pre-existing
+// reactive move (Krump and Run / Scatter!), so these two branches are checked here against
+// the GDScript conditions.
+test('movement allowsCrossTurnAction: RAPID INGRESS player and a pre-existing reactive move owner', () => {
+  const ctx = makeCtx();
+  const st = baseState({
+    U_A: { id: 'U_A', owner: 1, status: 2, flags: {}, meta: { name: 'A', keywords: ['INFANTRY'], stats: { move: 6 } }, models: [] },
+    U_B: { id: 'U_B', owner: 2, status: 2, flags: {}, meta: { name: 'B', keywords: ['INFANTRY'], stats: { move: 6 } }, models: [] },
+  });
+  st.phase_state = { base: {}, movement: { _awaiting_rapid_ingress: true, _rapid_ingress_player: 2, _rapid_ingress_unit_id: '', _reactive_move_owner: 0, active_moves: {} } } as never;
+  const x = (a: Dict): boolean => movementPhase.allowsCrossTurnAction(ctx, st, a as Action);
+  assert.equal(movementPhase.pendingStratagemWindowDecider(ctx, st), 0, 'Rapid Ingress is not a window decider');
+  for (const t of ['USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']) {
+    assert.equal(x({ type: t, player: 2 }), true, `${t} by the RI player`);
+    assert.equal(x({ type: t, player: 1 }), false, `${t} by the other player`);
+  }
+  assert.equal(x({ type: 'END_MOVEMENT', player: 2 }), false, 'only the RI actions');
+  (st.phase_state as Dict).movement._awaiting_rapid_ingress = false;
+  assert.equal(x({ type: 'USE_RAPID_INGRESS', player: 2 }), false, 'no RI pending');
+  (st.phase_state as Dict).movement._rapid_ingress_unit_id = 'U_B';
+  assert.equal(x({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: 2 }), true, 'set-up of the arriving unit');
+  (st.phase_state as Dict).movement._rapid_ingress_unit_id = '';
+  // A reactive move P2 already owns (Krump and Run / Scatter!): its owner moves THAT unit out of turn.
+  const ml0 = (st.phase_state as Dict).movement;
+  ml0._reactive_move_owner = 2;
+  ml0.active_moves = { U_B: { is_reactive_move: true, completed: false } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_B', player: 2 }), true, 'owner, reactive unit, move action');
+  assert.equal(x({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_B', player: 1 }), false, 'not the owner');
+  assert.equal(x({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_B', player: 2 }), false, 'not a _REACTIVE_MOVE_ACTIONS action');
+  ml0.active_moves = { U_B: { is_reactive_move: true, completed: true } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_B', player: 2 }), false, 'completed move');
+  ml0.active_moves = { U_B: { is_reactive_move: false, completed: false } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_B', player: 2 }), false, 'not a reactive move');
+  ml0.active_moves = { U_A: { is_reactive_move: true, completed: false } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_A', player: 2 }), false, "a unit the claimed player doesn't own");
 });

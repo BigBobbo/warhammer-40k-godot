@@ -52,7 +52,9 @@ async function setup40k(): Promise<{ scenario: Scenario; scenarioRef: ScenarioRe
 
 const el = document.getElementById('app') as HTMLElement;
 const note = document.getElementById('whatif-demo-note');
-const base: Pick<MountOptions, 'createExecutor' | 'storage' | 'calcDeps'> = {
+const base: Pick<MountOptions, 'createExecutor' | 'storage' | 'calcDeps' | 'warmUp'> = {
+  // ?nowarm: no pool warm-up before the first Run (to measure the cold first shards).
+  warmUp: !params.has('nowarm'),
   createExecutor: () => createBrowserPool({ size: workers, createWorker: () => new Worker(new URL('./sim.worker.ts', import.meta.url), { type: 'module' }) }),
   storage: params.has('fresh') ? null : localStorage,
   calcDeps,

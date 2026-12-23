@@ -63,7 +63,8 @@ import {
   unitHasFly,
   movementTerrainPenaltyMp,
 } from './geometry.ts';
-import { activeMoves, eraseMove, getMove, hasMove, ml, mlGet, putMove, setMl } from './local.ts';
+import { activeMoves, appendDiceLog, eraseMove, getMove, hasMove, ml, mlGet, putMove, setMl } from './local.ts';
+import { gameLog } from '../../core/game-log.ts';
 import type { Dict } from './local.ts';
 import { checkFireOverwatchOpportunity, checkKrumpAndRunOpportunity, checkScatterOpportunity } from './reactive.ts';
 import { effectiveLeadership } from './leadership.ts';
@@ -549,14 +550,17 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
     const fbCtx = tmpl.beforeMoving(env, unitId, m.state, m.ctx.seeds.make(), { mode });
     md.desperate_escape_ctx = fbCtx;
     const hz = (fbCtx.hazard ?? {}) as Dict;
-    logPhase(m, () => `[11e] Desperate escape hazard rolls for ${unitId}: ${JSON.stringify(hz.rolls ?? [])} (${Math.trunc(Number(hz.failures ?? 0))} failure(s))`);
+    logPhase(m, () => `[11e] Desperate escape hazard rolls for ${unitId}: ${gdStr(hz.rolls ?? [])} (${Math.trunc(Number(hz.failures ?? 0))} failure(s))`);
     const henv = { ctx: m.ctx, state: m.state };
     if (m.ctx.codex.any('where_dya_fink_forces_desperate_escape', henv, unitId, m.state)) {
       md.fall_back_mode_forced_by = "WHERE D'YA FINK YOU'RE GOING?";
+      logWhereDyaFinkHazards(m, unitId, hz);
     } else if (gdStr(m.ctx.codex.first('corner_the_quarry_source', henv, unitId, m.state) ?? '') !== '') {
       md.fall_back_mode_forced_by = 'Corner the Quarry';
+      logPhase(m, () => `[11e] Corner the Quarry: ${unitId} must use the desperate escape mode (hazard rolls ${gdStr(hz.rolls ?? [])})`);
     } else if (gdStr(m.ctx.codex.first('savage_frenzy_source', henv, unitId, m.state) ?? '') !== '') {
       md.fall_back_mode_forced_by = 'Savage Frenzy';
+      logPhase(m, () => `[11e] Savage Frenzy: ${unitId} must use the desperate escape mode (hazard rolls ${gdStr(hz.rolls ?? [])})`);
     }
     if (Math.trunc(Number(hz.failures ?? 0)) > 0) {
       let mw = Math.trunc(Number(hz.mortal_wounds ?? 0));
@@ -579,6 +583,26 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
   ];
   checkFireOverwatchOpportunity(m, unitId, 'fall back move start');
   return result(true, changes);
+}
+
+/**
+ * MovementPhase._ork11e_log_where_dya_fink_hazards: WHERE D'YA FINK YOU'RE GOING? forced a
+ * desperate escape — the phase log line, the dice_log entry and the Game Log entry (in that order).
+ */
+function logWhereDyaFinkHazards(m: MCtx, unitId: string, hz: Dict): void {
+  const u = getUnit(m.state, unitId);
+  const uname = gdStr(u.meta?.name ?? unitId);
+  const failures = Math.trunc(Number(hz.failures ?? 0));
+  const mws = Math.trunc(Number(hz.mortal_wounds ?? 0));
+  let text = `WHERE D'YA FINK YOU'RE GOING?: ${uname} must make a desperate escape — hazard rolls ${gdStr(hz.rolls ?? [])}`;
+  if (Object.hasOwn(hz, 'extra_rolls')) {
+    const extra = hz.extra_rolls as unknown[];
+    text += ` (incl. ${extra.length} extra MONSTER/VEHICLE roll(s) ${gdStr(extra)}${Math.trunc(Number(hz.extra_modifier ?? 0)) < 0 ? ', -1 battle-shocked' : ''})`;
+  }
+  text += ` — ${failures} failed, ${mws} mortal wound(s)`;
+  logPhase(m, () => text);
+  appendDiceLog(m.state, m.tx, { unit_id: unitId, unit_name: uname, type: "Desperate escape (WHERE D'YA FINK?)", rolls: [...((hz.rolls ?? []) as unknown[])], result: `${failures} failed — ${mws} mortal wound(s)` });
+  gameLog(m.ctx, Math.trunc(Number(u.owner ?? 0)), text);
 }
 
 /** MovementPhase._process_set_model_dest (legacy single-step move). */
