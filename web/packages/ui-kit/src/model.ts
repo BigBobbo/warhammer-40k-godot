@@ -28,6 +28,8 @@ export interface LogEntry {
   actorUnitId?: string;
   /** Dice blocks from the dispatch result (ProcessResult.dice): context, rolls, total, successes... */
   dice?: Dict[];
+  /** The Game Log filter category (log.ts LOG_FILTERS key: 'note', 'ability', ...); else derived from the text (log.ts logCategory). */
+  category?: string;
 }
 
 export interface UiModel {
@@ -51,6 +53,8 @@ export interface UiEvents {
   onHighlight?(unitIds: readonly string[] | null): void;
   /** A 'board' prompt option became active (forms.ts BoardMove): the board enters drag mode for it; null ends it. */
   onBoardMove?(move: import('./forms.ts').BoardMove | null): void;
+  /** The Game Log's note box (GameLogPanel.note_submitted): the trimmed text; the host adds log.ts noteEntry() (and sends it to the peer). */
+  onNote?(text: string): void;
 }
 
 export interface Panel {

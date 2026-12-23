@@ -49,6 +49,8 @@ interface Loc {
   isVisible(): Promise<boolean>;
   selectOption(v: string): Promise<unknown>;
   inputValue(): Promise<string>;
+  fill(v: string): Promise<void>;
+  press(k: string): Promise<void>;
   allTextContents(): Promise<string[]>;
   check(): Promise<void>;
   scrollIntoViewIfNeeded(): Promise<void>;
@@ -247,6 +249,16 @@ try {
     const logText = (await page.locator('[data-uk-tabpane="log"]').first().textContent()) ?? '';
     check(/Used IN AURAMITE CLAD \(\d CP\) on /.test(logText) && !/USE_REACTIVE_STRATAGEM/.test(logText), `${vp.name} reactive: the Game Log names the stratagem`);
     await shot('reactive-log');
+    // GameLogPanel's note box + filter chips: Enter adds "P<n> note: …" to the log; Filter → Notes hides it.
+    const logPane = page.locator('[data-uk-tabpane="log"]').first();
+    await logPane.locator('.uk-log-note-input').fill('  watch the left flank ');
+    await logPane.locator('.uk-log-note-input').press('Enter');
+    check((await logPane.locator('li.uk-log-note', { hasText: 'note: watch the left flank' }).count()) === 1 && (await logPane.locator('.uk-log-note-input').inputValue()) === '', `${vp.name} log: the note joins the Game Log and the box clears`);
+    await logPane.locator('[data-uk-logfilters]').click();
+    check((await logPane.locator('[data-uk-logfilter]').count()) === 11 && (await logPane.locator('[data-uk-logfilter="ability"]').getAttribute('aria-pressed')) === 'false', `${vp.name} log: Godot's 11 filter chips, Abilities off by default`);
+    await shot('log-note-filters');
+    await logPane.locator('[data-uk-logfilter="note"]').click();
+    check((await logPane.locator('li.uk-log-note').count()) === 0, `${vp.name} log: the Notes chip hides the note`);
 
     // rapid_ingress: the reacting player's seat after P1 ends its Movement phase — the RapidIngressDialog from the
     // pending state, on load and after a reload; Arrive (1 CP) -> the set-up prompt (a board move).

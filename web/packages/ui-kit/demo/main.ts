@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, fixedMissionsRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest, logEntryFromDispatch } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, fixedMissionsRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest, logEntryFromDispatch, noteEntry } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string }
@@ -95,6 +95,16 @@ function onAction(a: Action): void {
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
 }
 
+/** The Game Log's note box (GameLogPanel.note_submitted -> GameEventLog.add_player_note): the viewer's note joins the log. */
+function onNote(text: string): void {
+  const entry = noteEntry(++seq, model.state, model.viewer, text);
+  if (entry === null) return;
+  model = { ...model, log: [...(model.log ?? []), entry] };
+  hud?.update(model);
+  status.dataset.ok = 'true';
+  status.textContent = `note: ${entry.text}`;
+}
+
 function load(id: string): void {
   const sc = SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
   const state = cloneValue(sc.state) as State;
@@ -102,7 +112,7 @@ function load(id: string): void {
   model = { ctx, state, viewer: Number(seat.value || sc.viewer), log: sc.log, selectedUnitId: sc.selectedUnitId };
   seq = sc.log.length;
   hud?.destroy();
-  hud = mountHud($('#app'), model, { onAction, onSelectUnit: select, onHighlight: (ids) => console.info('[ui-kit demo] highlight', ids) }, { boardPanel: true });
+  hud = mountHud($('#app'), model, { onAction, onNote, onSelectUnit: select, onHighlight: (ids) => console.info('[ui-kit demo] highlight', ids) }, { boardPanel: true });
   hud.boardPanelSlot!.innerHTML = '<div class="uk-panel"><b>Board controls</b><div class="uk-muted uk-tiny">BoardUI opts.panel renders here (Controls tab).</div></div>';
   hud.el.dataset.scenario = sc.id;
   render();
