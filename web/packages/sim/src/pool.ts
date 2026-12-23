@@ -3,7 +3,7 @@
 // takes the next shard) but results are placed by (option, seed index), so
 // the output does not depend on the worker count or on timing.
 
-import { defaultChunk, emptyResults, planShards } from './executor.ts';
+import { defaultChunk, emptyResults, planGuidedShards, planShards } from './executor.ts';
 import type { Executor, Progress, RunSpec, RunStats, Shard } from './executor.ts';
 import type { WorkerReply, WorkerRequest } from './protocol.ts';
 import type { PlayoutResult } from './run.ts';
@@ -66,7 +66,8 @@ export function createPool(opts: PoolOptions): Executor {
       const runId = nextRunId++;
       const n = spec.seeds.length;
       const options = spec.choices.length;
-      const shards = planShards(options, n, opts.chunk ?? defaultChunk(n * options, all.length));
+      // An explicit chunk keeps fixed-size shards; the default plan is guided (shrinking shards: no idle tail).
+      const shards = opts.chunk !== undefined ? planShards(options, n, opts.chunk) : planGuidedShards(options, n, defaultChunk(n * options, all.length), all.length);
       const results = emptyResults(options, n);
       let next = 0;
       let done = 0;

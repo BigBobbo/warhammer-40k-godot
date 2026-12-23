@@ -17,6 +17,8 @@
 //
 // Godot's debug prints are kept as logger calls where a HookEnv is at hand.
 
+import { cloneValue } from '../../core/diff.ts';
+import { isTrackedState, stateEpoch } from '../../core/epoch.ts';
 import type { Change } from '../../core/diff.ts';
 import type { LoadoutContext } from '../../data/loadout/stamping.ts';
 import { getUnitWeapons } from '../../data/loadout/stamping.ts';
@@ -295,6 +297,112 @@ export function isSwArmy(state: Dict, player: number): boolean {
   return false;
 }
 
+/**
+ * cloneValue(state) for scratch work off the live state, sharing `history` and `board` by
+ * reference (perf, not in Godot; as core/shared-snapshot.ts snapshotSharingStatic for
+ * structuredClone): the codex scratch copies never write them, and cloneValue keeps no
+ * aliasing, so cloning key by key equals cloneValue of the whole state.
+ */
+export function cloneSharingStatic(state: Dict): Dict {
+  const out: Dict = {};
+  for (const k of Object.keys(state)) out[k] = k === 'history' || k === 'board' ? state[k] : cloneValue(state[k]);
+  return out;
+}
+
+type UnitEpochMemo = { epoch: number; byKey: Map<string, WeakMap<object, unknown>> };
+const UNIT_EPOCH = new WeakMap<object, UnitEpochMemo>();
+
+/**
+ * `compute()` for (state, key, unit object), cached per (tracked state, epoch) (core/epoch.ts):
+ * perf, not in Godot. For answers that are a pure function of the state, which on a tracked
+ * state changes only through the appliers (the same assumption as rules/visibility.ts
+ * pairScanFor); a unit replaced in place is a new key. Untracked states: computed every call.
+ */
+export function unitEpochMemo<T>(state: Dict, key: string, unit: object, compute: () => T): T {
+  if (!isTrackedState(state)) return compute();
+  const epoch = stateEpoch(state);
+  let m = UNIT_EPOCH.get(state);
+  if (m === undefined || m.epoch !== epoch) {
+    m = { epoch, byKey: new Map() };
+    UNIT_EPOCH.set(state, m);
+  }
+  let byUnit = m.byKey.get(key);
+  if (byUnit === undefined) {
+    byUnit = new WeakMap();
+    m.byKey.set(key, byUnit);
+  }
+  if (byUnit.has(unit)) return byUnit.get(unit) as T;
+  const v = compute();
+  byUnit.set(unit, v);
+  return v;
+}
+
+/** unitEpochMemo for a number-valued hook whose unit argument may be missing (a non-object is never cached). */
+export function unitNumberMemo(state: Dict, key: string, unit: unknown, compute: () => number): number {
+  return unit !== null && typeof unit === 'object' ? unitEpochMemo(state, key, unit, compute) : compute();
+}
+
+type HolderMemo = { epoch: number; units: object; count: number; lists: Map<string, string[]> };
+const HOLDERS = new WeakMap<object, HolderMemo>();
+
+/**
+ * The ids of the units (units key order) for which `has` holds: perf, not in Godot. Cached under
+ * `key` per (tracked state, epoch) (core/epoch.ts), and only while `units` is the same object
+ * with the same number of units, so a unit added or dropped in place (outside the appliers) is
+ * seen. `has` must read only datasheet / wargear / faction data (an ability's "has" test, not its
+ * live conditions): those change only through the appliers. Untracked states (AI clones, scratch
+ * copies): null — no cache can be trusted there, so the caller runs its own loop (cheap checks
+ * such as the owner first, has() last).
+ */
+export function holderIds(state: Dict, key: string, has: (u: Dict) => boolean): string[] | null {
+  if (!isTrackedState(state)) return null;
+  const all = units(state);
+  let count = 0;
+  for (const uid in all) if (Object.hasOwn(all, uid)) count++;
+  const epoch = stateEpoch(state);
+  let memo = HOLDERS.get(state);
+  if (memo === undefined || memo.epoch !== epoch || memo.units !== all || memo.count !== count) {
+    memo = { epoch, units: all, count, lists: new Map() };
+    HOLDERS.set(state, memo);
+  }
+  const hit = memo.lists.get(key);
+  if (hit !== undefined) return hit;
+  const out: string[] = [];
+  for (const uid in all) if (Object.hasOwn(all, uid) && has(dictOr(all[uid]))) out.push(uid);
+  memo.lists.set(key, out);
+  return out;
+}
+
+/**
+ * The units whose flags hold any of `keys` (+ with `noFlags`, the units without a flags
+ * dictionary): perf, not in Godot. The touch set of an in-place hook that writes only the
+ * units carrying one of its flags (../common.ts inPlaceDiffsOn).
+ */
+export function flagHolders(state: Dict, keys: readonly string[], noFlags = false, into: Set<string> = new Set()): Set<string> {
+  const all = units(state);
+  for (const uid in all) {
+    if (!Object.hasOwn(all, uid)) continue;
+    const flags = dictOr(all[uid]).flags;
+    if (!isDict(flags)) {
+      if (noFlags) into.add(uid);
+      continue;
+    }
+    for (const k of keys) {
+      if (Object.hasOwn(flags, k)) {
+        into.add(uid);
+        break;
+      }
+    }
+  }
+  return into;
+}
+
+/** `Object.keys(d).length === 0` without allocating the key array (own enumerable string keys, as Object.keys). */
+export function noKeys(d: object): boolean {
+  for (const k in d) if (Object.hasOwn(d, k)) return false;
+  return true;
+}
+
 export const SM_ARMY_NAMES: readonly string[] = ['space marines', 'adeptus astartes', 'black templars', 'blood angels', 'crimson fists', 'dark angels', 'deathwatch', 'imperial fists', 'iron hands', 'raven guard', 'salamanders', 'space wolves', 'ultramarines', 'white scars'];
 
 /**
@@ -307,7 +415,8 @@ export function isSmArmy(state: Dict, player: number): boolean {
   if (SM_ARMY_NAMES.includes(fname)) return true;
   if (fname !== '') return false;
   const all = units(state);
-  for (const uid of Object.keys(all)) {
+  for (const uid in all) {
+    if (!Object.hasOwn(all, uid)) continue;
     const u = dictOr(all[uid]);
     if (gint(u.owner, 0) === player && hasKeyword(u, 'ADEPTUS ASTARTES')) return true;
   }
