@@ -1,0 +1,165 @@
+// window.__game for the game app (plan Phase 7): @w40k/game-test's test API over
+// the running game's room, so the Playwright driver (GameDriver, the MCP-bridge
+// commands) and the ported 40k/tests/scenarios drive the real app.
+//
+//   * window.__game is the GameTestApi (it replaces the App object that was there);
+//     the App stays reachable as __game.app, __game.lines / __game.play are live
+//     getters (e2e/run.ts reads them) and the App is the API's prototype, so its
+//     other members read through too (the API's own names win: log, dispatch, …).
+//   * The host follows whatever game the App shows now: the local room (hot-seat /
+//     vs AI) or the online host's room; on a menu reads are empty and dispatch fails.
+//   * ?scenario=<id>: once the App has started, the scenario's fixture save is loaded
+//     (./scenarios/<id>.json, ./fixtures/<save>.w40ksave: served by the game-test
+//     e2e server, not by the app build) and played as a hot-seat game: the saved phase
+//     entered (START_GAME), then transition_to_phase as a room system result (ScenarioRunner's
+//     katah policy after each, also as a system result).
+//   * #app[data-ready="true"] when the page is ready for the driver (after the
+//     scenario, if any); #boot-error shows a failed scenario boot.
+//
+// Reaches App / PlayScreen members that are private in TypeScript (play, deps,
+// getTables, lines; local / hosted room, mounted board): Y1's suggested access
+// paths. A rename there fails here loudly.
+
+import { installGameTestApi } from '@w40k/game-test/api';
+import type { GameTestApi } from '@w40k/game-test/api';
+import { loadSaveInBrowser } from '@w40k/game-test/browser';
+import { applyRoomSystemWrites, createRoomHost } from '@w40k/game-test/room-host';
+import type { RoomLike } from '@w40k/game-test/room-host';
+import { katahPolicyDiffs, prepareLoadedState } from '@w40k/game-test/scenario';
+import type { Scenario } from '@w40k/game-test/scenario';
+import type { App } from './app.ts';
+import { PlayScreen } from './play.ts';
+import type { GameConfig } from './play.ts';
+
+type Dict = { [key: string]: unknown };
+
+interface AppInside {
+  play: PlayScreen | null;
+  lines: string[];
+  deps(): ConstructorParameters<typeof PlayScreen>[0];
+  getTables(): Promise<Dict>;
+  log(line: string): void;
+}
+interface PlayInside {
+  local: { room: RoomLike } | null;
+  hosted: { room: RoomLike } | null;
+  mounted: { ui: { select(id: string): void; selected?: string | null }; refresh(): void } | null;
+}
+
+const appRoot = (): HTMLElement => document.getElementById('app') as HTMLElement;
+
+/** Resolves once main.ts has finished App.start() (body[data-ready="1"]). */
+function appStarted(): Promise<void> {
+  if (document.body.dataset.ready === '1') return Promise.resolve();
+  return new Promise((resolve) => {
+    const mo = new MutationObserver(() => {
+      if (document.body.dataset.ready !== '1') return;
+      mo.disconnect();
+      resolve();
+    });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['data-ready'] });
+  });
+}
+
+async function fetchOk(url: string): Promise<Response> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r;
+}
+
+/** ?scenario=<id>: the fixture state as a new hot-seat game, then transition_to_phase. */
+async function bootScenario(app: AppInside, id: string): Promise<Scenario> {
+  const sc = (await (await fetchOk(`./scenarios/${encodeURIComponent(id)}.json`)).json()) as Scenario;
+  const bytes = new Uint8Array(await (await fetchOk(`./fixtures/${encodeURIComponent(String(sc.fixture))}.w40ksave`)).arrayBuffer());
+  const loaded = await loadSaveInBrowser(bytes);
+  if (!loaded.ok) throw new Error(`fixture ${sc.fixture} did not load: ${loaded.error}`);
+  const tables = await app.getTables();
+  const state = loaded.state as Dict;
+  prepareLoadedState(state as never, sc, tables as never);
+  const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 1;
+  const cfg: GameConfig = { mode: 'hotseat', label: `scenario ${sc.id}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+  const play = new PlayScreen(app.deps(), cfg, `scenario-${sc.id}-${Date.now().toString(36)}`);
+  app.play = play;
+  await play.startNew(state);
+  const inside = play as unknown as PlayInside;
+  const room = inside.local?.room;
+  if (!room) throw new Error('scenario: the hot-seat game has no local room');
+  // ScenarioRunner's hermetic settings: ability-card offers off unless the scenario opts in
+  // (scenarioContext; the app's context is built inside PlayScreen, so it is set here).
+  const optIn = ['custodes_abilities', 'sw_abilities', 'sm_abilities_a', 'sm_abilities_b', 'sm_abilities_c'].some((k) => sc[k] === true);
+  room.ctx.settings.offersSuppressed = !optIn;
+  // ScenarioRunner._katah_policy_on_phase_changed after Main._ready entered the saved phase.
+  applyRoomSystemWrites(room, 'katah_policy', katahPolicyDiffs(room.state, sc));
+  app.log(`[test-host] scenario ${sc.id}: fixture ${sc.fixture} loaded, phase ${String(room.state.meta?.phase)}`);
+  return sc;
+}
+
+/** Installs window.__game over `app` (call once, instead of assigning the App). */
+export function installAppTestHost(app: App, win: Window = window): GameTestApi {
+  const a = app as unknown as AppInside;
+  const play = (): PlayInside | null => a.play as unknown as PlayInside | null;
+  const room = (): RoomLike | null => play()?.local?.room ?? play()?.hosted?.room ?? null;
+  let scenario: Scenario | null = null;
+  let selected: string | null = null;
+  const host = createRoomHost(room, {
+    id: 'web/apps/game',
+    onChange: () => play()?.mounted?.refresh(),
+    afterTransition: (r, tx) => {
+      if (scenario) tx.apply('phase_enter', katahPolicyDiffs(r.state, scenario));
+    },
+    selectUnit(unitId: string | null): boolean {
+      const m = play()?.mounted;
+      const r = room();
+      if (!m || !r) return false;
+      if (unitId !== null && !Object.prototype.hasOwnProperty.call(r.state.units ?? {}, unitId)) return false;
+      m.ui.select(unitId ?? '');
+      selected = unitId;
+      return true;
+    },
+    selectedUnit: () => play()?.mounted?.ui.selected || selected,
+    regions: () => {
+      const out: { [k: string]: { x: number; y: number; width: number; height: number } } = {};
+      for (const [name, sel] of [['app', '#app'], ['board', '#board-host']] as const) {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        out[name] = { x: r.x, y: r.y, width: r.width, height: r.height };
+      }
+      return out;
+    },
+  });
+  const api = installGameTestApi(host, win as never);
+  // The App's own members stay readable through __game (e2e/run.ts reads __game.lines and
+  // __game.play.local.room): live getters for those, and the App as the prototype for the rest.
+  Object.defineProperty(api, 'app', { value: app, enumerable: false });
+  Object.defineProperty(api, 'lines', { get: () => a.lines, enumerable: false });
+  Object.defineProperty(api, 'play', { get: () => a.play, enumerable: false });
+  Object.setPrototypeOf(api, app);
+
+  const id = new URLSearchParams(win.location.search).get('scenario');
+  void appStarted()
+    .then(async () => {
+      if (id === null) return;
+      scenario = await bootScenario(a, id);
+      if (typeof scenario.transition_to_phase === 'number') host.transitionToPhase!(scenario.transition_to_phase);
+      (win as unknown as { __scenario: Scenario }).__scenario = scenario;
+    })
+    .then(
+      () => {
+        appRoot().dataset.ready = 'true';
+      },
+      (e: unknown) => {
+        const msg = `boot failed: ${e instanceof Error ? `${e.name}: ${e.message}\n${e.stack ?? ''}` : String(e)}`;
+        a.log(`[test-host] ${msg}`);
+        let el = document.getElementById('boot-error');
+        if (!el) {
+          el = document.createElement('pre');
+          el.id = 'boot-error';
+          document.body.appendChild(el);
+        }
+        el.hidden = false;
+        el.textContent = msg;
+      },
+    );
+  return api;
+}

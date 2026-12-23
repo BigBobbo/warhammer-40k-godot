@@ -33,7 +33,7 @@ import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -41,6 +41,7 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 import { installAi } from './install.ts';
 import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
+import { cloneStructured } from '@w40k/engine/core';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -177,7 +178,7 @@ export class AiDriver implements ScoutDriver {
   snapshot(): Dict {
     const mode = this.o.snapshotMode ?? 'view';
     if (mode === 'view') return this.state as Dict;
-    if (mode === 'clone') return structuredClone(this.state) as Dict;
+    if (mode === 'clone') return cloneStructured(this.state) as Dict;
     patchStructuredCloneForGuards();
     return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
   }
@@ -227,7 +228,9 @@ export class AiDriver implements ScoutDriver {
 
   /** NetworkIntegration.route_action(action) through the engine pipeline. */
   submit(action: Dict): SubmitResult {
-    const act = structuredClone(action) as Action;
+    // check mode: an action can hold guarded snapshot views of an earlier epoch (deferred submits);
+    // the patched global structuredClone unwraps them, cloneStructured would read through the guard.
+    const act = ((this.o.snapshotMode ?? 'view') === 'check' ? structuredClone(action) : cloneStructured(action)) as Action;
     this.o.beforeSubmit?.(this.state);
     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
     this.submitted += 1;
@@ -323,8 +326,22 @@ export class AiDriver implements ScoutDriver {
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
     let acting = active;
+    // A driver for ONE seat (per-seat drivers: a networked room, a worker seat): an activation's
+    // attack steps are the active fighter's OWNER's (Y6 fightSeatGate), never the other seat's
+    // fighter. Godot's single AIPlayer plays every AI seat and answers them as
+    // current_selecting_player (GODOT DEFECT Y6-6): unchanged when this driver plays both seats,
+    // as in the recorded games.
+    let fighterStep = false;
+    if (!(this.isAi(1) && this.isAi(2))) {
+      const fighter = activeFighterOwner(this.state);
+      if (fighter > 0 && this.available().some((a) => ACTIVATION_STEPS.has(String(a.type ?? '')))) {
+        if (!this.isAi(fighter)) return 'idle';
+        acting = fighter;
+        fighterStep = true;
+      }
+    }
     const fp = fightSelectingPlayer(this.engine, this.state);
-    if (fp > 0 && fp !== active) {
+    if (!fighterStep && fp > 0 && fp !== active) {
       if (this.isAi(fp)) acting = fp;
       // Per-seat drivers (aiSeats): the selecting / consolidating seat is another AI's driver —
       // it acts; this one must not answer for the active player meanwhile (Godot's single
@@ -335,8 +352,11 @@ export class AiDriver implements ScoutDriver {
     // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
     // resolves it. Never true in AI-vs-AI.
     const gameAi = this.o.aiSeats ?? this.isAi;
-    if (humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
-    if (humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
+    // Each human gate answers only a seat that is not an AI: with both seats AI they are all 0 /
+    // false, so an AI-vs-AI game skips their walks (fight selection, defender windows, cards).
+    const humanSeat = !(gameAi(1) && gameAi(2));
+    if (humanSeat && humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
+    if (humanSeat && humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
     const rp = pendingReactiveWindowPlayer(this.state);
     if (rp > 0) {
       if (!this.isAi(rp)) return 'idle';
@@ -344,7 +364,7 @@ export class AiDriver implements ScoutDriver {
     }
     if (!this.isAi(acting)) return 'idle';
     // a when-drawn secondary interaction waits on a human's choice
-    if (humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
+    if (humanSeat && humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
     if (this.mem.driver.currentPhaseActions >= MAX_ACTIONS_PER_PHASE) {
       this.#maxActionsEscape();
       return 'acted';
@@ -462,7 +482,7 @@ export class AiDriver implements ScoutDriver {
     // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
     // export / the M1 game record's `decisions`) and the action-log entry, before routing.
     this.#recordDecision(player, phase, snapshot, decision);
-    this.o.onDecision?.(player, structuredClone(decision));
+    this.o.onDecision?.(player, cloneStructured(decision));
     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
     delete decision._ai_thinking_steps;
     delete decision._ai_decision_records;

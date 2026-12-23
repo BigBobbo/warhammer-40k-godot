@@ -28,6 +28,9 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 #topbar { display: flex; align-items: center; gap: 0.6em; padding: 0.3em 0.6em; background: #121317; flex-wrap: wrap; }
 #topbar #game-label { color: var(--muted); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #topbar #btn-surrender { margin-left: auto; color: #ff8080; }
+#topbar #ai-status { color: var(--muted); font-variant-numeric: tabular-nums; }
+#topbar #ai-status[data-status="thinking"] { color: #ffd166; }
+#topbar #ai-status[data-status="paused"] { color: #ff8080; }
 .seat1 { color: var(--p1); } .seat2 { color: var(--p2); }
 .your-turn { color: var(--gold); }
 .timer { padding: 0.15em 0.5em; border-radius: 4px; background: #2b2e35; font-variant-numeric: tabular-nums; }

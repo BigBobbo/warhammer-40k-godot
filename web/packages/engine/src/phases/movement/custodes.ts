@@ -20,6 +20,7 @@ import { logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
 import { appendDiceLog } from './local.ts';
 import type { Dict } from './local.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 /** GameState.get_unit_display_name: meta.display_name, else meta.name, else the id. */
 function displayName(state: Dict, unitId: string): string {
@@ -32,7 +33,7 @@ function displayName(state: Dict, unitId: string): string {
 /** A deep copy of the state as GameState.create_snapshot() (resolve_shoot writes its board in place). */
 function snapshotBoard(state: Dict): Dict {
   const { history: _h, phase_log: _p, ...rest } = state;
-  return structuredClone(rest);
+  return cloneStructured(rest);
 }
 
 /** MovementPhase._cus11e_followup_reactive_charge (NO ESCAPE). */
@@ -70,7 +71,7 @@ export function cus11eFollowupShoot(m: MCtx, player: number, followup: Dict): vo
   const env = { ctx: m.ctx, state: m.state };
   const assignments = m.ctx.codex.concat('forced_shoot_assignments', env, unitId, targetId) as Dict[];
   if (assignments.length === 0) {
-    logPhase(m, `${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
+    logPhase(m, () => `${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
     return;
   }
   const byShooter = new Map<string, Dict[]>();
@@ -86,7 +87,7 @@ export function cus11eFollowupShoot(m: MCtx, player: number, followup: Dict): vo
   for (const [shooter, list] of byShooter) {
     const board = snapshotBoard(m.state);
     const names = list.map((a) => gdStr(getWeaponProfile(gdStr(a.weapon_id), board, { legacy }).name ?? a.weapon_id));
-    logPhase(m, `${source}: ${displayName(m.state, shooter)} shoots ${targetName} (normal shooting, auto-resolved) with ${names.join(', ')}`);
+    logPhase(m, () => `${source}: ${displayName(m.state, shooter)} shoots ${targetName} (normal shooting, auto-resolved) with ${names.join(', ')}`);
     const aenv = createAttackEnv(m.ctx, m.state, loadoutOf(m.ctx));
     const res = resolveShoot(aenv, { type: 'SHOOT', actor_unit_id: shooter, payload: { assignments: list } }, board, m.ctx.seeds.make()) as Dict;
     for (const db of (res.dice ?? []) as Dict[]) {
@@ -115,6 +116,6 @@ export function cus11eFollowupShoot(m: MCtx, player: number, followup: Dict): vo
     const ended = m.ctx.codex.each('on_unit_has_attacked', env, shooter);
     if (ended.length > 0) m.tx.apply('window_followup', ended);
   }
-  logPhase(m, `${source}: ${unitName} → ${targetName}: ${hits} hit(s), ${wounds} wound(s), ${casualties} model(s) slain`);
+  logPhase(m, () => `${source}: ${unitName} → ${targetName}: ${hits} hit(s), ${wounds} wound(s), ${casualties} model(s) slain`);
   void player;
 }
