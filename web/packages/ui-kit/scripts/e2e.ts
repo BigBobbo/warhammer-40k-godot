@@ -242,6 +242,11 @@ try {
     await rx.locator('.uk-opt-group', { hasText: 'IN AURAMITE CLAD' }).locator('[data-uk-action]').first().click();
     st = await status();
     check(st.ok === 'true' && /USE_REACTIVE_STRATAGEM: ok/.test(st.text), `${vp.name} reactive: IN AURAMITE CLAD accepted (${st.text})`);
+    // The Game Log names the card (Godot's "Used IN AURAMITE CLAD (1 CP) on …"), not the action type.
+    await page.locator('[data-uk-hud-tab="log"]').first().click();
+    const logText = (await page.locator('[data-uk-tabpane="log"]').first().textContent()) ?? '';
+    check(/Used IN AURAMITE CLAD \(\d CP\) on /.test(logText) && !/USE_REACTIVE_STRATAGEM/.test(logText), `${vp.name} reactive: the Game Log names the stratagem`);
+    await shot('reactive-log');
 
     // rapid_ingress: the reacting player's seat after P1 ends its Movement phase — the RapidIngressDialog from the
     // pending state, on load and after a reload; Arrive (1 CP) -> the set-up prompt (a board move).

@@ -6,7 +6,8 @@
 // Dice blocks are the dispatch result's `dice` (ProcessResult.dice), shown as
 // recorded: context, rolls, threshold / successes / total.
 
-import type { Action } from '@w40k/engine/core';
+import type { Action, EngineContext } from '@w40k/engine/core';
+import { getStratagem, useLogText } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, LogEntry, Panel, State, UiEvents, UiModel } from './model.ts';
@@ -25,12 +26,39 @@ export function describeAction(state: State, a: Action): string {
   return `${t}${who}${at}`;
 }
 
-/** A LogEntry from a dispatch result (src/core/pipeline.ts DispatchResult) and the state it ran on. */
-export function logEntryFromDispatch(seq: number, state: State, result: { success: boolean; phase: number; action?: Action; result?: Dict }, fallback?: Action): LogEntry | null {
+/**
+ * StratagemManager.use_stratagem's GameEventLog line ("Used <name> (<n> CP) on <unit> — <variant>", the engine's
+ * useLogText) for the dispatch's stratagem_used event: the CP spent from `before` (else the card's cost).
+ */
+function stratagemUseText(ctx: EngineContext, state: State, ev: Dict, a: Action, before?: State): string {
+  const sid = String(ev.stratagemId ?? '');
+  if (sid === '') return '';
+  const strat = getStratagem(ctx, (before ?? state) as never, sid) as Dict;
+  if (!isDict(strat) || Object.keys(strat).length === 0) return '';
+  const p = Number(ev.player ?? a.player ?? 0);
+  const spent = before !== undefined ? Number(before.players?.[String(p)]?.cp ?? 0) - Number(state.players?.[String(p)]?.cp ?? 0) : NaN;
+  const cost = Number.isFinite(spent) && spent >= 0 ? spent : Number(strat.cp_cost ?? 0);
+  const tid = String(ev.targetUnitId ?? '');
+  const context = (isDict(a.context) ? a.context : {}) as Dict;
+  try {
+    return useLogText(ctx, (before ?? state) as never, strat as never, cost, false, tid !== '' ? unitLabel(state, tid) : '', context as never);
+  } catch {
+    return `Used ${String(strat.name ?? sid)} (${cost} CP)${tid !== '' ? ` on ${unitLabel(state, tid)}` : ''}`;
+  }
+}
+
+/**
+ * A LogEntry from a dispatch result (src/core/pipeline.ts DispatchResult) and the state it ran on. With
+ * `opts.ctx`, a stratagem use (its stratagem_used event) reads as Godot's Game Log line, naming the card;
+ * `opts.before` (the state before the dispatch) gives the CP actually spent.
+ */
+export function logEntryFromDispatch(seq: number, state: State, result: { success: boolean; phase: number; action?: Action; result?: Dict; events?: readonly unknown[] }, fallback?: Action, opts: { ctx?: EngineContext; before?: State } = {}): LogEntry | null {
   if (!result.success) return null;
   const a: Action = (result.action ?? fallback ?? { type: '?' }) as Action;
   const r: Dict = isDict(result.result) ? result.result : {};
-  const text = String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
+  const used = opts.ctx !== undefined ? ((result.events ?? []) as Dict[]).filter((e) => isDict(e) && e.type === 'stratagem_used') : [];
+  const usedText = used.map((e) => stratagemUseText(opts.ctx!, state, e, a, opts.before)).filter((t) => t !== '').join(' · ');
+  const text = usedText || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
   const dice = Array.isArray(r.dice) ? (r.dice as Dict[]) : undefined;
   return {
     seq,

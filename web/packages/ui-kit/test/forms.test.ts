@@ -12,6 +12,7 @@ import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } f
 import { fileURLToPath } from 'node:url';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import { fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import {
   attackAssignmentRequest,
@@ -175,9 +176,11 @@ test('AttackAssignmentDialog: every recorded ASSIGN_ATTACKS in cf_g01 is one of 
     const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`);
     assert.ok(row, `step ${i}: weapon ${a.weapon_id} in ${req.assign!.rows.map((r) => r.id)}`);
     assert.ok(req.assign!.targets.some((t) => t.id === a.target_id), `step ${i}: target ${a.target_id}`);
-    const out = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
-    assert.ok(out.some((x) => x.type === 'ASSIGN_ATTACKS' && x.weapon_id === row.id && x.target_id === a.target_id && x.unit_id === a.unit_id && x.player === a.player));
-    assert.equal(out[out.length - 1].type, 'CONFIRM_AND_RESOLVE_ATTACKS');
+    // FightController._on_attacks_confirmed: one BATCH_FIGHT_ACTIONS {ASSIGN_ATTACKS…, CONFIRM_AND_RESOLVE_ATTACKS, ROLL_DICE}.
+    const out = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action & { sub_actions: Action[] };
+    assert.equal(out.type, 'BATCH_FIGHT_ACTIONS');
+    assert.ok(out.sub_actions.some((x) => x.type === 'ASSIGN_ATTACKS' && x.weapon_id === row.id && x.target_id === a.target_id && x.unit_id === a.unit_id && x.player === a.player));
+    assert.deepEqual(out.sub_actions.slice(-2).map((x) => x.type), ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']);
     n++;
   });
   assert.equal(n, source.steps.filter((st) => st.action?.type === 'ASSIGN_ATTACKS').length);
@@ -249,10 +252,9 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
       assert.ok(req, `step ${i}: attack prompt (${reqs.map((r) => r.dialog)})`);
       const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`)!;
       assert.ok(row, `step ${i}: ${a.weapon_id}`);
-      const seq = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
-      const mine = seq.find((x) => x.weapon_id === row.id)!;
-      const after = ok(ctx, cloneValue(s) as State, mine);
-      ok(ctx, after, seq[seq.length - 1]); // CONFIRM_AND_RESOLVE_ATTACKS
+      // The one batch (assign, confirm, roll) is accepted: the fight resolves in the answer.
+      const batch = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action;
+      ok(ctx, cloneValue(s) as State, batch);
     } else {
       const req = reqs.find((r) => r.dialog === (a.type === 'PILE_IN' ? 'PileInDialog' : 'ConsolidateDialog'));
       assert.ok(req, `step ${i}: ${a.type} prompt (${reqs.map((r) => r.dialog)})`);
@@ -637,4 +639,75 @@ test('melee saves (cf_g01 fight, human seats): FightPhase waits on the defender\
     assert.ok(!pendingRequests(hum, handed).some((q) => q.key === req.key), 'answered');
   }
   assert.ok(found > 0, 'cf_g01 reaches a melee saves pause with human seats');
+});
+
+// ── Y4's repro: ork11e_o34_hunt, the Blade Champion's fight (Vaultswords profiles) ──
+
+test('AttackAssignmentDialog with alternative weapon profiles (Godot save ork11e_o34_hunt in the Fight phase, human seats): one profile per model — rows the engine refuses after the first start "not used"; Fight! sends one BATCH_FIGHT_ACTIONS (assign, confirm, ROLL_DICE) and the fight resolves — a P1 unit, then P2\'s Blade Champion', async () => {
+  const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  const { SeedSource } = await import('@w40k/engine/rng');
+  const { startPhase } = await import('@w40k/engine/core');
+  const s = loadGodotSave('ork11e_o34_hunt');
+  const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 34, counter: 0 }) });
+  // Y4's repro: the save in the Fight phase (entered by the engine), both pile-in steps ended.
+  s.meta.phase = Phase.FIGHT;
+  startPhase(hum, s);
+  const av = (): Action[] => (hum.registry.get(Phase.FIGHT) as unknown as { availableActions(c: typeof hum, st: State): Action[] }).availableActions(hum, s);
+  for (let i = 0; i < 2; i++) ok(hum, s, av().find((a) => a.type === 'END_PILE_IN')!);
+  // Answer whatever the phase asks first as the player would (decline stratagem windows, roll saves), until `until`.
+  const settle = (until: () => boolean): void => {
+    for (let g = 0; g < 12 && !until(); g++) {
+      const q = pendingRequests(hum, s)[0];
+      if (q !== undefined && q.dialog !== 'AttackAssignmentDialog') {
+        ok(hum, s, (q.decline ?? q.options[0]).action);
+        continue;
+      }
+      // The dice stages are the dock's (FightController / the board): continue them from the phase's offers.
+      const next = av().find((a) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'].includes(String(a.type)));
+      if (next === undefined) break;
+      ok(hum, s, { ...next, player: Number(next.player ?? s.meta.active_player) } as Action);
+    }
+  };
+  const fightWith = async (unitId: string): Promise<void> => {
+    ok(hum, s, av().find((a) => a.type === 'SELECT_FIGHTER' && a.unit_id === unitId)!);
+    settle(() => false);
+    const req = pendingRequests(hum, s).find((q) => q.dialog === 'AttackAssignmentDialog')!;
+    assert.ok(req, `${unitId}: the attack form`);
+    const used = req.assign!.rows.filter((r) => req.assign!.selected![r.id] !== '');
+    assert.equal(used.length, 1, `${unitId}: one weapon / profile starts used (${JSON.stringify(req.assign!.selected)})`);
+    assert.equal(req.assign!.problem!(req.assign!.selected!), null, `${unitId}: the default form is accepted`);
+    if (req.assign!.rows.length > 1) {
+      // Every profile used (the old per-row submit) is refused in place, with the engine's reason.
+      const all = Object.fromEntries(req.assign!.rows.map((r) => [r.id, req.assign!.targets[0].id]));
+      assert.match(String(req.assign!.problem!(all)), /only ONE melee weapon per activation/);
+    }
+    // A host whose board renders its own AttackAssignmentDialog (Y4's board/attack-dialog.ts) mounts the HUD with
+    // skipDialogs: the HUD does not raise this one over it (the phone overlap); without it, it does.
+    const hudOf = async (skip?: string[]) => (await import('../src/hud.ts')).mountHud(docHost(), { ctx: hum, state: s, viewer: req.player }, {}, skip ? { skipDialogs: skip } : {});
+    const plain = await hudOf();
+    assert.equal(plain.panels.prompt.request()?.dialog, 'AttackAssignmentDialog');
+    plain.destroy();
+    const boardOwned = await hudOf(['AttackAssignmentDialog']);
+    assert.notEqual(boardOwned.panels.prompt.request()?.dialog, 'AttackAssignmentDialog');
+    boardOwned.destroy();
+    // Fight! (a click) sends the batch; the engine resolves the activation.
+    const sent: Action[] = [];
+    const p = mountPrompt(docHost(), { ctx: hum, state: s, viewer: req.player }, { onAction: (a) => sent.push(a) }, req);
+    assert.equal(p.el.querySelector('[data-uk-submit="assign"]')!.textContent, 'Fight!');
+    (p.el.querySelector('[data-uk-submit="assign"]') as unknown as HTMLElement).click();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].type, 'BATCH_FIGHT_ACTIONS');
+    assert.deepEqual(((sent[0] as unknown as { sub_actions: Action[] }).sub_actions).map((x) => x.type), ['ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']);
+    ok(hum, s, sent[0]);
+    // The dice stages / saves follow; the form never simply comes back.
+    settle(() => (s.phase_state!.fight as State).active_fighter_id !== unitId);
+    assert.notEqual((s.phase_state!.fight as State).active_fighter_id, unitId, `${unitId}: the activation ended — pending ${pendingRequests(hum, s).map((q) => `${q.dialog}:${q.options.map((o) => o.action.type)}`).join(' | ')} — avail ${av().map((a) => a.type).join(',')} — stage ${JSON.stringify((s.phase_state!.fight as State).staged_fight_state?.stage)}`);
+  };
+  // P1 picks first: a unit not engaged with the Blade Champion (so it is still standing for P2's pick).
+  const p1 = av().find((a) => a.type === 'SELECT_FIGHTER' && !Object.keys(fightTargetsInEngagement(String(a.unit_id), s as never)).includes('U_BLADE_CHAMPION_A'));
+  assert.ok(p1, 'a P1 unit away from the Blade Champion');
+  await fightWith(String(p1.unit_id));
+  settle(() => av().some((a) => a.type === 'SELECT_FIGHTER'));
+  assert.ok(av().some((a) => a.type === 'SELECT_FIGHTER' && a.unit_id === 'U_BLADE_CHAMPION_A'), `P2 may fight with the Blade Champion next — avail ${av().map((a) => `${a.type}:${String(a.unit_id ?? '')}`).join(',')} — pending ${pendingRequests(hum, s).map((q) => q.dialog).join(',')} — BC alive ${(s.units.U_BLADE_CHAMPION_A.models as State[]).filter((m) => m.alive !== false).length}`);
+  await fightWith('U_BLADE_CHAMPION_A');
 });

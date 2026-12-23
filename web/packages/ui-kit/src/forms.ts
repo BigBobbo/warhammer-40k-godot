@@ -540,6 +540,29 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
   for (const list of Object.values(getUnitMeleeWeapons(unitId, board, loadout as never))) for (const n of list) names.add(String(n));
   const rows = [...names].map((n) => ({ id: generateWeaponId(n, 'Melee'), label: n }));
   if (rows.length === 0) return null;
+  // FightController._on_attacks_confirmed: ONE BATCH_FIGHT_ACTIONS — ASSIGN_ATTACKS per used weapon, then
+  // CONFIRM_AND_RESOLVE_ATTACKS and ROLL_DICE — so the fight resolves in the one answer.
+  const assignOf = (wid: string, tid: string): Action => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: wid, target_id: tid, attacking_models: [] }) as unknown as Action;
+  const batchOf = (map: { [row: string]: string }): Action =>
+    ({
+      type: 'BATCH_FIGHT_ACTIONS',
+      player,
+      sub_actions: [...rows.filter((r) => (map[r.id] ?? '') !== '').map((r) => assignOf(r.id, map[r.id])), { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player }, { type: 'ROLL_DICE', player }],
+    }) as unknown as Action;
+  // Each model fights with ONE melee weapon ([EXTRA ATTACKS] aside): the rows start on the first target in order,
+  // and a row the engine refuses after the ones before it (a weapon's 2nd / 3rd profile) starts "not used".
+  const selected: { [row: string]: string } = {};
+  const probe = cloneValue(state) as State;
+  for (const r of rows) {
+    let okay = false;
+    try {
+      okay = dispatch(ctx, probe, assignOf(r.id, targets[0].id)).success;
+    } catch {
+      okay = false;
+    }
+    selected[r.id] = okay ? targets[0].id : '';
+  }
+  const rowTargets = Object.fromEntries(rows.map((r) => [r.id, [{ id: '', label: '— not used —' }, ...targets]]));
   return {
     key: `attacks:${unitId}`,
     dialog: 'AttackAssignmentDialog',
@@ -550,10 +573,20 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
     assign: {
       rows,
       targets,
-      submit: (map) => [
-        ...rows.map((r) => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: r.id, target_id: map[r.id] ?? targets[0].id })),
-        { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player },
-      ],
+      rowTargets,
+      selected,
+      submitLabel: 'Fight!',
+      problem: (map) => {
+        if (!rows.some((r) => (map[r.id] ?? '') !== '')) return 'Assign at least one weapon to a target.';
+        const s2 = cloneValue(state) as State;
+        try {
+          const r = dispatch(ctx, s2, batchOf(map));
+          return r.success ? null : String(r.error ?? (r.errors ?? []).join('; '));
+        } catch (e) {
+          return String(e);
+        }
+      },
+      submit: (map) => batchOf(map),
     },
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: 'SKIP_UNIT', player, unit_id: unitId } },
   };

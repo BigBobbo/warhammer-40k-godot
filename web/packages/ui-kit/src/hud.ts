@@ -47,7 +47,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -86,6 +86,9 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   // Prompt answers: a host-side cancel (__UI_CANCEL__) closes the prompt; a prompt raised from the state (the
   // drawn-missions review's Continue) stays dismissed until its key changes.
   const dismissed = new Set<string>();
+  // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
+  const skip = new Set<string>(opts.skipDialogs ?? []);
+  const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog)) ?? null;
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
@@ -106,7 +109,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 ? pickPrompt(model) : undefined),
   };
   let promptReq: DecisionRequest | null | undefined;
   const sheetArmy = q('.uk-hud-army-sheet');
@@ -139,7 +142,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     prompt(req) {
       promptReq = req;
       panels.prompt.destroy();
-      const pick = req ?? pendingRequests(current.ctx, current.state, current.available).find((r) => !dismissed.has(r.key)) ?? null;
+      const pick = req ?? pickPrompt(current);
       panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick);
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },

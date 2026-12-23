@@ -12,6 +12,7 @@ import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { pendingRequests, requestFromResult } from '../src/prompt.ts';
+import { logEntryFromDispatch } from '../src/log.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import { selectShooterAction, shootingAutoAction, shootingRequests } from '../src/shooting.ts';
 import type { State } from '../src/model.ts';
@@ -164,6 +165,11 @@ test('defender reactive stratagem: the AI\'s SHOOT at Wazdakka (SMOKE) with P2 h
     const rr = dispatch(ctx, t, o.action);
     assert.equal(rr.success, true, `${o.label}: ${rr.error ?? ''}`);
     if ((o.action as State).dont_offer_again === true) assert.equal(t.phase_state.base._window_suppressed['2:enemy_targets_unit_shooting'], true);
+    // The Game Log names the card (StratagemManager.use_stratagem's line), not the action type.
+    if (o.action.type === 'USE_REACTIVE_STRATAGEM') {
+      const e = logEntryFromDispatch(1, t, rr, o.action, { ctx, before: handed })!;
+      assert.equal(e.text, `Used SMOKESCREEN (1 CP) on ${String(handed.units.U_WAZDAKKA_GUTSMEK_A.meta.display_name ?? handed.units.U_WAZDAKKA_GUTSMEK_A.meta.name)}`);
+    }
     assert.equal(pendingRequests(ctx, t).some((q) => q.key === req.key), false, `${o.label}: answered`);
   }
 });
@@ -216,5 +222,6 @@ test('defender reactive stratagem, Custodes (g68 step 167, Z4-2): the AI\'s SHOO
     const t = cloneValue(handed) as State;
     const rr = dispatch(ctx, t, o.action);
     assert.equal(rr.success, true, `${o.label}: ${rr.error ?? ''}`);
+    if (o.action.type === 'USE_REACTIVE_STRATAGEM') assert.match(logEntryFromDispatch(1, t, rr, o.action, { ctx, before: handed })!.text, /^Used IN AURAMITE CLAD \(\d CP\) on /, 'the Game Log names the card');
   }
 });
