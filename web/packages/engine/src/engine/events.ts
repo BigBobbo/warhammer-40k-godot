@@ -31,7 +31,9 @@ export type CoreEvent =
   /** Phase completion that Godot holds (plan editor, a phase-end stratagem window, a pending window). */
   | { type: 'phase_completion_held'; phase: number; reason: string }
   /** Anything a phase handler or hook reports that has no typed event yet (e.g. PhaseManager.turn_ending). */
-  | { type: 'phase_signal'; name: string; data?: unknown };
+  | { type: 'phase_signal'; name: string; data?: unknown }
+  /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed). */
+  | { type: 'game_log'; player: number; text: string };
 
 // ---------------------------------------------------------------- rules (typed for Phase 2)
 
