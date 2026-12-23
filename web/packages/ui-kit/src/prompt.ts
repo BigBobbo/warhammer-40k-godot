@@ -15,7 +15,7 @@
 // Answers are engine actions handed to UiEvents.onAction.
 
 import type { Action, EngineContext } from '@w40k/engine/core';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { closestHiTarget11e } from '@w40k/engine/phases/charge';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
@@ -329,8 +329,11 @@ function heroicInterventionRequest(ctx: EngineContext, state: State, player: num
     const cost = previewCpCost(ctx, state, player, 'heroic_intervention', uid);
     if (cost < base) cheaper = true;
     for (const [mode, label] of [['leap_to_defend', 'Leap to Defend'], ['into_the_fray', 'Into the Fray']] as const) {
-      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate.
-      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dispatch(ctx, cloneValue(state) as State, { ...a, mode } as unknown as Action).success) continue;
+      // ChargePhase refuses a mode with no target in process_action, not validate: ask its own target query
+      // (_closest_hi_target_11e) rather than dry-run the use, which rolls the 2D6 (a seed drawn from the
+      // game's stream; in live play there may be none to give: AI4 G6/G7).
+      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action)) continue;
+      if (closestHiTarget11e(state, uid, player, mode === 'into_the_fray' ? 6.0 : 12.0, mode !== 'into_the_fray') === '') continue;
       options.push({
         id: `HeroicInterventionDialog:${uid}:${mode}`,
         label: `${label} (${cost} CP)`,

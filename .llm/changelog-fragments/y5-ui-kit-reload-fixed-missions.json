@@ -24,6 +24,8 @@
     "After game over the Stratagems panel no longer shows any card as ELIGIBLE or usable (\"Game is complete\")",
     "After game over (including a concede or turn timeout online) the top bar says \"Game over — Player N wins\", End Turn stays greyed out and no prompt or stratagem is offered",
     "Charge: after a charge roll you can re-roll, the charge move now waits until you use or decline the re-roll (as the rules say), instead of letting the move go first",
-    "Stratagems panel: a card with no unit to pick no longer pops a notice; it just stays unavailable, as in the desktop game"
+    "Stratagems panel: a card with no unit to pick no longer pops a notice; it just stays unavailable, as in the desktop game",
+    "Board panel: buttons say what they do (\"Select … for shooting\", \"End Shooting Phase\") instead of showing the raw action id, and each weapon's target sits on the weapon's own line",
+    "Heroic Intervention: the counter-charge prompt (Leap to Defend / Into the Fray / Decline) shows again in live games; building it no longer rolls dice behind the scenes"
   ]
 }
