@@ -21,11 +21,11 @@
 //   defaults: cf_g01 (codex-free), human P2, desktop, nothing used. Orks vs Custodes e.g.
 //     --bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70 --human 1 --use Waaagh
 //   (needs @w40k/ai's driver + @w40k/board)
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Page } from 'playwright';
 import type { State } from '@w40k/engine/core';
 import { fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
@@ -33,7 +33,8 @@ import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
-import { Room, stateHashes } from '../src/index.ts';
+import { Room, stateHashes, syncHashes } from '../src/index.ts';
+import { applyBatches } from '../src/apply.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
 import { lockstepContext } from './ai-game/seat.ts';
@@ -109,6 +110,8 @@ const dbFile = join(dir, 'rooms.db');
 let store = openNodeSqliteStore(dbFile);
 const roomOpts = { rngSeeds: 'none' as const, localEffect, shareRng: true, snapshotEvery: 50, keepResults: 300 };
 const ROOM_ID = `${ROOT}_h`;
+/** The room's state at seq 0 (the Room mutates `entry`): stall dumps rebuild any later state from it. */
+const entry0 = structuredClone(entry);
 let room = Room.create({ room: ROOM_ID, ctx: lockstepContext(tables, entry, rng0, IN_ACTION, HUMAN), state: entry, tokens: TOKENS, store, config: { root: ROOT, human: HUMAN }, ...roomOpts });
 say(`${ROOT} (${BUNDLE}): room at action #${k} (R${entry.meta.battle_round} phase ${entry.meta.phase}, active P${entry.meta.active_player}), seed counter ${counter0}; P${H} human (${VIEWPORT}), P${A} AI${USE ? `; the human uses /${USE}/` : ''}`);
 let host = new WsRoomHost({ rooms: (c) => (c === room.id ? room : null) });
@@ -148,6 +151,36 @@ const activeMoveOf = (u: unknown): boolean => {
   return m !== undefined && m.completed !== true;
 };
 let finalCheck = false;
+
+/**
+ * A repro for the owner of a stall: the state just before the last `back` results, rebuilt as every client does
+ * (seq-0 state + localEffect + each result's batches, checked against the room's own hashes), the RNG share at
+ * that point, and those results (player, action, RNG after, message). Written to <out>/<name>.json.gz.
+ */
+function dumpRoom(name: string, back: number): void {
+  const log = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; batches: Parameters<typeof applyBatches>[1]; hashes: { state: number; extended: number }; rng?: unknown; result?: Dict }> }).log;
+  const upto = room.currentSeq - back;
+  if (log.length === 0 || log[0].seq !== 1) {
+    say(`dump ${name}: the room's log starts at #${log[0]?.seq ?? '?'} (restored / trimmed): no rebuild from seq 0`);
+    return;
+  }
+  const st = structuredClone(entry0);
+  for (const r of log) {
+    if (r.seq > upto) break;
+    localEffect(st);
+    applyBatches(st as never, r.batches);
+  }
+  const at = log.find((r) => r.seq === upto);
+  const hashOk = at === undefined || JSON.stringify(syncHashes(st as never)) === JSON.stringify(at.hashes);
+  const dump = {
+    bundle: BUNDLE, root: ROOT, human: H, entryAction: k, rng0, inActionSeed: IN_ACTION.seed, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + 1,
+    before: { seq: upto, hashes: at?.hashes ?? null, rebuiltHashesMatch: hashOk, rng: at?.rng ?? rng0, state: st },
+    results: log.filter((r) => r.seq > upto).map((r) => ({ seq: r.seq, by: r.by, action: r.action, rng: r.rng ?? null, message: r.result?.message ?? null, hashes: r.hashes })),
+  };
+  const file = join(out, `${name}.json.gz`);
+  writeFileSync(file, gzipSync(JSON.stringify(dump)));
+  say(`dump: ${file} (state before #${upto + 1}, rebuilt hashes ${hashOk ? 'match the room' : 'DIFFER from the room'}; results #${upto + 1}..#${room.currentSeq})`);
+}
 
 /** P2's choice on page 2: the selector of the button to click (null: nothing to press). */
 async function choose(bad: string[]): Promise<{ sel: string; label: string; kind: string } | null> {
@@ -284,6 +317,7 @@ try {
       say(`AI ring tail: ${await pages[A].evaluate(() => JSON.stringify((window as unknown as SeatWindow).__seat.ai.ring.slice(-8))).catch(() => '?')}`);
       say(`last result data: ${JSON.stringify((room.lastResult() as unknown as { result?: Dict }).result ?? null).slice(0, 800)}`);
       say(`fight locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.fight ?? {}) as Dict).filter(([k]) => /awaiting|staged|active_fighter|counter|selecting/.test(k)))).slice(0, 1200)}`);
+      dumpRoom(`stall-${ROOT}-seq${seq}`, 3);
       failures.push(`stalled at seq ${seq} (phase ${room.state.meta.phase}, R${room.state.meta.battle_round}, active P${room.state.meta.active_player}, waiting on P${room.waitingOn()}, decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))})`);
       break;
     }
