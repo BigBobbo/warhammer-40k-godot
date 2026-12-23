@@ -69,9 +69,24 @@
 .uk-log-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
 .uk-log-group { margin-bottom: 6px; }
 .uk-log-head { font-size: 11px; color: var(--uk-muted); text-transform: uppercase; border-bottom: 1px solid var(--uk-line); margin-bottom: 2px; }
-.uk-log li { padding: 2px 0; display: flex; gap: 6px; }
+.uk-log { list-style: none; margin: 0; padding: 0; }
+.uk-log > li.uk-log-group { display: block; padding: 0; }
+.uk-log-list > li { padding: 2px 0; display: flex; gap: 6px; }
 .uk-log-type { font-size: 10px; color: var(--uk-muted); min-width: 0; flex: none; }
 .uk-log-text { flex: 1; }
+/* GameLogPanel.gd filter chips (BORDER_COLORS per category) + the note box */
+.uk-log-filter-btn { float: right; font-size: 11px; }
+.uk-log-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+.uk-log-chip { cursor: pointer; opacity: .55; font: inherit; font-size: 11px; color: inherit; line-height: 1.5; }
+.uk-log-chip.uk-on { opacity: 1; border-color: var(--uk-accent, #d4965f); }
+.uk-log-entry { border-left: 3px solid transparent; padding-left: 4px !important; }
+.uk-log-phase { border-left-color: #d4965f; } .uk-log-move { border-left-color: #6699ff; } .uk-log-shoot { border-left-color: #ff664d; }
+.uk-log-fight { border-left-color: #b34dcc; } .uk-log-overwatch { border-left-color: #ff6600; } .uk-log-charge { border-left-color: #e6cc33; }
+.uk-log-ai { border-left-color: #8799ab; } .uk-log-info { border-left-color: #999; } .uk-log-vp { border-left-color: #4dcc66; }
+.uk-log-ability { border-left-color: #5cbfb8; } .uk-log-note { border-left-color: #f2d973; }
+li.uk-log-note .uk-log-text { font-style: italic; }
+.uk-log-notebox { display: flex; gap: 4px; margin-top: 6px; }
+.uk-log-note-input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 3px 6px; background: var(--uk-panel-2); color: inherit; border: 1px solid var(--uk-line); border-radius: 4px; }
 .uk-dice-log { max-height: 320px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
 .uk-dice-entry { margin-bottom: 6px; }
 .uk-dice-block { background: var(--uk-panel-2); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
@@ -149,6 +164,7 @@
 .uk-prompt-dice { margin-bottom: 8px; }
 .uk-picks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .uk-check { display: flex; gap: 6px; align-items: center; }
+.uk-pick-group { margin-top: 6px; font-weight: 600; color: var(--uk-gold, #c9a227); }
 .uk-sel { font: inherit; background: var(--uk-panel-2); color: var(--uk-text); border: 1px solid var(--uk-line); border-radius: 4px; padding: 3px; }
 .uk-waiting { color: var(--uk-muted); font-style: italic; }
 
@@ -282,3 +298,12 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Godot's status label under a pick / assign (missions.ts: Relic setup count, Guards duplicates). */
 [data-uk-problem] { color: var(--uk-warn); min-height: 1em; }
 .uk-assign-section th { text-align: left; color: var(--uk-accent, #d4a94f); font-size: 0.85em; letter-spacing: 0.04em; padding-top: 10px; }
+
+/* Examine Board (ReactiveDecisionUI): the window folds to its way-back bar while the player looks at the board */
+.uk-examine { margin: 8px 0 4px; text-align: center; }
+.uk-examine-toggle { font-size: 15px; color: #ffd933; cursor: pointer; justify-content: center; }
+.uk-window-hint { color: #ffd933; margin-top: 2px; }
+.uk-examine-bar { display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--uk-accent); border-radius: 6px; background: var(--uk-panel); }
+.uk-examining .uk-examine-bar { display: flex; }
+.uk-examining .uk-prompt { display: none; }
+.uk-hud-prompt > .uk-panel.uk-examining { max-height: none; overflow: visible; padding: 0; border: 0; background: none; box-shadow: none; }

@@ -12,6 +12,7 @@ import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { pendingRequests, requestFromResult } from '../src/prompt.ts';
+import { logEntryFromDispatch } from '../src/log.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import { selectShooterAction, shootingAutoAction, shootingRequests } from '../src/shooting.ts';
 import type { State } from '../src/model.ts';
@@ -146,9 +147,31 @@ test('defender reactive stratagem: the AI\'s SHOOT at Wazdakka (SMOKE) with P2 h
   const req = requestFromResult(g, a, r.result as State, ctx)!;
   assert.equal(req.dialog, 'StratagemDialog');
   assert.equal(req.player, 2);
-  assert.deepEqual(req.options.map((o) => o.action), [{ type: 'USE_REACTIVE_STRATAGEM', player: 2, stratagem_id: 'smokescreen_11e', target_unit_id: 'U_WAZDAKKA_GUTSMEK_A' }]);
-  assert.deepEqual(req.decline?.action, { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 });
+  // StratagemDialog's reactive mode: "Use on <unit>" per eligible unit, "Decline All Stratagems", "Decline — don't offer again this phase".
+  assert.equal(req.title, 'Reactive Stratagems - Player 2');
+  assert.match(req.body!, /^Your units are being targeted by .+!\nCP Available: \d+\nYour opponent is waiting on your decision\.$/);
+  assert.deepEqual(req.options.map((o) => [o.label, o.action]), [
+    [`Use on ${String(g.units.U_WAZDAKKA_GUTSMEK_A.meta.name)}`, { type: 'USE_REACTIVE_STRATAGEM', player: 2, stratagem_id: 'smokescreen_11e', target_unit_id: 'U_WAZDAKKA_GUTSMEK_A' }],
+    ["Decline — don't offer again this phase", { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2, dont_offer_again: true }],
+  ]);
+  assert.deepEqual([req.decline?.label, req.decline?.action], ['Decline All Stratagems', { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 }]);
   assert.match(req.options[0].group ?? '', /SMOKESCREEN · 1 CP/);
+  // A hot-seat handoff / reload has only the state: the same prompt comes from the pending decision (Z4-2).
+  const handed = JSON.parse(JSON.stringify(g)) as State;
+  assert.deepEqual(pendingRequests(ctx, handed)[0], req, 'rebuilt from the state alone');
+  // Every answer is accepted; "don't offer again" suppresses the window for the rest of the phase.
+  for (const o of [...req.options, req.decline!]) {
+    const t = cloneValue(handed) as State;
+    const rr = dispatch(ctx, t, o.action);
+    assert.equal(rr.success, true, `${o.label}: ${rr.error ?? ''}`);
+    if ((o.action as State).dont_offer_again === true) assert.equal(t.phase_state.base._window_suppressed['2:enemy_targets_unit_shooting'], true);
+    // The Game Log names the card (StratagemManager.use_stratagem's line), not the action type.
+    if (o.action.type === 'USE_REACTIVE_STRATAGEM') {
+      const e = logEntryFromDispatch(1, t, rr, o.action, { ctx, before: handed })!;
+      assert.equal(e.text, `Used SMOKESCREEN (1 CP) on ${String(handed.units.U_WAZDAKKA_GUTSMEK_A.meta.display_name ?? handed.units.U_WAZDAKKA_GUTSMEK_A.meta.name)}`);
+    }
+    assert.equal(pendingRequests(ctx, t).some((q) => q.key === req.key), false, `${o.label}: answered`);
+  }
 });
 
 test('auto shooter pick follows Godot\'s list rule: never a unit that has shot; nothing while a stratagem window is pending', () => {
@@ -168,4 +191,37 @@ test('auto shooter pick follows Godot\'s list rule: never a unit that has shot; 
     assert.equal(shootingAutoAction(human, withWindow), null, 'a pending window: no auto pick');
   }
   assert.ok(checked > 0, 'some Shooting state after a unit shot');
+});
+
+test('defender reactive stratagem, Custodes (g68 step 167, Z4-2): the AI\'s SHOOT at a human Custodes defender folds IN AURAMITE CLAD in as a window offer; the prompt comes from the pending decision after a hot-seat handoff, its offer buttons dispatch USE_REACTIVE_STRATAGEM and the engine accepts each answer', async () => {
+  const { fileURLToPath } = await import('node:url');
+  const g68 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz', import.meta.url)));
+  const k = 167;
+  const a = g68.steps[k].action!;
+  assert.equal(a.type, 'SHOOT');
+  const def = Number(a.player) === 1 ? 2 : 1;
+  const g = cloneValue(g68.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g68.steps[i].batches ?? []) applyStateChanges(g as never, b.changes);
+    if (g68.steps[i].residual?.length) applyStrictOps(g as never, g68.steps[i].residual!);
+  }
+  assert.match(String(g.factions[String(def)].name), /Custodes/);
+  // Godot's AI shoots; the Custodes seat is human (hot seat).
+  const ctx = engineContextFor(g68, { seats: { isAi: (p: number) => p !== def, networked: false }, seeds: new SeedSource({ testModeSeed: g68.rng?.testModeSeed, counter: g68.steps[k - 1].rngCounterAfter ?? 0 }) });
+  const r = dispatch(ctx, g, a);
+  assert.equal(r.success, true);
+  assert.equal((r.result as State).reactive_stratagem_opportunity, true);
+  // The handoff: only the state reaches the defender's seat; the request is the result's.
+  const handed = JSON.parse(JSON.stringify(g)) as State;
+  const req = pendingRequests(ctx, handed)[0];
+  assert.deepEqual(req, requestFromResult(g, a, r.result as State, ctx), 'the same prompt from the pending decision');
+  assert.deepEqual([req.dialog, req.player, req.title, req.decline!.label], ['StratagemDialog', def, `Reactive Stratagems - Player ${def}`, 'Decline All Stratagems']);
+  const uses = req.options.filter((o) => o.action.type === 'USE_REACTIVE_STRATAGEM');
+  assert.ok(uses.length >= 1 && uses.every((o) => /IN AURAMITE CLAD/i.test(o.group ?? '')), uses.map((o) => o.group).join());
+  for (const o of [...req.options, req.decline!]) {
+    const t = cloneValue(handed) as State;
+    const rr = dispatch(ctx, t, o.action);
+    assert.equal(rr.success, true, `${o.label}: ${rr.error ?? ''}`);
+    if (o.action.type === 'USE_REACTIVE_STRATAGEM') assert.match(logEntryFromDispatch(1, t, rr, o.action, { ctx, before: handed })!.text, /^Used IN AURAMITE CLAD \(\d CP\) on /, 'the Game Log names the card');
+  }
 });
