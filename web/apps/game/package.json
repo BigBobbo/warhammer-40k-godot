@@ -18,7 +18,8 @@
     "test:e2e": "node e2e/run.ts",
     "test:e2e:custodes": "node e2e/custodes.ts",
     "test:e2e:reroll": "node e2e/reroll-reload.ts",
-    "test:e2e:z3-cmc": "node e2e/z3-cmc.ts"
+    "test:e2e:z3-cmc": "node e2e/z3-cmc.ts",
+    "test:e2e:z3-cmc-online": "node e2e/z3-cmc-online.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",
