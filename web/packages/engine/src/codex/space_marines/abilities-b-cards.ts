@@ -8,6 +8,7 @@
 // computes its re-offer on a working copy with them applied (as Godot read the
 // applied state).
 
+import { gameLog } from '../../core/game-log.ts';
 import { applyChanges, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
@@ -24,6 +25,7 @@ import {
   groupHasMeleeWeapons,
   groupPoints,
   groupUnion,
+  cloneSharingStatic,
   isOnBattlefield,
   isSmArmy,
   nearestEnemyInches,
@@ -145,13 +147,12 @@ export function sidOf(slug: string): string {
 }
 
 /**
- * SMAbilitiesB.window_offers (:1314). Godot's `offers_suppressed` static (set
- * only by ScenarioRunner for scenarios that never answer the cards) is a test
- * harness switch, not ported.
+ * SMAbilitiesB.window_offers (:1303). Godot's `offers_suppressed` static (the ScenarioRunner
+ * switch for scenarios that never answer the cards) is ctx.settings.offersSuppressed.
  */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
-  if (!isSmArmy(env.state, player)) return offers;
+  if (env.ctx.settings.offersSuppressed || !isSmArmy(env.state, player)) return offers;
   for (const slug of WINDOW_ABILITIES[windowId] ?? []) {
     const targets = targetsFor(env, slug, player, windowId, dictOr(ctx));
     if (targets.length === 0) continue;
@@ -466,11 +467,14 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   const res = applyAbility(env, slug, player, targetUnitId, holder, secondary, variant, context);
   const diffs: Change[] = res.diffs;
   // Godot: GameState.apply_state_changes(diffs) here; the re-offer below reads the applied state.
-  const work = cloneValue(env.state) as Dict;
+  const work = cloneSharingStatic(env.state);
   if (diffs.length > 0) applyChanges(work, diffs);
   const we: HookEnv = { ctx: env.ctx, state: work };
   const logText = gstr(res.log ?? '');
-  if (logText !== '') log(env, logText); // + GameEventLog (UI, Phase 5)
+  if (logText !== '') {
+    log(env, logText);
+    gameLog(env.ctx, player, logText);
+  }
   const out: Dict = { success: true, diffs, stratagem_name: display(slug), cp_cost: 0 };
   let followup: Dict = dictOr(res.followup);
   if (Object.keys(followup).length === 0 && (REOFFER_WINDOWS.includes(windowId) || REOFFER_IF_ABILITY_LEFT.includes(windowId))) {
@@ -501,7 +505,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     if (Object.keys(u).length === 0 || !isAlive(u)) continue;
     let pool = 0;
     for (const m of u.models ?? []) if (m.alive ?? true) pool += gint(Object.hasOwn(m, 'current_wounds') ? m.current_wounds : (m.wounds ?? 1), 1);
-    const board = cloneValue(env.state) as Dict;
+    const board = cloneSharingStatic(env.state);
     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? env.ctx.seeds.make() : null);
     first = false;
     out.diffs.push(...res.diffs);
@@ -583,7 +587,7 @@ function applyAbility(env: HookEnv, slug: string, player: number, uid: string, h
       // Godot applied the psychic diffs to GameState here and returned only the
       // mortal-wound diffs (GODOT DEFECT Z5-B1, not copyable: the engine's hooks
       // cannot apply, so both are returned; the final state is the same).
-      const work = cloneValue(s) as Dict;
+      const work = cloneSharingStatic(s);
       if (pr.diffs.length > 0) applyChanges(work, pr.diffs);
       const we: HookEnv = { ctx: env.ctx, state: work };
       const dice = rollDice(env, 2, 3);

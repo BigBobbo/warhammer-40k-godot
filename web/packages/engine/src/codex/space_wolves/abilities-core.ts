@@ -13,8 +13,9 @@
 // (on_phase_transition, record_cp_discount) mutate a working copy / return
 // diffs; the call sites apply them. GameConstants.edition is 11 in the JS
 // engine, so the _edition_11() guards are gone. Godot's debug prints are
-// logger lines (Common.log_info / game_log -> ctx.logger.info).
+// logger lines (Common.log_info -> ctx.logger.info; game_log -> core gameLog).
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { WS, abilityName, foldSm } from '../../data/army/godot.ts';
 import { stripEdges } from '../../data/godot-string.ts';
@@ -49,9 +50,9 @@ import {
   isEngaged,
   isOnBattlefield,
   isSwArmy,
+  flagHolders,
 } from '../astartes/common.ts';
 import { arrOr, dictOr, gdStr, isDict } from '../custodes/common.ts';
-import { gameLog as coreGameLog } from '../../core/game-log.ts';
 
 // ---------------------------------------------------------------------------
 // Constants (:38-191)
@@ -151,15 +152,6 @@ const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
 /** Common.log_info. */
 export function logInfo(env: HookEnv | null | undefined, msg: string): void {
   env?.ctx.logger.info(msg);
-}
-
-/**
- * Common.game_log(player, text) (SWCommon.gd:61-64): GameEventLog.add_player_entry — the Game Log (core gameLog: a
- * game_log event for the run in progress). `line` is the debug line written with it, default `text` (the line this
- * port wrote for the entry), so the debug log is unchanged.
- */
-export function gameLog(env: HookEnv | null | undefined, player: number, text: string, line: string = text): void {
-  if (env) coreGameLog(env.ctx, player, text, line);
 }
 
 // ---------------------------------------------------------------------------
@@ -733,7 +725,7 @@ export function recordCpDiscount(env: HookEnv, player: number, targetUnitId: str
   const diffs = [armyUseDiff(env.state, player, 'ancient_tactician')];
   const msg = `Ancient Tactician: ${stratName} on ${unitName(env.state, targetUnitId)} is -1 CP (once per turn)`;
   logInfo(env, 'SWAbilities11e: ' + msg);
-  gameLog(env, player, msg); // _event_log (:859)
+  gameLog(env.ctx, player, msg, msg); // _event_log: the logger line as before
   return diffs;
 }
 
@@ -973,6 +965,22 @@ export function onPhaseTransitionInPlace(env: HookEnv | null, work: Dict, oldPha
   }
   applyGuileOfTheWolf(work);
   if (cleared.length > 0) logInfo(env, `SWAbilities11e: phase ${oldPhase} -> ${newPhase} expired ${gdStr(cleared)}`);
+}
+
+/**
+ * The units onPhaseTransitionInPlace can write (perf, not in Godot; ../common.ts inPlaceDiffsOn):
+ * the holders of its expiring flags and of Guile of the Wolf's marker, every unit without a
+ * flags dictionary (applyGuileOfTheWolf gives it {}) and the Guile of the Wolf groups.
+ */
+export function phaseTransitionTouch(state: Dict): Set<string> {
+  const ids = flagHolders(state, [...PHASE_SCOPED, F_NO_SNAP, F_SUPPRESSED, F_GIFTED, 'ork11e_fod_source', F_GUILE], true);
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    if (!has(state, u, 'guile_of_the_wolf') || !isAlive(u)) continue;
+    for (const gid of group(state, uid)) ids.add(gid);
+  }
+  return ids;
 }
 
 const phaseKeyFor = (state: Dict, phase: number): string => `${battleRound(state)}:${activePlayer(state)}:${phase}`;
