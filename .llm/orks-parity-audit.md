@@ -82,6 +82,24 @@ non-default answer, all asserted).
 
 Remaining: the UI items routed to Z2 (Shooting-phase reactive move panel, assault-disembark placement — Y5, the split prompt; unverified: engine-started Movement reactive moves, the free Waaagh! re-roll label).
 
+### 10e-only rows — not reachable in Godot 11e, out by decision
+
+Kept as `UnportedRuleError('10e')` (user decision: 11e only; coordinator 2026-12-23):
+
+| row | action | why Godot 11e cannot reach it |
+|---|---|---|
+| Lissen 'Ere Taktiks | `ISSUE_TAKTIK` | FactionAbilityManager.get_taktik_issuers / can_issue_taktik answer nothing at GameConstants.edition >= 11 ("a 10th-edition Taktikal Brigade rule") |
+| Da Kaptin | `USE_DA_KAPTIN` | needs the 10e detachment "Freebooter Krew" (not in data/40kdc) |
+| Here Be Loot | `SELECT_LOOT_OBJECTIVE` | needs "Freebooter Krew" |
+| Krump and Run | `USE_/DECLINE_KRUMP_AND_RUN` | 10e flow; no 11e data row or ability |
+| Scatter! | `USE_/DECLINE_SCATTER` | 10e flow; no 11e data row or ability |
+
+Throat Slittas (ShootingPhase P1-12) is reachable only with the 10e Kommandos ability named "Throat Slittas"
+(no 11e datasheet has it); it is ported, Godot-golden tested, and has the fixture
+`tests/saves/ork11e_throat_slittas_pretrigger.w40ksave`. AERIAL MANOOVER fixture:
+`tests/saves/ork11e_aerial_manoover_pretrigger.w40ksave` (the existing Ork saves carry the 10e
+"Aerial Manoeuvres" name, so they never offered it).
+
 ## Method
 
 - **Engine**: the slug (`'slug'`, `ork11e_ab_<slug>`, csv id) referenced in
