@@ -2,7 +2,7 @@
 // MovementPhase overrides): resume methods by Godot name, and the follow-up
 // executor (_execute_window_followup).
 
-import type { Action, ProcessResult } from '../../core/registry.ts';
+import type { ProcessResult } from '../../core/registry.ts';
 import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { Phase } from '../../state/schema.ts';
@@ -14,6 +14,7 @@ import { processBeginAdvanceAfterWindows } from './advance.ts';
 import { resolveSnapShootingFollowup, resumeAfterMovementPhaseEnd } from './end.ts';
 import { resumeAfterIngressWindow, sm11eResumeAfterDropPodWindow } from './reserves.ts';
 import { cus11eFollowupReactiveCharge, cus11eFollowupShoot } from './custodes.ts';
+import { processDisembarkUnitAfterWindows } from './transports.ts';
 import { beginReactiveNormalMove } from './reactive-normal.ts';
 
 export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
@@ -22,7 +23,8 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
     _resume_after_selected_to_move: (w: WindowCtx, rctx: Dict): ProcessResult =>
       resumeAfterSelectedToMove(fromWindow(w), rctx, {
         advance: processBeginAdvanceAfterWindows,
-        disembark: (_m, a: Action) => unported('2.12 transports (disembark after windows)', 'MovementPhase._process_disembark_unit_after_windows', gdStr(a.actor_unit_id ?? '')),
+        // Codex: Space Marines (11e) AGGRESSIVE DISEMBARKATION (SMCodex11e.gd): MovementPhase.gd:5703.
+        disembark: processDisembarkUnitAfterWindows,
       }),
     _resume_after_unit_ended_normal_move: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterUnitEndedNormalMove(fromWindow(w), rctx),
     _resume_after_enemy_ended_move: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterEnemyEndedMove(fromWindow(w), rctx),

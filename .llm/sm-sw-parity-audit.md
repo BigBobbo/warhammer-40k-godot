@@ -38,10 +38,15 @@ below has at least one test; every one reached by a recorded game state or a pok
 compared against Godot.
 
 Known test-depth limits (not engine gaps):
-- 5 SM codex stratagems are never offered in any recorded window state, so their window-path AI
-  score has no Godot oracle (their panel-path score does, and unit tests cover their rules):
-  LAYERED CERAMITE, DUTY IS NEVER DONE, AGGRESSIVE DISEMBARKATION, TRANSHUMAN SWIFTNESS,
-  HAIL OF VENGEANCE.
+- 5 SM codex stratagems are never offered in any recorded window state (LAYERED CERAMITE, DUTY IS
+  NEVER DONE, AGGRESSIVE DISEMBARKATION, TRANSHUMAN SWIFTNESS, HAIL OF VENGEANCE). CLOSED by
+  `export_sm11e_window_flow_goldens.gd` -> `sm11e-window-flow-goldens.test.ts`: each window opened
+  through the real Godot phase on the M3a/M3b fixtures (real DISEMBARK_UNIT and
+  `_finish_fight_activation_11e` hooks; `open_stratagem_window` otherwise), 11 states: offers,
+  ai_kind, eligible_targets, window-path ai_score (LAYERED CERAMITE has no window: S-panel can_use +
+  ai_score), 19 non-zero scores; plus the AGGRESSIVE DISEMBARKATION flow (use / decline, then
+  CONFIRM_DISEMBARK) step by step. The flow found and fixed the one TS stop:
+  `_resume_after_selected_to_move` "disembark" (MovementPhase.gd:5703) was unported.
 - The 7 abilities whose datasheets no fixture or recording carries (Angel's Wrath, Close-quarters
   Firestorm, Full-throttle Assault, Calgar's Champion, Grav-chutes, Battle Lust, Murder-maker) are
   covered by poked states (`export_sm_sw_ability_pokes.gd`, 1,584 cases), not by real games.
@@ -296,7 +301,7 @@ No AI gap found.
 | `armour-of-contempt-gladius-task-force` | ported | sm11e-stratagems-a.test.ts |
 | `might-of-angels-gladius-task-force` | ported | sm11e-stratagems-a.test.ts |
 | `headhunter-doctrine-ironstorm-spearhead` | ported | sm11e-stratagems-a.test.ts |
-| `layered-ceramite-ironstorm-spearhead` | ported | sm11e-stratagems-a.test.ts (AI goldens: panel path only, never offered in a recorded window) |
+| `layered-ceramite-ironstorm-spearhead` | ported | sm11e-stratagems-a.test.ts, sm11e-window-flow-goldens.test.ts (window path) |
 | `hurtling-targets-stormlance-task-force` | ported | sm11e-stratagems-a.test.ts |
 | `strike-from-the-shadows-phobos-shadow-force` | ported | sm11e-stratagems-a.test.ts |
 | `strike-from-the-shadows-phobos-shock-force` | ported | sm11e-stratagems-a.test.ts |
@@ -320,11 +325,11 @@ No AI gap found.
 | `transhuman-reactions-phobos-shock-force` | ported | sm11e-stratagems-a.test.ts |
 | `wind-swift-evasion-stormlance-task-force` | ported | sm11e-stratagems-a.test.ts |
 | `sudden-onslaught-stormlance-task-force` | ported | sm11e-stratagems-a.test.ts |
-| `duty-is-never-done-gauntlet-task-force` | ported | sm11e-stratagems-a.test.ts (AI goldens: panel path only, never offered in a recorded window) |
-| `aggressive-disembarkation-gauntlet-task-force` | ported | sm11e-stratagems-a.test.ts (AI goldens: panel path only, never offered in a recorded window) |
+| `duty-is-never-done-gauntlet-task-force` | ported | sm11e-stratagems-a.test.ts, sm11e-window-flow-goldens.test.ts (window path) |
+| `aggressive-disembarkation-gauntlet-task-force` | ported | sm11e-stratagems-a.test.ts, sm11e-window-flow-goldens.test.ts (window path) |
 | `tactical-withdrawal-phobos-shadow-force` | ported | sm11e-stratagems-a.test.ts |
 | `tactical-focus-tacticus-attack-force` | ported | sm11e-stratagems-a.test.ts |
-| `transhuman-swiftness-tacticus-attack-force` | ported | sm11e-stratagems-a.test.ts (AI goldens: panel path only, never offered in a recorded window) |
+| `transhuman-swiftness-tacticus-attack-force` | ported | sm11e-stratagems-a.test.ts, sm11e-window-flow-goldens.test.ts (window path) |
 
 ### SMCodexBAction (11 stratagem)
 
@@ -333,7 +338,7 @@ No AI gap found.
 | `gunship-extraction-terminator-storm-force` | ported | sm11e-stratagems-b.test.ts |
 | `armoured-impact-gravis-linebreaker-force` | ported | sm11e-stratagems-b.test.ts |
 | `purgation-push-gravis-linebreaker-force` | ported | sm11e-stratagems-b.test.ts |
-| `hail-of-vengeance-devastator-brethren` | ported | sm11e-stratagems-b.test.ts (AI goldens: panel path only, never offered in a recorded window) |
+| `hail-of-vengeance-devastator-brethren` | ported | sm11e-stratagems-b.test.ts, sm11e-window-flow-goldens.test.ts (window path) |
 | `suppression-volleys-gravis-siege-force` | ported | sm11e-stratagems-b.test.ts |
 | `stand-unyielding-gravis-siege-force` | ported | sm11e-stratagems-b.test.ts |
 | `domination-fire-tactical-brethren` | ported | sm11e-stratagems-b.test.ts |
