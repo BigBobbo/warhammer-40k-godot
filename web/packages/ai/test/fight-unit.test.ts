@@ -142,6 +142,9 @@ test('_decide_fight: dice / confirm / END_* / END_FIGHT branches', () => {
 });
 
 test('_decide_fight: APPLY_MELEE_SAVES only answers for an AI defender', () => {
+  // GODOT DEFECT (AI2-F3, fight parity audit AI-1): the fallback answers with an EMPTY
+  // save_results_list (AIDecisionMaker.gd:20423-20433), which in Godot and the engine applies no
+  // damage and ends the activation. Kept for parity; this pins the exact payload.
   const s = board([]);
   const want = { type: 'APPLY_MELEE_SAVES', payload: { save_results_list: [] }, _ai_description: 'Applying melee saves (AI fallback)' };
   assert.deepEqual(decideFight(ctxFor(s), s, [{ type: 'APPLY_MELEE_SAVES' }, { type: 'ROLL_DICE' }], 1), want);

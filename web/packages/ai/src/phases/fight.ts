@@ -71,6 +71,7 @@ export function decideFight(c: FightAiContext, snapshot: Dict, available: readon
   const first = (t: string): Dict => (actionTypes.get(t) as Dict[])[0];
 
   // P0-58: melee saves (AI fallback). DEFENDER CONTROL: only when the defender is an AI.
+  // GODOT DEFECT (AI2-F3): the empty save_results_list applies no damage and ends the activation.
   if (actionTypes.has('APPLY_MELEE_SAVES')) {
     const isAi = fightPorts(c).isAiPlayer;
     const meleeOpponent = player === 1 ? 2 : 1;

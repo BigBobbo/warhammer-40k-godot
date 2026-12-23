@@ -939,6 +939,37 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const used = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), flag: s.state.units[u].flags?.cus11e_impenetrable_bastion, secured: JSON.stringify(s.state).includes('"obj_nml_2"') }; }, BU);
     check(used.last.type === 'USE_WINDOW_STRATAGEM' && /impenetrable_bastion/.test(String(used.last.stratagem_id)) && used.last.target_unit_id === BU && used.cp === cp0 - 1 && used.flag === 'obj_nml_2',
       `a tap on Custodian Guard Beta uses IMPENETRABLE BASTION (CP ${cp0} -> ${used.cp}): its objective NML 2 is secured (flag ${JSON.stringify(used.flag)})`);
+
+    // the objective choice (ui-kit now sends the card's objective secondary for faction_ac_* cards — Y5 ad243fc4 /
+    // Z3 a00e03718): the two options secure NML 2 (Guard Beta) or HOME 2 (the Shield-Captain); a tap on HOME 2 picks it
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0&detachments=1:${encodeURIComponent("Emperor's Chosen")}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      for (let i = 0; i < 12; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes('impenetrable_bastion')) return;
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const e = ui.available().actions.find((a: any) => a.type === 'END_MOVEMENT');
+        if (!e) return;
+        ui.run(e);
+      }
+    });
+    const secs = await page.locator('#window button[data-ui="use-window"][data-stratagem*="impenetrable_bastion"]').evaluateAll((els: Element[]) => els.map((e) => `${e.getAttribute('data-target')}>${e.getAttribute('data-secondary')}`));
+    check(secs.includes('U_CUSTODIAN_GUARD_B>obj_nml_2') && secs.includes('U_SHIELD_CAPTAIN_A>obj_home_2'), `IMPENETRABLE BASTION offers one option per objective (${secs.join(', ')})`);
+    check((await page.locator('#board svg circle.objective.window-target').count()) === 2, 'the two objectives are ringed as tappable');
+    const hp = await page.evaluate(() => {
+      const c = document.querySelector('#board svg circle.objective[data-objective="obj_home_2"]') as SVGCircleElement;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    });
+    await page.mouse.move(hp.x, hp.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    const home = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, flag: s.state.units.U_SHIELD_CAPTAIN_A.flags?.cus11e_impenetrable_bastion, other: s.state.units.U_CUSTODIAN_GUARD_B.flags?.cus11e_impenetrable_bastion ?? null }; });
+    check(home.last.target_unit_id === 'U_SHIELD_CAPTAIN_A' && home.last.context?.secondary_id === 'obj_home_2' && home.flag === 'obj_home_2' && home.other === null, 'a tap on HOME 2 uses it for the Shield-Captain: HOME 2 secured (not NML 2)');
   }
 
   // Phase 5: VICTORY BEFORE DEATH (Grav-Assault Force) — the unit_destroyed card for a Custodes unit killed while it held an
@@ -1040,7 +1071,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     { name: 'ROKKIT CHARGE (unit_selected_to_fight)', save: 'ork11e_ab_fight', phase: 10, det: '', trigger: 'SELECT_FIGHTER', unit: 'U_STORMBOYZ_A', sid: 'ork11e_ab_rokkit_charge', target: 'U_STORMBOYZ_A', flag: null },
     { name: 'FULL THROTTLE (battle_shock_step_start)', save: 'ork11e_ab_command', phase: 6, det: '', trigger: 'BATTLE_SHOCK_TEST', unit: 'U_BIG_MEK_IN_MEGA_ARMOUR_A', sid: 'ork11e_ab_full_throttle', target: 'U_WAZDAKKA_GUTSMEK_A', flag: null },
     { name: 'ON GILDED WINGS (fight_phase_end)', save: 'ork11e_orks_active', phase: 10, det: '', trigger: 'END_CONSOLIDATION', unit: '', sid: 'cus11e_rule_on_gilded_wings', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
-  ]) {
+    { name: 'VIGIL UNENDING (Lions, enemy_targets_unit_fight)', save: 'ork11e_o34_active', phase: 10, det: '', trigger: 'CONFIRM_AND_RESOLVE_ATTACKS', unit: '', sid: 'faction_ac_lions_of_the_emperor_vigil_unending', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
+    // Z1's Godot-built save (6eb3bc036): the Deffkoptas with their 11e "Aerial Manoover"; nothing engaged, so P2's Fight phase ends
+    { name: 'AERIAL MANOOVER (fight_phase_end)', save: 'ork11e_aerial_manoover_pretrigger', phase: 10, det: '', trigger: 'END_FIGHT', unit: '', sid: 'ork11e_ab_aerial_manoover', target: 'U_DEFFKOPTAS_A', flag: null, reserve: true },
+  ] as Array<{ name: string; save: string; phase: number; det: string; trigger: string; unit: string; sid: string; target: string; flag: RegExp | null; reserve?: boolean }>) {
     await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0${c.det ? `&detachments=${encodeURIComponent(c.det)}` : ''}`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const drive = (trig: string, unit: string): Promise<any> => page.evaluate(([trig, unit, sid]: string[]) => {
@@ -1090,10 +1124,446 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const affected = (await card.first().getAttribute('data-secondary')) || c.target;
     const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u]?.flags ?? {}), affected);
     await card.first().click();
-    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(b.session.state.units[u]?.flags ?? {}), err: b.ui.error ?? '' }; }, affected);
-    const effect = c.flag ? c.flag.test(r.flags) && !c.flag.test(f0) : r.flags !== f0;
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; const unit = b.session.state.units[u]; return { last: h[h.length - 1].action, flags: JSON.stringify(unit?.flags ?? {}), reserve: String(unit?.reserve_type ?? ''), err: b.ui.error ?? '' }; }, affected);
+    const effect = c.reserve ? r.reserve === 'strategic_reserves' : c.flag ? c.flag.test(r.flags) && !c.flag.test(f0) : r.flags !== f0;
     check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.target && r.err === '' && effect,
-      `${c.name}: a click uses it on ${affected} (its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''})`);
+      `${c.name}: a click uses it on ${affected} (${c.reserve ? `now in ${r.reserve}` : `its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''}`})`);
+    if (c.reserve) await page.screenshot({ path: join(out, `board-p5-aerial-manoover${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 7: Godot's board tool keys, real key presses (desktop; KeybindingManager defaults). T arms the measuring tape
+  // (MeasureModeHint shown), two board clicks make a persisted 6" line, ESC cancels a line in progress then exits, Y
+  // clears (Godot scenario measuring_tape_click_to_measure); L held draws the unit -> unit sight lines, released clears
+  // them, in Movement and Shooting (los_overlay_l_key).
+  if (!PHONE) {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const at = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const p = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, [x, y]);
+    const tape = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const t = b.ui.tape; return { armed: t.measureModeActive, measuring: t.isMeasuring, n: t.measurements.length, d: t.measurements.map((m: any) => m.distance), hint: !!document.querySelector('#measure-mode-hint'), svg: document.querySelectorAll('#board svg g.measuring-tape g.measurement').length, h: b.session.history.length }; });
+    const clickAt = async (q: { x: number; y: number }): Promise<void> => { await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.mouse.up(); };
+    const h0 = (await tape()).h;
+    await page.keyboard.press('t');
+    let t = await tape();
+    check(t.armed && t.hint && !t.measuring, `T arms the measuring tape (hint "${await page.locator('#measure-mode-hint').textContent().catch(() => '')}")`);
+    const a = await at(700, 1000);
+    const b = await at(940, 1000);
+    await clickAt(a);
+    t = await tape();
+    check(t.measuring, 'the first board click places the start');
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    const pv = await page.evaluate(() => document.querySelector('#board svg g.measuring-tape g.measurement.preview')?.getAttribute('data-distance') ?? '');
+    check(Math.abs(Number(pv) - 6) < 0.3, `the preview line follows the cursor (${pv}")`);
+    await clickAt(b);
+    t = await tape();
+    check(!t.measuring && t.n === 1 && Math.abs(t.d[0] - 6) < 0.5 && t.svg === 1 && t.h === h0, `the second click finalises a ${t.d[0]?.toFixed(2)}" line (drawn; no game action)`);
+    await page.screenshot({ path: join(out, `board-p7-measuring-tape${SFX}.png`), fullPage: true });
+    const c = await at(700, 1400);
+    await clickAt(c);
+    await page.keyboard.press('Escape');
+    t = await tape();
+    check(!t.measuring && t.armed && t.n === 1, 'ESC cancels the line in progress (the tool stays armed)');
+    await page.keyboard.press('Escape');
+    t = await tape();
+    check(!t.armed && !t.hint && t.n === 1 && t.svg === 1, 'ESC again exits the tool (hint gone, the line stays)');
+    await page.keyboard.press('y');
+    t = await tape();
+    check(t.n === 0 && t.svg === 0, 'Y clears every measurement');
+    // I (datasheet_modal, Main T39): the selected unit's datasheet; I again closes; with nothing selected, the hovered
+    // unit's (the only way to read an ENEMY datasheet); ESC closes
+    const ds = (): Promise<any> => page.evaluate(() => { const m = document.querySelector('#datasheet-modal'); return { unit: m?.getAttribute('data-unit') ?? '', name: m?.querySelector('.uk-name')?.textContent ?? '', ranged: !!m?.querySelector('[data-uk-weapons="ranged"]'), kw: !!m?.querySelector('.uk-keywords') }; });
+    await clickUnit('U_BATTLEWAGON_A');
+    await page.keyboard.press('i');
+    let dv = await ds();
+    check(dv.unit === 'U_BATTLEWAGON_A' && dv.ranged && dv.kw, `I opens the selected unit's datasheet (${dv.name}: weapons, keywords)`);
+    await page.screenshot({ path: join(out, `board-p7-datasheet${SFX}.png`), fullPage: true });
+    await page.keyboard.press('i');
+    check((await ds()).unit === '', 'I again closes it');
+    await page.evaluate(() => (window as any).__board.ui.select(''));
+    const en = await screenOf('U_PROSECUTORS_A');
+    await page.mouse.move(en.x, en.y);
+    await page.keyboard.press('i');
+    dv = await ds();
+    check(dv.unit === 'U_PROSECUTORS_A', `with nothing selected, I opens the hovered (enemy) unit's datasheet (${dv.name})`);
+    await page.keyboard.press('Escape');
+    check((await ds()).unit === '', 'ESC closes the datasheet');
+    for (const [phase, label] of [[7, 'Movement'], [8, 'Shooting']] as const) {
+      // a Godot save with terrain (44 features): blocked lines too
+      await page.goto(`${url}?save=ork11e_ab_fight_end&phase=${phase}&seed=1&auto=0`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+      const los = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const g = document.querySelector('#board svg g.los-overview'); return { held: b.ui.losHeld, lines: b.ui.losLines.length, drawn: g ? g.querySelectorAll('g.los-line').length : 0, verdicts: [...new Set([...document.querySelectorAll('#board svg g.los-line')].map((x) => x.getAttribute('data-verdict')))] }; });
+      await page.keyboard.down('l');
+      const on = await los();
+      check(on.held && on.lines >= 1 && on.drawn === on.lines && on.verdicts.includes('blocked'), `${label}: L held draws ${on.drawn} sight line(s) (${on.verdicts.join(', ')}; terrain blocks some)`);
+      await page.screenshot({ path: join(out, `board-p7-los-${label.toLowerCase()}${SFX}.png`), fullPage: true });
+      await page.keyboard.up('l');
+      const off = await los();
+      check(!off.held && off.drawn === 0, `${label}: releasing L clears them`);
+    }
+    // Shift+L: the vision map (los_vision_map_deployment). The panel's unit list is clicked for real: an ENEMY unit's map
+    // shades what it sees (a genuine seen / hidden mix, its fans agreeing with the exact judge), another row re-targets it,
+    // Off and ✕ clear it.
+    const vm = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const g = document.querySelector('#board svg g.vision-map'); const m = b.ui.visionMap; return { panel: !!document.querySelector('#vision-map-panel'), status: document.querySelector('#vision-status')?.textContent ?? '', unit: g?.getAttribute('data-unit') ?? '', fans: g ? g.querySelectorAll('path.fan').length : 0, under: !!g && !!g.nextElementSibling && !!g.parentElement?.querySelector('g.unit'), check: m ? m.selfCheck(100) : null, ratio: m ? m.seenRatio() : -1 }; });
+    await page.keyboard.press('Shift+L');
+    let v = await vm();
+    check(v.panel && v.status === 'Off — pick a unit' && v.unit === '', `Shift+L opens the vision map panel ("${v.status}")`);
+    const rows = await page.evaluate(() => { const st = (window as any).__board.session.state; const me = Number(st.meta.active_player); return [...document.querySelectorAll('#vision-units button[data-unit]')].map((b) => b.getAttribute('data-unit') ?? '').filter((u) => u !== '' && Number(st.units[u].owner) !== me); });
+    check(rows.length >= 2, `the unit list has the enemy units (${rows.length})`);
+    await page.locator(`#vision-units button[data-unit="${rows[0]}"]`).click();
+    v = await vm();
+    check(v.unit === rows[0] && v.fans >= 1 && v.ratio > 0.02 && v.ratio < 0.98 && /^≈\d+% of the board in this unit's sight$/.test(v.status) && v.check.mismatches === 0 && v.check.checked > 50,
+      `a click on ${rows[0]} shades what it sees: ${v.status} (${v.fans} ray-cast fan(s); rendered fans vs the exact judge ${v.check.mismatches} mismatches of ${v.check.checked})`);
+    await page.screenshot({ path: join(out, `board-p7-vision-map${SFX}.png`), fullPage: true });
+    await page.locator(`#vision-units button[data-unit="${rows[1]}"]`).click();
+    v = await vm();
+    check(v.unit === rows[1], `one click re-targets the map to ${rows[1]}`);
+    await page.locator('#vision-units button[data-unit=""]').click();
+    v = await vm();
+    check(v.panel && v.unit === '' && v.status === 'Off — pick a unit', 'the Off row clears the shading');
+    await page.locator(`#vision-units button[data-unit="${rows[0]}"]`).click();
+    await page.locator('#vision-close').click();
+    v = await vm();
+    check(!v.panel && v.unit === '', 'Close (✕) closes the panel and clears the shading');
+  }
+
+  // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
+  // opens the card with what the AI would do and draws it on the board (SUGGESTED ring, a dashed path + ghost per planned
+  // model) without dispatching anything; Esc closes card and overlay; the K key opens it again; Accept carries the move
+  // out (the unit moved, nothing dragged) and the card refreshes to the next unit; in Shooting the target is ringed.
+  if (!PHONE) {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const sug = (): Promise<any> => page.evaluate(() => {
+      const b = (window as any).__board;
+      const g = document.querySelector('#board svg g.ai-suggestion-overlay');
+      const d = b.ui.suggestion?.decision ?? {};
+      return { open: !!document.querySelector('#ai-suggestion'), type: d.type ?? '', actor: d.actor_unit_id ?? d.unit_id ?? '', dests: Object.keys(d._ai_model_destinations ?? {}).length,
+        would: document.querySelector('#ai-breakdown .would')?.textContent ?? '', status: document.querySelector('#ai-accept-status')?.textContent ?? '',
+        accept: !!document.querySelector('#ai-accept:not([disabled])'), actors: g?.getAttribute('data-actors') ?? '', targets: g?.getAttribute('data-targets') ?? '', moves: Number(g?.getAttribute('data-moves') ?? 0),
+        ghosts: g ? g.querySelectorAll('g.ghost-dest').length : 0, n: b.session.history.length, hash: b.session.hash };
+    });
+    const k0 = await sug();
+    await page.locator('#ai-suggest').click();
+    await page.waitForSelector('#ai-suggestion', { timeout: 30000 });
+    let k1 = await sug();
+    check(k1.open && k1.would !== '' && k1.n === k0.n && k1.hash === k0.hash, `"Suggest (K)" opens the card (${k1.would.slice(0, 90)}) — nothing dispatched`);
+    check(k1.actors === k1.actor && k1.moves === k1.dests && k1.ghosts === k1.dests && k1.moves >= 1, `the board shows it: ${k1.actor} ringed, ${k1.moves} dashed path(s) + ghost base(s) at the planned destinations`);
+    await page.screenshot({ path: join(out, `board-p7-ai-suggestion${SFX}.png`), fullPage: true });
+    await page.keyboard.press('Escape');
+    k1 = await sug();
+    check(!k1.open && k1.moves === 0 && k1.actors === '', 'Esc closes the card and clears the board overlay');
+    await page.keyboard.press('k');
+    await page.waitForSelector('#ai-suggestion', { timeout: 30000 });
+    k1 = await sug();
+    check(k1.open && k1.accept && k1.n === k0.n, `the K key opens it again (${k1.type} for ${k1.actor}; Accept enabled)`);
+    await page.locator('#ai-accept').click();
+    await page.waitForFunction((n: number) => (window as any).__board.session.history.length > n && /Done/.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), k0.n, { timeout: 30000 });
+    const k2 = await sug();
+    const moved = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].flags?.moved === true, k1.actor);
+    check(moved && k2.n > k0.n && k2.open && k2.actor !== k1.actor, `Accept carries it out: ${k1.actor} moved (${k2.n - k0.n} action(s)), the card says "${k2.status.slice(0, 60)}" and shows the next unit (${k2.actor})`);
+    await page.screenshot({ path: join(out, `board-p7-ai-suggestion-accepted${SFX}.png`), fullPage: true });
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.keyboard.press('k');
+    await page.waitForSelector('#ai-suggestion', { timeout: 30000 });
+    const k3 = await sug();
+    check(k3.open && k3.targets !== '', `Shooting: K suggests ${k3.type} — its target ${k3.targets} ringed and linked`);
+    await page.screenshot({ path: join(out, `board-p7-ai-suggestion-shooting${SFX}.png`), fullPage: true });
+    // Accept the grenade; the next card is a SHOOT with the UNIT-ORDER note (who shoots first and why) and ◀ / ▶
+    await page.locator('#ai-accept').click();
+    await page.waitForFunction(() => /Done/.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), undefined, { timeout: 30000 });
+    const uo = await page.evaluate(() => ({ note: document.querySelector('#ai-breakdown .warn')?.textContent ?? '', rows: document.querySelectorAll('#ai-breakdown .order-row').length, next: !!document.querySelector('#ai-next'), actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '' }));
+    check(uo.rows >= 2 && uo.next && uo.note !== '', `the next card shows the UNIT-ORDER note: "${uo.note.slice(0, 80)}" (${uo.rows} units queued, ◀ / ▶)`);
+    if (uo.next) {
+      const h = await page.evaluate(() => (window as any).__board.session.hash);
+      await page.locator('#ai-next').click();
+      await page.waitForFunction((a: string) => (document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? a) !== a, uo.actor, { timeout: 30000 });
+      const f = await page.evaluate(() => ({ note: document.querySelector('#ai-breakdown .warn')?.textContent ?? '', actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '', hash: (window as any).__board.session.hash }));
+      check(f.actor !== uo.actor && /^Showing .* — 2nd in the order/.test(f.note) && f.hash === h, `▶ shows the next unit's plan (${f.actor}): "${f.note.slice(0, 70)}" — still a preview`);
+      await page.screenshot({ path: join(out, `board-p7-ai-suggestion-unit-order${SFX}.png`), fullPage: true });
+    }
+    // the breakdown (build_breakdown): Godot's breakdown_text sections; an option's "▸ details" opens its values; the
+    // pointer over an option previews it on the board (amber), leaving it clears the preview
+    // ◀ back to the AI's own next shooter (its card has the scored SHOOTING record)
+    if (uo.next) {
+      await page.locator('#ai-prev').click();
+      await page.waitForFunction((a: string) => document.querySelector('#ai-suggestion')?.getAttribute('data-actor') === a, uo.actor, { timeout: 30000 });
+      check(true, `◀ goes back to ${uo.actor}`);
+    }
+    const bt = await page.evaluate(() => (window as any).__board.ui.suggestionBreakdown().text as string);
+    check(/^== THE AI WOULD ==\n/.test(bt) && /\n== SHOOTING · /.test(bt) && /\nAll options/.test(bt) && /\n== DEVELOPER DETAILS ==/.test(bt), `the card's breakdown text has Godot's sections (${bt.split('\n').filter((l: string) => l.startsWith('== ')).join(' ')})`);
+    const det = page.locator('#ai-breakdown button[data-ui="ai-link"][data-key^="opt:"]').nth(1);
+    if ((await det.count()) === 1) {
+      const n0 = bt.split('\n').length;
+      await det.click();
+      const n1 = await page.evaluate(() => ((window as any).__board.ui.suggestionBreakdown().text as string).split('\n').length);
+      check(n1 > n0, `"▸ details" opens an option's values (${n1 - n0} more line(s))`);
+      const centre = (sel: string): Promise<{ x: number; y: number }> => page.evaluate((q: string) => { const el = document.querySelectorAll(q)[1] ?? document.querySelector(q)!; const r = el.querySelector('.ai-opt')?.getClientRects()[0] ?? el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, sel);
+      await page.evaluate(() => document.querySelectorAll('#ai-breakdown [data-ai-opt]')[1]?.scrollIntoView({ block: 'center' }));
+      const oc = await centre('#ai-breakdown [data-ai-opt]');
+      await page.mouse.move(oc.x, oc.y, { steps: 4 });
+      await page.waitForFunction(() => (window as any).__board.ui.suggestionOverlay().preview !== '', undefined, { timeout: 5000 }).catch(() => undefined);
+      const pv = await page.evaluate(() => (window as any).__board.ui.suggestionOverlay());
+      check(pv.preview !== '' && (await page.locator('#board svg g.ai-suggestion-overlay g.preview').count()) === 1, `hovering an option previews it on the board (${pv.preview}${pv.preview_unit ? ` -> ${pv.preview_unit}` : ''})`);
+      await page.screenshot({ path: join(out, `board-p7-ai-suggestion-preview${SFX}.png`), fullPage: true });
+      const cc = await page.evaluate(() => { const r = document.querySelector('#ai-subtitle')!.getBoundingClientRect(); return { x: r.x + 5, y: r.y + r.height / 2 }; });
+      await page.mouse.move(cc.x, cc.y, { steps: 4 });
+      check((await page.evaluate(() => (window as any).__board.ui.suggestionOverlay().preview)) === '', 'leaving the option clears the preview');
+    }
+  }
+
+  // Warm mid-phase entry (Y3's @w40k/engine/replay/warm-entry, browser-safe: this page is the vite build): g28 opened
+  // at #440, a FIGHT PILE_IN, with &warm=1 has the Fight phase's members (the 11e Pile In step is live and PILE_IN is
+  // offered), and the recording's actions to the end of the Fight phase reproduce Godot's state hashes; without
+  // &warm=1 the entry has no Fight members (the gap R1 found).
+  if (!PHONE) {
+    const G28 = 'g28_wvc_disruption_vs_purge_the_foe_1_4028';
+    const entry = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const st = b.session.state; return { phase: Number(st.meta.phase), fight: st.phase_state?.fight !== undefined, pile: Number(st.phase_state?.fight?.pile_in_step_11e ?? 0), offered: [...new Set(b.ui.available().actions.map((a: any) => a.type))] }; });
+    await page.goto(`${url}?bundle=${G28}&live=440`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const cold = await entry();
+    check(cold.phase === 10 && !cold.fight, `g28 #440 cold: FIGHT without the phase's members (${cold.offered.join(',') || 'nothing offered'})`);
+    await page.goto(`${url}?bundle=${G28}&live=440&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const warm = await entry();
+    check(warm.phase === 10 && warm.fight && warm.pile === 1 && warm.offered.includes('PILE_IN'), `g28 #440 &warm=1: the Fight members rebuilt — 11e Pile In step live, offered: ${warm.offered.join(',')}`);
+    await page.screenshot({ path: join(out, `board-warm-g28-440${SFX}.png`), fullPage: true });
+    // the recording's seats (both AI: windows answered with the recorded decisions) replay the rest of the phase
+    await page.goto(`${url}?bundle=${G28}&live=440&warm=1&seats=recorded`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const run = await page.evaluate(() => {
+      const b = (window as any).__board;
+      const acts = b.actions();
+      const out: any[] = [];
+      for (let n = 440; n <= acts.length && acts[n - 1].phase === 10 && !acts[n - 1].completing; n++) {
+        const a = b.recorded(n);
+        const ok = b.ui.run(a);
+        const want = b.recordedHash(n);
+        out.push({ n, type: a.type, ok, hashOk: want === null || b.session.hash === want });
+        if (!ok || (want !== null && b.session.hash !== want)) break;
+      }
+      return out;
+    });
+    const bad = run.find((r: any) => !r.ok || !r.hashOk);
+    check(run.length === 24 && !bad, `the recording plays on to the end of the Fight phase: ${run.length} actions, every state hash Godot's${bad ? ` (stopped at #${bad.n} ${bad.type})` : ''}`);
+  }
+
+  // Per-model fight draft (Y1: an AI pile-in that moves 2+ models by DIFFERENT amounts): cf_g01 #317 PILE_IN
+  // U_CUSTODIAN_GUARD_C moves its three models by three different vectors. "Move models one by one", then each model
+  // Shift-dragged to its recorded end point (the draft adds up), then Confirm: one PILE_IN with every model's own move.
+  if (!PHONE) {
+    await page.goto(`${url}?live=317&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const rec = await page.evaluate(() => (window as any).__board.recorded(317));
+    const U = String(rec.unit_id ?? rec.actor_unit_id);
+    const moves = Object.entries(rec.movements as Record<string, { x: number; y: number }>).map(([k, p]) => ({ k, to: p }));
+    await clickUnit(U);
+    await page.locator('#fight-draft-start').click();
+    check(await has('#fight-draft'), `"Move models one by one" opens the pile-in draft for ${U}`);
+    for (const m of moves) {
+      const pts = await page.evaluate(([u, k, tx, ty]: [string, string, number, number]) => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const pos = (window as any).__board.session.state.units[u].models[Number(k)].position;
+        const a = new DOMPoint(pos.x, pos.y).matrixTransform(svg.getScreenCTM()!);
+        const b = new DOMPoint(tx, ty).matrixTransform(svg.getScreenCTM()!);
+        return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
+      }, [U, m.k, m.to.x, m.to.y]);
+      await page.keyboard.down('Shift');
+      await page.mouse.move(pts.a.x, pts.a.y);
+      await page.mouse.down();
+      await page.mouse.move(pts.b.x, pts.b.y, { steps: 8 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+    }
+    const fd = await page.evaluate(() => { const e = document.querySelector('#fight-draft'); return { moved: Number(e?.getAttribute('data-moved') ?? 0), valid: e?.getAttribute('data-valid') === 'true' }; });
+    check(fd.moved === moves.length && fd.valid, `each model Shift-dragged into the draft: ${fd.moved} placed, the engine accepts the whole move`);
+    await page.screenshot({ path: join(out, `board-fight-draft${SFX}.png`), fullPage: true });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await page.locator('#fight-draft-confirm').click();
+    const r = await page.evaluate(([u, n]: [string, number]) => { const s = (window as any).__board.session; const h = s.history; return { n: h.length - n, last: h[h.length - 1].action, ps: s.state.units[u].models.map((m: any) => m.position) }; }, [U, n0] as [string, number]);
+    const err = Math.max(...moves.map((m) => Math.hypot(r.ps[Number(m.k)].x - m.to.x, r.ps[Number(m.k)].y - m.to.y)));
+    const deltas = new Set(moves.map((m) => `${Math.round(m.to.x)},${Math.round(m.to.y)}`));
+    check(r.n === 1 && r.last.type === 'PILE_IN' && Object.keys(r.last.movements ?? {}).length === moves.length && err < 3 && deltas.size === moves.length && !(await has('#fight-draft')),
+      `Confirm: one PILE_IN with ${moves.length} models moved by different amounts, each within ${err.toFixed(1)} px of the recorded move`);
+  }
+
+  // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
+  // the Command phase is quick-saved, played on (setup), then quick-loaded twice: the state hash, CP and phase are the
+  // saved ones each time (a load re-runs no start-of-Command step).
+  if (!PHONE) {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const snap = (): Promise<any> => page.evaluate(() => { const s = (window as any).__board.session; return { hash: s.hash, phase: Number(s.state.meta.phase), cp1: Number(s.state.players['1'].cp), cp2: Number(s.state.players['2'].cp), n: s.history.length, panel: document.querySelector('#state-hash')?.textContent ?? '' }; });
+    const s0 = await snap();
+    await page.keyboard.press('[');
+    await page.waitForFunction(() => document.body.dataset.quicksave !== undefined, undefined, { timeout: 10000 });
+    check(Number(await page.evaluate(() => document.body.dataset.quicksave)) === s0.hash, `[ quick-saves the game (toast "${await page.locator('#toast').textContent()}")`);
+    // setup (not under test): the game moves on
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 8; i++) { const w = F.pendingWindow(ui.session.state); if (w) { ui.run(F.declineWindowAction(w)); continue; } const a = ui.available().actions.find((x: any) => x.type === 'END_COMMAND'); if (a) ui.run(a); break; } });
+    const s1 = await snap();
+    check(s1.n > s0.n, `setup: the game moved on (phase ${s1.phase}, ${s1.n} action(s))`);
+    for (const k of [1, 2]) {
+      await page.keyboard.press(']');
+      await page.waitForFunction((n: number) => Number(document.body.dataset.quickload ?? 0) === n, k, { timeout: 30000 });
+      const s2 = await snap();
+      check(s2.hash === s0.hash && s2.n === s0.n && s2.phase === 6 && s2.cp1 === s0.cp1 && s2.cp2 === s0.cp2 && s2.panel === String(s0.hash),
+        `] quick load ${k}: the saved game again (hash ${s2.hash}, ${s2.n} actions, Command phase, CP ${s2.cp1}/${s2.cp2} — no extra CP)`);
+    }
+    await page.screenshot({ path: join(out, `board-p7-quick-load${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 5: sweep — WAR CRY (Ork rule, its own ork11e_war_cry window after the Custodes' Command phase: no target) and
+  // PURITY OF EXECUTION (Custodes ability, an enemy secondary pick: two taps). Godot save cus11e_c5_active.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    await press('END_COMMAND');
+    // setup: P1's command_phase_main window (ka'tah) declined
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || w.windowId === 'ork11e_war_cry') return; ui.run(F.declineWindowAction(w)); } });
+    const wc = page.locator('#window button[data-ui="use-window"][data-stratagem="ork11e_rule_war_cry"]');
+    check((await wc.count()) === 1 && ((await wc.textContent()) ?? '').includes('War Cry'), `WAR CRY: P2's own window offers "${(await wc.textContent()) ?? ''}" (no target)`);
+    const riled0 = await page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((id) => st.units[id].owner === 2 && /"waaagh_active":true/.test(JSON.stringify(st.units[id].flags ?? {}))).length; });
+    await wc.click();
+    const r = await page.evaluate(() => { const b = (window as any).__board; const st = b.session.state; const h = b.session.history; return { last: h[h.length - 1].action, riled: Object.keys(st.units).filter((id) => st.units[id].owner === 2 && /"waaagh_active":true/.test(JSON.stringify(st.units[id].flags ?? {}))).length, err: b.ui.error ?? '' }; });
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === 'ork11e_rule_war_cry' && r.err === '' && r.riled > riled0, `WAR CRY used: ${r.riled - riled0} Ork unit(s) riled up (waaagh_active: 5+ invuln, ASSAULT, advance and charge)`);
+
+    await page.goto(`${url}?save=cus11e_c5_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const PU = 'U_PROSECUTORS_A';
+    await clickUnit(PU);
+    await press('SELECT_SHOOTER', PU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes('purity')) return; ui.run(F.declineWindowAction(w)); } });
+    const opts = await page.locator('#window button[data-ui="use-window"][data-stratagem="cus11e_ab_purity_of_execution"]').evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('data-secondary')));
+    check(opts.length > 1, `PURITY OF EXECUTION: one option per enemy (${opts.join(', ')})`);
+    const victim = String(opts[0]);
+    await clickUnit(PU);
+    await clickUnit(victim);
+    const u = await page.evaluate(() => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, err: b.ui.error ?? '' }; });
+    check(u.last.type === 'USE_WINDOW_STRATAGEM' && u.last.stratagem_id === 'cus11e_ab_purity_of_execution' && u.last.target_unit_id === PU && u.last.context?.secondary_id === victim && u.err === '',
+      `PURITY OF EXECUTION: a tap on the Prosecutors, then on ${victim}, uses it on that enemy`);
+  }
+
+  // Phase 5: Marked for Death (secondary_interaction opponent_selects_units; MarkedForDeathDialog) — step 1 the opponent
+  // taps 3 Alpha targets of their own, step 2 the drawer taps the Gamma. TEST SETUP: no recorded game draws the card;
+  // it is planted pending for P1 (as SMM's draw leaves it) on cus11e_c5_active in the Command phase.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); }
+      const ps = ui.session.state.secondary_missions.player_state['1'];
+      ps.active = [...(ps.active ?? []), { id: 'marked_for_death', name: 'Marked for Death', number: 13, category: 'Purge the Enemy', scoring: {}, requires_action: false, action: {}, vp_scored: 0, vp_scored_this_turn: 0, achieved: false, pending_interaction: true, interaction_type: 'opponent_selects_units', interaction_details: { alpha_targets: 3, fallback_if_fewer: true }, mission_data: {} }];
+      ui.render();
+    });
+    const mfd = page.locator('#mfd');
+    check((await mfd.count()) === 1 && (await mfd.getAttribute('data-step')) === 'alpha' && (await mfd.getAttribute('data-player')) === '2' && (await mfd.getAttribute('data-required')) === '3' && (await page.locator('#mfd-next').isDisabled()),
+      'Marked for Death: step 1 for Player 2 — select 3 Alpha targets (Confirm disabled)');
+    const units: string[] = await mfd.locator('button[data-ui="mfd-pick"]').evaluateAll((els: Element[]) => els.map((e) => String(e.getAttribute('data-unit'))));
+    // two by board taps, one by the panel
+    await clickUnit(units[0]);
+    await clickUnit(units[1]);
+    await page.locator(`#mfd button[data-ui="mfd-pick"][data-unit="${units[2]}"]`).click();
+    check((await mfd.getAttribute('data-picked')) === '3' && !(await page.locator('#mfd-next').isDisabled()), `3 Alpha targets picked (${units.slice(0, 3).join(', ')}): Confirm enabled`);
+    await page.screenshot({ path: join(out, `board-p5-marked-for-death${SFX}.png`), fullPage: true });
+    await page.locator('#mfd-next').click();
+    check((await mfd.getAttribute('data-step')) === 'gamma' && (await mfd.getAttribute('data-player')) === '1' && (await mfd.locator(`button[data-unit="${units[0]}"]`).count()) === 0, 'step 2 for Player 1: the Gamma from the remaining units');
+    await clickUnit(units[3]);
+    const r = await page.evaluate((us: string[]) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, marks: us.map((u) => s.state.units[u].flags?.marked_for_death ?? null), panel: !!document.querySelector('#mfd') }; }, units.slice(0, 4));
+    check(r.last.type === 'RESOLVE_MARKED_FOR_DEATH' && r.last.player === 1 && r.last.gamma_target === units[3] && JSON.stringify(r.marks) === JSON.stringify(['alpha', 'alpha', 'alpha', 'gamma']) && !r.panel,
+      `a tap on ${units[3]}: RESOLVE_MARKED_FOR_DEATH — 3 alpha + 1 gamma marked, the panel closes`);
+  }
+
+  // Phase 5: THROAT SLITTAS (Kommandos; OrkThroatSlittasDialog "Use Throat Slittas" / "Shoot Normally") — Z1's Godot-built
+  // save ork11e_throat_slittas_pretrigger: selecting the Kommandos to shoot (5.5" from the Boyz) offers it; a click uses it
+  {
+    await page.goto(`${url}?save=ork11e_throat_slittas_pretrigger&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const KU = 'MIR_U_KOMMANDOS_H';
+    // Z1's 19bb3392a save: every Kommandos base clear of the other units' (Measurement.models_overlap), so a real click selects them
+    await clickUnit(KU);
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === KU, 'a click on the Kommandos selects them');
+    await press('SELECT_SHOOTER', KU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const use = page.locator(`#panel button[data-action-type="USE_THROAT_SLITTAS"][data-unit="${KU}"]`);
+    const dec = page.locator(`#panel button[data-action-type="DECLINE_THROAT_SLITTAS"][data-unit="${KU}"]`);
+    check((await use.count()) === 1 && (await dec.count()) === 1, `selected to shoot: "${(await use.textContent()) ?? ''}" / "${(await dec.textContent()) ?? ''}"`);
+    await page.screenshot({ path: join(out, `board-p5-throat-slittas${SFX}.png`), fullPage: true });
+    const alive = (): Promise<number> => page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((id) => st.units[id].owner === 2).reduce((n, id) => n + st.units[id].models.filter((m: any) => m.alive !== false).length, 0); });
+    const a0 = await alive();
+    await use.click();
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action.type, shot: !!b.session.state.units[u].flags?.has_shot, err: b.ui.error ?? '' }; }, KU);
+    const a1 = await alive();
+    check(r.last === 'USE_THROAT_SLITTAS' && r.err === '' && r.shot && a1 < a0, `Throat Slittas used: mortal wounds instead of shooting (${a0 - a1} enemy model(s) slain; the Kommandos have shot)`);
+  }
+
+  // Phase 5: FURY OF THE EMPEROR (Lions of the Emperor, unit_declares_charge) — Z4's Godot-built save cus11e_fury_pretrigger:
+  // the Allarus (TERMINATOR, arrived from reserves) declares a charge on the Nobz with real clicks; the card is offered on it
+  // and a click spends 1 CP for +2 to the charge roll
+  {
+    await page.goto(`${url}?save=cus11e_fury_pretrigger&phase=9&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const AU = 'U_ALLARUS_CUSTODIANS_A';
+    const SID = 'faction_ac_lions_of_the_emperor_fury_of_the_emperor';
+    const cp = (): Promise<number> => page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    const cp0 = await cp();
+    await clickUnit(AU);
+    await clickUnit('U_NOBZ_A');
+    await page.locator('#declare-charge').click();
+    const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${SID}"]`);
+    const targets = await card.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-target')));
+    check(targets.length >= 1 && targets.every((t) => t === AU), `DECLARE_CHARGE opens unit_declares_charge: FURY OF THE EMPEROR offered on the Allarus only (${targets.join(',')})`);
+    await page.screenshot({ path: join(out, `board-p5-fury-of-the-emperor${SFX}.png`), fullPage: true });
+    if (targets.length) {
+      await card.first().click();
+      const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, fury: b.session.state.units[u].flags?.cus11e_fury_of_the_emperor, err: b.ui.error ?? '' }; }, AU);
+      check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === SID && r.err === '' && Number(r.fury) === 2 && (await cp()) === cp0 - 1, `a click uses it: CP ${cp0} -> ${await cp()}, cus11e_fury_of_the_emperor = ${r.fury} (+2 to the charge roll)`);
+    }
+  }
+
+  // Phase 5: GOLDEN LIGHT OF THE MOIRAIDES (Dread Host, unit_selected_to_ingress) — Z4's Godot-built save
+  // cus11e_golden_light_pretrigger: the Allarus set up from reserves with real clicks (tray -> arrive -> board); the placement
+  // is held behind the window, the card offered on the Allarus, and a click spends 2 CP, then the unit is placed
+  {
+    await page.goto(`${url}?save=cus11e_golden_light_pretrigger&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const AU = 'U_ALLARUS_CUSTODIANS_A';
+    const SID = 'faction_ac_dread_host_golden_light_of_the_moiraides';
+    const st = (): Promise<any> => page.evaluate((u: string) => { const b = (window as any).__board; const x = b.session.state.units[u]; return { cp: Number(b.session.state.players['1'].cp), status: x.status, placed: x.models.filter((m: any) => m.position).length, light: x.flags?.cus11e_golden_light, n: b.session.history.length, err: b.ui.error ?? '' }; }, AU);
+    const s0 = await st();
+    await page.locator(`#reserves button[data-unit="${AU}"]`).click();
+    await page.locator('#reinforce #place-reserve').click();
+    // Z4's tested placement: models at x = 6", 8", 10", y = 57" (the formation's anchor searched near it, setup)
+    const spot = await page.evaluate(() => { const { ui } = (window as any).__board; for (const [x, y] of [[320, 2280], [280, 2280], [360, 2280], [320, 2240]]) if (ui.placementVerdict(x, y).valid) return { x, y }; return null; });
+    check(spot !== null, `a legal arrival spot near (8", 57") (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      await page.mouse.move(sp.x, sp.y);
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      await page.mouse.down();
+      await page.mouse.up();
+      const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${SID}"]`);
+      const targets = await card.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-target')));
+      const held = await st();
+      check(targets.length >= 1 && targets.every((t) => t === AU) && held.placed === 0, `the placement is held behind unit_selected_to_ingress: GOLDEN LIGHT offered on the Allarus only (${targets.join(',')}; not placed yet)`);
+      await page.screenshot({ path: join(out, `board-p5-golden-light${SFX}.png`), fullPage: true });
+      if (targets.length) {
+        await card.first().click();
+        const s1 = await st();
+        check(s1.err === '' && s1.cp === s0.cp - 2 && s1.light === true && s1.placed === 3, `a click uses it: CP ${s0.cp} -> ${s1.cp}, cus11e_golden_light set, then the held placement is made (${s1.placed} models on the board)`);
+      }
+    }
   }
 
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
@@ -1701,6 +2171,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await pa.count()) === 1 && ((await pa.textContent()) ?? '').startsWith('Plunder ') && (await pa.getAttribute('title')) === 'Give up shooting to perform a secondary mission action', `Perform Action: "${await pa.textContent()}"`);
     // Y1 d6a7e328d: the ActionsManager is ported — Start Action buttons are real (no "not available" note)
     check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'false', 'Start Action: the ported ActionsManager answers (no "not available" note)');
+    // Y4 1fbf923e5 wired START_ACTION to the engine's ActionsManager (was: shown as not available, unported)
+    check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'false' && ((await page.locator('#start-action-0').textContent()) ?? '') === 'Start Action: Hold Position', `Start Action offered: "${await page.locator('#start-action-0').textContent()}"`);
     await page.screenshot({ path: join(out, `board-p5-perform-action${SFX}.png`), fullPage: true });
     await pa.click();
     const r = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; });
@@ -2143,6 +2615,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await press('CHARGE_ROLL', CU);
   check(await has('#dice tr[data-context="charge_roll"]'), 'charge roll shown');
   if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+  // the player Game log (GameEventLog.add_player_entry: the charge phase's game_event_log lines)
+  const glog = ((await page.locator('#game-log').textContent()) ?? '');
+  check(/declares charge against/.test(glog) && /charge roll: \[\d, \d\] = \d+" vs/.test(glog), `Game log panel: "${glog.replace(/\s+/g, ' ').slice(0, 140)}"`);
   await drag(CU, 0, -40, async () => {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'charge drag away: red ghost');
   });
@@ -2248,14 +2723,26 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, consolidator);
     if (one) {
       const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+      // one model: Shift-drag on a keyboard; on the phone (no Shift: Y1's iPhone gap) Pick models, tap the model, Pick models again
+      if (one.model && PHONE) {
+        await clickUnit(consolidator);
+        await page.locator('#group-select #pick-models').click();
+        const t = await toScreen(one.x, one.y);
+        await page.mouse.move(t.x, t.y);
+        await page.mouse.down();
+        await page.mouse.up();
+        const picked = await page.evaluate(() => ({ n: Number(document.querySelector('#group-select')?.getAttribute('data-count') ?? 0), kind: document.querySelector('#group-select')?.getAttribute('data-kind') ?? '' }));
+        check(picked.n === 1 && picked.kind === 'CONSOLIDATE', `touch: Pick models + a tap picks the one model (${JSON.stringify(picked)})`);
+        await page.locator('#group-select #pick-models').click();
+      } else if (one.model) await page.keyboard.down('Shift');
+      // screen points after the panel clicks (they scroll the page)
       const a = await toScreen(one.x, one.y);
       const b = await toScreen(one.x + one.dx, one.y + one.dy);
-      if (one.model) await page.keyboard.down('Shift');
       await page.mouse.move(a.x, a.y);
       await page.mouse.down();
       await page.mouse.move(b.x, b.y, { steps: 10 });
       await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
-      if (one.model) check((await page.locator('#board svg g.ghost .ghost-model').count()) === 1, 'Shift-drag: the ghost is the one grabbed model');
+      if (one.model) check((await page.locator('#board svg g.ghost .ghost-model').count()) === 1, `${PHONE ? 'picked-model drag' : 'Shift-drag'}: the ghost is the one grabbed model`);
       await page.screenshot({ path: join(out, `board-53-fight-consolidate-drag${SFX}.png`), fullPage: true });
       await page.mouse.up();
       if (one.model) await page.keyboard.up('Shift');
@@ -2279,7 +2766,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await page.locator('#window button[data-ui="use-window"]').first().click();
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
-  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+  // the card carries its enemy-unit pick (ui-kit Y5 ad243fc4, Main.gd:16420-16446): the overwatch shoots that unit, whose
+  // owner rolls the saves before the phase ends
+  const ow = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+  check(ow.stratagem_id === 'fire_overwatch_11e' && typeof ow.context?.secondary_id === 'string' && ow.context.secondary_id !== '', `FIRE OVERWATCH sent with its target (${ow.context?.secondary_id})`);
+  for (let i = 0; i < 3 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
+  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the overwatch saves rolled: the phase moved on to SHOOTING');
 
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {
@@ -2415,6 +2907,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await settle(n + 1);
       const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
       check(ft.length > 0 && (await page.locator('#fight-targets button[data-ui="fight-target"]').count()) === ft.length, `networked: attack targets from the state (${ft.join(', ')})`);
+      // regression (Y1, g72 R5): a cached activation of the same fighter with another target list (an earlier fight of
+      // that unit) must give way to the targets now — test seam: the stale cache is planted, the panel re-derives
+      const stale = await page.evaluate((u: string) => { const { ui } = (window as any).__board; ui.fight = { fighter: u, targets: ['U_STALE_TARGET'], target: 'U_STALE_TARGET' }; ui.render(); return { targets: ui.activeFight()?.targets ?? [], board: document.querySelector('#board')?.getAttribute('data-targets') ?? '' }; }, fighter);
+      check(JSON.stringify([...stale.targets].sort()) === JSON.stringify([...ft].sort()) && !stale.board.includes('U_STALE_TARGET'), `a stale cached fighter target list is replaced by the state's (${stale.targets.join(', ')})`);
       if (ft.length) {
         await clickUnit(ft[0]);
         check(await has('#weapons button[data-ui="attack"]'), 'networked: melee weapons offered');

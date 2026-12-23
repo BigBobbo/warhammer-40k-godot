@@ -11,6 +11,9 @@ import { createEngineContext, fromBundle } from '@w40k/engine/engine-context';
 import { primeSecondaryRng } from '@w40k/engine/missions/secondary';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
+import type { ReplaySource } from '@w40k/engine/replay';
+import { entryDecisionCursor, warmEntryBeforeAction } from '@w40k/engine/replay/warm-entry';
+import type { SegmentEntry, SegmentOptions } from '@w40k/engine/replay/warm-entry';
 import { phaseBoundary, stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
 
@@ -45,7 +48,17 @@ export interface LiveSessionOptions {
    * Stops quietly at the first refused action.
    */
   replayTo?: number;
+  /**
+   * Enter warm (Y3's warmEntryBeforeAction, `@w40k/engine/replay/warm-entry`, browser-safe): Godot's state
+   * before action k with the running phase's members rebuilt (phase_state, incl. windows already answered),
+   * so a session at a mid-phase action (g28 #440 FIGHT PILE_IN) offers what Godot offered and the recorded
+   * actions continue hash-exact. No re-entry prologue runs (the members are built).
+   */
+  warm?: boolean;
+  /** warm's segment options (e.g. beforeAction: the replayer's Godot UI effects). Its ctxFor is the board's. */
+  warmOptions?: Omit<SegmentOptions, 'ctxFor' | 'data'>;
 }
+
 
 /** How to build the context at the session's entry, or at a later RNG counter / decision cursor (trials). */
 export type ContextFactory = (at?: { counter: number; cursor: number; prime: boolean }) => EngineContext;
@@ -279,6 +292,7 @@ export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTab
   const source = fromBundle(bundle, 'board');
   const step = source.steps.findIndex((s) => s.kind === 'action' && s.actionIndex === k - 1);
   if (step < 0) throw new Error(`no action ${k} in the bundle`);
+  if (opts.warm) return replayAfter(warmSession(source, data, k, opts), bundle, k, opts);
   const prev = step > 0 ? source.steps[step - 1] : undefined;
   const counter0 = prev?.rngCounterAfter ?? source.rng?.counter ?? 0;
   const cursor0 = prev?.aiWindowDecisionsAt ?? 0;
@@ -287,8 +301,7 @@ export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTab
   const make: ContextFactory = (at) => {
     const counter = at?.counter ?? counter0;
     const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter }) : new SeedSource();
-    const parts = opts.seats === 'human' ? { seeds, seats: { isAi: () => false, networked: false } } : { seeds };
-    const ctx = createEngineContext(data, { ...source, initialState: entry }, parts, { windowDecisionCursor: at?.cursor ?? cursor0 });
+    const ctx = createEngineContext(data, { ...source, initialState: entry }, seatParts(opts, seeds) as never, { windowDecisionCursor: at?.cursor ?? cursor0 });
     if ((at?.prime ?? true) && source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, step - 1, source.rng.testModeSeed);
     return ctx;
   };
@@ -305,7 +318,11 @@ export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTab
         if (d && typeof d.next === 'number') d.next = cursor;
       }
     : undefined;
-  const session = new LiveSession(entry, make, prologue);
+  return replayAfter(new LiveSession(entry, make, prologue), bundle, k, opts);
+}
+
+/** opts.replayTo: the recorded actions k .. replayTo - 1 dispatched into the history. */
+function replayAfter(session: LiveSession, bundle: BundleLike & Dict, k: number, opts: LiveSessionOptions): LiveSession {
   for (let i = k - 1; i < Math.min(opts.replayTo ?? 0, bundle.actions.length + 1) - 1; i++) {
     const a: Dict = { ...(bundle.actions[i].action ?? {}) };
     delete a._replay_diffs;
@@ -313,3 +330,32 @@ export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTab
   }
   return session;
 }
+
+/** Context parts for the session's seats. */
+function seatParts(opts: LiveSessionOptions, seeds: SeedSource): Dict {
+  return opts.seats === 'human' ? { seeds, seats: { isAi: () => false, networked: false } } : { seeds };
+}
+
+/**
+ * The warm entry (opts.warm): its state, and contexts built the way segment replay's
+ * segmentContext builds them (RNG counter at the entry, the AI window-decision cursor —
+ * entryDecisionCursor's rule when the phase being left has no handler — and the secondary
+ * deck stream primed at the entry step), over the board's tables.
+ */
+function warmSession(source: ReplaySource, data: EngineTables, k: number, opts: LiveSessionOptions): LiveSession {
+  // recorded: the rebuild of the running phase replays Godot's answered windows with the recorded AI decisions (the
+  // bundle's seats); the session then plays with opts.seats (human: windows prompt)
+  const ctxAt = (entry: SegmentEntry, counter?: number, cursor?: number, prime = true, recorded = false): EngineContext => {
+    const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: counter ?? entry.rngCounter ?? source.rng.counter }) : new SeedSource();
+    const ctx = createEngineContext(data, source, (recorded ? { seeds } : seatParts(opts, seeds)) as never, {});
+    const d = (ctx as unknown as { windowDecider?: { next?: number } | null }).windowDecider;
+    if (d && typeof d.next === 'number') d.next = cursor ?? entryDecisionCursor(source, entry, Number(source.steps[entry.enterStep].phase), ctx.registry.get(entry.fromPhase) !== undefined) ?? 0;
+    if (prime && source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
+    return ctx;
+  };
+  const w = warmEntryBeforeAction(source, k - 1, { ...opts.warmOptions, ctxFor: (_src, entry) => ctxAt(entry, undefined, undefined, true, true) });
+  if (w.stop) throw new Error(`warm entry before action ${k}: ${JSON.stringify(w.stop)}`);
+  opts.editEntry?.(w.state as Dict);
+  return new LiveSession(w.state as Dict, (at) => ctxAt(w.entry, at?.counter, at?.cursor ?? cursorOf(w.ctx), at?.prime ?? true));
+}
+

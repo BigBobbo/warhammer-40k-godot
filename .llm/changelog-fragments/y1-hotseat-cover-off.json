@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: hot-seat works with the board cover turned off",
+  "changes": [
+    "Fixed: with Settings → \"Hot-seat: cover the board between players\" unchecked, a hot-seat game never switched to Player 2 (\"waiting for P2\" forever). The screen now switches straight to the player who has to act."
+  ]
+}

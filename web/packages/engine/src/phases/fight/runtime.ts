@@ -71,6 +71,7 @@ export class FightRt {
   dead = false;
   #saved: string;
   #moveEnv: MoveEnv | null = null;
+  #scopeDepth = 0;
   #attackEnv: AttackEnv | null = null;
 
   constructor(ctx: EngineContext, state: State, tx: Tx, spec: WindowPhaseSpec) {
@@ -125,6 +126,24 @@ export class FightRt {
   /** The engagement queries (RulesEngine.is_unit_engaged & co.), barricade-aware. */
   get eng(): EngagementDeps {
     return this.moveEnv.eng;
+  }
+
+  /**
+   * Perf (not in Godot): run `fn` with RulesEngine.is_unit_engaged answered once per unit
+   * (withEngagementMemo; nested scopes share the outer memo). isUnitEngaged reads only the units
+   * map, owners, the models' alive / position / rotation / base / elevation and the board's
+   * terrain, so a scope may wrap only fight code that writes none of those: phase_state.fight
+   * members, decisions, log lines, and unit flags (`units.<id>.flags.*`) are fine.
+   */
+  engagementScope<T>(fn: () => T): T {
+    const outer = this.moveEnv; // built (and kept) before the scope: its targeting memo outlives it
+    if (this.#scopeDepth === 0) this.#moveEnv = withEngagementMemo(outer);
+    this.#scopeDepth++;
+    try {
+      return fn();
+    } finally {
+      if (--this.#scopeDepth === 0) this.#moveEnv = outer;
+    }
   }
 
   get moveEnv(): MoveEnv {

@@ -7,7 +7,7 @@ export { ScenarioRun, aiActionDelay, compare, fixturePath, hasExpectation, readF
 export type { Scenario, ScenarioAi, ScenarioAiFactory, ScenarioStep, StepOutcome } from './harness.ts';
 export { convertScenario } from './classify.ts';
 export type { ConvertedScenario, FixtureInfo, ScenarioStatus } from './classify.ts';
-export { runConverted } from './run.ts';
+export { runConverted, UI_EMULATION_ACTS } from './run.ts';
 export type { RunResult } from './run.ts';
 
 /** test/fixtures/scenarios/: converted.json (every Godot scenario, classified), expected.json, REPORT.md. */

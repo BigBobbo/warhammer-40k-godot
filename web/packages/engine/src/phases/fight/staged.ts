@@ -23,6 +23,7 @@ import { resolveHazardousCheck } from '../../damage/hazardous.ts';
 import { resolveAllocateSaves } from '../../damage/allocate-saves.ts';
 import type { AllocateSavesPayload } from '../../damage/allocate-saves.ts';
 import type { SaveData } from '../../damage/allocation-11e.ts';
+import { normalizeAllocation11eDice } from '../../damage/allocation-11e.ts';
 import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
 import { isHazardousWeapon } from '../../weapons/keywords.ts';
 import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
@@ -278,6 +279,23 @@ export function processUseFightReroll(rt: FightRt, action: Dict): Result {
 
 // ── APPLY_MELEE_SAVES (ALLOCATE_SAVES) ─────────────────────────────────
 
+/** _apply_defender_save_command_reroll (FightPhase.gd:2212): the defender's save Command Re-roll from the overlay summary. */
+function applyDefenderSaveCommandReroll(rt: FightRt, summary: Dict, saveData: Dict): Change[] {
+  const cr = (get(summary, 'command_reroll', {}) ?? {}) as Dict;
+  if (!truthy(get(cr, 'used', false))) return [];
+  const player = gdInt(get(cr, 'player', 0));
+  const tid = String(get(saveData, 'target_unit_id', get(summary, 'target_unit_id', '')));
+  const tname = metaName(rt.unit(tid), tid);
+  const r = executeCommandReroll(rt.ctx, rt.state, rt.tx, player, tid, { roll_type: 'save_roll', original_rolls: [gdInt(get(cr, 'original', 0))], unit_name: tname });
+  if (!truthy(get(r, 'success', false))) {
+    rt.ctx.logger.warn(`FightPhase: defender save Command Re-roll could not be paid: ${String(get(r, 'error', 'unknown'))}`);
+    rt.log(() => `⚠ Save Command Re-roll by player ${player} could not be paid (${String(get(r, 'error', ''))})`);
+    return [];
+  }
+  rt.log(() => `Player ${player} used COMMAND RE-ROLL on a save for ${tname} (${gdInt(get(cr, 'original', 0))} → ${gdInt(get(cr, 'new', 0))})`);
+  return (get(r, 'diffs', []) ?? []) as Change[];
+}
+
 /**
  * APPLY_MELEE_SAVES / ALLOCATE_SAVES. payload.allocations[i] holds the
  * defender's decisions for pending_melee_save_data[i] (AllocateSavesPayload;
@@ -290,6 +308,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
   const allDiffs: Change[] = [...((get(rt.L.pending_melee_hit_wound_result, 'diffs', []) ?? []) as Change[])];
   let total = 0;
   const saveBlocks: Dict[] = [];
+  const summaryBlocks: Dict[] = []; // the overlay summaries' blocks: logged and emitted in the loop, like Godot
   const godotSummaries = (get(payload, 'save_results_list', null) ?? null) as Dict[] | null;
   if (godotSummaries !== null) {
     for (let i = 0; i < godotSummaries.length && i < pending.length; i++) {
@@ -297,15 +316,25 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
       if (!truthy(get(s, 'is_allocation_11e', false))) {
         return createResult(false, [], 'APPLY_MELEE_SAVES: only 11e allocation summaries (is_allocation_11e) are supported; send payload.allocations (ALLOCATE_SAVES) instead');
       }
+      const sd = pending[i];
       allDiffs.push(...((get(s, 'diffs', []) ?? []) as Change[]));
+      allDiffs.push(...applyDefenderSaveCommandReroll(rt, s, sd));
       const cas = gdInt(get(s, 'casualties', 0));
       total += cas;
-      const tid = String(get(pending[i], 'target_unit_id', ''));
+      const tid = String(get(sd, 'target_unit_id', ''));
       if (cas > 0 && tid !== '') {
         const bg = checkBodyguardDestroyed(rt.env, tid);
         rt.apply(bg.diffs);
         for (const e of bg.events) rt.tx.emit(e);
       }
+      // ARMOUR SAVES IN THE GAME LOG: the batch's raw blocks normalized to save_roll / feel_no_pain.
+      const targetName = String(get(sd, 'target_unit_name', 'Unknown'));
+      for (const blk of normalizeAllocation11eDice(s, { target_unit_name: targetName, weapon_name: String(get(sd, 'weapon_name', '')) })) {
+        rt.L.dice_log.push(blk);
+        emitDice(rt, [blk]);
+        summaryBlocks.push(blk);
+      }
+      rt.log(() => `Melee saves for ${targetName}: ${gdInt(get(s, 'saves_passed', 0))} saved, ${gdInt(get(s, 'saves_failed', 0))} failed → ${cas} casualties (11e allocation)`);
     }
   } else {
     const allocations = (get(payload, 'allocations', []) ?? []) as AllocateSavesPayload[];
@@ -338,7 +367,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
   rt.L.pending_melee_hit_wound_result = {};
   rt.L.confirmed_attacks = [];
   rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (interactive saves)`);
-  return finishFightActivation(rt, createResult(true, allDiffs, '', { log_text: `Melee saves applied — ${total} casualties`, dice: saveBlocks }));
+  return finishFightActivation(rt, createResult(true, allDiffs, '', { log_text: `Melee saves applied — ${total} casualties`, dice: [...summaryBlocks, ...saveBlocks] }));
 }
 
 // ── BATCH_FIGHT_ACTIONS ────────────────────────────────────────────────

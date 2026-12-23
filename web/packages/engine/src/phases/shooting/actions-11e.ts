@@ -38,7 +38,6 @@ import { createResult } from './phase.ts';
 import type { ShootingPhase } from './phase.ts';
 import { secondaryMissions } from './ports.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
-import { canStartAction, getAction, getStartableActions, onMissionActionStarted11e, startAction } from '../../missions/primary/actions.ts';
 
 type Dict = { [key: string]: any };
 
