@@ -1353,6 +1353,35 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     } else check(false, 'END_SHOOTING never offered after the confirm');
   }
 
+  // 03.03 Regaining Coherency (Godot CoherencyWarningVisual via ScoringController._spawn_coherency_markers): END_SCORING
+  // with the Ork blobs out of their 9" envelope raises the removal choice, and every pending offender flashes red on the
+  // board, ringed by its dashed 2" reach; each unit's most isolated model carries the OUT OF COHERENCY label. A removal
+  // re-draws them; once coherent they are gone. (Save as Y3's coherency-removal test.)
+  {
+    await page.goto(`${url}?save=asym_orks_vs_custodes_postdeploy&phase=11&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const cw = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const sc = b.session.state.phase_state?.scoring ?? {}; const g = document.querySelector('#board svg g.coherency-warnings'); const pend = (sc._coherency_removal_pending ?? []) as any[]; return { awaiting: sc._awaiting_coherency_removal === true, offenders: pend.reduce((n: number, e: any) => n + e.offenders.length, 0), units: pend.length, drawn: g ? g.querySelectorAll('g.coherency-warning').length : 0, primary: g ? g.querySelectorAll('g.coherency-warning.primary').length : 0, labels: g ? g.querySelectorAll('text.label').length : 0, afterTokens: !!g && [...document.querySelectorAll('#board svg g.unit')].every((u) => (u.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) }; });
+    const c0 = await cw();
+    check(!c0.awaiting && c0.drawn === 0, 'coherency: no markers before the end of the turn');
+    if (await has('#panel button[data-action-type="END_SCORING"]')) await page.locator('#panel button[data-action-type="END_SCORING"]').click();
+    else await page.evaluate(() => (window as any).__board.ui.run({ type: 'END_SCORING' }));
+    await page.waitForSelector('#board svg g.coherency-warnings', { timeout: 10000 }).catch(() => {});
+    const c1 = await cw();
+    check(c1.awaiting && c1.drawn === c1.offenders && c1.drawn > 0, `coherency: END_SCORING draws a marker on every offender (${c1.drawn}/${c1.offenders})`);
+    check(c1.primary === c1.units && c1.labels === c1.units, `coherency: one loud, labelled marker per unit (${c1.primary} primary, ${c1.labels} labels, ${c1.units} units)`);
+    check(c1.afterTokens, 'coherency: drawn above the tokens');
+    const ring = await page.evaluate(() => { const r = document.querySelector('#board svg g.coherency-warning.primary circle.ring'); const reach = document.querySelector('#board svg g.coherency-warning.primary circle.reach'); return { stroke: r?.getAttribute('stroke'), flash: r?.querySelector('animate')?.getAttribute('dur'), dash: reach?.getAttribute('stroke-dasharray')?.split(' ')[0] }; });
+    check(ring.stroke === 'rgb(242,41,41)' && ring.flash === '0.45s' && ring.dash === '10', `coherency: Godot's red, 2.2 Hz flash, 10 px dashes (${JSON.stringify(ring)})`);
+    await page.screenshot({ path: join(out, `board-p7-coherency-warning${SFX}.png`), fullPage: true });
+    // one removal re-draws the markers (sent with ui.run: the board's 03.03 prompt buttons arrive with Y3's prompt work)
+    await page.evaluate(() => { const { ui } = (window as any).__board; const e = ui.session.state.phase_state.scoring._coherency_removal_pending[0]; ui.run({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: e.unit_id, model_id: e.offenders[0] }); });
+    const c2 = await cw();
+    check(c2.drawn === c2.offenders && c2.offenders !== c1.offenders, `coherency: a removal re-draws them (${c1.offenders} -> ${c2.offenders})`);
+    await page.evaluate(() => { const { ui } = (window as any).__board; for (let i = 0; i < 400; i++) { const sc = ui.session.state.phase_state?.scoring ?? {}; if (sc._awaiting_coherency_removal !== true) return; const e = sc._coherency_removal_pending[0]; ui.run({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: e.unit_id, model_id: e.offenders[0] }); } });
+    const c3 = await cw();
+    check(!c3.awaiting && c3.drawn === 0, 'coherency: once coherent the markers are gone');
+  }
+
   // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
   // opens the card with what the AI would do and draws it on the board (SUGGESTED ring, a dashed path + ghost per planned
   // model) without dispatching anything; Esc closes card and overlay; the K key opens it again; Accept carries the move

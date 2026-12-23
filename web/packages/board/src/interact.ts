@@ -41,6 +41,7 @@ import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
+import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -233,6 +234,8 @@ export class BoardUI {
   /** History lengths before each user step (one Undo = one step). */
   #steps: number[] = [];
   #av: AvailableActions | null = null;
+  /** the primary coherency markers last drawn (a new set pans to them) */
+  #coherencyKey = '';
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -2507,6 +2510,7 @@ export class BoardUI {
     if (!svg) return;
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
+    svg.querySelector('g.coherency-warnings')?.remove();
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2525,7 +2529,15 @@ export class BoardUI {
         else svg.appendChild(vh.firstElementChild);
       }
     }
-    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    // 03.03: ScoringController._spawn_coherency_markers while the removal choice is open (above the tokens)
+    const coh = coherencyMarkers(this.state, this.session.seat || 0, (this.session.openDecisions?.() ?? []).find((d) => d.kind === 'coherency_removal') ?? null);
+    const cohKey = coh.filter((k) => k.primary).map((k) => `${k.unitId}/${k.modelId}`).join(',');
+    if (cohKey !== this.#coherencyKey) {
+      this.#coherencyKey = cohKey;
+      // ...and pans to the worst offender(s): a flashing ring is no help off-screen
+      if (cohKey !== '') queueMicrotask(() => this.reveal([...new Set(coh.filter((k) => k.primary).map((k) => k.unitId))]));
+    }
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
