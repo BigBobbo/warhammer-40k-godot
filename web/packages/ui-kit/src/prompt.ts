@@ -108,6 +108,61 @@ export function variantDisplayLabel(label: string): string {
   return out !== '' ? out : label;
 }
 
+/**
+ * StratagemDialog's offer card buttons (StratagemDialog.gd:540-640, _create_offer_card) for one window offer:
+ * per target a plain use unless it requires a variant, its variants (paid upgrades name their cost), the codex
+ * prompt files' expansions (./codex/). `act(stratagemId, unitId, context)` makes the answer: USE_WINDOW_STRATAGEM
+ * for a window, USE_REACTIVE_STRATAGEM for an offer folded into the shooting reactive dialog.
+ */
+export function offerButtons(state: State, player: number, windowId: string, offer: Dict, act: (sid: string, uid: string, context: Dict | null) => Action): PromptOption[] {
+  const options: PromptOption[] = [];
+  const sid = String(offer.stratagem_id ?? '');
+  const name = String(offer.name ?? sid);
+  const group = `${name} · ${offerCostText(offer)}`;
+  const all = ((offer.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
+  for (const t of (offer.targets ?? []) as Dict[]) {
+    const uid = String(t.unit_id ?? '');
+    const variants = (t.variants ?? []) as Dict[];
+    // mk(…, sec): a secondary choice (Main._on_window_stratagem_selected, Main.gd:16420-16446) goes in
+    // context.secondary_id; the codex prompt files (./codex/) expand their cards' secondary picks.
+    const mk = (variant: string, label: string, sec?: Dict): PromptOption => {
+      const context: Dict = {};
+      if (variant) context.variant_id = variant;
+      if (sec !== undefined) context.secondary_id = String(sec.id ?? '');
+      const secUid = sec !== undefined && state.units?.[String(sec.id ?? '')] !== undefined ? [String(sec.id)] : [];
+      return {
+        id: `${sid}|${uid}|${variant}${sec !== undefined ? `|${String(sec.id ?? '')}` : ''}`,
+        label,
+        detail: sec !== undefined && t.secondary?.prompt ? String(t.secondary.prompt) : String(offer.effect_text ?? ''),
+        group,
+        highlight: [...(uid ? [uid] : all), ...secUid],
+        action: act(sid, uid, Object.keys(context).length > 0 ? context : null),
+      };
+    };
+    const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
+    const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
+    if (codex !== null) options.push(...codex);
+    else {
+      // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
+      // upgrade both buttons name their cost; variant labels as Godot words them.
+      const variantOnly = t.require_variant === true && variants.length > 0;
+      const hasUpgrade = !variantOnly && variants.length > 0;
+      const isKatah = String(offer.kind ?? '') === 'katah';
+      const free = offer.rule === true || offer.is_ability === true;
+      if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
+      for (const v of variants) {
+        const vid = String(v.id ?? '');
+        if (vid === '') continue;
+        const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
+        const text = variantDisplayLabel(String(v.label ?? vid));
+        const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
+        options.push(mk(vid, label));
+      }
+    }
+  }
+  return options;
+}
+
 /** The open stratagem / event window as a StratagemDialog request (BasePhase._window_pending). */
 export function windowRequest(state: State): DecisionRequest | null {
   const pend = (base(state as never) as Dict)._window_pending as Dict | undefined;
@@ -116,50 +171,7 @@ export function windowRequest(state: State): DecisionRequest | null {
   const windowId = String(pend.window_id ?? '');
   const options: PromptOption[] = [];
   for (const offer of (pend.offers ?? []) as Dict[]) {
-    const sid = String(offer.stratagem_id ?? '');
-    const name = String(offer.name ?? sid);
-    const group = `${name} · ${offerCostText(offer)}`;
-    const all = ((offer.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
-    for (const t of (offer.targets ?? []) as Dict[]) {
-      const uid = String(t.unit_id ?? '');
-      const variants = (t.variants ?? []) as Dict[];
-      // mk(…, sec): a secondary choice (Main._on_window_stratagem_selected, Main.gd:16420-16446) goes in
-      // context.secondary_id; the codex prompt files (./codex/) expand their cards' secondary picks.
-      const mk = (variant: string, label: string, sec?: Dict): PromptOption => {
-        const context: Dict = {};
-        if (variant) context.variant_id = variant;
-        if (sec !== undefined) context.secondary_id = String(sec.id ?? '');
-        const secUid = sec !== undefined && state.units?.[String(sec.id ?? '')] !== undefined ? [String(sec.id)] : [];
-        return {
-          id: `${sid}|${uid}|${variant}${sec !== undefined ? `|${String(sec.id ?? '')}` : ''}`,
-          label,
-          detail: sec !== undefined && t.secondary?.prompt ? String(t.secondary.prompt) : String(offer.effect_text ?? ''),
-          group,
-          highlight: [...(uid ? [uid] : all), ...secUid],
-          action: { type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(Object.keys(context).length > 0 ? { context } : {}) },
-        };
-      };
-      const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
-      const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
-      if (codex !== null) options.push(...codex);
-      else {
-        // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
-        // upgrade both buttons name their cost; variant labels as Godot words them.
-        const variantOnly = t.require_variant === true && variants.length > 0;
-        const hasUpgrade = !variantOnly && variants.length > 0;
-        const isKatah = String(offer.kind ?? '') === 'katah';
-        const free = offer.rule === true || offer.is_ability === true;
-        if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
-        for (const v of variants) {
-          const vid = String(v.id ?? '');
-          if (vid === '') continue;
-          const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
-          const text = variantDisplayLabel(String(v.label ?? vid));
-          const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
-          options.push(mk(vid, label));
-        }
-      }
-    }
+    options.push(...offerButtons(state, player, windowId, offer, (sid, uid, context) => ({ type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(context !== null ? { context } : {}) })));
   }
   const spec = dialogById('StratagemDialog')!;
   return {

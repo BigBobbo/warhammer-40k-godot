@@ -96,6 +96,7 @@ const EXPECT: { [id: string]: string | null } = {
   formations: 'FormationsDeclarationDialog',
   advance_reroll: 'CommandRerollDialog',
   readied_brawlers: 'DisembarkDialog',
+  reactive_custodes: 'StratagemDialog',
 };
 
 try {
@@ -225,6 +226,20 @@ try {
     st = await status();
     check(st.ok === 'true' && /SKIP_ASSAULT_DISEMBARK: ok/.test(st.text), `${vp.name} readied brawlers: Stay Embarked skips (${st.text})`);
     check((await page.locator('.uk-hud-prompt [data-uk-dialog="DisembarkDialog"]').count()) === 0, `${vp.name} readied brawlers: nothing left to ask`);
+
+    // reactive_custodes (Z4-2): the defender's seat after a hot-seat handoff — the reactive StratagemDialog from the
+    // pending decision, on load and after a reload; IN AURAMITE CLAD is used through its button.
+    await page.goto(`${url}#reactive_custodes`);
+    await page.waitForFunction('window.__ukReady === true');
+    const rx = page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]');
+    check(/^Reactive Stratagems - Player \d$/.test((await rx.locator('h3').textContent()) ?? ''), `${vp.name} reactive: Godot's title from the pending decision`);
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    check((await rx.locator('legend', { hasText: 'IN AURAMITE CLAD' }).count()) === 1, `${vp.name} reactive: IN AURAMITE CLAD offered after a reload`);
+    await shot('reactive-custodes');
+    await rx.locator('.uk-opt-group', { hasText: 'IN AURAMITE CLAD' }).locator('[data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /USE_REACTIVE_STRATAGEM: ok/.test(st.text), `${vp.name} reactive: IN AURAMITE CLAD accepted (${st.text})`);
 
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);

@@ -5,6 +5,7 @@
     "New Select Fixed Secondary Missions picker (11e fixed-eligible cards by category, exactly two) for the web new-game setup",
     "End-of-turn secondary prompt now matches the desktop game: Score / Hold for achieved cards, Discard (+1 CP) ends the turn in one click, locked cards show why",
     "Orks READIED BRAWLERS: after the Battlewagon moves, each embarked unit gets the Disembark / Stay Embarked prompt (also after a reload), with the desktop game's assault-disembark text",
-    "New secondaries drawn in the Command phase: the review now has a free Continue (keep the cards) besides Replace this mission (1 CP), as on desktop"
+    "New secondaries drawn in the Command phase: the review now has a free Continue (keep the cards) besides Replace this mission (1 CP), as on desktop",
+    "Being shot: the defender's reactive stratagem prompt (e.g. IN AURAMITE CLAD) now appears on the defender's seat after a hot-seat handoff or reload, with the desktop game's Decline / Don't offer again buttons"
   ]
 }

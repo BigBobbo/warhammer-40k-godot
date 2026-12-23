@@ -15,7 +15,8 @@ import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
-import { cloneValue, dispatch, startPhase } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
 import { Phase, parseGodotJson } from '@w40k/engine/state';
 import { pendingRequests } from '../src/prompt.ts';
 import { loadSource } from '../test/fixture.ts';
@@ -100,6 +101,22 @@ const out = [
     startPhase(hum, entered as never);
     s.phase_state = { base: { _window_followup_pending: c.members._window_followup_pending }, movement: { ...entered.phase_state.movement, _ork11e_assault_disembark: cloneValue(c.members._ork11e_assault_disembark) } };
     return { id: 'readied_brawlers', title: 'Movement — READIED BRAWLERS assault disembark (Godot pause, ork11e_orks_active)', step: 0, viewer: Number(c.player), selectedUnitId: null, state: s, log: [], game: 'ork11e_orks_active' };
+  })(),
+  // Z4-2: Godot's AI shoots at a human Custodes defender (g68 step 167); the defender's seat gets only the state
+  // (hot-seat handoff) — the reactive StratagemDialog with IN AURAMITE CLAD comes from the pending decision.
+  ((): Record<string, unknown> => {
+    const g68 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz', import.meta.url)));
+    const k = 167;
+    const a = g68.steps[k].action!;
+    const def = Number(a.player) === 1 ? 2 : 1;
+    const g = cloneValue(g68.initialState) as Rec;
+    for (let i = 0; i < k; i++) {
+      for (const b of g68.steps[i].batches ?? []) applyStateChanges(g, b.changes);
+      if (g68.steps[i].residual?.length) applyStrictOps(g, g68.steps[i].residual!);
+    }
+    const ctx = engineContextFor(g68, { seats: { isAi: (p: number) => p !== def, networked: false }, seeds: new SeedSource({ testModeSeed: g68.rng?.testModeSeed, counter: g68.steps[k - 1].rngCounterAfter ?? 0 }) });
+    if (!dispatch(ctx, g, a).success || g.phase_state?.shooting?.awaiting_reactive_stratagem !== true) throw new Error('g68 step 167: no reactive pause');
+    return { id: 'reactive_custodes', title: "Shooting — the Custodes defender's reactive stratagem after a hot-seat handoff (g68)", step: k, viewer: def, selectedUnitId: null, state: g, log: [], game: 'g68' };
   })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
