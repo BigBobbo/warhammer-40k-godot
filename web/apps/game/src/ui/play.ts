@@ -417,13 +417,23 @@ export class PlayScreen {
     }
   }
 
-  private leave(): void {
+  /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
+  awaitingNewCode(): boolean {
+    return this.guest?.link.hostGone === true;
+  }
+
+  /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
+  close(): void {
     window.clearInterval(this.ticker);
     this.ai?.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
     void this.hosted?.close();
     void this.guest?.close();
+  }
+
+  private leave(): void {
+    this.close();
     this.d.exit();
   }
 }

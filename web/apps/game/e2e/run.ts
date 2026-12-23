@@ -373,6 +373,27 @@ try {
   await p2.waitForSelector('#game #board-host svg', { timeout: 60000 });
   await d.waitForFunction(() => !document.getElementById('disconnect-dialog'), null, { timeout: 15000 }).catch(() => undefined);
   check(await d.locator('#disconnect-dialog').count() === 0, 'the dialog closes when P2 reconnects');
+  // the HOST leaves the relay: the phone waits for a new code; the host resumes from its menu (a new code and invite),
+  // and the new invite link opened in the phone's SAME tab (a same-document #join= navigation) joins it (Z3)
+  const seqAtLeave = await strip(d, 'seq');
+  await d.click('#btn-menu');
+  await p2.waitForSelector('#host-gone', { timeout: 15000 });
+  check(/host left/.test(String(await p2.locator('#presence').textContent())), `phone: the host left, waiting for a new code (${String(await p2.locator('#presence').textContent())})`);
+  await shot(p2, 'phone-1b-host-gone');
+  await d.click('#resume [data-resume][data-role="host"]');
+  await d.waitForSelector('#lobby-code', { timeout: 30000 });
+  const code2 = String(await d.locator('#lobby-code').textContent());
+  const invite2 = await d.inputValue('#invite-link');
+  check(code2 !== code && invite2.includes('#join='), `the host resumes with a new code ${code2} and invite link`);
+  const phoneUrl = p2.url();
+  await p2.goto(invite2.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+  await p2.waitForFunction(() => !document.getElementById('host-gone') && document.querySelector('#game #board-host svg') !== null && document.querySelector('#net-strip')?.getAttribute('data-seq') !== '', null, { timeout: 60000 }).catch(() => undefined);
+  await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+  for (let i = 0; i < 50 && (await strip(p2, 'seq')) !== (await strip(d, 'seq')); i++) await d.waitForTimeout(200);
+  check(new URL(phoneUrl).pathname === new URL(p2.url()).pathname && (await p2.locator('#host-gone').count()) === 0 && (await strip(p2, 'mode')) === 'join' && (await strip(p2, 'seat')) === '2'
+    && /P2 online/.test(String(await d.locator('#presence').textContent())) && (await strip(p2, 'seq')) === (await strip(d, 'seq')) && (await strip(d, 'seq')) === seqAtLeave && (await strip(p2, 'desyncs')) === '0',
+    `the new invite opened in the same tab rejoins: phone P${await strip(p2, 'seat')} at #${await strip(p2, 'seq')}, host #${await strip(d, 'seq')} (left at #${seqAtLeave}), host sees "${String(await d.locator('#presence').textContent())}", desyncs ${await strip(p2, 'desyncs')}`);
+  await shot(p2, 'phone-1c-rejoined-same-tab');
   // the phone surrenders
   await p2.click('#btn-surrender');
   await p2.click('#surrender-dialog button[data-act="surrender-yes"]');
