@@ -23,6 +23,7 @@ import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { REPO_40K } from './support/save-roundtrip.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
+import { godotDefectsWithout } from '../src/engine/defects.ts';
 
 const g = readFixture(new URL('./fixtures/godot-crushing-impact-goldens.json.gz', import.meta.url));
 
@@ -60,4 +61,35 @@ test('CRUSHING IMPACT (11e) matches Godot, including the Bully Boyz second roll 
   const byCounter = (variant: string) => new Map(second[variant].map((c) => [c.counter, JSON.stringify(c.diffs)]));
   const base = byCounter('base');
   assert.ok([...byCounter('waaagh')].some(([k, d]) => base.get(k) !== d), 'the Waaagh! (4+) threshold changes a second roll');
+});
+
+// fixed: D-STRAT-3. 15.06 CRUSHING IMPACT (docs/rules/40k_11th_edition_core_rules.txt:2691-2696) is ONE roll:
+// "Roll a number of D6 equal to the T characteristic of that model: for each 1, your unit suffers 1 mortal wound;
+// for each 5+, that enemy unit suffers 1 mortal wound". A roll that did nothing ends the stratagem: no second roll,
+// one RNG draw. Every other case is exactly Godot's.
+test('fixed: D-STRAT-3 (a CRUSHING IMPACT roll that did nothing does not roll again)', () => {
+  const r = loadSave(readFileSync(new URL(`tests/saves/${g.save}`, REPO_40K)), { codec: nodeGzipCodec }) as Obj;
+  const codex = registerCodexModules();
+  const loadout = loadoutCtx();
+  let fellThrough = 0;
+  for (const v of g.variants as Obj[]) {
+    for (const c of v.cases as Obj[]) {
+      const label = `${v.variant} counter ${c.counter}`;
+      const s: Obj = cloneValue(r.state);
+      applyChanges(s, cloneValue(v.pokes));
+      const ctx = makeCtx({ codex, seeds: new SeedSource({ testModeSeed: Number(g.test_seed), counter: Number(c.counter) }), data: { ...DATA, loadout }, settings: { godotDefects: godotDefectsWithout('D-STRAT-3') } });
+      ctx.stratagemRules = liveStratagemRules(ctx);
+      const strat = registry(ctx, s).stratagems[g.stratagem_id] as Obj;
+      const res = applyStratagemEffects(ctx, s, g.stratagem_id, g.attacker, strat, { enemy_unit_id: g.enemy });
+      if (Number(c.first_roll_diffs) === 0) {
+        fellThrough++;
+        assert.deepEqual(res.diffs, [], `${label}: no second roll`);
+        assert.equal(ctx.seeds.counter, Number(c.counter) + 1, `${label}: one RNG draw`);
+      } else {
+        assert.deepEqual(res.diffs, c.diffs, `${label}: the first roll is Godot's`);
+        assert.equal(ctx.seeds.counter, Number(c.counter_after), `${label}: RNG counter`);
+      }
+    }
+  }
+  assert.ok(fellThrough > 0);
 });

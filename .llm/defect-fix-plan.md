@@ -82,6 +82,35 @@ https://wahapedia.ru/wh40k11ed/the-rules/core-rules/. Codex rules: `.llm/codex_1
   - D-STRAT-2's owner is Y5, because it lives at the charge site.
   - R1-6's re-record follows §2: the Godot corpus stays frozen and faithful, and the fixed behaviour is pinned by a web-recorded fixed corpus. The entry's "Godot drops the human-only check at the freeze" applies only if the user un-freezes Godot.
 
+## Progress
+
+Wave 0 is landed: 7d943a008, 3d0d6200a, 80b817aa1, 99e560608. Faithful mode is proven identical (bench, survey, mid-game 600/600, full npm test).
+
+Wave 1, C1 core items. Each fix sits behind its switch, has a fixed-mode test, and is listed in `FIXED_DEFECT_IDS`:
+
+| ID | fix | test |
+|---|---|---|
+| D-STRAT-3 | 15.06 rolls once: no Bully Boyz second roll | `crushing-impact-goldens.test.ts` (fixed: the 16 Godot fall-through cases give `[]` and one RNG draw) |
+| D-STRAT-4 | EXPLOSIVES is paid with its own 15.05 cost | `explosives-cost-fixed.test.ts` |
+| D-CAT-1 | the board's datasheet weapon before the legacy table | `catalog-fixed.test.ts` |
+| D-CAT-3 | derived keywords go into a fresh array (a query never writes the board) | `catalog-fixed.test.ts` |
+| D-KW-1 | whole-rule keyword match (`wholeRuleHas`) in `weapons/keywords.ts` and `rules/attack-keywords.ts` | `keyword-token-fixed.test.ts` |
+| X1 | XENOS HUNTER on the auto ranged copy | `xenos-hunter-auto-fixed.test.ts` |
+
+Two core items are deferred, both latent with the shipped data:
+- **U2**: `isOnBattlefield(u)` takes no ctx or board and has 134 call sites in the Orks / SW / SM codex code. Gating it means threading a board through other owners' code for a case no shipped data reaches (deployed units always have positions). Proposal: wave 4 / no action, or fold it into the next codex refactor.
+- **I-6**: Conversion per attack needs the pooled hit dice split per attacking model (a structural change to the ranged hit roll). No shipped army has a Conversion weapon, and the 11e Conversion text is not in the repo. Proposal: wave 4, or wave 2 if an army brings Conversion.
+
+Wave 1 owner items were sent to their owners on 2026-12-23:
+- Y1: Y1-2..5
+- Y2: Y2-1
+- Y3: Y3-1/3/4/5
+- Y4: Y4-10/13
+- Y5: Y5-2
+- Z1: Z1-E1
+- AI2: AI2-F3
+- AI3: AI3-1 and AI3-RI1
+
 ## 1. The defect switch (wave 0, C1, landed): fix without losing the Godot oracle
 
 Godot stays **frozen** as the oracle. Every exactness gate keeps comparing against it, in **Godot-faithful mode**:
