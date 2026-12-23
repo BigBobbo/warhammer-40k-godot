@@ -2356,7 +2356,7 @@ export class BoardUI {
       for (const { d, answers } of open) {
         const who = d.data.unit_id ?? d.data.vehicle_unit_id;
         for (const a of answers) decided.add(String(a.type));
-        out.push(`<div class="decision" id="decision" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b>${who ? ` <small>${esc(this.#name(String(who)))}</small>` : ''} ${answers.map((a) => this.#button(a, String(a.description))).join(' ')}</div>`);
+        out.push(`<div class="decision" id="decision" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionTitle(d))}</b>${who ? ` <small>${esc(this.#name(String(who)))}</small>` : ''} ${answers.map((a) => this.#button(a, String(a.description))).join(' ')}</div>`);
       }
     }
 
@@ -2476,7 +2476,7 @@ export class BoardUI {
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
-    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor, st).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';

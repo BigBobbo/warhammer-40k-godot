@@ -977,6 +977,95 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!end.panel && Object.keys(end.fu).length === 0 && end.free, 'Confirm move: the surge is done, the panel closes, P1 shoots on');
   }
 
+  // Phase 5: an engine-started Movement-phase Ork reactive move — SCARPER! (Runt Swarm): the enemy_ended_move card, then
+  // the Gretchin's normal move (md.reactive_source 'ork11e', phase_state.movement._ork11e_reactive_move) dragged by their
+  // owner. SUPREME KUNNIN', Morgog's Finkin' Cap, WHILE THEIR BACKS ARE TURNED and WHIRLIGIG EVASION start the same
+  // reactive_normal_move follow-up (engine phases/movement/reactive-normal.ts). Godot save ork11e_orks_reactive; TEST
+  // SETUP: P2 gains Runt Swarm and Custodian Guard Gamma starts in the open east of the Nobz (&place); setup (not under
+  // test): its 2.5" move south ends within 8" of the Gretchin.
+  {
+    await page.goto(`${url}?save=ork11e_orks_reactive&phase=7&seed=7&auto=0&detachments=2:Runt Swarm&place=U_CUSTODIAN_GUARD_C:190,674`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const moved = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes('scarper')) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      const b = ui.run({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_CUSTODIAN_GUARD_C' });
+      decl();
+      const v = ui.runAll(F.unitMoveActions(s.state, 'U_CUSTODIAN_GUARD_C', 0, 100, null));
+      decl();
+      return { b, v: v.valid, window: F.pendingWindow(s.state)?.windowId ?? '' };
+    });
+    check(moved.b && moved.v && moved.window === 'enemy_ended_move', `setup: Custodian Guard Gamma moved 2.5" and ended near the Gretchin; P2's enemy_ended_move window (${JSON.stringify(moved)})`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ork_runt_swarm_scarper"][data-target="U_GRETCHIN_C"]');
+    check((await card.count()) === 1, 'the enemy_ended_move window offers SCARPER! on Gretchin Charlie');
+    await card.click();
+    const banner = page.locator('#reactive-move[data-phase="7"]');
+    const max = Number(await banner.getAttribute('data-max'));
+    check((await banner.count()) === 1 && (await banner.getAttribute('data-unit')) === 'U_GRETCHIN_C' && (await banner.getAttribute('data-source')) === 'SCARPER!' && (await banner.getAttribute('data-player')) === '2' && max > 0,
+      `SCARPER! used: the reactive move banner for P2's Gretchin (up to ${max}")`);
+    const g0 = await page.evaluate(() => (window as any).__board.session.state.units.U_GRETCHIN_C.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })));
+    // a legal move (the engine's verdict, as the ghost's; the Gretchin are hemmed in: 0.5" here), then grab a model (the unit's centre falls between
+    // the Gretchin's small bases) and drag it there
+    const [a, b2, mv] = await page.evaluate(() => {
+      const { session, F } = (window as any).__board;
+      let d: number[] = [0, 0];
+      search: for (const r of [60, 40, 20]) for (let k = 0; k < 16; k++) {
+        const dx = Math.round(r * Math.cos((k * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((k * Math.PI) / 8));
+        if (session.trial(F.unitMoveActions(session.state, 'U_GRETCHIN_C', dx, dy, null)).valid) { d = [dx, dy]; break search; }
+      }
+      const pos = session.state.units.U_GRETCHIN_C.models.find((m: any) => m.alive !== false).position;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const ctm = (document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!;
+      const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(ctm); return { x: q.x, y: q.y }; };
+      return [at(pos.x, pos.y), at(pos.x + d[0], pos.y + d[1]), { x: d[0], y: d[1] }];
+    });
+    check(mv.x !== 0 || mv.y !== 0, `a legal SCARPER! move for the Gretchin (${JSON.stringify(mv)} px)`);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b2.x, b2.y, { steps: 10 });
+    await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 }).catch(() => undefined);
+    check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'dragging the Gretchin: green ghost');
+    await page.screenshot({ path: join(out, `board-p5-ork-scarper${SFX}.png`), fullPage: true });
+    await page.mouse.up();
+    const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_GRETCHIN_C.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })) }; });
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0 && after.ps.every((p: any, i: number) => Math.abs(p.x - g0[i].x - mv.x) < 1.5 && Math.abs(p.y - g0[i].y - mv.y) < 1.5), `drop: CONFIRM_UNIT_MOVE ends SCARPER!; the Gretchin moved ${(Math.hypot(mv.x, mv.y) / 40).toFixed(1)}" (${after.last})`);
+    check((await page.locator('#reactive-move').count()) === 0, 'the banner closes; the phase returns to P1');
+  }
+
+  // Phase 5: the FREE Waaagh! advance re-roll (OrkArmyRules11e free_advance_reroll_source): CommandRerollDialog's
+  // FREE-ABILITY MODE — "Waaagh! — Free Re-roll", no CP. Godot save ri_pretrigger; setup: P2 calls the Waaagh!.
+  {
+    await page.goto(`${url}?save=ri_pretrigger&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const ok = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      const cw = ui.available().actions.find((a: any) => a.type === 'CALL_WAAAGH');
+      const called = cw ? ui.run(F.asDispatchable(cw) ?? cw) : false;
+      decl();
+      for (let i = 0; i < 6 && Number(s.state.meta.phase) === 6; i++) { const e = ui.available().actions.find((a: any) => a.type === 'END_COMMAND'); if (e) ui.run(e); decl(); }
+      return { called, phase: Number(s.state.meta.phase) };
+    });
+    check(ok.called && ok.phase === 7, `setup: P2 called the Waaagh!, Movement phase (${JSON.stringify(ok)})`);
+    const WU = 'U_WARBOSS_B';
+    await clickUnit(WU);
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+    await press('BEGIN_ADVANCE', WU);
+    const dec = page.locator('#decision[data-kind="command_reroll"]');
+    const use = dec.locator('button[data-action-type="USE_COMMAND_REROLL"]');
+    check((await dec.count()) === 1 && ((await dec.locator('b').textContent()) ?? '').includes('Waaagh! — Free Re-roll?') && (await use.textContent()) === 'Use Waaagh! re-roll (free)',
+      `advance roll 5: the prompt is the free Waaagh! re-roll ("${(await dec.locator('b').textContent()) ?? ''}" / "${(await use.textContent()) ?? ''}"), not "1 CP"`);
+    await page.screenshot({ path: join(out, `board-p5-waaagh-free-reroll${SFX}.png`), fullPage: true });
+    await use.click();
+    const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, cp: Number(s.state.players['2'].cp), waiting: !!s.state.phase_state.movement._awaiting_reroll_decision }; });
+    check(after.last === 'USE_COMMAND_REROLL' && after.cp === cp0 && !after.waiting, `re-rolled for free (CP ${cp0} -> ${after.cp})`);
+  }
+
   // Phase 5: a window follow-up's reactive move (Ork11eReactiveMovePanel) — Custodes Mobile Hunter on the Godot fixture
   // cus11e_c7_shoot (as sp/cus11e_ab_mobile_hunter: the Pallas shoots the Boyz, the unit_has_shot card, drag, Confirm)
   {

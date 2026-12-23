@@ -763,10 +763,12 @@ export function asDispatchable(a: Dict): Dict | null {
 }
 
 /** What a dispatch result asks for next that the available-actions list does not offer: the re-roll prompt (awaiting_reroll), the Epic Challenge prompt (trigger_epic_challenge), ShootingController's sequence dialog (sequential_pause). */
-export function resultFollowUps(result: Dict | undefined, actor: string): Dict[] {
+export function resultFollowUps(result: Dict | undefined, actor: string, state?: Dict): Dict[] {
   if (result?.awaiting_reroll) {
+    // a free ability re-roll (Waaagh!, Swift Onslaught …: MovementPhase _reroll_pending_data.free_ability) costs no CP
+    const free = String(state?.phase_state?.movement?._reroll_pending_data?.free_ability ?? '');
     return [
-      { type: 'USE_COMMAND_REROLL', actor_unit_id: actor, description: 'Use a Command Re-roll (1 CP)' },
+      { type: 'USE_COMMAND_REROLL', actor_unit_id: actor, description: rerollUseLabel(free) },
       { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: actor, description: 'Keep the roll' },
     ];
   }
@@ -840,6 +842,17 @@ const DECISION_LABELS: { [kind: string]: string } = {
   counter_offensive: 'Counter-Offensive? (2 CP: fight next)',
   reactive_stratagem: 'Stratagem against the attack?',
 };
+
+/** CommandRerollDialog's accept button: the Command Re-roll (1 CP), or FREE-ABILITY MODE's free re-roll (CommandRerollDialog.gd:13-55). */
+export function rerollUseLabel(freeAbility: string): string {
+  return freeAbility ? `Use ${freeAbility} re-roll (free)` : 'Use a Command Re-roll (1 CP)';
+}
+
+/** The decision's title: decisionLabel, except a free re-roll — "<ability> — Free Re-roll" (CommandRerollDialog.gd:52, :78). */
+export function decisionTitle(d: Decision): string {
+  const free = String(d.data?.roll_context?.free_ability_name ?? '');
+  return d.kind === 'command_reroll' && free ? `${free} — Free Re-roll?` : decisionLabel(d.kind);
+}
 
 export function decisionLabel(kind: string): string {
   return DECISION_LABELS[kind] ?? kind.replace(/_/g, ' ');
@@ -970,7 +983,7 @@ export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, avail
     return a;
   });
   const label = (t: string): string =>
-    t === 'USE_COMMAND_REROLL' ? 'Use a Command Re-roll (1 CP)' : t === 'DECLINE_COMMAND_REROLL' ? 'Keep the roll' : t === 'ALLOCATE_SAVES' ? 'Roll saves' : /^(USE|CONFIRM|RESOLVE)_/.test(t) ? 'Yes' : /^(DECLINE|SKIP)_/.test(t) ? 'No' : t.replace(/_/g, ' ').toLowerCase();
+    t === 'USE_COMMAND_REROLL' ? rerollUseLabel(String(d.data?.roll_context?.free_ability_name ?? '')) : t === 'DECLINE_COMMAND_REROLL' ? 'Keep the roll' : t === 'ALLOCATE_SAVES' ? 'Roll saves' : /^(USE|CONFIRM|RESOLVE)_/.test(t) ? 'Yes' : /^(DECLINE|SKIP)_/.test(t) ? 'No' : t.replace(/_/g, ' ').toLowerCase();
   return [...fromList, ...built].map((a) => ({ ...a, description: label(String(a.type)) })).filter((a) => {
     try {
       return validate(a).valid;
