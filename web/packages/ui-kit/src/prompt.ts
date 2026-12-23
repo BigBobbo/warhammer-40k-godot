@@ -194,6 +194,10 @@ export function windowRequest(state: State): DecisionRequest | null {
 
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
+  // Game over: ScoringPhase still offers DISCARD_SECONDARY / END_SCORING (the engine copies it), but Godot's UI
+  // asks nothing more — Main._on_phase_changed stops, the phase button returns "Game is complete, cannot advance
+  // phase" and ScoringController's discard / hold / end handlers return early (ScoringController.gd:675-786).
+  if (state.meta?.game_ended === true) return [];
   const all = phaseActions(ctx, state, available);
   // Codex-only phase actions (Combat Doctrines, Howling Onslaught, unit splits, …): the per-faction prompt files (./codex/).
   const codex = codexPhaseRequests(ctx, state, all);

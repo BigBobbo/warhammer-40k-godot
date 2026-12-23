@@ -345,7 +345,7 @@ export function fixedMissionsStatus(ctx: EngineContext, ids: readonly string[]):
  */
 export function missionDiscardRequest(ctx: EngineContext, state: State): DecisionRequest | null {
   // Asked before END_SCORING: once the turn has ended (phase_state.scoring._turn_ended) there is nothing to ask.
-  if (Number(state.meta?.phase) !== Phase.SCORING || state.phase_state?.scoring?._turn_ended === true) return null;
+  if (Number(state.meta?.phase) !== Phase.SCORING || state.phase_state?.scoring?._turn_ended === true || state.meta?.game_ended === true) return null;
   const player = Number(state.meta?.active_player ?? 0);
   const active = getActiveMissions(state, player) as unknown as Dict[];
   if (active.length === 0) return null;
