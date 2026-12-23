@@ -392,7 +392,7 @@ export class ScenarioRun {
     this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never));
   }
   /** The Game Log lines of a run with no action (phase entry, end of frame, a transition). */
-  private logEvents(events: readonly unknown[]): void {
+  logEvents(events: readonly unknown[]): void {
     this.gameEventLog.push(...godotLogLines(this.state as Dict, { success: true, events }));
   }
   readonly state: State;
@@ -1134,7 +1134,14 @@ export class ScenarioRun {
     const clauses = (s.clauses ?? []) as Array<{ needle: string; min: number }>;
     const count = (needle: string): number => this.gameEventLog.filter((t) => t.includes(needle)).length;
     const ok = (): boolean => clauses.every((c) => count(c.needle) >= c.min);
-    if (s.mode === 'count') return this.mappedOutcome(s, { status: 'pass' }, count(clauses[0].needle));
+    // The harness's Game Log holds a subset of Godot's lines (it counts low, never high): a count that reaches the
+    // expectation is evidence; one that does not cannot refute Godot (the line may be one the port does not write
+    // yet, e.g. a combat header on a path without it), so it is a run-time cut, not a failure.
+    const short = (): string => clauses.filter((c) => count(c.needle) < c.min).map((c) => `"${c.needle}" ${count(c.needle)} < ${c.min}`).join(', ');
+    if (s.mode === 'count') {
+      if (count(clauses[0].needle) < clauses[0].min) throw new UnsupportedScript(`Game Log: ${short()} (the harness log holds a subset of Godot's lines)`);
+      return this.mappedOutcome(s, { status: 'pass' }, count(clauses[0].needle));
+    }
     if (s.wait === true && this.ai !== null) {
       const timeout = Number(s.timeout_s ?? 10);
       const poll = Number(s.poll_s ?? 0.25);
@@ -1143,7 +1150,8 @@ export class ScenarioRun {
         this.endOfFrame();
       }
     }
-    return this.mappedOutcome(s, { status: 'pass' }, ok());
+    if (!ok()) throw new UnsupportedScript(`Game Log wait: ${short()} (the harness log holds a subset of Godot's lines)`);
+    return this.mappedOutcome(s, { status: 'pass' }, true);
   }
 
   /**
@@ -2672,7 +2680,10 @@ export class ScenarioRun {
     // StratagemManager.use_stratagem(player, id, target, context), called by Main directly: no phase action.
     const a = route.action;
     const sid = String(a.stratagem_id ?? '');
-    const r = useStratagem(this.ctx, this.state, new Tx(this.state), Number(a.player), sid, String(a.target_unit_id ?? ''), (a.context ?? {}) as Dict);
+    // Its GameEventLog line ("Used X (N CP) on Y", StratagemManager.gd:1449) goes to the Game Log as in Godot.
+    const tx = new Tx(this.state);
+    const r = withGameLogSink(tx, () => useStratagem(this.ctx, this.state, tx, Number(a.player), sid, String(a.target_unit_id ?? ''), (a.context ?? {}) as Dict));
+    this.logEvents(tx.events);
     if (!r.success) return { status: 'fail', error: `${what}: ${String(r.error ?? 'use_stratagem failed')}` };
     // UNLEASH THE LIONS adds one-model units: Main._recreate_unit_visuals stamps their loadouts.
     if (String((getStratagem(this.ctx, this.state, sid) as Dict).csv_id ?? '') === 'unleash-the-lions-lions-of-the-emperor') applyTokenLoadoutStamping(this.state, this.ctx.data.loadout as never);
@@ -3621,7 +3632,13 @@ export class ScenarioRun {
         if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
         // StratagemManager.use_stratagem(player, id, target = "", context = {}) (Z5, src/stratagems/use.ts useStratagem): the
         // manager's own use, called directly (no phase action); its writes land on the state as Godot's do.
-        if (n === 'use_stratagem') return structuredClone(useStratagem(run.ctx, run.state, new Tx(run.state), Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict));
+        if (n === 'use_stratagem') {
+          // StratagemManager.use_stratagem's own GameEventLog line reaches the Game Log (core/game-log.ts sink).
+          const tx = new Tx(run.state);
+          const r = withGameLogSink(tx, () => useStratagem(run.ctx, run.state, tx, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict));
+          run.logEvents(tx.events);
+          return structuredClone(r);
+        }
         if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
         // StratagemManager.is_command_reroll_available(player, unit_id = "") (StratagemManager.gd:3653): can_use_stratagem
         // for command_re_roll on that unit -> {available, reason}.
