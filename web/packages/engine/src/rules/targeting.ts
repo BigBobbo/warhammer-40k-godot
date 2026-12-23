@@ -111,9 +111,12 @@ function isNull(v: unknown): boolean {
 
 // ── weapon / unit predicates ─────────────────────────────────────────────
 
-/** RulesEngine.has_indirect_fire: special_rules contains "indirect fire", or an INDIRECT FIRE keyword. */
-export function hasIndirectFire(weaponId: string, board: Dict, deps: Pick<WeaponDeps, 'getWeaponProfile'>): boolean {
-  const profile = deps.getWeaponProfile(weaponId, board);
+/**
+ * RulesEngine.has_indirect_fire: special_rules contains "indirect fire", or an INDIRECT FIRE keyword.
+ * `profile` (perf, not in Godot): deps.getWeaponProfile(weaponId, board) when the caller already has
+ * it (a rebuild reads the same weapon: the D-CAT-3 keyword append is made by the first build).
+ */
+export function hasIndirectFire(weaponId: string, board: Dict, deps: Pick<WeaponDeps, 'getWeaponProfile'>, profile: Dict = deps.getWeaponProfile(weaponId, board)): boolean {
   if (isEmptyDict(profile)) return false;
   if (str(get(profile, 'special_rules', '')).toLowerCase().includes('indirect fire')) return true;
   for (const kw of get(profile, 'keywords', []) as unknown[]) if (str(kw).toUpperCase() === 'INDIRECT FIRE') return true;
@@ -197,7 +200,7 @@ export function checkTargetVisibility(actorUnitId: string, targetUnitId: string,
   const profile = deps.getWeaponProfile(weaponId, board);
   if (isEmptyDict(actor) || isEmptyDict(target) || isEmptyDict(profile)) return { visible: false, reason: 'Invalid units or weapon' };
   const rangeIn = rangeOf(profile, 12, actor, deps.env);
-  return checkTargetVisibilityCore(actor, target, rangeIn, hasIndirectFire(weaponId, board, deps), get(profile, 'name', weaponId), board, deps);
+  return checkTargetVisibilityCore(actor, target, rangeIn, hasIndirectFire(weaponId, board, deps, profile), get(profile, 'name', weaponId), board, deps);
 }
 
 /**
@@ -232,7 +235,7 @@ function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: st
     const empty = isEmptyDict(profile);
     wi = empty || isEmptyDict(actor)
       ? { empty: true, name: '', rangeIn: 0, indirect: false }
-      : { empty: false, name: get(profile, 'name', weaponId), rangeIn: rangeOf(profile, 12, actor, deps.env), indirect: hasIndirectFire(weaponId, board, deps) };
+      : { empty: false, name: get(profile, 'name', weaponId), rangeIn: rangeOf(profile, 12, actor, deps.env), indirect: hasIndirectFire(weaponId, board, deps, profile) };
     if (!isEmptyDict(actor)) weaponInputs?.set(weaponId, wi);
   }
   if (isEmptyDict(actor) || isEmptyDict(target) || wi.empty) return false;

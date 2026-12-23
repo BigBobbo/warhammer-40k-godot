@@ -56,7 +56,12 @@ function keywordIs(p: AnyWeaponProfile, upper: string): boolean {
 }
 
 export function isPistolWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
-  return keywordIs(getWeaponProfile(weaponId, board, tables), 'PISTOL');
+  return isPistolProfile(getWeaponProfile(weaponId, board, tables));
+}
+
+/** isPistolWeapon on a profile already built (perf, not in Godot: the caller's getWeaponProfile with the same tables). */
+export function isPistolProfile(p: AnyWeaponProfile): boolean {
+  return keywordIs(p, 'PISTOL');
 }
 
 export function isAssaultWeapon(weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {

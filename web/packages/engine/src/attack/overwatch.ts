@@ -30,9 +30,9 @@ import { modelDistancePxState } from '../rules/state-geometry.ts';
 import { pxToInches, baseExtentPx, makeShape } from '../geometry/bases.ts';
 import { attachedUnitComponentIds, getModelWeaponIds, getUnitWeapons } from '../data/loadout/stamping.ts';
 import { stampSafeViewSource } from '../data/loadout/view.ts';
-import { hasFiredOneShot } from '../weapons/catalog.ts';
+import { hasFiredOneShot, isOneShotProfile } from '../weapons/catalog.ts';
 import { fromWeapon, hasAbility } from '../weapons/ability-registry.ts';
-import { isMonsterOrVehicle, isOneShotWeapon, isPistolWeapon, unitHasKeyword, weaponProfileCanTarget } from '../weapons/keywords.ts';
+import { isMonsterOrVehicle, isPistolProfile, isPistolWeapon, unitHasKeyword, weaponProfileCanTarget } from '../weapons/keywords.ts';
 import * as EP from '../effects/query.ts';
 import * as V2 from '../effects/vocabulary.ts';
 import type { AttackEnv } from './env.ts';
@@ -501,7 +501,7 @@ export function snapWeaponBaseName(env: AttackEnv, weaponId: string, board: Dict
 
 /** _snap_is_close_quarters_weapon ([CLOSE-QUARTERS] or [PISTOL], 24.07 / 24.27). */
 export function snapIsCloseQuartersWeapon(env: AttackEnv, weaponId: string, board: Dict, profile?: Dict): boolean {
-  if (isPistolWeapon(weaponId, board, env.tables)) return true;
+  if (profile !== undefined ? isPistolProfile(profile) : isPistolWeapon(weaponId, board, env.tables)) return true;
   const abilities = fromWeapon(profile ?? profileOf(env, weaponId, board));
   return hasAbility(abilities, 'close_quarters') || hasAbility(abilities, 'pistol');
 }
@@ -548,7 +548,7 @@ export function buildSnapAssignments11e(env: AttackEnv, shooterUnitId: string, t
       const prof = pf(wid);
       if (isEmpty(prof) || str(get(prof, 'type', '')).toLowerCase() === 'melee') continue;
       if (!weaponProfileCanTarget(wid, target, b, env.tables)) continue;
-      if (isOneShotWeapon(wid, b, env.tables) && hasFiredOneShot(headUnit, bearerId, wid)) continue;
+      if (isOneShotProfile(pf(wid)) && hasFiredOneShot(headUnit, bearerId, wid)) continue;
       if (!eligibleCache.has(wid)) eligibleCache.set(wid, getEligibleShooterModels(head, wid, targetUnitId, b, env.targeting).eligible);
       if (!eligibleCache.get(wid)!.includes(bearerId)) continue;
       const base = snapWeaponBaseName(env, wid, b, prof);
