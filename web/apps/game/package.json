@@ -15,7 +15,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "dev": "vite -c vite.config.mjs",
     "build": "vite build -c vite.config.mjs",
-    "test:e2e": "node e2e/run.ts"
+    "test:e2e": "node e2e/run.ts",
+    "test:e2e:custodes": "node e2e/custodes.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",
