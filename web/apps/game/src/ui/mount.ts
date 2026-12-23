@@ -84,6 +84,28 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     }
     return req;
   };
+  // A Command Re-roll (or free ability re-roll) the phase's offers do not list: MovementPhase / ChargePhase hold it in
+  // their locals and Godot opens CommandRerollDialog from the dispatch result, which a net session does not keep (nor a
+  // reload). Built from the room's decision data as ui-kit's own awaiting_reroll prompt (requestFromResult).
+  const rerollRequest = (ev: Dict): DecisionRequest | null => {
+    if (ev.kind !== 'command_reroll' && ev.kind !== 'ability_reroll') return null;
+    const data = (ev.data ?? {}) as Dict;
+    const rc = (data.roll_context ?? {}) as Dict;
+    const uid = String(data.unit_id ?? rc.unit_id ?? '');
+    const req = requestFromResult(s.state, { type: 'REROLL_PROMPT', actor_unit_id: uid, player: Number(ev.player ?? seat) } as never, { awaiting_reroll: true });
+    if (req === null) return null;
+    if (ev.kind === 'ability_reroll') {
+      // the free re-roll's own answers (USE_ / DECLINE_ABILITY_REROLL), Godot's label with the ability's name
+      const name = String(rc.free_ability_name ?? data.ability_name ?? 'ability');
+      req.options = req.options.map((o) => ({ ...o, label: `${name} — Free Re-roll`, action: { ...(o.action as Dict), type: 'USE_ABILITY_REROLL' } as never }));
+      if (req.decline) req.decline = { ...req.decline, action: { ...(req.decline.action as Dict), type: 'DECLINE_ABILITY_REROLL' } as never };
+    }
+    // a free re-roll offered through the Command Re-roll (MovementPhase: Waaagh! on an Advance roll): no CP, Godot's label
+    const free = String(rc.free_ability_name ?? '');
+    if (ev.kind === 'command_reroll' && free !== '') req.options = req.options.map((o) => ({ ...o, label: `${free} — Free Re-roll` }));
+    if (typeof rc.context_text === 'string' && rc.context_text !== '') req.body = `${rc.context_text}\n${req.body ?? ''}`;
+    return req;
+  };
   const refresh = (): void => {
     syncLog();
     formations = formationsFor();
@@ -94,8 +116,14 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       return;
     }
     hud.update(model());
-    const ev = (s.lastEvents ?? []).find((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window' && Number(e.player ?? 0) === seat);
-    const req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    // the prompt's event: the last result's, else (after a reload / rejoin, the result long gone) the room's open
+    // decision for this seat, which the room re-sends on every hello (a Command Re-roll left unanswered before a reload
+    // otherwise had no prompt and the game could not go on)
+    const open = [...((s as unknown as { client?: { decisions?: Map<string, { kind: string; player: number; data: Dict }> } }).client?.decisions?.values() ?? [])]
+      .filter((d) => d.kind !== 'stratagem_window' && Number(d.player) === seat)
+      .map((d) => ({ type: 'decision_required', kind: d.kind, player: d.player, data: d.data }) as Dict);
+    const ev = (s.lastEvents ?? []).find((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window' && Number(e.player ?? 0) === seat) ?? open[0];
+    const req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
