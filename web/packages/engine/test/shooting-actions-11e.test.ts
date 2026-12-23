@@ -16,7 +16,6 @@ import { CodexHooks } from '../src/codex/hooks.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { Phase } from '../src/state/schema.ts';
 import { UnportedRuleError } from '../src/phases/unported.ts';
-import { getStartableActions } from '../src/missions/primary/actions.ts';
 import { shootingFor } from '../src/phases/shooting/phase.ts';
 import type { ShootingPhase } from '../src/phases/shooting/phase.ts';
 import { getStartableActions } from '../src/missions/primary/actions.ts';
