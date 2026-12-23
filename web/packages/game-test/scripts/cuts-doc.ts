@@ -27,7 +27,7 @@ function owner(kind: string, need: string, fac: string): string {
 for (const f of walk(join(ROOT, 'sp'))) {
   const sc = JSON.parse(readFileSync(f, 'utf8'));
   const id = String(sc.id ?? '');
-  const fac = id.startsWith('ork') ? 'orks' : id.startsWith('cus') ? 'custodes' : '';
+  const fac = id.startsWith('ork11e_') ? 'orks' : id.startsWith('cus11e_') ? 'custodes' : '';
   if (!fac) continue;
   const r = byId.get(id);
   if (!r) continue;
@@ -68,7 +68,7 @@ L.push('| **pass** | every step the harness played passed (it may stop early at 
 L.push('| **complete** | pass AND no cut: the scenario played to its last step. UI-only reads (a dialog label, a screenshot-only check) may have been dropped — they have no engine meaning |');
 L.push('| **whole** | complete AND nothing dropped: every step, UI reads included, was played or emulated |');
 L.push('| **cut** | pass, but stopped at a step the harness cannot play (the step + reason below). Fixing that step is the work |', '');
-L.push('Report: `<faction> total / pass / complete / whole`. Headline = **complete**.', '');
+L.push('Report: `<faction> total / pass / complete / whole` over the ids starting `ork11e_` / `cus11e_`. Headline = **complete**.', '');
 L.push('| faction | total | pass | complete | whole | cut | fail |', '|---|---|---|---|---|---|---|');
 for (const f of ['orks', 'custodes']) {
   const all = rows.filter((r) => r.fac === f);
