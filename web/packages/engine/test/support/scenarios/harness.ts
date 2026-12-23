@@ -26,7 +26,11 @@ import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
 import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/window-header.ts';
-import { grenadeEligibleUnits } from '../../../src/stratagems/core/shooting-command.ts';
+import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
+import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
+import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
+import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
+import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
 import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
@@ -194,6 +198,8 @@ export class ScenarioRun {
     const loaded = loadSave(readFileSync(fx), { codec: nodeGzipCodec });
     if (!loaded.ok) throw new Error(`fixture load failed: ${scenario.fixture}`);
     const state = loaded.state as State;
+    // GameState.load_from_snapshot calls StratagemManager.load_state only for a save with a stratagem_manager section.
+    const savedStratagemManager = Object.prototype.hasOwnProperty.call(state, 'stratagem_manager');
     // ScenarioRunner: tell Main._ready() to honour the loaded state.
     state.meta.from_save = true;
     // 3b) disable_ai: player types -> HUMAN in the loaded game_config.
@@ -231,6 +237,11 @@ export class ScenarioRun {
       settings: { offersSuppressed: !optIn },
     });
     this.ctx.stratagemRules = liveStratagemRules(this.ctx);
+    // StratagemManager.load_state (StratagemManager.gd:4975-4995, F5 / LIVE-4), which GameState.load_from_snapshot
+    // runs when the save has a stratagem_manager section (GameState.gd:1782-1784): the saved per-player id lists are
+    // replaced by load_all_faction_stratagems() for the loaded factions, so a save whose lists predate its armies
+    // (boot-time defaults, an older detachment) carries no owner-less faction stratagem (Z1).
+    if (savedStratagemManager) applyStateChanges(this.state, loadAllFactionStratagemsDiffs(this.ctx, this.state) as never);
     // The debug log (DebugLogger + FileAccess bindings): set after createContext, which would format every thunk.
     const entries = this.logEntries;
     const keep = (level: string) => (m: LogMessage): void => {
@@ -1441,7 +1452,11 @@ export class ScenarioRun {
     };
     const strat: HostObject = {
       __host: 'StratagemManager',
-      getMember: (n) => { throw new UnsupportedScript(`StratagemManager.${n}`); },
+      getMember: (n) => {
+        // StratagemManager.stratagems: every registered definition (core + both armies' faction rows; Z1).
+        if (n === 'stratagems') return structuredClone(stratagemRegistry(run.ctx, run.state).stratagems);
+        throw new UnsupportedScript(`StratagemManager.${n}`);
+      },
       callMethod: (n, a) => {
         if (n === 'load_faction_stratagems_for_player') {
           const p = String(a[0]);
@@ -1457,6 +1472,20 @@ export class ScenarioRun {
         if (n === 'get_window_offers') return structuredClone(getWindowOffers(run.ctx, run.state, Number(a[0]), String(a[1]), (a[2] ?? {}) as Dict));
         if (n === 'get_all_window_offers') return structuredClone(getAllWindowOffers(run.ctx, run.state, Number(a[0]), String(a[1]), (a[2] ?? {}) as Dict));
         if (n === 'get_grenade_eligible_units') return structuredClone(grenadeEligibleUnits(run.ctx, run.state, Number(a[0])));
+        // Z1: preview_cp_cost(player, id, target="") (:108), get_stratagem_enemy_targets(id, friendly) (:3200),
+        // get_fire_overwatch_eligible_units(player, enemy, snapshot) (:4068), fire_overwatch_shooter_reason_11e(player,
+        // unit, board={}, cheap_only=false) (:4205), get_heroic_intervention_eligible_units_11e(player) (:4339),
+        // is_faction_stratagem / get_stratagem_owner (:829, :833).
+        if (n === 'preview_cp_cost') return previewCpCost(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '');
+        if (n === 'get_stratagem_enemy_targets') return structuredClone(stratagemEnemyTargets(run.ctx, run.state, String(a[0]), String(a[1])));
+        if (n === 'get_fire_overwatch_eligible_units') return structuredClone(getFireOverwatchEligibleUnits(run.ctx, (a[2] ?? run.state) as State, Number(a[0]), String(a[1])));
+        if (n === 'fire_overwatch_shooter_reason_11e') {
+          const board = (a[2] && typeof a[2] === 'object' && Object.keys(a[2] as Dict).length > 0 ? a[2] : run.state) as State;
+          return fireOverwatchShooterReason11e(run.ctx, board, run.ctx.stratagemRules as never, Number(a[0]), String(a[1]), a[3] === true);
+        }
+        if (n === 'get_heroic_intervention_eligible_units_11e') return structuredClone(heroicInterventionEligibleUnits11e(run.ctx, run.state, Number(a[0])));
+        if (n === 'is_faction_stratagem') return isFactionStratagem(String(a[0]));
+        if (n === 'get_stratagem_owner') return getStratagemOwner(run.state, String(a[0]));
         throw new UnsupportedScript(`StratagemManager.${n}()`);
       },
     };
