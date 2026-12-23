@@ -34,6 +34,13 @@ import * as orkEnh from '../../../src/codex/orks/enhancements.ts';
 import * as orkMove from '../../../src/codex/orks/stratagems/movement.ts';
 import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
+import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
+import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
+import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus } from '../../../src/codex/custodes/stratagems/shooting.ts';
+import { ignoresMovePenalties as custodesIgnoresMovePenalties } from '../../../src/codex/custodes/stratagems/movement.ts';
+import { meleeLethalHits as custodesMeleeLethalHits } from '../../../src/codex/custodes/stratagems/fight.ts';
+import { isReadied as custodesIsReadied } from '../../../src/codex/custodes/katah.ts';
+import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot } from '../../../src/effects/query.ts';
 import { UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 
@@ -266,6 +273,43 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
   };
 }
 
+/**
+ * CustodesCodex11e.gd as a script sees it (cus11e_c5_scen.gd codex() / load of the codex): its read queries over the
+ * ported groups (src/codex/custodes/stratagems), each the façade CustodesCodex11e.gd has, and its HIT_ / WOUND_ bits.
+ * `board` arguments (GameState.state) are the live state the env carries.
+ */
+const CUSTODES_CODEX_METHODS = ['modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties'];
+const CUSTODES_CODEX_CONSTANTS: { readonly [n: string]: number } = { HIT_REROLL_ONES: CustodesCodex.HIT_REROLL_ONES, HIT_PLUS_ONE: CustodesCodex.HIT_PLUS_ONE, HIT_MINUS_ONE: CustodesCodex.HIT_MINUS_ONE, WOUND_PLUS_ONE: CustodesCodex.WOUND_PLUS_ONE, WOUND_MINUS_ONE: CustodesCodex.WOUND_MINUS_ONE };
+function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
+  const env = () => ({ ctx: run.ctx, state: run.state as Dict });
+  const methods: { [m: string]: Fn } = {
+    // modify_ap(ap, attacker, target) -> GroupShooting.modify_ap (the attacker is unused there)
+    modify_ap: (ap: number, _attacker: Dict, target: Dict) => custodesModifyAp(env(), Math.trunc(Number(ap)), target),
+    hit_roll_effects: (attacker: Dict, target: Dict, melee: boolean) => CustodesCodex.hitRollEffects(env(), attacker, target, !!melee),
+    apply_hit_bits: (bits: number, attacker: Dict, target: Dict, melee: boolean, _board: Dict, ledger: unknown) => CustodesCodex.applyHitBits(env(), Math.trunc(Number(bits)), attacker, target, !!melee, ledger),
+    wound_roll_effects: (attacker: Dict, target: Dict, melee: boolean, st: number, t: number) => CustodesCodex.woundRollEffects(env(), attacker, target, !!melee, Math.trunc(Number(st)), Math.trunc(Number(t))),
+    apply_wound_bits: (bits: number, attacker: Dict, target: Dict, melee: boolean, st: number, t: number, ledger: unknown) => CustodesCodex.applyWoundBits(env(), Math.trunc(Number(bits)), attacker, target, !!melee, Math.trunc(Number(st)), Math.trunc(Number(t)), ledger),
+    bonus_attacks_per_model: (attacker: Dict, target: Dict, profile: Dict, torrent: boolean, melee: boolean) => CustodesCodex.bonusAttacksPerModel(env(), attacker, target, profile ?? {}, !!torrent, !!melee),
+    melee_lethal_hits: (attacker: Dict, target: Dict) => custodesMeleeLethalHits(run.state as Dict, attacker, target),
+    charge_roll_modifier: (u: Dict, base: number) => custodesChargeRollModifier(env(), u, Math.trunc(Number(base))),
+    ignores_bs_worsening: (attacker: Dict, melee: boolean) => custodesIgnoresBsWorsening(attacker, !!melee),
+    ranged_strength_bonus: (attacker: Dict, target: Dict, _board: Dict = {}) => custodesRangedStrengthBonus(run.state as Dict, attacker, target),
+    ignores_move_penalties: (u: Dict) => custodesIgnoresMovePenalties(run.state as Dict, u),
+  };
+  return {
+    __host: 'CustodesCodex11e.gd',
+    getMember: (n) => {
+      if (Object.prototype.hasOwnProperty.call(CUSTODES_CODEX_CONSTANTS, n)) return CUSTODES_CODEX_CONSTANTS[n];
+      throw new UnsupportedScript(`CustodesCodex11e.${n}`);
+    },
+    callMethod: (n, a) => {
+      const f = methods[n];
+      if (!f) throw new UnsupportedScript(`CustodesCodex11e.${n}() is not ported`);
+      return f(...a);
+    },
+  };
+}
+
 // cus11e_c5_scen.gd: setup(player, det, opts), place / to_reserves / weapon pickers, the panel's SHOOT.
 function cus11eC5(run: HelperRun): HostObject {
   const name = 'cus11e_c5_scen.gd';
@@ -301,8 +345,13 @@ function cus11eC5(run: HelperRun): HostObject {
     }
     return best;
   };
+  const codex = custodesCodexHost(run);
   return hostOf(name, {
     ...b,
+    // codex() = load("res://scripts/codex/custodes/CustodesCodex11e.gd"); hit_fx / wound_fx: its hit / wound roll effects on one batch.
+    codex: () => codex,
+    hit_fx: (attacker: string, target: string, melee: boolean) => codex.callMethod!('hit_roll_effects', [unit(attacker), unit(target), melee, run.state]),
+    wound_fx: (attacker: string, target: string, melee: boolean, st: number, t: number) => codex.callMethod!('wound_roll_effects', [unit(attacker), unit(target), melee, st, t]),
     // The Custodes player's detachment (stratagems reloaded), auto wound allocation, Trajann's Moment
     // Shackle spent unless opts.keep_shackle, the Custodes unreadied, opts.cp / opts.flags.
     setup: (player: number, det: string, opts: Dict = {}) => {
@@ -451,7 +500,7 @@ const UI_READS = ['log_count', 'frame', 'error_lines', 'dialog_by_script', 'show
 const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpec => ({ engine: new Set([...BASE_ENGINE, ...engine]), uiRead: new Set(UI_READS), make });
 
 export const HELPERS: { readonly [file: string]: HelperSpec } = {
-  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle']),
+  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx']),
   'sm11e_m3a_scen.gd': spec(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation']),
   'sm11e_m3b_scen.gd': spec(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window']),
   'sw11e_s3_scen.gd': spec(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others']),
@@ -460,6 +509,21 @@ export const HELPERS: { readonly [file: string]: HelperSpec } = {
 
 /** Codex scripts the setup scripts load for one static call (Y2 batch 3): path -> methods ported. */
 const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
+  // CustodesCodex11e.gd: its read queries (custodesCodexHost).
+  'res://scripts/codex/custodes/CustodesCodex11e.gd': { methods: new Set(CUSTODES_CODEX_METHODS), make: (run) => custodesCodexHost(run) },
+  // CustodesKatah.is_readied(unit_id): the unit (or its attached group) carries cus11e_readied.
+  'res://scripts/codex/custodes/CustodesKatah.gd': {
+    methods: new Set(['is_readied']),
+    make: (run) => hostOf('CustodesKatah.gd', { is_readied: (uid: string) => custodesIsReadied(run.state as Dict, String(uid)) }),
+  },
+  // EffectPrimitives.has_effect_advance_and_charge / _shoot(unit): the effect flags plus the codex grants (src/effects/query.ts).
+  'res://autoloads/EffectPrimitives.gd': {
+    methods: new Set(['has_effect_advance_and_charge', 'has_effect_advance_and_shoot']),
+    make: (run) => hostOf('EffectPrimitives.gd', {
+      has_effect_advance_and_charge: (u: Dict) => hasEffectAdvanceAndCharge(u, { ctx: run.ctx, state: run.state as Dict }),
+      has_effect_advance_and_shoot: (u: Dict) => hasEffectAdvanceAndShoot(u, { ctx: run.ctx, state: run.state as Dict }),
+    }),
+  },
   // OrkDetachments11e.apply_keyword_grants(player): Godot writes the BATTLELINE grants in place; here the diffs are applied.
   'res://scripts/codex/orks/OrkDetachments11e.gd': {
     methods: new Set(['apply_keyword_grants', 'advance_roll_override', 'ard_as_nails_roll_modifier', 'attack_ap_bonus', 'charge_reroll_source', 'hit_plus_one_source', 'hit_reroll_ones_source', 'melee_sustained_hits', 'strength_bonus']),

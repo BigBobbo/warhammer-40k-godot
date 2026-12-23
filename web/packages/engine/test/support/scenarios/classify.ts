@@ -147,7 +147,16 @@ const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: st
   'tree.root.get_node_or_null("ShootingPhaseSummaryDialog") != null': { map: 'phase_end_read', args: { dialog: 'shooting_summary', form: 'open' } },
 };
 
+/**
+ * StratagemDialog's Header label read (/root/StratagemDialog/Content/Header, StratagemDialog._window_header_text or the
+ * reactive mode's): `.text`, `.text.contains("…")` or `.text.to_lower().contains("…")`, from tree.root or main.get_tree().root,
+ * bare or after the helper preamble (`var main = …` / `var H = load(…)` unused) with `return`.
+ */
+const WINDOW_HEADER = /^(?:var main = tree\.current_scene\nvar H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\nreturn )?(?:main\.get_tree\(\)|tree)\.root\.get_node\("StratagemDialog\/Content\/Header"\)\.text(\.to_lower\(\))?(?:\.contains\("([^"\\]*)"\))?$/;
+
 export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
+  const wh = WINDOW_HEADER.exec(src);
+  if (wh) return { what: 'StratagemDialog Header text', map: 'window_header', args: { lower: wh[1] !== undefined, ...(wh[2] !== undefined ? { contains: wh[2] } : {}) } };
   const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
   // StratagemDialog Decline while the phase's decider is N (Main._on_window_stratagem_declined / the reactive decline).
   if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };

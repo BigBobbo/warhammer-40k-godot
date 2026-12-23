@@ -286,12 +286,12 @@ class Parser {
     return this.cmp();
   }
   cmp(): Expr {
-    let a = this.sum();
+    let a = this.bitor();
     for (;;) {
       const t = this.peek();
-      if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { this.next(); a = { k: 'bin', op: t.v, a, b: this.sum() }; continue; }
-      if (t.t === 'id' && t.v === 'in') { this.next(); a = { k: 'bin', op: 'in', a, b: this.sum() }; continue; }
-      if (t.t === 'id' && t.v === 'not' && this.peek(1).t === 'id' && this.peek(1).v === 'in') { this.next(); this.next(); a = { k: 'un', op: 'not', a: { k: 'bin', op: 'in', a, b: this.sum() } }; continue; }
+      if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { this.next(); a = { k: 'bin', op: t.v, a, b: this.bitor() }; continue; }
+      if (t.t === 'id' && t.v === 'in') { this.next(); a = { k: 'bin', op: 'in', a, b: this.bitor() }; continue; }
+      if (t.t === 'id' && t.v === 'not' && this.peek(1).t === 'id' && this.peek(1).v === 'in') { this.next(); this.next(); a = { k: 'un', op: 'not', a: { k: 'bin', op: 'in', a, b: this.bitor() } }; continue; }
       // `x is <builtin type>` (Y2): the Variant types a state dictionary holds; any other class (Window, Button, ...) stays outside the subset.
       if (t.t === 'id' && t.v === 'is') {
         const ty = this.peek(1);
@@ -300,6 +300,17 @@ class Parser {
       }
       return a;
     }
+  }
+  /** int `|` / `&` (GDScript: looser than + and -, tighter than the comparisons; & binds tighter than |). */
+  bitor(): Expr {
+    let a = this.bitand();
+    while (this.isOp('|')) { this.next(); a = { k: 'bin', op: '|', a, b: this.bitand() }; }
+    return a;
+  }
+  bitand(): Expr {
+    let a = this.sum();
+    while (this.isOp('&') && !this.isOp('&&')) { this.next(); a = { k: 'bin', op: '&', a, b: this.sum() }; }
+    return a;
   }
   sum(): Expr {
     let a = this.term();
@@ -696,6 +707,8 @@ export class Interpreter {
         if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
         if (typeof a === 'number' && typeof b === 'number') return a + b;
         throw new ScriptRuntimeError(`invalid operands for +: ${gdStr(a)}, ${gdStr(b)}`);
+      case '&': return Math.trunc(Number(a)) & Math.trunc(Number(b));
+      case '|': return Math.trunc(Number(a)) | Math.trunc(Number(b));
       case '-': return (a as number) - (b as number);
       case '*': return (a as number) * (b as number);
       case '/': return (a as number) / (b as number);
@@ -831,6 +844,16 @@ const BUILTINS: Record<string, unknown> = {
     return out;
   },
   Vector2: (x = 0, y = 0) => ({ x, y }),
+  // typeof(v) / TYPE_* (Variant.Type, Godot 4.4): the types a state value can hold.
+  typeof: (v: unknown) => (v === null || v === undefined ? 0 : typeof v === 'boolean' ? 1 : typeof v === 'number' ? (Number.isInteger(v) ? 2 : 3) : typeof v === 'string' ? 4 : Array.isArray(v) ? 28 : isDict(v) ? 27 : 24),
+  TYPE_NIL: 0,
+  TYPE_BOOL: 1,
+  TYPE_INT: 2,
+  TYPE_FLOAT: 3,
+  TYPE_STRING: 4,
+  TYPE_OBJECT: 24,
+  TYPE_DICTIONARY: 27,
+  TYPE_ARRAY: 28,
   print: () => null,
   push_warning: () => null,
   print_debug: () => null,

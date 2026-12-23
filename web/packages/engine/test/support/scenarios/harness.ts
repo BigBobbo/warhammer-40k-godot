@@ -24,6 +24,7 @@ import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
+import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/window-header.ts';
 import { grenadeEligibleUnits } from '../../../src/stratagems/core/shooting-command.ts';
 import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
@@ -306,6 +307,26 @@ export class ScenarioRun {
   private mappedOutcome(s: ScenarioStep, o: StepOutcome, value: unknown): StepOutcome {
     if (o.status !== 'pass' || !hasExpectation(s)) return o;
     return compare(s, value, `script[${String(s.act)}]`);
+  }
+
+  /**
+   * StratagemDialog's Header label (/root/StratagemDialog/Content/Header): while a stratagem window waits, Main shows it with
+   * the window's ctx (StratagemDialog._window_header_text = windowHeaderText); in the Shooting phase's legacy reactive mode,
+   * the reactive header named after the shooter. No dialog open: get_node errors in Godot (the step fails).
+   */
+  private windowHeaderRead(s: ScenarioStep): StepOutcome {
+    let text: string;
+    if (hasPendingStratagemWindow(this.state)) {
+      const w = getPendingStratagemWindow(this.state);
+      text = windowHeaderText(this.state, String(w.window_id ?? ''), (w.ctx ?? {}) as Dict);
+    } else if (Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true) {
+      text = reactiveHeaderText(this.state, String((new ShootingPhase(this.ctx, this.state, null).L as Dict).active_shooter_id ?? ''));
+    } else {
+      return { status: 'fail', error: 'StratagemDialog/Content/Header: no stratagem window is open (get_node: node not found)' };
+    }
+    let value: unknown = s.lower ? text.toLowerCase() : text;
+    if (s.contains !== undefined) value = String(value).includes(String(s.contains));
+    return this.mappedOutcome(s, { status: 'pass' }, value);
   }
 
   /** StratagemDialog Decline (Main._on_window_stratagem_declined, or ShootingController's in the reactive mode). */
@@ -1278,6 +1299,8 @@ export class ScenarioRun {
           return { status: 'pass' };
         case 'decline_pending_window':
           return this.declineDialog(s);
+        case 'window_header':
+          return this.windowHeaderRead(s);
         case 'end_pile_in':
           return this.endFightStep('pile_in', !!s.optional);
         case 'end_consolidation':
