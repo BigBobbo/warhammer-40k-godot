@@ -3,8 +3,10 @@
 // what-if opens on the table as it stands (the start of this turn), and three options are compared: the AI
 // baseline, "Straight to movement" (the Command phase ended at once) and a 4" board move, N play-outs each,
 // the AI playing both seats in Web Workers. Checks: the start (round, side), the default horizon (Round N,
-// fastest), every play-out valid, a comparison verdict per option, no page errors; closing it returns to the
-// table. Screenshots: calc_whatif_1_open.png, calc_whatif_2_compare.png.
+// fastest), every play-out valid, a comparison verdict per option; "Play this branch" on the board move opens the
+// game app (new tab) at that exact state (hot-seat; the Room's state hash = the branch's with both seats HUMAN, no
+// action taken); no page errors; closing it returns to the table. Screenshots: calc_whatif_1_open.png,
+// calc_whatif_2_compare.png, calc_whatif_3_game_start.png, calc_whatif_4_game_playing.png.
 //
 // Run: cd web && npm run test:e2e:calc:whatif   [--n 40]  (screenshots to $CALC_SHOTS, default web/test-results/screenshots)
 import { mkdtempSync, readFileSync } from 'fs';
@@ -139,6 +141,42 @@ try {
   // the options and the comparison in view (the sheet scrolls, its bar stays on top)
   await page.evaluate(() => { const el = document.getElementById('calc-whatif'), o = document.querySelector('#calc-whatif #whatif-options'); el.scrollTop = Math.max(0, o.getBoundingClientRect().top + el.scrollTop - 70); });
   await shot('calc_whatif_2_compare.png');
+
+  // --- Play this branch -> the game app opens at that exact state (core/handoff.ts; Y1's midGame start)
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    window.__handoff = null;
+    Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('w40k_whatif_handoff_')) window.__handoff = v; return set.call(this, k, v); };
+  });
+  const branchId = rows[2].id;
+  const [game] = await Promise.all([ctx.waitForEvent('page'), page.click(`[data-wi="play"][data-id="${branchId}"]`)]);
+  const handed = JSON.parse(await page.evaluate(() => window.__handoff));
+  const gerrs = [];
+  game.on('pageerror', e => gerrs.push(String(e)));
+  game.on('console', m => { if (m.type() === 'error') gerrs.push(m.text()); });
+  await game.waitForSelector('#whatif-where', { timeout: 60000 });
+  const { computeStateHash } = await import('@w40k/engine/state');
+  check('the record the what-if handed over: v1, its stateHash is the state\'s hash', handed?.v === 1 && String(computeStateHash(handed.state)) === handed.stateHash, JSON.stringify({ v: handed?.v, hash: handed?.stateHash }));
+  check('"Play this branch" opens the game app on the branch (the hash cleared, the record used up)', /\/game\/$/.test(new URL(game.url()).pathname) && !new URL(game.url()).hash && (await game.getAttribute('#whatif-where', 'data-hash')) === handed.stateHash && (await game.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('w40k_whatif_handoff_')).length)) === 0, `${game.url()} ${await game.textContent('#whatif-where')}`);
+  console.log(`  game: ${(await game.textContent('#whatif-label')).trim()} | ${(await game.textContent('#whatif-where')).trim()}`);
+  await game.setViewportSize({ width: 1280, height: 900 });
+  await game.screenshot({ path: join(SHOTS, 'calc_whatif_3_game_start.png') });
+  check('hot-seat (the default): no "You play" row; versus the AI: it shows', !(await game.isVisible('#whatif-you-row')) && await (async () => { await game.selectOption('#whatif-mode', 'vs_ai'); const v = await game.isVisible('#whatif-you-row'); await game.selectOption('#whatif-mode', 'hotseat'); return v; })());
+  await game.selectOption('#whatif-mode', 'hotseat');
+  await game.click('#btn-whatif-start');
+  await game.waitForFunction(() => !!window.__game?.play?.local?.room?.state, null, { timeout: 120000 });
+  const room = await game.evaluate(() => { const r = window.__game.play.local.room; return { state: r.state, log: (r.log ?? []).length }; });
+  // the game's seats: hot-seat = both HUMAN in meta.game_config (withSeats), everything else as handed over
+  const expected = structuredClone(handed.state);
+  expected.meta.game_config = { ...(expected.meta.game_config ?? {}), player1_type: 'HUMAN', player2_type: 'HUMAN' };
+  const gameHash = String(computeStateHash(room.state)), expHash = String(computeStateHash(expected));
+  check(`the game starts at that exact state: Room hash ${gameHash} = the branch's (seats HUMAN) ${expHash}, no action taken (log ${room.log})`, gameHash === expHash && room.log === 0);
+  const strip = { ...room.state.meta, game_config: undefined }, strip2 = { ...handed.state.meta, game_config: undefined };
+  check('the same round, player and phase as the branch', JSON.stringify([strip.battle_round, strip.active_player, strip.phase]) === JSON.stringify([strip2.battle_round, strip2.active_player, strip2.phase]), JSON.stringify([strip.battle_round, strip.active_player, strip.phase]));
+  await game.waitForTimeout(1500);
+  await game.screenshot({ path: join(SHOTS, 'calc_whatif_4_game_playing.png') });
+  check('no page errors in the game', gerrs.length === 0, gerrs.join(' | '));
+  await game.close();
 
   // --- close: back to the table
   await page.click('#calc-whatif-close');

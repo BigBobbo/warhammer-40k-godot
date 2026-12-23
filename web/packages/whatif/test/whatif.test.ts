@@ -223,3 +223,17 @@ test('a saved session keeps a horizon the user picked; one saved before the defa
   assert.equal(applyDefaultHorizon(loadSession(storage)!, DEFAULT_HORIZON).run.untilRound, 3);
   assert.equal(applyDefaultHorizon(loadSession(storage)!, null).run.untilRound, 3, 'a chosen horizon beats any mount default');
 });
+
+test('handoff (Play this branch -> game app): one record under w40k_whatif_handoff_<key>, the game URL, the state hash', async () => {
+  const { writeHandoff, handoffKey, HANDOFF_PREFIX } = await import('../src/handoff.ts');
+  const { computeStateHash } = await import('@w40k/engine/state');
+  const store = new Map<string, string>();
+  const st = miniState();
+  const r = writeHandoff({ setItem: (k, v) => void store.set(k, v) }, st, 'opt · start', { key: 'abcd1234', now: 7 });
+  assert.equal(r.url, '/game/#whatif=abcd1234');
+  assert.equal(r.stateHash, String(computeStateHash(st)));
+  const rec = JSON.parse(store.get(`${HANDOFF_PREFIX}abcd1234`)!);
+  assert.deepEqual({ v: rec.v, label: rec.label, stateHash: rec.stateHash, createdAt: rec.createdAt }, { v: 1, label: 'opt · start', stateHash: r.stateHash, createdAt: 7 });
+  assert.equal(String(computeStateHash(rec.state)), r.stateHash, 'the stored state hashes the same after JSON');
+  assert.match(handoffKey(), /^[a-z2-9]{12}$/);
+});

@@ -19,7 +19,8 @@
     "./files": "./src/files.ts",
     "./calc-embed": "./src/calc-embed.ts",
     "./w40k-scenario": "./src/w40k-scenario.ts",
-    "./whatif-sim": "./src/whatif-sim.ts"
+    "./whatif-sim": "./src/whatif-sim.ts",
+    "./handoff": "./src/handoff.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

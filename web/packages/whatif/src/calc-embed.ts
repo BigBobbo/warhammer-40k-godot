@@ -14,6 +14,7 @@ import { calcTableSource } from './calc-table.ts';
 import type { CalcLiveTable, CalcTableDeps } from './calc-table.ts';
 import { createScenario } from './w40k-scenario.ts';
 import { BUNDLED, bundledFetch, bundledJson } from './engine-data-bundled.ts';
+import { writeHandoff } from './handoff.ts';
 
 /** The engine data: the bundled JSON chunks (engine-data-bundled.ts), named by URL for the worker. */
 export const ENGINE_DATA_URLS = BUNDLED;
@@ -28,7 +29,7 @@ export interface CalcWhatIfOptions {
   workers?: number;
   /** Session persistence (default none: the table changes as the game goes on). */
   storage?: MountOptions['storage'];
-  /** "Play this branch" (default: download the state as JSON). */
+  /** "Play this branch" (default: open the game app at that state, handoff.ts). */
   onPlayBranch?: MountOptions['onPlayBranch'];
   /** Warm the pool at page idle (default true). */
   warmUp?: boolean;
@@ -47,6 +48,28 @@ const calcDeps = (): Promise<CalcTableDeps> =>
     layouts: new TerrainLayouts(l as never),
   })));
 
+/**
+ * "Play this branch": hand the state after the option to the game app (handoff.ts) in a new tab. If the record
+ * cannot be written (storage full), the state is downloaded as JSON instead, as the what-if does by default.
+ */
+export function playInGame(startLabel: string, open: (url: string) => unknown = (u) => window.open(u, '_blank')): NonNullable<MountOptions['onPlayBranch']> {
+  return (state, option) => {
+    const label = `${option.label ?? option.id} · ${startLabel}`;
+    try {
+      const { url, stateHash } = writeHandoff(localStorage, state, label);
+      console.log(`[whatif] play this branch: "${label}" -> ${url} (hash ${stateHash})`);
+      open(url);
+    } catch (e) {
+      console.warn(`[whatif] play this branch: could not hand over (${e instanceof Error ? e.message : String(e)}); downloading the state instead`);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+      a.download = `whatif-${option.id}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+  };
+}
+
 /** Mount the what-if on `el` with the calc's live table as its start. */
 export async function mountCalcWhatIf(el: HTMLElement, o: CalcWhatIfOptions): Promise<CalcWhatIf> {
   const [d, scenario] = await Promise.all([calcDeps(), createScenario({ policy: 'legal', dataUrl: ENGINE_DATA_URLS }, bundledFetch)]);
@@ -60,7 +83,7 @@ export async function mountCalcWhatIf(el: HTMLElement, o: CalcWhatIfOptions): Pr
     storage: o.storage ?? null,
     calcDeps,
     policies: [{ id: 'ai', label: 'AI (both seats)', spec: null }],
-    onPlayBranch: o.onPlayBranch,
+    onPlayBranch: o.onPlayBranch ?? playInGame(o.label),
     warmUp: o.warmUp,
   });
   console.log(`[whatif] mounted on the calc live table "${o.label}" (${warnings.length} warning(s))`);

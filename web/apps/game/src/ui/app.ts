@@ -12,6 +12,9 @@ import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resuma
 import type { OnlineGame } from '../core/lobby.ts';
 import { RELEASES, armyList, armyText, loadTables } from './data.ts';
 import { PlayScreen } from './play.ts';
+import { PHASE_NAMES } from '@w40k/engine/state';
+import { branchWhere, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
+import type { WhatIfHandoff } from '../core/handoff.ts';
 import type { GameConfig } from './play.ts';
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -49,8 +52,69 @@ export class App {
   async start(): Promise<void> {
     // an invite link opened while the app is already open is a same-document navigation
     window.addEventListener('hashchange', () => void this.fromInvite());
+    window.addEventListener('hashchange', () => void this.fromWhatIf());
     if (await this.fromInvite()) return;
+    if (this.fromWhatIf()) return;
     this.menu();
+  }
+
+  /**
+   * The page's #whatif=<key> (the what-if's "Play this branch", core/handoff.ts): take the one-time record (it is
+   * deleted), clear the hash so a reload does not take it again, and offer to play the branch.
+   */
+  private fromWhatIf(): boolean {
+    const key = parseWhatIfHash(location.hash);
+    if (key === null) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (this.play !== null) return true; // already in a game: ignore
+    const r = takeHandoff(localStorage, key);
+    if (!r.ok) {
+      this.log(`what-if branch ${key}: ${r.error}`);
+      this.screen('whatif-start', `<h2>Play this branch</h2><p id="whatif-error" class="problem">${esc(r.error)}</p><button id="btn-back">Main menu</button>`);
+      document.getElementById('btn-back')?.addEventListener('click', () => this.menu());
+      return true;
+    }
+    this.log(`what-if branch ${key}: "${r.rec.label}" at ${branchWhere(r.rec.state, PHASE_NAMES)} (hash ${r.rec.stateHash})`);
+    this.whatIfScreen(r.rec);
+    return true;
+  }
+
+  /** "Play this branch": where it starts, hot-seat or versus the AI (which seat), Start. */
+  private whatIfScreen(rec: WhatIfHandoff): void {
+    const active = Number((rec.state.meta as { active_player?: unknown } | undefined)?.active_player) === 2 ? 2 : 1;
+    this.screen('whatif-start', `<h2>Play this branch</h2>
+      <p id="whatif-label"><b>${esc(rec.label)}</b></p>
+      <p id="whatif-where" data-hash="${esc(rec.stateHash)}">Starts at ${esc(branchWhere(rec.state, PHASE_NAMES))}, exactly as the what-if left it.</p>
+      <form id="whatif-form" onsubmit="return false">
+        <label>Mode <select id="whatif-mode"><option value="hotseat">${esc(MODE_LABELS.hotseat)}</option><option value="vs_ai">${esc(MODE_LABELS.vs_ai)}</option></select></label>
+        <label id="whatif-you-row" style="display:none">You play <select id="whatif-you"><option value="1"${active === 1 ? ' selected' : ''}>Player 1</option><option value="2"${active === 2 ? ' selected' : ''}>Player 2</option></select></label>
+        <div class="row"><button id="btn-back" type="button">Main menu</button><button id="btn-whatif-start" class="primary" type="button">Start</button></div>
+        <p id="whatif-problem" class="problem"></p>
+      </form>`);
+    const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+    // (the form's label CSS sets display, so `hidden` would not hide the row)
+    $('whatif-mode').addEventListener('change', () => { (document.getElementById('whatif-you-row') as HTMLElement).style.display = $('whatif-mode').value === 'vs_ai' ? '' : 'none'; });
+    $('btn-back').addEventListener('click', () => this.menu());
+    $('btn-whatif-start').addEventListener('click', async () => {
+      ($('btn-whatif-start') as unknown as HTMLButtonElement).disabled = true;
+      try {
+        await this.getTables();
+        const mode = $('whatif-mode').value === 'vs_ai' ? 'vs_ai' : 'hotseat';
+        const ai = mode === 'vs_ai' ? ((3 - Number($('whatif-you').value)) as 1 | 2) : null;
+        // the dice of the game go on from the room's own seed (a played branch rolls its own; Y1)
+        const seed = Math.floor(Math.random() * 1e9);
+        const cfg: GameConfig = { mode, label: `What-if: ${rec.label}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+        const roomId = `g-${randomToken(9)}`;
+        this.play = new PlayScreen(this.deps(), cfg, roomId);
+        this.log(`what-if branch: start ${mode}${ai ? ` (AI player ${ai})` : ''}, seed ${seed}`);
+        await this.play.startNew(withSeats(rec.state, ai), undefined, { midGame: true });
+      } catch (e) {
+        this.log(`what-if branch failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+        const p = document.getElementById('whatif-problem');
+        if (p) p.textContent = `Could not start: ${String(e)}`;
+        ($('btn-whatif-start') as unknown as HTMLButtonElement).disabled = false;
+      }
+    });
   }
 
   /** The page's #join=… invite, if any: join it (the hash is cleared so a reload does not re-join). */
