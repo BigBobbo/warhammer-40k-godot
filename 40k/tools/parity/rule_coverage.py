@@ -158,7 +158,7 @@ def main():
             es = d.get("enhancement_ids") or []
             if es:
                 w("")
-                w("Enhancements (units carrying one in the recordings): " + ", ".join("%s %d" % (enh.get(e, {}).get("name", e), enh_units.get(enh.get(e, {}).get("name", e), 0)) for e in es))
+                w("Enhancements (40kdc id: units carrying it in the recordings): " + ", ".join("%s (`%s`): %d" % (enh.get(e, {}).get("name", e), e, enh_units.get(enh.get(e, {}).get("name", e), 0)) for e in es))
     w("")
     w("## Core stratagems")
     w("")
