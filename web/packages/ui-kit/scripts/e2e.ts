@@ -308,7 +308,13 @@ try {
     // charge_hi: answer heroic intervention with the first unit.
     await page.goto(`${url}#charge_hi`);
     await page.waitForFunction('window.__ukReady === true');
-    await page.locator('.uk-hud-prompt [data-uk-action]').first().click();
+    // Examine Board (ReactiveDecisionUI): the window folds to its way-back bar; Back returns to the decision.
+    await page.locator('.uk-hud-prompt input[data-uk-examine]').check();
+    check((await page.locator('.uk-hud-prompt .uk-examine-bar').isVisible()) && !(await page.locator('.uk-hud-prompt .uk-prompt').isVisible()) && (await page.locator('.uk-hud.uk-examining').count()) === 1, `${vp.name} Examine Board: the window folds to "Back to the Heroic Intervention decision"`);
+    await shot('charge_hi-examine');
+    await page.locator('.uk-hud-prompt [data-uk-examine-back]').click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt').isVisible()) && (await page.locator('.uk-hud.uk-examining').count()) === 0, `${vp.name} Examine Board: Back shows the decision again`);
+    await page.locator('.uk-hud-prompt .uk-prompt [data-uk-action]').first().click();
     st = await status();
     check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} heroic intervention used (${st.text})`);
     await shot('charge_hi-answered');

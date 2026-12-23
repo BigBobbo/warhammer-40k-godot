@@ -55,6 +55,8 @@ export interface UiEvents {
   onBoardMove?(move: import('./forms.ts').BoardMove | null): void;
   /** The Game Log's note box (GameLogPanel.note_submitted): the trimmed text; the host adds log.ts noteEntry() (and sends it to the peer). */
   onNote?(text: string): void;
+  /** "Examine Board" on a reactive window (ReactiveDecisionUI): the window is folded to its "Back to the … decision" bar; the host keeps board clicks blocked (looking is not acting). */
+  onExamine?(on: boolean, decision: string | null): void;
 }
 
 export interface Panel {

@@ -12,6 +12,7 @@
     "Fight: the attack form sends the desktop game's single assign-confirm-roll answer, so a fight no longer gets stuck; weapons with several profiles start on one",
     "Game Log: a used stratagem now reads like the desktop game (\"Used IN AURAMITE CLAD (1 CP) on Witchseeker Squad Alpha\") instead of the action name",
     "End Phase button: asks the desktop game's question first — \"End Movement Phase?\" with what you give up, the Shooting Phase Summary (kills per target), the Deployment Summary, the Battle-shock warning, \"Pass?\" for units unable to fight, and \"Confirm your charge move first\" when a passed charge hasn't moved yet",
-    "Game Log: a Filter button with the desktop game's chips (Phase, Move, Shoot, Fight, Charge, Overwatch, VP, Info, Abilities, Notes, AI; Abilities off by default) and an \"Add a note to the log…\" box (\"P1 note: …\")"
+    "Game Log: a Filter button with the desktop game's chips (Phase, Move, Shoot, Fight, Charge, Overwatch, VP, Info, Abilities, Notes, AI; Abilities off by default) and an \"Add a note to the log…\" box (\"P1 note: …\")",
+    "Reactive windows (stratagems, Heroic Intervention, Counter-Offensive, Rapid Ingress): a \"🔍 Examine Board\" toggle folds the window to a \"Back to the … decision\" bar so you can look at the board first; Escape or the bar brings it back, and nothing is declined while you look"
   ]
 }

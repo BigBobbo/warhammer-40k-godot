@@ -623,6 +623,22 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
     .join('');
 }
 
+/**
+ * ReactiveDecisionUI.add_examine_toggle's decision label for the windows that carry the "Examine Board"
+ * toggle (StratagemDialog.gd:295 / :383, HeroicInterventionDialog.gd:198, FireOverwatchDialog.gd:142,
+ * CounterOffensiveDialog.gd:145, RapidIngressDialog.gd:182), else null.
+ */
+export function examineLabel(req: DecisionRequest): string | null {
+  switch (req.dialog) {
+    case 'StratagemDialog': return req.key.startsWith('reactive:') ? 'Reactive Stratagem' : 'Stratagem';
+    case 'HeroicInterventionDialog': return 'Heroic Intervention';
+    case 'FireOverwatchDialog': return 'Fire Overwatch';
+    case 'CounterOffensiveDialog': return 'Counter-Offensive';
+    case 'RapidIngressDialog': return req.variant === 'board' ? null : 'Rapid Ingress'; // the set-up is on the board already
+    default: return null;
+  }
+}
+
 export function promptHtml(req: DecisionRequest | null, viewer: number): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] }; then: { [i: number]: readonly Action[] } } {
   const acts = new ActionList();
   const hl: { [k: string]: readonly string[] } = {};
@@ -664,8 +680,15 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
-  const html = `<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
-<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${decline}</div>`;
+  // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
+  // bar shown instead of the window while the player looks (mountPrompt toggles it; board clicks stay the host's to block).
+  const ex = theirs ? null : examineLabel(req);
+  const examine = ex === null
+    ? ''
+    : `<div class="uk-examine"><label class="uk-check uk-examine-toggle" title="Hide this window and look at the battlefield — pan and zoom freely. Nothing is decided while you look; toggle it back off (or press Escape) to return to this decision."><input type="checkbox" data-uk-examine> 🔍  Examine Board</label><div class="uk-tiny uk-muted">Look around the board before you choose — this window comes straight back.</div><div class="uk-tiny uk-window-hint">This window waits for you — nothing is declined automatically.</div></div>`;
+  const bar = ex === null ? '' : `<div class="uk-examine-bar" role="status"><span>Examining the board — your ${esc(ex)} decision is on hold</span> <button type="button" class="uk-btn uk-primary" data-uk-examine-back>◀  Back to the ${esc(ex)} decision</button></div>`;
+  const html = `${bar}<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
+<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${examine}${decline}</div>`;
   return { html, actions: acts.list, highlight: hl, then: acts.then };
 }
 
@@ -674,7 +697,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
  * the state). The multi / assign variants build their answer with the
  * request's submit() and hand it to onAction.
  */
-export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null } {
+export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null, opts: { /** carry Examine Board over a re-mount: on again (no event) if the request is still this one */ examineKey?: string | null } = {}): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null; /** Examine Board is on */ examining(): boolean; /** the request it is on for */ examineKey(): string | null } {
   let current: DecisionRequest | null = null;
   let active: BoardMove | null = null;
   let draft: BoardDraft | null = null;
@@ -708,7 +731,30 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     events.onBoardMove?.(m);
     status(null);
   };
+  // Examine Board (ReactiveDecisionUI.set_examining): kept while the same request is up; a new request ends it.
+  let examining: string | null = null;
+  const setExamining = (on: boolean): void => {
+    const key = on && current !== null ? current.key : null;
+    if (key === examining) return;
+    examining = key;
+    p.el.classList.toggle('uk-examining', key !== null);
+    const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
+    if (box) box.checked = key !== null;
+    events.onExamine?.(key !== null, current !== null ? examineLabel(current) : null);
+  };
+  p.el.addEventListener('change', (e) => {
+    const box = (e.target as HTMLElement | null)?.closest?.('input[data-uk-examine]') as HTMLInputElement | null;
+    if (box !== null) setExamining(box.checked);
+  });
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && examining !== null) setExamining(false);
+  };
+  p.el.ownerDocument.addEventListener('keydown', onKey as EventListener);
   p.el.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement | null)?.closest?.('[data-uk-examine-back]')) {
+      setExamining(false);
+      return;
+    }
     const bb = (e.target as HTMLElement | null)?.closest?.('[data-uk-board]') as HTMLElement | null;
     if (bb !== null && current !== null) {
       activate(current.options[Number(bb.getAttribute('data-uk-board'))]?.board ?? null);
@@ -746,6 +792,12 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
   });
   p.el.hidden = current === null;
+  if (opts.examineKey != null && (current as DecisionRequest | null)?.key === opts.examineKey) {
+    examining = opts.examineKey;
+    p.el.classList.add('uk-examining');
+    const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
+    if (box) box.checked = true;
+  }
   // One board move: it is active from the start (the board can begin dragging at once).
   const boards = (current as DecisionRequest | null)?.options.filter((o) => o.board) ?? [];
   if (boards.length === 1 && current !== null && (current as DecisionRequest).player === model.viewer) activate(boards[0].board!);
@@ -755,11 +807,20 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       p.update(m);
       p.el.hidden = current === null;
       status(draft && active ? active.validate(draft) : null);
+      // The re-render reset the toggle: keep looking at the same request, stop for a new one.
+      if (examining !== null && current?.key === examining) {
+        const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
+        if (box) box.checked = true;
+      } else if (examining !== null) setExamining(false);
     },
     destroy() {
       if (active !== null) events.onBoardMove?.(null);
+      if (examining !== null) events.onExamine?.(false, null);
+      p.el.ownerDocument.removeEventListener('keydown', onKey as EventListener);
       p.destroy();
     },
+    examining: () => examining !== null,
+    examineKey: () => examining,
     request: () => current,
     boardMove: () => active,
     setDraft(d) {

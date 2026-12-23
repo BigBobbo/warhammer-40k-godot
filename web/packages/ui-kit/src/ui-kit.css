@@ -298,3 +298,12 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Godot's status label under a pick / assign (missions.ts: Relic setup count, Guards duplicates). */
 [data-uk-problem] { color: var(--uk-warn); min-height: 1em; }
 .uk-assign-section th { text-align: left; color: var(--uk-accent, #d4a94f); font-size: 0.85em; letter-spacing: 0.04em; padding-top: 10px; }
+
+/* Examine Board (ReactiveDecisionUI): the window folds to its way-back bar while the player looks at the board */
+.uk-examine { margin: 8px 0 4px; text-align: center; }
+.uk-examine-toggle { font-size: 15px; color: #ffd933; cursor: pointer; justify-content: center; }
+.uk-window-hint { color: #ffd933; margin-top: 2px; }
+.uk-examine-bar { display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--uk-accent); border-radius: 6px; background: var(--uk-panel); }
+.uk-examining .uk-examine-bar { display: flex; }
+.uk-examining .uk-prompt { display: none; }
+.uk-hud-prompt > .uk-panel.uk-examining { max-height: none; overflow: visible; padding: 0; border: 0; background: none; box-shadow: none; }

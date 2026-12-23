@@ -87,6 +87,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   // Prompt answers: a host-side cancel (__UI_CANCEL__) closes the prompt; a prompt raised from the state (the
   // drawn-missions review's Continue) stays dismissed until its key changes.
   const dismissed = new Set<string>();
+  let remounting = false;
   // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
   const skip = new Set<string>(opts.skipDialogs ?? []);
   const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog)) ?? null;
@@ -98,6 +99,13 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
         if (key !== undefined) dismissed.add(key);
         hud.prompt(null);
       } else events.onAction?.(a);
+    },
+    // Examine Board: the HUD root carries uk-examining while the player looks (the host's board can key off it).
+    // The prompt is re-mounted on every update: that is not the player leaving the look (hud.prompt carries it over).
+    onExamine(on, decision) {
+      if (remounting) return;
+      root.classList.toggle('uk-examining', on);
+      events.onExamine?.(on, decision);
     },
   };
   // The army strip lives in the left column on desktop and in the sheet on
@@ -142,9 +150,17 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     },
     prompt(req) {
       promptReq = req;
+      const was = panels.prompt.examineKey();
+      remounting = true;
       panels.prompt.destroy();
       const pick = req ?? pickPrompt(current);
-      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick);
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was });
+      remounting = false;
+      // A new request ends the look (Godot: stop_examining on every resolution path).
+      if (was !== null && !panels.prompt.examining()) {
+        root.classList.remove('uk-examining');
+        events.onExamine?.(false, null);
+      }
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },
     setDraft: (d) => panels.prompt.setDraft(d),
