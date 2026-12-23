@@ -579,6 +579,10 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     }
   }
   if (await clickSel(page, btn(unit))) return { done: true, what: `${type}${unit ? ` ${unit}` : ''}` };
+  // the AI's CONTINUE_SEQUENCE in a staged hit / wound pause (sequential_staged, hits_pending / wounds_pending): a human's
+  // screen offers only the dock's own step there, "Roll to Wound ▶" / "Continue to Saving Throws ▶" (Godot, Y4-16), so the
+  // human takes that (g68 R3 seq 108; the AI's action resolves the weapon without the pause, which no human control does)
+  if (type === 'CONTINUE_SEQUENCE' && (await clickSel(page, '#shoot-stage #shoot-stage-continue'))) return { done: true, what: 'staged dock step (for the AI\'s CONTINUE_SEQUENCE)' };
   if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
   // the policy ends the phase while this seat's stratagem window is still open (g68 R2 seq 79: END_FIGHT over P1's
   // phase_end SUPERHUMAN FOCUS window): ending it passes on the window, which the board asks first — Decline, then the END

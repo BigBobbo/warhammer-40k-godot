@@ -176,6 +176,9 @@ function dumpRoom(name: string, back: number): void {
     bundle: BUNDLE, root: ROOT, human: H, entryAction: k, rng0, inActionSeed: IN_ACTION.seed, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + 1,
     before: { seq: upto, hashes: at?.hashes ?? null, rebuiltHashesMatch: hashOk, rng: at?.rng ?? rng0, state: st },
     results: log.filter((r) => r.seq > upto).map((r) => ({ seq: r.seq, by: r.by, action: r.action, rng: r.rng ?? null, message: r.result?.message ?? null, hashes: r.hashes })),
+    // the room's open decisions and the seat it waits on, now (= at `before` when back is 0)
+    openDecisions: room.openDecisions(),
+    waitingOn: room.waitingOn(),
   };
   const file = join(out, `${name}.json.gz`);
   writeFileSync(file, gzipSync(JSON.stringify(dump)));
@@ -444,6 +447,8 @@ try {
             act.gaps.set(kind, `${r.gap} — repro: --bundle ${BUNDLE} --root ${ROOT} --human ${H} --active, seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}; AI action ${JSON.stringify({ ...a0, _ai_assignment: undefined, _ai_model_destinations: undefined }).slice(0, 300)}`);
             say(`board gap: ${act.gaps.get(kind)}`);
             await shot(`gap-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}`, [H]);
+            // the state the board was shown (the room's at seq0, rebuilt and hash-checked), with the open decisions
+            dumpRoom(`gap-${ROOT}-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}-seq${seq0}`, 0);
           }
         }
         if (r.done) {
