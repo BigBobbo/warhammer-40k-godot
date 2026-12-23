@@ -25,7 +25,7 @@ assumptions:
 | `test_custodes_codex_fight.gd` | 155/0 | `custodes-fight-godot-ports` + ai `custodes-fight-ai-godot-port` |
 
 - **G-FIGHT** (new): `40k/tools/parity/export_fight_goldens.gd` → `test/fixtures/godot-fight-goldens.json.gz`
-  (exported from the clean commit fa1cf2df) → `test/fight-godot-goldens.test.ts`.
+  (exported from the clean commit 2c422e20) → `test/fight-godot-goldens.test.ts`.
   - Godot's real FightPhase is entered through PhaseManager on the Orks / Custodes saves.
   - Each case plays every action to the end of the phase. A digest (models, flags, CP, window + offers,
     members, dice, RNG counter) is compared after each action.
@@ -131,7 +131,7 @@ devastating 19, twin 26, lance 14, anti 11).
 
 | kind | count | ids | status |
 |---|---|---|---|
-| Engine | 3 | E-1, E-2, E-3 | E-1 and E-3 fixed with Godot oracles; E-2 proven and patched, but held until the board / ui-kit send the choice |
+| Engine | 3 | E-1, E-2, E-3 | all fixed, each with a Godot oracle (E-2 landed with the board / ui-kit fixes) |
 | UI → Z2 | 1 | UI-1 | the engine entry point added; Z2 told |
 | AI → AI2 | 2 | AI-1, AI-2 | AI-1 kept as GODOT DEFECT AI2-F3; AI-2 ported (AI2) |
 | Test-only | 0 | T-1, T-2 | closed by G-FIGHT |
@@ -145,21 +145,14 @@ devastating 19, twin 26, lance 14, anti 11).
 
   Oracles: `fight-staged-flow` (port) and G-FIGHT `apply_melee_saves_summary_command_reroll`
   (Godot's own summary).
-- **E-2** (held) `engine/windows/queue.ts` validateWindowAction accepts a USE_WINDOW_STRATAGEM
-  without `context` when the target needs a secondary (unit / objective) choice.
-  - Godot (`BasePhase._validate_window_action`, BasePhase.gd:835-875) reads
-    `action.get("context", {})`, so the missing context is an empty dict and the use is refused with
-    "<name> needs a <kind> choice".
-  - Proven against Godot with the first G-FIGHT export (e9fb0302): FLYIN' HEADBUTT and VICTORY
-    BEFORE DEATH were refused without the choice.
-  - The one-line patch (`const actx = hasOwn(action, 'context') ? action.context : {}`) passes G-FIGHT.
-    It also turns two other sessions' tests red, and both are real UI gaps that Godot would refuse:
-    - board `flows.test.ts:157`, whose `F.useWindowAction` sends no `context.secondary_id`;
-    - ui-kit `ui-kit.test.ts` "movement_window: … Fire Overwatch", whose generic prompt expands
-      secondary choices only for codex cards, while FIRE OVERWATCH carries one
-      (StratagemManager.gd:4300, kind "unit").
-  - Held so wave 8 stays green; it lands together with the Z2 / ui-kit fixes. Patch:
-    `git show e9fb0302 -- web/packages/engine/src/engine/windows/queue.ts`.
+- **E-2** landed (2c422e20). `engine/windows/queue.ts` validateWindowAction treats a missing
+  `context` as an empty dict, like Godot's `action.get("context", {})` (BasePhase.gd:835-875). A
+  USE whose target has a secondary choice is refused without `context.secondary_id`:
+  "<name> needs a <kind> choice".
+  - Oracle: G-FIGHT `flyin_headbutt` / `victory_before_death`. Godot refuses the try without the
+    choice and accepts the one with it.
+  - Landed with the UI sides that send the choice: ui-kit Y5 ad243fc4 (in 6d5d55a0) and board Z2
+    ea004914 (in 44d20fcd). Z2's bare-USE refusal assertion is in board flows.test.ts.
 - **E-3** SWEEPING_ADVANCE / ACROBATIC_ESCAPE stored the movement's doubles. Godot builds a
   `Vector2` (float32) first. The stored positions are now float32-rounded.
   - Oracle: G-FIGHT `sweeping_advance` / `acrobatic_escape`.
