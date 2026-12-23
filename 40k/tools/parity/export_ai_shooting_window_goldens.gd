@@ -52,9 +52,11 @@ const FACTIONS := ["Orks", "Adeptus Custodes"]
 const KW_POKE := ["GRAV-ASSAULT", "PROSECUTOR SQUAD", "WITCHSEEKER SQUAD", "TERMINATOR", "MEK GUNZ", "AIRCRAFT",
 	"DEFFKOPTAS", "MEGANOBZ", "NOBZ", "SPEED FREEKS", "FLASH GITZ", "TANKBUSTAS", "BREAKA BOYZ"]
 # "kw2" variant: the kw pokes plus what the remaining rows need: BEAST SNAGGA (GOADED INTO
-# ACTION), a [TORRENT] first ranged weapon on every unit (PURGATION SWEEP), every TRANSPORT
-# with Firing Deck 3 and one friendly unit embarked (DRIVE-BY BUSTIN'), and a spent
-# once-per-battle ability on every CHARACTER (GILDED CHAMPION).
+# ACTION), every TRANSPORT with Firing Deck 3 and one friendly unit embarked (DRIVE-BY
+# BUSTIN'), and a spent once-per-battle ability on every CHARACTER (GILDED CHAMPION: offered,
+# but CustodesCodexOther.ai_score is 0 for it, so the AI never uses it).
+# Not reachable by pokes: PURGATION SWEEP needs a WITCHSEEKER unit with a [TORRENT] weapon
+# (none in these lists; a weapon poke is overwritten by the loadout re-stamp on load).
 const KW2_POKE := ["BEAST SNAGGA"]
 const VARIANTS := ["base", "cp", "kw", "kw2"]
 
@@ -206,12 +208,6 @@ func _pokes(st: Dictionary, variant: String, rot: int) -> Array:
 			out.append({"op": "set", "path": "units.%s.meta.keywords" % uid, "value": kws})
 			if variant != "kw2":
 				continue
-			var weapons: Array = u.get("meta", {}).get("weapons", [])
-			for wi in range(weapons.size()):
-				if str(weapons[wi].get("type", "")).to_lower() == "ranged":
-					out.append({"op": "set", "path": "units.%s.meta.weapons.%d.special_rules" % [uid, wi],
-						"value": (str(weapons[wi].get("special_rules", "")) + ", torrent").trim_prefix(", ")})
-					break
 			if "CHARACTER" in kws:
 				out.append({"op": "set", "path": "unit_ability_manager.once_per_battle_used.%s:Test Once Ability" % uid, "value": true})
 		if variant == "kw2":
