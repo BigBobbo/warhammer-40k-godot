@@ -1,0 +1,156 @@
+// rules/visibility.ts enhancedHasLos tests only the pieces one of the pair's lines can touch
+// (losPieceMayBeTouched). That prefilter must never drop a piece the exact kernel
+// (segmentTouchesPiecePx: an edge hit of segment_intersects_segment with its 1e-5 slack, or an
+// end point is_point_in_polygon) says a line touches. The adversarial case: a line nearly
+// collinear with an edge, which segment_intersects_segment reports hit up to an edge length past
+// the edge's end, i.e. outside the piece's plain bounding box (the old 2 px box filter missed it).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildPairContextPx, lineClear11ePxShared, segmentTouchesPiecePx } from '../src/geometry/los.ts';
+import { checkLineOfSight, createTargetingMemo, enhancedHasLos, losPieceMayBeTouched, prepared } from '../src/rules/visibility.ts';
+
+type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type V = { x: number; y: number };
+const f = Math.fround;
+
+function lcg(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** A board with `n` pieces: axis-aligned and rotated rectangles, some with walls (px, as state terrain). */
+function board(rnd: () => number, n: number): Dict {
+  const terrain: Dict[] = [];
+  for (let k = 0; k < n; k++) {
+    const cx = 6 + rnd() * 48;
+    const cy = 6 + rnd() * 32;
+    const w = 1 + rnd() * 8;
+    const h = 0.2 + rnd() * 8;
+    const ang = rnd() < 0.5 ? 0 : rnd() * Math.PI;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const pts = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => ({ x: 40 * (cx + (x * c - y * s) / 2), y: 40 * (cy + (x * s + y * c) / 2) }));
+    const walls = rnd() < 0.3 ? [{ start: pts[0], end: pts[2], blocks_los: true }] : [];
+    terrain.push({ id: `p${k}`, type: 'ruins', piece_class: 'area', height_category: 'tall', traits: ['dense'], polygon: pts, walls });
+  }
+  return { meta: { phase: 8, battle_round: 1, active_player: 1 }, board: { terrain_features: terrain }, units: {} };
+}
+
+function boxOf(a: V, b: V): [number, number, number, number] {
+  return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)];
+}
+
+test('the LoS piece prefilter keeps every piece a line touches (near-collinear lines, random lines)', () => {
+  const rnd = lcg(31337);
+  let touches = 0;
+  let farTouches = 0;
+  let oldFilterMisses = 0;
+  for (let g = 0; g < 60; g++) {
+    const pt = prepared(board(rnd, 6), createTargetingMemo());
+    // A context where every touched piece blocks (dense area, nothing excluded, ground level).
+    const ctx0 = { ...buildPairContextPx({ position: { x: -1e4, y: -1e4 } } as never, { position: { x: -1e4, y: -1e4 } } as never, pt.px, pt.groupMap), groundLevel: true };
+    const lines: Array<[V, V]> = [];
+    // Near-collinear lines along every edge's line, ends anywhere from 2 edge lengths before to
+    // 3 after, offset across the line by 0 .. 0.01 px (inside and around the 1e-5 slack band).
+    for (const piece of pt.px) {
+      const poly = piece.poly;
+      for (let e = 0; e < poly.length; e++) {
+        const c = poly[e];
+        const d = poly[(e + 1) % poly.length];
+        const len = Math.hypot(d.x - c.x, d.y - c.y);
+        const nx = -(d.y - c.y) / len;
+        const ny = (d.x - c.x) / len;
+        for (let k = 0; k < 40; k++) {
+          const t0 = -2 + rnd() * 5;
+          const t1 = -2 + rnd() * 5;
+          const o0 = (rnd() - 0.5) * (rnd() < 0.5 ? 2e-4 : 2e-2);
+          const o1 = (rnd() - 0.5) * (rnd() < 0.5 ? 2e-4 : 2e-2);
+          lines.push([
+            { x: f(c.x + t0 * (d.x - c.x) + o0 * nx), y: f(c.y + t0 * (d.y - c.y) + o0 * ny) },
+            { x: f(c.x + t1 * (d.x - c.x) + o1 * nx), y: f(c.y + t1 * (d.y - c.y) + o1 * ny) },
+          ]);
+        }
+      }
+    }
+    for (let k = 0; k < 400; k++) lines.push([{ x: f(rnd() * 2400), y: f(rnd() * 1760) }, { x: f(rnd() * 2400), y: f(rnd() * 1760) }]);
+    for (const [a, b] of lines) {
+      const [x0, y0, x1, y1] = boxOf(a, b);
+      for (let i = 0; i < pt.px.length; i++) {
+        if (!segmentTouchesPiecePx(a, b, pt.px[i])) continue;
+        touches++;
+        assert.ok(losPieceMayBeTouched(pt, i, x0, y0, x1, y1, a, b, [a], [b]), `layout ${g}: line (${a.x}, ${a.y})-(${b.x}, ${b.y}) touches piece ${i} but was filtered out`);
+        // The per-line skip (lineClear11ePxShared's grown boxes): same verdict on that piece alone.
+        const g4 = [pt.edgeBoxes[i]];
+        const one = [pt.px[i]];
+        assert.equal(lineClear11ePxShared(a, b, one, ctx0, new Uint8Array(1), new Uint8Array(1), g4), lineClear11ePxShared(a, b, one, ctx0, new Uint8Array(1), new Uint8Array(1)), `layout ${g}: per-line skip changed the verdict on piece ${i}`);
+        const bx = pt.boxes[i]!;
+        const old = !(bx[0] > x1 + 2 || bx[2] < x0 - 2 || bx[1] > y1 + 2 || bx[3] < y0 - 2);
+        if (!old) oldFilterMisses++;
+        if (bx[0] > x1 || bx[2] < x0 || bx[1] > y1 || bx[3] < y0) farTouches++;
+      }
+    }
+  }
+  assert.ok(touches > 5000, `${touches} touches`);
+  // The adversarial lines do reach the case the old plain-box filter got wrong.
+  assert.ok(oldFilterMisses > 0, `${oldFilterMisses} touches outside the plain box + 2 px (${farTouches} outside the box)`);
+});
+
+test('enhancedHasLos with the prefilter == with every piece (random layouts and models)', () => {
+  const rnd = lcg(4242);
+  let n = 0;
+  let clear = 0;
+  for (let g = 0; g < 80; g++) {
+    const b = board(rnd, 14);
+    const pt = prepared(b, createTargetingMemo());
+    // Reference: every piece near, no per-line skip (grown boxes covering the board).
+    const huge = (x: unknown): [number, number, number, number] | null => (x === null ? null : [-1e9, -1e9, 1e9, 1e9]);
+    const all = { ...pt, boxes: pt.boxes.map(huge), edgeBoxes: pt.edgeBoxes.map((x) => (x === null ? null : new Float64Array([-1e9, -1e9, 1e9, 1e9]))) };
+    for (let k = 0; k < 25; k++) {
+      const m = (id: string): Dict => ({ id, alive: true, base_mm: [25, 32, 40, 60][Math.floor(rnd() * 4)], position: { x: rnd() * 2400, y: rnd() * 1760 }, rotation: rnd() * 6.28 });
+      const s = m('s');
+      const t = m('t');
+      const want = enhancedHasLos(s, t, all);
+      assert.equal(enhancedHasLos(s, t, pt), want, `layout ${g} pair ${k}`);
+      assert.equal(checkLineOfSight(s, t, b, { memo: createTargetingMemo() }), want);
+      n++;
+      if (want) clear++;
+    }
+  }
+  assert.ok(clear > n * 0.2 && clear < n * 0.95, `${clear}/${n} clear`);
+});
+
+test('the prefilter keeps a far piece an end point tests inside (is_point_in_polygon: a ray through a vertex counts twice)', () => {
+  let farInside = 0;
+  for (let g = 0; g < 120; g++) {
+    const w = 40 + (g % 7) * 37;
+    const h = 40 + (g % 5) * 53;
+    const x0 = 400 + (g % 11) * 13;
+    const y0 = 300 + (g % 13) * 17;
+    const poly = g % 2 === 0
+      ? [{ x: x0, y: y0 }, { x: x0 + w, y: y0 }, { x: x0 + w, y: y0 + h }, { x: x0, y: y0 + h }]
+      : [{ x: x0, y: y0 + h / 2 }, { x: x0 + w / 2, y: y0 }, { x: x0 + w, y: y0 + h / 2 }, { x: x0 + w / 2, y: y0 + h }];
+    const pt = prepared({ board: { terrain_features: [{ id: 'p', type: 'ruins', piece_class: 'area', polygon: poly, walls: [] }] } }, createTargetingMemo());
+    const r = pt.rays[0]!;
+    const bx = pt.boxes[0]!;
+    for (const vtx of pt.px[0].poly) {
+      for (const k of [1, 2, 3, 7]) {
+        // A point on the ray through a vertex, outside the polygon's box grown by its extent: a line
+        // from it to a point 3 px away touches the piece exactly when that end point tests inside.
+        const a = { x: f(vtx.x + k * (vtx.x - r.qx)), y: f(vtx.y + k * (vtx.y - r.qy)) };
+        const b = { x: f(a.x - 3), y: a.y };
+        const gw = bx[2] - bx[0] + 2;
+        const gh = bx[3] - bx[1] + 2;
+        if (!(bx[0] - gw > Math.max(a.x, b.x) || bx[2] + gw < Math.min(a.x, b.x) || bx[1] - gh > a.y || bx[3] + gh < a.y)) continue;
+        const touch = segmentTouchesPiecePx(a, b, pt.px[0]);
+        if (touch) farInside++;
+        if (touch) assert.ok(losPieceMayBeTouched(pt, 0, Math.min(a.x, b.x), a.y, Math.max(a.x, b.x), a.y, a, b, [a], [b]), `piece ${g}: end point (${a.x}, ${a.y}) tests inside but the piece was filtered out`);
+        const ctx = { ...buildPairContextPx({ position: { x: -1e4, y: -1e4 } } as never, { position: { x: -1e4, y: -1e4 } } as never, pt.px, pt.groupMap), groundLevel: true };
+        assert.equal(lineClear11ePxShared(a, b, pt.px, ctx, new Uint8Array(1), new Uint8Array(1), [pt.edgeBoxes[0]]), !touch, `piece ${g}: per-line skip`);
+      }
+    }
+  }
+  assert.ok(farInside > 20, `${farInside} far end points test inside`);
+});
