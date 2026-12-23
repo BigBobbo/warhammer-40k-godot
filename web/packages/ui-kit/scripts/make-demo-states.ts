@@ -9,7 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
-import { codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
+import { bastionScenario, codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
@@ -54,6 +54,11 @@ const out = [
   // The Custodes phase_end window (g68): END_SHOOTING held for a human seat on SUPERHUMAN FOCUS.
   ((): Record<string, unknown> => {
     const s = phaseEndScenario().scenario;
+    return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
+  // IMPENETRABLE BASTION (g68 + Emperor's Chosen): END_MOVEMENT held on the faction_ac_* card with its objective picks.
+  ((): Record<string, unknown> => {
+    const s = bastionScenario().scenario;
     return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
   })(),
   // Sweeping Advance (Custodes vs Orks, R1's g68): the engine's FIGHT state at the offer point.
