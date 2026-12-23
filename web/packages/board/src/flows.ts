@@ -28,10 +28,12 @@ import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
+import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
+import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
 import { isSuperHeavyWalker } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
-import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
+import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/engine/weapons';
 
 /** Untyped Godot-shaped JSON (state, bundles, actions) — the board's one JSON type; tests and the demo import it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -305,6 +307,54 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
   return state;
 }
 
+/**
+ * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
+ * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ */
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
+  const out: Array<{ player: number; text: string }> = [];
+  for (const e of events ?? []) {
+    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
+  }
+  return out;
+}
+
+/** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
+export interface MarkedForDeathPrompt {
+  drawer: number;
+  /** the opponent: picks the Alpha targets from their own units (step 1); the drawer then picks the Gamma (step 2) */
+  opponent: number;
+  units: string[];
+  required: number;
+}
+
+/**
+ * The pending Marked for Death interaction (secondary_missions: an active marked_for_death card with
+ * pending_interaction), else null. Units: SMM._get_opponent_units_on_battlefield(drawer); the Alpha count is the card's
+ * interaction_details.alpha_targets (3), lowered when the opponent has fewer than that + 1 units and fallback_if_fewer
+ * (MarkedForDeathDialog.gd:40-45).
+ */
+export function markedForDeathPrompt(state: Dict): MarkedForDeathPrompt | null {
+  const ps = state.secondary_missions?.player_state ?? {};
+  for (const pk of Object.keys(ps)) {
+    const m = ((ps[pk]?.active ?? []) as Dict[]).find((x) => x?.id === 'marked_for_death' && x.pending_interaction === true);
+    if (!m) continue;
+    const drawer = Number(pk);
+    const units = opponentUnitsOnBattlefield(state as never, drawer);
+    const det = (m.interaction_details ?? {}) as Dict;
+    let required = Number(det.alpha_targets ?? 3);
+    if (det.fallback_if_fewer !== false && units.length < required + 1) required = Math.max(0, units.length - 1);
+    return { drawer, opponent: drawer === 1 ? 2 : 1, units, required };
+  }
+  return null;
+}
+
+/** RESOLVE_MARKED_FOR_DEATH for the picks (player = the drawer, whose card it is). */
+export function markedForDeathAction(p: MarkedForDeathPrompt, alpha: readonly string[], gamma: string): Dict {
+  return { type: 'RESOLVE_MARKED_FOR_DEATH', player: p.drawer, alpha_targets: [...alpha], gamma_target: gamma };
+}
+
 /** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
 export function canShwMobileGamble(state: Dict, unitId: string): boolean {
   const u = state.units?.[unitId];
@@ -324,6 +374,119 @@ export function canTurboBoost(state: Dict, unitId: string): boolean {
   const kw = ((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase());
   return !kw.includes('AIRCRAFT') && (kw.includes('SPEED FREEKS') || kw.includes('TRUKK'));
 }
+
+/** A Command Re-roll chip at a staged pause: the die's face (a re-rolled die shows its new face, locked). */
+export interface ShootingStageChip {
+  index: number;
+  value: number;
+  rerolled: boolean;
+  /** pass / fail against the pause's threshold (null: no threshold) */
+  pass: boolean | null;
+  /** USE_SHOOTING_REROLL {stage, die_index}; null when the die was already re-rolled */
+  action: Dict | null;
+  title: string;
+}
+
+/** The staged hit / wound pause (Godot ShootingResolutionDock, ResolutionDockBase._on_stage_paused) as the board shows it. */
+export interface ShootingStagePause {
+  stage: 'hits' | 'wounds';
+  /** the shooter's owner: the seat that answers */
+  player: number;
+  shooterId: string;
+  /** "Bolt rifle — hit roll 3+: 4 hit(s). Re-rolled: 1→5." */
+  status: string;
+  /** CONTINUE_TO_WOUNDS ("Roll to Wound ▶") / CONTINUE_TO_SAVES ("Continue to Saving Throws ▶") */
+  primary: { action: Dict; label: string };
+  /** FAST_FINISH_SHOOTING ("Fast Roll ⏩") */
+  fast: { action: Dict; label: string };
+  /** "Command Re-roll (1 CP) — click a hit die to re-roll it:" (or the codex source's own label); '' = no re-roll */
+  rerollLabel: string;
+  /** one per die when a re-roll is available, else [] */
+  chips: ShootingStageChip[];
+  /** "Weapon 1 of 2" */
+  progress: string;
+  /** the weapon's datasheet name */
+  weaponName: string;
+}
+
+/**
+ * The shooter's staged pause, from the state (engine ShootingPhase.stagedPauseInfo: the
+ * shooting_stage_paused info with the re-roll gate on the current state); null when the shot is not paused.
+ * Wording and chips as ResolutionDockBase: _stage_primary_text, the status line (_on_stage_paused), _chip_rolls,
+ * _reroll_summary, _populate_reroll_chips.
+ */
+export function shootingStagePause(ctx: EngineContext, state: Dict): ShootingStagePause | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const rs = state.phase_state?.shooting?.resolution_state ?? {};
+  if (rs.stage !== 'hits_pending' && rs.stage !== 'wounds_pending') return null;
+  const sp = shootingFor(ctx, structuredClone(state) as never, null) as unknown as { stagedPauseInfo(): Dict | null };
+  const info = sp.stagedPauseInfo();
+  if (info === null) return null;
+  const stage = info.stage === 'hits' ? 'hits' : 'wounds';
+  const shooterId = String(info.shooter_id ?? '');
+  const player = Number(state.units?.[shooterId]?.owner ?? state.meta?.active_player ?? 0);
+  const evals = (Array.isArray(info.die_evals) ? info.die_evals : []) as Dict[];
+  const rerolledAt = (i: number): boolean => evals[i] !== null && typeof evals[i] === 'object' && evals[i].rerolled === true && Number(evals[i].reroll_to ?? 0) > 0;
+  const rolls = ((stage === 'hits' ? info.hit_rolls : info.wound_rolls) ?? []) as number[];
+  const faces = rolls.map((v, i) => (rerolledAt(i) ? Number(evals[i].reroll_to) : Number(v)));
+  const summary = evals.map((e, i) => (rerolledAt(i) ? `${Number(e.reroll_from ?? e.raw ?? 0)}→${Number(e.reroll_to)}` : '')).filter(Boolean).join(', ');
+  const thr = String(info.threshold ?? '').trim();
+  // Godot names the weapon from RulesEngine.get_weapon_profile(id) WITHOUT the board, so a datasheet weapon
+  // reads as its id (copied in the engine: GODOT DEFECT Y4-15); the board shows the datasheet name.
+  const wid = String(rs.staged_weapon_id ?? '');
+  const weaponName = String((wid ? (getWeaponProfile(wid, state) as Dict).name : '') || info.weapon_name || 'Weapon');
+  let status = stage === 'hits'
+    ? `${weaponName} — hit roll${thr ? ` ${thr}` : ''}: ${Number(info.hits ?? 0)} hit(s).`
+    : `Wound roll${thr ? ` ${thr}` : ''} — ${Number(info.wounds ?? 0)} wound(s) caused; ${String(info.target_name || 'the target')} will make saves.`;
+  if (summary) status += ` Re-rolled: ${summary}.`;
+  const tn = /^\d+$/.test(thr.replace('+', '')) ? Number(thr.replace('+', '')) : 0;
+  const reroll = info.reroll_available === true && faces.length > 0;
+  const chips: ShootingStageChip[] = reroll
+    ? faces.map((v, i) => ({
+        index: i,
+        value: v,
+        rerolled: rerolledAt(i),
+        pass: tn > 0 ? v >= tn : null,
+        action: rerolledAt(i) ? null : { type: 'USE_SHOOTING_REROLL', payload: { stage, die_index: i } },
+        title: rerolledAt(i) ? `Already re-rolled (${Number(evals[i].reroll_from ?? evals[i].raw ?? 0)}→${v}): a die is never re-rolled twice` : `Re-roll this ${v} with Command Re-roll (1 CP)`,
+      }))
+    : [];
+  return {
+    stage,
+    player,
+    shooterId,
+    status,
+    primary: stage === 'hits' ? { action: { type: 'CONTINUE_TO_WOUNDS' }, label: 'Roll to Wound ▶' } : { action: { type: 'CONTINUE_TO_SAVES' }, label: 'Continue to Saving Throws ▶' },
+    fast: { action: { type: 'FAST_FINISH_SHOOTING' }, label: 'Fast Roll ⏩' },
+    rerollLabel: reroll ? String(info.reroll_label || `Command Re-roll (1 CP) — click a ${stage === 'hits' ? 'hit' : 'wound'} die to re-roll it:`) : '',
+    chips,
+    progress: `Weapon ${Number(info.current_index ?? 0) + 1} of ${Number(info.total_weapons ?? 1)}`,
+    weaponName,
+  };
+}
+
+/**
+ * Shooting actions the staged pause owns while it is up (Godot: the resolution dock replaces the
+ * controller's shooting buttons until the shot is resolved). The engine still offers them
+ * (ShootingPhase.get_available_actions, copied), but a click mid-shot would re-resolve or abandon it.
+ */
+/**
+ * The shooting actions the board must not offer now (Godot's human UI never sends them there):
+ *   * at a staged hit / wound pause, STAGED_PAUSE_HIDES (the resolution dock owns the shot);
+ *   * while a weapon sequence is under way (resolution_state.mode sequential / sequential_staged: the
+ *     pauses and the next-weapon step), RESOLVE_SHOOTING. ShootingController never sends it (only the AI
+ *     does), and the engine accepts it mid-sequence as Godot does (GODOT DEFECT Y4-16, copied): it
+ *     re-resolves the whole attack, leaves the unit out of units_that_shot, and the unit can then SHOOT
+ *     again (Z1's web game: the Shokk Attack Gun fired twice).
+ */
+export function shootingHiddenActions(state: Dict, paused: boolean): Set<string> {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return new Set();
+  if (paused) return STAGED_PAUSE_HIDES;
+  const mode = String(state.phase_state?.shooting?.resolution_state?.mode ?? '');
+  return mode === 'sequential' || mode === 'sequential_staged' ? new Set(['RESOLVE_SHOOTING']) : new Set();
+}
+
+export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
 export interface SavesBatchPreview {
@@ -728,7 +891,15 @@ export function meleeWeaponIds(ctx: EngineContext, state: Dict, unitId: string):
 export interface PendingWindowView {
   player: number;
   windowId: string;
-  offers: Array<{ stratagemId: string; name: string; cp: number; text: string; targets: string[] }>;
+  offers: Array<{
+    stratagemId: string;
+    name: string;
+    cp: number;
+    text: string;
+    targets: string[];
+    /** Target unit id -> its secondary choice ids (context.secondary_id: a unit, an objective, …), for targets that need one. */
+    secondary: Record<string, string[]>;
+  }>;
 }
 
 /** The stratagem window waiting for a human decision, or null. */
@@ -741,12 +912,25 @@ export function pendingWindow(state: Dict): PendingWindowView | null {
     cp: Number(o.cp_cost ?? 0),
     text: String(o.effect_text ?? ''),
     targets: (Array.isArray(o.targets) ? o.targets : []).map((t: unknown) => (t && typeof t === 'object' ? String((t as Dict).unit_id ?? '') : String(t))).filter((t: string) => t !== ''),
+    secondary: Object.fromEntries(
+      (Array.isArray(o.targets) ? o.targets : [])
+        .filter((t: unknown) => t && typeof t === 'object' && Object.prototype.hasOwnProperty.call(t, 'secondary'))
+        .map((t: Dict) => [String(t.unit_id ?? ''), (Array.isArray(t.secondary?.options) ? t.secondary.options : []).map((x: Dict) => String(x.id ?? ''))]),
+    ),
   }));
   return { player: Number(p.player ?? 0), windowId: String(p.window_id), offers };
 }
 
-export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string): Dict {
-  return { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+/**
+ * USE_WINDOW_STRATAGEM on one offered target. A target with a secondary choice (FIRE OVERWATCH's
+ * unit, an objective, …) carries context.secondary_id, as Godot requires (BasePhase:
+ * action.get("context", {}) -> "<name> needs a <kind> choice"): `secondaryId`, else the first offered.
+ */
+export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string, secondaryId?: string): Dict {
+  const a: Dict = { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+  const choices = w.offers.find((o) => o.stratagemId === stratagemId)?.secondary?.[targetUnitId];
+  if (choices !== undefined) a.context = { secondary_id: secondaryId || choices[0] || '' };
+  return a;
 }
 
 export function declineWindowAction(w: PendingWindowView): Dict {
@@ -944,6 +1128,14 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       ...rows.map((r) => ({ type: 'USE_RAPID_INGRESS', unit_id: String(r.unit_id), player: d.player, description: `Rapid Ingress: ${nameOf(r)}` })),
       { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
+  }
+  // Marked for Death: a two-step pick (the board's #mfd panel, MarkedForDeathDialog), not one button per answer
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'marked_for_death') return [];
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'beacon' && state) {
+    // Beacon (drawer_selects_unit): the drawer designates one of their units — RESOLVE_BEACON_UNIT (SMM resolve_beacon_unit,
+    // the eligible units of SMM._get_beacon_eligible_units: alive, deployed or embarked in a deployed transport). Y1's fix.
+    const player = d.actingPlayer ?? Number(d.data.drawer ?? d.player);
+    return beaconEligibleUnits(state as never, player).map((u) => ({ type: 'RESOLVE_BEACON_UNIT', player, unit_id: u.unit_id, description: `Beacon: ${u.unit_name}` }));
   }
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'a_tempting_target') {
     // A Tempting Target: the opponent picks a No Man's Land objective for the drawer (RESOLVE_TEMPTING_TARGET, player = the drawer)

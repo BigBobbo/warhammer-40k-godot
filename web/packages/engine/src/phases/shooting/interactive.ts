@@ -915,6 +915,29 @@ function replaceStagedDiceBlock(rs: Dict, context: string, block: Dict): void {
   dd.push(block);
 }
 
+/**
+ * The staged hit / wound pause read back from resolution_state, as the last shooting_stage_paused
+ * announced it (Godot's ResolutionDockBase keeps that signal's info; a board reloading the state has
+ * only the state): null when the shot is not paused. reroll_available is the same gate the pause
+ * applied (_staged_roll_hits / _staged_continue_to_wounds), on the current state, so a Command
+ * Re-roll spent at this pause (CP, once per phase) or a PRIME TARGET used reads false.
+ */
+export function stagedPauseInfo(sp: ShootingPhase): Dict | null {
+  const rs = dictOf(sp.L.resolution_state);
+  const stage = gdStr(rs.stage ?? '');
+  if (stage !== 'hits_pending' && stage !== 'wounds_pending') return null;
+  const base = { weapon_name: gdStr(rs.staged_weapon_name ?? ''), target_name: gdStr(rs.staged_target_name ?? ''), current_index: gdInt(rs.current_index ?? 0), total_weapons: arrOf(rs.weapon_order).length, shooter_id: sp.L.active_shooter_id };
+  if (stage === 'hits_pending') {
+    const hc = dictOf(rs.staged_hit_context);
+    const canReroll = shootingRerollAvailable(sp, 'hits') && !truthy(hc.is_torrent ?? false) && !truthy(hc.no_hit_rerolls ?? false) && arrOf(hc.hit_rolls).length > 0;
+    return { stage: 'hits', ...base, reroll_available: canReroll, reroll_label: cus11eRerollLabel(sp, 'hits'), hit_rolls: hc.hit_rolls ?? [], modified_rolls: hc.modified_rolls ?? [], die_evals: hc.hit_evals ?? [], hits: hc.hits ?? 0, threshold: gdStr(hc.hit_threshold_display ?? gdStr(hc.bs ?? 4) + '+'), modifier_ledger: hc.modifier_ledger ?? [] };
+  }
+  const wc = dictOf(rs.staged_wound_context);
+  const saveDataList = arrOf(rs.staged_save_data_list);
+  const canReroll = shootingRerollAvailable(sp, 'wounds') && arrOf(wc.wound_evals).length > 0;
+  return { stage: 'wounds', ...base, reroll_available: canReroll, reroll_label: cus11eRerollLabel(sp, 'wounds'), wound_rolls: wc.wound_rolls ?? [], die_evals: wc.wound_evals ?? [], wounds: saveDataList.length > 0 ? (saveDataList[0].wounds_to_save ?? 0) : 0, threshold: gdStr(wc.wound_threshold ?? 4) + '+', modifier_ledger: wc.modifier_ledger ?? [] };
+}
+
 /** _validate_staged_continue (ShootingPhase.gd:4756). */
 export function validateStagedContinue(sp: ShootingPhase, action: Action): Validation {
   const rs = sp.L.resolution_state as Dict;
