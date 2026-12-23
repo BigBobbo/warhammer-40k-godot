@@ -276,7 +276,7 @@ test('formations: every offer validates, incl. the transport template, and the h
   const types = new Set(offers.map((a) => a.type));
   for (const k of ['DECLARE_LEADER_ATTACHMENT', 'DECLARE_TRANSPORT_EMBARKATION', 'DECLARE_RESERVES', 'DESIGNATE_WARLORD', 'CONFIRM_FORMATIONS']) assert.ok(types.has(k), k);
   const emb = offers.find((a) => a.type === 'DECLARE_TRANSPORT_EMBARKATION')!;
-  assert.equal(formationsPhase.validate(ctx, s, { ...emb, unit_ids: ['intercessors_a'] } as Action).valid, true, 'the template with a payload');
+  assert.equal(formationsPhase.validate(ctx, s, { ...emb, unit_ids: ['intercessors_a'] } as unknown as Action).valid, true, 'the template with a payload');
   assert.deepEqual(formationsPhase.availableActions(ctx, s), offers, 'the handler and formationsAvailableActions agree');
 });
 

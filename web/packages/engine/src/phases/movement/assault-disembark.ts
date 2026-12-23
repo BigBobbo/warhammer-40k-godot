@@ -23,7 +23,8 @@
 // here the remove diff is applied through the transaction at that point.
 
 import type { Change } from '../../core/diff.ts';
-import type { Action, ProcessResult } from '../../core/registry.ts';
+import type { Action, EngineContext, ProcessResult, State } from '../../core/registry.ts';
+import { Tx } from '../../core/tx.ts';
 import { add, divS, dist, distSq, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { str as gdStr } from '../../compat/format.ts';
@@ -36,7 +37,7 @@ import { geomModel, modelsOverlapPx } from '../setup/placement.ts';
 import { isPositionWithinDisembarkRange } from '../../rules/transports.ts';
 import { getUnit } from '../base.ts';
 import { unported } from '../unported.ts';
-import { logPhase, result } from './context.ts';
+import { logPhase, mctx, result } from './context.ts';
 import type { MCtx } from './context.ts';
 import { positionOutsideBoardBounds } from './geometry.ts';
 import { ml, setMl } from './local.ts';
@@ -138,7 +139,7 @@ function aiAssaultDisembarkPayload(m: MCtx, uid: string, transportId: string, pl
  * the first model takes the legal spot nearest the enemy, the rest pack around
  * the models already placed (coherent). Vector2 maths in float32 (compat/f32).
  */
-function greedyDisembarkPayload(m: MCtx, uid: string, group: readonly string[], transportId: string, player: number): Dict {
+export function greedyDisembarkPayload(m: MCtx, uid: string, group: readonly string[], transportId: string, player: number): Dict {
   const transport = getUnit(m.state, transportId);
   const tmodels = (transport.models ?? []) as Dict[];
   if (tmodels.length === 0 || tmodels[0].position === null || tmodels[0].position === undefined) return {};
@@ -315,4 +316,12 @@ export function assaultDisembarkGate(state: Dict, action: Dict): { valid: boolea
 export function isAssaultDisembarkPending(state: Dict, unitId: string): boolean {
   const ad = (ml(state)._ork11e_assault_disembark ?? {}) as Dict;
   return !isEmptyDict(ad) && ((ad.remaining ?? []) as unknown[]).includes(unitId);
+}
+
+/**
+ * MovementPhase._ork11e_greedy_disembark_payload(unit_id, group, transport_id, player) on `state` (a read: the
+ * scenario harness's phase binding; nothing is written).
+ */
+export function ork11eGreedyDisembarkPayload(ctx: EngineContext, state: State, uid: string, group: readonly string[], transportId: string, player: number): Dict {
+  return greedyDisembarkPayload(mctx(ctx, state, new Tx(state)), uid, group, transportId, player);
 }

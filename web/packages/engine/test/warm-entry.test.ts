@@ -13,6 +13,11 @@ import { warmEntryBeforeAction } from '../src/replay/segments.ts';
 import { drive, newReport } from '../src/replay/replayer.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { Phase } from '../src/state/schema.ts';
+import { readFileSync as readSource } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { warmEntryBeforeAction as warmEntryBrowser } from '../src/replay/warm-entry.ts';
+import { nodeEngineData } from '../src/replay/node-data.ts';
 
 const G28 = toReplaySource(parseGodotJson(gunzipSync(readFileSync(new URL('./fixtures/replay-astartes/g28_wvc_disruption_vs_purge_the_foe_1_4028.json.gz', import.meta.url))).toString('utf8')) as never, 'g28');
 const UI = { beforeAction: (s: { [k: string]: unknown }) => void applyTokenLoadoutStamping(s) };
@@ -52,4 +57,40 @@ test('g28 action 77 (exporter 2.1.0 recorded END_MOVEMENT, after the SHOOTING en
   assert.equal(r.w.stop, null, JSON.stringify(r.w.stop));
   assert.equal(r.status, 'complete', JSON.stringify(r.stop));
   assert.equal(r.actions, 2);
+});
+
+/** Every module the given one imports (static `from '…'` / side-effect imports), transitively. */
+function moduleGraph(entry: string): { files: Set<string>; bare: Set<string> } {
+  const files = new Set<string>();
+  const bare = new Set<string>();
+  const todo = [entry];
+  while (todo.length > 0) {
+    const f = todo.pop()!;
+    if (files.has(f)) continue;
+    files.add(f);
+    const text = readSource(f, 'utf8');
+    for (const m of text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?from\s+'([^']+)'|(?:^|\n)\s*import\s+'([^']+)'/g)) {
+      const spec = m[1] ?? m[2];
+      if (spec.startsWith('.')) todo.push(resolve(dirname(f), spec));
+      else bare.add(spec);
+    }
+  }
+  return { files, bare };
+}
+
+test('replay/warm-entry.ts is browser-safe: no node:* import and no node-data.ts anywhere in its module graph', () => {
+  const g = moduleGraph(fileURLToPath(new URL('../src/replay/warm-entry.ts', import.meta.url)));
+  assert.ok(g.files.size > 50, `${g.files.size} modules`);
+  assert.deepEqual([...g.bare].filter((b) => b.startsWith('node:') || ['fs', 'path', 'zlib', 'url', 'os', 'module'].includes(b)), []);
+  assert.deepEqual([...g.files].filter((f) => f.endsWith('/node-data.ts') || f.endsWith('/engine-context.ts')), []);
+});
+
+test('warm-entry.ts with the data tables passed in (the browser path) enters g28 action 439 like segments.ts', () => {
+  const viaData = warmEntryBrowser(G28, 439, { ...UI, data: nodeEngineData() });
+  const viaNode = warmEntryBeforeAction(G28, 439, UI);
+  assert.equal(viaData.step, viaNode.step);
+  assert.equal(viaData.hashOk, true);
+  assert.equal(viaData.stop, null);
+  assert.deepEqual(viaData.state, viaNode.state);
+  assert.throws(() => warmEntryBrowser(G28, 439, UI), /opts\.ctxFor or opts\.data/);
 });

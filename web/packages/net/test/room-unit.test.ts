@@ -56,6 +56,10 @@ test('validate_action layers 1-3: schema, authority (missing player = the seat),
   assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).reason, "Player 2's fighter", 'not even the active player resolves the other seat\'s fighter');
   for (const t of ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']) assert.equal(validateSeatAction(ctx, fight, { type: t, player: 1 }, 1).reason, "Player 2's fighter", t);
   assert.equal(validateSeatAction(ctx, fight, { type: 'ROLL_DICE', player: 2 }, 2).valid, true, 'the fighter\'s owner, exempt from the turn (Godot)');
+  // the AttackAssignmentDialog's one batch (ASSIGN_ATTACKS × n + CONFIRM + ROLL_DICE): as its sub-actions, the fighter's owner's
+  const batch = { type: 'BATCH_FIGHT_ACTIONS', sub_actions: [{ type: 'ASSIGN_ATTACKS', unit_id: 'F2' }, { type: 'CONFIRM_AND_RESOLVE_ATTACKS' }, { type: 'ROLL_DICE' }] };
+  assert.equal(validateSeatAction(ctx, fight, { ...batch, player: 2 }, 2).valid, true, 'the defender\'s counter-attack confirmed from the dialog, out of turn');
+  assert.equal(validateSeatAction(ctx, fight, { ...batch, player: 1 }, 1).reason, "Player 2's fighter", 'not the other seat');
   assert.equal(validateSeatAction(ctx, fight, { type: 'ASSIGN_ATTACKS', unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit");
   for (const t of ['SKIP_UNIT', 'SELECT_FIGHTER', 'PILE_IN', 'CONSOLIDATE']) assert.equal(validateSeatAction(ctx, fight, { type: t, unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit", `${t} of the other seat's unit`);
   assert.equal(validateSeatAction(ctx, fight, { type: 'SKIP_UNIT', unit_id: 'F2', player: 2 }, 2).valid, true);

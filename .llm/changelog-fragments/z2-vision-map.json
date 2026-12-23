@@ -1,0 +1,7 @@
+{
+  "summary": "Board: the vision map (Shift+L) shows everything one unit can see",
+  "changes": [
+    "Shift+L opens the Vision Map panel: pick any unit on the board and the whole board is shaded by what it can see (warm) and what is hidden from it (cool), at any range, with the shadows following the terrain exactly",
+    "The panel says how much of the board the unit can see; the Off row or ✕ clears the shading"
+  ]
+}

@@ -17,7 +17,7 @@
     "dev:builder": "vite -c apps/builder/vite.config.mjs",
     "dev:calc": "vite -c apps/calc/vite.config.mjs",
     "dev:terrain": "vite -c apps/terrain/vite.config.mjs",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -b tsconfig.e2e.json",
     "lint": "eslint . && node tools/check-boundaries.mjs",
     "test": "npm test --workspaces --if-present",
     "test:tools": "node --test \"tools/test/*.test.mjs\"",

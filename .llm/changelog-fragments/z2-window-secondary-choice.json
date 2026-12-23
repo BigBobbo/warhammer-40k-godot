@@ -1,0 +1,6 @@
+{
+  "summary": "Board: stratagems that need a unit or objective choice always send it",
+  "changes": [
+    "Using a stratagem whose target needs a unit or objective choice (e.g. Fire Overwatch) now always sends that choice, as the desktop game requires, so the game no longer refuses it"
+  ]
+}

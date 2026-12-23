@@ -92,7 +92,7 @@ test('MA-28 per-model FNP (get_model_fnp) and in the 11e allocation path', () =>
   // 11e: a failed save on the champion's group rolls FNP 5+; on the troopers it does not.
   const run = (unit: O, order: string[], rolls: number[]) => {
     const result = { diffs: [] as O[], dice: [] as O[] };
-    applySavesViaAllocation11e(env, result, unit, 'U', rolls.length, 0, 0, '1', rng(42), { order, forced_save_rolls: rolls });
+    applySavesViaAllocation11e(env, result as never, unit, 'U', rolls.length, 0, 0, '1', rng(42), { order, forced_save_rolls: rolls });
     return result.dice.filter((d) => d.context === 'feel_no_pain');
   };
   const champFirst = run(mixedFnpUnit(), ['grp_2_3_0', 'grp_1_3_0'], [1]);
