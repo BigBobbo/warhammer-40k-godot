@@ -16,7 +16,7 @@ import { completePhase } from '../../core/phase-machine.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
-import { openStratagemWindowBothPlayers, finishWindowFollowup, consumeWindowResultExtra } from '../../engine/windows/queue.ts';
+import { openStratagemWindowBothPlayers, finishWindowFollowup, consumeWindowResultExtra, consumeWindowDiffs } from '../../engine/windows/queue.ts';
 import { base as windowBase, setBase, getPendingStratagemWindowDecider } from '../../engine/windows/state.ts';
 import type { WindowEntry } from '../../engine/windows/state.ts';
 import { canUseStratagem, fireOverwatchShooterReason11e } from '../../stratagems/validate.ts';
@@ -196,10 +196,22 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
       mergeMissing(paused, consumeWindowResultExtra(m.w));
       return paused;
     }
+    // out.append_array(consume_window_diffs()): what the synchronous (AI) uses applied goes into the result.
+    const sync = consumeWindowDiffs(m.w);
+    out.push(...sync);
     const extra = consumeWindowResultExtra(m.w);
     out.push(...snapEndOfPhaseCleanup(m));
     applyObjectiveCheck(m.ctx, m.state, m.tx, 'mid_action');
     completePhase(m.ctx, m.state, m.tx);
+    // GODOT DEFECT (MovementPhase._complete_movement_phase): Godot emits phase_completed here, so the phase exit
+    // (StratagemManager.on_phase_end -> the codex clear, erasing effect flags in place) runs BEFORE this action's
+    // result changes are applied; the flags a synchronous movement_phase_end use set (DUBIOUS RESTRAINT's
+    // ork11e_dubious_restraint, IMPENETRABLE BASTION's) therefore land after their own expiry and stay. The
+    // engine applied them first, so they are set again now (Godot's in-place MissionManager / StratagemManager
+    // writes are not result changes and are not repeated). A human's later decision (_resume_after_movement_phase_end)
+    // is applied before the exit, as in Godot.
+    const late = sync.filter((c) => c.op === 'set' && /^units\.[^.]+\.flags\./.test(String(c.path)));
+    if (late.length > 0) m.tx.apply('mid_action', late);
     const r = result(true, out);
     mergeMissing(r, extra);
     return r;
