@@ -1,4 +1,6 @@
 export { applyChanges, applyReverse, applyStateChanges, applyStrictOps, cloneValue } from './diff.ts';
+export { appliedView, owned, ownedFreezeEnabled, scratchState } from './diff.ts';
+export { cloneForState, cloneStructured } from './structured-clone.ts';
 export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
 export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
 export type { CoreEvent, DecisionKind, EngineEvent, EngineEventType, RulesEvent } from './events.ts';
@@ -17,7 +19,8 @@ export type {
   Validation,
 } from './registry.ts';
 export { Tx } from './tx.ts';
-export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, terrainVersion, enterPipeline, exitPipeline, withEpochCaches, setEpochAuditHooks } from './epoch.ts';
+export { gameLog } from './game-log.ts';
+export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, isPipelineState, terrainVersion, enterPipeline, exitPipeline, withEpochCaches, setEpochAuditHooks } from './epoch.ts';
 export type { EpochAuditHooks } from './epoch.ts';
 export { installEpochAudit, AUDIT_UNREAD_KEYS } from './epoch-audit.ts';
 export type { EpochAudit, EpochAuditFailure } from './epoch-audit.ts';

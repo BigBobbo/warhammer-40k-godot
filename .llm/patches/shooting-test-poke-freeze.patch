@@ -1,0 +1,20 @@
+diff --git a/web/packages/engine/test/shooting-gut-ports.test.ts b/web/packages/engine/test/shooting-gut-ports.test.ts
+index eb1a09aca..218605b2f 100644
+--- a/web/packages/engine/test/shooting-gut-ports.test.ts
++++ b/web/packages/engine/test/shooting-gut-ports.test.ts
+@@ -605,12 +605,12 @@ describe('test_weapon_order_cancel.gd', () => {
+     await declineReactive(rig, check);
+     await check('step open and cancellable before the roll', () => assert.equal(blockReason(rig), '', 'step open and cancellable before the roll'));
+     // The CONFIRM_TARGETS hook sets this when OrkDetachments11e.ug_on_targets_confirmed reports applied.
+-    rig.state.phase_state.shooting._wo_lock_reason = 'Unpredictable Genius has already been rolled against these targets';
++    // Replace the section by key (stored state may be an owned, frozen value: W40K_OWNED_FREEZE=1).
++    rig.state.phase_state.shooting = { ...rig.state.phase_state.shooting, _wo_lock_reason: 'Unpredictable Genius has already been rolled against these targets' };
+     const rCancel = rig.run({ type: 'CANCEL_WEAPON_ORDER', actor_unit_id: 'U_GUN', player: 1 });
+     await check('CANCEL_WEAPON_ORDER is rejected once a die was rolled for the targets', () => assert.ok(!rCancel.success && errOf(rCancel).includes('Unpredictable Genius'), `CANCEL_WEAPON_ORDER is rejected once a die was rolled for the targets (${errOf(rCancel)})`));
+     // A fresh confirm (new declaration) clears the previous lock.
+-    rig.state.phase_state.shooting.resolution_state = {};
+-    rig.state.phase_state.shooting.confirmed_assignments = [];
++    rig.state.phase_state.shooting = { ...rig.state.phase_state.shooting, resolution_state: {}, confirmed_assignments: [] };
+     await declare(rig, check);
+     rig.run({ type: 'CONFIRM_TARGETS', actor_unit_id: 'U_GUN', player: 1 });
+     await declineReactive(rig, check);

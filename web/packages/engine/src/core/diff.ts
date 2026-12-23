@@ -153,6 +153,12 @@ export function ownedFreezeEnabled(): boolean {
 
 /** The value an applier stores: the owned value itself (once), else cloneValue(value). */
 function storedValue(value: unknown): unknown {
+  if (VIEW_STORE) {
+    // An applied view: a copy (as before), the owned mark left for the live store.
+    const c = cloneValue(value);
+    if (VIEW !== null && c !== null && typeof c === 'object') VIEW.add(c);
+    return c;
+  }
   if (value !== null && typeof value === 'object' && OWNED.delete(value)) {
     if (FREEZE) freezeOwned(value, '');
     SHARED.add(value);
@@ -197,6 +203,7 @@ function unshare(v: Dict | unknown[]): Dict | unknown[] {
 /** container[key] for a write below it: a shared dict / array is replaced by its one-level copy first. */
 function writableChild(container: Dict | unknown[], key: string | number): unknown {
   const v = (container as Dict)[key as string];
+  if (VIEW !== null) return viewChild(container, key, v);
   if (v === null || typeof v !== 'object' || !SHARED.has(v) || !(Array.isArray(v) || isDict(v))) return v;
   const c = unshare(v as Dict | unknown[]);
   if (Array.isArray(container)) container[key as number] = c;
@@ -204,8 +211,157 @@ function writableChild(container: Dict | unknown[], key: string | number): unkno
   return c;
 }
 
+// ------------------------------------------------------------------ applied views (perf)
+//
+// appliedView(state, changes): the state after `changes` as a NEW object, equal (values and key
+// order) to applyChanges(cloneValue(state), changes), for code that needs "the state once these
+// diffs were applied" only to read it (Godot ran on its live GameState after
+// apply_state_changes). Instead of a deep copy of the whole state, the walks copy on write: the
+// root and every container a change writes below are copied one level, every other container is
+// shared with `state`. Neither `state` nor the changes are modified; stored values are copied as
+// applyChanges copies them (an owned() mark is left for the live store).
+//
+// The view must only be read (it may be passed to appliedView again): a write into a shared
+// container would reach `state`. Under W40K_OWNED_FREEZE=1 the view is the full copy,
+// deep-frozen, so such a writer throws at the write (the gate: full suites + bench roots).
+
+let VIEW: WeakSet<object> | null = null; // containers of the view being built (written in place)
+let VIEW_STORE = false; // storedValue: copy, never consume an owned mark
+
+/** container[key] for a write below it while building a view: a container not of the view is copied one level. */
+function viewChild(container: Dict | unknown[], key: string | number, v: unknown): unknown {
+  if (v === null || typeof v !== 'object' || VIEW === null || VIEW.has(v) || !(Array.isArray(v) || isDict(v))) return v;
+  let c: Dict | unknown[];
+  if (Array.isArray(v)) c = v.slice();
+  else {
+    const d: Dict = {};
+    for (const k of Object.keys(v)) setOwn(d, k, v[k]);
+    c = d;
+  }
+  VIEW.add(c);
+  if (Array.isArray(container)) container[key as number] = c;
+  else setOwn(container, key as string, c);
+  return c;
+}
+
+/** Deep-freeze what cloneValue copied (dicts, arrays, packed arrays); values it shares (Vector2, …) are left alone. */
+function freezeView(v: unknown): void {
+  if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
+  if (v instanceof GodotPackedVector2Array) Object.freeze(v.data);
+  else if (Array.isArray(v)) v.forEach(freezeView);
+  else if (isDict(v)) for (const k of Object.keys(v)) freezeView(v[k]);
+  else return;
+  Object.freeze(v);
+}
+
+/** The state after `changes`, as a new read-only object sharing every unwritten container with `state` (see above). */
+export function appliedView(state: Dict, changes: ReadonlyArray<unknown>): Dict {
+  const prevView = VIEW;
+  const prevStore = VIEW_STORE;
+  VIEW_STORE = true;
+  try {
+    if (FREEZE) {
+      VIEW = null;
+      const full = cloneValue(state);
+      applyChangesNow(full, changes);
+      freezeView(full);
+      return full;
+    }
+    const root: Dict = {};
+    for (const k of Object.keys(state)) setOwn(root, k, state[k]);
+    VIEW = new WeakSet([root]);
+    applyChangesNow(root, changes);
+    return root;
+  } finally {
+    VIEW = prevView;
+    VIEW_STORE = prevStore;
+  }
+}
+
+// ------------------------------------------------------------------ scratch states (perf)
+//
+// scratchState(state): a working copy of the state for code that applies diffs to it and reads
+// them back (Godot ran such cascades on its live GameState, or on a create_snapshot copy) while
+// the live state must stay as it is. It reads exactly like a deep copy, but nothing is copied up
+// front: every applier write on it (applyChanges / applyReverse / applyStrictOps) copies on
+// write the containers it goes through, as appliedView does, so the live state is never reached.
+// A direct write (`obj.k = v`) into it is not allowed: it could reach the live state. Under
+// W40K_OWNED_FREEZE=1 the scratch is a full copy whose containers are deep-frozen and shared
+// (the owned-value copy on write), so a direct writer throws at the write (the gate).
+
+const SCRATCH = new WeakMap<object, { own: WeakSet<object> | null }>();
+
+/** A copy-on-write working copy of `state` for applier writes and reads (see above). */
+export function scratchState(state: Dict): Dict {
+  const root: Dict = {};
+  if (FREEZE) {
+    for (const k of Object.keys(state)) {
+      const c = cloneValue(state[k]);
+      if (c !== null && typeof c === 'object') {
+        freezeView(c);
+        SHARED.add(c);
+      }
+      setOwn(root, k, c);
+    }
+    SCRATCH.set(root, { own: null });
+    return root;
+  }
+  for (const k of Object.keys(state)) setOwn(root, k, state[k]);
+  SCRATCH.set(root, { own: new WeakSet([root]) });
+  return root;
+}
+
+/** Enter the scratch mode for an applier on a scratchState; returns the modes to restore. */
+function enterScratch(sc: { own: WeakSet<object> | null }): [WeakSet<object> | null, boolean] {
+  const prev: [WeakSet<object> | null, boolean] = [VIEW, VIEW_STORE];
+  VIEW = sc.own;
+  VIEW_STORE = true;
+  return prev;
+}
+
+function leaveScratch(prev: [WeakSet<object> | null, boolean]): void {
+  VIEW = prev[0];
+  VIEW_STORE = prev[1];
+}
+
 /** Apply a batch in order, mutating `state` (GameState.apply_state_changes). */
 export function applyChanges(state: Dict, changes: ReadonlyArray<unknown>): ApplyResult {
+  const sc = SCRATCH.get(state);
+  if (sc === undefined) return applyChangesNow(state, changes);
+  const prev = enterScratch(sc);
+  try {
+    return applyChangesNow(state, changes);
+  } finally {
+    leaveScratch(prev);
+  }
+}
+
+/** Undo: apply reverse ops back to front (the last applied change is undone first). */
+export function applyReverse(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
+  const sc = SCRATCH.get(state);
+  if (sc === undefined) return applyReverseNow(state, reverse);
+  const prev = enterScratch(sc);
+  try {
+    applyReverseNow(state, reverse);
+  } finally {
+    leaveScratch(prev);
+  }
+}
+
+/** Apply strict ops in order (values deep-copied); returns their reverse ops. Throws if a parent is missing. */
+export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
+  const sc = SCRATCH.get(state);
+  if (sc === undefined) return applyStrictOpsNow(state, ops);
+  const prev = enterScratch(sc);
+  try {
+    return applyStrictOpsNow(state, ops);
+  } finally {
+    leaveScratch(prev);
+  }
+}
+
+/** applyChanges without the scratch check. */
+function applyChangesNow(state: Dict, changes: ReadonlyArray<unknown>): ApplyResult {
   if (changes.length > 0) bumpStateEpoch(state);
   const res: ApplyResult = { reverse: [], issues: [], applied: 0 };
   for (let i = 0; i < changes.length; i++) {
@@ -371,8 +527,8 @@ function typeName(v: unknown): string {
 
 // ------------------------------------------------------------------ undo
 
-/** Undo: apply reverse ops back to front (the last applied change is undone first). */
-export function applyReverse(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
+/** applyReverse without the scratch check. */
+function applyReverseNow(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
   if (reverse.length > 0) bumpStateEpoch(state);
   for (const op of reverse) noteStateWrite(state, op.segs[0]);
   for (let i = reverse.length - 1; i >= 0; i--) applyReverseOp(state, reverse[i]);
@@ -441,8 +597,8 @@ function applyReverseOp(state: Dict, op: ReverseOp): void {
  */
 export type StrictOp = { op: 'put'; segs: Segment[]; value: unknown } | { op: 'unset'; segs: Segment[] };
 
-/** Apply strict ops in order (values deep-copied); returns their reverse ops. Throws if a parent is missing. */
-export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
+/** applyStrictOps without the scratch check. */
+function applyStrictOpsNow(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
   if (ops.length > 0) bumpStateEpoch(state);
   for (const op of ops) noteStateWrite(state, op.segs[0]);
   const out: ReverseOp[] = [];

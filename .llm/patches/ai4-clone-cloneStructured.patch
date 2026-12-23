@@ -1,0 +1,55 @@
+diff --git a/web/packages/ai/src/decide.ts b/web/packages/ai/src/decide.ts
+index bb12f7413..faabfd575 100644
+--- a/web/packages/ai/src/decide.ts
++++ b/web/packages/ai/src/decide.ts
+@@ -10,6 +10,7 @@
+ // no registered plug-in throws AiNotPortedError naming its owner.
+ 
+ import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
++import { cloneStructured } from '@w40k/engine/core';
+ import { Phase } from '@w40k/engine/state';
+ import type { AiContext } from './context.ts';
+ import type { AiMemory } from './memory.ts';
+@@ -274,9 +275,9 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
+ 
+   attachMoveWaypoints(c, result);
+   if (caches.thinkingSteps.length > 0 && !isEmpty(result)) result._ai_thinking_steps = caches.thinkingSteps.slice();
+-  if (caches.decisionRecords.length > 0 && !isEmpty(result)) result._ai_decision_records = structuredClone(caches.decisionRecords);
++  if (caches.decisionRecords.length > 0 && !isEmpty(result)) result._ai_decision_records = cloneStructured(caches.decisionRecords);
+   if (!isEmpty(m.persist.thinkingContext) && !isEmpty(result)) {
+-    result._ai_thinking_context = structuredClone(m.persist.thinkingContext);
++    result._ai_thinking_context = cloneStructured(m.persist.thinkingContext);
+     m.persist.thinkingContext = {};
+   }
+   caches.thinkingSteps.length = 0;
+diff --git a/web/packages/ai/src/driver/loop.ts b/web/packages/ai/src/driver/loop.ts
+index 6e3b4a73d..171698911 100644
+--- a/web/packages/ai/src/driver/loop.ts
++++ b/web/packages/ai/src/driver/loop.ts
+@@ -17,7 +17,7 @@
+ // failed-deployment chain, in Godot's order.
+ 
+ import { dispatch, startPhase, type Action, type DispatchObserver, type DispatchResult, type EngineContext, type State } from '@w40k/engine/core';
+-import { queries } from '@w40k/engine/core';
++import { cloneStructured, queries } from '@w40k/engine/core';
+ import { Phase, PHASE_NAMES } from '@w40k/engine/state';
+ import type { LoadoutContext } from '@w40k/engine/data';
+ import { createAiContext, type AiContext, type AiContextOptions } from '../context.ts';
+@@ -227,7 +227,7 @@ export class AiDriver implements ScoutDriver {
+ 
+   /** NetworkIntegration.route_action(action) through the engine pipeline. */
+   submit(action: Dict): SubmitResult {
+-    const act = structuredClone(action) as Action;
++    const act = cloneStructured(action) as Action; // structuredClone's result without its serialisation (perf)
+     this.o.beforeSubmit?.(this.state);
+     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
+     this.submitted += 1;
+@@ -462,7 +462,7 @@ export class AiDriver implements ScoutDriver {
+     // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
+     // export / the M1 game record's `decisions`) and the action-log entry, before routing.
+     this.#recordDecision(player, phase, snapshot, decision);
+-    this.o.onDecision?.(player, structuredClone(decision));
++    this.o.onDecision?.(player, cloneStructured(decision));
+     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
+     delete decision._ai_thinking_steps;
+     delete decision._ai_decision_records;
