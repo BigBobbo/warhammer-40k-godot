@@ -26,6 +26,7 @@ import { planBulkAssign, shootingAssignValidator, weaponRows, pendingAssignments
 import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
 import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
 import { cus11eRerollLabel } from '../../../src/phases/shooting/interactive.ts';
+import { lines as ledgerLines, KIND_HIT as LEDGER_KIND_HIT, KIND_WOUND as LEDGER_KIND_WOUND } from '../../../src/rules/modifier-ledger.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
@@ -60,6 +61,7 @@ import { engineRegistry } from '../../../src/replay/registry.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
 import { liveStratagemRules } from '../../../src/stratagems/live-rules.ts';
 import { canUseStratagem } from '../../../src/stratagems/validate.ts';
+import { useStratagem } from '../../../src/stratagems/use.ts';
 import { getStratagem, registry as stratagemRegistry } from '../../../src/stratagems/registry.ts';
 import { isLastTurnOfRound } from '../../../src/phases/scoring/scoring.ts';
 import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
@@ -74,6 +76,8 @@ import { canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, is
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
+import { checkObjectiveControl, newControlWork } from '../../../src/missions/control.ts';
+import { stateTerrainPieces } from '../../../src/missions/util.ts';
 import { embarkUnit } from '../../../src/rules/transports.ts';
 import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
 import { withGameLogSink } from '../../../src/core/game-log.ts';
@@ -116,6 +120,7 @@ import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindo
 import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
 import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
+import { HitModifier, WoundModifier } from '../../../src/rules/modifiers.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 import { aiDecisionMakerHost, helperLoader, sceneRefsHost, treeHost } from './helpers.ts';
@@ -261,6 +266,26 @@ export interface ScenarioUiHooks {
  * Engine.set_meta / get_meta / has_meta (Z1): the scenario scripts' scratch storage across steps (a Godot Object's
  * metadata on the Engine singleton); no game state.
  */
+/** DiceRollVisual._context_label (DiceRollVisual.gd:370-395) for one dice block. */
+function diceTrayLabel(db: Dict): string {
+  const context = String(db.context ?? '');
+  const t = String(db.threshold ?? '');
+  // String.capitalize(): words split on '_' / case changes, each capitalized, joined by spaces.
+  const cap = (x: string): string => x.split(/_+/).filter((w) => w !== '').map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+  switch (context) {
+    case 'to_hit': return `Hit Rolls (need ${t})`;
+    case 'to_wound': {
+      const wm = Math.trunc(Number(db.wound_modifier_net ?? 0));
+      return wm !== 0 ? `Wound Rolls (need ${t}, ${wm > 0 ? '+' : ''}${wm} to wound)` : `Wound Rolls (need ${t})`;
+    }
+    case 'save_roll': return `Save Rolls (need ${t})`;
+    case 'feel_no_pain': return `Feel No Pain (${Math.trunc(Number(db.fnp_value ?? 0))}+)`;
+    case 'charge_roll': return 'Charge Roll (2D6)';
+    case 'heroic_intervention_charge_roll': return 'Heroic Intervention Charge (2D6)';
+  }
+  return t === '' ? cap(context) : `${cap(context)} (need ${t})`;
+}
+
 function engineMetaHost(): HostObject {
   const meta = new Map<string, unknown>();
   return {
@@ -840,6 +865,36 @@ export class ScenarioRun {
   };
 
   /** Main._phase_action_needs_confirm. */
+  /**
+   * Main._get_phase_action_label (Main.gd:12789): the PhaseActionButton's bare label; in the Fight phase the step's
+   * own label (_get_fight_phase_action_label: Finish Pile Ins / Finish Consolidations / Pass (Unable to Fight) /
+   * End Fight Phase). A single-player game: the selecting player's own button.
+   */
+  private phaseActionLabel(): string {
+    switch (Number(this.state.meta.phase)) {
+      case Phase.FORMATIONS: return 'Confirm Formations';
+      case Phase.DEPLOYMENT: return 'End Deployment';
+      case Phase.REDEPLOYMENT: return 'End Redeployment';
+      case Phase.SCOUT_MOVES: return 'End Scout Moves';
+      case Phase.ROLL_OFF:
+      case Phase.FIRST_TURN_ROLLOFF: return 'Roll the dice';
+      case Phase.COMMAND: return 'End Command Phase';
+      case Phase.MOVEMENT: return 'End Movement Phase';
+      case Phase.SHOOTING: return 'End Shooting Phase';
+      case Phase.CHARGE: return 'End Charge Phase';
+      case Phase.FIGHT: {
+        const step = fightStep(this.state);
+        if (step === 'PILE_IN') return 'Finish Pile Ins';
+        if (step === 'CONSOLIDATE') return 'Finish Consolidations';
+        const st = fightEndStatus(this.ctx, this.state) as Dict;
+        if (st.step_over !== true && st.can_pass === true) return 'Pass (Unable to Fight)';
+        return 'End Fight Phase';
+      }
+      case Phase.SCORING: return 'End Turn';
+    }
+    return 'End Phase';
+  }
+
   private phaseActionNeedsConfirm(): boolean {
     const ph = Number(this.state.meta.phase);
     switch (ph) {
@@ -976,13 +1031,20 @@ export class ScenarioRun {
         // "End X Phase" label; the shooting summary's ConfirmEndShooting reads "End Shooting Phase".
         const ph = Number(this.state.meta.phase);
         const name = String(PHASE_NAMES[ph] ?? '');
-        const label = `End ${name.charAt(0)}${name.slice(1).toLowerCase()} Phase`;
+        // The confirm's ok_button_text is the phase action's bare label (Main._show_phase_end_confirm).
+        const label = this.phaseActionLabel();
         if (this.phaseEnd.shootingSummary !== null && s.text === 'End Shooting Phase') return this.phaseEndStep({ ...s, act: 'confirm_end_shooting' });
         if (this.phaseEnd.confirm && s.text === label) {
           this.phaseEnd.confirm = false;
           return this.phaseActionPress(true);
         }
         throw new UnsupportedScript(`click_node "${String(s.text)}": no emulated dialog shows that button (phase ${name})`);
+      }
+      case 'phase_action_text': {
+        // click_node {button_text: "[Enter] <label>"}: Main's PhaseActionButton by its text (KBM prefix + the phase
+        // action's label, Main._get_phase_button_text), pressed as /root/Main/PhaseActionButton is.
+        if (s.text === `[Enter] ${this.phaseActionLabel()}`) return this.phaseActionPress(false);
+        throw new UnsupportedScript(`click_node "${String(s.text)}": the PhaseActionButton reads "[Enter] ${this.phaseActionLabel()}"`);
       }
       case 'phase_end_read': {
         const open = s.dialog === 'confirm' ? this.phaseEnd.confirm : s.dialog === 'end_fight' ? this.phaseEnd.endFight !== null : this.phaseEnd.shootingSummary !== null;
@@ -2036,6 +2098,13 @@ export class ScenarioRun {
   private pressStepEndText(s: ScenarioStep): StepOutcome {
     const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
     for (const label of (s.labels ?? []) as string[]) {
+      // (Z5) The phase-end confirm's OK (ok_button_text = the phase action's bare label), while it is shown: pressed as
+      // phase_end_text presses it. The PhaseActionButton itself reads "[Enter] <label>", so it never matches a bare label.
+      if (this.phaseEnd.confirm && label === this.phaseActionLabel()) {
+        this.phaseEnd.confirm = false;
+        const out = this.phaseActionPress(true);
+        return this.mappedOutcome(s, out, out.status === 'pass' ? label : 'none');
+      }
       const m = /^End (Pile In|Consolidation) \(Player ([12])\)$/.exec(label);
       if (m === null || L === undefined || Number(this.state.meta.phase) !== Phase.FIGHT) continue;
       const which = m[1] === 'Pile In' ? 'pile_in' : 'consolidation';
@@ -2410,8 +2479,20 @@ export class ScenarioRun {
     if (this.pausePolicy !== 'every_step') throw new UnsupportedScript(`FightResolutionDock with pause policy ${this.pausePolicy} (auto-continue not modelled)`);
     const st = this.fightDock.state;
     switch (s.op) {
-      case 'read':
+      case 'read': {
+        if (s.read === 'modifiers') {
+          // ResolutionDockBase._populate_modifiers(stage, info) at the fight_stage_paused pause: info.modifier_ledger is the
+          // staged hit / wound context's (FightPhase.gd:1815, :1879); rows "✦ <ModifierLedger.lines text>" of that kind.
+          if (st !== 'staged_hits' && st !== 'staged_wounds') throw new UnsupportedScript(`FightResolutionDock modifier rows at ${st} (only the staged hit / wound pauses are modelled)`);
+          const sfs = ((((this.state.phase_state ?? {}) as Dict).fight ?? {}) as Dict).staged_fight_state as Dict;
+          const ctxOf = ((st === 'staged_hits' ? sfs.hit_context : sfs.wound_context) ?? {}) as Dict;
+          const rows = ledgerLines(ctxOf.modifier_ledger ?? [], st === 'staged_hits' ? LEDGER_KIND_HIT : LEDGER_KIND_WOUND).map((e) => `✦ ${e.text}`);
+          const txt = rows.map((r) => `${r}|`).join('');
+          this.ctx.logger.info(`[scenario harness] FightResolutionDock modifiers: ${txt}`);
+          return this.mappedOutcome(s, { status: 'pass' }, rows.length > 0 && txt.includes(String(s.contains)));
+        }
         return this.mappedOutcome(s, { status: 'pass' }, s.read === 'active' ? st !== 'idle' : st);
+      }
       case 'press':
         this.fightDockPress();
         return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
@@ -2680,6 +2761,15 @@ export class ScenarioRun {
           case 'get_startable_11e_actions':
             if (Number(run.state.meta.phase) !== Phase.SHOOTING) throw new UnsupportedScript('get_startable_11e_actions outside the Shooting phase');
             return new ShootingPhase(run.ctx, run.state, null).startable11eActions(String(a[0]));
+          // ShootingPhase._should_complete_phase (ShootingPhase.gd:6405): every unit of the current player that can shoot
+          // has shot (units_that_shot).
+          case '_should_complete_phase': {
+            if (Number(run.state.meta.phase) !== Phase.SHOOTING) throw new UnsupportedScript('_should_complete_phase outside the Shooting phase');
+            const sp = new ShootingPhase(run.ctx, run.state, null);
+            const shot = ((sp.L as Dict).units_that_shot ?? []) as string[];
+            for (const [uid, u] of sp.unitsForPlayer(sp.currentPlayer())) if (sp.canUnitShoot(u) && !shot.includes(uid)) return false;
+            return true;
+          }
           case 'get_eligible_charge_units':
             if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
             return eligibleChargeUnits(run.ctx, run.state);
@@ -2905,6 +2995,9 @@ export class ScenarioRun {
       __host: 'RulesEngine',
       getMember: (n) => {
         if (n === 'RNGService') return rngClass;
+        // RulesEngine.HitModifier / WoundModifier (RulesEngine.gd enums, src/rules/modifiers.ts): the dice-log modifier bits.
+        if (n === 'HitModifier') return { ...HitModifier };
+        if (n === 'WoundModifier') return { ...WoundModifier };
         throw new UnsupportedScript(`RulesEngine.${n}`);
       },
       callMethod: (n, a) => {
@@ -3029,6 +3122,9 @@ export class ScenarioRun {
           return null;
         }
         if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
+        // StratagemManager.use_stratagem(player, id, target = "", context = {}) (Z5, src/stratagems/use.ts useStratagem): the
+        // manager's own use, called directly (no phase action); its writes land on the state as Godot's do.
+        if (n === 'use_stratagem') return structuredClone(useStratagem(run.ctx, run.state, new Tx(run.state), Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict));
         if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
         // StratagemManager.is_command_reroll_available(player, unit_id = "") (StratagemManager.gd:3653): can_use_stratagem
         // for command_re_roll on that unit -> {available, reason}.
@@ -3143,6 +3239,16 @@ export class ScenarioRun {
         if (n === 'initialize_mission') {
           initializeMission(run.ctx, run.state, new Tx(run.state), String(a[0]));
           return null;
+        }
+        // MissionManager._check_objective_control(objective, units) (MM:878; Z5, src/missions/control.ts checkObjectiveControl):
+        // one objective's controller over the given units. Outside a check_all_objectives _secured_lock_break_enabled is
+        // true (MM:311); its writes (objective_contested_state, a broken sticky lock, a cleared VIGILANCE ETERNAL flag)
+        // land on the state as Godot's land on the manager.
+        if (n === '_check_objective_control') {
+          const work = newControlWork(run.state as Dict);
+          const controller = checkObjectiveControl((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, run.state as Dict, run.ctx, work, true, stateTerrainPieces(run.state as Dict));
+          applyStateChanges(run.state, work.changes as never);
+          return controller;
         }
         // MissionManager.check_all_objectives(phase_end = true) (MM:360; Y1, src/missions/init.ts mmCheckAllObjectives).
         if (n === 'check_all_objectives') {
@@ -3411,6 +3517,7 @@ export class ScenarioRun {
         case 'phase_end_ok':
         case 'phase_end_read':
         case 'phase_end_text':
+        case 'phase_action_text':
         case 'confirm_end_fight':
         case 'confirm_end_shooting':
         case 'mission_discard_skip':
@@ -3450,6 +3557,15 @@ export class ScenarioRun {
             if (preset >= 0 && preset <= 2) this.aiSpeedPreset = preset;
           }
           return { status: 'pass' };
+        case 'dice_tray_label': {
+          // DiceRollVisual.show_dice_roll(block) (DiceRollVisual.gd:370): the tray's header for the phase's last dice_log
+          // block of that context; no game effect. None: the script returns false.
+          const log = ((this.phaseProperty('dice_log') ?? []) as unknown[]).filter((b): b is Dict => b !== null && typeof b === 'object' && !Array.isArray(b));
+          for (let i = log.length - 1; i >= 0; i--) {
+            if (String(log[i].context ?? '') === String(s.context)) return this.mappedOutcome(s, { status: 'pass' }, diceTrayLabel(log[i]).endsWith(String(s.ends_with)));
+          }
+          return this.mappedOutcome(s, { status: 'pass' }, false);
+        }
         case 'game_log_tab':
           // GameLogPanel (Main's HUD_Left) switched to a tab: a view toggle; the panel exists for the whole game, so the
           // script's own return value is true.

@@ -32,7 +32,7 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
-  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state']),
+  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control']),
   SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck']),
   AIDecisionMaker: new Set(['_compute_charge_move']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
@@ -165,6 +165,14 @@ export function windowDialogClick(node: string): string | null {
  */
 const DECLINE_IF_DECIDER = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
 const DECLINE_IF_DECIDER_LOOP = /^for c in tree\.root\.get_children\(\):\n\tif c is Window and c != tree\.root and c\.visible and str\(c\.name\) == "StratagemDialog" and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\t\tc\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
+/** The same Decline with the phase in a local and the button pressed by its full path (no visibility test: a window waits for that decider, so Main shows the dialog). */
+const DECLINE_IF_DECIDER_PH = /^var ph = PhaseManager\.get_current_phase_instance\(\)\nif ph\.get_pending_stratagem_window_decider\(\) == (\d):\n\ttree\.root\.get_node\("StratagemDialog\/Content\/DeclineButton"\)\.pressed\.emit\(\)\nreturn true$/;
+/**
+ * Main's camera framed on a board point before a screenshot (camera.position / zoom, view_zoom / view_offset,
+ * update_view_transform): a view change, no game effect. Both forms the scenarios write (the local `focus` / `z`, or
+ * focus in inches * 40 with a literal zoom).
+ */
+const CAMERA_FRAME = /^(?:var m = tree\.root\.get_node\("Main"\)\nvar focus := Vector2\([\d.]+, [\d.]+\)\nvar z := [\d.]+\nvar vp: Vector2 = m\.get_viewport\(\)\.get_visible_rect\(\)\.size\nm\.camera\.position = focus\nm\.camera\.zoom = Vector2\(z, z\)\nm\.view_zoom = z\nm\.view_offset = focus - vp \/ \(2\.0 \* z\)\n(?:m\.update_view_transform\(\)\n)?|var main = tree\.current_scene\nvar m = main\nvar focus = Vector2\([\d.]+, [\d.]+\) \* 40\.0\nvar vp = m\.get_viewport\(\)\.get_visible_rect\(\)\.size\nm\.camera\.position = focus\nm\.camera\.zoom = Vector2\(([\d.]+), \1\)\nm\.view_zoom = \1\nm\.view_offset = focus - vp \/ \(2\.0 \* \1\)\nm\.update_view_transform\(\)\n)return true$/;
 const DECLINE_UNLESS_CARD = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and d\.get_node_or_null\("Content\/StratScroll\/StratList\/(Card_[^"/]+)"\) == null:\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
 const ENSURE_VISIBLE = /^(main\.get_node|main\.get_tree\(\)\.root\.get_node)\("([^"]+)"\)\.ensure_control_visible\(\1\("\2\/[^"]+"\)\)$/;
 const EV_COUNT = 'ScenarioRunner\\.event_log_count_containing\\("((?:[^"\\\\]|\\\\.)*)"\\)';
@@ -190,12 +198,17 @@ export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; claus
   if (clauses.some((c) => c.min < 1)) return null;
   return { mode: 'all', clauses };
 }
-const CAMERA_FRAME = /^var m = tree\.root\.get_node\("Main"\)\nvar focus := Vector2\(-?[\d.]+, -?[\d.]+\)\nvar z := [\d.]+\nvar vp: Vector2 = m\.get_viewport\(\)\.get_visible_rect\(\)\.size\nm\.camera\.position = focus\nm\.camera\.zoom = Vector2\(z, z\)\nm\.view_zoom = z\nm\.view_offset = focus - vp \/ \(2\.0 \* z\)\nm\.update_view_transform\(\)\nreturn true$/;
+
 /**
  * Main's Game Log panel (HUD_Left/GameLogPanel, GameLogPanel.gd) switched to its Dice Log tab before a screenshot
  * (_tab_dice_button.pressed): a view toggle, no game effect. The panel is part of Main's HUD for the whole game, so the
  * script returns true (its "panel not found" branch never runs).
  */
+/**
+ * (Z5) DiceRollVisual (ShootingController.dice_roll_visual) shows the phase's last dice_log block of a context, and the
+ * script reads its header (_context_label) ends_with a suffix: harness.ts dice_tray_label.
+ */
+const DICE_TRAY_LABEL = /^var log = PhaseManager\.get_current_phase_instance\(\)\.dice_log\nfor i in range\(log\.size\(\) - 1, -1, -1\):\n\tif str\(log\[i\]\.get\("context", ""\)\) == "(\w+)":\n\t\tvar drv = tree\.current_scene\.shooting_controller\.dice_roll_visual\n\t\tdrv\.show_dice_roll\(log\[i\]\)\n\t\treturn drv\._context_label\.ends_with\("([^"\\]*)"\)\nreturn false$/;
 const GAME_LOG_DICE_TAB = 'var panel = tree.root.get_node("Main").get_node_or_null("HUD_Left/GameLogPanel")\nif panel == null:\n\tfor n in tree.root.get_node("Main").find_children("*", "", true, false):\n\t\tif n.get("_tab_dice_button") != null:\n\t\t\tpanel = n\n\t\t\tbreak\nif panel == null:\n\treturn "panel not found"\npanel._tab_dice_button.emit_signal("pressed")\nreturn true';
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
@@ -261,6 +274,10 @@ const FIGHT_DOCK_SCRIPTS: { readonly [src: string]: { [k: string]: unknown } } =
 function fightDockScript(src: string): { [k: string]: unknown } | null {
   const known = FIGHT_DOCK_SCRIPTS[src];
   if (known) return known;
+  // (Z5) The dock's modifier rows joined with "|" (ResolutionDockBase._populate_modifiers), read with the header's
+  // visibility and a contains("…"); the script's print is a debug line.
+  const mr = /^var d = tree\.root\.get_node\("Main"\)\.get_node\("FightController"\)\.fight_resolution_dock\nvar txt = ""\nfor row in d\.modifier_box\.get_children\(\):\n\ttxt \+= row\.text \+ "\|"\nprint\("[^"\\]*", txt\)\nreturn d\.modifier_header\.visible and txt\.contains\("([^"\\]*)"\)$/.exec(src);
+  if (mr) return { op: 'read', read: 'modifiers', contains: mr[1] };
   const ct = /^main\.get_node\("FightController"\)\.fight_resolution_dock\.debug_click_through\((\d+)\)(\nreturn true)?$/.exec(src);
   if (ct) return { op: 'click_through', max: Number(ct[1]), ...(ct[2] ? { returns: true } : {}) };
   return null;
@@ -314,16 +331,20 @@ const WINDOW_HEADER = /^(?:var main = tree\.current_scene\nvar H = load\("res:\/
 /** A tree walk that presses the first visible, enabled Button whose text is in `want` and returns that text, else "none". */
 const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[tree\.root\]\nwhile not q\.is_empty\(\):\n\tvar c = q\.pop_front\(\)\n\tif c is Button and c\.is_visible_in_tree\(\) and not c\.disabled and str\(c\.text\) in want:\n\t\tc\.pressed\.emit\(\)\n\t\treturn str\(c\.text\)\n\tfor ch in c\.get_children\(\):\n\t\tq\.append\(ch\)\nreturn "none"$/;
 
+/** Main._get_phase_action_label's labels (the phase-end confirm's ok_button_text; the fight steps' own labels). */
+const PHASE_ACTION_LABELS: ReadonlySet<string> = new Set(['End Deployment', 'End Redeployment', 'End Scout Moves', 'End Command Phase', 'End Movement Phase', 'End Shooting Phase', 'End Charge Phase', 'Finish Pile Ins', 'Finish Consolidations', 'Pass (Unable to Fight)', 'End Fight Phase', 'End Turn']);
+
 export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
   // The FightPanel step's end button by its text ("End Pile In (Player N)" / "End Consolidation (Player N)", FightController).
   {
     const pb = PRESS_BUTTON_BY_TEXT.exec(src);
     const labels = pb ? [...pb[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
-    if (labels.length > 0 && labels.every((l) => /^End (Pile In|Consolidation) \(Player [12]\)$/.test(l))) return { what: `press ${labels.join(' / ')}`, map: 'press_step_end_text', args: { labels } };
+    // (Z5) ... or the phase-end confirm's OK, whose ok_button_text is the phase action's bare label (Main._show_phase_end_confirm).
+    if (labels.length > 0 && labels.every((l) => /^End (Pile In|Consolidation) \(Player [12]\)$/.test(l) || PHASE_ACTION_LABELS.has(l))) return { what: `press ${labels.join(' / ')}`, map: 'press_step_end_text', args: { labels } };
   }
   const wh = WINDOW_HEADER.exec(src);
   if (wh) return { what: 'StratagemDialog Header text', map: 'window_header', args: { lower: wh[1] !== undefined, ...(wh[2] !== undefined ? { contains: wh[2] } : {}) } };
-  const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
+  const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src) ?? DECLINE_IF_DECIDER_PH.exec(src);
   // StratagemDialog Decline while the phase's decider is N (Main._on_window_stratagem_declined / the reactive decline).
   if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };
   const u = DECLINE_UNLESS_CARD.exec(src);
@@ -342,6 +363,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
   // drag_board / click coordinates are board px, so later steps do not depend on it.
   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
+  const dt = DICE_TRAY_LABEL.exec(src);
+  if (dt) return { what: `DiceRollVisual header of the last ${dt[1]} roll`, map: 'dice_tray_label', args: { context: dt[1], ends_with: dt[2] } };
   if (src === GAME_LOG_DICE_TAB) return { what: 'GameLogPanel: show the Dice Log tab', map: 'game_log_tab', args: { tab: 'dice', returns: true } };
   const sg = suggestionRead(src);
   if (sg) return { what: `AI suggestion card read (${String(sg.read)})`, map: 'suggest_read', args: sg };
@@ -428,6 +451,12 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
   // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
   if (s.act === 'click_node' && !s.node && /^End [A-Z][a-z]+ Phase$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });
+  // ... and the bare labels Main._get_phase_action_label gives the other phases (End Redeployment, End Deployment, End Scout
+  // Moves, End Turn): the same confirm's OK.
+  if (s.act === 'click_node' && !s.node && ['End Redeployment', 'End Deployment', 'End Scout Moves', 'End Turn'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });
+  // click_node {button_text: "[Enter] <label>"}: Main's PhaseActionButton by its text (the KBM shortcut prefix + the
+  // phase action's label, Main._get_phase_button_text): harness.ts phase_action_text.
+  if (s.act === 'click_node' && !s.node && /^\[Enter\] \S/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_action_text', { text: s.button_text });
   // click_node {button_text: "End Pile In (Player N)" / "End Consolidation (Player N)"}: the FightPanel step's end button
   // (FightController sets that text: _on_end_pile_in_button_pressed / _on_end_consolidation_button_pressed).
   if (s.act === 'click_node' && !s.node && /^End Pile In \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_pile_in');

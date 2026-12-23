@@ -39,7 +39,7 @@ import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
 import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
 import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
-import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus } from '../../../src/codex/custodes/stratagems/shooting.ts';
+import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus, singleRerollAvailable as custodesSingleRerollAvailable } from '../../../src/codex/custodes/stratagems/shooting.ts';
 import { ignoresMovePenalties as custodesIgnoresMovePenalties } from '../../../src/codex/custodes/stratagems/movement.ts';
 import { meleeLethalHits as custodesMeleeLethalHits } from '../../../src/codex/custodes/stratagems/fight.ts';
 import { isReadied as custodesIsReadied } from '../../../src/codex/custodes/katah.ts';
@@ -325,6 +325,8 @@ function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
     ignores_bs_worsening: (attacker: Dict, melee: boolean) => custodesIgnoresBsWorsening(attacker, !!melee),
     ranged_strength_bonus: (attacker: Dict, target: Dict, _board: Dict = {}) => custodesRangedStrengthBonus(run.state as Dict, attacker, target),
     ignores_move_penalties: (u: Dict) => custodesIgnoresMovePenalties(run.state as Dict, u),
+    // single_reroll_available(attacker, stage, is_melee = false) (CustodesCodex11e.gd:293) -> GroupShooting.single_reroll_available (PRIME TARGET)
+    single_reroll_available: (attacker: Dict, stage: string, melee = false) => custodesSingleRerollAvailable(attacker ?? {}, String(stage), !!melee),
     // pile_in_inches(unit_id) -> GroupFight.pile_in_inches (LIGHTNING WRATH's rolled D3+3")
     pile_in_inches: (unitId: string) => custodesPileInInches(run.state as Dict, String(unitId)),
   };
@@ -378,8 +380,23 @@ function cus11eC5(run: HelperRun): HostObject {
     return best;
   };
   const codex = custodesCodexHost(run);
+  // main() = Main (cus11e_c5_scen.gd main(): tree.current_scene): only its set_meta / get_meta / has_meta, the scripts'
+  // scratch storage across steps (a Godot Object's metadata on the Main node); no game state.
+  const meta = new Map<string, unknown>();
+  const main: HostObject = {
+    __host: 'Main',
+    getMember: (n: string) => { throw new UnsupportedScript(`Main.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      const k = String(a[0]);
+      if (n === 'set_meta') { meta.set(k, structuredClone(a[1])); return null; }
+      if (n === 'get_meta') return meta.has(k) ? structuredClone(meta.get(k)) : a.length > 1 ? a[1] : null;
+      if (n === 'has_meta') return meta.has(k);
+      throw new UnsupportedScript(`Main.${n}()`);
+    },
+  };
   return hostOf(name, {
     ...b,
+    main: () => main,
     // codex() = load("res://scripts/codex/custodes/CustodesCodex11e.gd"); hit_fx / wound_fx: its hit / wound roll effects on one batch.
     codex: () => codex,
     hit_fx: (attacker: string, target: string, melee: boolean) => codex.callMethod!('hit_roll_effects', [unit(attacker), unit(target), melee, run.state]),
@@ -532,7 +549,7 @@ const UI_READS = ['log_count', 'frame', 'error_lines', 'dialog_by_script', 'show
 const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpec => ({ engine: new Set([...BASE_ENGINE, ...engine]), uiRead: new Set(UI_READS), make });
 
 export const HELPERS: { readonly [file: string]: HelperSpec } = {
-  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx']),
+  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx', 'main']),
   'sm11e_m3a_scen.gd': spec(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation']),
   'sm11e_m3b_scen.gd': spec(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window']),
   'sw11e_s3_scen.gd': spec(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others']),
@@ -768,7 +785,8 @@ const REDRAWS = [/\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controll
 export function onlyRedrawTreeUses(src: string): boolean {
   let rest = src.replace(MAIN_HEADER, '');
   for (const r of REDRAWS) rest = rest.replace(r, '');
-  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest) && !/\bSceneRefs\b/.test(rest);
+  // (Z5) `X.main` is a member (a helper's main(), e.g. cus11e_c5_scen.gd), not the Main header's local.
+  return !/\btree\b/.test(rest) && !/(?<!\.)\bmain\b/.test(rest) && !/\bSceneRefs\b/.test(rest);
 }
 
 const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene[ \t]*$/m;
