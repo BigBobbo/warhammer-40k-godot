@@ -25,11 +25,17 @@ import { installGameTestApi } from '../src/api.ts';
 import type { GameTestApi } from '../src/api.ts';
 import { harnessHost } from '../src/harness-host.ts';
 import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
+import { groupDragPreview } from '@w40k/board/move-preview';
 import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 
 /** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
 const UI_HOOKS: ScenarioUiHooks = {
   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
+  // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
+  groupDragClamp: (state, unitId, members, dx, dy) => {
+    const p = groupDragPreview(state as never, unitId, members, dx, dy, true);
+    return { dx: p.dx, dy: p.dy };
+  },
 };
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';

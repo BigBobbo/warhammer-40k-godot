@@ -324,6 +324,11 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   }
   // Main's K hotkey (ai_suggestion -> _on_ai_suggestion_pressed) and Escape on the open suggestion card (harness.ts suggestStep).
   if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && (s.keycode === 'K' || s.keycode === 'Escape')) return r('mapped', `simulate_key ${String(s.keycode)}`, s.keycode === 'K' ? 'key_suggest' : 'key_escape');
+  // MovementController select_all (KeybindingManager default Ctrl+A -> _select_all_unit_models) and ScenarioRunner
+  // drag_board (a real press / motion / release in board px, read by the phase's controller): harness.ts selectAllModels /
+  // dragBoard (Z2: the MovementController group drag; other branches stop the run as unsupported).
+  if (s.act === 'simulate_key' && s.ctrl && !s.shift && !s.alt && String(s.keycode ?? '').toUpperCase() === 'A') return r('mapped', 'simulate_key Ctrl+A (select_all)', 'select_all_models');
+  if (s.act === 'drag_board') return r('mapped', 'drag_board', 'drag_board_controller', { from_x: s.from_x, from_y: s.from_y, to_x: s.to_x, to_y: s.to_y, shift: !!s.shift, keys: s.keys ?? null });
   // ScenarioRunner._do_click_unit: a left click on the unit's token, read by the phase's controller (harness.ts clickUnit).
   if (s.act === 'click_unit') return r('mapped', `click_unit ${String(s.unit_id ?? '')}`, 'click_unit_board', { unit_id: s.unit_id, ctrl: !!s.ctrl, shift: !!s.shift });
   // ResourceLoader.load(path) is load(path) (Z1): a script reaching ResourceLoader only through .load( classifies as its load() form.

@@ -12383,7 +12383,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 60,
+  "keptSteps": 62,
   "asserts": 8,
   "dropped": [
    {
@@ -12741,12 +12741,27 @@
     "comment": "the end-of-phase Sweeping Advance offer is up",
     "equals": true,
     "_i": 64
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 67,
+    "from_x": 1440,
+    "from_y": 1279.2,
+    "to_x": 1440,
+    "to_y": 1399.2,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 68
    }
   ],
   "cut": {
-   "index": 67,
-   "act": "drag_board",
-   "why": "drag_board"
+   "index": 70,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -40289,9 +40304,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 6,
   "dropped": [
    {
     "index": 13,
@@ -40305,6 +40320,16 @@
    },
    {
     "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 24,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    }
@@ -40373,13 +40398,70 @@
     "_i": 12,
     "read": "move_active",
     "equals": "U_SHIELD_CAPTAIN_A"
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 17,
+    "from_x": 300,
+    "from_y": 800,
+    "to_x": 300,
+    "to_y": 880,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(GameState.get_unit(\"U_SHIELD_CAPTAIN_A\").get(\"models\")[0].get(\"position\").get(\"y\") - 800.0) < 0.5",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 22,
+    "from_x": 300,
+    "from_y": 800,
+    "to_x": 300,
+    "to_y": 850,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 23
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_UNIT_MOVE",
+     "actor_unit_id": "U_SHIELD_CAPTAIN_A"
+    },
+    "_i": 26
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 27
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_SHIELD_CAPTAIN_A.flags.moved",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(GameState.get_unit(\"U_SHIELD_CAPTAIN_A\").get(\"models\")[0].get(\"position\").get(\"y\") - 850.0) < 1.0",
+    "equals": true,
+    "_i": 29
    }
-  ],
-  "cut": {
-   "index": 17,
-   "act": "drag_board",
-   "why": "drag_board"
-  }
+  ]
  },
  {
   "id": "multi_detachment_builder_cloud_army",
@@ -50729,13 +50811,33 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "keptSteps": 25,
+  "asserts": 10,
   "dropped": [
    {
     "index": 4,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -50785,12 +50887,112 @@
     "_i": 8,
     "read": "move_active",
     "equals": "U_CUSTODIAN_GUARD_C"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 9
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 10
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 11,
+    "from_x": 1400,
+    "from_y": 1480,
+    "to_x": 1400,
+    "to_y": 1600,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.moved",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_ended_move",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 18
+   },
+   {
+    "act": "window_header",
+    "_i": 19,
+    "lower": false,
+    "equals": "Custodian Guard Gamma has ended a move"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 24
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_runt_swarm_scarper/Buttons/Use_faction_ork_runt_swarm_scarper_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.get(\"unit_id\", \"\")",
+    "equals": "U_GRETCHIN_C",
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 30
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 32,
+   "act": "execute_script",
+   "why": "UI script (reaches SceneRefs), mutates"
   }
  },
  {
@@ -50807,13 +51009,33 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "keptSteps": 20,
+  "asserts": 7,
   "dropped": [
    {
     "index": 4,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -50863,12 +51085,84 @@
     "_i": 8,
     "read": "move_active",
     "equals": "U_CUSTODIAN_GUARD_C"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 9
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 10
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 11,
+    "from_x": 1400,
+    "from_y": 1480,
+    "to_x": 1400,
+    "to_y": 1600,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.moved",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_ended_move",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 18
+   },
+   {
+    "act": "window_header",
+    "_i": 19,
+    "lower": false,
+    "equals": "Custodian Guard Gamma has ended a move"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 24
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 26,
+   "act": "execute_script",
+   "why": "UI script (reaches SceneRefs), mutates"
   }
  },
  {
@@ -53571,8 +53865,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 3,
+  "keptSteps": 21,
+  "asserts": 6,
   "dropped": [],
   "steps": [
    {
@@ -53632,12 +53926,81 @@
     "_i": 9,
     "read": "move_active",
     "equals": "U_KOMMANDOS_A"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 10
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 11
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 12,
+    "from_x": 80,
+    "from_y": 1960,
+    "to_x": 80,
+    "to_y": 2120,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 13
+   },
+   {
+    "act": "move_panel",
+    "_i": 14,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 15
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.flags.moved",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var ko: Array = GameState.state.units[\"U_KOMMANDOS_A\"].models\nreturn float(ko[0].position.y) > 2100.0 and float(ko[ko.size() - 1].position.y) < 1910.0",
+    "equals": true,
+    "comment": "the survivors moved 4\" south; the destroyed model is still where it died",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return load(\"res://scripts/stratagems/ork_codex/OrkCodexMovement.gd\").delicious_squigs_targets(\"U_RUKKATRUKK_SQUIGBUGGIES_A\", 1)",
+    "equals": [
+     "U_KOMMANDOS_A"
+    ],
+    "comment": "now within 3\"",
+    "_i": 20
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 21,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -54948,9 +55311,15 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 5,
-  "dropped": [],
+  "keptSteps": 45,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches EffectPrimitivesData)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -55071,12 +55440,151 @@
     "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_WARBIKERS_A\"][\"mode\"]",
     "equals": "ADVANCE",
     "_i": 20
+   },
+   {
+    "act": "select_all_models",
+    "_i": 21
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 22
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 23,
+    "from_x": 1432,
+    "from_y": 440,
+    "to_x": 1432,
+    "to_y": 480,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 24
+   },
+   {
+    "act": "move_panel",
+    "_i": 25,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 26
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBIKERS_A.flags.advanced",
+    "equals": true,
+    "_i": 27
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 30
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 31
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 33,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 34
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 36,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 37
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 38
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 39
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 40,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 41,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 42
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 44,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 45
+   },
+   {
+    "act": "expect_phase",
+    "equals": 9,
+    "_i": 46
    }
   ],
   "cut": {
-   "index": 21,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 47,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -55189,9 +55697,25 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 4,
-  "dropped": [],
+  "keptSteps": 39,
+  "asserts": 8,
+  "dropped": [
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 40,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 41,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -55305,12 +55829,123 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 19
+   },
+   {
+    "act": "select_all_models",
+    "_i": 20
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 21
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 22,
+    "from_x": 320,
+    "from_y": 480,
+    "to_x": 320,
+    "to_y": 500,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 23
+   },
+   {
+    "act": "move_panel",
+    "_i": 24,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_D.flags.advanced",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "bool(GameState.get_unit(\"U_GRETCHIN_D\").flags.get(\"cannot_start_action\", false))",
+    "equals": false,
+    "_i": 27
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 30
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 31
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 33,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 34
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 36,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 37
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "var acts = PhaseManager.get_current_phase_instance().get_startable_11e_actions(\"U_GRETCHIN_D\")\nvar ids = []\nfor a in acts:\n\tids.append(str(a.get(\"id\", \"\")))\nreturn \"hold_position\" in ids",
+    "multiline": true,
+    "equals": true,
+    "comment": "the advanced Gretchin are offered the Hold Position action",
+    "_i": 39
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 42
    }
   ],
   "cut": {
-   "index": 20,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 44,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -55327,9 +55962,15 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 3,
-  "dropped": [],
+  "keptSteps": 43,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches EffectPrimitivesData)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -55437,12 +56078,152 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 18
+   },
+   {
+    "act": "select_all_models",
+    "_i": 19
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 20
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 21,
+    "from_x": 328,
+    "from_y": 628,
+    "to_x": 328,
+    "to_y": 668,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 22
+   },
+   {
+    "act": "move_panel",
+    "_i": 23,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_TANKBUSTAS_A.flags.advanced",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 27
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 30,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 31
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 33,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 34
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "_i": 35
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 36,
+    "unit_id": "U_TANKBUSTAS_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 37
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_TANKBUSTAS_A",
+    "_i": 40
+   },
+   {
+    "act": "quick_assign",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "var pa = PhaseManager.get_current_phase_instance().pending_assignments\nif pa.is_empty():\n\treturn \"none\"\nfor a in pa:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_CUSTODIAN_GUARD_C\":\n\t\treturn str(a.get(\"target_unit_id\", \"\"))\nreturn \"U_CUSTODIAN_GUARD_C\"",
+    "multiline": true,
+    "equals": "U_CUSTODIAN_GUARD_C",
+    "comment": "every declared weapon targets U_CUSTODIAN_GUARD_C",
+    "_i": 43
    }
   ],
   "cut": {
-   "index": 19,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 44,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -55459,8 +56240,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 14,
-  "asserts": 5,
+  "keptSteps": 39,
+  "asserts": 8,
   "dropped": [],
   "steps": [
    {
@@ -55545,12 +56326,157 @@
     "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_BOYZ_B\"][\"mode\"]",
     "equals": "FALL_BACK",
     "_i": 13
+   },
+   {
+    "act": "select_all_models",
+    "_i": 14
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 15
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 16,
+    "from_x": 759.2,
+    "from_y": 1154.8,
+    "to_x": 759.2,
+    "to_y": 1034.8,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 17
+   },
+   {
+    "act": "move_panel",
+    "_i": 18,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 19
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.fell_back",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_BOYZ_B\", GameState.state)",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 23
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 24
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 25,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 26,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 27
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 29,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 30
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 31
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 34,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 36,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 37,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "expect_phase",
+    "equals": 9,
+    "_i": 39
    }
   ],
   "cut": {
-   "index": 14,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 40,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -58679,9 +59605,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 31,
+  "asserts": 12,
   "dropped": [
    {
     "index": 13,
@@ -58700,6 +59626,11 @@
    },
    {
     "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 33,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
    }
@@ -58820,13 +59751,76 @@
     "multiline": true,
     "equals": true,
     "_i": 25
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 27,
+    "from_x": 800,
+    "from_y": 689,
+    "to_x": 800,
+    "to_y": 449,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "move_panel",
+    "_i": 29,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
+    "equals": true,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "var moved := (689.0 - float(GameState.get_unit(\"U_WARBOSS_A\").models[0].position.y)) / 40.0\nvar cap := float(GameState.state.meta[\"_o5_cap\"])\nprint(\"[wp-o5] Morgog moved \", moved, \" of \", cap)\nreturn moved > 0.8 and moved <= cap + 0.05 and moved >= minf(cap, 6.0) - 0.3",
+    "multiline": true,
+    "equals": true,
+    "comment": "the Warboss moved as far as dragged, but never beyond the rolled cap (a 6\" drag is held to the D6 result)",
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 35,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 36
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "int(GameState.state.meta.phase)",
+    "equals": 8,
+    "comment": "the opponent's Movement phase ends once the remaining windows are answered",
+    "_i": 39
    }
-  ],
-  "cut": {
-   "index": 27,
-   "act": "drag_board",
-   "why": "drag_board"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_surly_as_a_squiggoth",
@@ -59194,9 +60188,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 32,
-  "asserts": 16,
+  "status": "converted",
+  "keptSteps": 40,
+  "asserts": 18,
   "dropped": [
    {
     "index": 16,
@@ -59406,13 +60400,54 @@
     "equals": true,
     "comment": "the mode lock deferred while the window waited landed after the resume",
     "_i": 36
+   },
+   {
+    "act": "select_all_models",
+    "_i": 39
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 40
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 41,
+    "from_x": 759.2,
+    "from_y": 1154.8,
+    "to_x": 599.2,
+    "to_y": 1154.8,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 42
+   },
+   {
+    "act": "move_panel",
+    "_i": 43,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 44
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.advanced",
+    "equals": true,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(float(GameState.get_unit(\"U_BOYZ_B\").models[0].position.x) - 599.2) < 4.0",
+    "equals": true,
+    "_i": 46
    }
-  ],
-  "cut": {
-   "index": 39,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_flyin_headbutt",
@@ -63511,9 +64546,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 12,
+  "status": "converted",
+  "keptSteps": 36,
+  "asserts": 14,
   "dropped": [
    {
     "index": 15,
@@ -63529,6 +64564,16 @@
     "index": 24,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches load)"
+   },
+   {
+    "index": 41,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -63691,13 +64736,55 @@
     "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_KOMMANDOS_A\"][\"mode\"]",
     "equals": "ADVANCE",
     "_i": 31
+   },
+   {
+    "act": "select_all_models",
+    "_i": 32
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 33
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 34,
+    "from_x": 779.2,
+    "from_y": 634.8,
+    "to_x": 859.2,
+    "to_y": 634.8,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 35
+   },
+   {
+    "act": "move_panel",
+    "_i": 36,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 37
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.flags.advanced",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "bool(GameState.get_unit(\"U_KOMMANDOS_A\").flags.get(\"cannot_start_action\", false))",
+    "equals": false,
+    "comment": "the advance's 16.01 action lock is not applied",
+    "_i": 39
    }
-  ],
-  "cut": {
-   "index": 32,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_mob_mentality",
@@ -65223,14 +66310,89 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 38,
+  "asserts": 16,
   "dropped": [
    {
     "index": 4,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 34,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 36,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches tree, HORIZONTAL_ALIGNMENT_LEFT)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 39,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 51,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 52,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 53,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 54,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 55,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -65280,13 +66442,189 @@
     "_i": 8,
     "read": "move_active",
     "equals": "U_CUSTODIAN_GUARD_C"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 9
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 10
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 11,
+    "from_x": 1400,
+    "from_y": 1480,
+    "to_x": 1400,
+    "to_y": 1600,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.moved",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_ended_move",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 18
+   },
+   {
+    "act": "window_header",
+    "_i": 19,
+    "lower": false,
+    "equals": "Custodian Guard Gamma has ended a move"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 24
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 26,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_runt_swarm_scarper/Buttons/Use_faction_ork_runt_swarm_scarper_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 28
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.get(\"unit_id\", \"\")",
+    "equals": "U_GRETCHIN_C",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar roll := -1\nfor d in p.dice_log:\n\tif str(d.get(\"type\", \"\")) == \"SCARPER!\":\n\t\troll = int(d.get(\"roll\", -1))\nvar cap := float(p.active_moves.get(\"U_GRETCHIN_C\", {}).get(\"move_cap_inches\", -1.0))\nif roll < 1 or roll > 6:\n\treturn \"no D6 in the dice log\"\nif absf(cap - roll) > 0.01:\n\treturn \"cap %s vs roll %d\" % [str(cap), roll]\nreturn \"ok\"",
+    "equals": "ok",
+    "comment": "up to D6\": the move cap is the rolled die",
+    "_i": 31
+   },
+   {
+    "act": "controller_read",
+    "_i": 32,
+    "read": "move_active",
+    "equals": "U_GRETCHIN_C"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "comment": "the reactive move owns the phase",
+    "_i": 33
+   },
+   {
+    "act": "select_all_models",
+    "_i": 41
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 42
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 43,
+    "from_x": 1698.74,
+    "from_y": 1919.69,
+    "to_x": 1698.74,
+    "to_y": 1955.69,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2,
+    "_i": 44
+   },
+   {
+    "act": "move_panel",
+    "_i": 45,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_GRETCHIN_C\").models[0].position.y) > 1950.0",
+    "equals": true,
+    "comment": "the Gretchin scarpered south",
+    "_i": 47
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C.flags.moved",
+    "equals": true,
+    "_i": 48
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
+    "equals": true,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "comment": "the Custodes player has the phase back",
+    "_i": 50
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_scarper_after_disembark",
@@ -65448,12 +66786,107 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 42,
+  "asserts": 15,
   "dropped": [
    {
     "index": 4,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 36,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches tree, HORIZONTAL_ALIGNMENT_LEFT)"
+   },
+   {
+    "index": 39,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 46,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 47,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 55,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 56,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 57,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 58,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 63,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 64,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 65,
     "act": "expect_node_property",
     "why": "expect_node_property"
    }
@@ -65505,13 +66938,212 @@
     "_i": 8,
     "read": "move_active",
     "equals": "U_CUSTODIAN_GUARD_C"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 9
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 10
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 11,
+    "from_x": 1400,
+    "from_y": 1480,
+    "to_x": 1400,
+    "to_y": 1600,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_C.flags.moved",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "enemy_ended_move",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 18
+   },
+   {
+    "act": "window_header",
+    "_i": 19,
+    "lower": false,
+    "equals": "Custodian Guard Gamma has ended a move"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(10)",
+    "comment": "re-seed the dice right before the SCARPER! click so its D6 is 5 again (seed 10: the first die after the re-seed is a 5). The run-start seed 42 gave 5 on main, but every unseeded RNG takes the next value of the run's test-seed counter (RulesEngine.RNGService) and the codex branch creates a different number of them before this point, so seed 42 now rolls a 2 — a 2\" cap that keeps the 3.8\" drag below from ever reaching the Runtherd, so the blocked-model hint this scenario checks never appears. Same fix as fire_overwatch_end_of_movement_11e (RETIRED_TESTS.md, merge of origin/main).",
+    "_i": 26
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_runt_swarm_scarper/Buttons/Use_faction_ork_runt_swarm_scarper_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 29
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.get(\"unit_id\", \"\")",
+    "equals": "U_GRETCHIN_C",
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar roll := -1\nfor d in p.dice_log:\n\tif str(d.get(\"type\", \"\")) == \"SCARPER!\":\n\t\troll = int(d.get(\"roll\", -1))\nvar cap := float(p.active_moves.get(\"U_GRETCHIN_C\", {}).get(\"move_cap_inches\", -1.0))\nif roll < 1 or roll > 6:\n\treturn \"no D6 in the dice log\"\nif absf(cap - roll) > 0.01:\n\treturn \"cap %s vs roll %d\" % [str(cap), roll]\nreturn \"ok\"",
+    "equals": "ok",
+    "comment": "up to D6\": the move cap is the rolled die",
+    "_i": 32
+   },
+   {
+    "act": "controller_read",
+    "_i": 33,
+    "read": "move_active",
+    "equals": "U_GRETCHIN_C"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "comment": "the reactive move owns the phase",
+    "_i": 34
+   },
+   {
+    "act": "select_all_models",
+    "_i": 42
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 43
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 44,
+    "from_x": 1698.74,
+    "from_y": 1919.69,
+    "to_x": 1698.74,
+    "to_y": 2071.69,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2,
+    "_i": 45
+   },
+   {
+    "act": "move_panel",
+    "_i": 49,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C.flags.moved",
+    "equals": true,
+    "_i": 51
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
+    "equals": true,
+    "comment": "the reactive move is finished",
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "_i": 53
+   },
+   {
+    "act": "controller_read",
+    "_i": 54,
+    "read": "move_active",
+    "equals": ""
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 60,
+    "unit_id": "U_CUSTODIAN_GUARD_D",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 61
+   },
+   {
+    "act": "controller_read",
+    "_i": 62,
+    "read": "move_active",
+    "equals": "U_CUSTODIAN_GUARD_D"
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_shw_move_through_vehicle",
@@ -65526,10 +67158,21 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 5,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -65605,13 +67248,58 @@
     "equals": "NORMAL",
     "comment": "selecting the unit began its normal move",
     "_i": 11
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 13,
+    "from_x": 1600,
+    "from_y": 586.141732283465,
+    "to_x": 1260,
+    "to_y": 586.141732283465,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 14
+   },
+   {
+    "act": "move_panel",
+    "_i": 18,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 19
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_MORKANAUT_A.flags.moved",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var mk = GameState.state.units[\"U_MORKANAUT_A\"].models[0]\nvar gw = GameState.state.units[\"U_GUNWAGON_A\"].models[0]\nif Vector2(float(gw.position.x), float(gw.position.y)).distance_to(Vector2(1430.0, 586.141732283465)) > 0.5:\n\treturn \"the Gunwagon moved\"\nvar p := Vector2(float(mk.position.x), float(mk.position.y))\nif p.distance_to(Vector2(1260.0, 586.141732283465)) > 3.0:\n\treturn \"Morkanaut at %s\" % str(p)\nreturn \"past the Gunwagon\"",
+    "equals": "past the Gunwagon",
+    "comment": "the confirmed move left the Morkanaut on the far side of the Gunwagon (within 3 px of the drop point), and the Gunwagon stayed where it was",
+    "_i": 23
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "drag_board",
-   "why": "drag_board"
-  }
+  ]
  },
  {
   "id": "ork11e_speediest_freeks",
@@ -66811,9 +68499,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 170,
+  "asserts": 24,
   "dropped": [
    {
     "index": 18,
@@ -66829,6 +68517,26 @@
     "index": 25,
     "act": "execute_script",
     "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 97,
+    "act": "click_if_visible",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 101,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 110,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 178,
+    "act": "click_if_visible",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
    }
   ],
   "steps": [
@@ -66963,13 +68671,869 @@
     "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_KOMMANDOS_A\"][\"mode\"]",
     "equals": "ADVANCE",
     "_i": 26
+   },
+   {
+    "act": "select_all_models",
+    "_i": 28
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 29
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 30,
+    "from_x": 779.2,
+    "from_y": 634.8,
+    "to_x": 819.2,
+    "to_y": 634.8,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 31
+   },
+   {
+    "act": "move_panel",
+    "_i": 32,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 33
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.flags.advanced",
+    "equals": true,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "for _uid in GameState.state.units:\n\tvar _u = GameState.state.units[_uid]\n\tif int(_u.get(\"owner\", 0)) != 2:\n\t\tcontinue\n\tfor _m in _u.models:\n\t\tif _m.get(\"position\") != null:\n\t\t\t_m[\"position\"] = {\"x\": float(_m.position.x), \"y\": float(_m.position.y) + 12.000000 * 40.0}\ntree.current_scene._recreate_unit_visuals()\nreturn true",
+    "multiline": true,
+    "equals": true,
+    "comment": "setup privilege: Custodes pushed 12\" south (nothing engaged) so the turns can be ended phase by phase",
+    "_i": 35
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 36
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 37
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 39,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 40
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 41,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 42,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 43
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 1
+    },
+    "_i": 44
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 45
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 46,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 47,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 48
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 49,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 50,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 51
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_CHARGE",
+     "player": 1
+    },
+    "_i": 52
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 53
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 55,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 56
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 57,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 58,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 59
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 60
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 61
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 63,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 64
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 65
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 66
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 67,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 68,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 69
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 70
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 71
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 72,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 73,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 74
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 75
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 76
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 77,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 78,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 79
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 80
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 81
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 82,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 83,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 84
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 85
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 86
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 87,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 88,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 89
+   },
+   {
+    "act": "expect_phase",
+    "equals": 11,
+    "_i": 90
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_TURN",
+     "player": 1
+    },
+    "_i": 91
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 92
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 93,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 94,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 95
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 96
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 98
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_COMMAND",
+     "player": 2
+    },
+    "_i": 99
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 100
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "ork11e_war_cry",
+    "_i": 102
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 103,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_rule_war_cry/Buttons/Use_ork11e_rule_war_cry_none"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 104
+   },
+   {
+    "act": "execute_script",
+    "script": "FactionAbilityManager.is_waaagh_active(1)",
+    "equals": true,
+    "_i": 105
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.waaagh_active",
+    "equals": true,
+    "_i": 106
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.effect_invuln",
+    "equals": 5,
+    "_i": 107
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KOMMANDOS_A.flags.effect_advance_and_shoot",
+    "equals": true,
+    "_i": 108
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 1,
+    "comment": "no CP spent (the +1 is the Custodes' Command phase CP for both players)",
+    "_i": 109
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 2
+    },
+    "_i": 112
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 113
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 114,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 115,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 116
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 117,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 118,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 119
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SHOOTING",
+     "player": 2
+    },
+    "_i": 120
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 121
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 122,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 123,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 124
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 125,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 126,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 127
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_CHARGE",
+     "player": 2
+    },
+    "_i": 128
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 129
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 130,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 131,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 132
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 133,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 134,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 135
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 136
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 137
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 138,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 139,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 140
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 141
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 142
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 143,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 144,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 145
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 146
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 147
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 148,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 149,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 150
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 151
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 152
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 153,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 154,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 155
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 156
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 157
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 158,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 159,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 160
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_FIGHT"
+    },
+    "_i": 161
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 162
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 163,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 164,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 165
+   },
+   {
+    "act": "expect_phase",
+    "equals": 11,
+    "_i": 166
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_TURN",
+     "player": 2
+    },
+    "_i": 167
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 168
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 169,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 170,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 171
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.battle_round",
+    "equals": 3,
+    "_i": 172
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 173
+   },
+   {
+    "act": "expect_phase",
+    "equals": 6,
+    "_i": 174
+   },
+   {
+    "act": "execute_script",
+    "script": "FactionAbilityManager.is_waaagh_active(1)",
+    "equals": true,
+    "comment": "War Cry lasts until the end of the NEXT turn (the Orks' round-3 turn)",
+    "_i": 175
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.effect_invuln",
+    "equals": 5,
+    "_i": 176
+   },
+   {
+    "act": "execute_script",
+    "script": "FactionAbilityManager.is_waaagh_available(1)",
+    "equals": false,
+    "comment": "once per battle",
+    "_i": 177
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 179
    }
-  ],
-  "cut": {
-   "index": 28,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_waaagh_riled_up_11e",
@@ -67316,14 +69880,39 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 40,
+  "asserts": 17,
   "dropped": [
    {
     "index": 4,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 48,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -67384,13 +69973,185 @@
     "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_CUSTODIAN_GUARD_A\", {}).get(\"mode\", \"\")",
     "equals": "FALL_BACK",
     "_i": 10
+   },
+   {
+    "act": "select_all_models",
+    "_i": 11
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 12
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 13,
+    "from_x": 952.99,
+    "from_y": 1148.5,
+    "to_x": 952.99,
+    "to_y": 988.5,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 14
+   },
+   {
+    "act": "move_panel",
+    "_i": 15,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_A.flags.fell_back",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var M = load(\"res://scripts/stratagems/ork_codex/OrkCodexMovement.gd\")\nreturn M.is_attached_unit_engaged(\"U_BOYZ_B\")",
+    "equals": false,
+    "comment": "the Boyz are unengaged now",
+    "_i": 18
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 20
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 21
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 22
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "comment": "the phase waits for the window",
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "movement_phase_end",
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 26
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 31,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_taktikal_brigade_while_their_backs_are_turned/Buttons/Use_faction_ork_taktikal_brigade_while_their_backs_are_turned_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 32
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 33
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves.get(\"U_BOYZ_B\", {}).get(\"move_cap_inches\", 0.0)",
+    "equals": 6,
+    "_i": 35
+   },
+   {
+    "act": "controller_read",
+    "_i": 36,
+    "read": "move_active",
+    "equals": "U_BOYZ_B"
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 37
+   },
+   {
+    "act": "select_all_models",
+    "_i": 39
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 40
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 41,
+    "from_x": 1000.79,
+    "from_y": 1245.2,
+    "to_x": 1000.79,
+    "to_y": 1285.2,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2.5,
+    "_i": 42
+   },
+   {
+    "act": "move_panel",
+    "_i": 43,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_BOYZ_B\").models[0].position.y) > 1280.0",
+    "equals": true,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_WARBOSS_A\").models[0].position.y) > 1400.0",
+    "equals": true,
+    "comment": "the attached Warboss moved with the Boyz",
+    "_i": 46
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "comment": "the Movement phase ends once the reactive move is done",
+    "_i": 47
    }
-  ],
-  "cut": {
-   "index": 11,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_whirligig_evasion",
@@ -67405,14 +70166,29 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 13,
   "dropped": [
    {
     "index": 4,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -67462,13 +70238,169 @@
     "_i": 8,
     "read": "move_active",
     "equals": "U_CUSTODIAN_GUARD_F"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 9
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 10
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 11,
+    "from_x": 952.99,
+    "from_y": 568.5,
+    "to_x": 952.99,
+    "to_y": 688.5,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 12
+   },
+   {
+    "act": "move_panel",
+    "_i": 13,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_F.flags.moved",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 17
+   },
+   {
+    "act": "window_header",
+    "_i": 18,
+    "lower": false,
+    "equals": "Custodian Guard Zeta has ended a move"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 20
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 23,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_flyboyz_whirligig_evasion/Buttons/Use_faction_ork_flyboyz_whirligig_evasion_U_DEFFKOPTAS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 25
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar roll := -1\nfor d in p.dice_log:\n\tif str(d.get(\"type\", \"\")) == \"WHIRLIGIG EVASION\":\n\t\troll = int(d.get(\"roll\", -1))\nvar cap := float(p.active_moves.get(\"U_DEFFKOPTAS_A\", {}).get(\"move_cap_inches\", -1.0))\nif roll < 1 or roll > 6:\n\treturn \"no D6 in the dice log (riled up?)\"\nif absf(cap - roll) > 0.01:\n\treturn \"cap %s vs roll %d\" % [str(cap), roll]\nreturn \"ok\"",
+    "equals": "ok",
+    "comment": "not riled up: up to D6\"",
+    "_i": 27
+   },
+   {
+    "act": "controller_read",
+    "_i": 28,
+    "read": "move_active",
+    "equals": "U_DEFFKOPTAS_A"
+   },
+   {
+    "act": "select_all_models",
+    "_i": 30
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 31
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 32,
+    "from_x": 1140,
+    "from_y": 560,
+    "to_x": 1178,
+    "to_y": 560,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 33
+   },
+   {
+    "act": "move_panel",
+    "_i": 34,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_DEFFKOPTAS_A\").models[0].position.x) > 1170.0",
+    "equals": true,
+    "comment": "the Deffkoptas evaded east",
+    "_i": 36
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFFKOPTAS_A.flags.moved",
+    "equals": true,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "_i": 39
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "pad_allocate_attacks_done_11e",

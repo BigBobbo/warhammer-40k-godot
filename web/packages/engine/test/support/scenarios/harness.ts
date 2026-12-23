@@ -218,6 +218,11 @@ export interface ScenarioUiHooks {
   chargeMove?: ChargeMoveHook;
   /** AIPlayer.request_suggestion over the live state + the card's breakdown (the board's suggest.ts requestSuggestion / buildBreakdown). */
   suggest?: (ctx: EngineContext, state: State, focus: string) => SuggestionCard;
+  /**
+   * MovementController._clamp_group_drag_vector (drag_clamp_to_max_range, on by default): the group drag vector held to
+   * the tightest member's remaining move — the board's move-preview groupDragPreview. `members` are `${source unit}/${model}`.
+   */
+  groupDragClamp?: (state: State, unitId: string, members: readonly string[], dx: number, dy: number) => { dx: number; dy: number };
 }
 
 /**
@@ -834,10 +839,10 @@ export class ScenarioRun {
   }
 
   /** MovementController.active_unit_id, for the turn it belongs to (Main recreates the controller per phase). */
-  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null };
+  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null; selected: Array<{ unit: string; model: string }> } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null, selected: [] };
   private moveCtlActive(): string {
     const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
-    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null };
+    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null, selected: [] };
     return this.moveCtl.activeUnit;
   }
 
@@ -848,6 +853,15 @@ export class ScenarioRun {
   private moveTrack(events: ReadonlyArray<{ type: string; name?: string; data?: unknown }>): void {
     if (Number(this.state.meta.phase) !== Phase.MOVEMENT || this.ctx.seats.networked) return;
     for (const e of events) {
+      // MovementController._on_unit_move_confirmed: the multi-selection dies with the move, active_unit_id / active_mode
+      // are cleared (the deferred _auto_select_next_unmoved_when_idle is not modelled)
+      if (e.type === 'phase_signal' && e.name === 'unit_move_confirmed') {
+        this.moveCtlActive();
+        this.moveCtl.selected = [];
+        this.moveCtl.activeUnit = '';
+        this.moveCtl.mode = '';
+        continue;
+      }
       if (e.type !== 'phase_signal' || e.name !== 'unit_move_begun') continue;
       const d = (e.data ?? {}) as Dict;
       const uid = String(d.unit_id ?? '');
@@ -906,6 +920,96 @@ export class ScenarioRun {
         return this.clickDispatch({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, payload: {} }, uid);
     }
     throw new Error(`movePanel: ${b}`);
+  }
+
+  /**
+   * MovementController select_all (Ctrl+A -> _select_all_unit_models): every alive model of the active unit and of its
+   * attached characters is selected (selected_models). No active unit: nothing happens. Other phases' Ctrl+A are not
+   * emulated.
+   */
+  private selectAllModels(): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript(`Ctrl+A (select_all) in phase ${String(this.state.meta.phase)} (only MovementController's is emulated)`);
+    const uid = this.moveCtlActive();
+    if (uid === '') return { status: 'pass' };
+    const units = (this.state.units ?? {}) as Dict;
+    const ids = [uid, ...(((units[uid]?.attachment_data ?? {}) as Dict).attached_characters ?? []).map(String)];
+    const sel: Array<{ unit: string; model: string }> = [];
+    for (const id of ids) ((units[id]?.models ?? []) as Dict[]).forEach((m, i) => {
+      if (m && m.alive !== false) sel.push({ unit: id, model: String(m.id ?? `m${i + 1}`) });
+    });
+    this.moveCtl.selected = sel;
+    return { status: 'pass' };
+  }
+
+  /** MovementController._get_model_at_position: the closest token whose centre is within its base radius of the point (any unit), else _get_model_near_position (10 px). */
+  private modelAt(x: number, y: number): { unit: string; model: string; m: Dict } | null {
+    let best: { unit: string; model: string; m: Dict } | null = null;
+    let bd = Infinity;
+    let near: { unit: string; model: string; m: Dict } | null = null;
+    let nd = Infinity;
+    for (const [uid, u] of Object.entries((this.state.units ?? {}) as Dict)) {
+      ((u as Dict).models ?? []).forEach((m: Dict, i: number) => {
+        if (!m || m.alive === false || !m.position) return;
+        const d = Math.hypot(Number(m.position.x) - x, Number(m.position.y) - y);
+        const r = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+        const hit = { unit: uid, model: String(m.id ?? `m${i + 1}`), m };
+        if (d <= r && d < bd) { bd = d; best = hit; }
+        if (d <= 10 && d < nd) { nd = d; near = hit; }
+      });
+    }
+    return best ?? near;
+  }
+
+  /**
+   * ScenarioRunner drag_board in the Movement phase, as MovementController._unhandled_input reads it: a press on a
+   * selected model starts the group drag (_start_group_movement), the release ends it (_end_group_drag): the drag vector
+   * clamped to the budget (drag_clamp_to_max_range), each member's STAGE_MODEL_MOVE sent front-most first
+   * (_build_group_stage_action), the stragglers retried once, and only the models still unplaced stay selected. The
+   * client-side pre-check (_group_move_rejection_for) is the phase's own STAGE_MODEL_MOVE validation here. Not emulated:
+   * Shift (drag box), mid-drag keys, a press on another friendly unit (switch), a single-model drag.
+   */
+  private dragBoard(s: ScenarioStep): StepOutcome {
+    const ph = Number(this.state.meta.phase);
+    if (ph !== Phase.MOVEMENT) throw new UnsupportedScript(`drag_board in phase ${ph} (only MovementController's group drag is emulated)`);
+    if (s.shift) throw new UnsupportedScript('drag_board with Shift (MovementController drag-box selection)');
+    if (Array.isArray(s.keys) && s.keys.length > 0) throw new UnsupportedScript('drag_board with mid-drag keys');
+    if (this.ctx.seats.networked) throw new UnsupportedScript('drag_board in networked play');
+    const uid = this.moveCtlActive();
+    const fx = Number(s.from_x), fy = Number(s.from_y), tx = Number(s.to_x), ty = Number(s.to_y);
+    const hit = this.modelAt(fx, fy);
+    const units = (this.state.units ?? {}) as Dict;
+    const group = uid === '' ? [] : [uid, ...(((units[uid]?.attachment_data ?? {}) as Dict).attached_characters ?? []).map(String)];
+    if (hit && !group.includes(hit.unit) && Number(units[hit.unit]?.owner) === Number(this.state.meta.active_player)) throw new UnsupportedScript(`drag_board: a press on another friendly unit (${hit.unit}: the click-to-select switch)`);
+    const sel = this.moveCtl.selected;
+    const onSelected = hit !== null && sel.some((k) => k.unit === hit.unit && k.model === hit.model);
+    if (!onSelected) throw new UnsupportedScript('drag_board: a single-model drag (MovementController._start_model_drag)');
+    if (!this.ui.groupDragClamp) throw new UnsupportedScript('drag_board: no group-drag clamp injected (run-all injects @w40k/board/move-preview groupDragPreview)');
+    const keys = sel.map((k) => `${k.unit}/${k.model}`);
+    const v = this.ui.groupDragClamp(this.state, uid, keys, tx - fx, ty - fy);
+    const pos = (k: { unit: string; model: string }): { x: number; y: number; rot: number } => {
+      const m = ((units[k.unit]?.models ?? []) as Dict[]).find((q) => String(q.id) === k.model) ?? {};
+      return { x: Number(m.position?.x ?? 0), y: Number(m.position?.y ?? 0), rot: Number(m.rotation ?? 0) };
+    };
+    const len = Math.hypot(v.dx, v.dy);
+    const order = [...sel];
+    if (len > 0.001) order.sort((a, b) => (pos(b).x * v.dx + pos(b).y * v.dy) - (pos(a).x * v.dx + pos(a).y * v.dy));
+    const stageOf = (k: { unit: string; model: string }): Dict => {
+      const p = pos(k);
+      const payload: Dict = { model_id: k.model, dest: [p.x + v.dx, p.y + v.dy], rotation: p.rot };
+      if (k.unit !== uid) payload.model_source_unit_id = k.unit;
+      return { type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, payload };
+    };
+    const actions = new Map(order.map((k) => [k, stageOf(k)]));
+    const staged = (): Set<string> => {
+      const mv = ((((this.state.phase_state ?? {}) as Dict).movement ?? {}) as Dict).active_moves?.[uid] as Dict | undefined;
+      return new Set(((mv?.staged_moves ?? []) as Dict[]).map((m) => `${String(m.model_source_unit_id ?? uid) || uid}/${String(m.model_id)}`));
+    };
+    for (const k of order) this.clickDispatch(actions.get(k)!, uid);
+    let missing = order.filter((k) => !staged().has(`${k.unit}/${k.model}`));
+    for (const k of missing) this.clickDispatch(actions.get(k)!, uid);
+    missing = order.filter((k) => !staged().has(`${k.unit}/${k.model}`));
+    if (missing.length > 0 && missing.length < order.length) this.moveCtl.selected = missing;
+    return { status: 'pass' };
   }
 
   /**
@@ -969,6 +1073,7 @@ export class ScenarioRun {
       if (Number(unit.status) === 7) not('a reserve unit (reinforcement placement)');
       this.moveCtl.activeUnit = uid;
       this.moveCtl.locked = false;
+      this.moveCtl.selected = [];
       if (unit.embarked_in !== null && unit.embarked_in !== undefined && unit.embarked_in !== '') not('an embarked unit (disembark flow)');
       const existing = moves[uid] as Dict | undefined;
       if (existing && existing.completed !== true) {
@@ -2151,6 +2256,10 @@ export class ScenarioRun {
         }
         case 'click_unit_board':
           return this.clickUnit(s);
+        case 'select_all_models':
+          return this.selectAllModels();
+        case 'drag_board_controller':
+          return this.dragBoard(s);
         case 'move_panel':
           return this.movePanel(s);
         case 'fight_dock':
