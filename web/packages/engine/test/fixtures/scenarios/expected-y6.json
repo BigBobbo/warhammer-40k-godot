@@ -1,114 +1,19 @@
 {
  "strict": {
-  "ai_reserves_half_army_cap": {
-   "outcome": "unsupported",
-   "at": 7,
-   "cause": "setup (Y2 / J): FormationsPhase._get_declared_reserves_points() is a private phase helper with no engine export — the snippet asserts on it directly"
-  },
-  "ai_shooting_stall_defender_lock": {
-   "outcome": "unsupported",
-   "at": 12,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (PhaseManager.get_available_actions())"
-  },
-  "cus11e_captain_general_reroll_display": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.shooting_pause_policy = ...)"
-  },
-  "cus11e_katah_salvus_shoot": {
-   "outcome": "unsupported",
-   "at": 4,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests))"
-  },
   "fight_no_targets_autoend_11e": {
    "outcome": "unsupported",
    "at": 16,
    "cause": "UI only: the snippet emits a FightPhase signal for FightController (phase.emit_signal) — no engine equivalent by design"
-  },
-  "firing_deck_weapon_grouping_11e": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests))"
   },
   "fullauto_formations_rules": {
    "outcome": "fail",
    "at": 10,
    "cause": "Godot parity: fails in Godot too — 40k/tests/scenarios/_known_failures.txt BUG-11 (FormationsPhase's 11e validator ignores the Boyz Bodyguard 'Extra Leader Attachment'); the engine's formations.ts mirrors FormationsPhase.gd:239-249. Owner: Godot bug, not a port defect"
   },
-  "iss047b_precision_choice_11e": {
-   "outcome": "unsupported",
-   "at": 4,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.prepare_save_resolution() (rules queries are checked by the engine's own tests))"
-  },
   "iss047c_ability_choice_prompts_11e": {
    "outcome": "fail",
    "at": 8,
-   "cause": "Godot scenario defect (listed in 40k/tests/scenarios/_known_failures.txt, fails in Godot at 10e and 11e): the audit_370_bgnt_shoot fixture has U_KOMMANDOS_H embarked in U_BATTLEWAGON_G (transport_data.embarked_units), so after the steps move the Witchseekers the only unit in flamer range is embarked and SELECT_SHOOTER is refused 'Unit has no eligible targets to shoot' (RulesEngine.get_eligible_targets' embarked filter, same in Godot); owner: scenario author"
-  },
-  "iss048_shooting_types_11e": {
-   "outcome": "unsupported",
-   "at": 19,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine._check_target_visibility() (rules queries are checked by the engine's own tests))"
-  },
-  "iss052b_gone_to_ground_11e": {
-   "outcome": "unsupported",
-   "at": 12,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine._check_target_visibility() (rules queries are checked by the engine's own tests))"
-  },
-  "iss_firing_deck_autoresolve_11e": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests))"
-  },
-  "iss_loadout_coverage_taskc_11e": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_unit_weapons() (rules queries are checked by the engine's own tests))"
-  },
-  "iss_loadout_resolution_11e": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_unit_weapons() (rules queries are checked by the engine's own tests))"
-  },
-  "los_terrain_area_11e_far": {
-   "outcome": "unsupported",
-   "at": 2,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests))"
-  },
-  "los_terrain_area_11e_near": {
-   "outcome": "unsupported",
-   "at": 5,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_eligible_targets() (rules queries are checked by the engine's own tests))"
-  },
-  "ork11e_deferred_window_panel_refresh": {
-   "outcome": "fail",
-   "at": 3,
-   "cause": "Y3 (harness): the step reads the shooter ShootingController auto-selected on phase entry (a UI-dispatched SELECT_SHOOTER {auto_selected: true}); the engine has no controller and the converter keeps no step for it, so active_shooter_id stays ''"
-  },
-  "ork11e_enh_temperamental_shokka": {
-   "outcome": "fail",
-   "at": 6,
-   "cause": "Y3 (harness): the step reads the shooter ShootingController auto-selected on phase entry (a UI-dispatched SELECT_SHOOTER {auto_selected: true}); the engine has no controller and the converter keeps no step for it, so active_shooter_id stays ''"
-  },
-  "pause_policy_never_auto_continues": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.set_shooting_pause_policy())"
-  },
-  "shoot_blocked_bearers_visible": {
-   "outcome": "unsupported",
-   "at": 4,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_eligible_shooter_models() (rules queries are checked by the engine's own tests))"
-  },
-  "shooting_offers_equipped_weapons_only": {
-   "outcome": "unsupported",
-   "at": 3,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_unit_weapons() (rules queries are checked by the engine's own tests))"
-  },
-  "shooting_single_weapon_staged_rolls": {
-   "outcome": "fail",
-   "at": 12,
-   "cause": "Y3 (harness): after CONFIRM_TARGETS, ShootingController dispatches RESOLVE_WEAPON_SEQUENCE during the scenario's wait_seconds (ShootingController.gd:3422/3520/3957); the converter keeps no step for that UI dispatch, so resolution_state is the CONFIRM_TARGETS 'ready' dict with mode '' and the read gives '?'"
+   "cause": "Godot scenario defect (listed in 40k/tests/scenarios/_known_failures.txt; Y4 re-ran run_scenarios.sh: Godot fails identically, 'step 8/22 expect_action_result FAIL'): in the audit_370_bgnt_shoot fixture U_KOMMANDOS_H is embarked in U_BATTLEWAGON_G, U_BOYZ_K is engaged with a friendly unit and Boyz E/F are out of the flamer's 12\" (attached Painboss I / Warboss C do not count: visibility uses the bodyguard's models, both engines), so SELECT_SHOOTER U_WITCHSEEKERS_D is refused 'Unit has no eligible targets to shoot'; owner: scenario author"
   },
   "tier1_visual_polish": {
    "outcome": "unsupported",

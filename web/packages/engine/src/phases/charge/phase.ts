@@ -164,7 +164,7 @@ function commit(r: Run): void {
 }
 
 function logPhase(r: Run | { ctx: EngineContext }, message: string, level = 'INFO'): void {
-  r.ctx.logger.info(`[${PHASE}][${level}] ${message}`);
+  r.ctx.logger.info(() => `[${PHASE}][${level}] ${message}`);
 }
 
 function info(r: Run, message: string): void {
@@ -173,7 +173,7 @@ function info(r: Run, message: string): void {
 
 /** GameEventLog.add_player_entry(player, text): the player-facing Game Log line, as an event (and logged). */
 function eventLog(r: Run, player: number, text: string): void {
-  r.ctx.logger.info(`GameEventLog P${player}: ${text}`);
+  r.ctx.logger.info(() => `GameEventLog P${player}: ${text}`);
   r.tx.emit({ type: 'phase_signal', name: 'game_event_log', data: { player, text } });
 }
 
@@ -841,7 +841,7 @@ export function chargeAttachedCharacterChanges(ctx: EngineContext, state: State,
   const chars = attachedCharacterIds(bodyguardId, state);
   if (chars.length === 0) return changes;
   const delta = chargeBodyguardDelta(state, bodyguardId, paths);
-  if (delta === null) ctx.logger.info(`ChargePhase: no bodyguard charge delta for ${bodyguardId} — attached characters keep their (possibly manually placed) positions`);
+  if (delta === null) ctx.logger.info(() => `ChargePhase: no bodyguard charge delta for ${bodyguardId} — attached characters keep their (possibly manually placed) positions`);
   const occ = buildChargeOccupancy(state, bodyguardId, paths);
   for (const charIdRaw of chars) {
     const charId = str(charIdRaw);
@@ -855,7 +855,7 @@ export function chargeAttachedCharacterChanges(ctx: EngineContext, state: State,
       if (model.position === null || model.position === undefined) continue;
       const mid = str(model.id ?? `m${i + 1}`);
       if (hasOwn(paths, `${charId}:${mid}`)) {
-        ctx.logger.info(`ChargePhase: attached character ${charId}.${mid} was dragged manually — skipping auto-ride`);
+        ctx.logger.info(() => `ChargePhase: attached character ${charId}.${mid} was dragged manually — skipping auto-ride`);
         continue;
       }
       if (delta === null) continue;
@@ -865,14 +865,14 @@ export function chargeAttachedCharacterChanges(ctx: EngineContext, state: State,
       const others: Dict[] = [];
       for (const [k, v] of occ) if (k !== key) others.push(v);
       const found = toPx(nearestFreeSpot(geomModel(model), toIn(ideal), others.map((o) => geomModel(o))));
-      if (found.x !== ideal.x || found.y !== ideal.y) ctx.logger.info(`ChargePhase: attached character ${charId}.${mid} nudged off overlap: ideal (${ideal.x}, ${ideal.y}) -> (${found.x}, ${found.y})`);
+      if (found.x !== ideal.x || found.y !== ideal.y) ctx.logger.info(() => `ChargePhase: attached character ${charId}.${mid} nudged off overlap: ideal (${ideal.x}, ${ideal.y}) -> (${found.x}, ${found.y})`);
       occ.set(key, { ...clone(model), position: { x: found.x, y: found.y } });
       changes.push({ op: 'set', path: `units.${charId}.models.${i}.position`, value: { x: found.x, y: found.y } });
       rode = true;
     }
     changes.push({ op: 'set', path: `units.${charId}.flags.charged_this_turn`, value: true });
     if (grantFightsFirst) changes.push({ op: 'set', path: `units.${charId}.flags.fights_first`, value: true });
-    if (rode) ctx.logger.info(`ChargePhase: attached character ${str(charUnit.meta?.name ?? charId)} rode the charge of ${bodyguardId} (delta ${str(delta)})`);
+    if (rode) ctx.logger.info(() => `ChargePhase: attached character ${str(charUnit.meta?.name ?? charId)} rode the charge of ${bodyguardId} (delta ${str(delta)})`);
   }
   return changes;
 }
@@ -1453,7 +1453,7 @@ export function chargeAvailableActions(ctx: EngineContext, state: State): Dict[]
     const nm = str(unit.meta?.name ?? unitId);
     if (!hasOwn(l.pending_charges, unitId)) {
       const eligible = eligibleTargetsForUnit(e, unitId, cp);
-      ctx.logger.info(`[ChargePhase] get_available_actions: ${unitId} can_charge=true, eligible_targets=${Object.keys(eligible).length}`);
+      ctx.logger.info(() => `[ChargePhase] get_available_actions: ${unitId} can_charge=true, eligible_targets=${Object.keys(eligible).length}`);
       for (const tid of Object.keys(eligible)) actions.push({ type: 'DECLARE_CHARGE', actor_unit_id: unitId, payload: { target_unit_ids: [tid] }, description: `Declare charge: ${nm} -> ${str(eligible[tid].name)}` });
       actions.push({ type: 'SKIP_CHARGE', actor_unit_id: unitId, description: 'Skip charge for ' + nm });
     } else if (!hasOwn(l.pending_charges[unitId], 'distance')) {
@@ -1619,7 +1619,7 @@ export function chargeUnrecordedCompletion(ctx: EngineContext, state: State, ste
           _hi_pending_phase_complete: true,
         },
       };
-      ctx.logger.info(`ChargePhase: cold start after a recorded USE_HEROIC_INTERVENTION — rebuilt ${hiUnit}'s pending Heroic Intervention move (${mode}, target ${target})`);
+      ctx.logger.info(() => `ChargePhase: cold start after a recorded USE_HEROIC_INTERVENTION — rebuilt ${hiUnit}'s pending Heroic Intervention move (${mode}, target ${target})`);
     }
   }
   if (!hasOwn(state.phase_state, S)) {
@@ -1641,7 +1641,7 @@ export function chargeUnrecordedCompletion(ctx: EngineContext, state: State, ste
         _hi_pending_phase_complete: true,
       },
     };
-    ctx.logger.info(`ChargePhase: cold start after a recorded END_CHARGE — rebuilt the open end-of-phase Heroic Intervention offer for Player ${defender}`);
+    ctx.logger.info(() => `ChargePhase: cold start after a recorded END_CHARGE — rebuilt the open end-of-phase Heroic Intervention offer for Player ${defender}`);
   }
   const l = chargeLocal(state);
   if (l.heroic_intervention_unit_id !== '' && !isEmpty(l.heroic_intervention_pending_charge)) {

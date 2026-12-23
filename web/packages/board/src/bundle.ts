@@ -59,6 +59,78 @@ export function firstActionInPhase(b: BundleLike, phase: number): number {
   return b.actions.findIndex((a) => Number(a.phase) === phase) + 1 || -1;
 }
 
+/** 1-based index of the `nth` action matching `pred` (after action `from`, 1-based), or -1. */
+export function findAction(b: BundleLike, pred: (a: Dict, entry: BundleLike['actions'][number]) => boolean, nth = 1, from = 0): number {
+  let k = 0;
+  for (let i = Math.max(0, from); i < b.actions.length; i++) if (pred(b.actions[i].action ?? {}, b.actions[i]) && ++k === nth) return i + 1;
+  return -1;
+}
+
+/** The first action (1-based) of the phase run that contains action `k`. */
+export function segmentStart(b: BundleLike, k: number): number {
+  if (k < 1) return -1;
+  let i = k - 1;
+  const ph = Number(b.actions[i].phase);
+  while (i > 0 && Number(b.actions[i - 1].phase) === ph) i--;
+  return i + 1;
+}
+
+/**
+ * Named places in a recording, found by CONTENT (action types, units, rounds), so they
+ * survive re-recordings that shift action numbers (exporter 2.1.0 records the
+ * phase-completing actions 2.0.0 left out). The ones the demo / tests use on cf_g01.
+ */
+export const ANCHORS: { [name: string]: (b: BundleLike) => number } = {
+  'first-turn': (b) => findAction(b, (a) => a.type === 'CONFIRM_FIRST_TURN'),
+  movement: (b) => firstActionInPhase(b, 7),
+  /** The first MOVEMENT with an engaged unit (cf_g01: R2 P2, Wazdakka Gutsmek can fall back). */
+  'fall-back': (b) => segmentStart(b, findAction(b, (_a, e) => Number(e.phase) === 7 && Number(e.battle_round) === 2 && Number(e.active_player) === 2)),
+  shooting: (b) => segmentStart(b, findAction(b, (a) => a.type === 'SHOOT')),
+  /** cf_g01: Allarus Custodians shoot the Gretchin (Godot: 7 slain). */
+  'shooting-kill': (b) => segmentStart(b, findAction(b, (a) => a.type === 'SHOOT' && a.actor_unit_id === 'U_ALLARUS_CUSTODIANS_A' && (a.payload?.assignments ?? []).some((x: Dict) => x.target_unit_id === 'U_GRETCHIN_A'))),
+  charge: (b) => segmentStart(b, findAction(b, (a) => a.type === 'DECLARE_CHARGE')),
+  /** cf_g01 R4 P1: the END_MOVEMENT after which P2 takes Rapid Ingress (live from before it; recorded with exporter 2.1.0). */
+  'rapid-ingress': (b) => findAction(b, (a) => a.type === 'USE_RAPID_INGRESS') - 1,
+  /** cf_g01 R3: P1's Custodes shoot Wazdakka Gutsmek (with P2 human: SMOKESCREEN offered to P2). The SHOOT's segment start; replay to 'smokescreen-upto'. */
+  smokescreen: (b) => segmentStart(b, ANCHORS['smokescreen-shoot'](b)),
+  'smokescreen-upto': (b) => ANCHORS['smokescreen-shoot'](b) - 1,
+  'smokescreen-shoot': (b) => findAction(b, (a, e) => a.type === 'SHOOT' && Number(e.battle_round) === 3 && Number(e.active_player) === 1 && (a.payload?.assignments ?? []).some((x: Dict) => x.target_unit_id === 'U_WAZDAKKA_GUTSMEK_A')),
+  /** The first MOVEMENT with a reserves arrival (cf_g01: R2 P2, three Strategic Reserves units may arrive). */
+  reserves: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PLACE_REINFORCEMENT')),
+  fight: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PILE_IN')),
+  /** The second FIGHT phase with pile-ins. */
+  'fight-2': (b) => {
+    const f = ANCHORS.fight(b);
+    let i = f;
+    while (i <= b.actions.length && Number(b.actions[i - 1].phase) === 10) i++;
+    return segmentStart(b, findAction(b, (a) => a.type === 'PILE_IN', 1, i - 1));
+  },
+  /** The first MOVEMENT's END_MOVEMENT when recorded (exporter 2.1.0), else the first SHOOTING action: replay up to it, then END_MOVEMENT is yours. */
+  'movement-end': (b) => {
+    const m = firstActionInPhase(b, 7);
+    let i = m;
+    while (i <= b.actions.length && Number(b.actions[i - 1].phase) === 7 && b.actions[i - 1].action?.type !== 'END_MOVEMENT') i++;
+    return i;
+  },
+  /** The first action of the first SHOOTING phase (the movement before it fully played). */
+  'shooting-entry': (b) => firstActionInPhase(b, 8),
+  /** Round 4's first END_FIGHT (VP on the board by then). */
+  'r4-fight': (b) => findAction(b, (a, e) => a.type === 'END_FIGHT' && Number(e.battle_round) === 4),
+  /** Round 3's first END_FIGHT. */
+  'r3-fight': (b) => findAction(b, (a, e) => a.type === 'END_FIGHT' && Number(e.battle_round) === 3),
+};
+
+/** An action number from a URL / test value: a number, or an ANCHORS name. */
+export function resolveAnchor(b: BundleLike, v: string | number): number {
+  if (typeof v === 'number') return v;
+  if (/^\d+$/.test(v)) return Number(v);
+  const f = ANCHORS[v];
+  if (!f) throw new Error(`unknown anchor ${v} (${Object.keys(ANCHORS).join(', ')})`);
+  const k = f(b);
+  if (k < 1) throw new Error(`anchor ${v} not found in this recording`);
+  return k;
+}
+
 /** A short label for action `n` ("#n TYPE — R2 P1 MOVEMENT"). */
 export function actionLabel(b: BundleLike, n: number): string {
   if (n <= 0) return '#0 initial state';

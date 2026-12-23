@@ -599,6 +599,8 @@ function aiScore(env: HookEnv, strat: Dict, _player: number, id: string, _window
 
 export const SHOOTING_REACTIVE_GROUP: CodexStratagemGroup = {
   ...REG,
+  // Every row Godot implements is ported (dispatcher guard: a Godot-implemented row missing here raises UnportedRuleError).
+  ported: ["grab-it-wreckas", "grot-shields-runt-swarm", "hulking-brutes-bully-boyz", "speediest-freeks-kult-of-speed", "gun-crazy-show-offs-wreckas", "goaded-into-action-da-big-hunt"],
   eligibleTargets,
   validate,
   apply,

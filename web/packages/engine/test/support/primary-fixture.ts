@@ -11,6 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { createContext } from '../../src/engine/index.ts';
 import { PhaseRegistry } from '../../src/core/index.ts';
 import { Tx } from '../../src/core/tx.ts';
+import { applyStrictOps } from '../../src/core/diff.ts';
 import type { EngineContext } from '../../src/engine/index.ts';
 import { GodotPackedVector2Array, GodotVector2 } from '../../src/state/schema.ts';
 import * as P from '../../src/missions/primary/index.ts';
@@ -61,6 +62,20 @@ export class Mgr {
   }
   tx(): Tx {
     return new Tx(this.state);
+  }
+  /**
+   * The GDScript tests' direct `mm.<key>... = value` writes between calls, made
+   * through the strict-op applier (segments under mission_manager) instead of
+   * in place: the applier copies the value and copies-on-write any container a
+   * producer stored uncopied (core/diff.ts owned values), so the W40K_OWNED_FREEZE
+   * gate holds, and the write bumps the state epoch the control caches key on.
+   */
+  put(segs: Array<string | number>, value: unknown): void {
+    applyStrictOps(this.state, [{ op: 'put', segs: ['mission_manager', ...segs], value }]);
+  }
+  /** `mm.<key>....erase(k)` through the applier (see put). */
+  unset(segs: Array<string | number>): void {
+    applyStrictOps(this.state, [{ op: 'unset', segs: ['mission_manager', ...segs] }]);
   }
   initializeDispositions11e(p1: string, p2: string): void {
     P.initializeDispositions11e(this.ctx, this.state, this.tx(), p1, p2);
@@ -151,12 +166,12 @@ export function resetVp(m: Mgr): void {
     m.state.players[pk].vp = 0;
     m.state.players[pk].primary_vp = 0;
   }
-  m.mm.primary_vp_this_turn = { '1': 0, '2': 0 };
+  m.put(['primary_vp_this_turn'], { '1': 0, '2': 0 });
 }
 
 /** The tests' `_clear_control`. */
 export function clearControl(m: Mgr): void {
-  for (const id of Object.keys(m.mm.objective_control_state)) m.mm.objective_control_state[id] = 0;
+  for (const id of Object.keys(m.mm.objective_control_state)) m.put(['objective_control_state', id], 0);
 }
 
 /** test_card_action_prompts_11e `_spawn_unit`. */

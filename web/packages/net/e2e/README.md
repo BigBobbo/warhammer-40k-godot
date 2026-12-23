@@ -40,3 +40,28 @@ and the in-action deciders restart after a reload / restart.
 Screenshots (committed, half size): `web/test-results/net/` — `exit-p{1,2}-3-final.png` (game over,
 same hash on both pages), `exit-p{1,2}-2-host-down.png`, `exit-p2-1-before-reload.png`,
 `board-net-*.png` (the two-page drag e2e).
+
+## Human-seat exit variant: `human-game.ts`
+
+The same room/host/SQLite setup from cf_g01's first Command phase, with **P2 a human seat**: page 1
+is the AI seat (`ai-game/page.ts?human=2&started=1`: the room and its replica pause for P2's
+choices), page 2 is `@w40k/board`'s BoardUI over a `NetBoardSession` and is played by Playwright
+**clicking the board's own buttons** (room decisions — Roll saves, Counter-Offensive, Tempting
+Target —, stratagem windows, phase buttons, unit actions, the fight panel). Page 2 is reloaded at
+seq > 150, the room host restarted from SQLite at seq > 350. Checks: game end, final hashes equal on
+both pages and the room, 0 desyncs, every human action a click (0 assisted).
+
+Last run (scratch integration tree: this branch + AI4 + Z2 + Y4 de0e14f): **10/10 PASS** — round 5,
+winner P1, 387 results, 104 clicks (55 phase, 28 room decisions, 4 windows, 8 unit, 9 fight), page 1
+replica resyncs 4 (the AI seat trying to act for P2's fighter, refused by the room). It needed five
+patches OUTSIDE this package (scratch only, reported to their owners):
+1. MovementPhase: `ALLOCATE_SAVES` for FIRE OVERWATCH snap-shot saves (only a client-built `APPLY_SAVES` exists).
+2. ShootingPhase: a single-weapon miss ("awaiting confirmation") never sets `resolution_state.phase =
+   'awaiting_confirmation'`, so `COMPLETE_SHOOTING_FOR_UNIT` is never offered and the AI re-sends
+   `RESOLVE_SHOOTING` (re-rolling) forever.
+3. BoardUI: the fight panel's targets come from the dispatch result (`attack_targets`), which a
+   `NetBoardSession` never has — derived from the fight locals / the room's `attack_assignment` decision.
+4. Board decision answers: `counter_offensive` (USE / DECLINE with a unit of `eligible_units`).
+5. Board decision answers: A Tempting Target (`RESOLVE_TEMPTING_TARGET` for a No Man's Land objective).
+
+Screenshots (committed, half size): `web/test-results/net/human-p{1,2}-*.png`.
