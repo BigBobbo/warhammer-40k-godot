@@ -1,6 +1,6 @@
 // getEligibleTargets keeps each weapon's Hunter keywords and PISTOL test once per call
-// (rules/targeting.ts weaponFacts) and the target's keywords once per target. This checks the
-// fast path against the reference weaponProfileCanTarget (weapons/keywords.ts) on every
+// (rules/targeting.ts weaponFacts) and checks a target with weapons/keywords.ts weaponCanTargetGiven
+// (AI2 ed581f87e). This checks the fast path against the reference weaponProfileCanTarget on every
 // (weapon, target) pair of boards built to hit each branch: required_keywords_any, a Hunter
 // ability with keywords, a "hunter" special rule, keywords only on an attached character,
 // lower-case keywords, and a plain weapon.
