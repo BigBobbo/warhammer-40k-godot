@@ -16,6 +16,7 @@
 // Godot defects copied as-is are marked `GODOT DEFECT` (see
 // .llm/godot-defects-copied.md, section Z2).
 
+import { gameLog } from '../../../core/game-log.ts';
 import type { HookEnv } from '../../hooks.ts';
 import type { Change } from '../../../core/diff.ts';
 import { cloneValue } from '../../../core/diff.ts';
@@ -144,9 +145,9 @@ export function logError(env: HookEnv, msg: string): void {
   env.ctx.logger.error(msg);
 }
 
-/** GameEventLog.add_player_entry (UI log, not game state). */
+/** GameEventLog.add_player_entry (UI log, not game state): core gameLog (the logger line as before + a game_log event). */
 export function eventLog(env: HookEnv, player: number, text: string): void {
-  env.ctx.logger.info(`GameEventLog[player ${player}]: ${text}`);
+  gameLog(env.ctx, player, text, `GameEventLog[player ${player}]: ${text}`);
 }
 
 // ---------------------------------------------------------------------------

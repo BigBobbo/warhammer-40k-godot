@@ -201,7 +201,8 @@ export class Room {
    * and snapshot (`waitingOn`): clients may act only when it is them (turn-taking).
    */
   waitingOn(): number {
-    if (this.decisions.length > 0) return this.decisions[0].player;
+    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player) || (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true));
+    if (holding !== undefined) return holding.player;
     const decider = getPendingStratagemWindowDecider(this.state);
     if (decider > 0) return decider;
     // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)
@@ -379,6 +380,11 @@ export class Room {
     if (waitingFor !== undefined) return this.reject(seat, type, `waiting for P${waitingFor.player} (${waitingFor.kind})`, ref);
     const v = validateSeatAction(this.ctx, this.state, action, seat, answering ? { skipTurn: true } : undefined);
     if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);
+    // ... and the deciding human seat itself answers its open offer before anything else: Godot's dialog is modal on
+    // its screen, and the phases do not refuse other actions meanwhile (MovementPhase accepts a second BEGIN_ADVANCE
+    // while _awaiting_reroll_decision — each one a fresh Advance roll; GODOT DEFECT, UI-enforced there, enforced here).
+    const ownOffer = answering || type === '' || !human(seat) ? undefined : this.decisions.find((d) => d.player === seat && d.responses.length > 0 && !d.responses.includes(type) && kindSpec(d.kind).open !== undefined);
+    if (ownOffer !== undefined) return this.reject(seat, type, `answer your ${ownOffer.kind} decision first (${ownOffer.responses.join(' / ')})`, ref);
     return this.apply(v.action, seat, ref);
   }
 

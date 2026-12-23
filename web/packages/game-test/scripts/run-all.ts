@@ -18,7 +18,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR } from '@w40k/engine/testing/scenarios';
+import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR, UI_EMULATION_ACTS } from '@w40k/engine/testing/scenarios';
 import type { ConvertedScenario, FixtureInfo, Scenario as HarnessScenario } from '@w40k/engine/testing/scenarios';
 import { UnportedRuleError } from '@w40k/engine/phases/setup';
 import { installGameTestApi } from '../src/api.ts';
@@ -28,7 +28,9 @@ import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
 import { aiSeats } from './ai-seats.ts';
-import { REPO } from './host-server.ts';
+import { fixtureFile, REPO } from './host-server.ts';
+import { loadSave } from '@w40k/engine/state';
+import { nodeGzipCodec } from '@w40k/engine/state/node';
 
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -39,15 +41,16 @@ const ROOT = resolve(REPO, '40k/tests/scenarios');
 const mdPath = resolve(arg('md', join(REPO, '.llm', 'scenario-runner-report.md')));
 const jsonPath = resolve(arg('json', join(REPO, 'web', 'test-results', 'game-test', 'scenario-runner-report.json')));
 
-type Outcome = 'pass' | 'fail' | 'blocked' | 'unsupported';
+type Outcome = 'pass' | 'fail' | 'blocked' | 'unsupported' | 'decision_cut';
 interface Row {
   file: string;
   id: string;
   /** convertScenario's status (converted / prefix / needs_ai / ui_only / out_of_scope), or why it was not converted. */
   conversion: string;
   phase: number | null;
-  /** The converted steps' outcome. */
+  /** The converted steps' outcome (decision_cut: out of the port by the user's decision; `engineOutcome` keeps what the played steps did). */
   outcome: Outcome;
+  engineOutcome?: Outcome;
   /** The browser-level gate after the steps. */
   verify: 'PASS' | 'FAIL' | '-';
   reason: string;
@@ -58,6 +61,10 @@ interface Row {
   played: number;
   cut: string;
   dropped: number;
+  /** The fixture's two armies ("Orks vs Adeptus Custodes"), '' without a fixture. */
+  armies: string;
+  /** The codex the scenario is about, from its id (Orks / Custodes / Space Marines / Space Wolves / core). */
+  focus: string;
 }
 
 const PHASE_OWNER: { [p: number]: string } = {
@@ -88,10 +95,30 @@ const info = (name: string): FixtureInfo | null => {
   return fixtureInfo.get(name) ?? null;
 };
 
+const fixtureArmies = new Map<string, string>();
+const armiesOf = (name: string): string => {
+  if (!fixtureArmies.has(name)) {
+    const p = fixtureFile(name);
+    const r = p === null ? null : loadSave(readFileSync(p), { codec: nodeGzipCodec });
+    const fa = r && r.ok ? (((r.state as Record<string, unknown>).factions ?? {}) as Record<string, { name?: string }>) : {};
+    fixtureArmies.set(name, r && r.ok ? [1, 2].map((pl) => String(fa[String(pl)]?.name ?? '?')).join(' vs ') : '');
+  }
+  return fixtureArmies.get(name) ?? '';
+};
+/** The codex a scenario is about, from its id (the scenario files are named after the codex work package). */
+function focusOf(id: string): string {
+  const s = id.toLowerCase();
+  if (/(^|_)(ork11e|orks?|waaagh|gretchin|boyz|mek|warboss|ghazghkull|kommando|lootas|battlewagon|krump|da_)(_|$)|^ork/.test(s)) return 'Orks';
+  if (/^cus|custodes|katah|allarus|trajann|blade_champion|shield_captain|caladius|witchseeker/.test(s)) return 'Custodes';
+  if (/^sm11e|space_marine/.test(s)) return 'Space Marines';
+  if (/^sw11e|space_wol/.test(s)) return 'Space Wolves';
+  return 'core rules';
+}
+
 const unportedItem = (t: string): string | null => (/unported rule \(([^)]+)\)/.exec(t) ?? /NOT-PORTED \(([^)]+)\)/.exec(t))?.[1] ?? null;
 
 async function runOne(f: string): Promise<Row> {
-  const base: Row = { file: f, id: f, conversion: '', phase: null, outcome: 'unsupported', verify: '-', reason: '', owner: '', detail: '', steps: 0, played: 0, cut: '', dropped: 0 };
+  const base: Row = { file: f, id: f, conversion: '', phase: null, outcome: 'unsupported', verify: '-', reason: '', owner: '', detail: '', steps: 0, played: 0, cut: '', dropped: 0, armies: '', focus: focusOf(f.split('/').pop()!.replace(/\.json$/, '')) };
   let sc: HarnessScenario;
   try {
     sc = JSON.parse(readFileSync(join(ROOT, f), 'utf8')) as HarnessScenario;
@@ -102,6 +129,7 @@ async function runOne(f: string): Promise<Row> {
   base.id = String(sc.id ?? f);
   base.steps = Array.isArray(sc.steps) ? sc.steps.length : 0;
   if (sc.multiplayer) return { ...base, conversion: 'multiplayer', reason: 'multiplayer peers (host + client)', owner: 'net (Y1)' };
+  base.armies = sc.fixture ? armiesOf(String(sc.fixture)) : '';
   if (!sc.fixture) return { ...base, conversion: 'no fixture', reason: 'no fixture (Main default state / builder flow)', owner: 'app shell (Y1)' };
   const fx = info(String(sc.fixture));
   if (fx === null) return { ...base, conversion: 'fixture missing', reason: 'fixture not in the repo', owner: '-', detail: String(sc.fixture) };
@@ -138,7 +166,7 @@ async function runOne(f: string): Promise<Row> {
   base.played = rep.steps.filter((s) => s.status === 'pass').length;
   // A script step that reached a Godot member / call with no engine binding at run time, after an
   // assertion passed, ends the converted prefix like a static cut (as the engine harness's runConverted).
-  if (bad && bad.status === 'unsupported' && (bad.act === 'execute_script' || bad.act === 'wait_for_script') && !String(bad.detail).includes('engine:')) {
+  if (bad && bad.status === 'unsupported' && (bad.act === 'execute_script' || bad.act === 'wait_for_script' || UI_EMULATION_ACTS.has(String(bad.act))) && !String(bad.detail).includes('engine:')) {
     const before = rep.steps.slice(0, rep.steps.indexOf(bad));
     const asserted = before.some((s, i) => {
       const st = conv.steps[i] as Record<string, unknown>;
@@ -198,15 +226,34 @@ function controllerAction(state: Record<string, any>, detail: string): string | 
 
 const all = files(ROOT).filter((f) => !f.startsWith('goldens/') && (only === '' || f.includes(only)));
 const t0 = Date.now();
+/**
+ * Gamepad input was dropped from the port by the user's decision (coordinator, wave 8): a scenario that is
+ * about the pad (pad_*), or that is gated by a pad step (simulate_joy_*, pad_cursor_glide, InputDeviceManager),
+ * is a decision cut: neither pass nor fail, and not open work. Keyboard steps (simulate_key) are not the pad.
+ */
+const PAD_GATE = /\b(simulate_joy_\w+|pad_cursor_glide|InputDeviceManager)\b/;
+function decisionCut(r: Row): Row {
+  // W: Godot's weapon_range_panel is unbound by default and W pans the camera; the web board has no camera
+  // (the whole board is always in view) — coordinator, wave 8.
+  if (/^\d+ simulate_key$/.test(r.cut.trim())) {
+    const step = ((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ keycode?: string }> }).steps ?? [])[Number(r.cut.trim().split(' ')[0])];
+    if (step?.keycode === 'W') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (W pans Godot\'s camera; the web board has none)', owner: '-' };
+  }
+  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason}`)) return r;
+  return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: gamepad (pad input dropped from the port by the user\'s decision)', owner: '-' };
+}
+
 const rows: Row[] = [];
-for (const f of all) rows.push(await runOne(f));
+for (const f of all) rows.push(decisionCut(await runOne(f)));
 const secs = (Date.now() - t0) / 1000;
 
 // ── agreement with the engine-side pins (Y3b: phases 6, 7, 9; non-pass pinned in expected.json) ──
 const expected = JSON.parse(readFileSync(join(SCENARIO_FIXTURES_DIR, 'expected.json'), 'utf8')) as { strict: Record<string, { outcome: string }> };
 const y3Scope = rows.filter((r) => (r.conversion === 'converted' || r.conversion === 'prefix') && [6, 7, 9].includes(r.phase ?? -1) && r.file.startsWith('sp/'));
 const y3Pass = y3Scope.filter((r) => !Object.prototype.hasOwnProperty.call(expected.strict, r.id));
-const agree = y3Scope.filter((r) => (expected.strict[r.id]?.outcome ?? 'pass') === (r.outcome === 'pass' && r.verify !== 'FAIL' ? 'pass' : r.outcome));
+// A decision cut is compared by what its played steps did (the engine pins know nothing of the decision).
+const engineOutcomeOf = (r: Row): Outcome => r.engineOutcome ?? r.outcome;
+const agree = y3Scope.filter((r) => (expected.strict[r.id]?.outcome ?? 'pass') === (engineOutcomeOf(r) === 'pass' && r.verify !== 'FAIL' ? 'pass' : engineOutcomeOf(r)));
 const disagree = y3Scope.filter((r) => !agree.includes(r));
 
 const count = (o: Outcome): number => rows.filter((r) => r.outcome === o).length;
@@ -230,10 +277,11 @@ L.push('- **pass**: every converted step passed and verify_delivery passed.');
 L.push('- **fail**: an expectation differs, or an error line was logged.');
 L.push('- **blocked**: UnportedRuleError (another item\'s rule).');
 L.push('- **unsupported**: a step reaches something with no engine equivalent, or the scenario has nothing to play.');
+L.push('- **decision_cut**: out of the port by decision: gamepad input dropped (a pad scenario, or one gated by a pad step), or W (Godot camera pan; the web board has no camera). Not a pass, not a fail, not open work.');
 L.push('');
 L.push('**Coverage** is how much of the Godot scenario was played. `cut` is the first state-changing UI step (nothing after it is played). `dropped` counts the UI-only reads that were skipped. A pass with a cut is a pass of its engine prefix, not of the whole windowed scenario.');
 L.push('');
-L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported. ${secs.toFixed(0)} s.`);
+L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported, ${count('decision_cut')} decision-cut (gamepad / no camera). ${secs.toFixed(0)} s.`);
 const noCut = rows.filter((r) => r.outcome === 'pass' && !r.cut).length;
 const runtimeCuts = rows.filter((r) => r.outcome === 'pass' && /run time/.test(r.cut ?? '')).length;
 L.push('');
@@ -242,6 +290,20 @@ L.push('');
 L.push(`Conversions: ${[...conversions].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
 L.push('');
 L.push(`Agreement with the engine-side pins (Y3b expected.json: phases 6/7/9 converted or prefix, ${y3Scope.length} scenarios, ${y3Pass.length} pinned pass): **${agree.length}/${y3Scope.length} agree**.${disagree.length ? ` Disagree: ${disagree.map((r) => `${r.id} (pin ${expected.strict[r.id]?.outcome ?? 'pass'}, here ${r.outcome}${r.verify === 'FAIL' ? ', verify FAIL' : ''})`).join('; ')}.` : ''}`);
+L.push('');
+L.push('## By codex focus (Orks and Custodes first)');
+L.push('');
+L.push('Focus = the codex the scenario is about (from its id). "Involves Orks or Custodes" = either army of its fixture. whole = no cut and no dropped UI read; complete = no cut (only UI reads dropped).');
+L.push('');
+L.push('| focus | scenarios | pass | of which complete | of which whole | fail | blocked | unsupported | decision cut |');
+L.push('|---|---|---|---|---|---|---|---|---|');
+const focusRow = (label: string, rs: Row[]): string => {
+  const n = (o: Outcome): number => rs.filter((r) => r.outcome === o).length;
+  const pass = rs.filter((r) => r.outcome === 'pass');
+  return `| ${label} | ${rs.length} | ${n('pass')} | ${pass.filter((r) => !r.cut).length} | ${pass.filter((r) => !r.cut && r.dropped === 0).length} | ${n('fail')} | ${n('blocked')} | ${n('unsupported')} | ${n('decision_cut')} |`;
+};
+for (const fo of ['Orks', 'Custodes', 'Space Marines', 'Space Wolves', 'core rules']) L.push(focusRow(fo, rows.filter((r) => r.focus === fo)));
+L.push(focusRow('**involves Orks or Custodes (fixture armies)**', rows.filter((r) => /Orks|Custodes/.test(r.armies))));
 L.push('');
 L.push('## Non-pass by reason class');
 L.push('');
@@ -260,7 +322,7 @@ const esc = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 for (const r of rows) L.push(`| ${r.file} | ${r.conversion} | ${r.outcome} | ${r.verify} | ${r.played}/${r.steps} | ${esc(r.cut)} | ${r.dropped || ''} | ${r.outcome === 'pass' ? '' : esc(r.reason)} | ${r.outcome === 'pass' ? '' : r.owner} | ${r.outcome === 'pass' ? '' : esc(r.detail).slice(0, 160)} |`);
 writeFileSync(mdPath, L.join('\n') + '\n');
 if (!existsSync(dirname(jsonPath))) mkdirSync(dirname(jsonPath), { recursive: true });
-writeFileSync(jsonPath, JSON.stringify({ total: rows.length, pass: count('pass'), fail: count('fail'), blocked: count('blocked'), unsupported: count('unsupported'), agreeWithPins: `${agree.length}/${y3Scope.length}`, rows }, null, 1) + '\n');
-process.stdout.write(`${rows.length} scenarios: ${count('pass')} pass (${full} whole), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported (${secs.toFixed(0)} s); pins agree ${agree.length}/${y3Scope.length}\n${mdPath}\n`);
+writeFileSync(jsonPath, JSON.stringify({ total: rows.length, pass: count('pass'), fail: count('fail'), blocked: count('blocked'), unsupported: count('unsupported'), decisionCut: count('decision_cut'), agreeWithPins: `${agree.length}/${y3Scope.length}`, rows }, null, 1) + '\n');
+process.stdout.write(`${rows.length} scenarios: ${count('pass')} pass (${full} whole), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported, ${count('decision_cut')} decision-cut (${secs.toFixed(0)} s); pins agree ${agree.length}/${y3Scope.length}\n${mdPath}\n`);
 for (const [k, rs] of [...byReason].sort((a, b) => b[1].length - a[1].length).slice(0, 25)) process.stdout.write(`  ${String(rs.length).padStart(4)}  ${k}\n`);
 if (disagree.length) process.stdout.write(`DISAGREE: ${disagree.map((r) => `${r.id}=${r.outcome}/${r.verify}`).join(', ')}\n`);

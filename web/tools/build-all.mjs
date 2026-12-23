@@ -2,7 +2,7 @@
 // npm run build: one Vite build per app into web/dist, then check-dist (Phase 0, .llm/phase0-workspace-design.md
 // §1, §3.2, D1).
 //
-// Order: builder ('/', must not wipe the others) → calc ('/calc/') → terrain ('/terrain/'); only the apps that
+// Order: builder ('/', must not wipe the others) → calc ('/calc/') → terrain ('/terrain/') → game ('/game/'); only the apps that
 // exist (web/apps/<id>/vite.config.mjs). With no app yet, dist/ is created empty and check-dist passes vacuously.
 //
 // The build goes into dist.tmp/ and, once check-dist passes on it, is renamed over dist/: a relay that is already
