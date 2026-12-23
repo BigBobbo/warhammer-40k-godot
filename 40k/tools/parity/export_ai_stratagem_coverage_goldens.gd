@@ -17,6 +17,16 @@ extends SceneTree
 #             Command / Movement / Fight phase entry, for both players (the Shooting phase has its
 #             own exporter, export_ai_shooting_window_goldens.gd).
 #
+# --mode=synth instead asks, at every --stride-th Command / Movement / Charge / Fight phase entry,
+# the windows those games never opened with an offer (their ctx built as the phases build it, per
+# unit): movement_phase_start, unit_selected_to_move (fall_back), enemy_selected_to_fall_back,
+# unit_ended_normal_move / unit_ended_advance_move, unit_selected_to_ingress, enemy_ended_move;
+# charge_phase_start / charge_phase_end, unit_declares_charge, enemy_declares_charge,
+# unit_ended_charge_move; unit_selected_to_fight, unit_selected_to_pile_in /
+# unit_selected_to_consolidate, enemy_targets_unit_fight, enemy_has_fought; battle_shock_step_start;
+# and the event windows unit_destroyed, enemy_unit_has_attacked, unit_battle_shocked (ctx only:
+# the unit is not destroyed / shocked in the state). Same samples, variants and pokes.
+#
 # Variants per sample: "base" (the detachment swap only) and "kw" (both players at 6 CP and every
 # unit given the keywords the Orks / Custodes stratagems gate on: KW_POKE). The swaps
 # and pokes are recorded as state diffs; the TS test applies the same. The AI statics are reset
@@ -46,10 +56,13 @@ const KW_POKE := ["GRAV-ASSAULT", "PROSECUTOR SQUAD", "WITCHSEEKER SQUAD", "VIGI
 	"BEAST SNAGGA", "GRETCHIN", "GROTS", "BIG MEK", "WARBOSS", "MOUNTED", "BATTLELINE", "WARTRAKKS", "WAGON",
 	"KILL RIG", "CUSTODIAN WARDENS", "ANATHEMA PSYKANA", "TRUSTED SENTINEL", "PSYKER", "WALKER", "DREADNOUGHT"]
 const VARIANTS := ["base", "kw"]
+const CHARGE := 9
+const SYNTH_PHASES := [COMMAND, MOVEMENT, CHARGE, FIGHT]
 
 var _out_path := ""
 var _bundles: PackedStringArray = []
 var _stride := 6
+var _mode := "recorded"
 var _allow_dirty := false
 var _frames := 0
 var _done := false
@@ -69,6 +82,8 @@ func _initialize() -> void:
 			_bundles = s.split("=", true, 1)[1].split(",", false)
 		elif s.begins_with("--stride="):
 			_stride = max(1, int(s.split("=", true, 1)[1]))
+		elif s.begins_with("--mode="):
+			_mode = s.split("=", true, 1)[1]
 		elif s == "--allow-dirty":
 			_allow_dirty = true
 
@@ -105,6 +120,7 @@ func _run() -> int:
 	var out := {
 		"header": Lib.header("ai_stratagem_coverage", {"format": FORMAT, "format_version": FORMAT_VERSION}),
 		"detachments": _dets,
+		"mode": _mode,
 		"samples": [],
 	}
 	var t0 := Time.get_ticks_msec()
@@ -163,6 +179,9 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 	var ai := 0
 	var ei := 0
 	var n := 0
+	var synth_seen := {}
+	if _mode == "synth":
+		windows.clear()
 	while true:
 		var key := "%d:%d" % [ai, ei]
 		if windows.has(key):
@@ -176,6 +195,16 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 			_gs.state = _apply(_gs.state, events[ei].get("state_diffs", []))
 			ei += 1
 			var ph := int(_gs.state.meta.phase)
+			if _mode == "synth":
+				if SYNTH_PHASES.has(ph):
+					synth_seen[ph] = int(synth_seen.get(ph, 0)) + 1
+					if (int(synth_seen[ph]) - 1) % _stride == 0:
+						var saved3: Dictionary = _gs.state.duplicate(true)
+						var at3 := {"file": file, "actions": ai, "events": ei}
+						for p in [1, 2]:
+							n += _samples_at(at3, saved3, p, samples, func(s): _synth(s.calls, p, ph))
+						_gs.state = saved3
+				continue
 			if PROACTIVE_PHASES.has(ph):
 				var saved2: Dictionary = _gs.state.duplicate(true)
 				var at := {"file": file, "actions": ai, "events": ei}
@@ -266,6 +295,73 @@ func _window(calls: Array, p: int, w: String, ctx: Dictionary) -> void:
 			_reset_ai()
 			var d1: Dictionary = DM.decide_window_stratagem(p, w, [o.duplicate(true)], ctx.duplicate(true))
 			calls.append({"kind": "window", "player": p, "window_id": w, "ctx": _json_safe(ctx), "offers": _json_safe([o]), "decision": _json_safe(d1)})
+
+## --mode=synth: the windows player p decides in phase `ph` (see the header), ctx as the phases build it.
+func _synth(calls: Array, p: int, ph: int) -> void:
+	var active := int(_gs.state.meta.get("active_player", 1))
+	var own: Array = _units(p, true)
+	var enemies: Array = _units(p, false)
+	var mine := p == active
+	match ph:
+		COMMAND:
+			if mine:
+				_window(calls, p, "battle_shock_step_start", {"phase": "command", "units_needing_test": own})
+		MOVEMENT:
+			_window(calls, p, "movement_phase_start", {"phase": "movement"})
+			if mine:
+				for u in own:
+					_window(calls, p, "unit_selected_to_move", {"phase": "movement", "unit_id": u, "move_type": "fall_back"})
+					_window(calls, p, "unit_ended_normal_move", {"phase": "movement", "unit_id": u, "sm11e_from_positions": {}})
+					_window(calls, p, "unit_ended_advance_move", {"phase": "movement", "unit_id": u, "sm11e_from_positions": {}})
+					_window(calls, p, "unit_selected_to_ingress", {"phase": "movement", "unit_id": u})
+			else:
+				for e in enemies:
+					_window(calls, p, "enemy_selected_to_fall_back", {"phase": "movement", "enemy_unit_id": e})
+					_window(calls, p, "enemy_ended_move", {"phase": "movement", "enemy_unit_id": e, "move_type": "normal",
+						"continue_active_abilities": [], "engagement_at_phase_start": {}})
+		CHARGE:
+			if mine:
+				for u in own:
+					_window(calls, p, "unit_declares_charge", {"phase": "charge", "unit_id": u, "target_unit_ids": enemies.slice(0, 2)})
+					_window(calls, p, "unit_ended_charge_move", {"phase": "charge", "unit_id": u})
+			else:
+				_window(calls, p, "charge_phase_start", {"phase": "charge"})
+				_window(calls, p, "charge_phase_end", {"phase": "charge"})
+				for e in enemies:
+					_window(calls, p, "enemy_declares_charge", {"phase": "charge", "unit_id": e, "enemy_unit_id": e, "target_unit_ids": own.slice(0, 2)})
+		FIGHT:
+			for u in own:
+				_window(calls, p, "unit_selected_to_fight", {"phase": "fight", "unit_id": u})
+				_window(calls, p, "unit_selected_to_pile_in", {"phase": "fight", "unit_id": u, "step_kind": "pile_in"})
+				_window(calls, p, "unit_selected_to_consolidate", {"phase": "fight", "unit_id": u, "step_kind": "consolidate"})
+				for e in enemies.slice(0, 2):
+					_window(calls, p, "enemy_targets_unit_fight", {"phase": "fight", "attacker_unit_id": e, "target_unit_ids": [u]})
+			for e in enemies:
+				_window(calls, p, "enemy_has_fought", {"phase": "fight", "enemy_unit_id": e, "attacker_unit_id": e})
+			# Event windows (any phase; asked here once per sample).
+			for u in own:
+				_window(calls, p, "unit_destroyed", {"unit_id": u, "attacker_unit_id": enemies[0] if not enemies.is_empty() else ""})
+				_window(calls, p, "unit_battle_shocked", {"unit_id": u})
+			for e in enemies.slice(0, 3):
+				_window(calls, p, "enemy_unit_has_attacked", {"attacker_unit_id": e, "destroyed_unit_ids": own.slice(0, 1)})
+
+func _alive(uid: String) -> bool:
+	var u: Dictionary = _gs.state.units.get(uid, {})
+	if u.is_empty() or u.get("embarked_in", null) != null:
+		return false
+	for m in u.get("models", []):
+		if m.get("alive", true):
+			return true
+	return false
+
+func _units(p: int, mine: bool) -> Array:
+	var ids: Array = []
+	for uid in _gs.state.get("units", {}):
+		var o := int(_gs.state.units[uid].get("owner", 0))
+		if ((o == p) if mine else (o != p and o != 0)) and _alive(str(uid)):
+			ids.append(str(uid))
+	ids.sort()
+	return ids
 
 ## JSON round trip (Callables / objects dropped the way the writer would refuse them).
 func _json_safe(v):
