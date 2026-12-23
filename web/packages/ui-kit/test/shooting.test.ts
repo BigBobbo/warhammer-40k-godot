@@ -149,6 +149,18 @@ test('defender reactive stratagem: the AI\'s SHOOT at Wazdakka (SMOKE) with P2 h
   assert.deepEqual(req.options.map((o) => o.action), [{ type: 'USE_REACTIVE_STRATAGEM', player: 2, stratagem_id: 'smokescreen_11e', target_unit_id: 'U_WAZDAKKA_GUTSMEK_A' }]);
   assert.deepEqual(req.decline?.action, { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 });
   assert.match(req.options[0].group ?? '', /SMOKESCREEN · 1 CP/);
+  // the same prompt from the STATE alone (a hot-seat / online seat gets no result payload: the game app's mount reads
+  // the room's reactive_stratagem decision and pendingRequests; before, nothing was offered and the shot stalled)
+  const fromState = shootingRequests(ctx, g).find((x) => x.dialog === 'StratagemDialog')!;
+  assert.ok(fromState, 'a StratagemDialog from the state');
+  assert.deepEqual(fromState.options.map((o) => o.action), req.options.map((o) => o.action));
+  assert.deepEqual(fromState.decline?.action, req.decline?.action);
+  assert.equal(fromState.player, 2);
+  assert.ok(pendingRequests(ctx, g).some((x) => x.dialog === 'StratagemDialog' && x.player === 2), 'pendingRequests carries it');
+  // answered: no prompt left
+  const d = dispatch(ctx, g, { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 });
+  assert.equal(d.success, true, String(d.error ?? ''));
+  assert.equal(shootingRequests(ctx, g).filter((x) => x.dialog === 'StratagemDialog' && x.player === 2).length, 0);
 });
 
 test('auto shooter pick follows Godot\'s list rule: never a unit that has shot; nothing while a stratagem window is pending', () => {

@@ -17,7 +17,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { Phase } from '@w40k/engine/state';
 import { cloneValue } from '@w40k/engine/core';
 import { hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { shootingFor } from '@w40k/engine/phases/shooting';
+import { pendingReactiveStratagemOffer, shootingFor } from '@w40k/engine/phases/shooting';
 import { getWeaponProfile } from '@w40k/engine/weapons';
 import { engineAccepts, weaponOrderRequest } from './forms.ts';
 import { diceBlockView } from './log.ts';
@@ -145,6 +145,13 @@ export function shootingRequests(ctx: EngineContext, state: State): DecisionRequ
   const L = local(state);
   const rs = (L.resolution_state ?? {}) as Dict;
   const out: DecisionRequest[] = [];
+  // the defender's reactive stratagem (StratagemDialog, reactive mode) from the state: a seat with no result payload
+  // (hot-seat / online in the game app, a reload) had no prompt and the shot waited on it forever
+  const reactive = pendingReactiveStratagemOffer(ctx, cloneValue(state) as never);
+  if (reactive !== null) {
+    const r = reactiveRequest(state, reactive as unknown as Dict);
+    if (r) out.push(r);
+  }
   const saves = savesRequest(ctx, state);
   if (saves) out.push(saves);
   if (rs.stage === 'hits_pending' || rs.stage === 'wounds_pending') {

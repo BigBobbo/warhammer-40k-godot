@@ -23,6 +23,7 @@ import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
+import { fightRequests } from './fight.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
 import { attackAssignmentRequest, consolidateRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
@@ -403,7 +404,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const w = windowRequest(state);
   // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
-  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...fightRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**

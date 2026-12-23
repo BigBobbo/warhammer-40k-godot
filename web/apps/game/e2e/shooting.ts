@@ -1,0 +1,505 @@
+// Player-side shooting e2e in the game app (hot-seat, Orks vs Custodes, desktop + phone, real clicks): every Orks
+// and Custodes shooting stratagem / ability prompt the engine offers (offer -> use -> effect: CP spent, the log
+// line), staged and atomic resolution, split fire, the saves dialog, Overwatch, Firing Deck, the melee attack
+// assignment dialog. Scenarios: e2e/shooting-scenarios/*.json (a Godot test save + TEST SETUP, see
+// src/ui/test-host.ts testSetupChanges), loaded through ?scenario=<id> (the app's test host).
+// Screenshots: web/test-results/game-shooting/<device>/<scenario>/NN-*.png; report.json there.
+//   Run (from web/): node apps/game/e2e/shooting.ts [--only <id>] [--device desktop|phone] (SKIP_BUILD=1 reuses the build)
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+type Page = any;
+const here = fileURLToPath(new URL('.', import.meta.url));
+const app = resolve(here, '..');
+const web = resolve(app, '../..');
+const repo = resolve(web, '..');
+const SCEN = join(here, 'shooting-scenarios');
+const OUT = join(web, 'test-results', 'game-shooting');
+mkdirSync(OUT, { recursive: true });
+const arg = (name: string, def: string): string => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
+};
+const t0 = Date.now();
+const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
+const results: Array<{ ok: boolean; what: string; scenario: string; device: string }> = [];
+let cur = { scenario: '', device: '' };
+const check = (ok: boolean, what: string): void => {
+  results.push({ ok, what, ...cur });
+  say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+};
+
+// ---- server: the app build, previewed with the fixture / scenario / engine-data mounts (as @w40k/game-test's startAppServer)
+const FIXTURE_DIRS = [join(repo, '40k/tests/saves'), join(repo, '40k/saves')];
+const GENERATED = join(web, 'packages/engine/src/data/generated');
+type Req = { url?: string };
+type Res = { setHeader(k: string, v: string): void; end(b: string | Uint8Array): void; statusCode: number };
+function mount(req: Req, res: Res, next: () => void): void {
+  const url = decodeURIComponent((req.url ?? '').split('?')[0]);
+  let file: string | null = null;
+  let type = 'application/json';
+  let m: RegExpExecArray | null;
+  if ((m = /\/engine-data\/([\w.-]+\.json)$/.exec(url))) file = join(GENERATED, m[1]);
+  else if ((m = /\/fixtures\/([^/]+)\.w40ksave$/.exec(url))) {
+    file = FIXTURE_DIRS.map((d) => join(d, `${m![1]}.w40ksave`)).find((f) => existsSync(f)) ?? null;
+    type = 'application/octet-stream';
+  } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) file = join(SCEN, `${m[1]}.json`);
+  else return next();
+  if (file === null || !existsSync(file)) {
+    res.statusCode = 404;
+    res.end('');
+    return;
+  }
+  res.setHeader('content-type', type);
+  res.end(readFileSync(file));
+}
+const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
+const outDir = join(web, '.build', 'game-e2e-shooting');
+const configFile = join(app, 'vite.config.mjs');
+if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
+const plugin = { name: 'shooting-e2e-mounts', configurePreviewServer(server: { middlewares: { use(fn: typeof mount): void } }) { server.middlewares.use(mount); } };
+const srv = await preview({ configFile, logLevel: 'warn', plugins: [plugin], build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
+const u0 = srv.resolvedUrls.local[0];
+const base = u0.endsWith('/game/') ? u0 : `${u0.replace(/\/$/, '')}/game/`;
+say(`app ${base}`);
+
+const { chromium, devices } = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<any> }; devices: { [k: string]: any } };
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+
+interface CardUse { card: string; id: string; player: number; window: string; cp: [number, number]; logged: boolean; unit: string }
+interface Run { offered: Map<string, { name: string; player: number; window: string }>; used: CardUse[]; dialogs: Map<string, number>; notes: string[] }
+
+/** A real click (tap on touch devices) on the unit's first alive model on the board. */
+async function tapUnit(page: Page, unitId: string): Promise<boolean> {
+  const p = await page.evaluate((u: string) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const m = (st.units[u]?.models ?? []).find((q: any) => q.alive !== false && q.position);
+    if (!m) return null;
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    svg.scrollIntoView({ block: 'center' });
+    const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+    return { x: q.x, y: q.y };
+  }, unitId);
+  if (!p) return false;
+  if (await page.evaluate(() => 'ontouchstart' in window)) await page.touchscreen.tap(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+  return true;
+}
+
+/** The game as the seat now at the device sees it. */
+async function view(page: Page): Promise<any> {
+  return page.evaluate(() => {
+    const ui = (window as any).__game?.play?.mounted?.ui;
+    const st = ui?.session?.state;
+    if (!st) return null;
+    const w = st.phase_state?.base?._window_pending;
+    const pr = document.querySelector('.uk-hud-prompt .uk-prompt');
+    const L = st.phase_state?.shooting ?? {};
+    const av = ui.available().actions as any[];
+    return {
+      phase: Number(st.meta.phase), round: Number(st.meta.battle_round), active: Number(st.meta.active_player),
+      cp: { 1: Number(st.players['1'].cp), 2: Number(st.players['2'].cp) },
+      seat: Number(ui.session.seat ?? 0),
+      window: w && Object.keys(w).length ? { id: String(w.window_id), player: Number(w.player), offers: (w.offers ?? []).map((o: any) => ({ id: String(o.stratagem_id), name: String(o.name ?? o.stratagem_id), cp: Number(o.cp_cost ?? o.cp ?? 0) })) } : null,
+      prompt: pr && !pr.classList.contains('uk-theirs') ? {
+        dialog: pr.getAttribute('data-uk-dialog') ?? '', title: pr.querySelector('h3')?.textContent ?? '', cls: pr.className,
+        // a stratagem prompt's cards (window or reactive): fieldset legend "NAME · N CP", option buttons data-uk-highlight="<id>|<unit>"
+        cards: [...pr.querySelectorAll('fieldset.uk-opt-group')].map((f) => {
+          const legend = (f.querySelector('legend')?.textContent ?? '').trim();
+          const b = f.querySelector('button[data-uk-highlight]');
+          const m = /^(.*?)\s*·\s*(\d+)\s*CP/.exec(legend);
+          return b ? { id: String(b.getAttribute('data-uk-highlight')).split('|')[0], name: m ? m[1] : legend, cp: m ? Number(m[2]) : 0 } : null;
+        }).filter((x) => x !== null),
+      } : null,
+      handoff: [...document.querySelectorAll('#overlay button')].map((b) => (b.textContent ?? '').trim()),
+      shooter: String(L.active_shooter_id ?? ''),
+      rsPhase: String(L.resolution_state?.phase ?? ''), rsMode: String(L.resolution_state?.mode ?? ''), rsStage: String(L.resolution_state?.stage ?? ''),
+      assigned: (L.pending_assignments ?? []).length + (L.confirmed_assignments ?? []).length,
+      targets: [...document.querySelectorAll('#board-host button[data-ui="shoot-target"]')].map((b) => String((b as HTMLElement).dataset.target)),
+      weapons: [...document.querySelectorAll('#board-host button[data-ui="weapon"]')].map((b) => String((b as HTMLElement).dataset.weapon)),
+      selectable: av.filter((a) => a.type === 'SELECT_SHOOTER').map((a) => String(a.actor_unit_id)),
+      buttons: [...document.querySelectorAll('#board-host button[data-action-type]')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => String((b as HTMLElement).dataset.actionType)),
+      logText: [...document.querySelectorAll('.uk-log .uk-log-text')].map((e) => e.textContent ?? '').join('\n'),
+      history: ui.session.history.length,
+    };
+  });
+}
+
+const esc = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * One scenario: the active player shoots with every unit it can (real clicks), using every card a window offers
+ * once (attacker and defender, hot-seat handoffs answered), until the Shooting phase ends.
+ */
+async function playShooting(page: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number }): Promise<Run> {
+  const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
+  let n = 0;
+  const shot = async (what: string): Promise<void> => { await page.screenshot({ path: join(dir, `p${opts.pass}-${String(n++).padStart(3, '0')}-${what.replace(/[^\w-]+/g, '_').slice(0, 60)}.png`) }); };
+  await page.goto(`${base}?scenario=${id}`);
+  await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
+  const err = await page.locator('#boot-error').textContent().catch(() => null);
+  if (err) { check(false, `${id}: boot: ${err}`); return run; }
+  await page.waitForFunction((ph: number) => Number((window as any).__game?.play?.mounted?.ui?.session?.state?.meta?.phase) === ph, opts.phase, { timeout: 30000 });
+  await shot(`phase-${opts.phase}`);
+  let ended = false;
+  const tried = new Set<string>();
+  const shooterSteps = new Map<string, number>();
+  let splitDone = !opts.split;
+  const splitTried = new Set<string>();
+  let fastDone = false;
+  let rmAuto = false;
+  let fdChecked = false;
+  const promptTries = new Map<string, number>();
+  let stuck = 0;
+  let lastSig = '';
+  const passStart = Date.now();
+  let h0pass = -1;
+  for (let i = 0; i < 700; i++) {
+    const v = await view(page);
+    if (!v) { await page.waitForTimeout(200); continue; }
+    if (h0pass < 0) h0pass = v.history;
+    if (v.history - h0pass > 260 || Date.now() - passStart > 8 * 60_000) { await shot('budget'); say(`budget: last actions ${JSON.stringify(await page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.slice(-8).map((e: any) => { const a = e.recorded ?? e.action; return { type: a.type, unit: a.unit_id ?? a.actor_unit_id, target: a.target_id, weapon: a.weapon_id, payload: a.payload }; })))}`); check(false, `${id}: pass ${opts.pass} over its budget (${v.history - h0pass} actions, ${Math.round((Date.now() - passStart) / 1000)} s) — a loop`); break; }
+    if (v.phase !== opts.phase) { run.notes.push(`left phase ${opts.phase} (now ${v.phase})`); break; }
+    if (process.env.SHOOT_DEBUG) say(`v: ${JSON.stringify({ ...v, logText: undefined })}`);
+    const sig = `${v.history}/${v.window?.id ?? ''}/${v.prompt?.dialog ?? ''}/${v.handoff.join()}/${v.shooter}/${v.rsPhase}/${v.rsStage}`;
+    if (sig === lastSig) stuck++;
+    else { stuck = 0; lastSig = sig; }
+    if (stuck > 25) {
+      say(`STUCK ${id}: ${JSON.stringify({ ...v, logText: undefined }).slice(0, 1800)}`);
+      say(`STUCK dom: ${JSON.stringify(await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { prompt: document.querySelector('.uk-hud-prompt')?.outerHTML.slice(0, 1500), decisions: (ui.session.openDecisions?.() ?? []).map((d: any) => ({ kind: d.kind, player: d.player, responses: d.responses })), av: ui.available().actions.map((a: any) => a.type + '/P' + (a.player ?? '')).slice(0, 20), avAll: (window as any).__game.availableActions().map((a: any) => a.type + '/P' + (a.player ?? '')).slice(0, 20), rej: ui.session.lastRejection ?? null, lines: ((window as any).__game?.lines ?? []).slice(-6), lastLog: document.querySelector('.uk-log-entry:last-child')?.outerHTML ?? '', vDecl: ui.session.validate({ type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 }), vCtw: ui.session.validate({ type: 'CONTINUE_TO_WOUNDS' }), pending: ui.session.pending, seatPlayer: ui.session.player, fight: Object.fromEntries(Object.entries(ui.session.state.phase_state?.fight ?? {}).filter(([k]) => /active|await|pending_melee|current|fought|selecting/i.test(k)).map(([k, x]) => [k, JSON.stringify(x).slice(0, 120)])), seatKeys: Object.keys(ui.session ?? {}).slice(0, 30), game: Object.keys((window as any).__game ?? {}).slice(0, 30), vDecl0: ui.session.validate({ type: 'DECLINE_REACTIVE_STRATAGEM' }), offers: ui.session.state.phase_state?.shooting?.reactive_stratagem_offers ?? ui.session.state.phase_state?.shooting?.awaiting_reactive_stratagem, keys: Object.keys(ui.session.state.phase_state?.shooting ?? {}).filter((k) => /react/i.test(k)), buttons: [...document.querySelectorAll('button')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => (b.textContent ?? '').trim().slice(0, 30)).filter((t) => t !== 'Use').slice(0, 30) }; })).slice(0, 4000)}`);
+      say(`STUCK probe: ${JSON.stringify(await page.evaluate(async () => { const ui = (window as any).__game.play.mounted.ui; const sub: unknown[] = []; const c = ui.session.client; const o = c.submit.bind(c); c.submit = (a: unknown, r: unknown) => { sub.push(a); return o(a, r); }; const od = c.decide.bind(c); c.decide = (id: unknown, a: unknown, r: unknown) => { sub.push({ decide: id, a }); return od(id, a, r); }; const b = document.querySelector('#board-host button[data-action-type]:not([disabled])') as HTMLElement | null; const h0 = ui.session.history.length; b?.click(); await new Promise((r) => setTimeout(r, 1000)); c.submit = o; c.decide = od; return { btn: b?.outerHTML.slice(0, 200), sub, h0, h1: ui.session.history.length, rej: ui.session.lastRejection, err: ui.error, pending: ui.session.pending, clientDecisions: [...c.decisions.values()].map((d: any) => ({ id: d.id, kind: d.kind, player: d.player, responses: d.responses })) }; }))}`);
+      await shot('stuck');
+      check(false, `${id}: no progress (${sig})`);
+      break;
+    }
+    // the hot-seat handoff ("I'm Player N")
+    if (v.handoff.length) {
+      if (!run.dialogs.has('handoff')) await shot(`handoff-${v.handoff[0]}`);
+      run.dialogs.set('handoff', (run.dialogs.get('handoff') ?? 0) + 1);
+      await page.locator('#overlay button').first().click();
+      await page.waitForTimeout(250);
+      continue;
+    }
+    // FIGHT: the board's AttackAssignmentDialog (Godot's dialog) wins over the HUD's weapon/target prompt shown with it
+    if (opts.flow === 'fight' && (await page.locator('#AttackAssignmentDialog').count()) > 0) {
+      if (!run.dialogs.has('AttackAssignmentDialog')) {
+        await shot('attack-dialog');
+        const hud = v.prompt?.dialog === 'AttackAssignmentDialog';
+        if (hud) run.notes.push('UI gap: the HUD shows its own AttackAssignmentDialog prompt (weapon -> target selects) next to the board\'s dialog');
+      }
+      run.dialogs.set('AttackAssignmentDialog', (run.dialogs.get('AttackAssignmentDialog') ?? 0) + 1);
+      const h0 = v.history;
+      // the board dialog can sit under the HUD's own AttackAssignmentDialog prompt (phone: the HUD prompt is docked over
+      // the controls): Playwright's trial click finds out
+      const covered = async (sel: string): Promise<boolean> => (await page.locator(sel).click({ trial: true, timeout: 1500 }).then(() => false, () => true));
+      const blocked = (await covered('#AttackAssignmentDialog #AllToTargetButton')) || (await covered('#AttackAssignmentDialog #ConfirmButton'));
+      if (blocked) {
+        // the HUD prompt's own Confirm sends ASSIGN_ATTACKS per row + CONFIRM_AND_RESOLVE_ATTACKS but no ROLL_DICE (not
+        // FightController._on_attacks_confirmed's BATCH): the fight never resolves and the prompt comes back, so the
+        // player is stuck. Recorded as a failure; the board dialog is then driven by DOM clicks to cover the rest.
+        if (!run.dialogs.has('aad-covered')) {
+          await shot('attack-dialog-covered');
+          check(false, `${id}: the board's AttackAssignmentDialog (All to Target / Fight!) is covered by the HUD's AttackAssignmentDialog prompt, whose Confirm sends no ROLL_DICE — the player cannot fight (UI gap → Y5); continuing by DOM click`);
+        }
+        run.dialogs.set('aad-covered', 1);
+      }
+      const tap = async (sel: string): Promise<void> => { if (blocked) await page.locator(sel).evaluate((b: Element) => (b as HTMLElement).click()); else await page.locator(sel).click(); };
+      await tap('#AttackAssignmentDialog #AllToTargetButton');
+      await page.waitForTimeout(200);
+      await shot('attack-dialog-all-to-target');
+      await tap('#AttackAssignmentDialog #ConfirmButton');
+      await page.waitForFunction((h: number) => (window as any).__game.play.mounted.ui.session.history.length > h, h0, { timeout: 10000 }).catch(() => undefined);
+      await page.waitForTimeout(300);
+      const last = await page.evaluate(() => { const h = (window as any).__game.play.mounted.ui.session.history; return h.length ? (h[h.length - 1].recorded ?? h[h.length - 1].action) : null; });
+      check(last?.type === 'BATCH_FIGHT_ACTIONS', `${id}: AttackAssignmentDialog — All to Target, Fight! sent ${last?.type} (${JSON.stringify(last?.sub_actions?.map((x: any) => x.type) ?? [])})`);
+      await shot('attack-dialog-fight');
+      continue;
+    }
+    // a stratagem prompt (a window, or the defender's reactive dialog): the first card not used yet, else "No stratagem"
+    if (v.prompt && v.prompt.dialog === 'StratagemDialog') {
+      const who = v.window?.player ?? (/Player (\d)/.exec(v.prompt.title) ? Number(/Player (\d)/.exec(v.prompt.title)![1]) : v.seat);
+      const where = v.window?.id ?? (v.rsPhase === 'awaiting_reactive_stratagem' ? 'enemy_targets_unit_shooting (reactive)' : v.prompt.title);
+      for (const o of v.prompt.cards) if (!run.offered.has(o.id)) run.offered.set(o.id, { name: o.name, player: who, window: where });
+      const fresh = v.prompt.cards.find((o: any) => !opts.exclude.has(o.id) && !run.used.some((u) => u.id === o.id) && v.cp[who] >= o.cp);
+      const opt = fresh ? page.locator(`.uk-hud-prompt .uk-prompt button[data-uk-highlight^="${fresh.id}|"]`).first() : null;
+      if (fresh && opt && (await opt.count())) {
+        await shot(`offer-${fresh.name}`);
+        const cp0 = v.cp[who];
+        const unit = (await opt.textContent())?.trim() ?? '';
+        const h0 = v.history;
+        await opt.click();
+        await page.waitForFunction((h: number) => (window as any).__game.play.mounted.ui.session.history.length > h, h0, { timeout: 10000 }).catch(() => undefined);
+        await page.waitForTimeout(300);
+        const v2 = await view(page);
+        const cp1 = v2?.cp[who] ?? cp0;
+        const badge = await page.evaluate(() => [...document.querySelectorAll('[data-uk-cp]')].map((e) => e.getAttribute('data-uk-cp')).join(','));
+        const logged = new RegExp(esc(fresh.name), 'i').test(v2?.logText ?? '');
+        const use: CardUse = { card: fresh.name, id: fresh.id, player: who, window: where, cp: [cp0, cp1], logged, unit };
+        run.used.push(use);
+        await shot(`used-${fresh.name}`);
+        check(cp1 === cp0 - fresh.cp, `${id}: ${fresh.name} (P${who}, ${where}) on ${unit}: CP ${cp0} -> ${cp1} (cost ${fresh.cp}; HUD CP badge ${badge})${logged ? '' : ' — the game log names no card (UI gap)'}`);
+        continue;
+      }
+      const no = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button, .uk-hud-prompt .uk-prompt button:text-matches("^No stratagem|Decline", "i")').first();
+      await no.click();
+      await page.waitForTimeout(200);
+      continue;
+    }
+    // a pick prompt (FiringDeckDialog: the embarked models' weapons): tick the first, confirm
+    if (v.prompt && (await page.locator('.uk-hud-prompt .uk-prompt input[data-uk-pick]').count()) > 0) {
+      const key = v.prompt.dialog || v.prompt.title;
+      await shot(`dialog-${key}`);
+      run.dialogs.set(key, (run.dialogs.get(key) ?? 0) + 1);
+      await page.locator('.uk-hud-prompt .uk-prompt input[data-uk-pick]').first().check();
+      await page.locator('.uk-hud-prompt .uk-prompt [data-uk-submit="pick"]').first().click();
+      await page.waitForTimeout(400);
+      continue;
+    }
+    // a board-move prompt (PileInDialog, a consolidation: drag the models): its foot button (end / skip the move)
+    if (v.prompt && /uk-v-board/.test(v.prompt.cls)) {
+      const key = v.prompt.dialog || v.prompt.title;
+      if (!run.dialogs.has(key)) await shot(`dialog-${key}`);
+      run.dialogs.set(key, (run.dialogs.get(key) ?? 0) + 1);
+      const foot = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
+      if (await foot.count()) await foot.click();
+      else for (const t of ['END_PILE_IN', 'END_CONSOLIDATION']) if (v.buttons.includes(t)) { await page.locator(`#board-host button[data-action-type="${t}"]`).first().click(); break; }
+      await page.waitForTimeout(300);
+      continue;
+    }
+    // any other prompt (saves, the staged dock, next weapon, weapon order, re-rolls): first time screenshot, then its main button
+    if (v.prompt) {
+      const key = v.prompt.dialog || v.prompt.title;
+      const seen = run.dialogs.get(key) ?? 0;
+      run.dialogs.set(key, seen + 1);
+      if (seen === 0) await shot(`dialog-${key}`);
+      // one shooter's staged resolution is fast-rolled (the atomic path from the dock)
+      const fast = page.locator('.uk-hud-prompt .uk-prompt button:text-matches("Fast Roll", "i")').first();
+      if (!fastDone && (await fast.count()) && run.dialogs.has('staged-seen')) { fastDone = true; run.notes.push('fast roll used'); await fast.click(); await page.waitForTimeout(250); continue; }
+      if (/Roll to Wound|Continue to Saving/i.test((await page.locator('.uk-hud-prompt .uk-prompt').textContent()) ?? '')) run.dialogs.set('staged-seen', 1);
+      // its options in turn (an option the engine refuses leaves the prompt up: the next one), then its decline
+      const tries = (promptTries.get(sig) ?? 0) + 1;
+      promptTries.set(sig, tries);
+      const opts2 = page.locator('.uk-hud-prompt .uk-prompt button.uk-primary:not([disabled]), .uk-hud-prompt .uk-prompt fieldset button:not([disabled])');
+      const nOpts = await opts2.count();
+      if (tries <= nOpts) {
+        const label = ((await opts2.nth(tries - 1).textContent()) ?? '').trim().slice(0, 40);
+        await page.evaluate(() => { (window as any).__game.play.mounted.ui.session.lastRejection = null; });
+        await opts2.nth(tries - 1).click();
+        await page.waitForTimeout(300);
+        const rej = await page.evaluate(() => (window as any).__game.play.mounted.ui.session.lastRejection as { actionType: string; reason: string } | null);
+        if (rej) {
+          await shot(`refused-${key}`);
+          run.notes.push(`offer refused (Godot offers it too — StratagemManager eligible list): ${key} offers "${label}", the room refuses ${rej.actionType}: ${rej.reason}`);
+        }
+      }
+      else {
+        const foot = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
+        if (await foot.count()) { run.notes.push(`${key}: every option refused — declined`); await foot.click(); } else await page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])').first().click();
+      }
+      await page.waitForTimeout(250);
+      continue;
+    }
+    // not this seat's turn on the device: wait for the handoff
+    // (FIGHT alternates: the active fighter's owner acts while not the active player)
+    if (v.seat !== 0 && v.seat !== v.active && !v.window && opts.flow !== 'fight') { await page.waitForTimeout(200); continue; }
+    // a card's reactive move follow-up (GRAB IT, ... : ShootingPhase._ork11e_start_reactive_move): auto-place, then confirm
+    if (v.buttons.some((b: string) => b.startsWith('ORK11E_REACTIVE_MOVE_'))) {
+      const auto = v.buttons.includes('ORK11E_REACTIVE_MOVE_AUTO') && !rmAuto;
+      const t = auto ? 'ORK11E_REACTIVE_MOVE_AUTO' : v.buttons.includes('ORK11E_REACTIVE_MOVE_CONFIRM') ? 'ORK11E_REACTIVE_MOVE_CONFIRM' : 'ORK11E_REACTIVE_MOVE_SKIP';
+      if (auto) rmAuto = true;
+      await shot(`reactive-move-${t}`);
+      await page.locator(`#board-host button[data-action-type="${t}"]`).first().click();
+      await page.waitForTimeout(400);
+      if (t === 'ORK11E_REACTIVE_MOVE_CONFIRM') {
+        const done = await view(page);
+        check(!(done?.buttons ?? []).some((b: string) => b.startsWith('ORK11E_REACTIVE_MOVE_')), `${id}: a card's reactive move was auto-placed and confirmed from the board`);
+        run.dialogs.set('reactive move', (run.dialogs.get('reactive move') ?? 0) + 1);
+        rmAuto = false;
+      }
+      continue;
+    }
+    // OVERWATCH flow (Movement phase): the mover ends its Movement phase; the defender's movement_phase_end window
+    // offers FIRE OVERWATCH (15.08), its snap shots and the mover's saves are answered by the prompts above
+    if (opts.flow === 'overwatch') {
+      if (!ended && v.buttons.includes('END_MOVEMENT')) {
+        ended = true;
+        await shot('end-movement');
+        await page.locator('#board-host button[data-action-type="END_MOVEMENT"]').first().click();
+        await page.waitForTimeout(400);
+        continue;
+      }
+      for (const t of ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_TARGETS', 'RESOLVE_SHOOTING']) {
+        if (v.buttons.includes(t)) { await shot(`overwatch-${t}`); await page.locator(`#board-host button[data-action-type="${t}"]`).first().click(); await page.waitForTimeout(300); break; }
+      }
+      if (v.history !== (await view(page))?.history) continue;
+      // the overwatch shooter's target (snap shots): the first offered
+      if (v.targets.length > 0) { await page.locator('#board-host button[data-ui="shoot-target"]').first().click(); await page.waitForTimeout(300); continue; }
+      await page.waitForTimeout(250);
+      continue;
+    }
+    // FIGHT flow: pile-ins ended, a fighter picked, the AttackAssignmentDialog (All to target, Fight!), its dice / saves
+    if (opts.flow === 'fight') {
+      const fv = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; const f = st.phase_state?.fight ?? {}; return { fighter: String(f.active_fighter_id ?? ''), fought: (f.units_that_fought ?? []).length, dialog: !!document.querySelector('#AttackAssignmentDialog'), select: [...document.querySelectorAll('#board-host button[data-action-type="SELECT_FIGHTER"]')].map((b) => String((b as HTMLElement).dataset.unit)) }; });
+      if (fv.fought > 0 && !fv.fighter) { await shot('fight-resolved'); check(true, `${id}: the fight resolved through the dialog (${fv.fought} unit(s) fought)`); break; }
+      for (const t of ['END_PILE_IN', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'ROLL_DICE']) {
+        if (v.buttons.includes(t)) { await shot(`fight-${t}`); await page.locator(`#board-host button[data-action-type="${t}"]`).first().click(); await page.waitForTimeout(300); break; }
+      }
+      if (v.history !== (await view(page))?.history) continue;
+      const fighter = fv.select[0] ?? (await page.evaluate(() => ((window as any).__game.play.mounted.ui.available().actions as any[]).find((a) => a.type === 'SELECT_FIGHTER')?.unit_id ?? ''));
+      if (fighter && !fv.fighter) {
+        await tapUnit(page, String(fighter));
+        await page.waitForTimeout(250);
+        const b = page.locator(`#board-host button[data-action-type="SELECT_FIGHTER"][data-unit="${fighter}"]`).first();
+        if (await b.count()) await b.click();
+        await page.waitForTimeout(400);
+        continue;
+      }
+      await page.waitForTimeout(250);
+      continue;
+    }
+    // the board flow (active player)
+    if (v.buttons.includes('CONFIRM_TARGETS')) {
+      await page.locator('#board-host button[data-action-type="CONFIRM_TARGETS"]').first().click();
+      await page.waitForTimeout(300);
+      continue;
+    }
+    for (const t of ['RESOLVE_WEAPON_SEQUENCE', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'ALLOCATE_SAVES', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES']) {
+      if (v.buttons.includes(t)) {
+        if (!run.dialogs.has(`board:${t}`)) await shot(`board-${t}`);
+        run.dialogs.set(`board:${t}`, (run.dialogs.get(`board:${t}`) ?? 0) + 1);
+        await page.locator(`#board-host button[data-action-type="${t}"]`).first().click();
+        await page.waitForTimeout(300);
+        break;
+      }
+    }
+    if (v.history !== (await view(page))?.history) continue;
+    // FIRING DECK (24.14): a transport with embarked models lends them its deck automatically (Godot's
+    // _compute_firing_deck_plan only ever returns "auto"): the loaned guns are in its weapon tree
+    if (!fdChecked && v.shooter !== '' && v.targets.length > 0) {
+      const fd = await page.evaluate((t: string) => { const st = (window as any).__game.play.mounted.ui.session.state; const u = st.units[t]; return { deck: Number(u?.transport_data?.firing_deck ?? 0), embarked: (u?.transport_data?.embarked_units ?? []).length, loans: u?.flags?.firing_deck_weapons ?? null, tree: [...document.querySelectorAll('#board-host button[data-ui="weapon"]')].map((b) => String((b as HTMLElement).dataset.weapon)) }; }, v.shooter);
+      if (fd.deck > 0 && fd.embarked > 0) {
+        fdChecked = true;
+        await shot('firing-deck-weapons');
+        const loaned = Array.isArray(fd.loans) ? fd.loans.map((l: any) => String(l.weapon_id)) : [];
+        check(loaned.length > 0 && loaned.every((w: string) => fd.tree.some((t: string) => t.includes(w) || w.includes(t))), `${id}: FIRING DECK — ${v.shooter}'s embarked models lend ${loaned.length} gun(s) (${loaned.join(', ')}); its weapon list: ${fd.tree.join(', ')}`);
+      }
+    }
+    if (v.shooter !== '' && tried.has(v.shooter) && v.targets.length > 0) {
+      // targets offered for the active shooter: split fire (two weapons, two targets) once, else all at the first target
+      const k = (shooterSteps.get(v.shooter) ?? 0) + 1;
+      shooterSteps.set(v.shooter, k);
+      if (k > 3) {
+        // target clicks assign nothing (the shown shooter is not the engine's): skip it, move on
+        tried.add(v.shooter);
+        run.notes.push(`${v.shooter}: no assignment after 3 target clicks — skipped`);
+        const skip = page.locator(`#board-host button[data-action-type="SKIP_UNIT"][data-unit="${v.shooter}"]`).first();
+        if (await skip.count()) await skip.click();
+        shooterSteps.set(v.shooter, -100);
+        await page.waitForTimeout(300);
+        continue;
+      }
+      if (!splitDone && v.weapons.length >= 2 && v.targets.length >= 2 && !splitTried.has(v.shooter)) {
+        splitTried.add(v.shooter);
+        await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${v.weapons[0]}"]`).first().click();
+        await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${v.targets[0]}"]`).first().click();
+        await page.waitForTimeout(200);
+        // the second weapon at another target it can reach (range / visibility decide which)
+        for (const t of v.targets.slice(1)) {
+          await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${v.weapons[1]}"]`).first().click();
+          await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${t}"]`).first().click();
+          await page.waitForTimeout(250);
+          const k2 = await page.evaluate(() => new Set(((window as any).__game.play.mounted.ui.session.state.phase_state.shooting.pending_assignments ?? []).map((a: any) => a.target_unit_id)).size);
+          if (k2 >= 2) break;
+        }
+        const asg = await page.evaluate(() => { const L = (window as any).__game.play.mounted.ui.session.state.phase_state.shooting; return (L.pending_assignments ?? []).map((a: any) => `${a.weapon_id}->${a.target_unit_id}`); });
+        if (new Set(asg.map((x: string) => x.split('->')[1])).size >= 2) {
+          splitDone = true;
+          await shot('split-fire');
+          check(true, `${id}: split fire — ${v.shooter}'s weapons at two targets (${asg.join(', ')})`);
+        } else run.notes.push(`split fire not possible for ${v.shooter} (${asg.join(', ')}): its second weapon reaches no other target`);
+        continue;
+      }
+      await page.locator('#board-host button[data-ui="shoot-target"]').first().click();
+      await page.waitForTimeout(300);
+      continue;
+    }
+    // the next shooter: tap it on the board, then Select
+    const next = v.selectable.find((u: string) => !tried.has(u));
+    if (next) {
+      tried.add(next);
+      await tapUnit(page, next);
+      await page.waitForTimeout(250);
+      const sel = page.locator(`#board-host button[data-action-type="SELECT_SHOOTER"][data-unit="${next}"]`).first();
+      if (await sel.count()) await sel.click();
+      else run.notes.push(`${next}: no Select button after tapping it`);
+      await page.waitForTimeout(300);
+      continue;
+    }
+    if (v.buttons.includes('END_SHOOTING')) {
+      await shot('end-shooting');
+      await page.locator('#board-host button[data-action-type="END_SHOOTING"]').first().click();
+      await page.waitForTimeout(400);
+      continue;
+    }
+    await page.waitForTimeout(250);
+  }
+  await shot('done');
+  return run;
+}
+
+try {
+  const only = arg('only', '');
+  const ids = readdirSync(SCEN).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).filter((x) => only === '' || x === only);
+  const which = arg('device', 'both');
+  const devs: Array<[string, object]> = [];
+  if (which !== 'phone') devs.push(['desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }]);
+  if (which !== 'desktop') devs.push(['phone', { ...devices['Pixel 7'] }]);
+  for (const [dname, dev] of devs) {
+    for (const id of ids) {
+      cur = { scenario: id, device: dname };
+      const dir = join(OUT, dname, id);
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      const ctx = await browser.newContext(dev);
+      const page = await ctx.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (e: Error) => errors.push(String(e)));
+      page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
+      try {
+        const sc = JSON.parse(readFileSync(join(SCEN, `${id}.json`), 'utf8'));
+        // passes: each replays the scenario skipping the cards earlier passes used, until a pass uses no new card
+        const exclude = new Set<string>();
+        const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
+        for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8) });
+          for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
+          for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
+          r.used.push(...one.used);
+          r.notes.push(...one.notes.map((x) => `pass ${pass}: ${x}`));
+          for (const u of one.used) exclude.add(u.id);
+          const left = [...r.offered.keys()].filter((k) => !exclude.has(k));
+          say(`${id} pass ${pass}: used ${one.used.length}; offered but unused so far: ${left.map((k) => r.offered.get(k)!.name).join(', ') || '-'}`);
+          if (one.used.length === 0 || left.length === 0) break;
+        }
+        say(`${id}: offered ${[...r.offered.values()].map((o) => `${o.name}(P${o.player} ${o.window})`).join(', ')}`);
+        say(`${id}: used ${r.used.map((u) => u.card).join(', ')}; dialogs ${JSON.stringify([...r.dialogs])}; notes ${r.notes.join(' | ')}`);
+        writeFileSync(join(dir, 'run.json'), JSON.stringify({ offered: [...r.offered], used: r.used, dialogs: [...r.dialogs], notes: r.notes }, null, 1));
+      } catch (e) {
+        check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      } finally {
+        check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
+        await ctx.close();
+      }
+    }
+  }
+} finally {
+  await browser.close();
+  await srv.close();
+  writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 1));
+  const failed = results.filter((r) => !r.ok);
+  say(`${results.length - failed.length}/${results.length} passed; screenshots in ${OUT}`);
+  process.exit(failed.length === 0 ? 0 : 1);
+}

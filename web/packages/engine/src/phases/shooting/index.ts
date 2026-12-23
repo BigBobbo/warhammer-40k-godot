@@ -36,6 +36,19 @@ export function computeShootingEngagementFlags(ctx: EngineContext, state: State)
   return tx.batches.flatMap((b) => b.changes);
 }
 
+/**
+ * The defender's reactive stratagem offer while the phase waits on it (awaiting_reactive_stratagem): what the
+ * reactive_stratagem_opportunity result carries (ShootingPhase._check_reactive_stratagems — read-only), for a host
+ * that has no result payload (a networked / hot-seat seat, a reload). null when the phase is not waiting on one.
+ */
+export function pendingReactiveStratagemOffer(ctx: EngineContext, state: State): { defending_player: number; available_stratagems: unknown[]; target_unit_ids: string[] } | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const sp = shootingFor(ctx, state, null);
+  if (sp.L.awaiting_reactive_stratagem !== true) return null;
+  const r = sp.checkReactiveStratagems();
+  return r.has_opportunities === true ? (r as { defending_player: number; available_stratagems: unknown[]; target_unit_ids: string[] }) : null;
+}
+
 /** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
 const core: PhaseHandler = {
   phase: Phase.SHOOTING,

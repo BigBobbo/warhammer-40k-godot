@@ -1,0 +1,7 @@
+{
+  "summary": "Web game: in hot-seat and online games the defending player is now asked about their reactive stratagems while being shot, and to roll their saves in a fight",
+  "changes": [
+    "Fixed: when a unit was shot, the defending player was never shown the reactive stratagem prompt (e.g. GROT SHIELDS, IN AURAMITE CLAD) in hot-seat or online games; it now appears for them to use or decline",
+    "Fixed: in a fight, the defending player was not shown the saving throws prompt in hot-seat or online games, so the fight could not go on; the Wound Allocation prompt now appears for them"
+  ]
+}
