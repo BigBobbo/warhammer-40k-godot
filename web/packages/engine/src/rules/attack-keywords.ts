@@ -13,6 +13,8 @@ import { toInt } from '../compat/strings.ts';
 import { intDiv } from '../compat/math.ts';
 import { get, isEmpty, truthy } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
+import { godotDefectOn } from '../engine/defects.ts';
+import { wholeRuleHas } from '../weapons/keywords.ts';
 import type { WeaponDeps } from './deps.ts';
 
 type ProfileDeps = Pick<WeaponDeps, 'getWeaponProfile'>;
@@ -20,6 +22,8 @@ type ProfileDeps = Pick<WeaponDeps, 'getWeaponProfile'>;
 function profileHas(weaponId: string, board: Dict, deps: ProfileDeps, needle: string, kwTest: (kw: string) => boolean): boolean {
   const profile = deps.getWeaponProfile(weaponId, board);
   if (isEmpty(profile)) return false;
+  // GODOT DEFECT D-KW-1: substring tests; a game that plays it fixed compares whole rules / keywords.
+  if (!godotDefectOn(board, 'D-KW-1')) return wholeRuleHas(get(profile, 'special_rules', ''), get(profile, 'keywords', []) as unknown[], needle);
   if ((get(profile, 'special_rules', '') as string).toLowerCase().includes(needle)) return true;
   for (const kw of get(profile, 'keywords', []) as string[]) if (kwTest(kw)) return true;
   return false;

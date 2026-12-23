@@ -31,6 +31,7 @@ import { codexHandles } from './validate.ts';
 import { splitCodexApply } from '../codex/dispatcher.ts';
 import { isWaaaghActiveForUnit } from '../attack/faction.ts';
 import { cloneStructured } from '../core/structured-clone.ts';
+import { godotDefect } from '../engine/defects.ts';
 
 /** The 10e name-keyed apply handlers (StratagemManager.gd:1960-2205), upper-cased with ’ -> '. */
 export const LEGACY_APPLY_NAMES: readonly string[] = [
@@ -90,6 +91,7 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
 
   if (gdInt(get(strat, 'edition', 10)) >= 11) {
     const diffs11: Change[] = [];
+    let crushingRolled = false;
     for (const eff of get<Dict[]>(strat, 'effects', [])) {
       switch (gdStr(get(eff, 'type', ''))) {
         case 'grant_weapon_ability':
@@ -133,6 +135,7 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
             const rules = stratagemRules(ctx);
             const rc = rules.resolve_crushing_impact_11e(targetUnitId, enemy, cloneStructured(state) as Dict, rules.make_rng()); // GameState.create_snapshot()
             diffs11.push(...(get<Change[]>(rc, 'diffs', [])));
+            crushingRolled = true;
             // GODOT DEFECT (copied, D-STRAT-3): an 11e CRUSHING IMPACT whose T dice did no
             // damage (empty diffs) falls through to the 10e Bully Boyz sweep case
             // below and rolls AGAIN (RulesEngine.resolve_krunchin_descent).
@@ -142,6 +145,9 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
       }
     }
     if (diffs11.length > 0) return { diffs: diffs11, followup };
+    // GODOT DEFECT D-STRAT-3 (fixed when the game plays it fixed): 15.06 is one roll of T dice; a roll that
+    // did no damage ends the stratagem instead of falling through to the Bully Boyz sweep's second roll.
+    if (crushingRolled && !godotDefect(ctx, 'D-STRAT-3')) return { diffs: [], followup };
   }
 
   const key = nameKey(strat);
