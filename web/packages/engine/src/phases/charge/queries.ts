@@ -20,9 +20,8 @@ import { getEffectPlusCharge, hasEffectAdvanceAndCharge, hasEffectFallBackAndCha
 import { uamState } from '../../abilities/unit.ts';
 import { engagementDeps } from '../../rules/targeting-deps.ts';
 import { createTargetingMemo } from '../../rules/visibility.ts';
-import { boundedPx, chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, inEngagementRangeBounded, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
+import { boundedPx, chargeMinDistancePrepared, chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, inEngagementRangeBounded, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
 import type { BoundedPx } from '../../rules/charge.ts';
-import { SILENT_LOGGER } from '../../engine/context.ts';
 import { alive, distIn, distPx, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, positioned, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from '../../rules/movetypes/common.ts';
 import type { Dict, MoveEnv } from '../../rules/movetypes/common.ts';
 import { UnitStatus } from '../../state/schema.ts';
@@ -43,6 +42,80 @@ export const unitName = (state: State, id: string): string => str(get(get(unitAt
 const ownerInt = (u: Dict, dflt = 0): number => Math.trunc(Number(get(u, 'owner', dflt)));
 const flagsOf = (u: Dict): Dict => (get(u, 'flags', {}) ?? {}) as Dict;
 
+// ── per-enumeration memo (perf) ───────────────────────────────────────
+//
+// get_available_actions / get_eligible_charge_units ask canUnitCharge and eligibleTargetsForUnit
+// for every unit of the active player: each call prepared the same enemy models (boundedPx) and
+// each target pair re-resolved and re-prepared the charger's Attached group. Inside
+// withChargeQueryScope those are computed once per enumeration. The enumeration only reads the
+// state (no model moves or dies while it runs), so the prepared values are the same ones a fresh
+// computation would give.
+
+interface ChargeQueryScope {
+  readonly state: State;
+  readonly prep: WeakMap<object, BoundedPx>;
+  readonly enemies: Map<number, Array<[Dict, BoundedPx]>>;
+  readonly chargers: Map<string, BoundedPx[]>;
+  readonly targets: Map<string, BoundedPx[]>;
+}
+
+let scope: ChargeQueryScope | null = null;
+
+/** Run a read-only enumeration over `state` with the per-enumeration memo on (nested calls share it). */
+export function withChargeQueryScope<T>(state: State, fn: () => T): T {
+  if (scope !== null && scope.state === state) return fn();
+  const outer = scope;
+  scope = { state, prep: new WeakMap(), enemies: new Map(), chargers: new Map(), targets: new Map() };
+  try {
+    return fn();
+  } finally {
+    scope = outer;
+  }
+}
+
+function prepOf(s: ChargeQueryScope, m: Dict): BoundedPx {
+  let b = s.prep.get(m);
+  if (b === undefined) {
+    b = boundedPx(m);
+    s.prep.set(m, b);
+  }
+  return b;
+}
+
+/** The enemy models (not owned by currentPlayer) alive, prepared: unitInEngagementRange's list. */
+function enemyModels(state: State, currentPlayer: number, s: ChargeQueryScope | null): Array<[Dict, BoundedPx]> {
+  const hit = s?.enemies.get(currentPlayer);
+  if (hit !== undefined) return hit;
+  const all = unitsOf(state);
+  const enemies: Array<[Dict, BoundedPx]> = [];
+  for (const enemyId of Object.keys(all)) {
+    const enemy = all[enemyId];
+    if (get(enemy, 'owner', 0) == currentPlayer) continue;
+    for (const em of modelsOf(enemy)) if (alive(em)) enemies.push([em, s ? prepOf(s, em) : boundedPx(em)]);
+  }
+  s?.enemies.set(currentPlayer, enemies);
+  return enemies;
+}
+
+/** RulesEngine._charge_min_distance_to_target_rules, with the prepared lists memoised in the scope. */
+function chargeMinDistance(state: State, unitId: string, targetId: string): number {
+  const s = scope !== null && scope.state === state ? scope : null;
+  if (s === null) return chargeMinDistanceToTarget(unitId, targetId, state);
+  let ums = s.chargers.get(unitId);
+  if (ums === undefined) {
+    ums = [];
+    for (const model of chargeUnitModels(unitId, state)) if (alive(model)) ums.push(prepOf(s, model));
+    s.chargers.set(unitId, ums);
+  }
+  let tms = s.targets.get(targetId);
+  if (tms === undefined) {
+    tms = [];
+    for (const tm of modelsOf(unitAt(state, targetId))) if (alive(tm)) tms.push(prepOf(s, tm));
+    s.targets.set(targetId, tms);
+  }
+  return chargeMinDistancePrepared(ums, tms);
+}
+
 /** BasePhase._is_unit_destroyed_check */
 function destroyed(unit: Dict): boolean {
   const models = modelsOf(unit);
@@ -52,17 +125,13 @@ function destroyed(unit: Dict): boolean {
 
 /** ChargePhase._is_unit_in_engagement_range: an alive model within 2" of an alive model of a unit not owned by the CURRENT player. */
 export function unitInEngagementRange(state: State, unit: Dict, currentPlayer: number): boolean {
-  const all = unitsOf(state);
-  // The enemy models prepared once (px geometry + circumradius), far pairs skipped exactly (rules/charge.ts).
-  const enemies: Array<[Dict, BoundedPx]> = [];
-  for (const enemyId of Object.keys(all)) {
-    const enemy = all[enemyId];
-    if (get(enemy, 'owner', 0) == currentPlayer) continue;
-    for (const em of modelsOf(enemy)) if (alive(em)) enemies.push([em, boundedPx(em)]);
-  }
+  // The enemy models prepared once (px geometry + circumradius; once per enumeration inside
+  // withChargeQueryScope), far pairs skipped exactly (rules/charge.ts).
+  const s = scope !== null && scope.state === state ? scope : null;
+  const enemies = enemyModels(state, currentPlayer, s);
   for (const model of modelsOf(unit)) {
     if (!alive(model)) continue;
-    const a = boundedPx(model);
+    const a = s ? prepOf(s, model) : boundedPx(model);
     for (const [em, b] of enemies) if (inEngagementRangeBounded(model, a, em, b, ENGAGEMENT_RANGE_INCHES)) return true;
   }
   return false;
@@ -126,10 +195,9 @@ export function isTargetWithinChargeRange(env: MoveEnv, unitId: string, targetId
  * ok = targetWithinChargeRange = both units non-empty && d <= 12".
  */
 function chargeRangeCheck(env: MoveEnv, unitId: string, targetId: string): { ok: boolean; d: number } {
-  const d = chargeMinDistanceToTarget(unitId, targetId, env.state);
+  const d = chargeMinDistance(env.state, unitId, targetId);
   const ok = !isEmpty(unitAt(env.state, unitId)) && !isEmpty(unitAt(env.state, targetId)) && d <= CHARGE_RANGE_INCHES;
-  // The line is formatted only for a logger that keeps it (SILENT_LOGGER drops every line: the sim's default).
-  if (env.ctx.logger !== SILENT_LOGGER) env.ctx.logger.info(gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
+  env.ctx.logger.info(() => gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
   return { ok, d };
 }
 
