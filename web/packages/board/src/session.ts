@@ -11,7 +11,7 @@ import { createEngineContext, fromBundle } from '@w40k/engine/engine-context';
 import { primeSecondaryRng } from '@w40k/engine/missions/secondary';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
-import { stateBeforeAction } from './bundle.ts';
+import { phaseBoundary, stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -292,7 +292,7 @@ export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTab
     if ((at?.prime ?? true) && source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, step - 1, source.rng.testModeSeed);
     return ctx;
   };
-  const firstOfPhase = k === 1 || Number(bundle.actions[k - 2]?.phase) !== Number(bundle.actions[k - 1]?.phase);
+  const firstOfPhase = k === 1 || phaseBoundary(bundle.actions[k - 2], bundle.actions[k - 1]);
   const prologue: Prologue | undefined = (opts.reenterPhase ?? true) && firstOfPhase
     ? (ctx, state) => {
         const h = ctx.registry.get(Number(state.meta?.phase ?? -1));

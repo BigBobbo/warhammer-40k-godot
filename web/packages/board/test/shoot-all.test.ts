@@ -46,9 +46,9 @@ test('shootingActionButtons: Perform Action (the best secondary-mission action) 
   assert.equal(b.perform!.action.type, 'PERFORM_SECONDARY_ACTION');
   assert.equal(b.perform!.action.payload.mission_id, 'plunder');
   assert.match(b.perform!.label, /^Plunder .*\(5 VP\)$/);
-  // Y1 d6a7e328d: the ActionsManager is ported — the 11e Start Action query answers (no blocker)
+  // Y4 1fbf923e5 wired START_ACTION to the engine ActionsManager: the query answers (was: blocked, UnportedRuleError).
   assert.equal(b.blocked, '', 'the 11e Start Action query answers');
-  assert.ok(b.start.length > 0 && b.start.every((x) => x.action.type === 'START_ACTION' && String(x.action.payload.action_id) !== '' && x.label.startsWith('Start Action: ')), JSON.stringify(b.start.map((x) => x.label)));
+  assert.deepEqual(b.start.map((x) => [x.label, x.action.type, x.action.payload.action_id]), [['Start Action: Hold Position', 'START_ACTION', 'hold_position']]);
   assert.equal(b.burn, null, 'not a Scorched Earth mission');
   assert.equal(F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_A').perform, null);
 });
