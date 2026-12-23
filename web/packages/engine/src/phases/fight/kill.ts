@@ -31,6 +31,7 @@ import type { FightRt, Dict } from './runtime.ts';
 import { flagsOf, get, gdInt, isDict, isEmpty, metaName, modelsOf } from './runtime.ts';
 import { groupIds } from './helpers.ts';
 import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 /** OrkCodexFight.FLAG_FOD_* / FOD_PASS, OrkDetachments11e.ARD_AS_NAILS_* (Z1's constants). */
 export { FLAG_FOD_MODE, FLAG_FOD_SOURCE, FLAG_FOD_PENDING, FOD_PASS, ARD_AS_NAILS_PASS, ARD_AS_NAILS_MODE } from '../../codex/orks/phases/fight.ts';
@@ -56,7 +57,7 @@ export function secondaryReporter(rt: FightRt): SecondaryReporter {
 export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillScanResult {
   rt.flush();
   const reported = rt.L._kill_reported_units as { [id: string]: boolean };
-  const res = killScan(rt.env, changes, {
+  const res = killScan(rt.flushedEnv, changes, {
     reported,
     forgetRevived: false,
     currentPlayer: rt.currentPlayer(),
@@ -85,7 +86,7 @@ function foldPhaseDiffs(rt: FightRt, diffs: readonly Change[]): void {
   for (const d of diffs) {
     const m = /^phase_state\.fight\.(.+)$/.exec(String(d.path));
     if (m === null || d.op !== 'set') throw new Error(`fight FOD: unexpected phase diff ${d.op} ${d.path}`);
-    (rt.L as unknown as Dict)[m[1]] = structuredClone(d.value);
+    (rt.L as unknown as Dict)[m[1]] = cloneStructured(d.value);
   }
 }
 
@@ -99,7 +100,7 @@ function foldPhaseDiffs(rt: FightRt, diffs: readonly Change[]): void {
 export function fodIntercept(rt: FightRt, changes: Change[]): void {
   if (changes.length === 0) return;
   rt.flush();
-  const res = orkFight.fodIntercept(rt.env, changes, (uid) => groupIds(rt, uid), () => rt.makeRng());
+  const res = orkFight.fodIntercept(rt.flushedEnv, changes, (uid) => groupIds(rt, uid), () => rt.makeRng());
   changes.length = 0;
   changes.push(...res.changes);
   foldPhaseDiffs(rt, res.phase_diffs);
@@ -136,7 +137,7 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
   const v = getDeadlyDemiseValue(rt.state, unitId);
   if (v === '') return;
   const name = metaName(rt.unit(unitId), unitId);
-  rt.log(`Deadly Demise ${v} triggered for ${name}!`);
+  rt.log(() => `Deadly Demise ${v} triggered for ${name}!`);
   const careen: Change[] = [];
   const dd = resolveDeadlyDemise(rt.env, unitId, v, rt.state, rt.makeRng(), careen);
   if (dd.triggered) {
@@ -144,10 +145,10 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
     fodIntercept(rt, diffs);
     if (diffs.length > 0) {
       rt.apply(diffs);
-      rt.log(`Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
+      rt.log(() => `Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
       checkKillDiffs(rt, diffs);
     }
   } else {
-    rt.log(`Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
+    rt.log(() => `Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
   }
 }

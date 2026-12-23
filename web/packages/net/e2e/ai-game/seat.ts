@@ -44,8 +44,9 @@ export interface InActionAi {
  * page reload or a room restart their memory restarts and the room's answer
  * wins (the replica resyncs).
  */
-export function lockstepContext(tables: EngineTables, state: State, rng: RngShare | null, ai: InActionAi): EngineContext {
-  const ctx = createEngineContext(tables, { initialState: state }, { seeds: seedsOf(rng), seats: AI_SEATS, windowDecider: null });
+export function lockstepContext(tables: EngineTables, state: State, rng: RngShare | null, ai: InActionAi, humanSeats: readonly number[] = []): EngineContext {
+  const seats = humanSeats.length === 0 ? AI_SEATS : { isAi: (p: number): boolean => !humanSeats.includes(p), networked: false };
+  const ctx = createEngineContext(tables, { initialState: state }, { seeds: seedsOf(rng), seats, windowDecider: null });
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(ai.aiData));
   setAiSeed(mem, ai.seed);
@@ -64,6 +65,10 @@ export interface AiSeatOptions {
   aiSeed: number;
   /** The room's in-action deciders' seed (lockstepContext). */
   inActionSeed: number;
+  /** Seats a human plays (the engine pauses for their choices; lockstepContext must match the room's). */
+  humanSeats?: number[];
+  /** The room's seq-0 state is already a game in progress (no START_GAME to wait for). */
+  started?: boolean;
   localEffect: (s: State) => void;
   log?: (line: string) => void;
   debug?: boolean;
@@ -88,7 +93,7 @@ export class AiSeat {
 
   constructor(o: AiSeatOptions) {
     this.o = o;
-    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed }), localEffect: o.localEffect, debug: o.debug });
+    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed }, o.humanSeats ?? []), localEffect: o.localEffect, debug: o.debug });
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(o.aiData));
     setAiSeed(mem, o.aiSeed);
@@ -103,7 +108,7 @@ export class AiSeat {
       isAi: (p) => p === o.seat,
       // every seat of this game is an AI (the other one on the other page): the roll-off gate
       // (AIPlayer._ai_suppressed_for_roll_off) must not stand aside for a "human" opponent
-      aiSeats: () => true,
+      aiSeats: (p) => !(o.humanSeats ?? []).includes(p),
       dispatch: (a) => this.replica.dispatch(a as Dict),
       installDecider: false,
       // GameState.create_snapshot(): the AI reads a copy (its queries resolve loadout memos in place)
@@ -150,7 +155,7 @@ export class AiSeat {
   /** Play this seat until the game ends (or stop()). */
   async run(): Promise<void> {
     // the room starts the game (START_GAME result): nothing to decide before it
-    while (!this.stopped && this.o.client.seq < 1) await this.#next(500);
+    while (!this.stopped && (this.o.client.state === null || (!this.o.started && this.o.client.seq < 1))) await this.#next(500);
     while (!this.stopped && !this.gameEnded()) {
       if (this.replica.inFlight > 0) {
         await this.#next(1000);

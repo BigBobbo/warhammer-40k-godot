@@ -12,3 +12,4 @@ export * from './turn-timer.ts';
 export * from './decisions.ts';
 export * from './replica.ts';
 export * from './ws-client.ts';
+export * from './relay.ts';

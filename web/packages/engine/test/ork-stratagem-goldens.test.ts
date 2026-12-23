@@ -23,21 +23,9 @@ type M = ReturnType<typeof runGoldens>['mismatches'][number];
  * mismatches exactly; any other mismatch fails. Remove an entry when its item
  * lands (the test then reports it as unused).
  */
+// (2.2-los-stompa removed: the Stompa -> Deffkilla Wartrike LoS matches Godot since
+// terrainPieceInches reads the save's PackedVector2Array terrain polygons.)
 const UPSTREAM: Array<{ id: string; item: string; why: string; match: (m: M) => boolean }> = [
-  {
-    id: '2.2-los-stompa',
-    item: '2.2 targeting / visibility (src/rules/visibility.ts, geometry/los.ts)',
-    why: 'mirror_orks_2000_postdeploy: Godot RulesEngine._check_line_of_sight(U_STOMPA_A m1 -> U_DEFFKILLA_WARTRIKE_A_P2 m1) = false, TS unitSightLine has_los = true on the same 44 terrain features; GUN-CRAZY SHOW-OFFS then sees weapons in range and MOB MENTALITY a visible unit',
-    match: (m) => {
-      // GUN-CRAZY SHOW-OFFS (weapons in range) and MOB MENTALITY (visible unit) target lists / options:
-      // TS differs from Godot only by an extra Stompa entry.
-      if (!m.where.startsWith('mirror_orks_2000_postdeploy/') || m.call.f !== 'targets') return false;
-      if (!['gun-crazy-show-offs-wreckas', 'mob-mentality-green-tide'].includes(m.call.s)) return false;
-      const stompa = (x: { unit_id?: string; id?: string }): boolean => ['U_STOMPA_A', 'U_STOMPA_A_P2'].includes(String(x.unit_id ?? x.id ?? ''));
-      const strip = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_k, x) => (Array.isArray(x) ? x.filter((e) => !(e && typeof e === 'object' && stompa(e))) : x)));
-      return JSON.stringify(m.actual) !== JSON.stringify(strip(m.actual)) && JSON.stringify(strip(m.actual)) === JSON.stringify(strip(m.expected)) && JSON.stringify(m.expected) === JSON.stringify(strip(m.expected));
-    },
-  },
 ];
 const upstreamHits = new Map<string, number>();
 
