@@ -101,6 +101,20 @@ Two core items are deferred, both latent with the shipped data:
 - **U2**: `isOnBattlefield(u)` takes no ctx or board and has 134 call sites in the Orks / SW / SM codex code. Gating it means threading a board through other owners' code for a case no shipped data reaches (deployed units always have positions). Proposal: wave 4 / no action, or fold it into the next codex refactor.
 - **I-6**: Conversion per attack needs the pooled hit dice split per attacking model (a structural change to the ranged hit roll). No shipped army has a Conversion weapon, and the 11e Conversion text is not in the repo. Proposal: wave 4, or wave 2 if an army brings Conversion.
 
+Wave 1 owner items reported done, each behind its switch and gated (bench --check, survey):
+
+| ID | owner | commit |
+|---|---|---|
+| Y2-1 | Y2 | 820e6cce (`claude/w40k-y2-command`) |
+| Y3-1 / Y3-3 / Y3-4 / Y3-5 | Y3 | 095c685f (`claude/w40k-y3-movement`) |
+| AI3-1 / AI3-RI1 | AI3 | 60c0d5c9d (`claude/w40k-ai3-movement`) |
+| Y5-2 | Y5 | on `claude/w40k-y5-*` |
+
+- AI3-RI1 lands with or after Y1's rules_profile stamping.
+- Y3-5's fixed mode still needs a "back out" button in the Rapid Ingress placement prompt (ui-kit, Y5).
+
+Still open in wave 1: Y1-2..5, Y4-10 / Y4-13, Z1-E1, AI2-F3, AI4-AIRCRAFT-MOVE (Y3). U2 and I-6 move to wave 4 (approved).
+
 Wave 1 owner items were sent to their owners on 2026-12-23:
 - Y1: Y1-2..5
 - Y2: Y2-1
@@ -290,6 +304,7 @@ Y2 / Y5 and outside this defect.
 
 | wave | ID | class | owner | risk | fix in one line | detail |
 |---|---|---|---|---|---|---|
+| 4 | Z3-5 | UI-only | Z3 | L | label the Infiltrators line with the edition's distance (8" at 11e) | §D |
 | 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
 | 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
@@ -1771,6 +1786,13 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: `phases/movement/available.ts`. With `!godotDefect(ctx,'AI4-AIRCRAFT-MOVE')`, skip AIRCRAFT for the BEGIN_* offers; REMAIN_STATIONARY stays. The refusal is in `moves.ts validateBeginNormalMove / validateBeginAdvance`, unchanged. The marker is on `claude/w40k-ai4-driver` (b9cedd999).
 - **Re-baseline**: faithful unchanged. Add a fixed-mode test: an AIRCRAFT unit gets only REMAIN_STATIONARY. SIM's legal-policy play-outs only change on profiled roots.
 - **Owner**: Y3 (entry from AI4). **Risk**: L. **Wave**: 1
+
+#### Z3-5 — the Infiltrators exclusion line is labelled "9\" exclusion" while it is drawn at 8" (11e)
+- **Rule**: 24.20 INFILTRATORS: "it can be set up anywhere on the battlefield that is more than 8\" horizontally from your opponent's deployment zone and all enemy units" (txt:3759-3764). Godot draws the line from `GameConstants.infiltrators_min_enemy_distance_inches()`, which is 8 at 11e.
+- **Class**: UI-only. Godot `InfiltratorExclusionVisual._draw_exclusion_label` (:214) draws a literal "9\" exclusion" in every edition.
+- **Fix (web)**: `board/src/infiltrator-line.ts`. With `!godotDefectOn(state,'Z3-5')`, label the line with the edition's distance (8" at 11e). The marker is on `claude/w40k-z3b-space-wolves` (48e082259).
+- **Re-baseline**: `board/test/infiltrator-line.test.ts` and the board e2e (`scripts/e2e.ts:3948`) stay faithful. Add a fixed-mode label test.
+- **Owner**: Z3. **Risk**: L. **Wave**: 4 (trivial; can ride any wave).
 
 #### Z3-4 — online games never offer the Custodes "start / end of any phase" windows
 - **Rule**: Custodes codex: Sword of the Throne, Neutronium Cascade Mine, SUPERHUMAN FOCUS, IMPENETRABLE BASTION, … trigger at the start or end of a phase, with no exception for online play (`.llm/codex_11e_wahapedia/custodes/`).

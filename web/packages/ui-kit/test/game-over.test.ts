@@ -100,3 +100,29 @@ test('after game over the HUD asks nothing more (Godot: the phase button returns
   assert.deepEqual(sent, []);
   hud.destroy();
 });
+
+test('after game over the Stratagems pane offers nothing (Z3 Phase 6 evidence: COMMAND RE-ROLL still showed ELIGIBLE / Use): every row off, "Game is complete", 0 eligible', async () => {
+  const { recordedPoints } = await import('./fixture.ts');
+  const { scenarios } = await import('./scenarios.ts');
+  const { stratagemListView } = await import('../src/stratagems.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const { ctx } = scenarios();
+  const { points } = recordedPoints();
+  const s = points[points.length - 1].state;
+  assert.equal(s.meta.game_ended, true);
+  for (const viewer of [1, 2]) {
+    const v = stratagemListView({ ctx, state: s, viewer, log: [], selectedUnitId: null });
+    const rows = v.groups.flatMap((g) => g.rows);
+    assert.ok(rows.length > 0, 'the pane still lists the cards');
+    assert.equal(v.eligible, 0);
+    assert.ok(rows.every((r) => !r.canUse && r.reason === 'Game is complete'), JSON.stringify(rows.filter((r) => r.canUse).map((r) => r.id)));
+    const w = new Window();
+    const host = w.document.createElement('div');
+    w.document.body.appendChild(host);
+    const hud = mountHud(host as unknown as HTMLElement, { ctx, state: s, viewer, log: [], selectedUnitId: null }, {});
+    const pane = hud.panels.stratagems.el;
+    assert.doesNotMatch(pane.textContent ?? '', /ELIGIBLE/);
+    assert.ok([...pane.querySelectorAll('[data-uk-action]')].every((b) => b.hasAttribute('disabled')), 'every Use is off');
+    hud.destroy();
+  }
+});

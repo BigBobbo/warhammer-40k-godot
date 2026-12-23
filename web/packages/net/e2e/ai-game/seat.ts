@@ -7,7 +7,7 @@
 // local game). The room is the authority (human seats there: every choice
 // is an action), the NetClient keeps checking the room's hashes.
 import { startPhase } from '@w40k/engine/core';
-import type { EngineContext, State } from '@w40k/engine/core';
+import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { AiData } from '@w40k/ai';
@@ -130,7 +130,33 @@ export class AiSeat {
       // AI-01 "answer in flight" marker that waits for one of them
       this.driver.deferred.length = 0;
       this.driver.mem.driver.ai01Answer = {};
+      // ... but the room may still wait on one of them: re-raise this seat's open room decisions on the
+      // authoritative state before the next step (AI4, Z4-4's x250 BEGIN_ADVANCE loop)
+      this.pendingRederive = true;
     };
+  }
+
+  /** Set by a replica resync: reraiseOpenDecisions() runs before the seat's next step. */
+  pendingRederive = false;
+
+  /**
+   * A resync drops the answers queued on the speculative state (driver.deferred). The room still holds
+   * the decisions they answered (NetClient.decisions: this seat's open ones, re-sent after a snapshot),
+   * so each is raised again to the driver as the decision_required event it opened from, through the
+   * same listeners (AiDriver.observe): the answer is recomputed on the authoritative state, as Godot's
+   * stall recovery re-emits a missed one-shot signal. Returns how many were raised.
+   */
+  reraiseOpenDecisions(): number {
+    this.pendingRederive = false;
+    const events = [...this.o.client.decisions.values()]
+      .filter((d) => d.player === this.o.seat)
+      .map((d) => ({ type: 'decision_required' as const, kind: d.kind, player: d.player, data: d.data }));
+    if (events.length === 0) return 0;
+    const line = `AiSeat P${this.o.seat}: resync — re-raising ${events.length} open decision(s): ${events.map((e) => e.kind).join(', ')}`;
+    this.ring.push(line);
+    this.o.log?.(line);
+    this.driver.observe({ success: true, events, changes: [] } as unknown as DispatchResult);
+    return events.length;
   }
 
   /** Feed from NetClient.onMessage. */
@@ -182,6 +208,7 @@ export class AiSeat {
       }
       let acted = false;
       try {
+        if (this.pendingRederive) this.reraiseOpenDecisions();
         if (this.driver.deferred.length > 0) {
           this.driver.drainDeferred();
           acted = true;
