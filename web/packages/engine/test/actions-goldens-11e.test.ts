@@ -56,7 +56,7 @@ test('ActionsManager (11e actions, mission actions) matches Godot on its test bo
       assert.ok(r.ok, b.save);
       saves.set(b.save, r.state);
     }
-    const base: Obj = cloneValue(saves.get(b.save));
+    const base: Obj = cloneValue(saves.get(b.save)!);
     // TerrainManager.terrain_features as Godot loaded them (a save naming a terrain_layout gets the
     // layout's features in Godot; the TS loader keeps the saved ones: its terrainLayoutReload note)
     base.board.terrain_features = cloneValue(b.terrain);

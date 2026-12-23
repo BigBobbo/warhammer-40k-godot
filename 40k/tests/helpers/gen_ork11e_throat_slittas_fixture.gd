@@ -8,8 +8,9 @@ extends SceneTree
 ##   tests/saves/ork11e_throat_slittas_pretrigger.w40ksave — tests/saves/
 ##       mirror_orks_postdeploy (the save whose Kommandos carry "Throat Slittas";
 ##       no 11e datasheet has it) with the Kommandos moved as the parity golden's
-##       "close" case does (tools/parity/export_ork_shooting_goldens.gd _ts_cases:
-##       the first model 5.5" right of the nearest enemy unit's first model, the
+##       "close" case does (tools/parity/export_ork_shooting_goldens.gd _ts_cases /
+##       _close_offset: the first model 5.5" from the nearest enemy unit's first
+##       model, at the first offset where no base overlaps another unit's, the
 ##       unit shifted as a whole). Saved in the Kommandos' owner's Command phase:
 ##       enter the Shooting phase (board demo: ?save=ork11e_throat_slittas_pretrigger&phase=8)
 ##       and select the Kommandos to shoot: the "Use Throat Slittas" / "Shoot
@@ -64,6 +65,46 @@ func _first_pos(u: Dictionary) -> Dictionary:
 	return {}
 
 
+## The "close" placement: the first of these offsets (first model relative to the
+## nearest enemy unit's first model, centre to centre, px) at which no model of
+## `uid` overlaps a model of another unit (Measurement.models_overlap), so the
+## board shows every Kommandos base clear (a human can click them); 5.5" or 8".
+const CLOSE_OFFSETS := [[220.0, 0.0], [0.0, 220.0], [0.0, -220.0], [-220.0, 0.0], [320.0, 0.0], [0.0, 320.0], [0.0, -320.0], [-320.0, 0.0]]
+
+func _close_offset(st: Dictionary, uid: String, me: Dictionary, ep: Dictionary) -> Vector2:
+	var meas = root.get_node("Measurement")
+	for off in CLOSE_OFFSETS:
+		var dx: float = ep.x + float(off[0]) - me.x
+		var dy: float = ep.y + float(off[1]) - me.y
+		var clear := true
+		for m in st.units[uid].get("models", []):
+			if not m.get("alive", true) or m.get("position", null) == null:
+				continue
+			var p := _xy(m.position)
+			var moved: Dictionary = m.duplicate()
+			moved["position"] = Vector2(p.x + dx, p.y + dy)
+			for oid in st.units:
+				if str(oid) == uid:
+					continue
+				for om in st.units[oid].get("models", []):
+					if not om.get("alive", true) or om.get("position", null) == null:
+						continue
+					var o: Dictionary = om.duplicate()
+					var op := _xy(om.position)
+					o["position"] = Vector2(op.x, op.y)
+					if meas.models_overlap(moved, o):
+						clear = false
+						break
+				if not clear:
+					break
+			if not clear:
+				break
+		if clear:
+			return Vector2(dx, dy)
+	push_error("no clear close placement for %s" % uid)
+	return Vector2(ep.x + 220.0 - me.x, ep.y - me.y)
+
+
 func _build() -> bool:
 	var slm = root.get_node_or_null("SaveLoadManager")
 	GS = root.get_node_or_null("GameState")
@@ -106,8 +147,9 @@ func _build() -> bool:
 	if best == "":
 		return _fail("no enemy unit")
 	var target := _first_pos(st.units[best])
-	var dx: float = target.x + 220.0 - me.x
-	var dy: float = target.y - me.y
+	var off := _close_offset(st, uid, me, target)
+	var dx: float = off.x
+	var dy: float = off.y
 	for m in st.units[uid].get("models", []):
 		var p := _xy(m.get("position", null))
 		if p.is_empty():

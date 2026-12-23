@@ -1,0 +1,55 @@
+{
+ "cases": [
+  {
+   "candidates": 6,
+   "name": "ledger_ties",
+   "records": 1,
+   "subtitle": "Player 1 · Movement phase · Round 2",
+   "text": "== THE AI WOULD ==\nBoyz move toward obj_nml_1\n\n== MOVEMENT OBJECTIVE · Boyz ==\nPicked: obj_nml_1\nMostly because of: Objective value +2.5, Enough OC to take it +1.2, Can get there this turn +1.2. Held back by: Distance cost -0.25, Danger -0.25. (Wounds left 7.5)\n\nWhy not \"obj_center (12 W left)\"? It scored 5% lower.\n  ▼ Objective value: +2.5 vs +3.2\n  ▲ Can get there this turn: +1.2 vs +0.50\n  ▲ Distance cost: -0.25 vs -0.50\n  ▼ Danger: -0.25 vs +0.00\n\nAll options:\n  * obj_nml_1 — picked\n  - obj_center (12 W left) — 5% lower\n      Score made of:\n        Objective value: +3.2\n        Enough OC to take it: +1.2\n        Distance cost: -0.50\n        Can get there this turn: +0.50\n      Facts: Wounds left 12\n  - obj_home — 5% lower\n  - obj_nml_2 — 5% lower\n      Score made of:\n        Objective value: +3.2\n        Enough OC to take it: +1.2\n        Distance cost: -0.50\n        Can get there this turn: +0.50\n  - obj_center (squad F) — 5% lower\n  - obj_far — 68% lower\nWhy: closest objective · Picked by: plan\n\n== AI'S NOTES ==\n- Boyz: considering 6 objectives\n- chose obj_nml_1\n\n== DEVELOPER DETAILS =="
+  },
+  {
+   "candidates": 4,
+   "name": "factors_close_call",
+   "records": 1,
+   "subtitle": "Player 2 · Shooting phase · Round 3",
+   "text": "== THE AI WOULD ==\nX shoots at Y\n\n== SHOOTING · Lootas ==\nPicked: Deffgun → Custodian Guard (squad B, 7.5 W left)\nExpected damage 1.2 · Wounds left in unit 7.5 · Weapon fit ×1.25 (good)\n! The AI picked this even though \"Deffgun → Prosecutors\" scored higher: focus fire plan.\n~ Close call: \"Deffgun → Prosecutors\" scored almost the same — a small change in the AI's weighting would flip this.\n\nWhy not \"Deffgun → Prosecutors\"? It scored 3% higher.\n  ▼ Wounds left in unit: 7.5 vs 2.5\n  ▲ Weapon fit: ×1.25 (good) vs ×0.75 (poor)\n\nAll options:\n  - Deffgun → Prosecutors — 3% higher\n  * Deffgun → Custodian Guard (squad B, 7.5 W left) — picked\n  - Deffgun → Custodian Guard (squad C, 7.5 W left) — the same\n      Expected damage 0.8 · Weapon fit ×1.25 (good) · Wounds left in unit 7.5 · Target Priority 2.50\n      Target Priority 2.3 made of:\n        Base: +1.2\n        Points Cost: +0.8\n        Melee Threat: +0.2\n  - Deffgun → Blade Champion — 74% lower\nWeapon: deffgun ranged\n\n== DEVELOPER DETAILS =="
+  },
+  {
+   "candidates": 7,
+   "name": "multi_dev",
+   "records": 4,
+   "subtitle": "Player 1 · Charge phase · Round 4 · updated after Boyz acted",
+   "text": "== THE AI WOULD ==\nNobz charge Prosecutors\nHow this turn's move was shaped:\n  -> kept 1\" off the wall\n  -> stayed in coherency\n\nShowing Boyz — 2nd in the order. Not what the AI does next: it would charge Nobz first (closest to its target). This is what Boyz does once its turn comes.\n  1. Nobz — charge Prosecutors · 0.2\" behind the front\n> 2. Boyz — charge · transport — moves last\n  3. Trukk — move · custom tag\n  4. Grots — move · 2.5\" behind the front\n\n== 1. RULE-BASED DECISION · Nobz ==\nPicked: Declare charge\nThis decision is made by a fixed order of checks, not by comparing scores — the AI's notes below are the checks it made. Other actions it could have taken:\n  - Skip charge\n  - End charge phase\n\n== 2. WINDOW RULE · U_NOBZ_A ==\nPicked: Use Waaagh\nMostly because of: Mystery Term 0.75, Rule Bonus 0.75.\nA free rule or ability choice: the AI takes it whenever its codex rule handler picks it, before weighing any paid stratagem. The reason above is the handler's own.\nEvery other option was ruled out before scores were compared (see the reasons below).\n\nAll options:\n  * Use Waaagh — picked\n  - Skip — 50% lower\n\n== 3. CHARGE TARGET · Nobz ==\nPicked: Prosecutors\nChance to make the charge 25%\n\nWhy not \"Custodian Guard\"? It scored 0.75 points lower.\n  ▼ Chance to make the charge: 25% vs 75%\n\nAll options (top 2 of 9 shown):\n  * Prosecutors — picked\n  - Custodian Guard — 0.75 points lower\nTargets considered: 3\n\n== 4. EMPTY ONE · U_Z ==\n(no options recorded)\n\n== AI'S NOTES ==\n\n== DEVELOPER DETAILS ==\n[rule_based] U_NOBZ_A\n  read as: factors\n  * score=1.500  Declare charge\n  - score=0.500  Skip charge\n  - score=0.250  End charge phase\n[window_rule] U_NOBZ_A\n  read as: ledger\n  * score=1.500  mystery_term=0.750, rule_bonus=0.750\n  - score=0.750  ✗ terms do not sum to score  mystery_term=0.250\n  tuning settings read (AIDecisionMaker get_param): aggression=0.750\n[charge_target] U_NOBZ_A\n  read as: factors\n  * score=-0.500  charge_probability=0.250\n  - score=-1.250  charge_probability=0.750\n  context: options_considered=9, targets_considered=3\n[empty_one] U_Z\n  read as: factors\nUnlabelled values (add to AIReasoningGlossary.gd): mystery_term, rule_bonus"
+  },
+  {
+   "candidates": 4,
+   "name": "full_text",
+   "records": 1,
+   "subtitle": "Player 2 · Shooting phase · Round 3",
+   "text": "== THE AI WOULD ==\nX shoots at Y\n\n== SHOOTING · Lootas ==\nPicked: Deffgun → Custodian Guard (squad B, 7.5 W left)\nExpected damage 1.2 · Wounds left in unit 7.5 · Weapon fit ×1.25 (good)\n! The AI picked this even though \"Deffgun → Prosecutors\" scored higher: focus fire plan.\n~ Close call: \"Deffgun → Prosecutors\" scored almost the same — a small change in the AI's weighting would flip this.\n\nWhy not \"Deffgun → Prosecutors\"? It scored 3% higher.\n  ▼ Wounds left in unit: 7.5 vs 2.5\n  ▲ Weapon fit: ×1.25 (good) vs ×0.75 (poor)\n\nAll options:\n  - Deffgun → Prosecutors — 3% higher\n      Expected damage 1.2 · Weapon fit ×0.75 (poor) · Wounds left in unit 2.5 · Target Priority 3.50\n  * Deffgun → Custodian Guard (squad B, 7.5 W left) — picked\n      Expected damage 1.2 · Weapon fit ×1.25 (good) · Wounds left in unit 7.5 · Target Priority 3.50\n  - Deffgun → Custodian Guard (squad C, 7.5 W left) — the same\n      Expected damage 0.8 · Weapon fit ×1.25 (good) · Wounds left in unit 7.5 · Target Priority 2.50\n      Target Priority 2.3 made of:\n        Base: +1.2\n        Points Cost: +0.8\n        Melee Threat: +0.2\n  - Deffgun → Blade Champion — 74% lower\n      Expected damage 0.2 · Weapon fit ×0.50 (poor)\nWeapon: deffgun ranged\n\n== DEVELOPER DETAILS ==\n[shooting] U_X\n  read as: factors\n  - score=2.000  expected_damage=1.250, efficiency=0.750, kill_threshold=2.500, target_priority=3.500\n  * score=1.950  expected_damage=1.250, efficiency=1.250, kill_threshold=7.500, target_priority=3.500\n  - score=1.950  expected_damage=0.750, efficiency=1.250, kill_threshold=7.500, target_priority=2.500\n  - score=0.500  expected_damage=0.250, efficiency=0.500\n  context: weapon_id=deffgun_ranged, override_reason=focus fire plan\nUnlabelled values (add to AIReasoningGlossary.gd): target_priority"
+  },
+  {
+   "candidates": 0,
+   "name": "empty",
+   "records": 0,
+   "subtitle": "Player 1 · Fight phase · Round 1",
+   "text": "== THE AI WOULD ==\nNo actions available to suggest right now."
+  },
+  {
+   "candidates": 0,
+   "name": "no_records_one",
+   "records": 0,
+   "subtitle": "Player 1 · Command phase · Round 1",
+   "text": "== THE AI WOULD ==\nEND_COMMAND\n\nThis was the only thing that could be done here (end command) — there was nothing to weigh.\n\n== DEVELOPER DETAILS =="
+  },
+  {
+   "candidates": 0,
+   "name": "no_records_many",
+   "records": 0,
+   "subtitle": "Player 1 · Command phase · Round 1",
+   "text": "== THE AI WOULD ==\nEnds the command phase\n\n! The AI did not record the other options it weighed for this decision, so only its final choice can be shown. (This decision type is not instrumented yet.) It had 3 possible actions (end command, use stratagem, discard secondary).\n\n== DEVELOPER DETAILS =="
+  }
+ ],
+ "format": "w40k-breakdown-goldens",
+ "godot_version": "4.4.1-stable (official)"
+}

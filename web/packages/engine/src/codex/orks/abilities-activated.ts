@@ -16,7 +16,7 @@
 // on_movement_phase_end between objectives), the read is made on a copy with
 // those diffs applied, so the result is the same.
 
-import { cloneValue } from '../../core/diff.ts';
+import { appliedView, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { DiceRng } from '../../rules/dice.ts';
 import { hazardRolls } from '../../damage/hazardous.ts';
@@ -24,7 +24,7 @@ import { applyMortalWoundsToUnit } from '../../damage/mortal-wounds.ts';
 import { checkAllObjectives } from '../../missions/control.ts';
 import { secureObjective } from '../../missions/secured.ts';
 import type { HookEnv } from '../hooks.ts';
-import { PH, activePlayer, attachedGroupIds, stateWithApplied, orkD3, orkD6, battleRound, currentPhase, gbool, gint, gstr, isBattleShocked, isOnBattlefield, phaseKey, points, setFlagDiffs, targetEntry, turnKey, unit, unitName, units } from '../common.ts';
+import { PH, activePlayer, attachedGroupIds, orkD3, orkD6, battleRound, currentPhase, gbool, gint, gstr, isBattleShocked, isOnBattlefield, phaseKey, points, setFlagDiffs, targetEntry, turnKey, unit, unitName, units } from '../common.ts';
 import type { Dict } from '../common.ts';
 import {
   F_BEASTSCENT,
@@ -169,10 +169,10 @@ export function sidOf(slug: string): string {
   return SID_PREFIX + slug;
 }
 
-/** The state after `diffs` (Godot's GameState once apply_state_changes ran), as a new env (read-only: stateWithApplied). */
+/** The state after `diffs` (Godot's GameState once apply_state_changes ran), as a new env (read-only: core/diff.ts appliedView). */
 function withApplied(env: HookEnv, diffs: readonly Change[]): HookEnv {
   if (diffs.length === 0) return env;
-  return { ctx: env.ctx, state: stateWithApplied(env.state, diffs) };
+  return { ctx: env.ctx, state: appliedView(env.state, diffs) };
 }
 
 // --- offers (:1461-1500) ------------------------------------------------------------

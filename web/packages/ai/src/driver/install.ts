@@ -13,6 +13,7 @@ import type { LoadoutContext } from '@w40k/engine/data';
 import type { AiData } from '../data.ts';
 import type { AbilityEffectsTable } from '../eval/abilities.ts';
 import type { AiLogger, AiMemory } from '../memory.ts';
+import { createAiMemory } from '../memory.ts';
 import { AiDecider } from '../reactive/decider.ts';
 import { AiWindowDecider } from '../reactive/window-decider.ts';
 import { aiInteractionResponder } from './secondary-responder.ts';
@@ -47,13 +48,37 @@ export function installAi(engine: EngineContext, o: InstallAiOptions): EngineCon
   if (o.force === true || engine.services.SecondaryInteractionResponder === undefined) {
     engine.services.SecondaryInteractionResponder = aiInteractionResponder(engine.decider!);
   }
+  installAiServices(engine, o);
+  return engine;
+}
+
+export interface InstallAiServicesOptions {
+  /** AI memory (default: a fresh one; computeDisembarkPositions reads no memory, cache or RNG). */
+  mem?: AiMemory;
+  data: AiData;
+  abilityEffects: AbilityEffectsTable;
+  loadout: LoadoutContext;
+  log?: AiLogger;
+  /** Replace what the context already has (default false). */
+  force?: boolean;
+}
+
+/**
+ * Only the AIDecisionMaker statics the ENGINE calls inside an action (ctx.services.AIDecisionMaker):
+ * a context that hosts the game while the AI plays elsewhere (a room's authoritative engine, the AI
+ * in a seat / worker of its own) still resolves the AI-owned steps Godot's host computes with
+ * AIDecisionMaker (READIED BRAWLERS' assault disembark: _compute_disembark_positions), without an
+ * AI decider or window decider.
+ */
+export function installAiServices(engine: EngineContext, o: InstallAiServicesOptions): EngineContext {
   const services = engine.services as { AIDecisionMaker?: unknown };
-  if (o.force === true || services.AIDecisionMaker === undefined) {
-    services.AIDecisionMaker = {
-      // the AI context over the state the phase hands in (its ports read that state)
-      computeDisembarkPositions: (unit: Dict, transport: Dict, units: Dict, player: number, state: Dict) =>
-        computeDisembarkPositions(createAiContext({ ...base, state: state as State, ports: enginePorts(engine, state as State, o.loadout) }), unit, transport, units, player, state),
-    };
-  }
+  if (o.force !== true && services.AIDecisionMaker !== undefined) return engine;
+  const mem = o.mem ?? createAiMemory();
+  const base = { mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine, log: o.log };
+  services.AIDecisionMaker = {
+    // the AI context over the state the phase hands in (its ports read that state)
+    computeDisembarkPositions: (unit: Dict, transport: Dict, units: Dict, player: number, state: Dict) =>
+      computeDisembarkPositions(createAiContext({ ...base, state: state as State, ports: enginePorts(engine, state as State, o.loadout) }), unit, transport, units, player, state),
+  };
   return engine;
 }

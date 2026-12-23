@@ -19,8 +19,9 @@
 // What is NOT reproduced (the managers' data, not the serializer):
 //   * board.terrain_features of a save with a `board.terrain_layout`: Godot
 //     reloads them from the layout file (TerrainManager.load_terrain_layout).
-//     The TS loader keeps the saved features and reports the layout in
-//     `LoadResult.notes.terrainLayoutReload`. The board is outside the state hash.
+//     With `LoadOptions.layouts` (ctx.data.terrainLayouts) the TS loader does
+//     the same; without it, it keeps the saved features and reports the layout
+//     in `LoadResult.notes.terrainLayoutReload`. The board is outside the state hash.
 //   * stratagem_manager.player_faction_stratagems: StratagemManager.load_state
 //     rebuilds the lists from its faction stratagem registry. Outside the hash.
 
@@ -655,6 +656,12 @@ export interface LoadOptions {
   /** GameState._max_history_entries: 200 on desktop, 40 on web exports. */
   maxHistoryEntries?: number;
   /**
+   * TerrainManager's layouts (ctx.data.terrainLayouts): a save naming a board.terrain_layout gets
+   * that layout's features, as Godot's load does. Omitted: the saved features are kept and the
+   * layout is reported in notes.terrainLayoutReload.
+   */
+  layouts?: { load(name: string): { terrain_features: unknown[] } };
+  /**
    * loadSave only: return Godot's typed GameState.state (GodotVector2 / GodotPackedVector2Array
    * values) instead of the engine's plain-JSON state. For the save-format parity oracles; never
    * hand such a state to the rules.
@@ -733,8 +740,10 @@ export function deserializeGameState(text: string, opts: LoadOptions = {}): Dese
 }
 
 export interface LoadNotes {
-  /** board.terrain_layout Godot would reload terrain_features from (TerrainManager); the TS state keeps the saved features. */
+  /** board.terrain_layout Godot would reload terrain_features from (TerrainManager); the TS state keeps the saved features (no LoadOptions.layouts). */
   terrainLayoutReload?: string;
+  /** board.terrain_layout whose features were loaded (LoadOptions.layouts), as Godot does. */
+  terrainLayoutLoaded?: string;
   /** true when the save has a stratagem_manager dump: Godot rebuilds its player_faction_stratagems lists from the faction registry. */
   stratagemListsRebuilt: boolean;
   /** StateSchema.validate warnings (Godot only warns). */
@@ -784,7 +793,17 @@ export function loadFromSnapshot(snapshot: GodotState | Obj, opts: LoadOptions =
     const layout = get(board, 'terrain_layout', '');
     const features = get(board, 'terrain_features', []);
     if (layout !== '') {
-      notes.terrainLayoutReload = String(layout);
+      if (opts.layouts !== undefined) {
+        // TerrainManager.load_terrain_layout(layout) (unknown ids fall back as Godot's do), which
+        // mirrors its features into board.terrain; then load_from_snapshot copies them into
+        // board.terrain_features when any were loaded (GameState.gd 1736-1760).
+        const loaded = opts.layouts.load(String(layout));
+        board.terrain = deepCopy(loaded.terrain_features);
+        if (loaded.terrain_features.length > 0) board.terrain_features = deepCopy(loaded.terrain_features);
+        notes.terrainLayoutLoaded = String(layout);
+      } else {
+        notes.terrainLayoutReload = String(layout);
+      }
     } else if (Array.isArray(features) && features.length > 0) {
       board.terrain_features = restoreTerrainTypes(features);
     }
