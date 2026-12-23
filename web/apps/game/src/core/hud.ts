@@ -7,6 +7,7 @@
 //                     the board is covered until the next player taps "I'm Player N".
 
 /** DisconnectDialog.RECONNECT_GRACE_SECONDS */
+import { Phase } from '@w40k/engine/state';
 export const RECONNECT_GRACE_S = 60;
 
 export interface TimerMsg {
@@ -101,11 +102,26 @@ export interface HandoffState {
  * (Settings: "cover the board between seats" unchecked) the screen switches to that seat at once:
  * no "pass the device" step, but the seat that must act is the one shown (Godot hot-seat).
  */
-export function handoffAfter(h: HandoffState, waitingOn: number, isHuman: (p: number) => boolean, enabled: boolean): HandoffState {
+export function handoffAfter(h: HandoffState, waitingOn: number, isHuman: (p: number) => boolean, enabled: boolean, reactive = false): HandoffState {
   if (waitingOn <= 0 || !isHuman(waitingOn)) return h;
   if (waitingOn === h.showing) return h.pending === 0 ? h : { ...h, pending: 0 };
-  if (!enabled) return { showing: waitingOn, pending: 0 };
+  // a reactive decision (`reactive`, see reactiveSeatChange): Godot's HandoffManager deliberately shows no handoff screen
+  // (HandoffManager.gd:20-22 — saves, overwatch, heroic intervention, fight alternation): the deciding seat's dialog is
+  // on the shared screen at once, and the game goes back to the active player the same way
+  if (!enabled || reactive) return { showing: waitingOn, pending: 0 };
   return { showing: h.showing, pending: waitingOn };
+}
+
+/**
+ * Is a hot-seat seat change reactive (no handoff screen)? Godot's HandoffManager covers the board only at the seams
+ * where the other human takes the controls: a player turn's start (turn_started, COMMAND entry), the Formations
+ * swap and Deployment entry. In a battle round (COMMAND..SCORING) a change of seat while the active player stays
+ * the same is a reactive decision of the other player (a stratagem window, saves, Heroic Intervention, the fight's
+ * alternation) or the way back from one: switched, not covered. Before the battle (Formations, roll-offs,
+ * Deployment) every change is covered, as the app did (the Formations declarations are secret).
+ */
+export function reactiveSeatChange(phase: number, active: number, activeBefore: number): boolean {
+  return phase >= Phase.COMMAND && phase <= Phase.SCORING && active === activeBefore;
 }
 
 /** The covered seat tapped "I'm Player N". */

@@ -11,7 +11,7 @@ import { KvRoomStore, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
-import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../core/hud.ts';
+import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
 import { rollOffStepForAi } from '../core/rolloff.ts';
@@ -81,6 +81,8 @@ export class PlayScreen {
   private code = '';
   private inviteHash = '';
   private ticker = 0;
+  /** Hot-seat: the active player when the handoff was last evaluated (a change of turn is a handoff seam). */
+  private handoffActive = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
 
@@ -378,7 +380,12 @@ export class PlayScreen {
   private rehandoff(): void {
     if (!this.local) return;
     const before = this.handoff.showing;
-    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff);
+    // a reactive decision (the other player's window, saves, ...) and the way back from it: no cover (Godot HandoffManager)
+    const meta = (this.local.room.state.meta ?? {}) as Dict;
+    const active = Math.trunc(Number(meta.active_player ?? 0));
+    const reactive = reactiveSeatChange(Number(meta.phase), active, this.handoffActive);
+    this.handoffActive = active;
+    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff, reactive);
     if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
   }
 

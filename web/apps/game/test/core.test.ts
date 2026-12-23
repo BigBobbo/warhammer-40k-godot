@@ -9,7 +9,7 @@ import { compareVersions, latestReleases, unseenReleases, versionBadge } from '.
 import type { VersionHistory } from '../src/core/whats-new.ts';
 import { CODE_CHARS, LOBBY_KEY, formatCode, forgetGame, inviteToHash, loadGames, normalizeCode, parseInvite, randomToken, resumable, saveGame } from '../src/core/lobby.ts';
 import type { OnlineGame } from '../src/core/lobby.ts';
-import { NO_DISCONNECT, RECONNECT_GRACE_S, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../src/core/hud.ts';
+import { NO_DISCONNECT, RECONNECT_GRACE_S, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../src/core/hud.ts';
 
 class MapKv {
   readonly m = new Map<string, string>();
@@ -123,6 +123,17 @@ test('HUD: turn timer view, disconnect grace (P2-41), hot-seat handoff, game ove
   assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 2, human, false), { showing: 2, pending: 0 }, 'off: the shown seat keeps the screen');
   assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, (p) => p === 1, false), { showing: 1, pending: 0 }, 'off: an AI seat never gets the device either');
   assert.deepEqual(handoffAfter({ showing: 1, pending: 2 }, 1, human, true), { showing: 1, pending: 0 }, 'back to the shown seat (an out-of-turn answer): uncover');
+  // reactive decisions (Godot HandoffManager.gd:20-22): P1's Fire Overwatch window in P2's Movement is shown to P1 at once,
+  // and the game goes back to P2 the same way; a new turn (the active player changed) and the pre-battle phases cover
+  assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 1, human, true, true), { showing: 1, pending: 0 }, 'reactive: switched, not covered');
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, human, true, true), { showing: 2, pending: 0 }, 'back from it: not covered');
+  assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 1, (p) => p === 2, true, true), { showing: 2, pending: 0 }, 'reactive: an AI seat never gets the device');
+  assert.equal(reactiveSeatChange(7, 2, 2), true, "P2's Movement, P2 still active: P1's window is reactive");
+  assert.equal(reactiveSeatChange(11, 2, 2), true, 'Scoring: a coherency removal of the other seat is reactive');
+  assert.equal(reactiveSeatChange(6, 2, 1), false, "the active player changed (P2's turn starts): a handoff seam");
+  assert.equal(reactiveSeatChange(0, 1, 1), false, 'Formations: the secret declarations swap is covered');
+  assert.equal(reactiveSeatChange(1, 2, 1), false, 'Deployment: covered as before');
+  assert.equal(reactiveSeatChange(3, 1, 1), false, 'the roll-offs: covered as before');
 
   assert.deepEqual(gameOverText(1, 'concede', 1), { title: 'Victory!', detail: 'Player 1 wins by surrender' });
   assert.deepEqual(gameOverText(1, 'turn_timeout', 2), { title: 'Defeat', detail: 'Player 1 wins on turn timeouts' });
