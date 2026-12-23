@@ -8,6 +8,7 @@
 // computes them on a working copy and returns every change in `diffs`
 // (the caller applies them), with the re-offer check made on that copy.
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { applyStateChanges } from '../../core/index.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
@@ -169,15 +170,16 @@ export function sidOf(slug: string): string {
 }
 
 /**
- * SMAbilitiesA.offers_suppressed (:1501): the ScenarioRunner "sm_abilities_a"
- * policy switch, never set outside a Godot scenario run. Always false here.
+ * SMAbilitiesA.offers_suppressed (:1498): the ScenarioRunner "sm_abilities_a" policy switch.
+ * The engine reads it from ctx.settings.offersSuppressed (as SMAbilitiesC); this constant
+ * is its default, kept for the existing export.
  */
 export const OFFERS_SUPPRESSED = false;
 
 /** SMAbilitiesA.window_offers (:1503). */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
-  if (OFFERS_SUPPRESSED || !isSmArmy(env.state, player)) return offers;
+  if (env.ctx.settings.offersSuppressed || !isSmArmy(env.state, player)) return offers;
   for (const slug of WINDOW_ABILITIES[windowId] ?? []) {
     const targets = targetsFor(env, slug, player, windowId, ctx);
     if (targets.length === 0) continue;
@@ -199,7 +201,7 @@ export function windowOffers(env: HookEnv, player: number, windowId: string, ctx
 /** SMAbilitiesA.phase_start_entries (:1526). Godot skips networked games (no network in the engine). */
 export function phaseStartEntries(env: HookEnv, phase: number, existing: unknown[] = []): Dict[] {
   const out: Dict[] = [];
-  if (OFFERS_SUPPRESSED || ![PH_COMMAND, PH_MOVEMENT, PH_SHOOTING, PH_CHARGE, PH_FIGHT].includes(phase)) return out;
+  if (env.ctx.settings.offersSuppressed || ![PH_COMMAND, PH_MOVEMENT, PH_SHOOTING, PH_CHARGE, PH_FIGHT].includes(phase)) return out;
   const active = gint(dictOr(env.state.meta).active_player, 1);
   const phaseName = ({ [PH_COMMAND]: 'command', [PH_MOVEMENT]: 'movement', [PH_SHOOTING]: 'shooting', [PH_CHARGE]: 'charge', [PH_FIGHT]: 'fight' } as { [k: number]: string })[phase];
   for (const p of [active, active === 1 ? 2 : 1]) {
@@ -717,7 +719,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
     if (!vok) return { success: false, error: `${display(slug)} needs an option (${arrOr(ent.variants).map((v) => gstr(dictOr(v).label ?? '')).join(', ')})`, diffs: [] };
   }
   const holder = gstr(ent.holder ?? targetUnitId);
-  const work: Dict = structuredClone(state);
+  const work: Dict = snapshotSharingStatic(state); // history / board shared: never written here
   const workEnv: HookEnv = { ctx: env.ctx, state: work };
   const res = applyAbility(workEnv, slug, player, targetUnitId, holder, secondary, variant, context);
   const diffs: Change[] = [...res.battleUse, ...res.diffs];
@@ -765,7 +767,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     let pool = 0;
     for (const m of arrOr(u.models) as Dict[]) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1);
     // gs.create_snapshot(): a deep copy of the live state.
-    const res = applyMortalWounds(env, gid, remaining, structuredClone(state), first ? env.ctx.seeds.make() : null);
+    const res = applyMortalWounds(env, gid, remaining, snapshotSharingStatic(state), first ? env.ctx.seeds.make() : null);
     first = false;
     out.diffs.push(...res.diffs);
     out.casualties += gint(res.casualties);
