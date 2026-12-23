@@ -4,6 +4,7 @@
 // (:421-591).
 
 import type { Change } from '../../../core/diff.ts';
+import { applyStateChanges } from '../../../core/diff.ts';
 import { inPlaceDiffs, inPlaceDiffsOn } from '../../common.ts';
 import type { CodexStratagemGroup, CodexValidation } from '../../dispatcher.ts';
 import type { HookEnv } from '../../hooks.ts';
@@ -480,9 +481,20 @@ export function rangedStrengthBonus(s: Dict, attacker: Dict, target: Dict): numb
   return groupDistanceInches(s, a, t) <= TIP_OF_THE_TALON_RANGE_IN + 0.001 ? 1 : 0;
 }
 
+/**
+ * An attacker dict whose PRIME TARGET spend was written through the applier after it stopped being the
+ * live unit (copy-on-write of an owned unit): the state it now has, so the attack that holds it sees the
+ * re-roll spent, as Godot's in-place write does.
+ */
+const SPENT_PRIME_TARGET = new WeakMap<object, Dict>();
+
+function primeTargetOf(attacker: Dict): unknown {
+  return SPENT_PRIME_TARGET.get(attacker) ?? flagsOf(attacker)[FLAG_PRIME_TARGET];
+}
+
 export function singleRerollAvailable(attacker: Dict, stage: string, isMelee: boolean): boolean {
   if (isMelee) return false;
-  const pt = flagsOf(attacker)[FLAG_PRIME_TARGET];
+  const pt = primeTargetOf(attacker);
   return isDict(pt) && gbool(pt[stage] ?? false);
 }
 
@@ -505,15 +517,22 @@ export function singleRerollSpendDiffs(s: Dict, attackerId: string, stage: strin
 export function takeSingleReroll(env: HookEnv, attacker: Dict, stage: string): boolean {
   if (!singleRerollAvailable(attacker, stage, false)) return false;
   const uid = gstr(attacker.id ?? '');
-  const pt = { ...dictOr(flagsOf(attacker)[FLAG_PRIME_TARGET]) };
-  pt[stage] = false;
-  attacker.flags[FLAG_PRIME_TARGET] = pt;
+  const pt = { ...dictOr(primeTargetOf(attacker)), [stage]: false };
   if (unit(env.state, uid) === attacker) {
+    // The live unit: every component of the live Attached unit (the attacker is one), written through the
+    // applier (C1's owned-values rule: copy on write, never into a stored value) and, as in Godot, as no diff.
+    const pokes: Change[] = [];
     for (const gid of attachedGroupIds(env.state, uid)) {
-      const live = unit(env.state, gid);
-      const lpt = flagsOf(live)[FLAG_PRIME_TARGET];
-      if (isDict(lpt)) live.flags[FLAG_PRIME_TARGET] = { ...lpt, [stage]: false };
+      const lpt = flagsOf(unit(env.state, gid))[FLAG_PRIME_TARGET];
+      if (isDict(lpt)) pokes.push({ op: 'set', path: `units.${gid}.flags.${FLAG_PRIME_TARGET}`, value: { ...lpt, [stage]: false } } as Change);
     }
+    if (!pokes.some((c) => c.path === `units.${uid}.flags.${FLAG_PRIME_TARGET}`)) pokes.push({ op: 'set', path: `units.${uid}.flags.${FLAG_PRIME_TARGET}`, value: pt } as Change);
+    applyStateChanges(env.state, pokes);
+    // copied on write: the attack's reference still reads the spend (Godot's dict is the live one)
+    if (unit(env.state, uid) !== attacker) SPENT_PRIME_TARGET.set(attacker, pt);
+  } else {
+    // a detached attacker dict (the attack's own copy): a flags dict of its own, not one it shares
+    attacker.flags = { ...flagsOf(attacker), [FLAG_PRIME_TARGET]: pt };
   }
   log(env, `PRIME TARGET: ${uid} uses its single ${stage} re-roll`);
   return true;
