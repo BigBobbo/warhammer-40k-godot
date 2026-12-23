@@ -148,7 +148,7 @@ export interface ExitCheck {
   deferred?: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -390,22 +390,6 @@ function stateBefore(source: ReplaySource, L: number): State | null {
   return st;
 }
 
-/** The outermost lists (by path) the entry step's writes go into, index by index. */
-function entryArrayRoots(step: ReplayStep, beforeL: State, afterL: State): string[] {
-  const roots = new Set<string>();
-  for (const p of entryWritePaths(step)) {
-    const segs = p.split('.');
-    for (let k = 1; k < segs.length; k++) {
-      const prefix = segs.slice(0, k).join('.');
-      if (Array.isArray(valueAt(afterL, prefix)) || Array.isArray(valueAt(beforeL, prefix))) {
-        roots.add(prefix);
-        break;
-      }
-    }
-  }
-  return [...roots];
-}
-
 /** `afterL` with every entry-step write (entryWritePaths) put back to `beforeL`'s value. */
 function revertEntryWrites(afterL: State, beforeL: State, step: ReplayStep): State {
   const out = cloneValue(afterL);
@@ -423,46 +407,6 @@ function revertEntryWrites(afterL: State, beforeL: State, step: ReplayStep): Sta
  * replay (SegmentReport.leavingLocal) and the sim's Godot roots (@w40k/sim godot.ts).
  */
 export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions = {}, beforeL?: State): { phaseState: unknown | null; stop: ReplayStop | null } {
-  // First the way the leaving phase's own segment replays: enter it by completing the phase before
-  // it from Godot's state before its entry step, with that segment's context (seed counter and AI
-  // window decisions before the step). That runs what the post-entry state cannot: a 2.0.0
-  // completion Godot never recorded (the Heroic Intervention move that ends the Charge phase,
-  // inferred as the segment does), the draws made as the previous phase ends, and the entry's
-  // windows answered once (Z3: g11 / g21 / g24 / g68). Otherwise the post-entry rebuild below.
-  const viaCompletion = rebuildByCompletion(source, L, prevStep, beforeL ?? stateBefore(source, L), opts);
-  if (viaCompletion !== null) return viaCompletion;
-  return rebuildFromAfterEntry(source, L, prevStep, afterL, opts, beforeL);
-}
-
-/** rebuildLeavingPhaseState's first attempt (see there): null when it does not reach prevStep exactly. */
-function rebuildByCompletion(source: ReplaySource, L: number, prevStep: number, beforeL: State | null, opts: SegmentOptions): { phaseState: unknown | null; stop: ReplayStop | null } | null {
-  const steps = source.steps;
-  if (beforeL === null || L < 1 || L + 1 > prevStep) return null;
-  const fromPhase = Number(steps[L].phase);
-  const entry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(beforeL.meta?.phase ?? steps[L - 1].phase), rngCounter: steps[L - 1].rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
-  const ctx = (opts.ctxFor ?? segmentContext)(source, entry);
-  const state = cloneValue(beforeL);
-  const report = newReport(source, 'engine');
-  let cut: State['phase_state'] | null = null;
-  const atHash = opts.atHashPoint;
-  const warmOpts: ReplayOptions = {
-    beforeAction: opts.beforeAction,
-    checkExtendedHash: opts.checkExtendedHash,
-    atHashPoint: (s: State, st: ReplayStep) => {
-      atHash?.(s, st);
-      if (st.step === prevStep) cut = cloneValue(s.phase_state ?? null);
-    },
-  };
-  try {
-    drive({ source, ctx, mode: 'engine', playback: null, opts: warmOpts, report, state, start: L, end: prevStep, entry: 'complete' });
-  } catch {
-    return null;
-  }
-  if (report.status !== 'complete' || cut === null || Number(state.meta?.phase) !== fromPhase) return null;
-  return { phaseState: cloneValue(cut), stop: null };
-}
-
-function rebuildFromAfterEntry(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions, beforeL?: State): { phaseState: unknown | null; stop: ReplayStop | null } {
   const steps = source.steps;
   const fromPhase = Number(steps[L].phase);
   // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
@@ -507,22 +451,6 @@ function rebuildFromAfterEntry(source: ReplaySource, L: number, prevStep: number
     const p = probeEntry(cloneValue(base));
     // Without a probe (the entry throws) the reverted writes are restored: the real run reports it.
     for (const path of entryWritePaths(steps[L])) if (p === null || !sameHashed(path, valueAt(p.state, path), valueAt(afterL, path))) putValue(warm, path, cloneValue(valueAt(afterL, path)));
-    // A list the step both shortened and the entry appended to is recorded index by index (a net
-    // diff): g68 step 478, stratagem_manager.active_effects — the CHARGE Command Re-roll expired
-    // at the transition, then FIGHT's entry window added SHIELD OF HONOUR at [0]. Restoring the
-    // recorded leaves would leave the entry to append its element a second time: the list starts
-    // as recorded minus what the entry appends (Z3).
-    if (p !== null) for (const root of entryArrayRoots(steps[L], pre, afterL)) {
-      const b = valueAt(pre, root);
-      const a = valueAt(afterL, root);
-      const e = valueAt(p.state, root);
-      if (!Array.isArray(a) || !Array.isArray(b) || !Array.isArray(e) || sameHashed(root, e, a) || e.length <= b.length) continue;
-      if (!b.every((x, i) => sameHashed(root, x, e[i]))) continue;
-      const added = e.slice(b.length);
-      const keep = a.length - added.length;
-      if (keep < 0 || !added.every((x, i) => sameHashed(root, x, a[keep + i]))) continue;
-      putValue(warm, root, cloneValue(a.slice(0, keep)));
-    }
   }
   const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
   const wrep = newReport(source, 'engine');
@@ -692,7 +620,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = after || prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts;
+    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);
