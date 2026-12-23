@@ -119,6 +119,9 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       actions.push({ type: 'BEGIN_FALL_BACK', actor_unit_id: id, description: 'Fall Back with ' + name });
       actions.push({ type: 'REMAIN_STATIONARY', actor_unit_id: id, description: name + ' remains stationary' });
     } else {
+      // GODOT DEFECT AI4-AIRCRAFT-MOVE (copied): MovementPhase.get_available_actions (MovementPhase.gd:7928)
+      // offers BEGIN_NORMAL_MOVE / BEGIN_ADVANCE to an AIRCRAFT unit too, which _validate_begin_normal_move
+      // / _validate_begin_advance (:628, :687; moves.ts) always refuse: "AIRCRAFT can only make ingress moves".
       actions.push({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: id, description: 'Move ' + name });
       actions.push({ type: 'BEGIN_ADVANCE', actor_unit_id: id, description: 'Advance with ' + name });
       actions.push({ type: 'REMAIN_STATIONARY', actor_unit_id: id, description: name + ' remains stationary' });
