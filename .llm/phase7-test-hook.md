@@ -91,10 +91,20 @@ Checked against Godot and not gaps:
    - `asym_orks_vs_custodes_postdeploy`: Boyz lines about 20 bases wide, a Battlewagon group.
    - So the first End of Turn removes 42 Ork models. The rules engine is right (Godot runs the same check); the save is just an unrealistic deployment.
 
+## Production gating (done)
+
+- `apps/game/src/main.ts` installs the test host only when `import.meta.env.DEV || import.meta.env.VITE_W40K_TEST_HOOK === '1'`, through a dynamic import.
+- A release build (`npm run build` → `web/dist/game`) folds that condition to false, so neither the test host nor `@w40k/game-test` is in the bundle. Checked: no `__game` in `dist/game/assets/*.js`, and check-dist passes.
+- The builds that drive `__game` set `VITE_W40K_TEST_HOOK=1` before `vite build`:
+  - `game-test` `startAppServer` (`app-turn`, `e2e --app`, `apps/game` `reroll-reload`);
+  - `apps/game/e2e/run.ts`;
+  - `apps/game/e2e/custodes.ts`.
+- Results with the flag:
+  - app e2e 31/31, reroll 12/12, custodes 18/18;
+  - game-test `e2e --app` 10/10;
+  - the battle round PASS.
+
 ## Not done
 
-- **Production gating of `window.__game`.** `apps/game/src/main.ts` installs the test host unconditionally.
-  - The proposal (sent to Y5, the app/ui owner) is `import.meta.env.DEV || import.meta.env.VITE_W40K_TEST_HOOK === '1'` with a dynamic import, plus `startAppServer` building with `VITE_W40K_TEST_HOOK=1`.
-  - Not touched pending Y5's answer.
 - **Phone viewport** for the round e2e: desktop only (the five ported scenarios already run on both).
 - The round declines every stratagem and skips shooting, charges and fights. Those flows' UI prompts are only covered where a window opened.
