@@ -12,6 +12,7 @@
 import { boardView, PX_PER_INCH } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 import { objectiveLabelsSvg } from './objective-markers.ts';
+import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -145,7 +146,7 @@ function katahReadiedBadge(b: BaseView): string {
   return `<g class="katah-readied" pointer-events="none"><polygon points="${pts}" fill="rgb(219,173,56)" stroke="rgb(26,18,5)" stroke-width="3" stroke-linejoin="round"/><text x="${n(cx)}" y="${n(cy + 8.5)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="rgb(26,18,5)">K</text></g>`;
 }
 
-/** TokenVisual's `radius` (letter mode, TokenVisual.gd:1133): half the base's smaller extent. */
+/** TokenVisual's `radius` (letter mode, TokenVisual.gd:1133): half the base's smaller extent (`min(bounds.size) / 2`). */
 function tokenRadius(b: BaseView): number {
   return b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
 }
@@ -275,9 +276,13 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitM
   const wound = m.alive ? woundPips(r, m.wounds, m.currentWounds) + healthBar(r, m.wounds, m.currentWounds, character) + (um.fought ? foughtOverlay(m.base, r, rot) : '') + (um.engagedPriority !== null ? engagedBadge(r, um.engagedPriority) : '') + statusTick(r, um.statusTick) : '';
   const shock = battleShocked && m.alive ? battleShockBadge(m.base) : '';
   const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
+  // parity #9: the letter style's Layer 3b model-type ring and the special-weapon dashes at screen N / E / S / W, both on
+  // the base's inscribed circle; the token group is not rotated (only its base is), so the dashes stay upright
+  const typeRing = m.typeRing && m.alive ? modelTypeRingSvg(r, m.typeRing) : '';
+  const special = m.specialWeapon && m.alive ? specialWeaponSvg(r) : '';
   // the token's markers in one group (drag ghosts clone the model without it)
-  const marks = wound + shock + badge;
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
+  const marks = typeRing + wound + shock + badge + special;
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
 /** SVG markup of an engine State (or a BoardView already built). */
@@ -346,9 +351,11 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('over-units');
   if (opts.labels !== false) {
     out.push('<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">');
+    // parity #9: TokenVisual's name plate under the unit's first alive model (not the centroid)
     for (const u of v.units) {
-      if (!u.models.some((m) => m.alive)) continue;
-      out.push(`<text x="${n(u.cx)}" y="${n(u.cy - 30)}" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="${esc(u.id)}">${esc(u.name)}</text>`);
+      if (!u.models.some((m) => m.alive) || !u.plate) continue;
+      const anchor = u.models.find((m) => m.alive && m.modelId === u.plate!.modelId) ?? u.models.find((m) => m.alive)!;
+      out.push(namePlateSvg(u.plate, anchor.x, anchor.y, tokenRadius(anchor.base), u.id));
     }
     out.push('</g>');
   }

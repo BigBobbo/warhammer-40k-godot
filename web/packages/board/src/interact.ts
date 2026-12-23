@@ -51,6 +51,7 @@ import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings
 import type { FightMoveDraft } from './engagement.ts';
 import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import type { ChargeArrowEffect } from './charge-aids.ts';
+import { specialWeaponModels } from './token-markers.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
 import type { ObjectiveFlash } from './objective-markers.ts';
 import type { LosLine } from './hotkeys.ts';
@@ -261,6 +262,9 @@ export class BoardUI {
   /** parity #8: objective control at the last render, and the control-change flashes running (started at, ms) */
   #objControl: Map<string, number> | null = null;
   #objFlashes: Array<ObjectiveFlash & { at: number }> = [];
+  /** parity #9: the special-weapon models of the state last drawn (resolved on a copy; keyed by the state hash) */
+  #specialKey = '';
+  #special: ReadonlySet<string> = new Set();
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -2411,7 +2415,12 @@ export class BoardUI {
     this.#av = null;
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+    const specialKey = `${this.session.hash}/${this.session.history.length}`;
+    if (specialKey !== this.#specialKey) {
+      this.#specialKey = specialKey;
+      this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
+    }
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special });
     this.#objectiveFlashes();
     this.#applyPan();
     this.#queueFit();

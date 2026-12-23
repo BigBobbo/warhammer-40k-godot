@@ -20,6 +20,8 @@
 import { makeShape, mmToPx } from '@w40k/engine/geometry';
 import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
 import { getObjectiveBadges11e } from '@w40k/engine/missions/primary';
+import { modelTypeRingColor, namePlate } from './token-markers.ts';
+import type { NamePlate } from './token-markers.ts';
 import { UnitStatus } from '@w40k/engine/state';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -97,6 +99,10 @@ export interface ModelView {
   /** the profile's wounds and those left (TokenVisual._draw_wound_pips / _draw_health_bar: model.wounds / current_wounds) */
   wounds: number;
   currentWounds: number;
+  /** parity #9: the model-type ring colour of a mixed-profile unit's model ('' = none; TokenVisual._get_model_type_ring_color) */
+  typeRing: string;
+  /** parity #9: RulesEngine.get_special_weapon_model_ids holds it (ViewOptions.specialWeaponModels) */
+  specialWeapon: boolean;
 }
 
 export interface UnitView {
@@ -126,6 +132,8 @@ export interface UnitView {
   exhausted: boolean;
   /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
   katahReadied: boolean;
+  /** parity #9: TokenVisual._draw_unit_name_label (null: no name or no model with wounds left) */
+  plate: NamePlate | null;
   models: ModelView[];
 }
 
@@ -179,6 +187,11 @@ export interface BoardView {
 export interface ViewOptions {
   /** Draw destroyed models (greyed) where they died. Default false. */
   includeDead?: boolean;
+  /**
+   * `unit/model` keys of the models carrying a special weapon (token-markers specialWeaponModels: needs the engine's
+   * loadout tables, so the host resolves them; none by default).
+   */
+  specialWeaponModels?: ReadonlySet<string>;
 }
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -306,6 +319,8 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
         wounded: alive && num(m.current_wounds, num(m.wounds, 1)) < num(m.wounds, 1),
         wounds: num(m.wounds, 1),
         currentWounds: num(m.current_wounds, num(m.wounds, 1)),
+        typeRing: modelTypeRingColor(u, m),
+        specialWeapon: opts.specialWeaponModels?.has(`${id}/${String(m.id ?? '')}`) === true,
       });
     }
     const live = models.filter((m) => m.alive);
@@ -317,7 +332,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};
