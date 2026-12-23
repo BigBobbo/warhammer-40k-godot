@@ -35,6 +35,7 @@ import { createResult } from './phase.ts';
 import type { ShootingPhase } from './phase.ts';
 import { secondaryMissions } from './ports.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { canStartAction, getAction, getStartableActions, onMissionActionStarted11e, startAction } from '../../missions/primary/actions.ts';
 
 type Dict = { [key: string]: any };
 
@@ -61,8 +62,8 @@ export interface ActionsManagerPort {
   can_start_action(ctx: EngineContext, unitId: string, board: State): { eligible: boolean; reasons: string[] };
   /** start_action(unit_id, action_id, board, player, turn) -> {success, errors, changes}. */
   start_action(ctx: EngineContext, unitId: string, actionId: string, board: State, player: number, turn: number): { success: boolean; errors: string[]; changes: Change[] };
-  /** get_action(id) -> the definition ({} when unknown). */
-  get_action(ctx: EngineContext, actionId: string): Dict;
+  /** get_action(id) -> the definition ({} when unknown); `state`: the board its mission definitions derive from. */
+  get_action(ctx: EngineContext, actionId: string, state?: State): Dict;
 }
 
 export const UNPORTED_ACTIONS_MANAGER: ActionsManagerPort = Object.freeze({
@@ -72,10 +73,22 @@ export const UNPORTED_ACTIONS_MANAGER: ActionsManagerPort = Object.freeze({
   get_action: (): Dict => unported(ACTIONS_OWNER, 'ActionsManager.get_action'),
 });
 
+/**
+ * The engine's ActionsManager (Y1's port, missions/primary/actions.ts) with the registry a game uses
+ * (EMPTY_ACTION_REGISTRY: every definition derived from the state, hold_position when none). The
+ * default port; a host or test can still inject its own through ctx.services.ActionsManager.
+ */
+export const ENGINE_ACTIONS_MANAGER: ActionsManagerPort = Object.freeze({
+  get_startable_actions: (ctx: EngineContext, unitId: string, board: State, player: number, turn: number): Dict[] => getStartableActions(ctx, unitId, board, player, turn) as unknown as Dict[],
+  can_start_action: (ctx: EngineContext, unitId: string, board: State): { eligible: boolean; reasons: string[] } => canStartAction(ctx, unitId, board),
+  start_action: (ctx: EngineContext, unitId: string, actionId: string, board: State, player: number, turn: number) => startAction(ctx, unitId, actionId, board, player, turn),
+  get_action: (_ctx: EngineContext, actionId: string, state?: State): Dict => (state === undefined ? {} : (getAction(state, actionId) as Dict)),
+});
+
 /** ctx.services.ActionsManager over the unported defaults. */
 export function actionsManager(ctx: EngineContext): ActionsManagerPort {
   const s = (ctx.services as Dict).ActionsManager as Partial<ActionsManagerPort> | undefined;
-  return { ...UNPORTED_ACTIONS_MANAGER, ...(s ?? {}) };
+  return { ...ENGINE_ACTIONS_MANAGER, ...(s ?? {}) };
 }
 
 /** The MissionManager calls this file makes (live state first; writes through the phase's Tx). */
@@ -108,7 +121,8 @@ export const DEFAULT_MISSION_ACTIONS: MissionActionsPort = Object.freeze({
   is_ritual_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'the_ritual' || (currentMission(state).scoring_type ?? '') === 'ritual',
   is_terraform_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'terraform' || (currentMission(state).scoring_type ?? '') === 'terraform',
   has_on_mission_action_started_11e: (): boolean => true,
-  on_mission_action_started_11e: (): void => unported(MM_11E_OWNER, 'MissionManager.on_mission_action_started_11e'),
+  // MissionManager.on_mission_action_started_11e: Y1's port (missions/primary/actions.ts), writes through the phase's Tx.
+  on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void => onMissionActionStarted11e(ctx, sp.state, sp.tx, actionId, unitId, player),
   get_burnable_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_burnable_objectives_for_unit'),
   register_burn_action: (): boolean => unported(MM_10E_DEFECT, 'MissionManager.register_burn_action'),
   get_ritual_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_ritual_objectives_for_unit'),
@@ -491,7 +505,7 @@ export function processStartAction(sp: ShootingPhase, action: Action): ProcessRe
   // this turn (started = authoritative, even if the action later fails).
   const mm = missionActions(sp.ctx);
   if (actionId.startsWith('mission_') && mm.has_on_mission_action_started_11e(sp.ctx, sp.state)) mm.on_mission_action_started_11e(sp.ctx, sp, actionId, unitId, player);
-  const actionName = gdStr(am.get_action(sp.ctx, actionId).name ?? actionId);
+  const actionName = gdStr(am.get_action(sp.ctx, actionId, sp.state).name ?? actionId);
   // Codex: Adeptus Custodes CONSERVAI ka'tah (CustodesKatah.gd): starting an
   // action does not prevent the unit from being eligible to shoot.
   if (cus11eConservaiActive(sp, unit)) {
