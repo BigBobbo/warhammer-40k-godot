@@ -218,13 +218,16 @@ async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string>
  * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
  * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
  */
-async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost'): Promise<number> {
+async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
-  const at = await modelAt(page, unitId);
+  // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves)
+  const at = one ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await screenAt(page, at.x, at.y);
   await page.mouse.move(p0.x, p0.y);
+  if (one) await page.keyboard.down('Shift');
   await page.mouse.down();
+  if (one) await page.keyboard.up('Shift');
   let used = 0;
   for (const f of [1, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15]) {
     const p = await screenAt(page, at.x + dx * f, at.y + dy * f);
@@ -376,7 +379,15 @@ export async function perform(page: Page, d: Decision, state: StateView): Promis
     const dest = new Map<string, { x: number; y: number }>();
     for (const [k, v] of Object.entries(mv)) if (!k.includes(':')) dest.set(k, { x: Number((v as Dict).x), y: Number((v as Dict).y) });
     const sh = meanShift(state, unit, dest);
-    if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
+    // the models the AI actually moves (> 2 px): exactly one of several -> the board's Shift-drag of that model
+    const models = state.units?.[unit]?.models ?? [];
+    const moving = [...dest].map(([k, d]) => ({ m: models[Number(k)], d })).filter((x) => x.m?.position !== undefined && x.m.alive !== false && Math.hypot(x.d.x - Number(x.m.position!.x), x.d.y - Number(x.m.position!.y)) > 2);
+    const alive = models.filter((m) => m.alive !== false && m.position).length;
+    if (moving.length === 1 && alive > 1 && !(await touch(page))) {
+      const { m, d } = moving[0];
+      const from = { x: Number(m.position!.x), y: Number(m.position!.y) };
+      if ((await dragUnit(page, unit, d.x - from.x, d.y - from.y, 'g.ghost', from)) > 0) return { done: true, what: `${type} shift-drag ${unit} model ${String(m.id)}` };
+    } else if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
       if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
     } else if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
     return { done: false, what: type, gap: `${type.toLowerCase()}: could not express ${unit}'s ${type}` };
