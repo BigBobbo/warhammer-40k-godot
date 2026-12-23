@@ -658,3 +658,68 @@ test("03.03 coherency removal: each seat decides for its OWN out-of-coherency un
   assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
   for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
 });
+
+test('cf_g01 (live engine), both seats human: P1\'s END_SCORING raises 03.03 removals for a unit of each side; each seat removes its own model, hash-equal', () => {
+  // The real ScoringPhase (incoherentHumanUnits → one coherency_removal event for the active player), the room's
+  // per-owner split, and the seats' own REMOVE_MODEL_FOR_COHERENCY. SETUP STUB: the recorded game is AI vs AI and
+  // stays coherent, so before P1's END_SCORING the test makes both seats human (ctx.seats + meta.game_config) and
+  // moves one model of a P1 and a P2 unit 10" away from its unit; the clients join after that (snapshot).
+  const ctx = freshContext(opening.source);
+  const room = Room.create({ room: 'cf_g01_coh', ctx, state: cloneValue(opening.source.initialState), tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', localEffect });
+  assert.ok(room.start().ok);
+  const end = opening.script.findIndex((e) => e.action.type === 'END_SCORING');
+  assert.ok(end > 0);
+  for (const e of opening.script.slice(0, end)) {
+    const seq = room.currentSeq;
+    const r = room.submit(Math.trunc(Number(e.action.player ?? room.state.meta.active_player)), e.action);
+    assert.equal(room.currentSeq, seq + 1, `${String(e.action.type)}: ${JSON.stringify(r)}`);
+  }
+  assert.equal(Number(room.state.meta.phase), Phase.SCORING);
+  assert.equal(Number(room.state.meta.active_player), 1);
+  ctx.seats = { isAi: () => false, networked: true };
+  room.state.meta.game_config = { ...room.state.meta.game_config, player1_type: 'HUMAN', player2_type: 'HUMAN' };
+  const pick = (owner: number): [string, string] => {
+    for (const [id, u] of Object.entries(room.state.units as Dict)) {
+      const alive = ((u.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position !== null && m.position !== undefined);
+      if (Number(u.owner) === owner && alive.length >= 3 && !u.attached_to && !u.embarked_in && !(u.attachment_data?.attached_characters?.length > 0)) {
+        const m = alive.at(-1)!;
+        m.position = { x: Math.max(...alive.map((x) => Number(x.position.x))) + 400, y: Number(m.position.y) }; // 10" (40 px/inch) past the unit's farthest model
+        return [id, String(m.id)];
+      }
+    }
+    throw new Error(`no deployed P${owner} unit with 3+ models`);
+  };
+  const [u1, m1] = pick(1);
+  const [u2, m2] = pick(2);
+  const a = new InProcessLink(room, { player: 1, token: 'a', localEffect });
+  const b = new InProcessLink(room, { player: 2, token: 'b', localEffect });
+  assert.ok(a.connect() && b.connect());
+  a.client.submit({ type: 'END_SCORING' });
+  assert.equal(a.client.rejections.length, 0, JSON.stringify(a.client.rejections));
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, true);
+  const open = room.openDecisions();
+  // (offenders: every model of the split unit, most isolated first — the moved one)
+  assert.deepEqual(open.map((d) => [d.kind, d.player, (d.data.pending as Dict[]).map((e) => `${String(e.unit_id)}:${String((e.offenders as string[])[0])}`)]),
+    [['coherency_removal', 1, [`${u1}:${m1}`]], ['coherency_removal', 2, [`${u2}:${m2}`]]], 'one decision per owner, with its own unit, the moved model first');
+  const [d1, d2] = open;
+  assert.deepEqual([[...a.client.decisions.keys()], [...b.client.decisions.keys()]], [[d1.id], [d2.id]]);
+  // P1 may not remove P2's model; P2 removes its own out of turn, then P1
+  a.client.submit({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: u2, model_id: m2 });
+  assert.match(a.client.rejections.at(-1)!.reason, /Player 2's unit/);
+  b.client.decide(d2.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: u2, model_id: m2 });
+  assert.equal(b.client.rejections.length, 0, JSON.stringify(b.client.rejections));
+  assert.deepEqual(room.openDecisions().map((d) => d.id), [d1.id]);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, true, "P1's unit still pending: END_TURN stays blocked");
+  a.client.decide(d1.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: u1, model_id: m1 });
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, false);
+  const dead = (u: string, m: string): boolean => (room.state.units[u].models as Dict[]).find((x) => String(x.id) === m)!.alive === false;
+  assert.ok(dead(u1, m1) && dead(u2, m2), 'each moved model removed');
+  // the turn then ends (P1's END_SCORING again): P2's Command phase
+  const seq = room.currentSeq;
+  a.client.submit({ type: 'END_SCORING' });
+  assert.ok(room.currentSeq > seq, JSON.stringify(a.client.rejections.at(-1)));
+  assert.equal(Number(room.state.meta.active_player), 2);
+  assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
+  for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
+});
