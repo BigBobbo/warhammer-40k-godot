@@ -62,7 +62,7 @@ https://wahapedia.ru/wh40k11ed/the-rules/core-rules/. Codex rules: `.llm/codex_1
 
 - **Not found:** `AI4-AIRCRAFT-MOVE` and `Z3-4` are not in `.llm/godot-defects-copied.md` on any pushed branch, and no `GODOT DEFECT` marker in web/ names them. I asked AI4 and Z3 for the text; they will be added when they reply.
 - **Findings beyond the list's own text:**
-  - **D-STRAT-3** is a **crash in the web engine today**, not only a double roll: `stratagems/apply.ts:133-136` throws an unported error. Wave 1.
+  - **D-STRAT-3** was also a **crash in the web engine**, not only a double roll. That was a port gap (Godot plays on), now ported Godot-faithfully with a Godot oracle; see its entry. The double roll itself stays copied for wave 1.
   - **AI3-PR1 is not copied.** `phases/movement/reserves.ts arrivalChanges` already handles `[x, y]`; only Godot crashes.
   - **R1-6 is not AI-only.** The board's human "Shoot All Remaining" (`board/src/interact.ts:689`) sends the same atomic SHOOT, so in human-vs-AI games the AI defender also loses its reactive window. Under 11e the losses are the codex reactives (Smokescreen is a start-of-phase stratagem in 11e).
   - **SIM-1 is not hash-neutral** once fixed. `meta.points` feeds AI target picks, and about 40 committed recordings contain an UNLEASH split, so it is wave 3.
@@ -643,10 +643,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Owner**: Y5. **Risk**: M. **Wave**: 3
 
 #### D-STRAT-3 — 11e CRUSHING IMPACT with no MW falls through to the 10e Bully Boyz sweep and rolls again
-- **Rule**: 15.06 one roll of T dice (txt:2688-2697).
-- **Class**: rules bug — and in the web it is currently a crash: `src/stratagems/apply.ts:133-136` throws `unported('2.4 allocation/damage', …)` on that path.
-- **Fix (web)**: `src/stratagems/apply.ts:133`: when the switch is off, stop after the 11e resolution (no second roll, no unported throw).
-- **Re-baseline**: none recorded (3 fixtures mention CRUSHING; the empty-diff branch would throw today, so no passing replay hits it). Add fixed-mode `crushing-impact-no-reroll`.
+- **Rule**: 15.06: one roll of T dice (txt:2688-2697).
+- **Class**: rules bug.
+  - **Port gap fixed 2026-12-23 (C1).** The web engine used to throw UnportedRuleError on this path, where Godot plays on.
+  - The fall-through is now ported Godot-faithfully: `stratagems/apply.ts` sweep case "CRUSHING IMPACT" → `damage/mortal-wounds.ts resolveKrunchinDescent`.
+  - Oracle: `40k/tools/parity/export_crushing_impact_goldens.gd` → `test/fixtures/godot-crushing-impact-goldens.json.gz`, checked by `test/crushing-impact-goldens.test.ts`. 80 cases (16 fall-throughs) match on diffs and RNG counter.
+  - The 11e EXPLOSIVES / CRUSHING IMPACT resolvers now roll on a copy, as Godot's `create_snapshot()` does. They used to write the target's wounds into `state` in place.
+- **Fix (web)**: `src/stratagems/apply.ts`. When the switch is off, stop after the 11e resolution, with no second roll.
+- **Re-baseline**: `crushing-impact-goldens.test.ts` stays faithful. Add a fixed-mode `crushing-impact-no-reroll` test: the 16 fall-through counters give `[]` and one RNG draw.
 - **Owner**: Y5. **Risk**: L. **Wave**: 1
 
 #### D-STRAT-4 — EXPLOSIVES paid with the 10e GRENADE cost, logged / tracked as `grenade`

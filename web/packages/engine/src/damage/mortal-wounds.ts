@@ -3,8 +3,9 @@
 //   10725 apply_mortal_wounds_to_unit  (06.02 allocation: Supa-glowy Fing, Conniving Runts, …)
 //   3867  resolve_explosives_11e       (15.05 core stratagem)
 //   3891  resolve_crushing_impact_11e  (15.06 core stratagem)
-// resolve_krunchin_descent (:3928) is Codex: Orks (Taktikal Brigade / Bully
-// Boyz / Da Big Hunt) and needs the engagement-range rules of item 2.2: Phase 3.
+//   3932  resolve_krunchin_descent    (Codex: Orks 10e Taktikal Brigade / Bully Boyz /
+//         Da Big Hunt; reached at 11e only by the core CRUSHING IMPACT's fall-through,
+//         GODOT DEFECT D-STRAT-3: StratagemManager._apply_ork_sweep_effects)
 //
 // Both apply paths mutate the board's target models as Godot does (the pool
 // path through `models`, the 11e path through _materialize_allocation_11e).
@@ -20,6 +21,12 @@ import { applyMortalWounds11e } from './allocation.ts';
 import { applyDamageToUnitPool, materializeAllocation11e } from './damage.ts';
 import { getUnitFnpVs, mortalWoundsAfterFnp, rollFeelNoPain } from './fnp.ts';
 import { engineAutoPreference } from './casualty-preference.ts';
+import { isZero } from '../compat/f32.ts';
+import { effectiveEngagementRangePx } from '../rules/engagement.ts';
+import { modelPosPx } from '../rules/targeting-geometry.ts';
+import { pxModelFromState } from '../rules/state-geometry.ts';
+import { modelDistancePxPrepared, ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../geometry/measure.ts';
+import { truthy } from '../effects/variant.ts';
 
 const isEmpty = (d: Dict): boolean => Object.keys(d).length === 0;
 const unitOf = (board: Dict, id: string): Dict => dictOf(get(dictOf(get(board, 'units', {})), id, {}));
@@ -128,5 +135,52 @@ export function resolveCrushingImpact11e(env: HookEnv, unitId: string, targetUni
     result.casualties += out.models_destroyed.length;
   }
   env.ctx.logger.debug(gdFormat('RulesEngine: [15.06] CRUSHING IMPACT %s vs %s — T%d rolls %s -> %d enemy / %d self mortal wound(s)', [unitId, targetUnitId, toughness, str(rolls), enemyMw, selfMw]));
+  return result;
+}
+
+/**
+ * RulesEngine.resolve_krunchin_descent (KRUNCHIN' DESCENT, Taktikal Brigade): one D6 per
+ * model of the unit within Engagement Range of the enemy unit (er_only; every
+ * alive placed model otherwise) plus bonus dice; each roll >= threshold is a mortal
+ * wound on the enemy (max 6), after Feel No Pain, 06.02 allocation. CRUSHING IMPACT
+ * (Bully Boyz) reuses it with threshold 5 (4 while a Waaagh! is active).
+ */
+export function resolveKrunchinDescent(env: HookEnv, unitId: string, targetUnitId: string, board: Dict, rng: DiceRng, threshold = 4, erOnly = true, bonusDice = 0): Dict {
+  const unit = unitOf(board, unitId);
+  const target = unitOf(board, targetUnitId);
+  let diceCount = 0;
+  for (const model of arrOf(get(unit, 'models', [])) as Dict[]) {
+    if (!truthy(get(model, 'alive', true))) continue;
+    const pos1 = modelPosPx(model);
+    if (isZero(pos1)) continue;
+    if (!erOnly) {
+      diceCount++;
+      continue;
+    }
+    for (const enemyModel of arrOf(get(target, 'models', [])) as Dict[]) {
+      if (!truthy(get(enemyModel, 'alive', true))) continue;
+      const pos2 = modelPosPx(enemyModel);
+      if (isZero(pos2)) continue;
+      // Measurement.is_in_engagement_range_shape_aware(model, enemy_model, _get_effective_engagement_range_rules(pos1, pos2, board))
+      const er = effectiveEngagementRangePx(pos1, pos2, board);
+      if (modelDistancePxPrepared(pxModelFromState(model), pxModelFromState(enemyModel)) > er * 40) continue;
+      if (Math.abs(Number(get(model, 'elevation', 0.0)) - Number(get(enemyModel, 'elevation', 0.0))) > ENGAGEMENT_RANGE_VERTICAL_INCHES) continue;
+      diceCount++;
+      break;
+    }
+  }
+  diceCount += Math.max(bonusDice, 0);
+  const rolls = diceCount > 0 ? rng.rollD6(diceCount) : [];
+  let mw = 0;
+  for (const r of rolls) if (r >= threshold) mw++;
+  mw = Math.min(mw, 6);
+  const result: Dict = { diffs: [], dice: [{ context: 'krunchin_descent', rolls, mortal_wounds: mw }], mortal_wounds: mw, models_in_er: diceCount, casualties: 0 };
+  if (mw > 0 && !isEmpty(target)) {
+    const left = mortalWoundsAfterFnp(target, mw, rng, result.dice, env, false, 'krunchin_descent');
+    const out = applyMortalWounds11e(target, left, engineAutoPreference(target, { ctx: env.ctx, state: board }));
+    materializeAllocation11e(result as { diffs: Change[] }, target, targetUnitId, out.remaining, out.models_destroyed);
+    result.casualties = out.models_destroyed.length;
+  }
+  env.ctx.logger.debug(gdFormat("RulesEngine: KRUNCHIN' DESCENT %s vs %s — %d model(s) in ER, rolls %s -> %d mortal wound(s)", [unitId, targetUnitId, diceCount, str(rolls), mw]));
   return result;
 }
