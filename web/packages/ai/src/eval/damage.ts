@@ -19,7 +19,7 @@
 // Oracles: test/damage-goldens.test.ts (40k/tools/parity/export_ai_damage_goldens.gd)
 // and test/damage-property.test.ts (tests/test_ai_combat_math_property.gd).
 
-import { f, vec, sub, add, divS, dist, truthy as vTruthy, type V } from '@w40k/engine/compat';
+import { f, vec, sub, divS, dist, truthy as vTruthy, type V } from '@w40k/engine/compat';
 import { isValidFloat, isValidInt, toFloat, toInt } from '@w40k/engine/compat';
 import { hitProbability, woundProbability, saveProbability } from '@w40k/engine/attack';
 import { getEffectInvuln, hasEffectCover, hasEffectIgnoresCover, type EffectEnv } from '@w40k/engine/effects';
@@ -72,16 +72,32 @@ export function getAliveModels(unit: Unit): Dict[] {
   return (get(unit, 'models', []) as Dict[]).filter((m) => truthy(get(m, 'alive', true)));
 }
 
-/** _get_unit_centroid: float32 mean of alive positioned models, null when none. */
+/**
+ * _get_unit_centroid: float32 mean of alive positioned models, null when none. One pass with no
+ * array or Vector2 allocated per model (speed only): the same models in the same order, the same
+ * float32 adds as add(s, getModelPosition(m)), and an own `position: undefined` (getModelPosition
+ * null) still adds Infinity.
+ */
 export function getUnitCentroid(unit: Unit): V | null {
-  const alive = (get(unit, 'models', []) as Dict[]).filter((m) => truthy(get(m, 'alive', true)) && get(m, 'position', null) !== null);
-  if (alive.length === 0) return null;
-  let s: V = { x: 0, y: 0 };
-  for (const m of alive) {
-    const p = getModelPosition(m);
-    s = p === null ? { x: f(s.x + Infinity), y: f(s.y + Infinity) } : add(s, p);
+  const models = get(unit, 'models', []) as Dict[];
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (const m of models) {
+    if (!truthy(get(m, 'alive', true))) continue;
+    const pos = get(m, 'position', null);
+    if (pos === null) continue;
+    n += 1;
+    if (pos === undefined) {
+      sx = f(sx + Infinity);
+      sy = f(sy + Infinity);
+    } else {
+      sx = f(sx + f(gdFloat(get(pos, 'x', 0))));
+      sy = f(sy + f(gdFloat(get(pos, 'y', 0))));
+    }
   }
-  return divS(s, alive.length);
+  if (n === 0) return null;
+  return divS({ x: sx, y: sy }, n);
 }
 
 /** _model_radius_toward_px: centre-to-edge distance along `direction` (circle / ellipse / box). */
