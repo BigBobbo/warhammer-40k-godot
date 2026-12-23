@@ -11,6 +11,9 @@
 import { applyChanges, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { Tx } from '../../core/tx.ts';
+import type { BatchSource } from '../../core/tx.ts';
+import type { Segment, StrictOp } from '../../core/diff.ts';
+import { godotIsValidInt, godotToInt, splitPath } from '../../core/paths.ts';
 import type { HookEnv } from '../hooks.ts';
 import { unported } from '../../phases/unported.ts';
 import { modelInObjectiveRange } from '../../missions/objectiveRange.ts';
@@ -20,6 +23,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.
 import { gdFormat, str as gdStr } from '../../compat/format.ts';
 import { attachedGroupIds, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, unit, unitDistanceInches, units } from '../common.ts';
 import type { Dict } from '../common.ts';
+import { gameLog as coreGameLog } from '../../core/game-log.ts';
 
 export const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -27,9 +31,18 @@ export const arrOr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 export const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 export const flagsOfUnit = (u: unknown): Dict => dictOr(dictOr(u).flags);
 
-/** CustodesCommon.log_info / game_log: both to the injected logger (Godot: DebugLogger / GameEventLog). */
+/** CustodesCommon.log_info: the injected logger (Godot: DebugLogger). */
 export function logInfo(env: HookEnv, msg: string): void {
   env.ctx.logger.info(msg);
+}
+
+/**
+ * CustodesCommon.game_log(player, msg): GameEventLog.add_player_entry — the player-facing Game Log (core gameLog: a
+ * game_log event for the run in progress). `line` is the debug logger line written with it, default `msg`: a port that
+ * logged the entry's text (or its module's _log line beside it) keeps that debug log byte-identical.
+ */
+export function gameLog(env: HookEnv, player: number, msg: string, line: string = msg): void {
+  coreGameLog(env.ctx, player, msg, line);
 }
 
 export function logError(env: HookEnv, msg: string): void {
@@ -216,7 +229,7 @@ export function hasLos(env: HookEnv, state: Dict, fromId: string, toId: string):
 // --- scratch state: Godot code that applies diffs and keeps reading ---------------------
 
 /**
- * Run `fn` against a deep copy of `state` with a Tx over it: whatever `fn`
+ * Run `fn` against a copy of `state` with a Tx over it: whatever `fn`
  * applies (tx.apply / scratch.apply) is visible to its later reads, as in
  * Godot where the codex applied its diffs to GameState mid-function. Returns
  * every applied change in order (the hook returns them; its caller applies
@@ -228,22 +241,70 @@ export function withScratch<T>(state: Dict, fn: (scratch: Scratch) => T): { resu
   return { result, diffs: s.collected() };
 }
 
+const isContainer = (v: unknown): v is Dict | unknown[] => v !== null && typeof v === 'object';
+
+/**
+ * The scratch copy is COPY-ON-WRITE (session Z3, perf: SIM tree-5 attribution, the deep copy was 0.83% of an
+ * Orks-vs-Custodes game): the root is a shallow copy and every write that goes through `apply` / `tx` first copies
+ * (shallowly, once) each container on its path, so the caller's state is never written and untouched subtrees are
+ * shared. Every write to the scratch MUST go through `apply` / `tx` (applyChanges / applyStrictOps), never in place
+ * on `scratch.state` (test/custodes-scratch-cow.test.ts freezes the source state to hold that).
+ */
 export class Scratch {
   readonly state: Dict;
   readonly tx: Tx;
   readonly #own: Change[][] = [];
   readonly #order: Array<{ kind: 'own'; i: number } | { kind: 'tx'; i: number }> = [];
   #txSeen = 0;
+  readonly #owned = new WeakSet<object>();
 
   constructor(state: Dict) {
-    this.state = cloneValue(state);
-    this.tx = new Tx(this.state);
+    this.state = Object.assign(Object.create(Object.getPrototypeOf(state) as object | null) as Dict, state);
+    this.#owned.add(this.state);
+    const own = (segs: readonly Segment[]): void => this.#ownPath(segs);
+    this.tx = new (class extends Tx {
+      override apply(source: BatchSource, changes: ReadonlyArray<Change> | undefined | null): void {
+        for (const c of changes ?? []) if (isContainer(c) && typeof c.path === 'string') own(splitPath(c.path));
+        super.apply(source, changes);
+      }
+      override applyStrict(source: BatchSource, ops: ReadonlyArray<StrictOp> | undefined | null): void {
+        for (const op of ops ?? []) own(op.segs);
+        super.applyStrict(source, ops);
+      }
+    })(this.state);
+  }
+
+  /** Copy (shallowly, once) every container on `segs` that the scratch still shares with the source state. */
+  #ownPath(segs: readonly Segment[]): void {
+    let parent: unknown = this.state;
+    for (const seg of segs) {
+      let key: string | number;
+      if (Array.isArray(parent)) {
+        const sk = String(seg);
+        if (typeof seg !== 'number' && !godotIsValidInt(sk)) return;
+        key = typeof seg === 'number' ? seg : godotToInt(sk);
+        if (key < 0 || key >= parent.length) return;
+      } else if (isContainer(parent)) {
+        key = String(seg);
+        if (!Object.prototype.hasOwnProperty.call(parent, key)) return;
+      } else return;
+      const holder = parent as Dict;
+      const child: unknown = holder[key];
+      if (!isContainer(child)) return;
+      if (!this.#owned.has(child)) {
+        const copy = Array.isArray(child) ? child.slice() : Object.assign(Object.create(Object.getPrototypeOf(child) as object | null) as Dict, child);
+        this.#owned.add(copy);
+        holder[key] = copy;
+        parent = copy;
+      } else parent = child;
+    }
   }
 
   /** Apply changes to the copy (Common.apply_diffs). */
   apply(changes: Change[]): void {
     this.#syncTx();
     if (changes.length === 0) return;
+    for (const c of changes) if (isContainer(c) && typeof c.path === 'string') this.#ownPath(splitPath(c.path));
     applyChanges(this.state, changes);
     this.#own.push(changes.slice());
     this.#order.push({ kind: 'own', i: this.#own.length - 1 });

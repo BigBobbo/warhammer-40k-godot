@@ -7,7 +7,7 @@ import * as F from '../src/flows.ts';
 import { groupDragPreview, PX_PER_INCH } from '../src/move-preview.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 const U = 'U_CUSTODIAN_GUARD_C';
 
 const session = () => liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
