@@ -9,6 +9,7 @@ import type { SetupTables } from '@w40k/board/setup';
 import releases from 'virtual:w40k-releases';
 import type { Release } from '../core/whats-new.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 const ARMY_URLS = import.meta.glob('../../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };

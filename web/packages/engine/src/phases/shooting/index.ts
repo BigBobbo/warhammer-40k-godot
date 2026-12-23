@@ -10,7 +10,7 @@ import type { Tx } from '../../core/tx.ts';
 import { Phase } from '../../state/schema.ts';
 import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
 import { baseValidate } from '../base.ts';
-import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
+import { ORK11E_REACTIVE_MOVE_ACTIONS, SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
 import { availableActions as queryAvailableActions } from './queries.ts';
 type Dict = { [key: string]: any };
 
@@ -26,7 +26,8 @@ export { availableActions, phaseShootingSummary, currentShootingState, hasUnitAc
 /** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
 const core: PhaseHandler = {
   phase: Phase.SHOOTING,
-  actionTypes: new Set(SHOOTING_ACTIONS),
+  // ShootingPhase.gd routes the reactive move's own actions (_ork11e_process_reactive_move_action) through process_action
+  actionTypes: new Set([...SHOOTING_ACTIONS, ...ORK11E_REACTIVE_MOVE_ACTIONS]),
   enter(ctx, state, tx) {
     shootingFor(ctx, state, tx).enter();
   },

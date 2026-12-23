@@ -118,7 +118,8 @@ function reserveAttachedCharacters(state: State, unitId: string, player: number,
   return out;
 }
 
-function declaredReservesPoints(ctx: EngineContext, state: State, player: number): number {
+/** FormationsPhase._get_declared_reserves_points (FormationsPhase.gd:943): declared reserves + their riders, Skyborne Loons AIRCRAFT excluded. */
+export function declaredReservesPoints(ctx: EngineContext, state: State, player: number): number {
   let total = 0;
   for (const e of formationOf(state, player).reserves ?? []) {
     total += reservesPointsValue(ctx, state, getUnit(state, e.unit_id ?? ''));
@@ -127,7 +128,8 @@ function declaredReservesPoints(ctx: EngineContext, state: State, player: number
   return gdInt(total);
 }
 
-function declaredReservesCount(state: State, player: number): number {
+/** FormationsPhase._get_declared_reserves_count (FormationsPhase.gd:956): each declared unit plus its attached characters. */
+export function declaredReservesCount(state: State, player: number): number {
   return (formationOf(state, player).reserves ?? []).reduce((n, e) => n + 1 + reserveAttachedCharacters(state, e.unit_id ?? '', player, e).length, 0);
 }
 
@@ -564,21 +566,6 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
         tx.apply('phase_local', [setLocal(S, 'player_formations', formations)]);
       }
       return createResult(true, changes);
-    }
-    case 'SW11E_SPLIT_UNIT': {
-      // FormationsPhase._process_sw11e_split_unit (GameEventLog line kept as a logger line)
-      if (!ctx.codex.has('split_diffs')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._process_sw11e_split_unit (SWAbilities11e.split_diffs)');
-      const res = (ctx.codex.first('split_diffs', { ctx, state }, String(action.unit_id ?? '')) ?? {}) as Dict;
-      if (Object.prototype.hasOwnProperty.call(res, 'error')) return createResult(false, [], String(res.error));
-      ctx.logger.info(`FormationsPhase: ${String(res.log ?? '')}`);
-      return createResult(true, (res.diffs ?? []) as Change[]);
-    }
-    case 'SM11E_FORMATION_GRANT': {
-      // FormationsPhase._process_sm11e_formation_grant (GameEventLog line kept as a logger line)
-      if (!ctx.codex.has('formation_diffs')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._process_sm11e_formation_grant (SMAbilitiesC.formation_diffs)');
-      const res = (ctx.codex.first('formation_diffs', { ctx, state }, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? {}) as Dict;
-      ctx.logger.info(`FormationsPhase: ${String(res.log ?? '')}`);
-      return createResult(true, (res.diffs ?? []) as Change[]);
     }
     case 'END_FORMATIONS':
       completePhase(ctx, state, tx);

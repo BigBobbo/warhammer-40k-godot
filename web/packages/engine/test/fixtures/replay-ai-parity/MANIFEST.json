@@ -1,0 +1,472 @@
+{
+ "format": "w40k-replay-batch-manifest",
+ "version": 1,
+ "description": "AI parity games (batch-matrix rows g50-g65, milestone ai1_smsw; session R1 for AI1): 2 games per Space Marines / Space Wolves pairing, fresh seeds 5050-5065, exporter 2.1.0, each re-exported (--suffix=.rerun) and IDENTICAL under compare_bundles.py, all replay hash-exact in recorded mode. Not scanned by the batch tests (replay-batch / replay-recorded-batch); test/support/bundle-path.ts finds them.",
+ "regenerate": "export PATH=\"$HOME/bin:$PATH\"; git checkout <git_commit>; godot --headless --path 40k --import; bash 40k/tools/parity/run_batch.sh --jobs=2 --only=<id> --out=<dir>  (bundle: <dir>/<id>.json.gz, written with gzip -9 -n)",
+ "bundles": [
+  {
+   "file": "g50_mvw_take_and_hold_vs_disruption_3_5050.json.gz",
+   "id": "g50_mvw_take_and_hold_vs_disruption_3_5050",
+   "committed": true,
+   "bytes": 1107058,
+   "sha256": "2f36ab7c94f5bbd25cacecfd5222f8602eaba11b021d61b0f26ca47f656029bc",
+   "git_commit": "3c7ffc3fb4eb162950bcfbc3fae1e0a98a2c1197",
+   "exporter_version": "2.1.0",
+   "actions": 1025,
+   "status": "completed",
+   "pairing": "sm_vs_sw",
+   "layout": "take_and_hold_vs_disruption_3",
+   "deployment": "hammer_anvil",
+   "vp": [
+    68,
+    60
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sm_sw_2000_predeploy",
+    "--bench-seed=5050",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=take_and_hold,disruption",
+    "--bench-layout=take_and_hold_vs_disruption_3",
+    "--bench-out=parity/batch_results/g50_mvw_take_and_hold_vs_disruption_3_5050.result.json"
+   ]
+  },
+  {
+   "file": "g51_wvm_take_and_hold_vs_reconnaissance_1_5051.json.gz",
+   "id": "g51_wvm_take_and_hold_vs_reconnaissance_1_5051",
+   "committed": true,
+   "bytes": 1166643,
+   "sha256": "0b1e5ab277a6f3aa4fb6d0548fa58d28447cc6df79dcf37d42dc7406360bae90",
+   "git_commit": "3c7ffc3fb4eb162950bcfbc3fae1e0a98a2c1197",
+   "exporter_version": "2.1.0",
+   "actions": 1089,
+   "status": "completed",
+   "pairing": "sw_vs_sm",
+   "layout": "take_and_hold_vs_reconnaissance_1",
+   "deployment": "tipping_point",
+   "vp": [
+    47,
+    77
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sw_sm_2000_predeploy",
+    "--bench-seed=5051",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=reconnaissance,take_and_hold",
+    "--bench-layout=take_and_hold_vs_reconnaissance_1",
+    "--bench-out=parity/batch_results/g51_wvm_take_and_hold_vs_reconnaissance_1_5051.result.json"
+   ]
+  },
+  {
+   "file": "g52_mvo_disruption_vs_priority_assets_2_5052.json.gz",
+   "id": "g52_mvo_disruption_vs_priority_assets_2_5052",
+   "committed": true,
+   "bytes": 1377147,
+   "sha256": "8c797e43e2658c532b7b42beb10a98187888a482562e48f547ebce81b6e074ad",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 1213,
+   "status": "completed",
+   "pairing": "sm_vs_orks",
+   "layout": "disruption_vs_priority_assets_2",
+   "deployment": "tipping_point",
+   "vp": [
+    43,
+    39
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sm_orks_2000_predeploy",
+    "--bench-seed=5052",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=disruption,priority_assets",
+    "--bench-layout=disruption_vs_priority_assets_2",
+    "--bench-out=parity/batch_results/g52_mvo_disruption_vs_priority_assets_2_5052.result.json"
+   ]
+  },
+  {
+   "file": "g53_wvc_disruption_vs_reconnaissance_3_5053.json.gz",
+   "id": "g53_wvc_disruption_vs_reconnaissance_3_5053",
+   "committed": true,
+   "bytes": 637213,
+   "sha256": "714281d4a15461811186b1271d9ed31c715240f25ebbddf9fe9e97905e1f9c3e",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 692,
+   "status": "completed",
+   "pairing": "sw_vs_custodes",
+   "layout": "disruption_vs_reconnaissance_3",
+   "deployment": "search_and_destroy",
+   "vp": [
+    52,
+    60
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sw_custodes_2000_predeploy",
+    "--bench-seed=5053",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=reconnaissance,disruption",
+    "--bench-layout=disruption_vs_reconnaissance_3",
+    "--bench-out=parity/batch_results/g53_wvc_disruption_vs_reconnaissance_3_5053.result.json"
+   ]
+  },
+  {
+   "file": "g54_mvm_purge_the_foe_vs_priority_assets_1_5054.json.gz",
+   "id": "g54_mvm_purge_the_foe_vs_priority_assets_1_5054",
+   "committed": true,
+   "bytes": 1202245,
+   "sha256": "f2c9ee4d5dc35ada53a01c867fcf6f13645fed5e0be8f0ad32eab1dcb3685600",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 1167,
+   "status": "completed",
+   "pairing": "sm_vs_sm",
+   "layout": "purge_the_foe_vs_priority_assets_1",
+   "deployment": "dawn_of_war",
+   "vp": [
+    42,
+    65
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=mirror_sm_2000_predeploy",
+    "--bench-seed=5054",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=purge_the_foe,priority_assets",
+    "--bench-layout=purge_the_foe_vs_priority_assets_1",
+    "--bench-out=parity/batch_results/g54_mvm_purge_the_foe_vs_priority_assets_1_5054.result.json"
+   ]
+  },
+  {
+   "file": "g55_wvw_purge_the_foe_vs_reconnaissance_2_5055.json.gz",
+   "id": "g55_wvw_purge_the_foe_vs_reconnaissance_2_5055",
+   "committed": true,
+   "bytes": 863892,
+   "sha256": "c4d5bcf712bd029184e0a6d4a9afc3c1cd206ef139c5de467222d95be9d7b5b8",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 999,
+   "status": "completed",
+   "pairing": "sw_vs_sw",
+   "layout": "purge_the_foe_vs_reconnaissance_2",
+   "deployment": "dawn_of_war",
+   "vp": [
+    33,
+    78
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=mirror_sw_2000_predeploy",
+    "--bench-seed=5055",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=reconnaissance,purge_the_foe",
+    "--bench-layout=purge_the_foe_vs_reconnaissance_2",
+    "--bench-out=parity/batch_results/g55_wvw_purge_the_foe_vs_reconnaissance_2_5055.result.json"
+   ]
+  },
+  {
+   "file": "g56_ovw_take_and_hold_mirror_3_5056.json.gz",
+   "id": "g56_ovw_take_and_hold_mirror_3_5056",
+   "committed": true,
+   "bytes": 884756,
+   "sha256": "04b2bcf5c219aec97bcdd180ccce0023f4c6a81f6cd28b2c0ee81ff48aafb747",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 876,
+   "status": "completed",
+   "pairing": "orks_vs_sw",
+   "layout": "take_and_hold_mirror_3",
+   "deployment": "search_and_destroy",
+   "vp": [
+    48,
+    83
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=orks_sw_2000_predeploy",
+    "--bench-seed=5056",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=take_and_hold,take_and_hold",
+    "--bench-layout=take_and_hold_mirror_3",
+    "--bench-out=parity/batch_results/g56_ovw_take_and_hold_mirror_3_5056.result.json"
+   ]
+  },
+  {
+   "file": "g57_cvm_take_and_hold_vs_purge_the_foe_1_5057.json.gz",
+   "id": "g57_cvm_take_and_hold_vs_purge_the_foe_1_5057",
+   "committed": true,
+   "bytes": 998890,
+   "sha256": "5f054d52760e0b2cd52fd4c081373be507f4c4e6959e2a9f1be8182f25a0890c",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 931,
+   "status": "completed",
+   "pairing": "custodes_vs_sm",
+   "layout": "take_and_hold_vs_purge_the_foe_1",
+   "deployment": "sweeping_engagement",
+   "vp": [
+    67,
+    81
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=custodes_sm_2000_predeploy",
+    "--bench-seed=5057",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=purge_the_foe,take_and_hold",
+    "--bench-layout=take_and_hold_vs_purge_the_foe_1",
+    "--bench-out=parity/batch_results/g57_cvm_take_and_hold_vs_purge_the_foe_1_5057.result.json"
+   ]
+  },
+  {
+   "file": "g58_mvw_disruption_vs_priority_assets_2_5058.json.gz",
+   "id": "g58_mvw_disruption_vs_priority_assets_2_5058",
+   "committed": true,
+   "bytes": 1308590,
+   "sha256": "eef7052ef2ff3f9731aa7968732f5917afdcced26cac1bb15dcab5ef9c0455a6",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 1201,
+   "status": "completed",
+   "pairing": "sm_vs_sw",
+   "layout": "disruption_vs_priority_assets_2",
+   "deployment": "tipping_point",
+   "vp": [
+    52,
+    65
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sm_sw_2000_predeploy",
+    "--bench-seed=5058",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=disruption,priority_assets",
+    "--bench-layout=disruption_vs_priority_assets_2",
+    "--bench-out=parity/batch_results/g58_mvw_disruption_vs_priority_assets_2_5058.result.json"
+   ]
+  },
+  {
+   "file": "g59_wvm_disruption_vs_reconnaissance_3_5059.json.gz",
+   "id": "g59_wvm_disruption_vs_reconnaissance_3_5059",
+   "committed": true,
+   "bytes": 1162394,
+   "sha256": "b9f7bd684254e587a0707ca28117cc7874bf6e0f00e311ba0e2cfd8cf4bbb6de",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 1020,
+   "status": "completed",
+   "pairing": "sw_vs_sm",
+   "layout": "disruption_vs_reconnaissance_3",
+   "deployment": "search_and_destroy",
+   "vp": [
+    59,
+    66
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sw_sm_2000_predeploy",
+    "--bench-seed=5059",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=reconnaissance,disruption",
+    "--bench-layout=disruption_vs_reconnaissance_3",
+    "--bench-out=parity/batch_results/g59_wvm_disruption_vs_reconnaissance_3_5059.result.json"
+   ]
+  },
+  {
+   "file": "g60_mvo_purge_the_foe_vs_priority_assets_1_5060.json.gz",
+   "id": "g60_mvo_purge_the_foe_vs_priority_assets_1_5060",
+   "committed": true,
+   "bytes": 1041006,
+   "sha256": "28f0b5654c4f99dbbe45cb3876a63f960f917af9e0b4cd5c7481d67cf7437f52",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 868,
+   "status": "completed",
+   "pairing": "sm_vs_orks",
+   "layout": "purge_the_foe_vs_priority_assets_1",
+   "deployment": "dawn_of_war",
+   "vp": [
+    60,
+    65
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sm_orks_2000_predeploy",
+    "--bench-seed=5060",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=purge_the_foe,priority_assets",
+    "--bench-layout=purge_the_foe_vs_priority_assets_1",
+    "--bench-out=parity/batch_results/g60_mvo_purge_the_foe_vs_priority_assets_1_5060.result.json"
+   ]
+  },
+  {
+   "file": "g61_wvc_purge_the_foe_vs_reconnaissance_2_5061.json.gz",
+   "id": "g61_wvc_purge_the_foe_vs_reconnaissance_2_5061",
+   "committed": true,
+   "bytes": 698791,
+   "sha256": "38462a53e8ccfcb72b537e08d5bdab29cd43c9068d6b91159b30c5a62fe346fd",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 727,
+   "status": "completed",
+   "pairing": "sw_vs_custodes",
+   "layout": "purge_the_foe_vs_reconnaissance_2",
+   "deployment": "dawn_of_war",
+   "vp": [
+    68,
+    62
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=sw_custodes_2000_predeploy",
+    "--bench-seed=5061",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=reconnaissance,purge_the_foe",
+    "--bench-layout=purge_the_foe_vs_reconnaissance_2",
+    "--bench-out=parity/batch_results/g61_wvc_purge_the_foe_vs_reconnaissance_2_5061.result.json"
+   ]
+  },
+  {
+   "file": "g62_mvm_take_and_hold_mirror_3_5062.json.gz",
+   "id": "g62_mvm_take_and_hold_mirror_3_5062",
+   "committed": true,
+   "bytes": 1164193,
+   "sha256": "49cf057d14d0211ed259c1acc7aa0a5342313a068f6add0bb5a840d868da3d48",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 1163,
+   "status": "completed",
+   "pairing": "sm_vs_sm",
+   "layout": "take_and_hold_mirror_3",
+   "deployment": "search_and_destroy",
+   "vp": [
+    56,
+    90
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=mirror_sm_2000_predeploy",
+    "--bench-seed=5062",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=take_and_hold,take_and_hold",
+    "--bench-layout=take_and_hold_mirror_3",
+    "--bench-out=parity/batch_results/g62_mvm_take_and_hold_mirror_3_5062.result.json"
+   ]
+  },
+  {
+   "file": "g63_wvw_take_and_hold_vs_purge_the_foe_1_5063.json.gz",
+   "id": "g63_wvw_take_and_hold_vs_purge_the_foe_1_5063",
+   "committed": true,
+   "bytes": 850997,
+   "sha256": "f1cc97308bfda7f0fbaf94f76dc715e7606a93db04a75e354e492cbb7a5ebff1",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 1014,
+   "status": "completed",
+   "pairing": "sw_vs_sw",
+   "layout": "take_and_hold_vs_purge_the_foe_1",
+   "deployment": "sweeping_engagement",
+   "vp": [
+    36,
+    82
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=mirror_sw_2000_predeploy",
+    "--bench-seed=5063",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=purge_the_foe,take_and_hold",
+    "--bench-layout=take_and_hold_vs_purge_the_foe_1",
+    "--bench-out=parity/batch_results/g63_wvw_take_and_hold_vs_purge_the_foe_1_5063.result.json"
+   ]
+  },
+  {
+   "file": "g64_ovw_disruption_vs_disruption_2_5064.json.gz",
+   "id": "g64_ovw_disruption_vs_disruption_2_5064",
+   "committed": true,
+   "bytes": 883443,
+   "sha256": "956316af7f6c68045a03229347562c704aaacbf67e5e2624a0298d16bd5cce28",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 858,
+   "status": "completed",
+   "pairing": "orks_vs_sw",
+   "layout": "disruption_vs_disruption_2",
+   "deployment": "tipping_point",
+   "vp": [
+    46,
+    83
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=orks_sw_2000_predeploy",
+    "--bench-seed=5064",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=disruption,disruption",
+    "--bench-layout=disruption_vs_disruption_2",
+    "--bench-out=parity/batch_results/g64_ovw_disruption_vs_disruption_2_5064.result.json"
+   ]
+  },
+  {
+   "file": "g65_cvm_disruption_vs_purge_the_foe_3_5065.json.gz",
+   "id": "g65_cvm_disruption_vs_purge_the_foe_3_5065",
+   "committed": true,
+   "bytes": 855103,
+   "sha256": "7cd4c4006e38255d76b08da0cc647af211b7812972a1d8a8bee7cd202c73bdba",
+   "git_commit": "cd699fc44c05d5d03d0ddb622e30eb3ce2ec84b0",
+   "exporter_version": "2.1.0",
+   "actions": 789,
+   "status": "completed",
+   "pairing": "custodes_vs_sm",
+   "layout": "disruption_vs_purge_the_foe_3",
+   "deployment": "sweeping_engagement",
+   "vp": [
+    62,
+    68
+   ],
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=custodes_sm_2000_predeploy",
+    "--bench-seed=5065",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=purge_the_foe,disruption",
+    "--bench-layout=disruption_vs_purge_the_foe_3",
+    "--bench-out=parity/batch_results/g65_cvm_disruption_vs_purge_the_foe_3_5065.result.json"
+   ]
+  }
+ ]
+}
