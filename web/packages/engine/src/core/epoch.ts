@@ -95,6 +95,17 @@ export function isTrackedState(state: unknown): state is object {
 }
 
 /**
+ * Whether the pipeline has run on this state, running now or not: for caches keyed on CONTENT
+ * (terrain array identity + terrainVersion, model geometry in the key), never on the epoch. They
+ * stay exact through the pipeline's direct writes, which never change terrain in place (terrain
+ * is only ever replaced as a whole array; the epoch audit's terrain snapshots check it). Epoch-keyed
+ * caches use isTrackedState.
+ */
+export function isContentTracked(state: unknown): state is object {
+  return state !== null && typeof state === 'object' && tracked.has(state);
+}
+
+/**
  * Test-only observer (core/epoch-audit.ts): `read` at every cache lookup on a tracked state
  * (isTrackedState answering true), `boundary` just before the epoch moves on (a bump, a
  * pipeline entry). null in normal runs: one variable read per call.
