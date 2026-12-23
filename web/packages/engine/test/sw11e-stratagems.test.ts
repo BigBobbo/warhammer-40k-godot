@@ -37,6 +37,7 @@ import { swCodexMovement } from '../src/codex/space_wolves/codex-movement.ts';
 import { swCodexCommand } from '../src/codex/space_wolves/codex-command.ts';
 import { doctrineActiveId, groupDistanceInches, groupEdgeDistanceInches, groupPoints } from '../src/codex/astartes/common.ts';
 import { Tx } from '../src/core/tx.ts';
+import { withGameLogSink } from '../src/core/game-log.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { createAttackEnv } from '../src/attack/env.ts';
 import { resolveMeleeAttacks } from '../src/attack/melee.ts';
@@ -668,4 +669,51 @@ test('I. AI scores: Logan engaged takes a fight buff; HEROIC RESOLVE scored; WOL
   const im = getStratagem(ctx, S, sid(2, CSV_IMPET));
   const d = groupDistanceInches(S, 'U_WULFEN_A', 'U_GRETCHIN_C');
   assert.ok(SW.SW_DISPATCHER.aiScore(E(), im, 2, 'U_WULFEN_A', 'enemy_has_shot', { attacker_unit_id: 'U_GRETCHIN_C', targeted_unit_ids: ['U_WULFEN_A'] }) > 0, `AI IMPETUOSITY scores the Wulfen (${d.toFixed(2)}" from the Gretchin)`);
+});
+
+// ---------------------------------------------------------------------------
+// J. Game Log: each SWCodexCombat / SWCodexMovement / SWCodexCommand site writes ONE player-facing
+// line (GameEventLog.add_player_entry -> a game_log event) and its logger line stays byte-identical.
+// ---------------------------------------------------------------------------
+
+test('J. Game Log: one game_log event per SW stratagem site, logger lines byte-identical', () => {
+  const site = (player: number, id: string, target: string, c: Obj, prefix: string, name: string): void => {
+    const tx = new Tx(S);
+    const before = logger.lines.length;
+    const u = withGameLogSink(tx, () => useStratagem(ctx, S, tx, player, id, target, c) as Obj);
+    assert.ok(u.success, `${name} succeeds: ${u.error ?? ''}`);
+    const evs = tx.events.filter((e) => e.type === 'game_log' && String((e as Obj).text).startsWith(`${name}:`)) as Obj[];
+    assert.equal(evs.length, 1, `${name}: exactly one game_log event: ${JSON.stringify(tx.events)}`);
+    assert.equal(evs[0].player, player, `${name}: the game_log event names player ${player}`);
+    const lines = logger.lines.slice(before).filter((l) => l.includes(`${prefix}: ${name}:`));
+    assert.deepEqual(lines.map((l) => l.slice(l.indexOf(`${prefix}: `))), [`${prefix}: ${String(evs[0].text)}`], `${name}: one byte-identical "${prefix}: <text>" logger line`);
+  };
+  // SWCodexCommand: GRIMNAR'S COMMAND / BIRTH OF A SAGA (P1, Command phase).
+  stage(ACTIVE);
+  phase(PHASE_COMMAND);
+  const cw = { window_id: 'command_phase_main', phase: 'command' };
+  site(1, sid(1, CSV_GRIMNAR), 'U_GREY_HUNTERS_B', { ...cw, variant_id: 'assault' }, 'SWCodexCommand', "GRIMNAR'S COMMAND");
+  stage(ACTIVE);
+  phase(PHASE_COMMAND);
+  site(1, sid(1, CSV_BIRTH), 'U_GREY_HUNTERS_B', cw, 'SWCodexCommand', 'BIRTH OF A SAGA');
+  // SWCodexCombat: HEROIC RESOLVE (P1, Fight phase).
+  stage(ACTIVE);
+  phase(PHASE_FIGHT);
+  site(1, sid(1, CSV_HEROIC), 'U_LOGAN_GRIMNAR_A', { phase: 'fight', window_id: 'enemy_targets_unit_fight', attacker_unit_id: 'U_WARBOSS_A', target_unit_ids: ['U_LOGAN_GRIMNAR_A'] }, 'SWCodexCombat', 'HEROIC RESOLVE');
+  // SWCodexMovement: IMPETUOSITY / BATTLE INSTINCTS (P2, the opponent's Shooting phase), FENRISIAN FEROCITY (P1, Movement).
+  stage(REACTIVE);
+  phase(PHASE_SHOOTING);
+  site(2, sid(2, CSV_IMPET), 'U_WULFEN_A', { phase: 'shooting', attacker_unit_id: 'U_GRETCHIN_C', window_id: 'enemy_has_shot', targeted_unit_ids: ['U_WULFEN_A'], hit_unit_ids: ['U_WULFEN_A'] }, 'SWCodexMovement', 'IMPETUOSITY');
+  stage(REACTIVE);
+  phase(PHASE_SHOOTING);
+  site(2, sid(2, CSV_INSTINCTS), 'U_GREY_HUNTERS_B', { phase: 'shooting', attacker_unit_id: 'U_FLASH_GITZ_A', window_id: 'enemy_has_shot', targeted_unit_ids: ['U_GREY_HUNTERS_B'] }, 'SWCodexMovement', 'BATTLE INSTINCTS');
+  stage(ACTIVE);
+  phase(PHASE_MOVEMENT);
+  site(1, sid(1, CSV_FEROCITY), 'U_THUNDERWOLF_CAVALRY_B', { window_id: 'unit_selected_to_move', phase: 'movement', unit_id: 'U_THUNDERWOLF_CAVALRY_B', move_type: 'normal' }, 'SWCodexMovement', 'FENRISIAN FEROCITY');
+  // Outside a pipeline run: the logger line only, no event anywhere.
+  stage(ACTIVE);
+  phase(PHASE_MOVEMENT);
+  const tx = new Tx(S);
+  assert.ok((useStratagem(ctx, S, tx, 1, sid(1, CSV_FEROCITY), 'U_THUNDERWOLF_CAVALRY_B', { window_id: 'unit_selected_to_move', phase: 'movement', unit_id: 'U_THUNDERWOLF_CAVALRY_B', move_type: 'normal' }) as Obj).success);
+  assert.equal(tx.events.filter((e) => e.type === 'game_log').length, 0, 'no sink, no game_log event');
 });

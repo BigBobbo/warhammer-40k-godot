@@ -6,6 +6,7 @@ import { availableActionsFor, liveSessionFromBundle, resolveAnchor } from '../sr
 import type { LiveSession } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { attachForScenario } from '../src/scenario.ts';
+import { fightResolving } from '../src/interact.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
 import type { Dict } from '../src/flows.ts';
@@ -129,8 +130,13 @@ test('FIGHT: pile in (drag) -> select fighter -> assign attacks (engine weapon i
   assert.ok(weapons.length > 0);
   const w = weapons.find((x) => s.validate({ type: 'ASSIGN_ATTACKS', unit_id: fighter, target_id: target, weapon_id: x.id }).valid);
   assert.ok(w, `a valid melee weapon among ${weapons.map((x) => x.id).join()}`);
+  assert.equal(fightResolving(s.state), false, 'assigning: the assignment UI is up');
   run(s, { type: 'ASSIGN_ATTACKS', unit_id: fighter, target_id: target, weapon_id: w!.id });
   run(s, { type: 'CONFIRM_AND_RESOLVE_ATTACKS' });
+  // Z4-10: confirmed, the engine (as Godot's get_available_actions) still lists ASSIGN_ATTACKS_UI, but the board shows
+  // no assignment UI (#weapons / the dialog) while the attacks resolve
+  assert.ok(avail(s).some((a) => a.type === 'ASSIGN_ATTACKS_UI'), 'the engine still lists ASSIGN_ATTACKS_UI');
+  assert.equal(fightResolving(s.state), true, 'resolving: no assignment UI');
   let rows = 0;
   for (let i = 0; i < 12; i++) {
     const next = avail(s).map(F.asDispatchable).find((a) => a && /^(ROLL_DICE|CONTINUE_TO_WOUNDS|CONTINUE_TO_SAVES|ALLOCATE_SAVES)$/.test(a.type));

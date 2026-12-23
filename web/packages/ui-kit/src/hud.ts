@@ -7,9 +7,10 @@
 // prompt docks at the bottom over the sheet. One update(model) re-renders all.
 
 import { mountDiceLog, mountGameLog } from './log.ts';
+import type { Action } from '@w40k/engine/core';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
-import { mountPrompt } from './prompt.ts';
+import { mountPrompt, pendingRequests, shownTo } from './prompt.ts';
 import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
@@ -47,7 +48,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -78,17 +79,33 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   const barEvents: UiEvents = {
     ...events,
     onAction(a) {
-      const ask = opts.confirmEndPhase !== false && /^END_/.test(String(a.type)) ? endPhaseRequest(current.ctx, current.state, a) : null;
+      const ask = opts.confirmEndPhase !== false && /^END_/.test(String(a.type)) ? endPhaseRequest(current.ctx, current.state, a, { stagedChargeMove: opts.stagedChargeMove?.() ?? null }) : null;
       if (ask !== null) hud.prompt(ask);
       else events.onAction?.(a);
     },
   };
-  // Prompt answers: a host-side cancel (__UI_CANCEL__) just closes the prompt.
+  // Prompt answers: a host-side cancel (__UI_CANCEL__) closes the prompt; a prompt raised from the state (the
+  // drawn-missions review's Continue) stays dismissed until its key changes.
+  const dismissed = new Set<string>();
+  let remounting = false;
+  // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
+  const skip = new Set<string>(opts.skipDialogs ?? []);
+  const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null;
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
-      if (a.type === '__UI_CANCEL__') hud.prompt(null);
-      else events.onAction?.(a);
+      if (a.type === '__UI_CANCEL__') {
+        const key = panels.prompt.request()?.key;
+        if (key !== undefined) dismissed.add(key);
+        hud.prompt(null);
+      } else events.onAction?.(a);
+    },
+    // Examine Board: the HUD root carries uk-examining while the player looks (the host's board can key off it).
+    // The prompt is re-mounted on every update: that is not the player leaving the look (hud.prompt carries it over).
+    onExamine(on, decision) {
+      if (remounting) return;
+      root.classList.toggle('uk-examining', on);
+      events.onExamine?.(on, decision);
     },
   };
   // The army strip lives in the left column on desktop and in the sheet on
@@ -101,7 +118,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 ? pickPrompt(model) : undefined),
   };
   let promptReq: DecisionRequest | null | undefined;
   const sheetArmy = q('.uk-hud-army-sheet');
@@ -133,8 +150,17 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     },
     prompt(req) {
       promptReq = req;
+      const was = panels.prompt.examineKey();
+      remounting = true;
       panels.prompt.destroy();
-      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, req ?? undefined);
+      const pick = req ?? pickPrompt(current);
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was });
+      remounting = false;
+      // A new request ends the look (Godot: stop_examining on every resolution path).
+      if (was !== null && !panels.prompt.examining()) {
+        root.classList.remove('uk-examining');
+        events.onExamine?.(false, null);
+      }
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },
     setDraft: (d) => panels.prompt.setDraft(d),

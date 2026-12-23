@@ -6,17 +6,24 @@
 // Adeptus Custodes; `game: 'g28'`) and Sweeping Advance (g68) for scripts/e2e-codex.ts, and the Space Marines ones of
 // test/codex-astartes-scenarios.ts (g25 + the sm11e_m4c_formations save) for scripts/e2e-astartes.ts.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
 import { bastionScenario, codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
-import { engineContextFor } from '@w40k/engine/replay';
+import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
+import { Phase, parseGodotJson } from '@w40k/engine/state';
 import { pendingRequests } from '../src/prompt.ts';
 import { loadSource } from '../test/fixture.ts';
 
+// A loosely typed Godot dict (the golden's JSON).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Rec = any;
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
 const { scenarios: list } = scenarios();
@@ -65,6 +72,89 @@ const out = [
   ((): Record<string, unknown> => {
     const s = sweepingAdvanceScenario().scenario;
     return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
+  // A reload during the Waaagh! free advance re-roll (g03, human seat): the state right after BEGIN_ADVANCE paused
+  // (phase_state.movement._awaiting_reroll_decision), as a client gets it back from the room; the prompt comes from the state.
+  ((): Record<string, unknown> => {
+    const source = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay/g03_cvo_disruption_vs_purge_the_foe_2_4003.json.gz', import.meta.url)));
+    const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const caps = new Map<number, unknown>();
+    replaySegments(source, Phase.MOVEMENT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st)) });
+    for (const [k, s0] of [...caps].sort((x, y) => x[0] - y[0])) {
+      const a = source.steps[k + 1]?.action;
+      if (a?.type !== 'BEGIN_ADVANCE') continue;
+      const st = cloneValue(s0) as { phase_state: { movement: { _reroll_pending_data?: { free_ability?: string } } }; meta: { active_player: number } };
+      if (!dispatch(hum, st as never, a).success || st.phase_state.movement._reroll_pending_data?.free_ability !== 'Waaagh!') continue;
+      return { id: 'advance_reroll', title: 'Movement — reload during the Waaagh! free advance re-roll (g03)', step: k + 1, viewer: Number(st.meta.active_player), selectedUnitId: String(a.actor_unit_id), state: st, log: [], game: 'g03' };
+    }
+    throw new Error('g03: no BEGIN_ADVANCE paused on the Waaagh! free re-roll');
+  })(),
+  // READIED BRAWLERS (Orks 11e): Godot's own MovementPhase pause on ork11e_orks_active (Z1's golden, human case): the
+  // board before the follow-up, the Movement members the engine enters with, Godot's pause members on top.
+  ((): Record<string, unknown> => {
+    const g = parseGodotJson(gunzipSync(readFileSync(fileURLToPath(new URL('../../engine/test/fixtures/godot-readied-brawlers.json.gz', import.meta.url)))).toString('utf8')) as { cases: Array<Record<string, Rec>> };
+    const c = g.cases.find((x) => x.kind === 'human')!;
+    const s = cloneValue(c.state) as Rec;
+    s.meta.phase = Phase.MOVEMENT;
+    const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const entered = cloneValue(s) as Rec;
+    startPhase(hum, entered as never);
+    s.phase_state = { base: { _window_followup_pending: c.members._window_followup_pending }, movement: { ...entered.phase_state.movement, _ork11e_assault_disembark: cloneValue(c.members._ork11e_assault_disembark) } };
+    return { id: 'readied_brawlers', title: 'Movement — READIED BRAWLERS assault disembark (Godot pause, ork11e_orks_active)', step: 0, viewer: Number(c.player), selectedUnitId: null, state: s, log: [], game: 'ork11e_orks_active' };
+  })(),
+  // Z4-2: Godot's AI shoots at a human Custodes defender (g68 step 167); the defender's seat gets only the state
+  // (hot-seat handoff) — the reactive StratagemDialog with IN AURAMITE CLAD comes from the pending decision.
+  ((): Record<string, unknown> => {
+    const g68 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz', import.meta.url)));
+    const k = 167;
+    const a = g68.steps[k].action!;
+    const def = Number(a.player) === 1 ? 2 : 1;
+    const g = cloneValue(g68.initialState) as Rec;
+    for (let i = 0; i < k; i++) {
+      for (const b of g68.steps[i].batches ?? []) applyStateChanges(g, b.changes);
+      if (g68.steps[i].residual?.length) applyStrictOps(g, g68.steps[i].residual!);
+    }
+    const ctx = engineContextFor(g68, { seats: { isAi: (p: number) => p !== def, networked: false }, seeds: new SeedSource({ testModeSeed: g68.rng?.testModeSeed, counter: g68.steps[k - 1].rngCounterAfter ?? 0 }) });
+    if (!dispatch(ctx, g, a).success || g.phase_state?.shooting?.awaiting_reactive_stratagem !== true) throw new Error('g68 step 167: no reactive pause');
+    return { id: 'reactive_custodes', title: "Shooting — the Custodes defender's reactive stratagem after a hot-seat handoff (g68)", step: k, viewer: def, selectedUnitId: null, state: g, log: [], game: 'g68' };
+  })(),
+  // Rapid Ingress (g25): P1 ends its Movement phase; MovementPhase waits on Player 2 (human) — the RapidIngressDialog
+  // on P2's seat comes from the pending state (Z1's hot-seat deadlock).
+  ((): Record<string, unknown> => {
+    const g25 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.json.gz', import.meta.url)));
+    const k = g25.steps.findIndex((st) => st.action?.type === 'USE_RAPID_INGRESS');
+    const reacting = Number(g25.steps[k].action!.player);
+    const s = cloneValue(g25.initialState) as Rec;
+    for (let i = 0; i < k - 1; i++) {
+      for (const b of g25.steps[i].batches ?? []) applyStateChanges(s, b.changes);
+      if (g25.steps[i].residual?.length) applyStrictOps(s, g25.steps[i].residual!);
+    }
+    const hum = engineContextFor(g25, { windowDecider: null, seats: { isAi: (p: number) => p !== reacting, networked: false } });
+    if (!dispatch(hum, s, g25.steps[k - 1].action!).success || s.phase_state?.movement?._awaiting_rapid_ingress !== true) throw new Error('g25: no Rapid Ingress pause');
+    return { id: 'rapid_ingress', title: "Movement — the opponent's Rapid Ingress at the end of P1's Movement phase (g25)", step: k - 1, viewer: reacting, selectedUnitId: null, state: s, log: [], game: 'g25' };
+  })(),
+  // Z4-12: a cf_g01 fight with human seats — FightPhase waits on the DEFENDER's melee saves; their seat gets the
+  // Roll saves prompt from the state (hot-seat handoff).
+  ((): Record<string, unknown> => {
+    const source = loadSource();
+    const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const caps = new Map<number, Rec>();
+    replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st)) });
+    const fight = hum.registry.get(Phase.FIGHT) as unknown as { availableActions(c: typeof hum, st: Rec): Rec[] };
+    for (let k = 1; k < source.steps.length; k++) {
+      const rec = source.steps[k].action;
+      if (rec?.type !== 'ROLL_DICE' || !caps.has(k - 1)) continue;
+      const s = cloneValue(caps.get(k - 1)) as Rec;
+      if (!dispatch(hum, s, rec).success) continue;
+      for (let g = 0; g < 10 && s.phase_state.fight.awaiting_melee_saves !== true; g++) {
+        const next = fight.availableActions(hum, s).find((a) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'].includes(String(a.type)));
+        if (next === undefined || !dispatch(hum, s, { ...next, player: Number(next.player ?? rec.player) } as never).success) break;
+      }
+      if (s.phase_state.fight.awaiting_melee_saves !== true) continue;
+      const target = String(s.phase_state.fight.pending_melee_save_data[0].target_unit_id);
+      return { id: 'melee_saves', title: "Fight — the defender's melee saves after a hot-seat handoff (cf_g01)", step: k, viewer: Number(s.units[target].owner), selectedUnitId: null, state: s, log: [] };
+    }
+    throw new Error('cf_g01: no melee saves pause');
   })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
