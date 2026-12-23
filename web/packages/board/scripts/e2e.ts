@@ -1423,6 +1423,28 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     } else check(false, 'ka\'tah: no CONSERVAI card for U_CUSTODIAN_GUARD_B after End Command Phase');
   }
 
+  // Game over (Main._show_game_over_dialog / GameOverDialog; Z4's repro): the 5th round's last Scoring phase ends the
+  // game, and the panel shows the winner, the reason and the final score instead of the raw actions the phase still
+  // lists (END_SCORING / DISCARD_SECONDARY). TEST SETUP: the save put at battle round 5, Player 2's Scoring phase, Player 1 on 42 VP.
+  {
+    await page.goto(`${url}?save=cus11e_c3_custodes_active&phase=11&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui } = (window as any).__board; ui.session.state.meta.battle_round = 5; ui.session.state.meta.active_player = 2; ui.session.state.players['1'].vp = 42; ui.session.state.players['1'].primary_vp = 30; ui.session.state.players['1'].secondary_vp = 12; ui.render(); });
+    const end = page.locator('#panel button[data-action-type="END_SCORING"]');
+    check((await end.count()) > 0 && !(await has('#game-over')), 'game over: before, End Scoring is offered and no game-over block');
+    await end.first().click();
+    await page.waitForSelector('#game-over', { timeout: 10000 }).catch(() => {});
+    const g = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const go = document.querySelector('#game-over');
+      return { ended: st.meta.game_ended === true, winner: Number(st.meta.winner ?? 0), shown: !!go, dataWinner: Number(go?.getAttribute('data-winner') ?? -1), title: go?.querySelector('.game-over-title')?.textContent ?? '', reason: go?.querySelector('.game-over-reason')?.textContent ?? '', vp: [...document.querySelectorAll('#game-over .game-over-vp')].map((e) => e.textContent), rounds: go?.querySelector('.game-over-rounds')?.textContent ?? '', buttons: [...document.querySelectorAll('#panel button[data-ui="act"]')].map((b) => b.getAttribute('data-action-type')), phaseActions: !!document.querySelector('#phase-actions') };
+    });
+    check(g.ended && g.shown && g.winner === 1 && g.dataWinner === 1 && g.title === 'Adeptus Custodes Wins!', `game over: the game ended (winner ${g.winner}) and the game-over block shows "${g.title}"`);
+    check(g.vp[0] === 'Adeptus Custodes: 42 VP  (Primary 30 + Secondary 12)' && g.reason === 'All 5 battle rounds completed' && g.vp.length === 2 && g.rounds === 'Battle Rounds: 5 / 5', `game over: GameOverDialog's lines (${g.reason}; ${g.vp.join(' | ')}; ${g.rounds})`);
+    check(g.buttons.length === 0 && !g.phaseActions, `game over: no raw actions left in the panel (${g.buttons.join(',') || 'none'})`);
+    await page.screenshot({ path: join(out, `board-p7-game-over${SFX}.png`), fullPage: true });
+  }
+
   // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
   // opens the card with what the AI would do and draws it on the board (SUGGESTED ring, a dashed path + ghost per planned
   // model) without dispatching anything; Esc closes card and overlay; the K key opens it again; Accept carries the move

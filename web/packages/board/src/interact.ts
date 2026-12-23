@@ -31,7 +31,7 @@ import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
-import { scoreHtml, scoreView } from './hud.ts';
+import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
@@ -674,6 +674,8 @@ export class BoardUI {
   available(): AvailableActions {
     if (this.#av) return this.#av;
     const av = availableActionsFor(this.session.ctx, this.state);
+    // the game is over: Main's exclusive GameOverDialog takes every input (the phase still lists END_SCORING / DISCARD)
+    if (gameOverView(this.state)) return (this.#av = { ...av, actions: [] });
     let actions = F.seatActions(this.state, av.actions, this.session.seat);
     // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
     if (F.reactivePending(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
@@ -3119,6 +3121,9 @@ export class BoardUI {
     this.#buttons = [];
     const out: string[] = [];
     if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
+    // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
+    const over = gameOverView(st, s.seat || 0);
+    if (over) out.push(gameOverHtml(over));
     out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);

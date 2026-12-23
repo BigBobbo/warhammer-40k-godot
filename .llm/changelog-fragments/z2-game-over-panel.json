@@ -1,0 +1,7 @@
+{
+  "summary": "The web board shows a game-over result instead of leftover actions",
+  "changes": [
+    "When the fifth battle round ends, the side panel shows the winner (or DRAW), the reason, the final score with primary and secondary VP, and the rounds played",
+    "No actions (End Scoring, Discard Secondary) are offered after the game is over"
+  ]
+}
