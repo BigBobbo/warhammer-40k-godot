@@ -100,6 +100,18 @@ func _members(phase) -> Dictionary:
 	return {"_ork11e_assault_disembark": phase._ork11e_assault_disembark.duplicate(true), "_window_followup_pending": phase._window_followup_pending}
 
 ## A unit's models in a row from (x, y) inches, `gap` inches apart (the GUT test's _place_row).
+## MovementPhase.get_pending_stratagem_window_decider (:5910) and allows_cross_turn_action (:5929) for
+## each seat over a fixed probe set (the follow-up's own actions, an unrelated move, Rapid Ingress,
+## END_MOVEMENT) on `uid`: the seat the room / AI wait on and who may act out of turn (Z4-3).
+const DECIDER_PROBES := ["CONFIRM_UNIT_MOVE", "STAGE_MODEL_MOVE", "BEGIN_NORMAL_MOVE", "CONFIRM_DISEMBARK", "SKIP_ASSAULT_DISEMBARK",
+	"APPLY_SAVES", "USE_RAPID_INGRESS", "END_MOVEMENT"]
+func _decider(phase, uid: String) -> Dictionary:
+	var cross := {}
+	for t in DECIDER_PROBES:
+		for p in [1, 2]:
+			cross["%s:%d" % [t, p]] = bool(phase.allows_cross_turn_action({"type": t, "actor_unit_id": uid, "player": p}))
+	return {"decider": int(phase.get_pending_stratagem_window_decider()), "cross_turn": cross}
+
 func _place_row(uid: String, x: float, y: float, gap: float) -> void:
 	var u: Dictionary = _gs.state.units[uid]
 	var i := 0
@@ -144,6 +156,7 @@ func _case(kind: String, base: Dictionary, embark: Array, place: Dictionary) -> 
 	rec["sync_diffs"] = phase._window_sync_diffs.duplicate(true)
 	rec["log"] = phase.phase_log_messages.duplicate(true) if "phase_log_messages" in phase else []
 	rec["members"] = _members(phase)
+	rec["decider"] = _decider(phase, str(embark[0]) if not embark.is_empty() else "")
 	rec["units"] = _units_view()
 	if kind == "human" and rec.paused:
 		rec["human"] = _human_steps(phase)
@@ -184,6 +197,7 @@ func _human_steps(phase) -> Dictionary:
 	out["confirm_changes"] = conf.get("changes", []).duplicate(true)
 	root.get_node("PhaseManager").apply_state_changes(conf.get("changes", []))
 	out["members_after_confirm"] = _members(phase)
+	out["decider_after_confirm"] = _decider(phase, "U_TANKBUSTAS_A")
 	out["units_after_confirm"] = _units_view()
 	var skip_action := {"type": "SKIP_ASSAULT_DISEMBARK", "actor_unit_id": "U_TANKBUSTAS_A", "payload": {"unit_id": "U_TANKBUSTAS_A"}}
 	out["skip_validate"] = phase._validate_skip_assault_disembark(skip_action)
@@ -192,5 +206,6 @@ func _human_steps(phase) -> Dictionary:
 	out["skip_changes"] = skip.get("changes", []).duplicate(true)
 	root.get_node("PhaseManager").apply_state_changes(skip.get("changes", []))
 	out["members_after_skip"] = _members(phase)
+	out["decider_after_skip"] = _decider(phase, "U_TANKBUSTAS_A")
 	out["units_after_skip"] = _units_view()
 	return out
