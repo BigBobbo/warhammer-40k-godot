@@ -56,6 +56,11 @@ export function stratagemListView(model: UiModel, opts: { player?: number } = {}
     const owner = getStratagemOwner(state, id);
     if (owner !== 0 && owner !== player) continue;
     if (owner === 0 && isFactionStratagem(id)) continue;
+    // A row this edition has retired (edition_max < ctx.edition: the 10e core set at 11e, kept in the
+    // registry so StratagemManager._resolve_core_id can map old ids) is never usable. Godot's panel
+    // still lists it greyed out next to its 11e replacement (StratagemPanel.gd:93-127), which reads as
+    // a duplicate; ui-kit leaves it out (deliberate UI difference).
+    if (s.edition_max !== undefined && Number(ctx.edition ?? 11) > Number(s.edition_max)) continue;
     const target = needsTarget(s) && selOk ? sel : '';
     let v: { can_use: boolean; reason?: string } = { can_use: false, reason: '' };
     try {

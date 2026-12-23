@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { canUseStratagem, getAllWindowOffers, registry } from '../src/stratagems/index.ts';
-import { registerOrkStratagems, ORK_CODEX_DISPATCHER } from '../src/codex/orks/stratagems/index.ts';
+import { registerOrkStratagems, ORK_CODEX_DISPATCHER, ORK_STRATAGEM_GROUPS } from '../src/codex/orks/stratagems/index.ts';
 import { DATA, factCtx, factHooks, findFixture, readFixture, statesAt } from './support/stratagem-goldens.ts';
 import type { Facts, Obj } from './support/stratagem-goldens.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
@@ -82,4 +82,15 @@ test('ork codex rows through the stratagem framework: Ork rows were compared', (
   assert.ok(TOTALS.validated > 1000, `${TOTALS.validated} Ork codex validations`);
   assert.ok(TOTALS.offers > 0, `${TOTALS.offers} Ork codex offers`);
   console.log(`ork codex rows compared: ${TOTALS.validated} can_use_stratagem, ${TOTALS.offers} offers`);
+});
+
+test('every Ork stratagem group declares ported = the rows Godot implements (dispatcher unported-offer guard)', () => {
+  assert.equal(ORK_STRATAGEM_GROUPS.length, 5);
+  for (const g of ORK_STRATAGEM_GROUPS) {
+    assert.ok(g.ported !== undefined, `${g.name} declares ported`);
+    const implemented = g.ids.filter((i) => g.implemented[i] === true);
+    assert.deepEqual([...g.ported!].sort(), [...implemented].sort(), `${g.name}: ported = Godot's IMPLEMENTED rows`);
+  }
+  // 40 rows, all of OrkCodex11e's registry
+  assert.equal(ORK_STRATAGEM_GROUPS.reduce((n, g) => n + g.ported!.length, 0), 40);
 });

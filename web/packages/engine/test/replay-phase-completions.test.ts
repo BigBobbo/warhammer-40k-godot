@@ -58,6 +58,12 @@ function segments(src: ReplaySource, assistUnportedEntry: boolean): SegmentRepor
   return [...replayPhaseSegments(src, SEGMENT_PHASE_ORDER, { beforeAction, assistUnportedEntry }).values()].flat();
 }
 
+/** Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference. */
+const EXPECTED_2_1_BETTER: { [mode: string]: string[] } = {
+  plain: ['SCORING#2', 'SCORING#3', 'SCORING#4', 'SCORING#5', 'SCORING#6'],
+  assisted: ['SCORING#2', 'SCORING#3', 'SCORING#4', 'SCORING#5', 'SCORING#6'],
+};
+
 for (const assist of [false, true]) {
   test(`segment replay${assist ? ' (assisted entries)' : ''}: the 2.1.0 twin infers nothing and gets the 2.0.0 per-phase results`, (t) => {
     const o = segments(OLD, assist);
@@ -78,14 +84,12 @@ for (const assist of [false, true]) {
       better.push(`${nr.phaseName}#${nr.segment}`);
     });
     t.diagnostic(`segments where the 2.0.0 inference was wrong and 2.1.0 gets further: ${better.join(', ') || 'none'}`);
-    // With FIGHT ported (session Y6), each SCORING segment from #2 on is entered by completing
-    // FIGHT with Godot's CONSOLIDATE: 2.0.0 infers END_FIGHT there (FightPhase's consolidation
-    // step is not in the recorded state) and stops on it in FIGHT; 2.1.0 dispatches the recorded
-    // CONSOLIDATE and enters SCORING (that cold CONSOLIDATE is refused for the same missing step,
-    // so the segment then stops at SCORING's entry hash point: the move is in Godot's phase step).
-    const scoring = better.filter((b) => b.startsWith('SCORING#'));
-    assert.ok(scoring.length <= 8, `${scoring.length} SCORING segments differ`);
-    assert.ok(better.length - scoring.length <= 4, `${better.length - scoring.length} other segments differ`);
+    // Exact, named: the segments where the two exporters' replays differ. Today each SCORING
+    // segment from #2 on is entered by completing FIGHT with Godot's CONSOLIDATE: 2.0.0 infers
+    // END_FIGHT there and stops on it in FIGHT; 2.1.0 dispatches the recorded CONSOLIDATE and
+    // enters SCORING. When a phase port changes which segments differ, update this list (and say
+    // why in the commit): a segment that newly differs must still pass the two checks above.
+    assert.deepEqual(better, EXPECTED_2_1_BETTER[assist ? 'assisted' : 'plain'], 'segments where 2.1.0 differs from 2.0.0 (both modes pinned)');
   });
 }
 

@@ -1,0 +1,123 @@
+// Pure models behind the game screen's overlays (rendered by src/ui):
+//   turn-timer HUD  — Godot Main turn timer label from NetworkManager's turn_timer_started /
+//                     _update_timer warnings: who is waited on, seconds left, warning colour.
+//   disconnect      — DisconnectDialog.gd (P2-41): opponent gone -> 60 s reconnection grace,
+//                     then the choices Save / Continue vs AI / Claim victory (auto-claim at 0).
+//   hot-seat handoff — one device, two humans: when the seat the game waits on changes,
+//                     the board is covered until the next player taps "I'm Player N".
+
+/** DisconnectDialog.RECONNECT_GRACE_SECONDS */
+export const RECONNECT_GRACE_S = 60;
+
+export interface TimerMsg {
+  player: number;
+  /** Epoch ms. */
+  deadline: number;
+  warning?: number;
+  autoEnded?: string;
+}
+
+export interface TimerView {
+  visible: boolean;
+  /** "Your turn" / "Player 2" */
+  who: string;
+  secondsLeft: number;
+  /** "1:05" */
+  text: string;
+  level: 'ok' | 'warn' | 'danger';
+  mine: boolean;
+}
+
+export function timerView(t: TimerMsg | null, seat: number, now: number): TimerView {
+  if (t === null || !(t.deadline > 0)) return { visible: false, who: '', secondsLeft: 0, text: '', level: 'ok', mine: false };
+  const s = Math.max(0, Math.ceil((t.deadline - now) / 1000));
+  const mine = t.player === seat;
+  return {
+    visible: true,
+    who: mine ? 'Your turn' : `Player ${t.player}`,
+    secondsLeft: s,
+    text: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`,
+    level: s <= 10 ? 'danger' : s <= 30 ? 'warn' : 'ok',
+    mine,
+  };
+}
+
+export type DisconnectChoice = 'save' | 'continue_ai' | 'claim_victory';
+
+export interface DisconnectState {
+  /** The opponent seat that dropped (0: none). */
+  player: number;
+  since: number;
+  /** The local player chose (or the grace ran out: claim_victory). */
+  resolved: DisconnectChoice | 'reconnected' | null;
+}
+
+export const NO_DISCONNECT: DisconnectState = { player: 0, since: 0, resolved: null };
+
+/** A presence message: the opponent left -> the grace starts; back -> it closes. */
+export function onPresence(d: DisconnectState, mySeat: number, player: number, connected: boolean, now: number): DisconnectState {
+  if (player === mySeat || player <= 0) return d;
+  if (!connected) return d.player === player && d.resolved === null ? d : { player, since: now, resolved: null };
+  return d.player === player && d.resolved === null ? { ...d, resolved: 'reconnected' } : d;
+}
+
+export interface DisconnectView {
+  open: boolean;
+  header: string;
+  status: string;
+  countdown: string;
+  secondsLeft: number;
+  expired: boolean;
+}
+
+export function disconnectView(d: DisconnectState, now: number): DisconnectView {
+  if (d.player === 0 || d.resolved !== null) return { open: false, header: '', status: '', countdown: '', secondsLeft: 0, expired: false };
+  const left = Math.max(0, Math.ceil(RECONNECT_GRACE_S - (now - d.since) / 1000));
+  return {
+    open: true,
+    header: 'CONNECTION LOST',
+    status: `Player ${d.player} has disconnected.`,
+    countdown: left > 0 ? `Waiting for reconnection... ${left}s remaining` : 'Reconnection window expired.',
+    secondsLeft: left,
+    expired: left === 0,
+  };
+}
+
+/** The grace ran out with no choice: DisconnectDialog auto-claims victory. */
+export function graceExpired(d: DisconnectState, now: number): boolean {
+  return d.player !== 0 && d.resolved === null && now - d.since >= RECONNECT_GRACE_S * 1000;
+}
+
+export interface HandoffState {
+  /** The seat currently shown (whose eyes are on the board). */
+  showing: number;
+  /** The board is covered, waiting for this seat to take the device (0: not covered). */
+  pending: number;
+}
+
+/**
+ * Hot-seat: after a result, the game waits on `waitingOn`. A different human seat than the
+ * one showing -> cover the board for it (AI seats never get the device).
+ */
+export function handoffAfter(h: HandoffState, waitingOn: number, isHuman: (p: number) => boolean, enabled: boolean): HandoffState {
+  if (!enabled || waitingOn <= 0 || !isHuman(waitingOn)) return h;
+  if (waitingOn === h.showing) return h.pending === 0 ? h : { ...h, pending: 0 };
+  return { showing: h.showing, pending: waitingOn };
+}
+
+/** The covered seat tapped "I'm Player N". */
+export function handoffTaken(h: HandoffState): HandoffState {
+  return h.pending === 0 ? h : { showing: h.pending, pending: 0 };
+}
+
+/** Surrender confirmation text (Main._on_surrender_button_pressed). */
+export const SURRENDER_CONFIRM = 'Are you sure you want to surrender?\nYour opponent will be declared the winner.';
+
+/** GameOverDialog's headline for the local seat. */
+export function gameOverText(winner: number, reason: string, seat: number): { title: string; detail: string } {
+  const why: { [r: string]: string } = { concede: 'by surrender', turn_timeout: 'on turn timeouts', disconnect: 'by disconnect', vp: 'on victory points' };
+  const how = why[reason] ?? (reason ? `(${reason.replace(/_/g, ' ')})` : '');
+  if (winner === 0) return { title: 'Draw', detail: `The game ended in a draw ${how}`.trim() };
+  if (seat > 0) return { title: winner === seat ? 'Victory!' : 'Defeat', detail: `Player ${winner} wins ${how}`.trim() };
+  return { title: `Player ${winner} wins`, detail: how };
+}

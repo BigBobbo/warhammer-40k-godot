@@ -4,7 +4,7 @@ export { rollOffPhase, firstTurnRollOffPhase, rollOffAvailableActions, firstTurn
 export { deploymentPhase, deploymentAvailableActions, allUnitsDeployed, deploymentUndeployedUnits, deploymentUndeployedUnitNames, DEPLOYMENT_ACTIONS } from './deployment.ts';
 export { redeploymentPhase, redeploymentAvailableActions, REDEPLOYMENT_ACTIONS } from './redeployment.ts';
 export { scoutPhase, scoutAvailableActions, SCOUT_ACTIONS } from './scout.ts';
-export { formationsPhase, formationsAvailableActions, FORMATIONS_ACTIONS } from './formations.ts';
+export { formationsPhase, formationsAvailableActions, declaredReservesPoints, declaredReservesCount, FORMATIONS_ACTIONS } from './formations.ts';
 export * as setupQueries from './queries.ts';
 
 import type { SetupPhaseHandler } from '../base.ts';

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online game — human seat (net exit e2e)</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #22252a; color: #eee; }
+  .wrap { display: flex; gap: 16px; padding: 12px; align-items: flex-start; }
+  #board { flex: 0 0 auto; width: 560px; }
+  #board svg { width: 100%; height: auto; display: block; border: 1px solid #555; touch-action: none; }
+  #board svg g.unit { cursor: pointer; }
+  .side { flex: 1 1 auto; min-width: 320px; }
+  #net { padding: 10px; border-radius: 4px; background: #2e333b; margin-bottom: 8px; }
+  #net[data-connected="false"] { background: #5c1d1d; }
+  #net[data-ended="true"] { background: #1d4d2c; }
+  #net[data-waiting="me"] { outline: 2px solid #ffd400; }
+  .seat1 { color: #8db6ff; } .seat2 { color: #ff9a92; }
+  code { color: #ffd98a; }
+  button { cursor: pointer; margin: 2px; }
+  .decision { padding: 6px; margin: 6px 0; background: #3b3320; border-radius: 4px; }
+  .p1 { color: #8db6ff; } .p2 { color: #ff9a92; } .na { color: #f0b46a; }
+  #panel { font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="board">connecting…</div>
+  <div class="side"><div id="net" data-connected="false">connecting…</div><div id="panel"></div></div>
+</div>
+<script type="module" src="./page.ts"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+// Game over (src/game-over.ts) on the final recorded states of cf_g01 (Custodes
+// beat Orks 87–44) and g28 (Custodes beat Space Wolves 76–24): GameOverDialog.gd's
+// texts, MissionManager.get_vp_summary / get_vp_timeline from the engine.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
+import { getVpSummary } from '@w40k/engine/missions/primary';
+import { gameOverReasonText, gameOverView, mountGameOver, vpTimelineView } from '../src/game-over.ts';
+import type { State } from '../src/model.ts';
+import { CF_G01 } from './fixture.ts';
+import { G28, recordedStates } from './codex-scenarios.ts';
+
+const final = (p: string): State => {
+  const { states } = recordedStates(p);
+  return states[states.length - 1];
+};
+
+test('gameOverView on cf_g01: "<faction> Wins!", rounds_complete, FINAL SCORE from get_vp_summary, Battle Rounds 5 / 5', () => {
+  const st = final(CF_G01);
+  assert.equal(st.meta.game_ended, true);
+  const v = gameOverView(st, { reason: 'rounds_complete' });
+  const s = getVpSummary(st as never) as { player1: { total: number }; player2: { total: number } };
+  assert.equal(v.winner, 1);
+  assert.equal(v.banner, 'Adeptus Custodes (codex-free) Wins!');
+  assert.equal(v.tone, 'p1');
+  assert.equal(v.reason, 'All 5 battle rounds completed');
+  assert.deepEqual(v.finalScore, [
+    `Adeptus Custodes (codex-free): ${s.player1.total} VP  (Primary 45 + Secondary 42)`,
+    `Orks (codex-free): ${s.player2.total} VP  (Primary 20 + Secondary 24)`,
+  ]);
+  assert.equal(v.rounds, 'Battle Rounds: 5 / 5');
+});
+
+test('gameOverView: VICTORY! / DEFEAT for the local seat of a networked game; DRAW; the reason texts (_get_reason_text)', () => {
+  const st = final(G28);
+  assert.equal(gameOverView(st, { localPlayer: 2 }).banner, 'VICTORY!');
+  assert.equal(gameOverView(st, { localPlayer: 1 }).banner, 'DEFEAT');
+  assert.equal(gameOverView({ ...st, meta: { ...st.meta, winner: 0 } }).banner, 'DRAW');
+  assert.equal(gameOverReasonText('surrender', 2), 'Player 1 surrendered');
+  assert.equal(gameOverReasonText('tabled', 1), 'Player 2 has no models remaining');
+  assert.equal(gameOverReasonText('turn_timeout', 1), 'Player 2 ran out of time');
+  assert.equal(gameOverReasonText('disconnect', 1), 'Opponent disconnected');
+  assert.equal(gameOverReasonText('', 1), 'Game concluded');
+});
+
+test('vpTimelineView (VPTimelineChart data): Start = 0, then each recorded round; y axis to the next multiple of 10', () => {
+  const t = vpTimelineView(final(G28))!;
+  assert.deepEqual(t.labels, ['Start', 'R1', 'R2', 'R3', 'R4', 'R5']);
+  assert.deepEqual(t.p1.slice(0, 5), [0, 0, 3, 3, 15]);
+  assert.deepEqual(t.p2.slice(0, 5), [0, 6, 22, 45, 57]);
+  assert.equal(t.p2[5], 76);
+  assert.equal(t.maxVp, 80);
+  assert.deepEqual(t.ticks, [0, 16, 32, 48, 64, 80]);
+  const { states } = recordedStates(G28);
+  assert.equal(vpTimelineView(states[0]), null, 'no snapshot yet: the chart is skipped');
+});
+
+test('mountGameOver: the dialog renders banner, scores, rounds and the chart; Return to Menu calls back', () => {
+  const win = new Window({ width: 1440, height: 900 });
+  const host = win.document.createElement('div') as unknown as HTMLElement;
+  win.document.body.appendChild(host as never);
+  let menu = 0;
+  const go = mountGameOver(host, final(G28), { reason: 'rounds_complete' }, { onReturnToMenu: () => menu++ });
+  const text = go.el.textContent ?? '';
+  for (const s of ['Game Over', 'Adeptus Custodes Wins!', 'All 5 battle rounds completed', 'FINAL SCORE', 'Space Wolves: 24 VP  (Primary 9 + Secondary 15)', 'Adeptus Custodes: 76 VP  (Primary 41 + Secondary 35)', 'Battle Rounds: 5 / 5', 'VP Progression', '— Player 1', '— Player 2']) assert.ok(text.includes(s), s);
+  assert.equal(go.el.querySelectorAll('circle.uk-vp-p2').length, 6);
+  assert.equal(go.el.querySelector('circle.uk-vp-p2:last-of-type')?.getAttribute('data-vp'), '76');
+  (go.el.querySelector('[data-uk-go-menu]') as unknown as HTMLElement).click();
+  assert.equal(menu, 1);
+  go.destroy();
+  assert.equal(host.querySelector('.uk-game-over'), null);
+});
