@@ -8,22 +8,12 @@ import { bundlesIn, fullReplayWithAi } from './support/full-replay-ai.ts';
 
 const FILES = bundlesIn('replay-coverage', /^g1[0-5]\d_/);
 /**
- * Not yet COMPLETE (R1, 2026-12-23): the first stop and its owner. Tighten (remove) when fixed.
- *   g110 action 173: Orks DUBIOUS RESTRAINT (Taktikal Brigade), AI-chosen at movement_phase_end; the
- *        engine does not set units.U_KOMMANDOS_A.flags.ork11e_dubious_restraint (Z1).
- *   g118 action 102: Custodes IMPENETRABLE BASTION (Emperor's Chosen), AI-chosen at movement_phase_end;
- *        the engine does not set units.U_ALLARUS_CUSTODIANS_A.flags.cus11e_impenetrable_bastion (Z4).
- *   g131 action 277, g144 action 255: IMPENETRABLE BASTION (U_BLADE_CHAMPION_A); g136 action 409: DUBIOUS
- *        RESTRAINT (U_STORMBOYZ_A); the same movement_phase_end gap.
- * All five are COMPLETE with Z1's b179e9dc7 (Z4's form of the movement/end.ts fix): empty STOPS then.
+ * Not yet COMPLETE: the first stop and its owner. Tighten (remove) when fixed. Empty since cp14
+ * (Z4's movement/end.ts fix, the form of Z1's b179e9dc7): g110 / g136 (Orks DUBIOUS RESTRAINT) and
+ * g118 / g131 / g144 (Custodes IMPENETRABLE BASTION), AI-chosen at movement_phase_end, were pinned at
+ * actions 173 / 409 / 102 / 277 / 255 before it.
  */
-const STOPS: { [id: string]: { actions: number; reason: string } } = {
-  g110: { actions: 173, reason: 'hash_mismatch' },
-  g118: { actions: 102, reason: 'hash_mismatch' },
-  g131: { actions: 277, reason: 'hash_mismatch' },
-  g136: { actions: 409, reason: 'hash_mismatch' },
-  g144: { actions: 255, reason: 'hash_mismatch' },
-};
+const STOPS: { [id: string]: { actions: number; reason: string } } = {};
 
 test('the 21 committed rule-coverage games are all here', () => {
   assert.equal(FILES.length, 21, FILES.join(', '));
