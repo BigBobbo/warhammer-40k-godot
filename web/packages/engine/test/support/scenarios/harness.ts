@@ -66,6 +66,7 @@ import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.t
 import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, smmInitializeForGame } from '../../../src/missions/init.ts';
+import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
@@ -292,6 +293,19 @@ export class ScenarioRun {
     if (aiFactory !== null) this.ai = aiFactory(this.ctx, state);
 
     // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
+    // MissionManager is an autoload: its _ready runs initialize_default_mission() before ScenarioRunner loads the
+    // fixture (11e: initialize_dispositions_11e(take_and_hold, take_and_hold), Battlefield Dominance for both). A save
+    // with no "mission_manager" section (GameState.gd:1790) leaves those cards in place; the load replaces
+    // GameState.state, so the init's meta.dispositions_11e write does not survive (AI4's note, mirrored in their
+    // suggestion goldens).
+    if (!Object.prototype.hasOwnProperty.call(state, 'mission_manager')) {
+      const meta = state.meta as Dict;
+      const had = Object.prototype.hasOwnProperty.call(meta, 'dispositions_11e');
+      const before = meta.dispositions_11e;
+      initializeDispositions11e(this.ctx, state, new Tx(state), 'take_and_hold', 'take_and_hold');
+      if (had) meta.dispositions_11e = before;
+      else delete meta.dispositions_11e;
+    }
     const entered = startPhase(this.ctx, state).events;
     this.applyKatah(entered);
     this.endOfFrame();
