@@ -1,7 +1,7 @@
 {
  "format": "w40k-replay-batch-manifest",
  "version": 1,
- "description": "Coverage bundles (session R1, for Y5): batch-matrix.json rows g70-g77 and g79/g80, exporter 2.1.0. g70-g73 (milestone y5_formations_firing_deck) start at FORMATIONS (make_formations_fixture.py) with the Orks Battlewagon list (Firing Deck 11) vs Custodes; g74-g77 (ovc_whatif) are more Orks-vs-Custodes games; g79/g80 (purgation_sweep, AI1) put a Null Maiden Vigil Custodes list (Witchseeker Squads) against Orks and use PURGATION SWEEP. committed=true files are in this directory; the others are generated artefacts: regenerate with the command below from the listed Godot commit, then check sha256. The other bundles in this directory (g02, g06, g08, g68) are described in README.md.",
+ "description": "Coverage bundles (session R1, for Y5): batch-matrix.json rows g70-g77, g79/g80 and g83, exporter 2.1.0. g70-g73 (milestone y5_formations_firing_deck) start at FORMATIONS (make_formations_fixture.py) with the Orks Battlewagon list (Firing Deck 11) vs Custodes; g74-g77 (ovc_whatif) are more Orks-vs-Custodes games; g79/g80 (purgation_sweep, AI1) put a Null Maiden Vigil Custodes list (Witchseeker Squads) against Orks and use PURGATION SWEEP; g83 (Y1) has the Custodes Lions of the Emperor Allarus deployed on the table at the first Command phase, which is the Custodes seat's (UNLEASH THE LIONS reachable from the panel). committed=true files are in this directory; the others are generated artefacts: regenerate with the command below from the listed Godot commit, then check sha256. The other bundles in this directory (g02, g06, g08, g68) are described in README.md.",
  "regenerate": "export PATH=\"$HOME/bin:$PATH\"; git checkout <git_commit>; godot --headless --path 40k --import; bash 40k/tools/parity/run_batch.sh --jobs=2 --only=<id> --out=<dir>  (bundle: <dir>/<id>.json.gz, written with gzip -9 -n)",
  "bundles": [
   {
@@ -271,6 +271,33 @@
     "--bench-dispositions=disruption,priority_assets",
     "--bench-layout=disruption_vs_priority_assets_2",
     "--bench-out=parity/batch_results/g80_ovc_disruption_vs_priority_assets_2_4080.result.json"
+   ],
+   "rerun": "IDENTICAL (compare_bundles.py)"
+  },
+  {
+   "file": "g83_cvo_priority_assets_vs_priority_assets_2_4083.json.gz",
+   "id": "g83_cvo_priority_assets_vs_priority_assets_2_4083",
+   "committed": true,
+   "bytes": 993706,
+   "sha256": "6f80eb79d1900880acd6a489b60060858801eabe8790d8d5598c5d92a2630d52",
+   "git_commit": "91c18554ed098e9413f59a1b68768baa17bf5a5f",
+   "exporter_version": "2.1.0",
+   "actions": 1075,
+   "status": "completed",
+   "pairing": "custodes_vs_orks_bw",
+   "layout": "priority_assets_vs_priority_assets_2",
+   "deployment": "crucible_of_battle",
+   "milestone": "y1_lions_allarus_on_table",
+   "bench_args": [
+    "--ai-benchmark",
+    "--bench-fixture=custodes_orks_bw_2000_predeploy",
+    "--bench-seed=4083",
+    "--bench-11e",
+    "--bench-time-scale=3",
+    "--bench-max-seconds=100000",
+    "--bench-dispositions=priority_assets,priority_assets",
+    "--bench-layout=priority_assets_vs_priority_assets_2",
+    "--bench-out=parity/batch_results/g83_cvo_priority_assets_vs_priority_assets_2_4083.result.json"
    ],
    "rerun": "IDENTICAL (compare_bundles.py)"
   }

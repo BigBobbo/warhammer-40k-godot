@@ -8,6 +8,8 @@
 //     the Firing Deck (units.<transport>.flags.firing_deck_weapons, an unrecorded write).
 //   g79, g80 (milestone purgation_sweep, AI1): Null Maiden Vigil Custodes (two Witchseeker
 //     Squads) vs Orks; the Custodes AI uses PURGATION SWEEP on a Witchseeker [TORRENT] shot.
+//   g83 (milestone y1_lions_allarus_on_table, Y1): Custodes Lions of the Emperor P1 with the
+//     Allarus (3 models) deployed on the table at the first Command phase, which is P1's.
 //   g74-g77 (milestone ovc_whatif): more Orks-vs-Custodes games (the corpus fixtures);
 //     g74 and g76 are manifest-only (replay-extra/MANIFEST.json, sha256; size).
 // Every committed bundle must match its MANIFEST sha256 and replay hash-exact in recorded
@@ -27,6 +29,7 @@ const DIR = new URL('./fixtures/replay-extra/', import.meta.url);
 const FORMATIONS = ['g70', 'g71', 'g72', 'g73'];
 const WHATIF = ['g75', 'g77'];
 const PURGATION: { [id: string]: number } = { g79: 3, g80: 1 };
+const LIONS = ['g83'];
 const MANIFEST_ONLY = ['g74', 'g76'];
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json.gz'));
 const MANIFEST = JSON.parse(readFileSync(new URL('MANIFEST.json', DIR), 'utf8')) as Obj;
@@ -38,7 +41,7 @@ const entry = (id: string): Obj => {
 
 test('replay-extra MANIFEST lists g70-g77, committed exactly where a file is present', () => {
   assert.equal(MANIFEST.format, 'w40k-replay-batch-manifest');
-  for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION)]) assert.equal(entry(id).committed, true, id);
+  for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION), ...LIONS]) assert.equal(entry(id).committed, true, id);
   for (const id of MANIFEST_ONLY) {
     const e = entry(id);
     assert.equal(e.committed, false, id);
@@ -54,7 +57,7 @@ const fileFor = (id: string): string => {
 const load = (file: string): Obj =>
   parseGodotJson(gunzipSync(readFileSync(new URL(file, DIR))).toString('utf8')) as Obj;
 
-for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION)]) {
+for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION), ...LIONS]) {
   test(`coverage bundle ${id}: exporter 2.1.0 from a clean commit, recorded mode hash-exact`, (t) => {
     const file = fileFor(id);
     const e = entry(id);
@@ -102,3 +105,16 @@ for (const [id, n] of Object.entries(PURGATION)) {
     for (const a of shots) assert.match(String(a.action.actor_unit_id), /^U_WITCHSEEKERS_/, `action ${a.index}: a Witchseeker Squad shoots`);
   });
 }
+
+test('coverage bundle g83: Lions of the Emperor Allarus (2+ models) on the table at the first Command phase, the Custodes player\'s', () => {
+  const B = load(fileFor('g83'));
+  const first = B.phase_events.find((e: Obj) => e.phase === 6);
+  assert.equal(first.active_player, 1, 'the first Command phase is P1 (Custodes)');
+  const deploy = B.actions.findIndex((a: Obj) => a.action.type === 'DEPLOY_UNIT' && a.action.unit_id === 'U_ALLARUS_CUSTODIANS_A');
+  assert.ok(deploy >= 0 && deploy <= first.after_action_index, 'the Allarus is deployed before the first Command phase');
+  const allarus = B.initial_snapshot.units.U_ALLARUS_CUSTODIANS_A;
+  assert.equal(allarus.owner, 1);
+  assert.ok(allarus.models.length >= 2);
+  assert.ok(!B.actions.slice(0, first.after_action_index + 1).some((a: Obj) => /RESERVE/.test(a.action.type) && JSON.stringify(a.action).includes('U_ALLARUS_CUSTODIANS_A')), 'not placed in reserves');
+  assert.match(JSON.stringify(B.initial_snapshot.factions ?? B.initial_snapshot.players ?? {}), /Lions of the Emperor/);
+});
