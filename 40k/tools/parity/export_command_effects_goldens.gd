@@ -154,6 +154,12 @@ func _batch_2(out: Array) -> void:
 		"use": {"phase_start": {"id": "cus11e_ab_sword_of_the_throne"}}})
 	out.append({"name": "z3_neutronium_used", "fixture": "cus11e_c7_fight", "prep": {},
 		"use": {"phase_start": {"id": "cus11e_ab_neutronium_cascade_mine"}}})
+	# GILDED CHAMPION (Auric Champions, panel, any phase): Trajann's Moment Shackle already spent this
+	# battle; the stratagem gives it back (offered again from the next phase that offers it).
+	var gc := {"detachments": {"1": "Auric Champions"}, "flags": {"U_TRAJANN_A": {"moment_shackle_used": true}}}
+	out.append({"name": "z4_gilded_champion", "fixture": "cus11e_c5_active", "prep": gc,
+		"actions": [{"type": "USE_STRATAGEM", "stratagem_id": "faction_ac_auric_champions_gilded_champion", "target_unit_id": "U_TRAJANN_A"}]})
+	out.append({"name": "z4_gilded_champion_declined", "fixture": "cus11e_c5_active", "prep": gc})
 
 # ── run ──────────────────────────────────────────────────────────────────
 

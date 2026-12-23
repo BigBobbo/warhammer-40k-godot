@@ -106,6 +106,7 @@ func _cases() -> Array:
 		"shots": [allarus], "reactive": {"decline": true}})
 	_batch_2(out)
 	_batch_3(out)
+	_batch_4(out)
 	if _only != "":
 		return out.filter(func(c): return Array(_only.split(",")).any(func(pre): return str(c.name).begins_with(pre)))
 	return out
@@ -226,6 +227,29 @@ func _batch_3(out: Array) -> void:
 	out.append({"name": "z3_lub_not_fly_used", "fixture": "ork11e_z3_lub_fly", "prep": {}, "shots": _shots([["U_DAKKAJET_A", "U_CUSTODIAN_GUARD_B"]], 950),
 		"use": {sel: {"csv": CSV_LUB, "target": "U_DAKKAJET_A"}}})
 
+## Batch 4: R1's never-fired Shooting-phase stratagems (.llm/orks-custodes-rule-coverage.md).
+func _batch_4(out: Array) -> void:
+	# GOADED INTO ACTION (Da Big Hunt, P2): the Beast Snagga Boyz moved to (38, 36), unengaged and in sight of
+	# Custodian Guard C, who shoot them; the surge move (up to D6") when they lost a wound.
+	var goad := {"detachments": {"2": "Da Big Hunt"}, "unready": true, "move_to": {"U_BEAST_SNAGGA_BOYZ_A": [38.0, 36.0]}}
+	var cgc := [{"unit": "U_CUSTODIAN_GUARD_C", "target": "U_BEAST_SNAGGA_BOYZ_A", "rng_seed": 970}]
+	out.append({"name": "z4_goaded_into_action", "fixture": "ork11e_orks_reactive", "prep": goad, "shots": cgc,
+		"use": {"enemy_has_shot": {"csv": "goaded-into-action-da-big-hunt", "target": "U_BEAST_SNAGGA_BOYZ_A"}}})
+	out.append({"name": "z4_goaded_into_action_declined", "fixture": "ork11e_orks_reactive", "prep": goad, "shots": cgc})
+	# ADVANCED STABILISERS (Grav-Assault Force): the Caladius advanced; used, its non-Assault guns may fire.
+	var stab := {"detachments": {"1": "Grav-Assault Force"}, "unready": true, "flags": {"U_CALADIUS_A": {"advanced": true}}}
+	var cal := [{"unit": "U_CALADIUS_A", "target": "U_NOBZ_A", "rng_seed": 975, "select": true}]
+	out.append({"name": "z4_advanced_stabilisers", "fixture": "cus11e_c5_active", "prep": stab, "shots": cal,
+		"use": {"unit_selected_to_shoot": {"csv": "advanced-stabilisers-grav-assault-force", "target": "U_CALADIUS_A"}}})
+	out.append({"name": "z4_advanced_stabilisers_declined", "fixture": "cus11e_c5_active", "prep": stab, "shots": cal})
+	# HONOURED INTERRED (Might of the Moritoi, panel stratagem, your Shooting phase): the Contemptor's aura
+	# (friendly Custodes within 6" re-roll hit rolls of 1); the Contemptor shoots the Meganobz.
+	var hi := {"detachments": {"1": "Might of the Moritoi"}, "unready": true}
+	var cont := _shots([["U_CONTEMPTOR_A", "U_MEGANOBZ_A"]], 980)
+	out.append({"name": "z4_honoured_interred", "fixture": "cus11e_c5_active", "prep": hi, "shots": cont,
+		"actions": [{"type": "USE_STRATAGEM", "player": 1, "stratagem_id": "faction_ac_might_of_the_moritoi_honoured_interred", "target_unit_id": "U_CONTEMPTOR_A"}]})
+	out.append({"name": "z4_honoured_interred_declined", "fixture": "cus11e_c5_active", "prep": hi, "shots": cont})
+
 ## A split-fire SHOOT: each (weapon, model) pair in turn goes to the next of `targets` it is in range of.
 func _split_assignments(shooter: String, targets: Array) -> Array:
 	var board: Dictionary = GS.create_snapshot()
@@ -300,6 +324,14 @@ func _next_actions(phase, c: Dictionary) -> Array:
 						with_choice["context"] = cx
 						return [use, with_choice]
 					return [use]
+	# The case's scripted actions first (panel stratagems), once each.
+	if not c.has("_acted"):
+		c["_acted"] = 0
+	var scripted: Array = c.get("actions", [])
+	if int(c._acted) < scripted.size() and not phase.has_pending_stratagem_window():
+		var sa: Dictionary = scripted[int(c._acted)].duplicate(true)
+		c["_acted"] = int(c._acted) + 1
+		return [sa]
 	var actions: Array = super._next_actions(phase, c)
 	for a in actions:
 		if str(a.get("type", "")) != "SHOOT":
