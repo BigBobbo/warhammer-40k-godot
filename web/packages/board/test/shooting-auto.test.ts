@@ -8,7 +8,7 @@ import type { LiveSession } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 const human = () => true;
 const entry = (): LiveSession => liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting-entry'), { seats: 'human' });
 const run = (s: LiveSession, a: Dict) => {
