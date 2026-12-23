@@ -1,8 +1,9 @@
 {
-  "//": "npm run typecheck (tsc -b). One reference per project that has a tsconfig.json: each app (apps/<id>/tsconfig.json: include src/**/*.ts and *.config.*) as it moves in, and the packages that ship one. packages/engine has no tsconfig yet, so it is not referenced (its owners opt in by adding one).",
+  "//": "npm run typecheck (tsc -b). One reference per project that has a tsconfig.json: each app (apps/<id>/tsconfig.json: include src/**/*.ts and *.config.*) as it moves in, and the packages that ship one. packages/engine (sources, tests, scripts) is one of them.",
   "files": [],
   "references": [
     { "path": "./packages/version" },
+    { "path": "./packages/engine" },
     { "path": "./packages/ai" },
     { "path": "./packages/ai/tsconfig.e2e.json" },
     { "path": "./packages/sim" },

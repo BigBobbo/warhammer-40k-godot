@@ -140,7 +140,7 @@ test('epoch audit: a direct write outside the pipeline after a cache read is rep
     (s as Dict).units.a._loadout_version = 3;
     (s as Dict).units.a.models[0].ranged_loadout = ['gun'];
     bumpStateEpoch(s);
-    assert.deepEqual(audit.failures, []);
+    assert.deepEqual(audit.failures.slice(), []); // (a copy: keeps audit.failures' type for the asserts below)
     // A direct write outside the pipeline, after a read in the same epoch: reported.
     vis(s);
     (s as Dict).units.t.models[0].alive = false;
