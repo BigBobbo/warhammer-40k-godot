@@ -1658,6 +1658,131 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p7-battle-shock${SFX}.png`), fullPage: true });
   }
 
+  // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
+  // 1383-1400). cf_g01 live at the R3 fight: Wazdakka Gutsmek is on 2 of 10 wounds; everyone else as recorded.
+  {
+    await page.goto(`${url}?live=r3-fight&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const wm = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const rows: Array<{ k: string; cur: number; tot: number; green: number; lost: number; bar: string; text: string }> = [];
+      for (const g of document.querySelectorAll('#board svg g.unit g.model:not(.dead)')) {
+        const u = g.getAttribute('data-unit') ?? '';
+        const mid = g.getAttribute('data-model') ?? '';
+        const m = (st.units[u]?.models ?? []).find((x: any) => String(x.id) === mid);
+        if (!m || Number(m.wounds ?? 1) <= 1) continue;
+        rows.push({ k: `${u}/${mid}`, cur: Number(m.current_wounds ?? m.wounds), tot: Number(m.wounds), green: g.querySelectorAll('g.marks circle.pip:not(.lost)').length, lost: g.querySelectorAll('g.marks circle.pip.lost').length, bar: g.querySelector('g.marks g.health-bar')?.getAttribute('data-ratio') ?? '', text: [...g.querySelectorAll('g.marks g.health-bar text')].map((t) => t.textContent).join('|') });
+      }
+      return rows;
+    });
+    const bad = wm.filter((r) => r.green !== Math.min(r.cur, 12) || r.green + r.lost !== Math.min(r.tot, 12) || Math.abs(Number(r.bar) - r.cur / r.tot) > 0.01 || (r.tot > 3) !== r.text.includes(`${r.cur}/${r.tot}`));
+    check(wm.length > 0 && bad.length === 0, `wounds: every live multi-wound model shows its pips + health bar from the state (${wm.length} models${bad.length ? `; wrong: ${JSON.stringify(bad.slice(0, 2))}` : ''})`);
+    const wz = wm.find((r) => r.k === 'U_WAZDAKKA_GUTSMEK_A/m1');
+    check(!!wz && wz.cur === 2 && wz.green === 2 && wz.lost === 8 && wz.bar === '0.2' && wz.text.includes('2/10'), `wounds: Wazdakka 2/10 — 2 green pips, 8 lost, the bar at 20% with "2/10" (${JSON.stringify(wz)})`);
+    // the screenshot frames Wazdakka
+    await page.evaluate(() => document.querySelector('#board svg g.unit[data-unit="U_WAZDAKKA_GUTSMEK_A"]')?.scrollIntoView({ block: 'center', inline: 'center' }));
+    await page.screenshot({ path: join(out, `board-parity-2-wounds${SFX}.png`), fullPage: !PHONE });
+    // a close-up: Wazdakka (2/10) and the units around it
+    const box = await page.evaluate(() => { const r = document.querySelector('#board svg g.unit[data-unit="U_WAZDAKKA_GUTSMEK_A"]')!.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 1.2; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.width + 2 * pad, height: r.height + 2 * pad }; });
+    await page.screenshot({ path: join(out, `board-parity-2-wounds-zoom${SFX}.png`), clip: box });
+  }
+
+  // parity #3: per-unit status markers (Godot TokenDrawUtils.gd:163-281, TokenVisual.gd:137-154, 1402-1443) on cf_g01
+  // live: at fight-2 the engaged units carry the crossed swords (one Fights First: red / gold); at the R3 fight the units
+  // that fought are washed with a green check, dimmed (T09 exhaustion) and ticked red; every acted unit has its tick.
+  {
+    const marks = (): Promise<any> => page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const tickOf = (f: any): string => (f.has_fought ? 'fought' : f.has_charged || f.charged_this_turn ? 'charged' : f.performed_action ? 'action' : f.has_shot ? 'shot' : f.moved || f.advanced || f.fell_back ? 'moved' : '');
+      const rows = [...document.querySelectorAll('#board svg g.unit')].filter((g) => g.querySelector('g.model:not(.dead)')).map((g) => {
+        const u = g.getAttribute('data-unit') ?? '';
+        const f = st.units[u]?.flags ?? {};
+        const first = g.querySelector('g.model:not(.dead)')!;
+        return { u, want: tickOf(f), tick: first.querySelector('g.marks rect.status-tick')?.getAttribute('data-tick') ?? '', fought: !!first.querySelector('g.marks g.fought polyline'), wantFought: f.has_fought === true, engaged: first.querySelector('g.marks g.engaged')?.getAttribute('data-priority') ?? '', wantEngaged: f.is_engaged === true && f.has_fought !== true ? String(f.fight_priority ?? 1) : '', dim: getComputedStyle(g).filter };
+      });
+      return rows;
+    });
+    await page.goto(`${url}?live=fight-2&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const a = await marks();
+    const eng = a.filter((r: any) => r.wantEngaged !== '');
+    check(eng.length > 0 && eng.every((r: any) => r.engaged === r.wantEngaged) && a.every((r: any) => r.engaged === r.wantEngaged), `status: the engaged units carry the swords by fight priority (${eng.map((r: any) => `${r.u}:${r.engaged}`).join(', ')})`);
+    check(a.every((r: any) => r.tick === r.want), `status: every unit's tick follows its flags (${a.filter((r: any) => r.tick).length} ticked)`);
+    const eu = eng.find((r: any) => r.engaged === '0') ?? eng[0];
+    const zoom = async (u: string, name: string): Promise<void> => {
+      const box = await page.evaluate((id: string) => { const g = document.querySelector(`#board svg g.unit[data-unit="${id}"]`)!; g.scrollIntoView({ block: 'center', inline: 'center' }); const r = g.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 1.1 + 40; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.width + 2 * pad, height: r.height + 2 * pad }; }, u);
+      await page.screenshot({ path: join(out, `${name}${SFX}.png`), clip: box });
+    };
+    if (eu) await zoom(eu.u, 'board-parity-3-engaged-zoom');
+    await page.goto(`${url}?live=r3-fight&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const b = await marks();
+    const fo = b.filter((r: any) => r.wantFought);
+    check(fo.length > 0 && b.every((r: any) => r.fought === r.wantFought), `status: the units that fought are washed with the green check (${fo.map((r: any) => r.u).join(', ')})`);
+    check(fo.every((r: any) => r.dim === 'brightness(0.6)' && r.tick === 'fought') && b.filter((r: any) => !r.wantFought).every((r: any) => r.dim === 'none'), `status: they are dimmed (T09) and ticked red; no one else is dimmed (${fo.map((r: any) => r.dim).join(',')})`);
+    await zoom(fo[0].u, 'board-parity-3-fought-zoom');
+    await page.screenshot({ path: join(out, `board-parity-3-status${SFX}.png`), fullPage: !PHONE });
+  }
+
+  // parity #4: damage feedback (Godot DamageFeedbackVisual.gd; ShootingController.gd:2790-2821): cf_g01 live just
+  // before the recorded shot that kills, dispatched through the board — the wounded / slain models flash, float "-N",
+  // the slain ones ring + skull, a wiped unit reads DESTROYED; all gone after ~2.3 s.
+  {
+    await page.goto(`${url}?live=shooting-kill&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const before = await page.evaluate(() => { const st = (window as any).__board.session.state; const out: any = {}; for (const [u, x] of Object.entries(st.units) as any) for (const m of x.models ?? []) out[`${u}/${m.id}`] = { alive: m.alive !== false, cw: Number(m.current_wounds ?? m.wounds ?? 1) }; return out; });
+    check(!(await has('#board svg g.damage-feedback')), 'damage: nothing before the shot');
+    // the recorded actions from the anchor through the board, up to the first that wounds or slays a model
+    const played = await page.evaluate(() => {
+      const b = (window as any).__board;
+      const hurt = (): number => { let n = 0; for (const x of Object.values(b.session.state.units) as any) for (const m of x.models ?? []) if (m.alive === false || Number(m.current_wounds ?? m.wounds ?? 1) < Number(m.wounds ?? 1)) n++; return n; };
+      const h0 = hurt();
+      const types: string[] = [];
+      let i0 = b.k;
+      while (i0 <= b.k + 2 && !(b.recorded(i0) && b.session.validate(b.recorded(i0)).valid)) i0++;
+      for (let i = i0; i < i0 + 40; i++) {
+        const a = b.recorded(i);
+        if (!a) break;
+        if (!b.ui.run(a)) break;
+        types.push(String(a.type));
+        if (hurt() !== h0) break;
+      }
+      return types;
+    });
+    // the shot resolves in stages: the dock's "resolve the rest" button (real clicks), windows declined, until a model is hurt
+    const hurtNow = (): Promise<number> => page.evaluate(() => { let n = 0; for (const x of Object.values((window as any).__board.session.state.units) as any) for (const m of x.models ?? []) if (m.alive === false || Number(m.current_wounds ?? m.wounds ?? 1) < Number(m.wounds ?? 1)) n++; return n; });
+    const start = await hurtNow();
+    for (let i = 0; i < 25 && (await hurtNow()) === start; i++) {
+      if (await has('#shoot-stage-fast:not([disabled])')) { await page.locator('#shoot-stage-fast').click(); continue; }
+      if (await has('#shoot-stage-continue:not([disabled])')) { await page.locator('#shoot-stage-continue').click(); continue; }
+      if (await has('#panel button[data-action-type="APPLY_SAVES"]')) { await page.locator('#panel button[data-action-type="APPLY_SAVES"]').first().click(); continue; }
+      const stepped = await page.evaluate(() => { const { ui, F } = (window as any).__board; const w = F.pendingWindow(ui.session.state); if (w) { ui.run(F.declineWindowAction(w)); return 'decline'; } if (ui.available().actions.some((a: any) => a.type === 'APPLY_SAVES')) { ui.run({ type: 'ALLOCATE_SAVES', payload: {} }); return 'ALLOCATE_SAVES'; } return ''; });
+      if (!stepped) break;
+    }
+    check(played.length > 0 && (await hurtNow()) !== start, `damage: played ${played.join(' → ')} and resolved it through the board`);
+    await page.waitForSelector('#board svg g.damage-feedback', { timeout: 5000 }).catch(() => {});
+    const fx = await page.evaluate((prev: any) => {
+      const st = (window as any).__board.session.state;
+      const want: string[] = [];
+      for (const [u, x] of Object.entries(st.units) as any) for (const m of x.models ?? []) { const p = prev[`${u}/${m.id}`]; if (!p?.alive) continue; if (m.alive === false) want.push(`death:${u}/${m.id}`); else if (Number(m.current_wounds ?? m.wounds ?? 1) < p.cw) want.push(`hit:${u}/${m.id}`); }
+      const got = [...document.querySelectorAll('#board svg g.damage-feedback > g.fx-hit, #board svg g.damage-feedback > g.fx-death')].map((g) => `${g.getAttribute('class')!.replace('fx-', '')}:${g.getAttribute('data-unit')}/${g.getAttribute('data-model')}`);
+      const destroyed = [...document.querySelectorAll('#board svg g.damage-feedback > g.fx-destroyed text')].map((t) => t.textContent);
+      const floats = [...document.querySelectorAll('#board svg g.damage-feedback g.fx-float text')].map((t) => t.textContent);
+      return { want: want.sort(), got: got.sort(), destroyed, floats, last: (window as any).__board.session.history.at(-1)?.action.type ?? '' };
+    }, before);
+    check(fx.want.length > 0 && JSON.stringify(fx.want) === JSON.stringify(fx.got), `damage: the shot (${fx.last}) flashes / rings exactly the models it wounded or slew (${fx.got.length}: ${fx.got.slice(0, 4).join(', ')}${fx.got.length > 4 ? '…' : ''})`);
+    check(fx.floats.length === fx.got.length && fx.floats.every((t: string) => /^-\d+$/.test(t)), `damage: each floats its "-N" (${fx.floats.slice(0, 6).join(' ')})`);
+    if (fx.got.some((g: string) => g.startsWith('death'))) check(await has('#board svg g.damage-feedback g.fx-death text.fx-skull'), 'damage: the slain models get the ring + 💀');
+    const fxu = fx.got[0]?.split(':')[1]?.split('/')[0] ?? '';
+    if (fxu) {
+      const box = await page.evaluate((id: string) => { const g = document.querySelector(`#board svg g.unit[data-unit="${id}"]`) ?? document.querySelector('#board svg g.damage-feedback'); g!.scrollIntoView({ block: 'center', inline: 'center' }); const r = (document.querySelector('#board svg g.damage-feedback') as Element).getBoundingClientRect(); const pad = 60; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: Math.min(r.width + 2 * pad, 1400), height: Math.min(r.height + 2 * pad, 1000) }; }, fxu);
+      await page.screenshot({ path: join(out, `board-parity-4-damage-zoom${SFX}.png`), clip: box });
+    }
+    await page.screenshot({ path: join(out, `board-parity-4-damage${SFX}.png`), fullPage: !PHONE });
+    await page.waitForFunction(() => !document.querySelector('#board svg g.damage-feedback'), undefined, { timeout: 6000 }).catch(() => {});
+    check(!(await has('#board svg g.damage-feedback')), 'damage: the effects are gone after they played');
+  }
+
   // Game over (Main._show_game_over_dialog / GameOverDialog; Z4's repro): the 5th round's last Scoring phase ends the
   // game, and the panel shows the winner, the reason and the final score instead of the raw actions the phase still
   // lists (END_SCORING / DISCARD_SECONDARY). TEST SETUP: the save put at battle round 5, Player 2's Scoring phase, Player 1 on 42 VP.

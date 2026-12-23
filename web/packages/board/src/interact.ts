@@ -50,6 +50,9 @@ import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings
 import type { FightMoveDraft } from './engagement.ts';
 import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import type { ChargeArrowEffect } from './charge-aids.ts';
+import { aiChargeMoveActions, compactChargeMoveActions } from './charge-fallback.ts';
+import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
+import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -251,6 +254,10 @@ export class BoardUI {
   #chargeKey = '';
   #shotKey = '';
   #shotFx: ShotEffect | null = null;
+  /** DamageFeedbackVisual (parity #4): the effects playing, the models they were diffed against, the expiry timer */
+  fx: DamageFx[] = [];
+  #fxSnap: FxSnapshot | null = null;
+  #fxTimer: ReturnType<typeof setTimeout> | null = null;
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -328,6 +335,9 @@ export class BoardUI {
   /** Swap the session (new game, loaded save) and reset the UI state. */
   setSession(session: BoardSession): void {
     this.opts.session = session;
+    // another game: nothing to diff against yet
+    this.fx = [];
+    this.#fxSnap = null;
     this.selected = '';
     this.chosen.clear();
     this.fight = null;
@@ -1404,6 +1414,7 @@ export class BoardUI {
           continue;
         }
         const c = tok.cloneNode(true) as SVGGElement;
+        c.querySelector('g.marks')?.remove(); // the token's markers are not the ghost's
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         c.setAttribute('data-key', k);
@@ -1432,12 +1443,34 @@ export class BoardUI {
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
   snapToContact(unitId: string): Verdict {
     const r = F.snapToContact(this.session.ctx, this.state, unitId);
-    if (!r.actions) {
+    const snap = r.actions ? r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
+    // the per-model snap can leave a formation the phase refuses as a whole (coherency, every target engaged, 11.04):
+    // then the AI's legal charge formation (AIDecisionMaker._compute_charge_move), when the phase takes it (G5)
+    if (!snap || !this.session.trial(snap).valid) {
+      // then a compact block around the target (web, for formations neither mover gets right: an attached CHARACTER, 11.04)
+      const refusal = (apply: Dict): string | null => {
+        const t = this.session.trial([apply]);
+        return t.valid ? null : String(t.reason ?? 'refused');
+      };
+      const ai = aiChargeMoveActions(this.session.ctx, this.state, unitId, (apply) => refusal(apply) === null);
+      let aiMove = ai ? ai.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
+      if (!aiMove || !this.session.trial(aiMove).valid) {
+        const cc = compactChargeMoveActions(this.session.ctx, this.state, unitId, refusal);
+        aiMove = cc ? cc.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
+      }
+      if (aiMove && this.session.trial(aiMove).valid) {
+        const v = this.runAll(aiMove);
+        this.chargeNote = v.valid ? `Snapped into a legal charge formation (${Object.keys((aiMove[0].payload?.per_model_paths ?? {}) as Dict).length} model(s))` : '';
+        this.render();
+        return v;
+      }
+    }
+    if (!snap) {
       this.chargeNote = 'No model can move toward the charge targets';
       this.render();
       return { valid: false, reason: this.chargeNote, failedAt: -1 };
     }
-    const v = this.runAll(r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE'));
+    const v = this.runAll(snap);
     this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
     this.render();
     return v;
@@ -2684,6 +2717,21 @@ export class BoardUI {
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
     for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction')) g.remove();
+    svg.querySelector('g.damage-feedback')?.remove();
+    // DamageFeedbackVisual: a new state (a dispatch, a room result) is diffed against the last one for hits / kills
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (rebuild) {
+      const snap = fxSnapshot(this.state);
+      if (this.#fxSnap) this.fx = [...liveFx(this.fx, now), ...damageFx(this.#fxSnap, snap, now)];
+      this.#fxSnap = snap;
+    }
+    this.fx = liveFx(this.fx, now);
+    if (this.fx.length > 0 && this.#fxTimer === null) {
+      this.#fxTimer = setTimeout(() => {
+        this.#fxTimer = null;
+        this.#toolOverlays();
+      }, 500);
+    }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2757,7 +2805,7 @@ export class BoardUI {
     const fxAge = this.#shotFx ? performance.now() - this.#shotFx.start : Infinity;
     if (this.#shotFx && fxAge >= SHOT_EFFECT_MS) this.#shotFx = null;
     const over = shootingAidsOverSvg(aids, this.#scale) + (this.#shotFx ? shotEffectSvg(this.#shotFx, fxAge) : '');
-    holder.innerHTML = over + ca.over + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    holder.innerHTML = over + ca.over + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + damageFeedbackSvg(this.fx, now) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
@@ -3101,6 +3149,7 @@ export class BoardUI {
         const key = `${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`;
         if (only && !only.has(key)) continue;
         const c = m.cloneNode(true) as SVGGElement;
+        c.querySelector('g.marks')?.remove(); // the token's markers (wounds, badges) are not the ghost's
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         // a partial group drop: each ghost shows its own fate (green placed / red stays behind)
