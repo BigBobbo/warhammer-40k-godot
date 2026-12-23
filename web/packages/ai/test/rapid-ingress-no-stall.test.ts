@@ -25,7 +25,7 @@ import { reactiveHandlerFor, type ReactiveDriver } from '../src/driver/reactive.
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
 import { engineDataTables } from './support/engine-data.ts';
 
-type Obj = { [k: string]: any };
+type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- recorded bundle JSON
 
 const FILE = 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz';
 const BUNDLE = readBundle(FILE);

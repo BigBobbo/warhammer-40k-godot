@@ -587,6 +587,7 @@ export function kickOff11e(engine: EngineContext, state: State, args: BenchArgs,
 }
 
 /** NetworkManager._sanitize_for_json + the snapshot writer's sorted keys: Godot value classes to plain data. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- plain JSON in, plain JSON out (terrain_features)
 function sanitizeLikeSnapshot(v: unknown): any {
   if (Array.isArray(v)) return v.map(sanitizeLikeSnapshot);
   if (v !== null && typeof v === 'object') {

@@ -26,7 +26,7 @@ import { isUnitEngaged } from '@w40k/engine/targeting';
 import { PHASE_NAMES, UnitStatus } from '@w40k/engine/state';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
 
-type Dict = { [k: string]: any };
+type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- game state / plan JSON
 const PHASE_COMMAND = 6;
 
 const argv = process.argv.slice(2);
