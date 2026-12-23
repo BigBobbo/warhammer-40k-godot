@@ -99,8 +99,8 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
     const spec = HOOK_SPECS[name];
     kinds.set(spec.kind, (kinds.get(spec.kind) ?? 0) + 1);
     const args = dummyArgs(name);
-    const got = codex.call(name, env, ...(args as never[]));
-    switch (spec.kind) {
+    const got = codex.call(name, env, ...(args as []));
+    switch (spec.kind as string) {
       case 'each':
       case 'concat':
       case 'accumulate':

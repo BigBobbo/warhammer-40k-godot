@@ -1,0 +1,23 @@
+diff --git a/web/packages/engine/src/phases/command/local.ts b/web/packages/engine/src/phases/command/local.ts
+index 66f306980..ab5bd9d5e 100644
+--- a/web/packages/engine/src/phases/command/local.ts
++++ b/web/packages/engine/src/phases/command/local.ts
+@@ -2,6 +2,8 @@
+ // same field names, written through diffs (phase_state is outside both hashes).
+ 
+ import type { Change } from '../../core/diff.ts';
++import { owned } from '../../core/diff.ts';
++import { cloneForState } from '../../core/structured-clone.ts';
+ import type { Action, State } from '../../core/registry.ts';
+ import type { Tx } from '../../core/tx.ts';
+ import type { EngineContext } from '../../engine/context.ts';
+@@ -19,7 +21,8 @@ export function L(state: State): CommandLocal {
+ 
+ /** Write one member now (Godot assigned the member in place). */
+ export function setL<K extends keyof CommandLocal>(tx: Tx, field: K, value: CommandLocal[K]): void {
+-  tx.apply('phase_local', [setLocal(SECTION, field, structuredClone(value))]);
++  // Stored as built (owned, perf): the value structuredClone + the applier's copy stored before.
++  tx.apply('phase_local', [setLocal(SECTION, field, owned(cloneForState(value)))]);
+ }
+ 
+ /** The section a fresh CommandPhase node starts with: `_init` builds `_rng = RulesEngine.make_rng()`. */

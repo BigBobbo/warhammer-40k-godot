@@ -1,0 +1,59 @@
+diff --git a/web/packages/engine/src/codex/common.ts b/web/packages/engine/src/codex/common.ts
+index ab77b1c6a..7221ad228 100644
+--- a/web/packages/engine/src/codex/common.ts
++++ b/web/packages/engine/src/codex/common.ts
+@@ -26,7 +26,7 @@
+ // the same final state.
+ 
+ import type { HookEnv } from './hooks.ts';
+-import { cloneValue } from '../core/diff.ts';
++import { cloneValue, owned } from '../core/diff.ts';
+ import { jsonTextEqual } from '../core/json-text-equal.ts';
+ import type { Change } from '../core/diff.ts';
+ import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
+@@ -280,12 +280,12 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
+   if (isDict(before) && isDict(after)) {
+     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
+     for (const k of Object.keys(after)) {
+-      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
++      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: owned(cloneValue(after[k])) } as Change);
+       else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
+     }
+     return;
+   }
+-  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
++  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: owned(cloneValue(after)) } as Change);
+ }
+ 
+ /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
+@@ -342,7 +342,7 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
+   const out: Change[] = [];
+   for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+   for (const uid of Object.keys(wu)) {
+-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
++    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(wu[uid])) } as Change);
+     else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
+   }
+   return out;
+diff --git a/web/packages/engine/src/codex/space_marines/abilities-c.ts b/web/packages/engine/src/codex/space_marines/abilities-c.ts
+index 006858230..2a6cfc962 100644
+--- a/web/packages/engine/src/codex/space_marines/abilities-c.ts
++++ b/web/packages/engine/src/codex/space_marines/abilities-c.ts
+@@ -36,7 +36,7 @@ import type { DiceRng } from '../../rules/dice.ts';
+ import { canEmbark } from '../../rules/transports.ts';
+ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.ts';
+ import type { CodexHooks, HookEnv } from '../hooks.ts';
+-import { applyStateChanges } from '../../core/diff.ts';
++import { applyStateChanges, scratchState } from '../../core/diff.ts';
+ import { getAllWindowOffers } from '../../stratagems/offers.ts';
+ import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffs, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+ import type { Dict } from '../common.ts';
+@@ -1555,7 +1555,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
+   // GameState.apply_state_changes(diffs): the rest of use() reads the state after them.
+   let after: HookEnv = env;
+   if (diffs.length > 0) {
+-    const copy = structuredClone(env.state);
++    const copy = scratchState(env.state); // copy on write: written only through applyStateChanges
+     applyStateChanges(copy, diffs);
+     after = { ctx: env.ctx, state: copy };
+   }

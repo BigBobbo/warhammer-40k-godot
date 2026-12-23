@@ -27,7 +27,8 @@
 // or writes GameState, so later reads see them as Godot's do.
 
 import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
-import { owned } from '../../core/diff.ts';
+import { owned, ownedFreezeEnabled } from '../../core/diff.ts';
+import { jsonTextEqual as jsonEqual } from '../../core/json-text-equal.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -150,74 +151,80 @@ const json = (v: unknown): string | undefined => JSON.stringify(v);
 /** Keys whose per-player entries diffs() writes one by one. */
 const PER_PLAYER = new Set(['player_state', 'active_actions']);
 
-/** A dump key's JSON and, for a PER_PLAYER dict, each player's. */
-interface KeyStrings { s: string | undefined; sub?: Map<string, string | undefined> }
-
 /**
- * JSON.stringify(v) and JSON.stringify(v[pk]) for every own key of v, with v's string built from
- * the per-key ones (perf, not in Godot: one stringify pass instead of two). For a plain object
- * (Object.prototype, no toJSON) JSON.stringify writes exactly '{' + the own enumerable string keys
- * in Object.keys order, as "key":value, skipping undefined values, joined by ',' + '}'.
- */
-function jsonByKey(v: Dict): KeyStrings {
-  const sub = new Map<string, string | undefined>();
-  const plain = Object.getPrototypeOf(v) === Object.prototype && typeof (v as { toJSON?: unknown }).toJSON !== 'function';
-  const parts: string[] = [];
-  for (const pk of Object.keys(v)) {
-    const ps = json(v[pk]);
-    sub.set(pk, ps);
-    if (ps !== undefined) parts.push(`${JSON.stringify(pk)}:${ps}`);
-  }
-  return { s: plain ? `{${parts.join(',')}}` : json(v), sub };
-}
-
-/** Each top-level key's strings, as DumpSnapshot keeps them. */
-function keyStrings(d: Dict): Map<string, KeyStrings> {
-  const out = new Map<string, KeyStrings>();
-  for (const k of Object.keys(d)) {
-    const v = d[k];
-    out.set(k, PER_PLAYER.has(k) && isDict(v) ? jsonByKey(v) : { s: json(v) });
-  }
-  return out;
-}
-
-/**
- * What diffs() compares the working copy against: the JSON of the dump at the
- * start of the call (or the last commit), per top-level key and, for
- * player_state / active_actions, per player. Strings, so no deep copy of the
- * dump is kept (the comparison was JSON equality already).
+ * What diffs() compares the working copy against: the dump at the start of the
+ * call (or at the last commit), held by reference, per top-level key and, for
+ * player_state / active_actions, per player, and compared by JSON equality
+ * (jsonEqual: JSON.stringify(a) === JSON.stringify(b) without the strings).
+ *
+ * References, not copies: only SmmWork writes secondary_missions, and only by
+ * `set` at `secondary_missions`, `.<key>` or `.<key>.<player>` (diffs below),
+ * which replaces the value there and never writes into it. So a value read
+ * from the state at one of those levels stays what it was for as long as it is
+ * held; the containers above those levels (the dump dict, a per-player dict)
+ * are written in place by such sets, so the snapshot holds its own shallow
+ * copies of them. After a commit the snapshot takes the values the commit
+ * stored (owned: the applier keeps them uncopied, never written in place).
+ * Under W40K_OWNED_FREEZE=1 every comparison is also made the old way (the
+ * JSON strings of a snapshot taken by JSON.stringify) and a disagreement throws.
  */
 class DumpSnapshot {
-  private readonly keys = new Map<string, string | undefined>();
-  private readonly sub = new Map<string, Map<string, string | undefined>>();
+  /** Object.assign(before, clone(d)) as a dict of references; per-player keys hold a shallow copy. */
+  private readonly top: Dict = {};
+  private readonly strings: { keys: Map<string, string | undefined>; sub: Map<string, Map<string, string | undefined>> } | null;
   constructor(d: Dict) {
-    this.assign(d);
+    this.strings = ownedFreezeEnabled() ? { keys: new Map(), sub: new Map() } : null;
+    this.assign(d, d);
   }
-  /** Object.assign(before, clone(d)): d's keys replaced (in place) or appended, the others kept. */
-  assign(d: Dict): void {
-    this.assignStrings(keyStrings(d));
-  }
-  /** assign(d) with d's strings already made (keyStrings(d), nothing written to d since). */
-  assignStrings(ks: Map<string, KeyStrings>): void {
-    for (const [k, e] of ks) {
-      this.keys.set(k, e.s);
-      if (e.sub !== undefined) this.sub.set(k, e.sub);
-      else this.sub.delete(k);
+  /**
+   * Object.assign(before, clone(d)): d's keys replaced (in place) or appended, the others kept.
+   * `held` gives, per key (and per player under PER_PLAYER keys), a value JSON-equal to d's that
+   * nothing writes in place (the state's own value, or the one a commit just stored).
+   */
+  assign(d: Dict, held: Dict): void {
+    for (const k of Object.keys(d)) {
+      const v = held[k];
+      this.top[k] = PER_PLAYER.has(k) && isDict(v) ? { ...v } : v;
+    }
+    if (this.strings !== null) {
+      for (const k of Object.keys(d)) {
+        const v = d[k];
+        this.strings.keys.set(k, json(v));
+        if (PER_PLAYER.has(k) && isDict(v)) this.strings.sub.set(k, new Map(Object.keys(v).map((pk) => [pk, json(v[pk])])));
+        else this.strings.sub.delete(k);
+      }
     }
   }
-  /** JSON.stringify(before[key]) */
-  key(k: string): string | undefined {
-    return this.keys.get(k);
+  /** The held value of a key (undefined when the snapshot has none). */
+  held(k: string): unknown {
+    return this.top[k];
   }
-  /** JSON.stringify(isDict(before[key]) ? before[key][pk] : undefined) */
-  player(k: string, pk: string): string | undefined {
-    return this.sub.get(k)?.get(pk);
+  /** The held value of a player under a PER_PLAYER key (undefined when not a dict / none). */
+  heldPlayer(k: string, pk: string): unknown {
+    const v = this.top[k];
+    return isDict(v) ? v[pk] : undefined;
   }
-  /** JSON.stringify(before) */
-  whole(): string {
-    const parts: string[] = [];
-    for (const [k, v] of this.keys) if (v !== undefined) parts.push(`${JSON.stringify(k)}:${v}`);
-    return `{${parts.join(',')}}`;
+  /** JSON.stringify(before[key]) === JSON.stringify(now) */
+  sameKey(k: string, now: unknown): boolean {
+    const r = jsonEqual(now, this.top[k]);
+    if (this.strings !== null && r !== (json(now) === this.strings.keys.get(k))) throw new Error(`SmmWork snapshot: jsonEqual disagrees with JSON for key ${k}`);
+    return r;
+  }
+  /** JSON.stringify(isDict(before[key]) ? before[key][pk] : undefined) === JSON.stringify(now) */
+  samePlayer(k: string, pk: string, now: unknown): boolean {
+    const r = jsonEqual(now, this.heldPlayer(k, pk));
+    if (this.strings !== null && r !== (json(now) === this.strings.sub.get(k)?.get(pk))) throw new Error(`SmmWork snapshot: jsonEqual disagrees with JSON for ${k}.${pk}`);
+    return r;
+  }
+  /** JSON.stringify(before) === JSON.stringify(now) */
+  sameWhole(now: unknown): boolean {
+    const r = jsonEqual(now, this.top);
+    if (this.strings !== null) {
+      const parts: string[] = [];
+      for (const [k, v] of this.strings.keys) if (v !== undefined) parts.push(`${JSON.stringify(k)}:${v}`);
+      if (r !== (json(now) === `{${parts.join(',')}}`)) throw new Error('SmmWork snapshot: jsonEqual disagrees with JSON for the dump');
+    }
+    return r;
   }
 }
 
@@ -233,8 +240,6 @@ export class SmmWork {
   readonly d: SecondaryMissionsDump;
   private readonly before: DumpSnapshot;
   private rngLive: GodotRng | null = null;
-  /** The strings of the working copy the last diffs() made (null: none, or the no-dump branch). */
-  private lastStrings: Map<string, KeyStrings> | null = null;
   private rngTouched = false;
 
   constructor(ctx: EngineContext, state: State, tx: Tx) {
@@ -309,44 +314,63 @@ export class SmmWork {
 
   /** The dump diffs: one `set` per changed key (per player under player_state / active_actions). */
   diffs(): Change[] {
+    return this.diffsHeld().changes;
+  }
+
+  /** diffs(), and what the state holds for the dump once they are applied (DumpSnapshot.assign's `held`). */
+  private diffsHeld(): { changes: Change[]; held: Dict } {
     if (this.rngTouched && this.rngLive !== null) this.d.rng = saveRng(this.rngLive);
     const out: Change[] = [];
+    const d = this.d as unknown as Dict;
     const stateHasDump = isDict(get(this.state, SM, null));
     if (!stateHasDump) {
-      if (this.before.whole() !== json(this.d)) out.push({ op: 'set', path: SM, value: owned(cloneForState(this.d)) });
-      return out;
+      if (this.before.sameWhole(d)) return { changes: out, held: this.heldNow(d) };
+      const value = owned(cloneForState(this.d)) as unknown as Dict;
+      out.push({ op: 'set', path: SM, value });
+      return { changes: out, held: value };
     }
     const live = dictOf(this.state[SM]);
-    // The working copy's strings, kept for commit's snapshot update (perf: not re-made there).
-    const ks = keyStrings(this.d as unknown as Dict);
-    this.lastStrings = ks;
-    for (const key of Object.keys(this.d)) {
-      const now = (this.d as Dict)[key];
-      const e = ks.get(key) as KeyStrings;
-      if (e.s === this.before.key(key) && Object.hasOwn(live, key)) continue;
-      if (PER_PLAYER.has(key) && isDict(now) && isDict(live[key])) {
-        const sub = e.sub as Map<string, string | undefined>;
-        for (const pk of Object.keys(now)) {
-          if (sub.get(pk) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
-          out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value: owned(cloneForState(now[pk])) });
-        }
+    const held: Dict = {};
+    for (const key of Object.keys(d)) {
+      const now = d[key];
+      if (this.before.sameKey(key, now) && Object.hasOwn(live, key)) {
+        held[key] = this.before.held(key);
         continue;
       }
-      out.push({ op: 'set', path: `${SM}.${key}`, value: owned(cloneForState(now)) });
+      if (PER_PLAYER.has(key) && isDict(now) && isDict(live[key])) {
+        const sub: Dict = {};
+        for (const pk of Object.keys(now)) {
+          if (this.before.samePlayer(key, pk, now[pk]) && Object.hasOwn(live[key], pk)) {
+            sub[pk] = this.before.heldPlayer(key, pk);
+            continue;
+          }
+          const value = owned(cloneForState(now[pk]));
+          out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value });
+          sub[pk] = value;
+        }
+        held[key] = sub;
+        continue;
+      }
+      const value = owned(cloneForState(now));
+      out.push({ op: 'set', path: `${SM}.${key}`, value });
+      held[key] = value;
     }
-    return out;
+    return { changes: out, held };
+  }
+
+  /** Nothing to store: the held values are the snapshot's (JSON-equal to d's, key by key). */
+  private heldNow(d: Dict): Dict {
+    const held: Dict = {};
+    for (const key of Object.keys(d)) held[key] = this.before.held(key);
+    return held;
   }
 
   /** Apply the dump diffs (the end of the Godot call). Safe to call more than once. */
   commit(source = 'secondary_missions'): void {
-    this.lastStrings = null;
-    const changes = this.diffs();
-    const ks = this.lastStrings as Map<string, KeyStrings> | null;
+    const { changes, held } = this.diffsHeld();
     this.tx.apply(source, changes);
-    // A second commit diffs against what is now in the state. The strings diffs() just made are
-    // the working copy's (tx.apply writes copies of its values, never the working copy itself).
-    if (ks !== null) this.before.assignStrings(ks);
-    else this.before.assign(this.d as unknown as Dict);
+    // A second commit diffs against what is now in the state.
+    this.before.assign(this.d as unknown as Dict, held);
   }
 }
 

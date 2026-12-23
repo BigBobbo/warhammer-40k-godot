@@ -143,22 +143,33 @@ export class MmWork {
 
   /** The dump diffs: one `set mission_manager.<key>` per changed (or assigned-and-absent) key. */
   diffs(): Change[] {
+    return this.diffsJson().out;
+  }
+
+  /** diffs() plus the JSON of every working-copy key it compared (what the rebase after a commit needs). */
+  private diffsJson(): { out: Change[]; json: Map<string, string | undefined> } {
     const out: Change[] = [];
+    const json = new Map<string, string | undefined>();
     const live = dictOf(get(this.state, MM, {}));
     const d = this.d as unknown as Dict;
     for (const key of Object.keys(d)) {
-      const changed = JSON.stringify(d[key]) !== this.before.get(key);
+      const text = JSON.stringify(d[key]);
+      json.set(key, text);
+      const changed = text !== this.before.get(key);
       const assignedAbsent = this.touched.has(key) && !Object.hasOwn(live, key);
       if (!changed && !assignedAbsent) continue;
       out.push({ op: 'set', path: `${MM}.${key}`, value: owned(cloneForState(d[key])) });
     }
-    return out;
+    return { out, json };
   }
 
   /** Apply the dump diffs (the end of the Godot call). Safe to call more than once. */
   commit(source = 'mission_manager'): void {
-    this.tx.apply(source, this.diffs());
-    this.before = jsonByKey(this.d as unknown as Dict);
+    const { out, json } = this.diffsJson();
+    this.tx.apply(source, out);
+    // = jsonByKey(this.d): the strings diffs built (the working copy is not written in between;
+    // the applier stores copies of it).
+    this.before = json;
     this.touched.clear();
   }
 
