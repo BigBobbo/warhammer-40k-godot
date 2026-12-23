@@ -30,7 +30,14 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   const available = (ctx: never, state: Dict) => availableActionsFor(ctx, state).actions;
   // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
-  const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
+  // The room's verdict (game_over: concede, turn timeout, disconnect; Godot NetworkManager.game_over) for ui-kit's
+  // UiModel.gameOver (Y5 9666c088e): the phase bar, the Stratagems pane and the prompts go inert as on meta.game_ended.
+  const roomGameOver = (): { winner: number; reason: string } | null => (s as unknown as { client?: { gameOver?: { winner: number; reason: string } | null } }).client?.gameOver ?? null;
+  const model = (): UiModel => {
+    const m: UiModel = { ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never };
+    const over = roomGameOver();
+    return over === null ? m : Object.assign(m, { gameOver: over });
+  };
   const syncLog = (): void => {
     log.length = 0;
     s.history.forEach((h, i) => {

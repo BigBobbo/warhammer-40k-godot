@@ -132,6 +132,13 @@ const overHud = async (page: Page): Promise<{ ok: boolean; info: string; timer: 
   const surrender = await page.locator('#btn-surrender').isVisible();
   return { ok: /Game over — (Player \d wins|draw)/.test(info) && !/your move|waiting for/.test(info) && !timer && !surrender, info, timer, surrender };
 };
+/** ui-kit's HUD after an online game over (UiModel.gameOver from the room): the phase bar's strip says so, End is off, no stratagem Use. */
+const overKit = async (page: Page): Promise<{ ok: boolean; strip: string; endOn: number; stratOn: number }> => {
+  const strip = ((await page.locator('.uk-phase-bar .uk-bar-turn').first().textContent().catch(() => '')) ?? '').trim();
+  const endOn = await page.locator('.uk-phase-bar .uk-end:not([disabled])').count();
+  const stratOn = await page.locator('[data-uk-tabpane="stratagems"] [data-uk-action]:not([disabled])').count();
+  return { ok: /^Game over — (Player [12] wins|draw)$/.test(strip) && endOn === 0 && stratOn === 0, strip, endOn, stratOn };
+};
 
 try {
   // ── desktop: menu, settings ────────────────────────────────────────────
@@ -417,14 +424,47 @@ try {
   for (const [who, pg] of [['host', d], ['phone', p2]] as const) {
     const o = await overHud(pg);
     check(o.ok, `online game over (${who}): the header reads "${o.info}", timer shown ${o.timer}, Surrender shown ${o.surrender}`);
+    const k = await overKit(pg);
+    check(k.ok, `online concede (${who}): the phase bar reads "${k.strip}", End enabled ${k.endOn}, stratagem Use enabled ${k.stratOn}`);
   }
   await shot(p2, 'phone-2-game-over');
   await shot(d, 'desktop-10-game-over');
   await p2.click('#game-over button[data-act="menu"]');
   await shot(p2, 'phone-3-menu');
 
-  // ── PWA: manifest, service worker, offline ─────────────────────────────
+  // ── online turn timeout: a 3 s turn timer and nobody acts — the room ends the game ('turn_timeout', two consecutive
+  // timeouts of the seat waited on); the HUD goes inert as on a concede (UiModel.gameOver)
   await d.click('#game-over button[data-act="menu"]');
+  await d.click('#btn-settings');
+  await d.fill('#set-timer', '3');
+  await d.click('#btn-save-settings');
+  await d.click('#btn-back');
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'host');
+  await d.click('#btn-start');
+  await d.waitForSelector('#lobby-code', { timeout: 30000 });
+  const invite3 = await d.inputValue('#invite-link');
+  await p2.goto(invite3.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+  await p2.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await d.waitForSelector('#game-over', { timeout: 90000 }).catch(() => undefined);
+  await p2.waitForSelector('#game-over', { timeout: 15000 }).catch(() => undefined);
+  const why = [String(await d.locator('#game-over').textContent().catch(() => '')), String(await p2.locator('#game-over').textContent().catch(() => ''))];
+  check(why.every((t) => /on turn timeouts/.test(t)), `online turn timeout ends the game on both seats (host "${why[0].trim()}", phone "${why[1].trim()}")`);
+  for (const [who, pg] of [['host', d], ['phone', p2]] as const) {
+    const o = await overHud(pg);
+    const k = await overKit(pg);
+    check(o.ok && k.ok, `online turn timeout (${who}): header "${o.info}", timer shown ${o.timer}, Surrender shown ${o.surrender}; phase bar "${k.strip}", End enabled ${k.endOn}, stratagem Use enabled ${k.stratOn}`);
+  }
+  await shot(p2, 'phone-4-timeout-game-over');
+  await p2.click('#game-over button[data-act="menu"]');
+  await d.click('#game-over button[data-act="menu"]');
+  await d.click('#btn-settings');
+  await d.fill('#set-timer', '90');
+  await d.click('#btn-save-settings');
+  await d.click('#btn-back');
+
+  // ── PWA: manifest, service worker, offline ─────────────────────────────
   const man = await d.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
   check(man.display === 'standalone' && man.icons?.length >= 2, 'web app manifest (standalone, icons)');
   await d.reload();
