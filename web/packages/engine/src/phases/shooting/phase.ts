@@ -26,6 +26,7 @@
 //     counter in phase_state (transport concern, §5.1).
 
 import type { Change } from '../../core/diff.ts';
+import { owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { completePhase } from '../../core/phase-machine.ts';
@@ -262,7 +263,7 @@ export class ShootingPhase {
     // var _rng = RulesEngine.make_rng() (ShootingPhase.gd:62): drawn when the Node is created.
     l._rng = saveRng(this.ctx.seeds.make());
     resetLocals(this.tx, l);
-    this.tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: dup(l) }]);
+    this.tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(dup(l)) }]);
     baseEnter(this.ctx, this.state, this.tx, PHASE);
     this.onPhaseEnter();
     this.flush();
@@ -2260,6 +2261,8 @@ export class ShootingPhase {
   ritualActionOptions(id: string): Dict[] { return A11e.ritualActionOptions(this, id) as Dict[]; }
   terraformActionOptions(id: string): Dict[] { return A11e.terraformActionOptions(this, id) as Dict[]; }
   startable11eActions(id: string): Dict[] { return A11e.startable11eActions(this, id) as Dict[]; }
+  /** The staged hit / wound pause (interactive.ts stagedPauseInfo), null when not paused. */
+  stagedPauseInfo(): Dict | null { return I.stagedPauseInfo(this); }
   unitHasShootingPhaseActivity(id: string): boolean { return A11e.unitHasShootingPhaseActivity(this, id); }
 
   // ── not yet ported here (other modules of this folder) ───────────────

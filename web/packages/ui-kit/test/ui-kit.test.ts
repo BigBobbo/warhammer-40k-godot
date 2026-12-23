@@ -153,21 +153,26 @@ test('TemptingTargetDialog from a real draw: replacing a card on cf_g01 draws A 
   assert.ok(reached > 0, 'some replacement draws A Tempting Target');
 });
 
-test('movement_window: the open Fire Overwatch window renders one option per target, and use / decline are accepted', () => {
+test('movement_window: the open Fire Overwatch window renders one option per target and secondary pick (the enemy to snap-shoot, Main.gd:16420-16446), and use / decline are accepted', () => {
   const { sc, hud, actions } = mounted('movement_window');
   const req = hud.panels.prompt.request()!;
   assert.equal(req.dialog, 'StratagemDialog');
   assert.equal(req.variant, 'stratagem');
   const pend = sc.state.phase_state.base._window_pending;
-  const targets = pend.offers.reduce((n: number, o: { targets: unknown[] }) => n + o.targets.length, 0);
-  assert.equal(req.options.length, targets);
-  assert.ok(targets >= 2);
+  type T = { secondary?: { options?: unknown[] } };
+  const targets = pend.offers.reduce((n: number, o: { targets: T[] }) => n + o.targets.length, 0);
+  // Godot asks the secondary (StratagemTargetDialog) for every target that has one: one option per (target, pick).
+  const picks = pend.offers.reduce((n: number, o: { targets: T[] }) => n + o.targets.reduce((m: number, t: T) => m + Math.max(1, t.secondary?.options?.length ?? 0), 0), 0);
+  assert.equal(req.options.length, picks);
+  assert.ok(targets >= 2 && picks > targets);
   const btns = [...hud.panels.prompt.el.querySelectorAll('[data-uk-action]')];
-  assert.equal(btns.length, targets + 1, 'one button per target + decline');
+  assert.equal(btns.length, picks + 1, 'one button per target pick + decline');
   click(btns[0]);
   click(btns[btns.length - 1]);
   assert.equal(actions[0].type, 'USE_WINDOW_STRATAGEM');
   assert.equal(actions[0].stratagem_id, 'fire_overwatch_11e');
+  const first = (pend.offers[0].targets[0] as { secondary: { options: Array<{ id: string }> } }).secondary.options[0].id;
+  assert.equal((actions[0].context as State).secondary_id, first, 'the picked enemy unit goes as context.secondary_id');
   assert.equal(actions[1].type, 'DECLINE_WINDOW_STRATAGEM');
   for (const a of actions) accepted(sc, a, true);
   assert.match(hud.panels.prompt.el.textContent ?? '', /FIRE OVERWATCH · 1 CP/);
@@ -433,6 +438,26 @@ test('window card labels follow StratagemDialog.gd:601-640 (hand-built offers: a
     `${name} (1 CP)`, `Upgrade on ${name} (2 CP): also gains [LANCE]`,
     'Option A',
   ]);
+});
+
+test('window card secondary for ANY card (Main.gd:16420-16446): a faction_ac_* objective pick with 2 options gives one option each, sending context.secondary_id', () => {
+  const s = cloneValue(scenarios().scenarios[0].state) as State;
+  const uid = Object.keys(s.units)[0];
+  const offers = [
+    { stratagem_id: 'faction_ac_impenetrable_bastion', name: 'IMPENETRABLE BASTION', cp_cost: 1, targets: [{ unit_id: uid, secondary: { kind: 'objective', prompt: 'Choose an objective you control', options: [{ id: 'obj_home_1', label: 'Objective Home 1' }, { id: 'obj_nml_1', label: 'Objective NML 1' }] } }] },
+    { stratagem_id: 'plain', name: 'PLAIN CARD', cp_cost: 1, targets: [{ unit_id: uid }] },
+  ];
+  s.phase_state = { ...(s.phase_state ?? {}), base: { ...(s.phase_state?.base ?? {}), _window_pending: { player: 1, window_id: 'w', offers } } };
+  const req = windowRequest(s)!;
+  const bastion = req.options.filter((o) => o.action.stratagem_id === 'faction_ac_impenetrable_bastion');
+  assert.equal(bastion.length, 2, bastion.map((o) => o.label).join(' | '));
+  assert.deepEqual(bastion.map((o) => (o.action.context as State).secondary_id), ['obj_home_1', 'obj_nml_1']);
+  assert.ok(bastion.every((o) => / → Objective (Home 1|NML 1)$/.test(o.label)), bastion.map((o) => o.label).join(' | '));
+  assert.equal(bastion[0].detail, 'Choose an objective you control');
+  // A card without a secondary keeps its single option and no context.
+  const plain = req.options.filter((o) => o.action.stratagem_id === 'plain');
+  assert.equal(plain.length, 1);
+  assert.equal(plain[0].action.context, undefined);
 });
 
 test('stratagem list: no row twice — the 10e core rows retired at 11e (edition_max) are left out; each listed name is unique per group', () => {
