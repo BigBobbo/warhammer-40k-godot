@@ -43,6 +43,7 @@ export function stratagemListView(model: UiModel, opts: { player?: number } = {}
   const { ctx, state } = model;
   const player = opts.player ?? model.viewer;
   const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  const gameOver = state.meta?.game_ended === true;
   const groups: StratagemListView['groups'] = [
     { name: 'Core', rows: [] },
     { name: 'Faction', rows: [] },
@@ -69,11 +70,15 @@ export function stratagemListView(model: UiModel, opts: { player?: number } = {}
     if (s.edition_max !== undefined && Number(ctx.edition ?? 11) > Number(s.edition_max)) continue;
     const target = needsTarget(s) && selOk ? sel : '';
     let v: { can_use: boolean; reason?: string } = { can_use: false, reason: '' };
-    try {
-      v = canUseStratagem(ctx, state, player, id, target);
-    } catch (e) {
-      v = { can_use: false, reason: e instanceof Error ? e.message : String(e) };
-    }
+    // Game over: nothing is usable any more (Main shows the exclusive GameOverDialog and its handlers go inert; the
+    // engine's can_use_stratagem does not look at game_ended, so the pane would still say ELIGIBLE).
+    if (gameOver) v = { can_use: false, reason: 'Game is complete' };
+    else
+      try {
+        v = canUseStratagem(ctx, state, player, id, target);
+      } catch (e) {
+        v = { can_use: false, reason: e instanceof Error ? e.message : String(e) };
+      }
     let cost = Number(s.cp_cost ?? s.cost ?? 0);
     try {
       cost = previewCpCost(ctx, state, player, id, target);
