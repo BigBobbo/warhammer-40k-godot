@@ -1,0 +1,30 @@
+import { open, resume, settle, state, phase, avail, buttons, shot, takeHandoff } from './lib.mjs';
+const { ctx, page, errors } = await open();
+await resume(page); await settle(page, 1);
+const uid = 'U_BIG_MEK_WITH_SHOKK_ATTACK_GUN_A';
+await page.evaluate((id) => window.__game.selectUnit(id), uid); await page.waitForTimeout(300);
+await page.locator('button[data-ui="weapon"]').first().click(); await page.waitForTimeout(300);
+await page.locator('button[data-ui="shoot-target"]', { hasText: 'Custodian Guard Sodality' }).click(); await page.waitForTimeout(500);
+console.log('AFTER ASSIGN:', (await buttons(page)).filter((b) => !b.startsWith('|') && !/Use$/.test(b)).join(' ; ').slice(0, 1200));
+const flow = [];
+for (let i = 0; i < 15; i++) {
+  await takeHandoff(page);
+  const who = await page.locator('#game').evaluate((g) => (g.textContent.match(/You: P(\d)/) ?? [])[1]);
+  const panels = await page.locator('#game').evaluate((g) => [...g.querySelectorAll('.uk-prompt')].map((x) => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 400)));
+  if (panels.length) flow.push(`P${who}: ${panels.join(' || ')}`);
+  const btn = page.locator('#game button:visible', { hasText: /^(Confirm Targets|CONFIRM_TARGETS|Shoot|Resolve|Roll|Continue|Roll Saves|Roll saves|Apply|No stratagem|Keep the roll|Auto-pick|Confirm removal)/ }).first();
+  const act = page.locator('#game button[data-action-type^="CONFIRM_"]:visible, #game button[data-action-type="APPLY_SAVES"]:visible, #game button[data-action-type^="RESOLVE"]:visible').first();
+  const b = (await act.count()) ? act : btn;
+  if (!(await b.count())) break;
+  const t = (await b.textContent()).trim(); flow.push(`  click P${who}: ${t}`);
+  await b.click(); await page.waitForTimeout(700);
+}
+console.log('FLOW:\n' + flow.join('\n'));
+const s = await state(page);
+const cg = s.units.U_CUSTODIAN_GUARD_B;
+console.log('Custodian Guard alive models:', cg.models.filter((m) => m.alive !== false).length, '/', cg.models.length, 'wounds', cg.models.map((m) => m.current_wounds ?? m.wounds).join(','));
+console.log('big mek flags', JSON.stringify(s.units[uid].flags));
+console.log('lines:', (await page.evaluate(() => (window.__game.lines ?? []).slice(-8))).join('\n'));
+await shot(page, 'p23-after-sag');
+console.log('errors', errors.length, errors.slice(0, 2));
+await ctx.close();

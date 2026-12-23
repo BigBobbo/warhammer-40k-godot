@@ -435,6 +435,24 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
   const unitOf = (): string => String(action.actor_unit_id ?? action.unit_id ?? (Array.isArray(result.dice) ? (result.dice[0] as Dict)?.unit_id : '') ?? '');
   if (result.awaiting_reroll === true) {
     const uid = unitOf();
+    // CommandRerollDialog's free-ability mode (setup(..., p_free_ability_name), CommandRerollDialog.gd:51-178):
+    // MovementPhase offers a free advance re-roll (Codex: Orks 11e Waaagh!, WP-O34) and keeps its source in
+    // _reroll_pending_data.free_ability; the same USE_COMMAND_REROLL answer costs no CP then.
+    const pend = ((state.phase_state as Dict | undefined)?.movement as Dict | undefined)?._reroll_pending_data as Dict | undefined;
+    const free = pend !== undefined && String(pend.unit_id ?? '') === uid ? String(pend.free_ability ?? '') : '';
+    if (free !== '') {
+      return {
+        key: `result:reroll:${uid}`,
+        dialog: 'CommandRerollDialog',
+        variant: 'dice',
+        player,
+        title: `${free} — Free Re-roll`,
+        body: `Unit Ability — Free Re-roll. ${unitLabel(state, uid)} — FREE, costs no CP`,
+        options: [{ id: 'use', label: 'Re-roll (Free)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
+        decline: { id: 'decline', label: 'Keep the roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
+        dice,
+      };
+    }
     return {
       key: `result:reroll:${uid}`,
       dialog: 'CommandRerollDialog',

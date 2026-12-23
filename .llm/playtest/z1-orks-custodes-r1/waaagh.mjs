@@ -1,0 +1,23 @@
+import { open, resume, settle, state, phase, avail, buttons, shot, clickAct, takeHandoff } from './lib.mjs';
+const { ctx, page, errors } = await open();
+await resume(page); await settle(page, 1);
+await page.locator('#call-waaagh').click(); await page.waitForTimeout(800); await takeHandoff(page);
+const s = await state(page);
+console.log('players.1 waaagh keys:', JSON.stringify(Object.fromEntries(Object.entries(s.players['1']).filter(([k]) => /waaagh|ork/i.test(k)))));
+const riled = Object.entries(s.units).filter(([, u]) => u.owner === 1).map(([id, u]) => `${u.meta.name}:${JSON.stringify(Object.fromEntries(Object.entries(u.flags ?? {}).filter(([k]) => /waaagh|riled|ork/i.test(k))))}`);
+console.log('unit flags:', riled.join(' | '));
+const log = await page.locator('#game').evaluate((g) => { const h = [...g.querySelectorAll('*')].find((e) => e.children.length === 0 && /^Game log/.test(e.textContent.trim())); let n = h; for (let i = 0; i < 2 && n?.parentElement; i++) n = n.parentElement; return n?.textContent.replace(/\s+/g, ' ').slice(0, 1500); });
+console.log('GAME LOG:', log);
+console.log('BUTTONS:', (await buttons(page)).filter((b) => !b.startsWith('|')).join(' ; '));
+await shot(page, 'p14-waaagh-called');
+// end command
+await page.locator('button:visible', { hasText: /^End Command Phase$/ }).first().click(); await page.waitForTimeout(500);
+const ep = page.locator('button:visible', { hasText: /^End phase$/ }).first(); if (await ep.count()) await ep.click();
+await page.waitForTimeout(800); await settle(page, 1);
+console.log(JSON.stringify(await phase(page)));
+const pr = await page.locator('#game').evaluate((g) => [...g.querySelectorAll('.dialog, [class*="prompt"]')].map((x) => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 400)));
+console.log('PROMPTS:', JSON.stringify(pr));
+console.log('AVAIL:', [...new Set((await avail(page)).map((a) => a.type))].join(','));
+await shot(page, 'p15-movement-start');
+console.log('errors', errors.length);
+await ctx.close();

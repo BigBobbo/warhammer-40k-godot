@@ -1,0 +1,16 @@
+import { open, ready, GAME, resume, settle, state, phase, avail, shot } from './lib.mjs';
+const { ctx, page, errors } = await open();
+await page.goto(`${GAME}/`); await ready(page);
+await page.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); });
+await resume(page);
+const r0 = await page.evaluate(() => JSON.stringify(window.__game.dispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: 2, window_id: 'movement_phase_end' })));
+console.log('P2 decline window (test API):', r0.slice(0, 300));
+await page.waitForTimeout(600);
+const r = await page.evaluate(() => JSON.stringify(window.__game.dispatch({ type: 'DECLINE_COMMAND_REROLL', actor_unit_id: 'U_DEFFKOPTAS_A', player: 1 })));
+console.log('decline (test API):', r.slice(0, 300));
+await page.waitForTimeout(800);
+console.log('settled', await settle(page, 1));
+console.log(JSON.stringify(await phase(page)), 'avail', [...new Set((await avail(page)).map((a) => a.type))].join(','));
+await shot(page, 'p21-unstuck');
+console.log('errors', errors.length);
+await ctx.close();
