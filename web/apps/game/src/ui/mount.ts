@@ -8,6 +8,7 @@ import { formationsRequest, mountHud, pendingRequests, requestFromEvent, request
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
 import { availableActionsFor } from '@w40k/board/actions';
+import { decisionAnswers, decisionLabel } from '@w40k/board/flows';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
@@ -123,12 +124,26 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       .filter((d) => d.kind !== 'stratagem_window' && Number(d.player) === seat)
       .map((d) => ({ type: 'decision_required', kind: d.kind, player: d.player, data: d.data }) as Dict);
     const ev = (s.lastEvents ?? []).find((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window' && Number(e.player ?? 0) === seat) ?? open[0];
-    let req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    // the defender's reactive stratagem while being shot (ShootingController.gd:3682-3765) from the room's decision: in
+    // hot-seat / online the defender's seat never had the attacker's CONFIRM_TARGETS result, so the prompt never showed
+    // and the shot waited on that seat for good (Z1, 2026-12-23)
+    const reactive = (e: Dict): DecisionRequest | null => (e.kind === 'reactive_stratagem' ? requestFromResult(s.state, { type: 'CONFIRM_TARGETS' } as never, { ...((e.data ?? {}) as Dict), reactive_stratagem_opportunity: true }, s.ctx) : null);
+    let req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ev ? reactive(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
     // Two seats' prompts open at once (P2's Beacon pick while P1's War Cry window waits): requestFromEvent has no
     // dialog for every kind (secondary_interaction) and falls back to the FIRST pending request — the other seat's
     // window, shown here as "Waiting for Player 1" while the room waits on this seat. This seat's own prompt wins.
     if (ev && (req === null || req.player !== seat)) req = pendingRequests(s.ctx, s.state, available as never).find((r) => r.player === seat) ?? req;
+    // any other decision the room waits on from this seat that the HUD has no dialog for (a melee defender's saves in
+    // hot-seat / online: the attacker's result never reached this seat): the board's own answers for it
+    // (flows.decisionAnswers, its room-decision rows), so the game cannot stall on it (Z1, 2026-12-23)
+    if (ev && (req === null || req.player !== seat)) req = roomRequest(ev) ?? req;
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
+  };
+  const roomRequest = (e: Dict): DecisionRequest | null => {
+    const d = { kind: String(e.kind ?? ''), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict };
+    const answers = decisionAnswers((a) => s.validate(a), availableActionsFor(s.ctx as never, s.state).actions as Dict[], d, s.state);
+    if (answers.length === 0) return null;
+    return { key: `room:${d.kind}`, dialog: 'RoomDecision', variant: 'choose', player: d.player, title: decisionLabel(d.kind), options: answers.map((a, i) => ({ id: String(i), label: String(a.description ?? a.type), action: a as never, tone: 'primary' })) };
   };
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
   refresh();

@@ -175,9 +175,12 @@ test('AttackAssignmentDialog: every recorded ASSIGN_ATTACKS in cf_g01 is one of 
     const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`);
     assert.ok(row, `step ${i}: weapon ${a.weapon_id} in ${req.assign!.rows.map((r) => r.id)}`);
     assert.ok(req.assign!.targets.some((t) => t.id === a.target_id), `step ${i}: target ${a.target_id}`);
-    const out = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
+    // FightController's one BATCH_FIGHT_ACTIONS: ASSIGN_ATTACKS × n, CONFIRM_AND_RESOLVE_ATTACKS, ROLL_DICE
+    const batch = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action;
+    assert.equal(batch.type, 'BATCH_FIGHT_ACTIONS');
+    const out = batch.sub_actions as Action[];
     assert.ok(out.some((x) => x.type === 'ASSIGN_ATTACKS' && x.weapon_id === row.id && x.target_id === a.target_id && x.unit_id === a.unit_id && x.player === a.player));
-    assert.equal(out[out.length - 1].type, 'CONFIRM_AND_RESOLVE_ATTACKS');
+    assert.deepEqual(out.slice(-2).map((x) => x.type), ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']);
     n++;
   });
   assert.equal(n, source.steps.filter((st) => st.action?.type === 'ASSIGN_ATTACKS').length);
@@ -249,10 +252,10 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
       assert.ok(req, `step ${i}: attack prompt (${reqs.map((r) => r.dialog)})`);
       const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`)!;
       assert.ok(row, `step ${i}: ${a.weapon_id}`);
-      const seq = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
+      const seq = (req.assign!.submit({ [row.id]: String(a.target_id) }) as Action).sub_actions as Action[];
       const mine = seq.find((x) => x.weapon_id === row.id)!;
       const after = ok(ctx, cloneValue(s) as State, mine);
-      ok(ctx, after, seq[seq.length - 1]); // CONFIRM_AND_RESOLVE_ATTACKS
+      ok(ctx, after, seq[seq.length - 2]); // CONFIRM_AND_RESOLVE_ATTACKS (the batch's ROLL_DICE follows)
     } else {
       const req = reqs.find((r) => r.dialog === (a.type === 'PILE_IN' ? 'PileInDialog' : 'ConsolidateDialog'));
       assert.ok(req, `step ${i}: ${a.type} prompt (${reqs.map((r) => r.dialog)})`);

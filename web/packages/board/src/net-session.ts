@@ -16,6 +16,8 @@ import type { EngineContext } from '@w40k/engine/engine';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
+import { gameLogLines } from './flows.ts';
+import type { GameLogLine } from './flows.ts';
 import { engineVerdict } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
@@ -57,6 +59,8 @@ export class NetBoardSession implements BoardSession {
   readonly tables: EngineTables;
   history: HistoryEntry[] = [];
   lastEvents: Dict[] = [];
+  /** BoardSession.gameLog: the Game Log lines of every room result (any seat's: the AI's and the opponent's too). */
+  gameLog: GameLogLine[] = [];
   /** The room's last refusal of this seat's action. */
   lastRejection: { actionType: string; reason: string } | null = null;
   #inFlight = 0;
@@ -102,6 +106,9 @@ export class NetBoardSession implements BoardSession {
       const r = msg as Extract<NetMessage, { t: 'result' }>;
       this.history.push({ action: r.action, recorded: r.action, hash: this.hash });
       this.lastEvents = (r.events ?? []) as Dict[];
+      this.gameLog.push(...gameLogLines(this.lastEvents));
+      // GameEventLog._max_entries on web (800)
+      if (this.gameLog.length > 800) this.gameLog.splice(0, this.gameLog.length - 800);
       if (r.by === this.player && this.#inFlight > 0) this.#inFlight--;
     } else if (msg.t === 'rejected') {
       const r = msg as Extract<NetMessage, { t: 'rejected' }>;

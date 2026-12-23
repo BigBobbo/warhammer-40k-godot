@@ -396,9 +396,11 @@ export function gameOverRequest(state: State, viewer: number): DecisionRequest |
 
 /**
  * AttackAssignmentDialog: the fighter's melee weapons (get_unit_melee_weapons)
- * against the enemy units in engagement range (fight targets). Submit sends one
- * ASSIGN_ATTACKS per weapon then CONFIRM_AND_RESOLVE_ATTACKS, as Godot's
- * FightController does.
+ * against the enemy units in engagement range (fight targets). Submit sends Godot's
+ * FightController batch (FightController.gd:2520-2565): one BATCH_FIGHT_ACTIONS with an
+ * ASSIGN_ATTACKS per weapon, CONFIRM_AND_RESOLVE_ATTACKS and ROLL_DICE. The phase defers the
+ * rest of the batch across the defender's window (Enemy Targets Unit Fight); sent one by one,
+ * the ROLL_DICE was never sent and the form came back after the window (Z1, 2026-12-23).
  */
 export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
@@ -422,10 +424,15 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
     assign: {
       rows,
       targets,
-      submit: (map) => [
-        ...rows.map((r) => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: r.id, target_id: map[r.id] ?? targets[0].id })),
-        { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player },
-      ],
+      submit: (map) => ({
+        type: 'BATCH_FIGHT_ACTIONS',
+        player,
+        sub_actions: [
+          ...rows.map((r) => ({ type: 'ASSIGN_ATTACKS', player, unit_id: unitId, weapon_id: r.id, target_id: map[r.id] ?? targets[0].id })),
+          { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player },
+          { type: 'ROLL_DICE', player },
+        ],
+      }),
     },
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: 'SKIP_UNIT', player, unit_id: unitId } },
   };
