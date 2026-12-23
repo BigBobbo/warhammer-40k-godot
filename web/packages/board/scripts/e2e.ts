@@ -1126,11 +1126,34 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
     const pa = page.locator('#perform-action');
     check((await pa.count()) === 1 && ((await pa.textContent()) ?? '').startsWith('Plunder ') && (await pa.getAttribute('title')) === 'Give up shooting to perform a secondary mission action', `Perform Action: "${await pa.textContent()}"`);
-    check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'true', 'Start Action: shown as not available while the engine\'s ActionsManager is unported');
+    // Y1 d6a7e328d: the ActionsManager is ported — Start Action buttons are real (no "not available" note)
+    check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'false', 'Start Action: the ported ActionsManager answers (no "not available" note)');
     await page.screenshot({ path: join(out, `board-p5-perform-action${SFX}.png`), fullPage: true });
     await pa.click();
     const r = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; }, PU);
     check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
+  }
+
+  // Phase 5: Start Action (11e 16.01; Y1's ported ActionsManager, d6a7e328d) — cf_g01 R2 P1, Custodian Guard Beta: the
+  // shooter's "Start Action: Hold Position" button gives up its shooting for the action
+  {
+    await live('live=shooting-kill&auto=0');
+    const AU = 'U_CUSTODIAN_GUARD_B';
+    await clickUnit(AU);
+    await press('SELECT_SHOOTER', AU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const sa = page.locator('#start-action-0');
+    check((await sa.count()) === 1 && (await sa.textContent()) === 'Start Action: Hold Position', `the shooter offers "${await sa.textContent()}"`);
+    await page.screenshot({ path: join(out, `board-p5-start-action${SFX}.png`), fullPage: true });
+    await sa.click();
+    const r = await page.evaluate((u: string) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      const sp = s.state.phase_state.shooting ?? {};
+      return { last: h[h.length - 1].action, shot: (sp.units_that_shot ?? []).includes(u), hasShot: !!s.state.units[u].flags?.has_shot, active: sp.active_shooter_id ?? '', err: (window as any).__board.ui.error ?? '', flags: Object.keys(s.state.units[u].flags ?? {}).filter((k: string) => /action/i.test(k)) };
+    }, AU);
+    check(r.last.type === 'START_ACTION' && r.last.payload?.action_id !== '' && r.shot && r.hasShot && r.active !== AU && r.err === '',
+      `START_ACTION ${JSON.stringify(r.last.payload)}: the unit gave up shooting (units_that_shot, has_shot; action flags: ${r.flags.join(', ') || 'none'})`);
   }
 
   // Phase 5: Snap to Contact (ChargeController T-092) — cf_g01 R1 P1 charge, Custodian Guard Gamma into Wazdakka Gutsmek
