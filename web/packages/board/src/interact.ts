@@ -73,6 +73,8 @@ const BANNER_TEXT = 'Once per battle per unit. Grants Waaagh! effects, 4+ invuln
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
+/** Game Log lines shown (newest first, the panel scrolls); Godot keeps 800 on web and scrolls its panel. */
+const GAME_LOG_LINES = 40;
 
 export interface BoardUIOptions {
   board: HTMLElement;
@@ -195,8 +197,8 @@ export class BoardUI {
   lastActor = '';
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
-  /** GameEventLog lines from the dispatches (game_log events), newest first. */
-  gameLog: Array<{ player: number; text: string }> = [];
+  /** GameEventLog lines from this board's dispatches (game_log / game_log_entry events), newest first; a session with its own gameLog (networked) is shown instead. */
+  gameLog: F.GameLogLine[] = [];
   /** Last drag outcome. */
   last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
@@ -849,7 +851,7 @@ export class BoardUI {
     this.#av = null;
     if (ok) {
       // the player log (GameEventLog): newest first, the last 12 lines
-      this.gameLog = [...F.gameLogLines(this.session.lastEvents as Dict[] | undefined).reverse(), ...this.gameLog].slice(0, 12);
+      if (this.session.gameLog === undefined) this.gameLog = [...F.gameLogLines(this.session.lastEvents as Dict[] | undefined).reverse(), ...this.gameLog].slice(0, GAME_LOG_LINES);
       const fresh = [...F.decisionsFrom(this.session.lastEvents), ...this.#beginDecisions];
       const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
       const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
@@ -3814,7 +3816,14 @@ export class BoardUI {
       const v = this.last.verdict;
       out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
     }
-    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`).join('')}</div>`);
+    const gameLog = this.session.gameLog !== undefined ? this.session.gameLog.slice(-GAME_LOG_LINES).reverse() : this.gameLog;
+    if (gameLog.length) {
+      // newest first; a combat line (add_combat_*) is shown as Godot adds it: no player prefix, its indent kept
+      const line = (l: F.GameLogLine): string => l.entry !== undefined
+        ? `<div class="log-line" data-entry="${esc(l.entry)}" style="white-space:pre-wrap">${esc(l.text)}</div>`
+        : `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`;
+      out.push(`<div id="game-log" style="max-height:18em;overflow-y:auto"><b>Game log</b>${gameLog.map(line).join('')}</div>`);
+    }
     if (this.dice.length) {
       out.push('<div id="dice"><b>Dice &amp; results</b>');
       for (const d of this.dice.slice(0, 4)) {

@@ -307,14 +307,25 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
   return state;
 }
 
+/** A Game Log line: a player entry ("P<player>: text"), or with `entry` a combat / info line shown as Godot adds it. */
+export interface GameLogLine {
+  player: number;
+  text: string;
+  /** GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry: no player prefix. */
+  entry?: string;
+}
+
 /**
- * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
- * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ * The Game Log lines of a dispatch's events, in the order Godot writes them: player entries
+ * (GameEventLog.add_player_entry) from the core 'game_log' event {player, text} (C1) and the charge phase's
+ * 'game_event_log' phase signal {data: {player, text}}; the combat lines (add_combat_*, Z1) from the core
+ * 'game_log_entry' event {entry, text}.
  */
-export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
-  const out: Array<{ player: number; text: string }> = [];
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
+  const out: GameLogLine[] = [];
   for (const e of events ?? []) {
     if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    else if (e?.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: String(e.entry ?? 'info') });
     else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
   }
   return out;
