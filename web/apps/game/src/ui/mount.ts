@@ -4,7 +4,7 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
-import { formationsRequest, mountHud, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
+import { formationsRequest, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
 import { availableActionsFor } from '@w40k/board/actions';
@@ -123,7 +123,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       .filter((d) => d.kind !== 'stratagem_window' && Number(d.player) === seat)
       .map((d) => ({ type: 'decision_required', kind: d.kind, player: d.player, data: d.data }) as Dict);
     const ev = (s.lastEvents ?? []).find((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window' && Number(e.player ?? 0) === seat) ?? open[0];
-    const req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    let req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    // Two seats' prompts open at once (P2's Beacon pick while P1's War Cry window waits): requestFromEvent has no
+    // dialog for every kind (secondary_interaction) and falls back to the FIRST pending request — the other seat's
+    // window, shown here as "Waiting for Player 1" while the room waits on this seat. This seat's own prompt wins.
+    if (ev && (req === null || req.player !== seat)) req = pendingRequests(s.ctx, s.state, available as never).find((r) => r.player === seat) ?? req;
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
