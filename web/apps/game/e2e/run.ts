@@ -195,9 +195,19 @@ try {
   check(handoff, 'hot-seat: the board is covered when the other player is to move');
   if (handoff) {
     await shot(d, 'desktop-3-hotseat-handoff');
+    // the board's keys do nothing behind the cover (Shift+L: the vision map panel), and work again once it is taken
+    await d.locator('#board-host svg').first().hover().catch(() => undefined);
+    await d.keyboard.press('Shift+L');
+    await d.waitForTimeout(200);
+    const behind = await d.locator('#vision-map-panel').count();
     const who = await d.locator('#handoff button').textContent();
     await d.click('#handoff button');
     check((await strip(d, 'seat')) !== '' && !(await d.locator('#handoff').count()), `handoff taken (${who})`);
+    await d.keyboard.press('Shift+L');
+    await d.waitForTimeout(200);
+    const after = await d.locator('#vision-map-panel').count();
+    if (after) await d.keyboard.press('Shift+L');
+    check(behind === 0 && after === 1, `hot-seat: board keys are blocked behind the cover (Shift+L vision map: ${behind} panel(s) behind the cover, ${after} after the handoff)`);
   }
   await shot(d, 'desktop-4-hotseat-board');
   const seqBefore = await strip(d, 'seq');

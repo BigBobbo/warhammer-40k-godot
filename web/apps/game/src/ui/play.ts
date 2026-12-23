@@ -246,8 +246,16 @@ export class PlayScreen {
       if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p);
     }
     this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption());
+    // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
+    // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
+    (this.mounted.ui as unknown as { aiSeats: readonly number[] }).aiSeats = AI_SEATS[this.cfg.mode];
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if (this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
+    // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
+    // next player has not taken the device yet (Z4 parity #12). A capture listener on the window runs before the
+    // board's document listeners; keys inside the cover itself (its button) still work.
+    window.addEventListener('keydown', this.coverKeys, true);
+    window.addEventListener('keyup', this.coverKeys, true);
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
       this.confirmSurrender = true;
@@ -380,6 +388,15 @@ export class PlayScreen {
     ov.dataset.open = html ? '1' : '';
   }
 
+  /** Keys while the hot-seat cover is up go no further than the cover (see mount). */
+  private readonly coverKeys = (e: KeyboardEvent): void => {
+    if (this.handoff.pending === 0) return;
+    const cover = this.d.root.querySelector('#handoff');
+    if (cover !== null && e.target instanceof Node && cover.contains(e.target)) return;
+    e.stopImmediatePropagation();
+    e.stopPropagation();
+  };
+
   /** rehandoff after a result: the seat shown, and the cover, drawn at once. */
   private rehandoffAndShow(): void {
     if (this.mounted === null) return;
@@ -471,6 +488,8 @@ export class PlayScreen {
   }
 
   private leave(): void {
+    window.removeEventListener('keydown', this.coverKeys, true);
+    window.removeEventListener('keyup', this.coverKeys, true);
     this.close();
     this.d.exit();
   }
