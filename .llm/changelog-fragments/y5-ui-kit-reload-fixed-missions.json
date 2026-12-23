@@ -17,6 +17,7 @@
     "Fixed: in the opponent's Fight phase, your unit's own Pile In / Consolidate prompt waited on the other player, so nobody could answer it",
     "Fixed: the Stratagems panel's RAPID INGRESS \"Use\" did nothing at the end of the opponent's Movement phase; it now brings in the selected (or first) reserves unit, as the Rapid Ingress prompt does",
     "Fixed: after you confirmed a unit's attacks, the attack form came back (for example after the opponent's stratagem window) and re-sent them in a loop; it now stays closed until the next fighter",
-    "Pile In / Consolidate prompts: Confirm works without dragging a model, so a unit with nothing in reach can finish its move"
+    "Pile In / Consolidate prompts: Confirm works without dragging a model, so a unit with nothing in reach can finish its move",
+    "Fixed: after rejoining an online game, your screen could show the opponent's \"Secondary Missions Drawn\" review (with their mission text) instead of what the game was waiting on; another player's prompt now only says who you are waiting for"
   ]
 }

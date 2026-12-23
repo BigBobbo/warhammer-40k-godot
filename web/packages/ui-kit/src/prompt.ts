@@ -65,6 +65,12 @@ export interface DecisionRequest {
   dice?: DiceBlockView[];
   /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
   grouped?: boolean;
+  /**
+   * A seat-local review no engine decision waits on (SecondaryMissionReviewDialog: its Continue is UI bookkeeping
+   * in Godot): raised only on its own player's seat, never as the other seat's "Waiting for …" (a rejoined client
+   * would otherwise show it over the decision the game is really waiting on).
+   */
+  local?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: {
     min: number;
@@ -698,7 +704,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     : `<div class="uk-examine"><label class="uk-check uk-examine-toggle" title="Hide this window and look at the battlefield — pan and zoom freely. Nothing is decided while you look; toggle it back off (or press Escape) to return to this decision."><input type="checkbox" data-uk-examine> 🔍  Examine Board</label><div class="uk-tiny uk-muted">Look around the board before you choose — this window comes straight back.</div><div class="uk-tiny uk-window-hint">This window waits for you — nothing is declined automatically.</div></div>`;
   const bar = ex === null ? '' : `<div class="uk-examine-bar" role="status"><span>Examining the board — your ${esc(ex)} decision is on hold</span> <button type="button" class="uk-btn uk-primary" data-uk-examine-back>◀  Back to the ${esc(ex)} decision</button></div>`;
   const html = `${bar}<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
-<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${examine}${decline}</div>`;
+<header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body && !theirs ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${theirs ? '' : dice}${body}${examine}${decline}</div>`;
   return { html, actions: acts.list, highlight: hl, then: acts.then };
 }
 
@@ -707,11 +713,16 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
  * the state). The multi / assign variants build their answer with the
  * request's submit() and hand it to onAction.
  */
+/** The request may be raised on `viewer`'s screen: a local review (DecisionRequest.local) only on its own seat. */
+export function shownTo(req: DecisionRequest, viewer: number): boolean {
+  return req.local !== true || req.player === viewer;
+}
+
 export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null, opts: { /** carry Examine Board over a re-mount: on again (no event) if the request is still this one */ examineKey?: string | null } = {}): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null; /** Examine Board is on */ examining(): boolean; /** the request it is on for */ examineKey(): string | null } {
   let current: DecisionRequest | null = null;
   let active: BoardMove | null = null;
   let draft: BoardDraft | null = null;
-  const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available)[0] ?? null));
+  const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available).find((r) => shownTo(r, m.viewer)) ?? null));
   const p = mountPanel(
     host,
     'uk-prompt-panel',

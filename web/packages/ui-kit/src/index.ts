@@ -7,7 +7,7 @@ export * from './stratagems.ts';
 export * from './secondaries.ts';
 export * from './phase-bar.ts';
 export * from './dialogs.ts';
-export { offerCostText, examineLabel, windowRequest, phaseRequests, interactionRequests, pendingRequests, movementRerollRequest, confirmRequest, requestFromEvent, requestFromResult, promptHtml, mountPrompt } from './prompt.ts';
+export { offerCostText, examineLabel, shownTo, windowRequest, phaseRequests, interactionRequests, pendingRequests, movementRerollRequest, confirmRequest, requestFromEvent, requestFromResult, promptHtml, mountPrompt } from './prompt.ts';
 export type { DecisionRequest, PromptOption } from './prompt.ts';
 export * from './hud.ts';
 export * from './forms.ts';

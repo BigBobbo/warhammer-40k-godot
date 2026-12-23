@@ -10,7 +10,7 @@ import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
-import { mountPrompt, pendingRequests } from './prompt.ts';
+import { mountPrompt, pendingRequests, shownTo } from './prompt.ts';
 import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
@@ -90,7 +90,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   let remounting = false;
   // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
   const skip = new Set<string>(opts.skipDialogs ?? []);
-  const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog)) ?? null;
+  const pickPrompt = (m: UiModel): DecisionRequest | null => pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null;
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
