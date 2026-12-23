@@ -156,6 +156,13 @@ func _new_phase(base: Dictionary, reactor: int, ai: bool):
 func _members(phase) -> Dictionary:
 	return {"_ork11e_followup": phase._ork11e_followup.duplicate(true), "_window_followup_pending": phase._window_followup_pending}
 
+## The phase's pending-window decider (ShootingPhase.get_pending_stratagem_window_decider, :5492: a human's reactive
+## move is its player's) and BasePhase.allows_cross_turn_action for each seat (it reads the override).
+func _decider(phase) -> Dictionary:
+	return {"decider": int(phase.get_pending_stratagem_window_decider()),
+		"cross_turn": [bool(phase.allows_cross_turn_action({"type": "ORK11E_REACTIVE_MOVE_CONFIRM", "player": 1})),
+			bool(phase.allows_cross_turn_action({"type": "ORK11E_REACTIVE_MOVE_CONFIRM", "player": 2}))]}
+
 func _case(kind: String, base: Dictionary, reactor: int, followup: Dictionary) -> Dictionary:
 	var phase = _new_phase(base, reactor, kind == "ai")
 	var rec := {"kind": kind, "player": reactor, "followup": followup.duplicate(true)}
@@ -166,6 +173,7 @@ func _case(kind: String, base: Dictionary, reactor: int, followup: Dictionary) -
 	rec["dice_log"] = phase.dice_log.duplicate(true)
 	rec["sync_diffs"] = phase._window_sync_diffs.duplicate(true)
 	rec["members"] = _members(phase)
+	rec["decider"] = _decider(phase)
 	rec["info"] = phase.ork11e_reactive_move_info()
 	rec["units"] = _units_view()
 	if kind == "human" and paused:
@@ -217,6 +225,7 @@ func _human_steps(phase, reactor: int) -> Array:
 			rec["ended"] = res.get("ork11e_reactive_move_ended", {})
 			rec["info"] = res.get("ork11e_reactive_move", {})
 			rec["members"] = _members(phase)
+			rec["decider"] = _decider(phase)
 		out.append(rec)
 	rec_units(out)
 	return out

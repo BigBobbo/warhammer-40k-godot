@@ -30,7 +30,8 @@
     "test:e2e:codex": "node scripts/e2e-codex.ts",
     "test:e2e:panels": "node scripts/e2e-panels.ts",
     "test:e2e:astartes": "node scripts/e2e-astartes.ts",
-    "test:e2e:codex:orks": "node scripts/e2e-codex-orks.ts"
+    "test:e2e:codex:orks": "node scripts/e2e-codex-orks.ts",
+    "test:e2e:all": "npm run -s test:e2e && npm run -s test:e2e:codex && npm run -s test:e2e:panels && npm run -s test:e2e:astartes && npm run -s test:e2e:codex:orks"
   },
   "dependencies": {
     "@w40k/engine": "*"
