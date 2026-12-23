@@ -19,6 +19,7 @@ import { branch } from '@w40k/sim';
 import type { BranchReport, Choice, PlayoutResult, RunStats } from '@w40k/sim';
 import { createNodePool } from '@w40k/sim/node';
 import { bundleStateAt, bundleTimeline } from '../src/bundle.ts';
+import { effectiveHorizon } from '../src/render.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -37,7 +38,8 @@ const b = JSON.parse(gunzipSync(readFileSync(S.bundle)).toString());
 const pt = bundleTimeline(b).find((p) => p.label.startsWith(S.point));
 if (!pt) throw new Error(`no timeline point "${S.point}"`);
 const root = bundleStateAt(b, pt.index);
-const untilRound = S.run.untilRound ?? undefined;
+// As the UI: a horizon before the start's round means the start's round (the default horizon is 1).
+const untilRound = effectiveHorizon(S.run.untilRound, Number(root.meta.battle_round)) ?? undefined;
 const n = S.report.meta.seeds.length;
 
 const scenarioRef = { module: new URL('./exit/scenario.ts', import.meta.url).href, options: { policy: 'ai' } };

@@ -17,6 +17,7 @@ import { performance } from 'node:perf_hooks';
 import { runPlayoutState } from '@w40k/sim';
 import type { BranchReport, Choice } from '@w40k/sim';
 import { bundleStateAt, bundleTimeline } from '../src/bundle.ts';
+import { effectiveHorizon } from '../src/render.ts';
 import { createScenario } from './exit/scenario.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -34,11 +35,13 @@ const b = JSON.parse(gunzipSync(readFileSync(S.bundle)).toString());
 const pt = bundleTimeline(b).find((p) => p.label.startsWith(S.point));
 if (!pt) throw new Error(`no timeline point "${S.point}"`);
 const root = bundleStateAt(b, pt.index);
+// As the UI: a horizon before the start's round means the start's round (the default horizon is 1).
+const untilRound = effectiveHorizon(S.run.untilRound, Number(root.meta.battle_round)) ?? undefined;
 const scenario = await createScenario({ policy: 'ai' });
 const t0 = performance.now();
 const fp: Array<[number, number, number]> = [];
 for (let k = 0; k < n; k++) {
-  const { result } = runPlayoutState(scenario, root, option, S.report.meta.seeds[k], k, undefined, { untilRound: S.run.untilRound ?? undefined });
+  const { result } = runPlayoutState(scenario, root, option, S.report.meta.seeds[k], k, undefined, { untilRound });
   fp.push([result.vp[0], result.vp[1], result.actions]);
 }
 console.log(`${option.label ?? option.id} @ ${pt.label}: ${n} play-outs, ${((performance.now() - t0) / n).toFixed(0)} ms per play-out; fingerprint ${JSON.stringify(fp)}`);
