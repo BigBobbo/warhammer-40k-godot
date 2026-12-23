@@ -6,7 +6,12 @@
 // step is a real click / tap / drag on the device of the seat that acts (a hot-seat `handoff` step switches the
 // device); after it both screens must show the same state hash at the same result seq, with no desync.
 // One case kills P2's browser mid-Command phase while its War Cry window waits, reopens the invite in a new
-// browser and checks the joiner resumes at the same pending decision, then answers it.
+// browser and checks the joiner resumes at the same pending decision, then answers it. The Swift as the Eagle case
+// restarts the HOST mid-Movement while P2's window waits: P1's browser closes (its storage kept, as a real browser
+// restart keeps it), reopens, resumes the room from the menu's Resume list and opens a new relay code; P2 opens
+// the new invite; both at the same pending decision and hash. online_turn_timer_war_cry (online only) sets the
+// host's turn timer to 6 s and lets P2's War Cry window run out (NetworkManager _on_turn_timeout: declined).
+// A step's `desyncGap` pins a known result-order gap on the joiner (it resyncs to the same hash).
 //   node apps/game/e2e/z3-cmc-online.ts [--only <case,...>]   (from web/; npm run test:e2e:z3-cmc-online -w apps/game)
 // Screenshots + steps.md: web/test-results/game-z3-cmc-online/. SKIP_BUILD=1 reuses the last build; RELAY_URL=ws://…
 // uses a real relay instead of the in-process legacy relay.
@@ -52,23 +57,24 @@ async function newPage(ctxOpts: Dict, name: string): Promise<{ ctx: any; page: P
   return { ctx, page };
 }
 /** The app's menu, its relay setting pointed at the test relay (real clicks on Settings). */
-async function menuWithRelay(page: Page, url = `${base}/`): Promise<void> {
+async function menuWithRelay(page: Page, url = `${base}/`, timerS = 90): Promise<void> {
   await page.goto(`${base}/`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
   await page.click('#btn-settings');
   await page.fill('#set-relay', relayUrl);
+  await page.fill('#set-timer', String(timerS));
   await page.click('#btn-save-settings');
   if (url !== `${base}/`) await page.goto(url);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 }
 
-interface Online { host: { ctx: any; page: Page }; guest: { ctx: any; page: Page }; invite: string }
+interface Online { host: { ctx: any; page: Page }; guest: { ctx: any; page: Page }; invite: string; roomId: string }
 
 /** P1 hosts the scenario's state; P2 (a phone) joins from the invite link. */
 async function openOnline(sc: Sc): Promise<Online> {
   const host = await newPage(DESKTOP, 'host');
   // ?scenario= boots the test host (window.__game, the app's tables); its hot-seat game is left for the hosted one
-  await menuWithRelay(host.page, `${base}/?scenario=${sc.id}`);
+  await menuWithRelay(host.page, `${base}/?scenario=${sc.id}`, sc.turn_timer_s ?? 90);
   await host.page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
   const tag = `${sc.id.replace(/[^a-z0-9]/gi, '').slice(0, 12)}${Date.now().toString(36)}`;
   await host.page.evaluate(
@@ -91,7 +97,7 @@ async function openOnline(sc: Sc): Promise<Online> {
   await host.page.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 });
   if (typeof sc.transition_to_phase === 'number') await host.page.evaluate((p: number) => (window as any).__game.transitionToPhase(p), sc.transition_to_phase);
   if (sc.martial_katah !== true) throw new Error('online: the katah policy (martial_katah false) is not applied by this runner');
-  return { host, guest, invite };
+  return { host, guest, invite, roomId: `g-z3-${tag}` };
 }
 async function joinFromInvite(page: Page, invite: string): Promise<void> {
   await menuWithRelay(page, invite.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
@@ -99,7 +105,7 @@ async function joinFromInvite(page: Page, invite: string): Promise<void> {
 }
 
 /** Both screens at the host room's seq, the same state hash, no desync (waits up to ~8 s for the relay). */
-async function inSync(o: Online): Promise<{ ok: boolean; why: string; seq: number; hash: string }> {
+async function inSync(o: Online, base = 0): Promise<{ ok: boolean; why: string; seq: number; hash: string; desyncs: number; gaps: boolean }> {
   const read = async (page: Page): Promise<{ seq: number; hash: string; desyncs: number; mode: string }> =>
     page.evaluate(() => {
       const c = (window as any).__game.play.client();
@@ -114,8 +120,10 @@ async function inSync(o: Online): Promise<{ ok: boolean; why: string; seq: numbe
     h = await read(o.host.page);
     g = await read(o.guest.page);
   }
-  const ok = h.seq === g.seq && h.hash !== '' && h.hash === g.hash && g.desyncs === 0 && h.mode === 'host' && g.mode === 'join';
-  return { ok, why: `host #${h.seq} ${h.hash} (${h.mode}) · phone #${g.seq} ${g.hash} (${g.mode}, desyncs ${g.desyncs})`, seq: h.seq, hash: h.hash };
+  const ok = h.seq === g.seq && h.hash !== '' && h.hash === g.hash && g.desyncs === base && h.mode === 'host' && g.mode === 'join';
+  const gaps = await o.guest.page.evaluate((b: number) => ((window as any).__game.play.client().desyncs as Array<{ kind: string }>).slice(b).every((d) => d.kind === 'gap'), base);
+  if (g.desyncs > base) say(`     phone desyncs: ${await o.guest.page.evaluate(() => JSON.stringify((window as any).__game.play.client().desyncs).slice(0, 1500))}; host log ${JSON.stringify((await info(o.host.page)).log)}`);
+  return { ok, why: `host #${h.seq} ${h.hash} (${h.mode}) · phone #${g.seq} ${g.hash} (${g.mode}, desyncs ${g.desyncs})`, seq: h.seq, hash: h.hash, desyncs: g.desyncs, gaps };
 }
 
 const table: Array<{ kase: string; step: string; seat: number; ok: boolean; seq: number; hash: string; shot: string }> = [];
@@ -124,8 +132,16 @@ async function runCase(c: Case): Promise<void> {
   let seat = 1;
   const page = (): Page => (seat === 1 ? o.host.page : o.guest.page);
   let n = 0;
-  const snap = async (label: string, ok: boolean): Promise<void> => {
-    const s = await inSync(o);
+  let known = 0; // the phone's desyncs a pinned gap step accounted for
+  const snap = async (label: string, ok: boolean, gap?: string): Promise<void> => {
+    let s = await inSync(o, known);
+    if (gap !== undefined) {
+      // a pinned result-order gap: the joiner resynced to the same state (hash + seq), every new desync a 'gap'
+      const pinned = s.desyncs > known && s.gaps && /phone #(\d+) (\d+)/.exec(s.why)?.slice(1).join(' ') === `${s.seq} ${s.hash}`;
+      check(pinned, `[online] ${c.id}: ${gap}${pinned ? '' : ` — GAP FIXED? (${s.why})`}`);
+      known = s.desyncs;
+      s = await inSync(o, known);
+    }
     check(s.ok, `[online] ${c.id}: after "${label}" both screens in sync: ${s.why}`);
     const name = `${c.id}-${String(n++).padStart(2, '0')}-P${seat}-${label.replace(/[^\w]+/g, '_').slice(0, 40)}`;
     await shot(page(), name);
@@ -146,6 +162,36 @@ async function runCase(c: Case): Promise<void> {
       continue;
     }
     const label = st.label ?? ('expect' in st ? st.what : JSON.stringify(st).slice(1, 50));
+    if ('wait' in st) {
+      await page().waitForTimeout(st.wait * 1000);
+      await snap(label, true);
+      continue;
+    }
+    if ('restartHost' in st) {
+      // a browser restart keeps the page's storage (the saved room): the context's storage state carries it
+      const storage = await o.host.ctx.storageState();
+      await o.host.ctx.close();
+      await o.guest.page.waitForFunction(() => /host left/.test(document.getElementById('presence')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined);
+      check(/host left/.test(String(await o.guest.page.locator('#presence').textContent())), `[online] ${c.id}: P1's browser closed -> the phone shows "host left — waiting for a new code"`);
+      await shot(o.guest.page, `${c.id}-${String(n++).padStart(2, '0')}-P2-host_left`);
+      o.host = await newPage({ ...DESKTOP, storageState: storage }, 'host-restarted');
+      say(`     host restart: ${base}/ · ${storage.origins?.length ?? 0} origin(s) stored`);
+      await o.host.page.goto(`${base}/`);
+      await o.host.page.waitForSelector(`[data-resume="${o.roomId}"][data-role="host"]`, { timeout: 30000 });
+      await shot(o.host.page, `${c.id}-${String(n++).padStart(2, '0')}-P1-menu_resume`);
+      await o.host.page.click(`[data-resume="${o.roomId}"][data-role="host"]`);
+      await o.host.page.waitForSelector('#lobby-code', { timeout: 30000 });
+      o.invite = String(await o.host.page.inputValue('#invite-link'));
+      say(`     resumed host invite: ${o.invite}`);
+      // the scenario's hermetic setting, as at the start (a resumed room builds a fresh context)
+      await o.host.page.evaluate((optIn: boolean) => ((window as any).__game.play.hosted.room.ctx.settings.offersSuppressed = !optIn), c.sc.custodes_abilities === true);
+      await joinFromInvite(o.guest.page, o.invite);
+      await o.host.page.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+      check((await o.host.page.locator('#lobby-panel').count()) === 0, `[online] ${c.id}: P2 opened the resumed host's new invite -> back in the game`);
+      await settle(o.guest.page);
+      await snap(label, true);
+      continue;
+    }
     if ('rejoin' in st) {
       await o.guest.ctx.close();
       await o.host.page.waitForSelector('#disconnect-dialog', { timeout: 15000 }).catch(() => undefined);
@@ -180,7 +226,7 @@ async function runCase(c: Case): Promise<void> {
     try {
       await runStep(page(), st);
       await settle(page());
-      await snap(label, true);
+      await snap(label, true, st.desyncGap);
     } catch (e) {
       check(false, `[online] ${c.id}: P${seat} step ${label}: ${String(e).split('\n')[0]}`);
       say(`     info: ${JSON.stringify(await info(page()))}`);

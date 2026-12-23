@@ -51,7 +51,7 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
   await snap('entry', true);
   let prev: Dict = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__game.play.local.room.state)));
   for (const st of c.steps) {
-    if (st.mode === 'online' || 'rejoin' in st) continue;
+    if (st.mode === 'online' || 'rejoin' in st || 'restartHost' in st || 'wait' in st) continue;
     if ('diff' in st) {
       const now = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__game.play.local.room.state)));
       say(`  [${dev} ${c.id}] diff ${st.diff}: ${JSON.stringify(diffState(prev, now)).slice(0, 2500)}`);
@@ -98,7 +98,7 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
 const only = arg('only', '');
 async function runAll(dev: string, ctxOpts: Dict): Promise<void> {
   const ctx = await browser.newContext(ctxOpts);
-  for (const c of CASES) if (!only || only.split(',').some((o) => c.id.startsWith(o))) await runCase(ctx, dev, c);
+  for (const c of CASES) if (!c.onlineOnly && (!only || only.split(',').some((o) => c.id.startsWith(o)))) await runCase(ctx, dev, c);
   await ctx.close();
 }
 

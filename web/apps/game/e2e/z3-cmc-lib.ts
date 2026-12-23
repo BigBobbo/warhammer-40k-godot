@@ -3,6 +3,8 @@
 // steps of real clicks / taps / drags with checks), the preview server that serves the prepped saves, the step
 // driver and the page readers. A step's `mode` keeps it to one runner; an expect's `online` replaces its
 // predicate in the online runner (null: hot seat only).
+// Pins: an expect labelled "GAP (<owner> …" asserts a known UI gap's broken behaviour (fails as "GAP FIXED?" once
+// fixed); a fixed gap's steps are played for real, with a "was GAP" comment.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -42,7 +44,7 @@ export interface Prep {
   players?: { [p: string]: Dict };
   unready?: boolean;
 }
-export interface Sc { id: string; fixture: string; prep?: Prep; transition_to_phase?: number; custodes_abilities?: boolean; martial_katah?: boolean; rng_seed?: number }
+export interface Sc { id: string; fixture: string; prep?: Prep; turn_timer_s?: number; transition_to_phase?: number; custodes_abilities?: boolean; martial_katah?: boolean; rng_seed?: number }
 export const SCENARIOS: { [id: string]: Sc } = {};
 const scenario = (sc: Sc): Sc => (SCENARIOS[sc.id] = sc);
 const PX = 40.0;
@@ -196,8 +198,8 @@ export async function tapAt(page: Page, xIn: number, yIn: number): Promise<void>
 }
 // ── the cases: steps of real clicks / taps, a screenshot after each, checks on the HUD / board / state ──
 type StepBody =
-  | { click: string; in?: 'prompt' | 'board' | 'page'; group?: string; label?: string } // a visible button with this text (in the prompt card whose legend has `group`)
-  | { action: string; text?: string; label?: string } // a board action button (data-action-type), optionally by its text
+  | { click: string; in?: 'prompt' | 'board' | 'page'; group?: string; optional?: boolean; label?: string } // a visible button with this text (in the prompt card whose legend has `group`)
+  | { action: string; text?: string; optional?: boolean; label?: string } // a board action button (data-action-type), optionally by its text
   | { tap: string; label?: string } // a unit's model on the board
   | { at: [number, number]; label?: string } // a board point, in inches
   | { handoff: true; label?: string } // the hot-seat cover's "I'm Player N" button
@@ -206,12 +208,15 @@ type StepBody =
   | { expect: string; what: string; online?: string | null; label?: string } // a page-side predicate over (st, i): the state, info()
   | { dump: string }
   | { diff: string } // explore: print what changed in the room state since the last diff / entry
-  | { rejoin: true; label?: string }; // online: P2's browser is closed, then reopens the invite (resumes its seat)
+  | { rejoin: true; label?: string } // online: P2's browser is closed, then reopens the invite (resumes its seat)
+  | { restartHost: true; label?: string } // online: P1's browser closes (its storage kept), reopens, resumes the room from the menu; P2 opens the new invite
+  | { wait: number; label?: string }; // seconds of nobody acting (the turn timer)
 /** `mode`: the runner the step belongs to (both when absent). In the online runner a `handoff` switches the acting device. */
-export type Step = StepBody & { mode?: 'hotseat' | 'online' };
-export interface Case { id: string; sc: Sc; steps: Step[] }
+/** `desyncGap` (online): the step is known to give the joiner a result-order gap (it resyncs); the label names the gap. */
+export type Step = StepBody & { mode?: 'hotseat' | 'online'; desyncGap?: string };
+export interface Case { id: string; sc: Sc; steps: Step[]; onlineOnly?: boolean }
 export const CASES: Case[] = [];
-const kase = (id: string, sc: Omit<Sc, 'id'>, steps: Step[]): void => void CASES.push({ id, sc: scenario({ id, ...sc }), steps });
+const kase = (id: string, sc: Omit<Sc, 'id'>, steps: Step[], o: { onlineOnly?: boolean } = {}): void => void CASES.push({ id, sc: scenario({ id, ...sc }), steps, ...o });
 
 export async function buttons(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll('#board-host button[data-action-type]')].map((b) => `${b.getAttribute('data-action-type')}|${(b.textContent ?? '').trim().slice(0, 60)}`));
@@ -224,10 +229,14 @@ export async function runStep(page: Page, st: Step): Promise<void> {
   if ('click' in st) {
     const scope = st.in === 'board' ? '#board-host ' : st.in === 'prompt' || st.group ? '.uk-hud-prompt ' : '';
     const root = st.group ? page.locator(`${scope}fieldset.uk-opt-group`).filter({ has: page.locator('legend', { hasText: st.group }) }).locator('button:visible') : page.locator(`${scope}button:visible`);
-    await root.filter({ hasText: st.click }).first().click();
+    const loc = root.filter({ hasText: st.click }).first();
+    if (st.optional && !(await loc.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false))) return void say(`     (optional "${st.click}" not shown: skipped)`);
+    await loc.click();
   } else if ('action' in st) {
     const loc = page.locator(`#board-host button[data-action-type="${st.action}"]:visible`);
-    await (st.text ? loc.filter({ hasText: st.text }) : loc).first().click();
+    const btn = (st.text ? loc.filter({ hasText: st.text }) : loc).first();
+    if (st.optional && !(await btn.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false))) return void say(`     (optional ${st.action} not shown: skipped)`);
+    await btn.click();
   } else if ('tap' in st) await tapUnit(page, st.tap);
   else if ('at' in st) await tapAt(page, st.at[0], st.at[1]);
   else if ('handoff' in st) await page.locator('#handoff button').first().click();
@@ -355,12 +364,24 @@ kase('ork_war_cry_reactive', { fixture: 'cus11e_c5_active', prep: { detachments:
   { expect: "i.handoff && i.decisions.includes('command_reroll:P1')", what: 'cover hands back to P1', online: "i.prompt.theirs && /Waiting for Player 1/.test(i.prompt.text) && i.decisions.includes('command_reroll:P1')" },
 ]);
 
+// The turn timer (online games the host runs: Settings > Turn timer): P2 lets its War Cry window run out.
+kase('online_turn_timer_war_cry', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Shield Host' }, kill: { U_CUSTODIAN_GUARD_A: 2, U_PROSECUTORS_A: 3, U_WITCHSEEKERS_A: 3 } }, martial_katah: true, rng_seed: 4242, turn_timer_s: 6 }, [
+  { click: 'Battle-shock test for Custodian Guard', in: 'prompt', label: 'P1 tests Custodian Guard' },
+  { click: 'No stratagem', in: 'prompt', label: 'P1 declines' },
+  { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && i.prompt.theirs", what: 'War Cry waits for Player 2' },
+  { handoff: true, label: "P2's device" },
+  { expect: "!i.prompt.theirs && i.prompt.buttons.includes('Use War Cry') && /0:0\\d/.test(document.getElementById('timer')?.textContent ?? '')", what: "P2 sees War Cry and the turn timer counting (6 s)" },
+  { wait: 9, label: 'nobody answers for 9 s' },
+  { expect: "!i.window && i.log.some((l) => / DECLINE_WINDOW_STRATAGEM$/.test(l)) && st.faction_ability_manager.waaagh_active['2'] !== true && i.decisions.includes('command_reroll:P1')", what: "turn timer expiry: P2's War Cry window declined for its decider (NetworkManager _on_turn_timeout), the game goes on (P1's re-roll)" },
+], { onlineOnly: true });
+
 // ════ MOVEMENT ════
 // A known UI gap is pinned by its broken behaviour (a `gap` expect): it passes while the gap is there and fails
 // as "GAP FIXED" once it is gone, so the step can then be played for real (routed: the owner in the label).
 kase('cus_unstoppable_momentum', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Might of the Moritoi' } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
   { tap: 'U_TELEMON_A', label: 'select the Telemon' },
-  { action: 'BEGIN_NORMAL_MOVE', label: 'Move (normal)' },
+  // (with Y3's wave-9 board, selecting a unit with one move kind begins it: the button is gone)
+  { action: 'BEGIN_NORMAL_MOVE', label: 'Move (normal)', optional: true },
   { expect: "i.window.id === 'unit_selected_to_move' && " + offered('faction_ac_might_of_the_moritoi_unstoppable_momentum'), what: 'UNSTOPPABLE MOMENTUM offered (Telemon selected to move)' },
   { click: 'Telemon Heavy Dreadnought', group: 'UNSTOPPABLE MOMENTUM', label: 'UNSTOPPABLE MOMENTUM' },
   { expect: 'i.cp[0] === 7 && st.units.U_TELEMON_A.flags.cus11e_unstoppable_momentum === true && st.units.U_TELEMON_A.flags.ork11e_mobile === true', what: 'UNSTOPPABLE MOMENTUM: 1 CP, the Telemon has MOBILE' },
@@ -370,26 +391,30 @@ kase('cus_unstoppable_momentum', { fixture: 'cus11e_c5_active', prep: { detachme
 ]);
 kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: { detachments: { '2': 'Guardians of the Throne' }, move_to: { U_NOBZ_A: [23.0, 35.0] } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
   { tap: 'U_NOBZ_A', label: 'P1 selects the Nobz' },
-  { action: 'BEGIN_NORMAL_MOVE', label: 'Move (normal)' },
+  { action: 'BEGIN_NORMAL_MOVE', label: 'Move (normal)', optional: true },
   { drag: 'U_NOBZ_A', dx: 0, dy: 0.5, label: 'drag the Nobz 0.5"' },
   { expect: "i.handoff && i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs", what: 'enemy_ended_move: hot-seat cover, waiting for Player 2', online: "i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs" },
+  { restartHost: true, mode: 'online', label: "HOST restart: P1's browser closed mid-Movement (P2's window pending), reopened, room resumed" },
+  { expect: "i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs && i.decisions.includes('stratagem_window:P2')", what: 'the resumed host is at the same pending decision (P2 enemy_ended_move window)', mode: 'online' },
   { handoff: true, label: 'hand off to P2' },
   { expect: offered('faction_ac_guardians_of_the_throne_swift_as_the_eagle') + " && i.prompt.buttons.includes('Custodian Guard Sodality Beta')", what: 'P2 sees SWIFT AS THE EAGLE' },
   { click: 'Custodian Guard Sodality Beta', group: 'SWIFT AS THE EAGLE', label: 'P2: SWIFT AS THE EAGLE' },
   { expect: "i.cp[1] === 7 && !!document.getElementById('reactive-move')", what: 'SWIFT AS THE EAGLE: 1 CP, a 5" reactive move for Custodian Guard B' },
-  { expect: "/Player 1/.test(document.querySelector('#handoff')?.textContent ?? '') && st.phase_state.movement._reactive_move_owner === 2", what: 'GAP (Y1, room.waitingOn): the hot-seat cover passes to P1 while P2 owes the Swift move', mode: 'hotseat' },
-  { handoff: true, label: 'P1 takes the device (the cover offers no other seat)', mode: 'hotseat' },
-  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'false' && /Waiting for Player 2/.test(document.getElementById('reactive-move').textContent)", what: 'GAP (Y1): P1 sees "Waiting for Player 2 to finish the move" — the hot-seat game cannot go on', mode: 'hotseat' },
-  // online P2 has its own device: the reactive move is played for real there
-  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && st.phase_state.movement._reactive_move_owner === 2", what: "P2's screen: the Swift move is P2's to make", mode: 'online' },
-  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 1.5, label: 'P2 drags Custodian Guard B 1.5" (the Swift move)', mode: 'online' },
-  { expect: "st.phase_state.movement._reactive_move_owner === 2 && window.__game.play.client().waitingOn === 1 && window.__game.play.mounted.ui.last?.verdict?.valid === true && !i.log.some((l) => / P2 (STAGE_MODEL_MOVE|CONFIRM_UNIT_MOVE)$/.test(l))", what: "GAP (Y1, room.waitingOn): online too — P2's valid Swift drop is not applied, the room waits on P1 (waitingOn 1)", mode: 'online' },
-  { handoff: true, label: "P1's device", mode: 'online' },
-  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'false' && /Waiting for Player 2/.test(document.getElementById('reactive-move').textContent)", what: 'GAP (Y1): P1 sees "Waiting for Player 2 to finish the move" — the online game cannot go on either', mode: 'online' },
+  // was GAP (Y1, room.waitingOn): the room / hot-seat cover waited on P1 while P2 owed the Swift move — fixed in Y1 9e5cb6611
+  // (the drop also needs Y3's movementAllowsCrossTurnAction: P2's STAGE_MODEL_MOVE in P1's turn)
+  { expect: "!i.handoff && st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true'", what: "P2 keeps the device: the Swift move is P2's to make", online: "st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && window.__game.play.client().waitingOn === 2" },
+  { expect: "(window.__z3cgb = st.units.U_CUSTODIAN_GUARD_B.models.map((m) => m.position.y)) && true", what: 'mark Custodian Guard B' },
+  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move)' },
+  { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('P2 CONFIRM_UNIT_MOVE')) && st.units.U_CUSTODIAN_GUARD_B.models.every((m, k) => Math.abs(m.position.y - window.__z3cgb[k] - 80) < 0.5)", what: 'SWIFT AS THE EAGLE: Custodian Guard B moved 2", the move confirmed on the drop' },
+  { expect: "i.handoff && /Player 1/.test(document.querySelector('#handoff')?.textContent ?? '')", what: "the cover returns to P1 (the phase is P1's again)", online: "window.__game.play.client().waitingOn === 1" },
+  { handoff: true, label: 'back to P1' },
+  { expect: "!i.prompt && !!document.querySelector('#board-host button[data-action-type=END_MOVEMENT]')", what: 'P1 can go on (End Movement Phase offered)' },
 ]);
 kase('cus_golden_light', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Dread Host' }, status: { U_CUSTODIAN_WARDENS_A: 7 }, model_fields: { U_CUSTODIAN_WARDENS_A: { position: null } } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
   { click: '(reserves)', label: 'reserves tray: Custodian Wardens' },
-  { click: 'Arrive from reserves', label: 'Arrive from reserves' },
+  // (Y3's wave-9 board asks a Deep Strike unit in Strategic Reserves which placement rules to use)
+  { click: 'Strategic Reserves (within 6', label: 'placement rules: Strategic Reserves', optional: true },
+  { click: 'Arrive from reserves', label: 'Arrive from reserves', optional: true },
   { at: [41, 38], label: 'click the arrival spot (right edge)' },
   { expect: "i.window.id === 'unit_selected_to_ingress' && " + offered('faction_ac_dread_host_golden_light_of_the_moiraides') + ' && st.units.U_CUSTODIAN_WARDENS_A.status === 7', what: 'GOLDEN LIGHT offered before the Wardens are set up' },
   { click: 'Custodian Wardens', group: 'GOLDEN LIGHT', label: 'GOLDEN LIGHT OF THE MOIRAIDES' },
@@ -412,8 +437,12 @@ kase('ork_impending_krunch', { fixture: 'ork11e_orks_active', prep: { detachment
   { click: 'Keep original charge roll', in: 'prompt', label: 'keep the roll' },
   { click: 'Decline Command Re-roll', in: 'prompt', label: 'no Command Re-roll' },
   { drag: 'U_BATTLEWAGON_A', dx: 0, dy: 3, label: 'drag the Battlewagon 3" (a legal charge move)' },
-  { expect: "!i.log.some((l) => l.endsWith('APPLY_CHARGE_MOVE')) && window.__game.play.mounted.ui.last?.verdict?.failedAt === 1 && /decide on a stratagem/.test(window.__game.play.mounted.ui.last.verdict.reason)", what: 'GAP (Z2, board): the drop sends APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE as one batch; APPLY opens IMPENDING KRUNCH (unit_ended_charge_move) and COMPLETE is refused, so the whole move is refused' },
-  { click: 'Snap to Contact', label: 'Snap to Contact' },
-  { expect: "!i.log.some((l) => l.endsWith('APPLY_CHARGE_MOVE')) && /decide on a stratagem/.test(window.__game.play.mounted.ui.error)", what: 'GAP (Z2): Snap to Contact refused the same way' },
+  // was GAP (Z2, board): APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE sent as one batch, refused once APPLY opened this window — fixed in Z2 0767a148
+  { expect: "i.log.some((l) => l.endsWith('P1 APPLY_CHARGE_MOVE')) && !i.log.some((l) => l.endsWith('COMPLETE_UNIT_CHARGE')) && i.window.id === 'unit_ended_charge_move' && " + offered('faction_ork_blitz_brigade_impending_krunch'), what: 'the charge move stands; IMPENDING KRUNCH offered (unit_ended_charge_move) before the charge completes' },
+  { click: 'Battlewagon', group: 'IMPENDING KRUNCH', label: 'IMPENDING KRUNCH' },
+  { expect: "i.cp[0] === 6 && st.units.U_CUSTODIAN_GUARD_F.flags.battle_shocked === true && st.units.U_BATTLEWAGON_A.flags.ork11e_impending_krunch[0].unit_id === 'U_CUSTODIAN_GUARD_F' && st.units.U_BATTLEWAGON_A.flags.ork11e_impending_krunch[0].passed === false", what: 'IMPENDING KRUNCH: 1 CP, Custodian Guard F fail the battle-shock roll at -1 (4+2) and are battle-shocked' },
+  { expect: "i.prompt.dialog === 'TankShockDialog'", what: 'then Tank Shock is asked (the charge not completed yet)' },
+  { click: 'Decline Tank Shock', in: 'prompt', label: 'decline Tank Shock', desyncGap: 'GAP (Y1/Z2, room re-entrancy): the host board sends COMPLETE_UNIT_CHARGE inside result #9\'s broadcast, the relay guest gets #10 first (gap desync, resync)' },
+  { expect: "i.log.slice(-4).map((l) => l.split(' ').pop()).join(' > ') === 'APPLY_CHARGE_MOVE > USE_WINDOW_STRATAGEM > DECLINE_TANK_SHOCK > COMPLETE_UNIT_CHARGE'", what: "Godot's order: APPLY_CHARGE_MOVE > window > DECLINE_TANK_SHOCK > COMPLETE_UNIT_CHARGE" },
 ]);
 
