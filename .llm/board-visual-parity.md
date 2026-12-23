@@ -115,6 +115,19 @@
 | 83 | Charge ghost: green / red / cyan snapped (ChargeController.gd:2773-2913) | R | partial | legal / illegal |
 | 84 | Direction feedback arrow (ChargeDirectionVisual.gd:45-150) | R | missing | |
 
+**Web deviation — Snap to Contact fallbacks (Z2, 5255990e2).** Stage 1 is the Godot port
+(`flows.snapToContact` = ChargeController._on_auto_path_charge: base to base first, then widening
+gaps, nearest target first). When the phase refuses that placement, the web adds two fallbacks
+that Godot's snap does NOT have (`src/charge-fallback.ts`). Godot leaves the player to drag by hand.
+1. AIDecisionMaker._compute_charge_move's formation, with attached CHARACTERs placed beside it.
+2. A compact block around the target, retried with the models the phase's 11.04 verdict names
+   placed first.
+
+Why: all 209 recorded successful charges in the 19 replay fixtures pass with these fallbacks.
+Without them, 93 were refused (e.g. a led unit: 14 Boyz + Warboss + Painboss, audit_372, where
+the Godot snap breaks coherency and the characters riding the AI formation end apart).
+Only a formation the phase accepts is ever run.
+
 ## G. Fight / engagement
 
 | # | Visual | Freq | Web | Notes |
