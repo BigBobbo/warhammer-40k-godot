@@ -133,7 +133,7 @@ func _batch_2(out: Array) -> void:
 		out.append({"name": "try_dat_button_" + v, "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}, "unready": true},
 			"shots": [dread], "use": {"unit_selected_to_shoot": {"id": "ork11e_rule_try_dat_button", "target": "U_DEFF_DREAD_A", "variant": v}}})
 	out.append({"name": "try_dat_button_no_option", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}, "unready": true},
-		"shots": [dread], "use": {"unit_selected_to_shoot": {"id": "ork11e_rule_try_dat_button", "target": "U_DEFF_DREAD_A"}}})
+		"shots": [dread], "use": {"unit_selected_to_shoot": {"id": "ork11e_rule_try_dat_button", "target": "U_DEFF_DREAD_A", "retry": false}}})
 	out.append({"name": "try_dat_button_declined", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}, "unready": true}, "shots": [dread]})
 	# AMMO RUNTS (Boyz B, War Horde).
 	out.append({"name": "ammo_runts", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "War Horde"}, "unready": true},
@@ -287,7 +287,7 @@ func _next_actions(phase, c: Dictionary) -> Array:
 					# An option to pick (variants + require_variant): a try without it (refused), then the case's
 					# variant or the first one offered.
 					var vs: Array = t.get("variants", [])
-					if not want.has("variant") and bool(t.get("require_variant", false)) and not vs.is_empty():
+					if not want.has("variant") and bool(want.get("retry", true)) and bool(t.get("require_variant", false)) and not vs.is_empty():
 						var with_variant := use.duplicate(true)
 						with_variant["context"] = {"variant_id": str(vs[0].get("id", ""))}
 						return [use, with_variant]

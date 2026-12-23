@@ -311,7 +311,7 @@ func _next_actions(phase, c: Dictionary) -> Array:
 					# An option to pick (variants + require_variant): a try without it (refused), then the case's
 					# variant or the first one offered.
 					var vs: Array = t.get("variants", [])
-					if not want.has("variant") and bool(t.get("require_variant", false)) and not vs.is_empty():
+					if not want.has("variant") and bool(want.get("retry", true)) and bool(t.get("require_variant", false)) and not vs.is_empty():
 						var with_variant := use.duplicate(true)
 						with_variant["context"] = {"variant_id": str(vs[0].get("id", ""))}
 						return [use, with_variant]
