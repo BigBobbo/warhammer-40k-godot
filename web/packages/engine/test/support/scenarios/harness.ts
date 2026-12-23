@@ -67,7 +67,7 @@ import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/phases/command/battle-shock.ts';
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
-import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
+import { canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
@@ -779,11 +779,12 @@ export class ScenarioRun {
    * Main's phase-end prompts (Y2): which are open. `confirmMade`: Main._phase_end_confirm was created (it is kept,
    * hidden, after an answer); the EndFight / ShootingSummary dialogs are freed when answered.
    */
-  private phaseEnd: { confirm: boolean; confirmMade: boolean; endFight: { player: number } | null; shootingSummary: { action: Dict } | null } = {
+  private phaseEnd: { confirm: boolean; confirmMade: boolean; endFight: { player: number } | null; shootingSummary: { action: Dict } | null; missionDiscard: { player: number } | null } = {
     confirm: false,
     confirmMade: false,
     endFight: null,
     shootingSummary: null,
+    missionDiscard: null,
   };
 
   /** Main._phase_action_needs_confirm. */
@@ -881,7 +882,19 @@ export class ScenarioRun {
       }
       case Phase.SCORING: {
         if (isGameComplete(this.state)) return { status: 'pass' };
-        if (isSecondaryInitialized(this.state, ap) && getActiveMissions(this.state, ap).length > 0) throw new UnsupportedScript('PhaseActionButton: MissionDiscardDialog (active secondary missions) is not emulated');
+        // Main._on_phase_action_pressed SCORING (Main.gd:13075-13099; Y1): the MissionDiscardDialog when the player has an
+        // active secondary that may be discarded (SMM.can_voluntarily_discard per card) or a met card to score or hold
+        // (get_pending_secondary_scores); _show_mission_discard_dialog ends the turn at once for an AI seat. With no such
+        // card (or no active one) the turn just ends.
+        if (isSecondaryInitialized(this.state, ap)) {
+          const active = getActiveMissions(this.state, ap);
+          let prompt = active.some((_m, i) => canVoluntarilyDiscard(this.state, ap, i).allowed);
+          if (getPendingSecondaryScores(this.state, ap).length > 0) prompt = true;
+          if (active.length > 0 && prompt && !this.ctx.seats.isAi(ap)) {
+            this.phaseEnd.missionDiscard = { player: ap };
+            return { status: 'pass' };
+          }
+        }
         return this.routePhaseEnd({ type: 'END_SCORING', player: ap }, 'END_SCORING');
       }
       case Phase.MORALE:
@@ -922,6 +935,13 @@ export class ScenarioRun {
         const open = s.dialog === 'confirm' ? this.phaseEnd.confirm : s.dialog === 'end_fight' ? this.phaseEnd.endFight !== null : this.phaseEnd.shootingSummary !== null;
         if (s.form === 'open_strict' && !this.phaseEnd.confirmMade) return { status: 'fail', error: 'Main._phase_end_confirm is null (never shown)' };
         return this.mappedOutcome(s, { status: 'pass' }, s.form === 'closed' ? !open : open);
+      }
+      case 'mission_discard_skip': {
+        // MissionDiscardDialog "End Turn Without Discarding" -> Main._on_end_scoring_without_discard: END_SCORING.
+        const d = this.phaseEnd.missionDiscard;
+        if (d === null) return optional ? this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null) : { status: 'fail', error: 'MissionDiscardDialog not shown' };
+        this.phaseEnd.missionDiscard = null;
+        return this.mappedOutcome(s, this.routePhaseEnd({ type: 'END_SCORING', player: d.player }, 'END_SCORING'), s.returns ?? null);
       }
       case 'confirm_end_fight': {
         const d = this.phaseEnd.endFight;
@@ -2919,6 +2939,7 @@ export class ScenarioRun {
         case 'phase_end_text':
         case 'confirm_end_fight':
         case 'confirm_end_shooting':
+        case 'mission_discard_skip':
           return this.phaseEndStep(s);
         case 'decline_epic_challenge':
           return this.declineEpicChallenge(s);

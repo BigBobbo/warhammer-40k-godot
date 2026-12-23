@@ -369,6 +369,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/ConfirmRow/SnapToContactButton`) return r('mapped', 'SnapToContactButton', 'charge_panel', { op: 'snap' });
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/ConfirmRow/ConfirmChargeButton`) return r('mapped', 'ConfirmChargeButton', 'charge_panel', { op: 'confirm' });
   }
+  // MissionDiscardDialog's skip button (Main._show_mission_discard_dialog, Scoring's End Turn with a discardable /
+  // pending secondary): "End Turn Without Discarding". (Its "End Turn" label, with a card to score, is not mapped: the
+  // phase button reads the same.)
+  if (s.act === 'click_node' && !s.node && String(s.button_text ?? '') === 'End Turn Without Discarding') return r('mapped', 'MissionDiscardDialog skip', 'mission_discard_skip');
   // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
   // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
   if (s.act === 'click_node' && !s.node && /^End [A-Z][a-z]+ Phase$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });

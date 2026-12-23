@@ -13930,9 +13930,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 14,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 14,
   "dropped": [
    {
     "index": 6,
@@ -13948,6 +13948,16 @@
     "index": 10,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -14029,13 +14039,49 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 17
+   },
+   {
+    "act": "mission_discard_skip",
+    "_i": 18
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 19
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return GameState.get_current_phase() == 6 and GameState.get_battle_round() == 3 and GameState.get_active_player() == 1",
+    "equals": true,
+    "timeout_s": 8,
+    "poll_s": 0.5,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 10,
+    "_i": 21
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 8,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_bonus_cp_gained_this_round(1)",
+    "equals": 0,
+    "_i": 25
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_SHIELD_CAPTAIN_A.flags.cus11e_aquila_cp_round",
+    "equals": 3,
+    "_i": 26
    }
-  ],
-  "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_at_spears_length",
@@ -100145,8 +100191,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 14,
-  "asserts": 9,
+  "keptSteps": 22,
+  "asserts": 14,
   "dropped": [
    {
     "index": 6,
@@ -100160,6 +100206,21 @@
    },
    {
     "index": 9,
+    "act": "click_if_visible",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 27,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
    }
@@ -100243,12 +100304,58 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 17
+   },
+   {
+    "act": "mission_discard_skip",
+    "_i": 18
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 19
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return GameState.get_current_phase() == 6 and GameState.get_battle_round() == 3 and GameState.get_active_player() == 1",
+    "equals": true,
+    "timeout_s": 8,
+    "poll_s": 0.5,
+    "_i": 20
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 10,
+    "_i": 21
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 8,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_bonus_cp_gained_this_round(1)",
+    "equals": 0,
+    "_i": 25
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_LOGAN_GRIMNAR_A.flags.sw11e_transhuman_round",
+    "equals": 3,
+    "_i": 26
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 28
    }
   ],
   "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 30,
+   "act": "execute_script",
+   "why": "UI script (reaches DebugLogger), mutates"
   }
  },
  {
