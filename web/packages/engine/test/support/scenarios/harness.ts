@@ -32,6 +32,7 @@ import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/wi
 import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
 import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
 import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
+import { chargeTargetsWithin12 } from '../../../src/rules/charge.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
 import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
@@ -1298,7 +1299,123 @@ export class ScenarioRun {
       if (this.moveCtl.mode === '') return { status: 'pass' }; // waits for Fall Back / Remain Stationary
       return this.clickDispatch({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: uid }, uid);
     }
+    if (ph === Phase.CHARGE) {
+      // ChargeController._input -> _try_click_select_target: an enemy token picks that unit as a charge target
+      // (its bodyguard for an attached character), an ineligible one only toasts; anything else is not ours.
+      const c = this.chargeCtlState();
+      if (c.active === '' || c.awaitingRoll || c.awaitingMovement || c.targets.length === 0) not('a click with no charger awaiting its targets (ChargeController / Main selection)');
+      const charger = (this.state.units ?? {})[c.active] as Dict | undefined;
+      if (Number(unit.owner ?? 0) === Number(charger?.owner ?? -1)) not('a friendly token in the Charge phase');
+      let tid = uid;
+      const to = String(unit.attached_to ?? '');
+      if (to !== '' && c.targets.includes(to)) tid = to;
+      if (!c.targets.includes(tid)) {
+        this.ctx.logger.info(`[scenario harness] click_unit ${uid}: not an eligible charge target — a toast in Godot`);
+        return { status: 'pass' };
+      }
+      this.chargeSelectTarget(tid, !!s.ctrl || !!s.shift);
+      return { status: 'pass' };
+    }
     return not(`a click in phase ${ph}`);
+  }
+
+  /**
+   * ChargeController (single player, Z2): its panel state for the turn it belongs to (Main recreates it per phase) —
+   * active_unit_id, the ELIGIBLE TARGETS rows (RulesEngine.charge_targets_within_12 at _on_unit_selected), the
+   * selected rows (selected_targets, in row order), awaiting_roll / awaiting_movement.
+   */
+  private chargeCtl: { key: string; active: string; targets: string[]; selected: string[]; awaitingRoll: boolean; awaitingMovement: boolean } = { key: '', active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false };
+  private chargeCtlState(): ScenarioRun['chargeCtl'] {
+    const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
+    if (this.chargeCtl.key !== key) this.chargeCtl = { key, active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false };
+    return this.chargeCtl;
+  }
+
+  /** ChargeController._refresh_ui's UNITS THAT CAN CHARGE: ChargePhase.get_eligible_charge_units filtered to the units with a target within 12" (_filter_units_with_charge_targets), the current player's. */
+  private chargeUnitRows(): string[] {
+    if (Number(this.state.meta.phase) !== Phase.CHARGE) return [];
+    const ap = Number(this.state.meta.active_player);
+    const units = (this.state.units ?? {}) as Dict;
+    return eligibleChargeUnits(this.ctx, this.state).filter((u) => Number(units[u]?.owner) === ap && Object.keys(chargeTargetsWithin12(u, this.state as Dict)).length > 0);
+  }
+
+  /** ChargeController.select_target_by_id: a plain pick selects only that row, an additive one toggles it; selected_targets follow the rows' order. */
+  private chargeSelectTarget(tid: string, additive: boolean): void {
+    const c = this.chargeCtlState();
+    const on = new Set(additive ? c.selected : []);
+    if (additive && on.has(tid)) on.delete(tid);
+    else on.add(tid);
+    c.selected = c.targets.filter((t) => on.has(t));
+  }
+
+  /** ChargeController._reset_unit_selection (after charge_resolved, ChargeController._on_charge_resolved). */
+  private chargeTrack(events: ReadonlyArray<{ type: string }>): void {
+    if (Number(this.state.meta.phase) !== Phase.CHARGE) return;
+    if (events.some((e) => e.type === 'charge_resolved')) {
+      const c = this.chargeCtlState();
+      c.active = '';
+      c.targets = [];
+      c.selected = [];
+      c.awaitingRoll = false;
+      c.awaitingMovement = false;
+    }
+  }
+
+  /**
+   * ChargeController's panel: _on_unit_selected (a UNITS THAT CAN CHARGE row), the ELIGIBLE TARGETS rows (a plain click
+   * selects that row only, Ctrl toggles it; _on_target_multi_selected -> _sync_selected_targets_from_list),
+   * _on_declare_charge_pressed (DECLARE_CHARGE {target_unit_ids}; awaiting_roll), _on_roll_charge_pressed (CHARGE_ROLL),
+   * and the reads of its lists / selection / active_unit_id.
+   */
+  private chargePanel(s: ScenarioStep): StepOutcome {
+    const op = String(s.op);
+    if (op === 'scroll') return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+    if (Number(this.state.meta.phase) !== Phase.CHARGE) {
+      if (op.startsWith('read_')) throw new UnsupportedScript('main.charge_controller outside the Charge phase');
+      return { status: 'fail', error: `ChargeController panel (${op}) outside the Charge phase` };
+    }
+    if (this.ctx.seats.networked) throw new UnsupportedScript('ChargeController in networked play');
+    const c = this.chargeCtlState();
+    switch (op) {
+      case 'read_units':
+      case 'read_targets': {
+        const rows = op === 'read_units' ? this.chargeUnitRows() : c.targets;
+        if (s.find === undefined) return this.mappedOutcome(s, { status: 'pass' }, rows.join(','));
+        const at = rows.indexOf(String(s.find));
+        return this.mappedOutcome(s, { status: 'pass' }, s.bool ? at >= 0 : at);
+      }
+      case 'read_selected': return this.mappedOutcome(s, { status: 'pass' }, c.selected.join(','));
+      case 'read_active': return this.mappedOutcome(s, { status: 'pass' }, c.active);
+      case 'unit_row': {
+        const rows = this.chargeUnitRows();
+        const i = Number(s.index);
+        if (!(i >= 0 && i < rows.length)) return { status: 'fail', error: `item index ${i} out of range (count ${rows.length})` };
+        c.active = rows[i];
+        c.awaitingRoll = false;
+        c.awaitingMovement = false;
+        c.selected = [];
+        c.targets = Object.keys(chargeTargetsWithin12(c.active, this.state as Dict));
+        return { status: 'pass' };
+      }
+      case 'target_row': {
+        const i = Number(s.index);
+        if (!(i >= 0 && i < c.targets.length)) return { status: 'fail', error: `item index ${i} out of range (count ${c.targets.length})` };
+        if (c.awaitingRoll || c.awaitingMovement) return { status: 'pass' }; // _set_target_list_locked: the rows are disabled
+        this.chargeSelectTarget(c.targets[i], !!s.ctrl);
+        return { status: 'pass' };
+      }
+      case 'declare': {
+        if (c.active === '' || c.selected.length === 0) return { status: 'pass' };
+        const o = this.clickDispatch({ type: 'DECLARE_CHARGE', actor_unit_id: c.active, payload: { target_unit_ids: [...c.selected] } }, c.active);
+        c.awaitingRoll = true;
+        return o;
+      }
+      case 'roll': {
+        if (c.active === '') return { status: 'pass' };
+        return this.clickDispatch({ type: 'CHARGE_ROLL', actor_unit_id: c.active }, c.active);
+      }
+    }
+    throw new Error(`chargePanel: ${op}`);
   }
 
   /**
@@ -1626,6 +1743,7 @@ export class ScenarioRun {
     // a fast-finishing FightResolutionDock answers each later staged pause of the activation (fightDockFast)
     if (this.fightFast && depth <= 16) this.fightFastContinue(depth);
     this.moveTrack(events);
+    this.chargeTrack(events);
     if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
     const player = Number(this.state.meta.active_player);
     if (this.ctx.seats.isAi(player)) return;
@@ -2617,6 +2735,8 @@ export class ScenarioRun {
           return this.clickUnit(s);
         case 'select_all_models':
           return this.selectAllModels();
+        case 'charge_panel':
+          return this.chargePanel(s);
         case 'drag_board_controller':
           return this.dragBoard(s);
         case 'move_panel':

@@ -301,6 +301,18 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (pe) return { what: `phase-end prompt (${pe.map})`, map: pe.map, args: pe.args };
   // CommandController._refresh_ui (a panel rebuild): Main creates the controller only for the Command phase.
   if (src === 'var cc = tree.current_scene.get_node_or_null("CommandController")\nif cc == null:\n\treturn "NO_CONTROLLER"\ncc._refresh_ui()\nreturn true') return { what: 'CommandController._refresh_ui', map: 'command_controller_refresh' };
+  // ChargeController's panel reads (Z2, harness.ts chargePanel): its unit / target lists, the selected targets, the
+  // active charger; a list scroll (the row click below it needs the row on screen) changes nothing here.
+  {
+    const t = src.replace(/\s+$/, '');
+    const CC = 'var cc = tree\\.root\\.get_node\\("Main"\\)\\.charge_controller\\n';
+    const list = new RegExp(`^${CC}(?:if cc\\.has_method\\("_refresh_unit_list"\\):\\n\\tcc\\._refresh_unit_list\\(\\)\\n)?var out = \\[\\]\\nfor i in range\\(cc\\.(unit_selector|target_list)\\.get_item_count\\(\\)\\):\\n\\tout\\.append\\(str\\(cc\\.\\1\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return (?:",".join\\(out\\)|out\\.find\\("([^"]+)"\\)( >= 0)?)$`).exec(t);
+    // the rows joined, or out.find("<id>") (its row index, -1) / out.find("<id>") >= 0
+    if (list) return { what: `ChargeController.${list[1]} rows`, map: 'charge_panel', args: { op: list[1] === 'unit_selector' ? 'read_units' : 'read_targets', ...(list[2] !== undefined ? { find: list[2], bool: list[3] !== undefined } : {}) } };
+    if (new RegExp(`^${CC}var out = \\[\\]\\nfor i in cc\\.target_list\\.get_selected_items\\(\\):\\n\\tout\\.append\\(str\\(cc\\.target_list\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return ",".join\\(out\\)$`).test(t)) return { what: 'ChargeController.target_list selected rows', map: 'charge_panel', args: { op: 'read_selected' } };
+    if (new RegExp(`^${CC}(?:var r = cc\\.unit_selector\\.get_item_rect\\(\\d+\\)\\ncc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\.value = maxf\\(0\\.0, r\\.position\\.y - 4\\.0\\)|var sb = cc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\nsb\\.value = \\d+(?:\\.\\d+)?)\\nreturn true$`).test(t)) return { what: 'ChargeController.unit_selector scroll', map: 'charge_panel', args: { op: 'scroll', returns: true } };
+    if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
+  }
   // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
   if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
   if (src === 'str(main.movement_controller.active_unit_id) != ""') return { what: 'MovementController.active_unit_id != ""', map: 'controller_read', args: { read: 'move_active_set' } };
@@ -345,6 +357,14 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     };
     const which = s.act === 'click_node' ? (s.node ? byNode[String(s.node)] : byText[String(s.button_text ?? '')]) : undefined;
     if (which) return r('mapped', `MovementController ${which}`, 'move_panel', { button: which });
+  }
+  // ChargeController's panel (Z2): the UNITS THAT CAN CHARGE / ELIGIBLE TARGETS rows, Declare Charge, Roll Charge (harness.ts chargePanel).
+  {
+    const CP = '/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/';
+    if (s.act === 'click_item_list' && s.node === `${CP}ChargeUnitSelector` && !s.empty) return r('mapped', 'ChargeUnitSelector row', 'charge_panel', { op: 'unit_row', index: s.index });
+    if (s.act === 'click_item_list' && s.node === `${CP}ChargeTargetList` && !s.empty) return r('mapped', 'ChargeTargetList row', 'charge_panel', { op: 'target_row', index: s.index, ctrl: !!s.ctrl });
+    if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/DeclareChargeButton`) return r('mapped', 'DeclareChargeButton', 'charge_panel', { op: 'declare' });
+    if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/RollChargeButton`) return r('mapped', 'RollChargeButton', 'charge_panel', { op: 'roll' });
   }
   // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
   // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".

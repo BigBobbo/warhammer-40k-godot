@@ -17230,9 +17230,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 13,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 6,
   "dropped": [
    {
     "index": 7,
@@ -17327,13 +17327,78 @@
     "player": 1,
     "equals": 0,
     "_i": 16
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "read_units",
+    "equals": "U_CALADIUS_GRAV-TANK_E,U_SHIELD_CAPTAIN_A,U_TELEMON_HEAVY_DREADNOUGHT_I,U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 21
+   },
+   {
+    "act": "charge_panel",
+    "_i": 22,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 23,
+    "unit_id": "U_GRETCHIN_C",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "op": "read_selected",
+    "equals": "U_GRETCHIN_C"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 26,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges.has(\"U_WITCHSEEKERS_D\")",
+    "equals": true,
+    "_i": 30
    }
-  ],
-  "cut": {
-   "index": 18,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_enh_unstoppable_destroyer",
@@ -55186,10 +55251,21 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 24,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -55220,13 +55296,119 @@
     "multiline": true,
     "equals": "Unstoppable Momentum",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "read_units",
+    "equals": "U_BATTLEWAGON_A,U_BREAKA_BOYZ_A,U_DEFFKOPTAS_A,U_FLASH_GITZ_A,U_GRETCHIN_C,U_GRETCHIN_D,U_KILLA_KANS_A,U_KOMMANDOS_A,U_MEK_GUNZ_A,U_STORMBOYZ_A,U_TANKBUSTAS_A,U_WARBIKERS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 0
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "read_active",
+    "equals": "U_BATTLEWAGON_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "read_targets",
+    "find": "U_CUSTODIAN_GUARD_D",
+    "bool": true,
+    "equals": true
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 10,
+    "unit_id": "U_CUSTODIAN_GUARD_D",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 11
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "read_selected",
+    "equals": "U_CUSTODIAN_GUARD_D"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 15,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(4)",
+    "comment": "deterministic dice for the charge roll",
+    "_i": 17
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 19
+   },
+   {
+    "act": "use_reroll",
+    "_i": 23,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/UseRerollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 24
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().ability_reroll_used",
+    "equals": true,
+    "_i": 26
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_det_brute_bosses",
@@ -56285,9 +56467,15 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 23,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -56311,12 +56499,124 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 4,
+    "op": "read_units",
+    "equals": "U_BREAKA_BOYZ_A,U_DEFFKOPTAS_A,U_FLASH_GITZ_A,U_GRETCHIN_C,U_GRETCHIN_D,U_KILLA_KANS_A,U_KOMMANDOS_A,U_MEK_GUNZ_A,U_STORMBOYZ_A,U_TANKBUSTAS_A,U_WARBIKERS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "scroll",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 6
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "read_active",
+    "equals": "U_KOMMANDOS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "read_targets",
+    "find": "U_CUSTODIAN_GUARD_D",
+    "bool": true,
+    "equals": true
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 11,
+    "unit_id": "U_CUSTODIAN_GUARD_D",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "op": "read_selected",
+    "equals": "U_CUSTODIAN_GUARD_D"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 15,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(15)",
+    "comment": "deterministic dice for the charge roll: 2D6 = 5 (2+3) — enough to reach the target, short enough that Snap to Contact's placement meets the 11.04 within-1\" obligation (on a 7 a rear Kommando could also have ended within 1\" and the move was rejected). Was seed 21 (2+1 = 3), enough only while a charge target could be up to the roll + 2\" engagement range away; since main's 11.04 fix the target must be within 12\" AND within the roll itself, and the target here is 4.0\" away",
+    "_i": 19
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 21
+   },
+   {
+    "act": "keep_roll",
+    "_i": 22,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 25,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -56333,13 +56633,18 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 45,
+  "keptSteps": 64,
   "asserts": 7,
   "dropped": [
    {
     "index": 28,
     "act": "execute_script",
     "why": "UI script (reaches EffectPrimitivesData)"
+   },
+   {
+    "index": 67,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -56601,12 +56906,124 @@
     "act": "expect_phase",
     "equals": 9,
     "_i": 46
+   },
+   {
+    "act": "charge_panel",
+    "_i": 47,
+    "op": "read_units",
+    "equals": "U_BREAKA_BOYZ_A,U_DEFFKOPTAS_A,U_FLASH_GITZ_A,U_GRETCHIN_C,U_GRETCHIN_D,U_KILLA_KANS_A,U_KOMMANDOS_A,U_MEK_GUNZ_A,U_TANKBUSTAS_A,U_WARBIKERS_A,U_WEIRDBOY_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 48,
+    "op": "scroll",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 49
+   },
+   {
+    "act": "charge_panel",
+    "_i": 50,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 51
+   },
+   {
+    "act": "charge_panel",
+    "_i": 52,
+    "op": "read_active",
+    "equals": "U_WARBIKERS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 53,
+    "op": "read_targets",
+    "find": "U_CUSTODIAN_GUARD_D",
+    "bool": true,
+    "equals": true
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 54,
+    "unit_id": "U_CUSTODIAN_GUARD_D",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 55
+   },
+   {
+    "act": "charge_panel",
+    "_i": 56,
+    "op": "read_selected",
+    "equals": "U_CUSTODIAN_GUARD_D"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 58,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 59
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 60,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 61
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(21)",
+    "comment": "deterministic dice for the charge roll",
+    "_i": 62
+   },
+   {
+    "act": "charge_panel",
+    "_i": 63,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 64
+   },
+   {
+    "act": "keep_roll",
+    "_i": 65,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 66
    }
   ],
   "cut": {
-   "index": 47,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 68,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -57262,9 +57679,15 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 39,
+  "keptSteps": 56,
   "asserts": 8,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 58,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -57493,12 +57916,112 @@
     "act": "expect_phase",
     "equals": 9,
     "_i": 39
+   },
+   {
+    "act": "charge_panel",
+    "_i": 40,
+    "op": "read_units",
+    "equals": "U_BOYZ_B,U_BREAKA_BOYZ_A,U_DEFFKOPTAS_A,U_FLASH_GITZ_A,U_GRETCHIN_C,U_GRETCHIN_D,U_KILLA_KANS_A,U_KOMMANDOS_A,U_MEK_GUNZ_A,U_STORMBOYZ_A,U_TANKBUSTAS_A,U_WARBIKERS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 0
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 42
+   },
+   {
+    "act": "charge_panel",
+    "_i": 43,
+    "op": "read_active",
+    "equals": "U_BOYZ_B"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 44,
+    "op": "read_targets",
+    "find": "U_CUSTODIAN_GUARD_A",
+    "bool": true,
+    "equals": true
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 45,
+    "unit_id": "U_CUSTODIAN_GUARD_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 46
+   },
+   {
+    "act": "charge_panel",
+    "_i": 47,
+    "op": "read_selected",
+    "equals": "U_CUSTODIAN_GUARD_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 49,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 50
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 51,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(2)",
+    "comment": "deterministic dice for the charge roll: 2D6 = 7 (4+3). Was seed 21 (2+1 = 3), enough only while a charge target could be up to the roll + 2\" engagement range away; since main's 11.04 fix the target must be within 12\" AND within the roll itself, and the target here is 4.0\" away",
+    "_i": 53
+   },
+   {
+    "act": "charge_panel",
+    "_i": 54,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 55
+   },
+   {
+    "act": "keep_roll",
+    "_i": 56,
+    "node": "/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 57
    }
   ],
   "cut": {
-   "index": 40,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "index": 59,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
