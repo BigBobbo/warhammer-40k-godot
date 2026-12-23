@@ -54,12 +54,10 @@ test('each golden case shows the effect it exists for (on Godot\'s record)', () 
   assert.ok((byName('where_dya_fink').steps as Obj[]).some((s) => (s.digest.dice as Obj[]).some((d) => String(d.type).includes("WHERE D'YA FINK"))));
 });
 
-// Known engine gap on this tree: WHERE D'YA FINK's forced desperate escape writes no dice_log entry (the
-// rolls, mortal wounds and positions all match). Two ports of the fix exist — Y3 32af64ec6 and Z1
-// ae3602f41 — and each makes this case exact (checked against this golden); the coordinator picks one
-// for wave 9. This asserts the gap is still exactly that dice_log entry: when the port lands it fails —
-// delete this entry then, so the case is replayed like the others.
-const KNOWN_GAP: { [name: string]: RegExp } = { where_dya_fink: /dice\.0: godot \{.*Desperate escape \(WHERE D'YA FINK\?\).*\} vs engine undefined/ };
+// WHERE D'YA FINK's forced desperate escape used to write no dice_log entry (a known gap pinned here); the port
+// landed with cp14 (Y3 32af64ec6 / Z1 ae3602f41), so every case now replays exactly. New gaps go here, pinned to the
+// exact difference, so the port that fixes one fails this test and the entry is deleted.
+const KNOWN_GAP: { [name: string]: RegExp } = {};
 
 for (const c of CASES) {
   const gap = KNOWN_GAP[String(c.name)];
