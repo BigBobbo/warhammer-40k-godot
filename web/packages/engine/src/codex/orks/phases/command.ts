@@ -14,6 +14,7 @@
 // the phase-log entry GameState.add_action_to_phase_log writes (left to the
 // Command port: `phase_log_entry`).
 
+import { gameLog } from '../../../core/game-log.ts';
 import type { Change } from '../../../core/diff.ts';
 import type { HookEnv } from '../../hooks.ts';
 import { activateBossWatchinWaaagh, activateWaaagh, famUnitHasAbility, isBossWatchinWaaaghAvailable, isWaaaghAvailable, waaaghEffectsSummary } from '../army-rules.ts';
@@ -137,6 +138,7 @@ export function activatePlantWaaaghBanner(env: HookEnv, unitId: string): Dict {
   );
   const name = gstr(dictOr(u.meta).name ?? unitId);
   env.ctx.logger.info(`FactionAbilityManager: Plant the Waaagh! Banner — ${name} gains Waaagh! effects (4+ invuln, OC 5, advance+charge)`);
+  gameLog(env.ctx, gint(u.owner ?? 1, 1), `Plant the Waaagh! Banner: ${name} — Waaagh! active (4+ invuln, OC 5, advance+charge)!`);
   return {
     success: true,
     unit_name: name,

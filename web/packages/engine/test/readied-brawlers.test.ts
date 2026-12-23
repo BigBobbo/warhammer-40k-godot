@@ -19,7 +19,7 @@ import { MOVEMENT_WINDOW_SPEC } from '../src/phases/movement/spec.ts';
 import { fromWindow } from '../src/phases/movement/context.ts';
 import { ml, movementDefaults } from '../src/phases/movement/local.ts';
 import { processConfirmDisembark, validateConfirmDisembark } from '../src/phases/movement/transports.ts';
-import { assaultDisembarkGate, isAssaultDisembarkPending, processSkipAssaultDisembark, validateSkipAssaultDisembark } from '../src/phases/movement/assault-disembark.ts';
+import { assaultDisembarkGate, isAssaultDisembarkPending, ork11eGreedyDisembarkPayload, processSkipAssaultDisembark, validateSkipAssaultDisembark } from '../src/phases/movement/assault-disembark.ts';
 import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
@@ -56,7 +56,7 @@ const gateAnswer = (a: { valid: boolean; errors: string[] } | null): Obj => (a =
 test('READIED BRAWLERS assault_disembark follow-up matches Godot (human: pause, gate, confirm, skip; AI: auto-placement; nobody embarked)', { skip: golden === null ? 'golden not exported' : false }, () => {
   const g = golden as Obj;
   const codex = registerCodexModules();
-  const tally: Obj = { human: 0, ai: 0, empty: 0, ai_placed: 0 };
+  const tally: Obj = { human: 0, ai: 0, empty: 0, ai_placed: 0, greedy: 0 };
   for (const c of g.cases as Obj[]) {
     const label = `${c.kind} ${JSON.stringify(c.embark)} ${JSON.stringify(c.place)}`;
     const s: Obj = cloneValue(c.state);
@@ -65,6 +65,11 @@ test('READIED BRAWLERS assault_disembark follow-up matches Godot (human: pause, 
     const adm = c.adm_positions as Obj;
     const services = { AIDecisionMaker: { computeDisembarkPositions: (unit: Obj): unknown[] => ((adm[String(unit.id)] ?? []) as unknown[]).map(toXY) } };
     const ctx = makeCtx({ codex, data: { ...DATA, loadout: loadoutCtx() }, seats: { isAi: (p: number) => c.kind === 'ai' && p === c.player, networked: false }, services: services as never });
+    // MovementPhase._ork11e_greedy_disembark_payload(uid, [uid], WAGON, 1), each embarked unit on its own (a read).
+    for (const [uid, payload] of Object.entries((c.greedy ?? {}) as Obj)) {
+      same(ork11eGreedyDisembarkPayload(ctx, s, uid, [uid], String(g.transport_id), c.player), payload, `${label}: greedy payload ${uid}`);
+      tally.greedy += 1;
+    }
     const tx = new Tx(s);
     const w = windowCtx(ctx, s, tx, MOVEMENT_WINDOW_SPEC);
     const paused = MOVEMENT_WINDOW_SPEC.executeFollowup!(w, c.player, 'unit_ended_normal_move', { type: 'assault_disembark', transport_id: g.transport_id, source: 'READIED BRAWLERS' }, {});
@@ -99,5 +104,5 @@ test('READIED BRAWLERS assault_disembark follow-up matches Godot (human: pause, 
     same(unitsView(s), h.units_after_skip, `${label}: units after skip`);
   }
   console.log(`READIED BRAWLERS: ${JSON.stringify(tally)}`);
-  assert.ok(tally.human === 1 && tally.ai >= 3 && tally.empty === 1 && tally.ai_placed >= 3, JSON.stringify(tally));
+  assert.ok(tally.human === 1 && tally.ai >= 3 && tally.empty === 1 && tally.ai_placed >= 3 && tally.greedy === 7, JSON.stringify(tally));
 });
