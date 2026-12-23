@@ -6,7 +6,7 @@
 // 2341-2517, 2570-2710, 4152-4920.
 
 import type { Change } from '../../core/diff.ts';
-import type { Action, ProcessResult } from '../../core/registry.ts';
+import type { Action, ProcessResult, State } from '../../core/registry.ts';
 import { add, dist, f, mulS, TAU, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { str as gdStr } from '../../compat/format.ts';
@@ -457,7 +457,7 @@ export function validatePlaceRapidIngressReinforcement(m: MCtx, action: Action):
         }
         const md: Dict = i < gm.length ? gm[i] : {};
         const myR = Number(md.base_mm ?? 32) / 2.0 / 25.4;
-        for (const e of enemyModelPositions(m, player)) {
+        for (const e of enemyModelPositions(m.state, player)) {
           const edge = dist(pos, vec(e.x, e.y)) / 40.0 - myR - Number(e.base_mm) / 2.0 / 25.4;
           if (edge < 8.0) {
             errors.push(`${label}Model ${i}: must be >8" from enemy models (currently ${edge.toFixed(1)}")`);
@@ -473,7 +473,7 @@ export function validatePlaceRapidIngressReinforcement(m: MCtx, action: Action):
             if (modelOverlapsPolygon(probe, zone)) errors.push(`${label}Model ${i}: Strategic Reserves cannot arrive in the opponent's deployment zone before battle round 3`);
           }
         }
-        for (const o of omniScramblerPositions(m, player)) {
+        for (const o of omniScramblerPositions(m.state, player)) {
           const edge = dist(pos, vec(o.x, o.y)) / 40.0 - myR - Number(o.base_mm) / 2.0 / 25.4;
           if (edge < 12.0) {
             errors.push(`${label}Model ${i}: cannot be set up within 12" of enemy Omni-scramblers (${gdStr(o.unit_name ?? 'unknown')}) (currently ${edge.toFixed(1)}")`);
@@ -528,10 +528,10 @@ function modelOverlapsPolygon(model: Dict, poly: V[]): boolean {
   return pmOverlapsPolygonPx(pxModelFromState(model), poly);
 }
 
-/** GameState.get_enemy_model_positions(player). */
-function enemyModelPositions(m: MCtx, player: number): Array<{ x: number; y: number; base_mm: number }> {
+/** GameState.get_enemy_model_positions(player) (also preview/movement's exclusion bubbles). */
+export function enemyModelPositions(state: State, player: number): Array<{ x: number; y: number; base_mm: number }> {
   const out: Array<{ x: number; y: number; base_mm: number }> = [];
-  const units = (m.state.units ?? {}) as Dict;
+  const units = (state.units ?? {}) as Dict;
   for (const id of Object.keys(units)) {
     const u = units[id] as Dict;
     if (u.owner == player) continue;
@@ -543,10 +543,10 @@ function enemyModelPositions(m: MCtx, player: number): Array<{ x: number; y: num
   return out;
 }
 
-/** GameState.get_omni_scrambler_positions(player): opposing models of units with Omni-scramblers. */
-function omniScramblerPositions(m: MCtx, player: number): Array<{ x: number; y: number; base_mm: number; unit_name: string }> {
+/** GameState.get_omni_scrambler_positions(player): opposing models of units with Omni-scramblers (also preview/movement). */
+export function omniScramblerPositions(state: State, player: number): Array<{ x: number; y: number; base_mm: number; unit_name: string }> {
   const out: Array<{ x: number; y: number; base_mm: number; unit_name: string }> = [];
-  const units = (m.state.units ?? {}) as Dict;
+  const units = (state.units ?? {}) as Dict;
   for (const id of Object.keys(units)) {
     const u = units[id] as Dict;
     if (u.owner == player) continue;

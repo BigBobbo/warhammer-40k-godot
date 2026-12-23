@@ -202,6 +202,21 @@ export function deploymentExtras(session: { validate(a: Dict): { valid: boolean 
 }
 
 /** The DEPLOY_UNIT action for a formation at (cx, cy). */
+/**
+ * A reserves arrival's formation centred at (cx, cy): Strategic Reserves must be set up wholly
+ * within 6" of a battlefield edge, so the unit lines up along the nearest edge (one column by a
+ * side edge, one row by the top / bottom edge); Deep Strike and the rest: the deployment block.
+ */
+export function arrivalPositions(state: Dict, unitId: string, cx: number, cy: number): Array<{ x: number; y: number }> {
+  const unit = state.units?.[unitId] ?? {};
+  const n = ((unit.models ?? []) as Dict[]).length;
+  if (String(unit.reserve_type ?? '') !== 'strategic_reserves' || n === 0) return formationPositions(state, unitId, cx, cy);
+  const w = Number(state.board?.size?.width ?? 44) * 40;
+  const h = Number(state.board?.size?.height ?? 60) * 40;
+  const side = Math.min(cx, w - cx) <= Math.min(cy, h - cy);
+  return formationPositions(state, unitId, cx, cy, side ? 1 : n);
+}
+
 export function deployAction(state: Dict, unitId: string, cx: number, cy: number): Dict {
   const pos = formationPositions(state, unitId, cx, cy);
   return { type: 'DEPLOY_UNIT', unit_id: unitId, model_positions: pos, model_rotations: pos.map(() => 0) };

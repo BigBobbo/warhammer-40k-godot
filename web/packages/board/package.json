@@ -16,7 +16,10 @@
     "./setup": "./src/setup.ts",
     "./storage": "./src/storage.ts",
     "./scenario": "./src/scenario.ts",
-    "./net-session": "./src/net-session.ts"
+    "./net-session": "./src/net-session.ts",
+    "./move-preview": "./src/move-preview.ts",
+    "./calc": "./src/calc.ts",
+    "./layers": "./src/layers.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
@@ -25,9 +28,7 @@
     "test:e2e": "node scripts/e2e.ts"
   },
   "dependencies": {
-    "@w40k/engine": "*"
-  },
-  "devDependencies": {
+    "@w40k/engine": "*",
     "@w40k/ui-kit": "*"
   }
 }

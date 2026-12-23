@@ -147,7 +147,7 @@ export function completePhase(ctx: EngineContext, state: State, tx: Tx): void {
     handleGameEnd(ctx, state, tx);
     return;
   }
-  const hold = ctx.registry.get(completed)?.completionHold?.(ctx, state) ?? null;
+  const hold = ctx.registry.get(completed)?.completionHold?.(ctx, state, tx) ?? null;
   if (hold !== null) {
     tx.emit({ type: 'phase_completion_held', phase: completed, reason: hold });
     return;

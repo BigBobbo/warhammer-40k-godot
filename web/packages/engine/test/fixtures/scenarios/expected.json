@@ -3,7 +3,7 @@
   "attached_char_untargetable_11e": {
    "outcome": "fail",
    "at": 11,
-   "cause": "engine (Custodes abilities, Z4): the scenario does not opt in to ability cards, but SHOOTING entry opens phase_start for Player 1 with cus11e_ab_moment_shackle — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts ignores ctx.settings.offersSuppressed (same root cause as cus11e_psy_chaff_volley). Reached now that CharacterAttachmentManager.attach_character is bound (Y2 batch 3)."
+   "cause": "engine (Custodes abilities, Z4): the scenario does not opt in to ability cards, but SHOOTING entry opens phase_start for Player 1 with cus11e_ab_moment_shackle — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts ignores ctx.settings.offersSuppressed (same root cause as cus11e_psy_chaff_volley)"
   },
   "board_grass_texture_loads": {
    "outcome": "unsupported",
@@ -13,22 +13,12 @@
   "cus11e_psy_chaff_volley": {
    "outcome": "fail",
    "at": 12,
-   "cause": "engine (Custodes abilities): the scenario does not opt in to ability cards, but the engine still offers cus11e_ab_purity_of_execution in unit_selected_to_shoot — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts:666 ignores ctx.settings.offersSuppressed"
+   "cause": "engine (Custodes abilities, Z4): the scenario does not opt in to ability cards, but the engine still offers cus11e_ab_purity_of_execution in unit_selected_to_shoot — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts ignores ctx.settings.offersSuppressed"
   },
-  "cus11e_superhuman_focus_emperors_chosen": {
+  "infantry_enters_ruin_wall": {
    "outcome": "fail",
-   "at": 12,
-   "cause": "engine (phase machine / Custodes): END_SHOOTING advances to CHARGE without the phase_end window — PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window (BasePhase.gd:631) is not ported (SUPERHUMAN FOCUS is offered: getWindowOffers(1, phase_end) lists it)"
-  },
-  "cus11e_superhuman_focus_guardians": {
-   "outcome": "fail",
-   "at": 12,
-   "cause": "engine (phase machine / Custodes): END_SHOOTING advances to CHARGE without the phase_end window — PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window (BasePhase.gd:631) is not ported (SUPERHUMAN FOCUS is offered: getWindowOffers(1, phase_end) lists it)"
-  },
-  "iss040_movement_11e": {
-   "outcome": "fail",
-   "at": 27,
-   "cause": "engine (movement / wall overlap, NOT root-caused): after BEGIN_ADVANCE + Keep Roll (DECLINE_COMMAND_REROLL), SET_MODEL_DEST U_STRIKE_FORCE_A m1 -> (1677.4, 2029.9) is refused \"Cannot end move overlapping a wall\"; the Godot scenario expects success. Not fixed by Y6 ad045ff8b (terrain polygons). Reached now that the CommandRerollDialog Keep click is mapped (Y2 batch 2)."
+   "at": 14,
+   "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e): the audit_baseline_postdeploy fixture names board.terrain_layout 'layout_2', which has no terrain_layouts file, so GameState.load_from_snapshot -> TerrainManager.load_terrain_layout falls back to legacy_fallback_mirror_1 (the saved terrain_features are not used); with that terrain there is no wall at (1280, 200) and STAGE_MODEL_MOVE is accepted, as in Godot. Was a pass while the harness used the saved features (Y6 harness: layout reload, 2026-12-22); owner: scenario author (fixture)"
   },
   "iss074_aircraft_reserve_cycle_11e": {
    "outcome": "fail",

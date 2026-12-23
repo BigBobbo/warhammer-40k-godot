@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 0, 1, 2, 3, 8, 10, 11, 13): 272 run
 
-- pass: 266
-- fail: 5
+- pass: 269
+- fail: 2
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 1
 - harness error: 0
@@ -44,9 +44,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 |---|---|---|
 | fullauto_formations_rules | 10 expect_action_result | last_result[success]: expected true, got false |
 | iss047c_ability_choice_prompts_11e | 8 expect_action_result | last_result[success]: expected true, got false |
-| ork11e_deferred_window_panel_refresh | 3 execute_script | script[PhaseManager.get_current_phase_instance().active_shooter_id]: expected U_BATTLEWAGON_A, got  |
-| ork11e_enh_temperamental_shokka | 6 execute_script | script[PhaseManager.get_current_phase_instance().active_shooter_id]: expected U_BIG_MEK_WITH_SHOKK_ATTACK_GUN_A, got  |
-| shooting_single_weapon_staged_rolls | 12 execute_script | script[PhaseManager.get_current_phase_instance().resolution_state.g]: expected sequential_staged, got ? |
 
 ### unsupported
 

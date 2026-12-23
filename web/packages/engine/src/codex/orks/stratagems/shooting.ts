@@ -344,6 +344,8 @@ function aiScore(env: HookEnv, strat: Dict, _player: number, id: string, windowI
 
 export const SHOOTING_GROUP: CodexStratagemGroup = {
   ...REG,
+  // Every row Godot implements is ported (dispatcher guard: a Godot-implemented row missing here raises UnportedRuleError).
+  ported: ["close-range-dakka-war-horde", "vindictive-artillerists-madcap-meks", "drive-by-bustin-wreckas", "kustom-dakka-shoota-boyz", "glowin-dakka-shoota-boyz", "never-enough-dakka-shoota-boyz", "long-uncontrolled-bursts-flyboyz", "dakkastorm-kult-of-speed"],
   eligibleTargets,
   validate,
   apply,
