@@ -7,7 +7,7 @@ import { isCommandRerollAvailable } from '../../stratagems/core/shooting-command
 import { peekSelection } from '../../rules/fight-sequencer.ts';
 import { FightRt, STEP_ACTIVE, get, gdInt, isEmpty } from './runtime.ts';
 import type { Dict } from './runtime.ts';
-import { EPIC_PENDING, consolidationEligibleUnits, endFightStatus, fightAttackerIsAi, forcedFightsPending, pileInEligibleUnits } from './flow.ts';
+import { EPIC_PENDING, consolidationEligibleUnits, counterOffensiveOfferUnits, endFightStatus, fightAttackerIsAi, forcedFightsPending, pileInEligibleUnits } from './flow.ts';
 
 function rerollAvailable(rt: FightRt): boolean {
   if (fightAttackerIsAi(rt)) return false;
@@ -31,6 +31,18 @@ export function fightAvailableActions(ctx: EngineContext, state: State, spec: Co
       { type: 'USE_EPIC_CHALLENGE', unit_id: unitId, player, description: `EPIC CHALLENGE (1 CP): ${unitId}'s melee attacks gain [PRECISION]` },
       { type: 'DECLINE_EPIC_CHALLENGE', unit_id: unitId, player, description: 'Decline EPIC CHALLENGE' },
     ];
+  }
+  // The open COUNTER-OFFENSIVE offer (15.12). Godot presents it only through the
+  // counter_offensive_opportunity signal / CounterOffensiveDialog (modal), and its
+  // get_available_actions lists the next selection instead; the engine lists the
+  // offer's answers, like the EPIC CHALLENGE offer above.
+  if (L.awaiting_counter_offensive) {
+    const player = gdInt(L.counter_offensive_player);
+    const offers: Dict[] = counterOffensiveOfferUnits(rt, player).map((u) => {
+      const unitId = String(get(u, 'unit_id', ''));
+      return { type: 'USE_COUNTER_OFFENSIVE', unit_id: unitId, player, description: `COUNTER-OFFENSIVE (2 CP): ${String(get(u, 'unit_name', unitId))} fights next` };
+    });
+    return [...offers, { type: 'DECLINE_COUNTER_OFFENSIVE', player, description: 'Decline COUNTER-OFFENSIVE' }];
   }
   const stage = String(get(L.staged_fight_state, 'stage', ''));
   if (stage === 'hits_pending') {
