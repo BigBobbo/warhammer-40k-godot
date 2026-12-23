@@ -2957,6 +2957,73 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(Math.abs(ch1.x - (ch0.x + atd[0])) < 0.1 && Math.abs(ch1.y - (ch0.y + atd[1])) < 0.1, 'the character moved with its bodyguard');
   }
 
+  // parity #6: engagement aids (Godot PersistentEngagementOverlay.gd:47-170 persistent rings; FightController.gd:1038-1069
+  // the fighter's pulsing ER rings; :3273-3363 + PileInMovementVisual.gd:56-180 pile-in cap circles / arrows / marching
+  // path; :3159-3205 + :3333-3363 the B2B lock). Saves ork11e_o34_hunt and co_pretrigger at the FIGHT start.
+  {
+    const FU6 = 'U_BEAST_SNAGGA_BOYZ_A';
+    await page.goto(`${url}?save=ork11e_o34_hunt&phase=10&seed=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const engaged = await page.evaluate(() => [...document.querySelectorAll('#board svg g.persistent-er circle.er-persistent')].map((c) => c.getAttribute('data-unit') ?? ''));
+    const under = await page.evaluate(() => { const g = document.querySelector('#board svg g.engagement-under'); const u = document.querySelector('#board svg g.unit'); return !!g && !!u && !!(g.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    check(engaged.length >= 4 && engaged.includes(FU6) && under, `parity #6: persistent amber ER rings on the ${engaged.length} engaged units, under the tokens (${engaged.join(', ')})`);
+    await page.screenshot({ path: join(out, `board-parity-6-persistent-er${SFX}.png`), fullPage: true });
+    // the pile-in: selecting the unit shows the 3" cap circles + an arrow per model to its closest enemy
+    await clickUnit(FU6);
+    const fm = page.locator(`#board svg g.fight-move[data-unit="${FU6}"][data-kind="pile_in"]`);
+    const nModels = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false && m.position).length, FU6);
+    const caps = await fm.locator('circle.move-cap').count();
+    const arrows = await fm.locator('g.pile-in-arrow[data-valid="true"]').count();
+    check((await fm.count()) === 1 && (await fm.getAttribute('data-cap')) === '3' && caps === nModels && arrows === nModels, `parity #6: selecting ${FU6} to pile in draws ${caps} 3" cap circles + ${arrows} green arrows (${nModels} models)`);
+    // mid-drag: a legal pile-in direction (the engine's own verdict) — the marching path + "x.x\"" label follow the drag
+    const pd6 = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [40, 30, 20, 60]) for (let a = 0; a < 16; a++) {
+        const dx = Math.round(r * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+        if (session.trial([F.fightMoveAction(session.state, 'PILE_IN', u, dx, dy, null)]).valid) return [dx, dy];
+      }
+      return null;
+    }, FU6);
+    check(pd6 !== null, `parity #6: a legal pile-in for ${FU6} (${JSON.stringify(pd6)})`);
+    if (pd6) {
+      await drag(FU6, pd6[0], pd6[1], async () => {
+        await page.waitForSelector(`#board svg g.fight-move g.pile-in-path`, { timeout: 10000 });
+        const paths = await fm.locator('g.pile-in-path').count();
+        const label = (await fm.locator('g.pile-in-path g.path-label text').first().textContent()) ?? '';
+        const want = (Math.hypot(pd6[0], pd6[1]) / 40).toFixed(1);
+        check(paths === nModels && label === `${want}"`, `parity #6: mid-drag, ${paths} marching dashed paths with the "${label}" label (${want}")`);
+        await page.screenshot({ path: join(out, `board-parity-6-pile-in-arrows${SFX}.png`), fullPage: true });
+      });
+      const piled = await page.evaluate(() => { const h = (window as any).__board.session.history; return h.length ? h[h.length - 1].action : null; });
+      check(piled?.type === 'PILE_IN', `parity #6: the drop sends the PILE_IN (${piled?.type})`);
+    }
+    // the fight: the picked fighter's models get the pulsing orange ER rings
+    for (let i = 0; i < 6 && (await has('#panel button[data-action-type="END_PILE_IN"]')); i++) await press('END_PILE_IN');
+    await clickUnit(FU6);
+    await press('SELECT_FIGHTER', FU6);
+    for (let i = 0; i < 4 && !(await has('#AttackAssignmentDialog')); i++) {
+      const d = page.locator('#panel button[data-ui="decline-window"], #panel button[data-action-type="DECLINE_EPIC_CHALLENGE"], #panel button[data-action-type="DECLINE_COUNTER_OFFENSIVE"]').first();
+      if ((await d.count()) === 0) break;
+      await d.click();
+    }
+    const fighter = await page.evaluate(() => String((window as any).__board.session.state.phase_state?.fight?.active_fighter_id ?? ''));
+    const fr = page.locator(`#board svg g.fighter-er[data-unit="${fighter}"] circle.er-fighter`);
+    const fModels = fighter ? await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false && m.position).length, fighter) : -1;
+    const pulsing = await fr.locator('animate[attributeName="opacity"]').count();
+    check(fighter !== '' && (await fr.count()) === fModels && pulsing === fModels, `parity #6: the active fighter ${fighter} has ${await fr.count()} pulsing orange ER rings (${fModels} models)`);
+    await page.screenshot({ path: join(out, `board-parity-6-fighter-er${SFX}.png`), fullPage: true });
+    // B2B: co_pretrigger's Warboss is already in base contact — a red X + "B2B", no cap circle / arrow
+    await page.goto(`${url}?save=co_pretrigger&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start window
+    await clickUnit('U_WARBOSS_B');
+    const sfm = page.locator('#board svg g.fight-move[data-unit="U_WARBOSS_B"]');
+    const b2b = await sfm.locator('g.b2b text').allTextContents();
+    check((await sfm.getAttribute('data-locked')) === '1' && b2b.join() === 'B2B' && (await sfm.locator('circle.move-cap, g.pile-in-arrow').count()) === 0, `parity #6: the Warboss (in base contact) shows the red X + "B2B" lock and no cap circle / arrow (${b2b.join()})`);
+    await page.screenshot({ path: join(out, `board-parity-6-b2b${SFX}.png`), fullPage: true });
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
@@ -3856,6 +3923,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board').getAttribute('data-hash')) === hash, 'loaded the downloaded file: same state hash');
     await page.screenshot({ path: join(out, `board-54-loaded${SFX}.png`), fullPage: true });
   }
+
 }
 process.stdout.write(`screenshots: ${out}\n`);
 if (failures.length) {
