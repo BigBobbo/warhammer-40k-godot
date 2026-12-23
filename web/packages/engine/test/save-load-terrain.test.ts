@@ -51,7 +51,7 @@ test('loadSave returns the plain-JSON state: no Godot wrapper objects, equal to 
   assert.deepEqual(plain.state, sanitizeForJson(typed.state));
 });
 
-test("a loaded save's terrain gives the same LoS / cover / hidden as the sanitized state (and the typed wrapper would not)", () => {
+test("a loaded save's terrain gives the same LoS / cover / hidden as the sanitized state and as the Godot-typed state", () => {
   const plain = loadSave(readFileSync(SAVE), { codec: nodeGzipCodec });
   const typed = loadSave(readFileSync(SAVE), { codec: nodeGzipCodec, godotTypes: true });
   assert.ok(plain.ok && typed.ok);
@@ -59,11 +59,12 @@ test("a loaded save's terrain gives the same LoS / cover / hidden as the sanitiz
   const fromSanitized = sightTable(sanitizeForJson(typed.state) as Obj);
   assert.ok(fromLoad.length > 20, `${fromLoad.length} pairs`);
   assert.deepEqual(fromLoad, fromSanitized);
-  // The terrain matters on this board, and the old wrapper form lost it.
+  // The terrain matters on this board. The Godot-typed form (PackedVector2Array polygons) used to lose it;
+  // since Y6 ad045ff8b (terrainPieceInches reads typed polygons) it reads the same.
   let blocked = 0;
   for (const r of fromLoad) if (r.includes('los=false') || r.includes('cover=true') || r.includes('hidden=true')) blocked++;
   assert.ok(blocked > 0, 'some pair is blocked / in cover / hidden');
   let wrapped: string[] = [];
   try { wrapped = sightTable(typed.state as Obj); } catch { wrapped = ['threw']; }
-  assert.notDeepEqual(wrapped, fromLoad, 'the Godot-typed state reads the terrain differently');
+  assert.deepEqual(wrapped, fromLoad, 'the Godot-typed state reads the terrain the same');
 });
