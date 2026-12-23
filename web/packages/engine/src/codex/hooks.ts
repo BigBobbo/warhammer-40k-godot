@@ -95,11 +95,18 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 /** A deep copy of a JSON neutral (so callers can mutate what they get back). */
 function neutralCopy(v: unknown): any {
-  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  if (v === undefined) return undefined;
+  // A JSON primitive is its own copy (perf: no text round trip per call); -0 and non-finite numbers take the text path.
+  if (v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v) && !Object.is(v, -0))) return v;
+  return JSON.parse(JSON.stringify(v));
 }
+
+const NO_IMPLS: readonly Registered[] = Object.freeze([]);
 
 export class CodexHooks {
   readonly #impls = new Map<HookName, Registered[]>();
+  /** Hooks whose kind #list already checked (perf: the spec lookup and comparison once per hook, not per call). */
+  readonly #checked = new Map<HookName, HookKind>();
 
   /** Add an implementation (Phase 3). Call order = registration order. */
   register<N extends HookName>(name: N, impl: HookImpl<N>, source = ''): this {
@@ -126,11 +133,14 @@ export class CodexHooks {
     return n;
   }
 
-  #list(name: HookName, kind: HookKind): Registered[] {
-    const spec = HOOK_SPECS[name] as HookSpec;
-    if (spec === undefined) throw new Error(`unknown codex hook "${String(name)}"`);
-    if (spec.kind !== kind) throw new Error(`codex hook "${String(name)}" combines as "${spec.kind}", not "${kind}"`);
-    return this.#impls.get(name) ?? [];
+  #list(name: HookName, kind: HookKind): readonly Registered[] {
+    if (this.#checked.get(name) !== kind) {
+      const spec = HOOK_SPECS[name] as HookSpec;
+      if (spec === undefined) throw new Error(`unknown codex hook "${String(name)}"`);
+      if (spec.kind !== kind) throw new Error(`codex hook "${String(name)}" combines as "${spec.kind}", not "${kind}"`);
+      this.#checked.set(name, kind);
+    }
+    return this.#impls.get(name) ?? NO_IMPLS;
   }
 
   /** void hooks: run all, collect their diffs. */
@@ -159,7 +169,8 @@ export class CodexHooks {
   /** bool hooks: true as soon as one implementation says true. */
   any<N extends HooksOfKind<'any'>>(name: N, env: HookEnv, ...args: HookArgs[N]): boolean {
     for (const r of this.#list(name, 'any')) if (r.impl(env, ...(args as unknown[]))) return true;
-    return neutralCopy(HOOK_SPECS[name].neutral) === true;
+    // neutralCopy(neutral) === true exactly when the neutral is true (no copy per call; perf).
+    return HOOK_SPECS[name].neutral === true;
   }
 
   /** bool hooks whose neutral is true: false as soon as one implementation says false. */

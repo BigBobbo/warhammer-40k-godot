@@ -16,7 +16,7 @@
 // on_movement_phase_end between objectives), the read is made on a copy with
 // those diffs applied, so the result is the same.
 
-import { applyChanges, cloneValue } from '../../core/diff.ts';
+import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { DiceRng } from '../../rules/dice.ts';
 import { hazardRolls } from '../../damage/hazardous.ts';
@@ -24,7 +24,7 @@ import { applyMortalWoundsToUnit } from '../../damage/mortal-wounds.ts';
 import { checkAllObjectives } from '../../missions/control.ts';
 import { secureObjective } from '../../missions/secured.ts';
 import type { HookEnv } from '../hooks.ts';
-import { PH, activePlayer, attachedGroupIds, orkD3, orkD6, battleRound, currentPhase, gbool, gint, gstr, isBattleShocked, isOnBattlefield, phaseKey, points, setFlagDiffs, targetEntry, turnKey, unit, unitName, units } from '../common.ts';
+import { PH, activePlayer, attachedGroupIds, stateWithApplied, orkD3, orkD6, battleRound, currentPhase, gbool, gint, gstr, isBattleShocked, isOnBattlefield, phaseKey, points, setFlagDiffs, targetEntry, turnKey, unit, unitName, units } from '../common.ts';
 import type { Dict } from '../common.ts';
 import {
   F_BEASTSCENT,
@@ -169,12 +169,10 @@ export function sidOf(slug: string): string {
   return SID_PREFIX + slug;
 }
 
-/** The state after `diffs` (Godot's GameState once apply_state_changes ran), as a new env. */
+/** The state after `diffs` (Godot's GameState once apply_state_changes ran), as a new env (read-only: stateWithApplied). */
 function withApplied(env: HookEnv, diffs: readonly Change[]): HookEnv {
   if (diffs.length === 0) return env;
-  const st = cloneValue(env.state);
-  applyChanges(st, diffs);
-  return { ctx: env.ctx, state: st };
+  return { ctx: env.ctx, state: stateWithApplied(env.state, diffs) };
 }
 
 // --- offers (:1461-1500) ------------------------------------------------------------
@@ -219,6 +217,22 @@ function ctxHolder(state: Dict, slug: string, player: number, ctx: Dict): string
 }
 
 const byPointsDesc = (state: Dict) => (a: string, b: string): boolean => points(unit(state, a)) > points(unit(state, b));
+
+/**
+ * (a, b) => rileValue(state, a) > rileValue(state, b), each unit's value computed once per sort
+ * (perf, not in Godot): rileValue is a pure query (no state writes, no log lines), so the
+ * comparator gives the same answers and the sort the same order, without the per-comparison
+ * distance scans. (AI2, lever L3.)
+ */
+function byRileValue(state: Dict): (a: string, b: string) => boolean {
+  const memo = new Map<string, number>();
+  const rv = (id: string): number => {
+    let v = memo.get(id);
+    if (v === undefined) memo.set(id, (v = rileValue(state, id)));
+    return v;
+  };
+  return (a, b) => rv(a) > rv(b);
+}
 
 /** OrkAbilities11e._psychic_budget_ok. */
 function psychicBudgetOk(env: HookEnv, unitId: string, abilityName: string): boolean {
@@ -283,7 +297,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const kw = ({ intimidating_motivation: 'ORKS', get_back_in_da_race: 'SPEED FREEKS', keep_huntin: 'BEAST SNAGGA' } as Dict)[slug] as string;
       const cands = friendlyHeads(state, player, (fid) => groupHasKeyword(state, fid, kw) && (groupHeadId(state, fid) === groupHeadId(state, h) || within(state, h, fid, 6.0)));
       if (cands.length === 0) return [];
-      stableSort(cands, (a, b) => rileValue(state, a) > rileValue(state, b));
+      stableSort(cands, byRileValue(state));
       return [entry(state, h, { secondary: unitOptions(state, cands, `${display(slug).toUpperCase()}: select one friendly ${kw} unit within 6"`) })];
     }
     case 'clever_know_wotz': {
@@ -344,7 +358,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const already: unknown[] = continuing ? (used.picked ?? []) : [];
       const cands = friendlyHeads(state, player, (fid) => groupHasKeyword(state, fid, 'ORKS') && !already.includes(fid));
       if (cands.length === 0) return [];
-      stableSort(cands, (a, b) => rileValue(state, a) > rileValue(state, b));
+      stableSort(cands, byRileValue(state));
       const left = continuing ? battleRound(state) - picks : battleRound(state);
       return [
         entry(state, ghaz, {

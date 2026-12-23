@@ -1,0 +1,2550 @@
+{
+ "//": "segment-survey.ts --check compares against `measured`: a game/phase with fewer exact segments fails. Measured 2026-12-22 on the reference tree below; on a tree without those commits expect fewer exact segments (it is the target, not this branch's own state).",
+ "tree": [
+  "claude/w40k-y3-movement cfe46b41f + f58beeef (rebuild by completion, .llm/patches/y3-rebuild-prev-phase-replay.patch)",
+  "Z3 acefb09c3 (Custodes phase_end window) + 340d47541 (offersSuppressed)",
+  "R1 453d77fd3 (nodeTokenStamper) with the per-segment seed (R1 1fb244c0d TokenStamper.seed)",
+  "Y4 3e99ecfea (Plunder point-in-polygon)",
+  "Z1 e70f0e9f8 (READIED BRAWLERS assault disembark)",
+  "AI4 b65d3ec6a (computeDisembarkPositions)"
+ ],
+ "mode": "canonical",
+ "measured": {
+  "custodes": {
+   "totals": {
+    "DEPLOYMENT": [
+     25,
+     25
+    ],
+    "REDEPLOYMENT": [
+     25,
+     25
+    ],
+    "FIRST_TURN_ROLLOFF": [
+     25,
+     25
+    ],
+    "SCOUT": [
+     25,
+     25
+    ],
+    "COMMAND": [
+     250,
+     250
+    ],
+    "MOVEMENT": [
+     250,
+     250
+    ],
+    "SHOOTING": [
+     250,
+     250
+    ],
+    "CHARGE": [
+     250,
+     250
+    ],
+    "FIGHT": [
+     250,
+     250
+    ],
+    "SCORING": [
+     250,
+     250
+    ]
+   },
+   "games": {
+    "g53_wvc_disruption_vs_reconnaissance_3_5053": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g57_cvm_take_and_hold_vs_purge_the_foe_1_5057": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g61_wvc_purge_the_foe_vs_reconnaissance_2_5061": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g65_cvm_disruption_vs_purge_the_foe_3_5065": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g28_wvc_disruption_vs_purge_the_foe_1_4028": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g32_cvm_take_and_hold_mirror_3_4032": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g36_wvc_take_and_hold_vs_reconnaissance_2_4036": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g44_wvc_priority_assets_vs_reconnaissance_2_4044": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g06_cvc_priority_assets_vs_reconnaissance_1_4006": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "cf_g01_cvo_disruption_vs_disruption_1_4001": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g03_cvo_disruption_vs_purge_the_foe_2_4003": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g09_ovc_purge_the_foe_vs_reconnaissance_1_4009": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g11_cvc_take_and_hold_mirror_2_4011": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g13_cvc_take_and_hold_vs_priority_assets_2_4013": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g14_cvc_take_and_hold_vs_purge_the_foe_2_4014": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g15_cvc_take_and_hold_vs_reconnaissance_1_4015": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g16_ovc_disruption_vs_disruption_3_4016": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g19_cvo_purge_the_foe_vs_priority_assets_1_4019": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g20_ovc_purge_the_foe_vs_reconnaissance_3_4020": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g21_cvc_reconnaissance_vs_reconnaissance_1_4021": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g24_ovc_take_and_hold_vs_priority_assets_3_4024": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    }
+   },
+   "stops": {},
+   "missing": []
+  },
+  "other": {
+   "totals": {
+    "DEPLOYMENT": [
+     25,
+     25
+    ],
+    "REDEPLOYMENT": [
+     25,
+     25
+    ],
+    "FIRST_TURN_ROLLOFF": [
+     25,
+     25
+    ],
+    "SCOUT": [
+     25,
+     25
+    ],
+    "COMMAND": [
+     250,
+     250
+    ],
+    "MOVEMENT": [
+     250,
+     250
+    ],
+    "SHOOTING": [
+     250,
+     250
+    ],
+    "CHARGE": [
+     250,
+     250
+    ],
+    "FIGHT": [
+     250,
+     250
+    ],
+    "SCORING": [
+     250,
+     250
+    ]
+   },
+   "games": {
+    "g50_mvw_take_and_hold_vs_disruption_3_5050": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g51_wvm_take_and_hold_vs_reconnaissance_1_5051": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g52_mvo_disruption_vs_priority_assets_2_5052": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g54_mvm_purge_the_foe_vs_priority_assets_1_5054": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g55_wvw_purge_the_foe_vs_reconnaissance_2_5055": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g56_ovw_take_and_hold_mirror_3_5056": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g58_mvw_disruption_vs_priority_assets_2_5058": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g59_wvm_disruption_vs_reconnaissance_3_5059": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g60_mvo_purge_the_foe_vs_priority_assets_1_5060": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g62_mvm_take_and_hold_mirror_3_5062": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g63_wvw_take_and_hold_vs_purge_the_foe_1_5063": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g64_ovw_disruption_vs_disruption_2_5064": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g25_mvw_take_and_hold_vs_purge_the_foe_3_4025": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g26_wvm_purge_the_foe_vs_reconnaissance_2_4026": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g27_mvo_reconnaissance_vs_reconnaissance_2_4027": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g29_mvm_disruption_vs_priority_assets_1_4029": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g33_mvw_priority_assets_vs_priority_assets_3_4033": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g38_wvw_disruption_vs_reconnaissance_1_4038": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g39_ovw_priority_assets_vs_reconnaissance_3_4039": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g45_mvm_purge_the_foe_vs_purge_the_foe_2_4045": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g02_ovo_disruption_vs_priority_assets_3_4002": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "cf_g02_ovo_disruption_vs_priority_assets_3_4002": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g04_ovo_disruption_vs_reconnaissance_2_4004": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g12_ovo_take_and_hold_vs_disruption_1_4012": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g18_ovo_priority_assets_vs_priority_assets_2_4018": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    }
+   },
+   "stops": {},
+   "missing": []
+  },
+  "orks_vs_custodes": {
+   "totals": {
+    "FORMATIONS": [
+     4,
+     4
+    ],
+    "ROLL_OFF": [
+     4,
+     4
+    ],
+    "DEPLOYMENT": [
+     6,
+     6
+    ],
+    "REDEPLOYMENT": [
+     6,
+     6
+    ],
+    "FIRST_TURN_ROLLOFF": [
+     6,
+     6
+    ],
+    "SCOUT": [
+     6,
+     6
+    ],
+    "COMMAND": [
+     60,
+     60
+    ],
+    "MOVEMENT": [
+     60,
+     60
+    ],
+    "SHOOTING": [
+     60,
+     60
+    ],
+    "CHARGE": [
+     60,
+     60
+    ],
+    "FIGHT": [
+     60,
+     60
+    ],
+    "SCORING": [
+     60,
+     60
+    ]
+   },
+   "games": {
+    "g70_ovc_take_and_hold_vs_purge_the_foe_1_4070": {
+     "FORMATIONS": [
+      1,
+      1
+     ],
+     "ROLL_OFF": [
+      1,
+      1
+     ],
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g71_cvo_disruption_vs_reconnaissance_2_4071": {
+     "FORMATIONS": [
+      1,
+      1
+     ],
+     "ROLL_OFF": [
+      1,
+      1
+     ],
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g72_ovc_priority_assets_vs_priority_assets_1_4072": {
+     "FORMATIONS": [
+      1,
+      1
+     ],
+     "ROLL_OFF": [
+      1,
+      1
+     ],
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g73_cvo_take_and_hold_vs_priority_assets_2_4073": {
+     "FORMATIONS": [
+      1,
+      1
+     ],
+     "ROLL_OFF": [
+      1,
+      1
+     ],
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g75_cvo_purge_the_foe_vs_reconnaissance_1_4075": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    },
+    "g77_cvo_reconnaissance_vs_reconnaissance_1_4077": {
+     "DEPLOYMENT": [
+      1,
+      1
+     ],
+     "REDEPLOYMENT": [
+      1,
+      1
+     ],
+     "FIRST_TURN_ROLLOFF": [
+      1,
+      1
+     ],
+     "SCOUT": [
+      1,
+      1
+     ],
+     "COMMAND": [
+      10,
+      10
+     ],
+     "MOVEMENT": [
+      10,
+      10
+     ],
+     "SHOOTING": [
+      10,
+      10
+     ],
+     "CHARGE": [
+      10,
+      10
+     ],
+     "FIGHT": [
+      10,
+      10
+     ],
+     "SCORING": [
+      10,
+      10
+     ]
+    }
+   },
+   "stops": {},
+   "missing": []
+  }
+ }
+}

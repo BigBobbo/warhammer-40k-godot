@@ -39,7 +39,8 @@ const fixture = (name: string): URL => new URL(`./fixtures/${name}`, import.meta
 const GOLD = JSON.parse(gunzipSync(readFileSync(fixture('godot-save-goldens.json.gz'))).toString('utf8')) as Obj;
 const EDGE = JSON.parse(readFileSync(fixture('godot-save-edge-goldens.json'), 'utf8')) as Obj;
 const RT = JSON.parse(readFileSync(fixture('godot-save-roundtrip.json'), 'utf8')) as Obj;
-const opts = { codec: nodeGzipCodec };
+// The save-format parity oracle compares Godot's typed GameState.state (Vector2 / PackedVector2Array) and save bytes.
+const opts = { codec: nodeGzipCodec, godotTypes: true };
 
 /**
  * The parts of a loaded state Godot rebuilds from data the serializer does not

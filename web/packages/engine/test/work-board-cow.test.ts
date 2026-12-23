@@ -59,3 +59,16 @@ test('detachWorkBoard: after it, live changes do not reach the work board', () =
   assert.deepEqual(work.units.A.attachment_data.attached_characters, ['C']);
   assert.equal(work.units.A.models[0].alive, true);
 });
+
+test('unitsWorkBoard: the PRIME TARGET single re-roll spent in place on a board unit stays off the live unit (g54 SHOOTING#2)', () => {
+  // CustodesCodex11e.auto_single_reroll_damage -> take_single_reroll writes the attacker's
+  // flags.cus11e_prime_target in place (GODOT DEFECT Z4-1); in Godot the attacker is a board copy.
+  const grant = { hit: true, wound: true, damage: true, sm11e_aquilon: true };
+  const live: Obj = { units: { L: { _loadout_version: 99, models: [{ alive: true }], flags: { has_shot: false, cus11e_prime_target: grant } }, X: { _loadout_version: 99, models: [{ alive: true }], flags: {} } } };
+  const work = unitsWorkBoard(live);
+  assert.notEqual(work.units.L.flags, live.units.L.flags, 'a unit carrying the grant gets its own flags dict');
+  assert.equal(work.units.X, live.units.X, 'other stamped units stay shared until written');
+  work.units.L.flags.cus11e_prime_target = { ...grant, damage: false };
+  assert.equal(live.units.L.flags.cus11e_prime_target.damage, true);
+  assert.equal(work.units.L.flags.has_shot, false, 'the rest of the flags read as before');
+});

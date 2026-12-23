@@ -72,6 +72,7 @@ import {
   chargeRollNeedText,
   closestHiTarget11e,
   eligibleTargetsForUnit,
+  withChargeQueryScope,
   getEffectPlusCharge,
   hasAbilityChargeReroll,
   isChargeRollSufficient,
@@ -1448,6 +1449,8 @@ export function chargeAvailableActions(ctx: EngineContext, state: State): Dict[]
   }
   const e = chargeEnv(ctx, state);
   const mine = unitsForPlayer(state, cp);
+  // Read-only enumeration: the per-enumeration charge memo (queries.ts withChargeQueryScope).
+  withChargeQueryScope(state, () => {
   for (const [unitId, unit] of mine) {
     if (!(canUnitCharge(e, unit, cp) && !l.completed_charges.includes(unitId))) continue;
     const nm = str(unit.meta?.name ?? unitId);
@@ -1463,6 +1466,7 @@ export function chargeAvailableActions(ctx: EngineContext, state: State): Dict[]
       actions.push({ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, rolled_distance: c.distance, target_ids: c.targets ?? [], selectable_targets: c.selectable_targets ?? [], description: 'Apply charge movement for ' + nm });
     }
   }
+  });
   const cur = l.current_charging_unit;
   if (cur !== null && l.units_that_charged.includes(cur) && !l.completed_charges.includes(cur)) {
     const u = mine.find(([id]) => id === cur)?.[1] ?? {};
@@ -1477,9 +1481,11 @@ export function eligibleChargeUnits(ctx: EngineContext, state: State): string[] 
   const l = chargeLocal(state);
   const cp = currentPlayer(state);
   const e = chargeEnv(ctx, state);
-  return unitsForPlayer(state, cp)
-    .filter(([id, u]) => canUnitCharge(e, u, cp) && !l.completed_charges.includes(id))
-    .map(([id]) => id);
+  return withChargeQueryScope(state, () =>
+    unitsForPlayer(state, cp)
+      .filter(([id, u]) => canUnitCharge(e, u, cp) && !l.completed_charges.includes(id))
+      .map(([id]) => id),
+  );
 }
 
 // ── the oracle gap: actions that complete the phase are never recorded ──
@@ -1695,9 +1701,9 @@ function chargeEndOfFrame(ctx: EngineContext, state: State, tx: Tx): void {
 export const CHARGE_PHASE_HANDLER: PhaseHandler & { unrecordedCompletion: typeof chargeUnrecordedCompletion; availableActions: typeof chargeAvailableActions } = {
   ...withStratagemWindows(BASE_HANDLER, CHARGE_WINDOW_SPEC),
   unrecordedCompletion: chargeUnrecordedCompletion,
-  endOfFrame: chargeEndOfFrame,
   // ChargePhase.get_available_actions (the AI driver's duck-typed source of legal actions).
   availableActions: chargeAvailableActions,
+  endOfFrame: chargeEndOfFrame,
 };
 
 // Re-exported for tests and the preview layer.

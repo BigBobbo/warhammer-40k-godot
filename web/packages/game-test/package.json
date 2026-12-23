@@ -1,0 +1,29 @@
+{
+  "name": "@w40k/game-test",
+  "private": true,
+  "type": "module",
+  "description": "Plan Phase 7 (the Godot MCP bridge, for the browser): the typed window.__game test API a browser game installs (installGameTestApi), a Playwright driver with verifyDelivery and a runner for the 40k/tests/scenarios JSON format, and an engine-only test host (host/) the ported scenarios run against.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./engine-host": "./src/engine-host.ts",
+    "./browser": "./src/browser.ts",
+    "./scenario": "./src/scenario.ts",
+    "./playwright": "./src/playwright.ts",
+    "./harness-host": "./src/harness-host.ts",
+    "./inprocess": "./src/inprocess.ts",
+    "./room-host": "./src/room-host.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:e2e": "node scripts/e2e.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*"
+  },
+  "devDependencies": {
+    "@w40k/ai": "*",
+    "@w40k/net": "*"
+  }
+}

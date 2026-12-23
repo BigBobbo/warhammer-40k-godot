@@ -5,32 +5,51 @@
 // (keywordsSkipCollision gate, then geometry overlapsAnyWall at 11e) over the
 // identical TerrainPiece[] value.
 //
-// Reuse rule (core/epoch.ts): only for a TRACKED state, at the same epoch, with
-// the same board.terrain_features (or board.terrain) array object. Any other
-// state converts afresh on every call, exactly as placement.modelOverlapsAnyWall.
+// Reuse rule (core/epoch.ts): only for a state the pipeline runs on (trackState;
+// inside the pipeline too, isPipelineState), with the same
+// board.terrain_features (or board.terrain) array object holding the same piece
+// objects, and the same terrainVersion. The appliers bump terrainVersion on every
+// write under `board` (or the root), inside the pipeline too, so a write that may
+// change the terrain converts afresh, while writes elsewhere (models moving, flags,
+// phase state, every STAGE_MODEL_MOVE) keep the per-game-static conversion. The
+// terrain is never written directly (new-game / load build a new array; the
+// shared LoS table in rules/visibility.ts relies on the same). Any other state
+// (an AI clone, a fixture) converts afresh on every call, exactly as
+// placement.modelOverlapsAnyWall. The returned pieces are shared: read-only.
 
-import { isTrackedState, stateEpoch } from '../core/epoch.ts';
+import { isPipelineState, terrainVersion } from '../core/epoch.ts';
 import type { EngineContext, State } from '../core/registry.ts';
 import type { V } from '../compat/f32.ts';
-import { overlapsAnyWall } from '../geometry/terrain.ts';
+import { buildAreaGroupMap, overlapsAnyWall, prepPieces, registerStableTerrain } from '../geometry/terrain.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { geomModel, terrainFeatures } from '../phases/setup/placement.ts';
 import { keywordsSkipCollision } from '../phases/setup/queries.ts';
 
 import type { Dict } from '../phases/base.ts';
 
-interface Entry { epoch: number; raw: unknown; features: TerrainPiece[] }
+interface Entry { version: number; raw: unknown; pieces: unknown[]; features: TerrainPiece[] }
 const memo = new WeakMap<object, Entry>();
 
-/** placement.terrainFeatures(state), reused per (tracked state, epoch, raw terrain array). */
+function samePieces(raw: unknown, pieces: unknown[]): boolean {
+  if (!Array.isArray(raw)) return pieces.length === 0;
+  if (raw.length !== pieces.length) return false;
+  for (let i = 0; i < raw.length; i++) if (raw[i] !== pieces[i]) return false;
+  return true;
+}
+
+/** placement.terrainFeatures(state), reused per (pipeline state, raw terrain array and its pieces, terrainVersion). */
 export function terrainFeaturesMemo(state: State): TerrainPiece[] {
-  if (!isTrackedState(state)) return terrainFeatures(state);
+  if (!isPipelineState(state)) return terrainFeatures(state);
   const raw = (state.board?.terrain_features ?? state.board?.terrain) as unknown;
-  const epoch = stateEpoch(state);
+  const version = terrainVersion(state);
   const hit = memo.get(state);
-  if (hit !== undefined && hit.epoch === epoch && hit.raw === raw) return hit.features;
+  if (hit !== undefined && hit.version === version && hit.raw === raw && samePieces(raw, hit.pieces)) return hit.features;
   const features = terrainFeatures(state);
-  memo.set(state, { epoch, raw, features });
+  // Kept and never written: stable terrain for geometry (geometry/terrain.ts), so prepPieces /
+  // buildAreaGroupMap / the per-model piece flags reuse one px conversion and its prepared
+  // polygons (as rules/visibility.ts registers its prepared terrain). Freezes the array.
+  registerStableTerrain(features, prepPieces(features), buildAreaGroupMap(features));
+  memo.set(state, { version, raw, pieces: Array.isArray(raw) ? raw.slice() : [], features });
   return features;
 }
 

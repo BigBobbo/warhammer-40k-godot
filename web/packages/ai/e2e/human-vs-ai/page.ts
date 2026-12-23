@@ -10,7 +10,7 @@ import type { State } from '@w40k/engine/core';
 import { PHASE_NAMES } from '@w40k/engine/state';
 import { AiDriver } from '../../src/driver/loop.ts';
 import { availableActions } from '../../src/driver/available.ts';
-import { AiSeatHost, LocalGame, seededAiMemory } from '../../src/seat/index.ts';
+import { AiSeatHost, LocalGame, humanPrompts, seededAiMemory } from '../../src/seat/index.ts';
 import type { RngShare, SeatInfo } from '../../src/seat/index.ts';
 import { browserSeatEnv } from './env.ts';
 
@@ -62,7 +62,8 @@ function boardSvg(s: State): string {
 }
 
 function humanDecision(): boolean {
-  return game !== null && game.floor.awaitingHuman;
+  // the AI has nothing to do AND the decision the game waits on is the human's
+  return game !== null && game.floor.awaitingHuman && game.waitingOn() === HUMAN;
 }
 
 function submitHuman(a: Dict): boolean {
@@ -88,6 +89,12 @@ function auto(): void {
   const g = game!;
   const before = g.seq;
   try {
+    // a prompt only the human gets (their saves, a when-drawn card they answer): the dialog's first choice
+    const card = humanPrompts(g.ctx, g.state, HUMAN);
+    if (card.length > 0) {
+      if (g.submit(card[0].action, 'human').success) stats.helped += 1;
+      return;
+    }
     helper.step();
     if (g.seq === before && helper.deferred.length === 0) {
       // human-only prompts an AI seat never gets: the save dialog's Done (default allocation), else the first accepted offer
@@ -116,7 +123,8 @@ function renderButtons(): void {
   if (!mine) return;
   let offered: Dict[] = [];
   try {
-    offered = availableActions(g.ctx, g.state);
+    const card = humanPrompts(g.ctx, g.state, HUMAN);
+    offered = card.length > 0 ? card.map((c) => ({ ...c.action, description: c.label })) : availableActions(g.ctx, g.state);
   } catch (e) {
     log(`no actions: ${String(e)}`);
   }
@@ -134,7 +142,11 @@ function render(): void {
   if (game !== null) {
     const g = game;
     const s = g.state;
-    $('phase').textContent = `Round ${String(s.meta?.battle_round ?? 0)} · ${phaseName(s)} · active P${String(s.meta?.active_player ?? '?')}`;
+    const vp = (n: number): string => String(s.players?.[String(n)]?.vp ?? 0);
+    $('phase').textContent =
+      s.meta?.game_ended === true
+        ? `Game over — ${Number(s.meta?.winner ?? 0) === 0 ? 'draw' : Number(s.meta?.winner) === HUMAN ? 'you win' : 'the AI wins'} · P1 ${vp(1)} VP · P2 ${vp(2)} VP (round ${String(s.meta?.battle_round ?? 0)})`
+        : `Round ${String(s.meta?.battle_round ?? 0)} · ${phaseName(s)} · active P${String(s.meta?.active_player ?? '?')} · VP ${vp(1)}–${vp(2)}`;
     if (g.seq !== boardSeq) {
       boardSeq = g.seq;
       $('board').innerHTML = boardSvg(s);
@@ -214,7 +226,10 @@ w.__info = (): Dict => ({
   round: Number(game?.state.meta?.battle_round ?? 0),
   active: Number(game?.state.meta?.active_player ?? 0),
   ended: game?.state.meta?.game_ended === true,
+  winner: Number(game?.state.meta?.winner ?? 0),
+  vp: [Number(game?.state.players?.['1']?.vp ?? 0), Number(game?.state.players?.['2']?.vp ?? 0)],
   human: humanDecision(),
+  waitingOn: game?.waitingOn() ?? 0,
   ai: aiInfo,
   resyncs: host?.resyncReasons ?? [],
   stats,

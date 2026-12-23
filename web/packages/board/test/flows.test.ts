@@ -8,8 +8,7 @@ import * as F from '../src/flows.ts';
 import { attachForScenario } from '../src/scenario.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 const avail = (s: LiveSession) => availableActionsFor(s.ctx, s.state).actions;
 const run = (s: LiveSession, a: Dict) => {
   const r = s.dispatch(a);

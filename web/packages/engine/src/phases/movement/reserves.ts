@@ -30,6 +30,8 @@ import { checkFireOverwatchOpportunity } from './reactive.ts';
 import { completeMovementPhase } from './end.ts';
 import { pmOverlapsPolygonPx } from '../../geometry/polygon.ts';
 import { pxModelFromState } from '../../rules/state-geometry.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
+import { owned } from '../../core/diff.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -165,7 +167,7 @@ export function validatePlaceReinforcement(m: MCtx, action: Action): Dict {
     models: posModels,
   });
   if (!check.valid) return { valid: false, errors: check.errors };
-  logPhase(m, `[11e] Ingress set-up validated for ${unitId} (${placementType}, round ${round})`);
+  logPhase(m, () => `[11e] Ingress set-up validated for ${unitId} (${placementType}, round ${round})`);
   return { valid: true, errors: [] };
 }
 
@@ -242,13 +244,13 @@ function arrivalChanges(m: MCtx, action: Action, unitId: string, positions: unkn
     const pos = positions[i] as Dict | null;
     if (pos === null || pos === undefined) continue;
     const pv = posToVec(pos);
-    changes.push({ op: 'set', path: `units.${unitId}.models.${i}.position`, value: { x: Array.isArray(pos) ? pv!.x : Number(pos.x), y: Array.isArray(pos) ? pv!.y : Number(pos.y) } });
+    changes.push({ op: 'set', path: `units.${unitId}.models.${i}.position`, value: owned({ x: Array.isArray(pos) ? pv!.x : Number(pos.x), y: Array.isArray(pos) ? pv!.y : Number(pos.y) }) });
     if (i < rotations.length && rotations[i] !== null && rotations[i] !== undefined) changes.push({ op: 'set', path: `units.${unitId}.models.${i}.rotation`, value: rotations[i] });
   }
   changes.push({ op: 'set', path: `units.${unitId}.status`, value: UnitStatus.DEPLOYED });
   changes.push({ op: 'set', path: `units.${unitId}.arrived_from_reserves_turn`, value: gdInt(m.state.meta?.battle_round ?? 1) });
   changes.push(...getMoveType('ingress')!.afterMovingEffects(moveEnv(m), unitId, {}));
-  logPhase(m, `[11e] ${unitId} arrived via ingress move (may charge; no further moves this phase)`);
+  logPhase(m, () => `[11e] ${unitId} arrived via ingress move (may charge; no further moves this phase)`);
   return { changes, attached: [] };
 }
 
@@ -270,7 +272,7 @@ function attachedArrivalChanges(m: MCtx, action: Action, unit: Dict, positions: 
       const r = ci < crs.length && crs[ci] !== null && crs[ci] !== undefined ? Number(crs[ci]) : null;
       if (p === null) p = autoPlaceAttachedCharacterModel(m, cms[ci], cu, positions, footprint);
       if (p !== null) {
-        changes.push({ op: 'set', path: `units.${cid}.models.${ci}.position`, value: posDict(p) });
+        changes.push({ op: 'set', path: `units.${cid}.models.${ci}.position`, value: owned(posDict(p)) });
         if (r !== null) changes.push({ op: 'set', path: `units.${cid}.models.${ci}.rotation`, value: r });
         const fm: Dict = { ...cms[ci], position: posDict(p) };
         if (r !== null) fm.rotation = r;
@@ -278,7 +280,7 @@ function attachedArrivalChanges(m: MCtx, action: Action, unit: Dict, positions: 
       }
     }
     changes.push({ op: 'set', path: `units.${cid}.status`, value: UnitStatus.DEPLOYED });
-    logPhase(m, `Attached character ${gdStr(cu.meta?.name ?? cid)} arrived with bodyguard from reserves`);
+    logPhase(m, () => `Attached character ${gdStr(cu.meta?.name ?? cid)} arrived with bodyguard from reserves`);
   }
   return { changes, attached };
 }
@@ -293,8 +295,8 @@ function ingressWindowBeforePlacement(m: MCtx, action: Action): ProcessResult | 
   const owner = gdInt(getUnit(m.state, unitId).owner ?? currentPlayer(m.state));
   const mark = m.w.run.syncDiffs.length;
   if (openStratagemWindow(m.w, owner, 'unit_selected_to_ingress', { phase: 'movement', unit_id: unitId }, '_cus11e_resume_after_ingress_window')) {
-    setMl(m.tx, '_cus11e_held_ingress_action', structuredClone(action) as Dict);
-    logPhase(m, `Reinforcement ${unitId} held — waiting for Player ${owner}'s unit_selected_to_ingress decision`);
+    setMl(m.tx, '_cus11e_held_ingress_action', cloneStructured(action) as Dict);
+    logPhase(m, () => `Reinforcement ${unitId} held — waiting for Player ${owner}'s unit_selected_to_ingress decision`);
     return result(true, []);
   }
   if (m.w.run.syncDiffs.length === mark) return null;
@@ -308,8 +310,8 @@ export function resumeAfterIngressWindow(m: MCtx, rctx: Dict): ProcessResult {
   const held = ml(m.state)._cus11e_held_ingress_action ?? {};
   if (Object.keys(held).length > 0 && gdStr(held.unit_id ?? '') === unitId) {
     setMl(m.tx, '_cus11e_held_ingress_action', {});
-    logPhase(m, `unit_selected_to_ingress answered — placing the held reinforcement ${unitId}`);
-    return processPlaceReinforcement(m, structuredClone(held) as Action);
+    logPhase(m, () => `unit_selected_to_ingress answered — placing the held reinforcement ${unitId}`);
+    return processPlaceReinforcement(m, cloneStructured(held) as Action);
   }
   m.tx.emit({ type: 'phase_signal', name: 'cus11e_ingress_unit_ready', data: { unit_id: unitId } });
   return result(true, [], '', { cus11e_ingress_unit_ready: unitId });
@@ -334,7 +336,7 @@ export function processSelectIngress(m: MCtx, action: Action): ProcessResult {
   setMl(m.tx, '_cus11e_ingress_asked', asked);
   const owner = gdInt(getUnit(m.state, unitId).owner ?? currentPlayer(m.state));
   if (openStratagemWindow(m.w, owner, 'unit_selected_to_ingress', { phase: 'movement', unit_id: unitId }, '_cus11e_resume_after_ingress_window')) {
-    logPhase(m, `Waiting for Player ${owner}'s unit_selected_to_ingress stratagem decision (${unitId})`);
+    logPhase(m, () => `Waiting for Player ${owner}'s unit_selected_to_ingress stratagem decision (${unitId})`);
     return result(true, []);
   }
   return result(true, [], '', { cus11e_ingress_unit_ready: unitId });
@@ -361,7 +363,7 @@ function processPlaceReinforcementTail(m: MCtx, action: Action): ProcessResult {
   m.tx.apply('mid_action', changes);
   const reserveType = has(unit, 'reserve_type') ? gdStr(unit.reserve_type) : 'strategic_reserves';
   const placement = has(action, 'placement_type') ? gdStr(action.placement_type) : reserveType;
-  logPhase(m, `Reinforcement arrived: ${gdStr(unit.meta?.name ?? unitId)} via ${placement === 'deep_strike' ? 'Deep Strike' : 'Strategic Reserves'}`);
+  logPhase(m, () => `Reinforcement arrived: ${gdStr(unit.meta?.name ?? unitId)} via ${placement === 'deep_strike' ? 'Deep Strike' : 'Strategic Reserves'}`);
   requestDeferredObjectiveCheck(m);
   const homer = m.ctx.codex.concat('on_reinforcement_set_up', henv, unitId) as Change[];
   if (homer.length > 0) {
@@ -389,7 +391,7 @@ function sm11eDropPodWindow(m: MCtx, unitId: string, changes: Change[]): Process
   if (((dp.units ?? []) as unknown[]).length === 0) return null;
   const owner = Math.trunc(Number(getUnit(m.state, unitId).owner ?? currentPlayer(m.state)));
   if (openStratagemWindow(m.w, owner, 'sm11e_drop_pod_landed', { phase: 'movement', unit_id: unitId }, '_sm11e_resume_after_drop_pod_window')) {
-    logPhase(m, `Drop Pod Assault: waiting for Player ${owner} to disembark the units in ${unitId}`);
+    logPhase(m, () => `Drop Pod Assault: waiting for Player ${owner} to disembark the units in ${unitId}`);
     return result(true, [...changes, ...consumeWindowDiffs(m.w)]);
   }
   changes.push(...consumeWindowDiffs(m.w));
@@ -572,7 +574,7 @@ export function processPlaceRapidIngressReinforcement(m: MCtx, action: Action): 
   const unit = getUnit(m.state, unitId);
   changes.push(...attachedArrivalChanges(m, action, unit, positions, rotations).changes);
   m.tx.apply('mid_action', changes);
-  logPhase(m, `Rapid Ingress reinforcement arrived: ${gdStr(unit.meta?.name ?? unitId)} (Player ${gdInt(ml(m.state)._rapid_ingress_player)})`);
+  logPhase(m, () => `Rapid Ingress reinforcement arrived: ${gdStr(unit.meta?.name ?? unitId)} (Player ${gdInt(ml(m.state)._rapid_ingress_player)})`);
   setMl(m.tx, '_rapid_ingress_unit_id', '');
   setMl(m.tx, '_rapid_ingress_player', 0);
   const homer = m.ctx.codex.concat('on_reinforcement_set_up', henv, unitId) as Change[];
