@@ -1473,6 +1473,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board svg g.ai-shots').count()) === 0, 'parity #10: the line and float are gone after 3.2 s (0.25 + 0.35 + 1.5 hold + 0.8 fade; the float 2.5 s)');
   }
 
+  // parity #11 (row 53): the Strategic Reserves set-up band (Godot StrategicReservesZoneVisual.gd, Main.
+  // _is_strategic_reserves_placement :3610-3626). R2 P2 Movement: picking the Deffkoptas in the reserves tray and their
+  // Strategic Reserves rules (real clicks) shows the 6"-from-edge band (inset by the base radius) with P1's deployment
+  // zone carved out in red before round 3; choosing Deep Strike rules instead shows no band.
+  {
+    const RU = 'U_DEFFKOPTAS_B';
+    await page.goto(`${url}?live=reserves`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    check(!(await has('#board svg g.reserves-band')), 'parity #11: no reserves band before a unit is picked');
+    await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+    const ds = await has('#reinforce #place-strategic-reserves');
+    await page.locator(ds ? '#reinforce #place-strategic-reserves' : '#reinforce #place-reserve').click();
+    const band = await page.evaluate(() => { const g = document.querySelector('#board svg g.reserves-band'); const st = (window as any).__board.session.state; return { on: !!g, banned: Number(g?.getAttribute('data-banned') ?? -1), round: st.meta.battle_round, labels: [...(g?.querySelectorAll('g.band-label text') ?? [])].map((t) => t.textContent), dash: g?.querySelector('path.band-line')?.getAttribute('stroke-dasharray'), green: g?.querySelector('path.band-line')?.getAttribute('stroke'), underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 }; });
+    check(band.on && band.underUnits && band.green === 'rgb(77,255,115)' && band.dash === '12 8', `parity #11: Strategic Reserves rules show the green 6" band under the tokens (${band.green}, dashes ${band.dash})`);
+    check(band.round < 3 && band.banned > 0 && band.labels.includes("Opponent's DZ — barred until battle round 3") && band.labels.includes('Reserves: wholly within 6" of edge'), `parity #11: round ${band.round}: P1's deployment zone is carved out in red (${band.banned} slice(s); ${band.labels.join(' / ')})`);
+    await page.screenshot({ path: join(out, `board-parity-11-reserves-band${SFX}.png`), fullPage: true });
+    if (ds) {
+      await page.locator('#reinforce button[data-ui="cancel-place"]').click();
+      await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+      await page.locator('#reinforce #place-deep-strike').click();
+      check(!(await has('#board svg g.reserves-band')), 'parity #11: Deep Strike rules: no band (only the exclusion bubbles)');
+    }
+  }
+
   // 03.03 Regaining Coherency (Godot CoherencyWarningVisual via ScoringController._spawn_coherency_markers): END_SCORING
   // with the Ork blobs out of their 9" envelope raises the removal choice, and every pending offender flashes red on the
   // board, ringed by its dashed 2" reach; each unit's most isolated model carries the OUT OF COHERENCY label. A removal
