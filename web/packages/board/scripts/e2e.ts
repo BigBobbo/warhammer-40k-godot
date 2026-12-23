@@ -864,6 +864,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     { name: 'ROKKIT CHARGE (unit_selected_to_fight)', save: 'ork11e_ab_fight', phase: 10, det: '', trigger: 'SELECT_FIGHTER', unit: 'U_STORMBOYZ_A', sid: 'ork11e_ab_rokkit_charge', target: 'U_STORMBOYZ_A', flag: null },
     { name: 'FULL THROTTLE (battle_shock_step_start)', save: 'ork11e_ab_command', phase: 6, det: '', trigger: 'BATTLE_SHOCK_TEST', unit: 'U_BIG_MEK_IN_MEGA_ARMOUR_A', sid: 'ork11e_ab_full_throttle', target: 'U_WAZDAKKA_GUTSMEK_A', flag: null },
     { name: 'ON GILDED WINGS (fight_phase_end)', save: 'ork11e_orks_active', phase: 10, det: '', trigger: 'END_CONSOLIDATION', unit: '', sid: 'cus11e_rule_on_gilded_wings', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
+    { name: 'VIGIL UNENDING (Lions, enemy_targets_unit_fight)', save: 'ork11e_o34_active', phase: 10, det: '', trigger: 'CONFIRM_AND_RESOLVE_ATTACKS', unit: '', sid: 'faction_ac_lions_of_the_emperor_vigil_unending', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
   ]) {
     await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0${c.det ? `&detachments=${encodeURIComponent(c.det)}` : ''}`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
