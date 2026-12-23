@@ -119,3 +119,24 @@ Status of the old gaps:
    - Neither seat can act. A seat should be offered the decision the engine accepts first: P1's window,
      then the Beacon pick.
    - SEED=25 has the same window without a Beacon and plays on.
+
+### Full game, SEED=23 (ROUNDS=6: played to game over)
+
+Battle rounds 1-5, both turns, to the end-of-game overlay "Player 1 wins on victory points"
+(Custodes 37 VP, Orks 5 VP), RC=0, no page errors; 17 ka'tah stances and SUPERHUMAN FOCUS / PRIME
+TARGET / SHIELD OF HONOUR / IN AURAMITE CLAD used. Rounds 4-5 needed one ui-kit fix (gap 14) plus
+driver steps (pile-in / consolidate with no model moved through the panel's PILE_IN / CONSOLIDATE).
+
+14. **Pile-in / consolidation prompt asked of the wrong seat** (ui-kit, Y5; fixed by a patch).
+   - Seen in R4, in the Orks' Fight phase: a Custodian Guard fighter's own pile-in.
+     The room waits on P1, but the PileInDialog was labelled "Player 2 · Waiting for Player 2…".
+   - Cause: the engine's PILE_IN / CONSOLIDATE offers carry no player (as Godot's do). With no
+     decline offered beside them (the active fighter's pile-in, fight actions.ts:86), ui-kit's
+     phaseRequests falls back to the active player.
+   - Fix: the request takes the unit owner from its options
+     (`.llm/patches/y5-pile-in-owner-on-a034810b6.patch`).
+   - Test: forms.test.ts "the moving unit's owner answers…" over cf_g01. Red without the fix (step
+     324, U_DEFFKILLA_WARTRIKE_B); ui-kit 130/0 with it on Y5 a034810b6.
+   - Observation: the board's Confirm for a pile-in stays disabled until a model is dragged. A
+     player who wants to pile in without moving uses the unit panel's PILE_IN button (accepted by
+     the engine).

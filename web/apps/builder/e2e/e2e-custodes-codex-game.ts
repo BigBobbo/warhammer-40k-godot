@@ -481,6 +481,24 @@ async function gameHalf(): Promise<void> {
           if ((repeats.get(k) ?? 0) > 3) { check(false, `"${s.prompt.title}" Confirm does nothing (${JSON.stringify(why).slice(0, 300)})`); await shot('submit-stuck'); break; }
           continue;
         }
+        // PileInDialog / ConsolidateDialog (board variant: models dragged, then Confirm): the driver moves no model —
+        // the unit panel's PILE_IN / CONSOLIDATE button sends the move with no movements (logged with the engine's verdict)
+        const moveDlg = await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="PileInDialog"]:not(.uk-theirs), .uk-hud-prompt .uk-prompt[data-uk-dialog="ConsolidateDialog"]:not(.uk-theirs)').count();
+        if (moveDlg) {
+          const kind = (await page.locator('.uk-hud-prompt .uk-prompt').first().getAttribute('data-uk-dialog')) === 'PileInDialog' ? 'PILE_IN' : 'CONSOLIDATE';
+          const b = page.locator(`#board-host button[data-action-type="${kind}"]:not([disabled])`).first();
+          const k = `${s.round}:${s.history}:${kind}`;
+          const n = (promptRepeats.get(k) ?? 0) + 1;
+          promptRepeats.set(k, n);
+          if ((await b.count()) && n <= 3) {
+            const h0 = s.history;
+            await b.click().catch(() => undefined);
+            await page.waitForTimeout(250);
+            const r = await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { h: ui.session.history.length, rej: ui.session.lastRejection ?? null }; });
+            note(`R${s.round} P${s.active} "${s.prompt.title}": pressed the panel's ${kind} (no model moved) -> ${r.h > h0 ? 'accepted' : `refused ${JSON.stringify(r.rej).slice(0, 200)}`}`);
+            continue;
+          }
+        }
         // MissionDiscardDialog (Godot MissionDiscardDialog.gd): Score / Hold are toggles that keep the dialog open;
         // only End Turn (END_SCORING) or Discard (+1 CP, then END_SCORING) close it. The driver keeps the default
         // toggle and presses End Turn (Z4-11 was the driver re-clicking the first toggle).
@@ -636,7 +654,7 @@ async function gameHalf(): Promise<void> {
         if (assigning && await ft.count() && !(await page.locator('#board-host #fight-targets button[data-ui="fight-target"].on').count())) { await ft.first().click().catch(() => undefined); await page.waitForTimeout(200); continue; }
         const wpn = page.locator('#board-host #weapons button[data-ui="attack"]').first();
         if (assigning && await wpn.count()) { note(`R${s.round} P${s.active} attack with ${String(await wpn.textContent()).trim()}`); await wpn.click().catch(() => undefined); await page.waitForTimeout(250); continue; }
-        const step = await clickFirstAction(page, ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'END_PILE_IN', 'END_CONSOLIDATION', 'SELECT_FIGHTER']);
+        const step = await clickFirstAction(page, ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'END_PILE_IN', 'END_CONSOLIDATION', 'PILE_IN', 'SELECT_FIGHTER']);
         if (step) {
           const rk = `${s.history}:${step}`;
           repeats.set(rk, (repeats.get(rk) ?? 0) + 1);
