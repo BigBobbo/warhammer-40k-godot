@@ -1,7 +1,7 @@
 // The what-if mid-game run of scripts/e2e-midgame.ts replayed in Node (worker_threads), to see
 // where a mid-game play-out's time goes and whether Node and the browser play the same games.
 //
-//   node scripts/midgame-node.ts [--session web/test-results/whatif/whatif-midgame-session-r2.json] [--workers 4]
+//   node scripts/midgame-node.ts [--session web/test-results/whatif/whatif-midgame-session-r2.json] [--workers 4] [--out FILE]
 //
 // Reads the session the e2e saved (bundle, start point, options with their actions, seed base,
 // horizon, the browser's report and pool stats), rebuilds the start from the bundle, runs the SAME
@@ -109,4 +109,8 @@ for (const o of rep.options) {
   const vs = o.vsBaseline?.score;
   console.log(`${(o.label ?? o.id).padEnd(36)} win ${(100 * win).toFixed(1)}%  draw ${(100 * draw).toFixed(1)}%  score ${(100 * (win + draw / 2)).toFixed(1)}%  paired Δwin ${(100 * m).toFixed(1)}% ±${((196 * sd) / Math.sqrt(k)).toFixed(1)}  Δscore ${((100 * dScore) / k).toFixed(1)}%${vs ? ` (report: score Δ ${(100 * vs.diff.mean).toFixed(1)}%, CI ${(100 * vs.diff.ci95[0]).toFixed(1)}…${(100 * vs.diff.ci95[1]).toFixed(1)})` : ''}`);
 }
-writeFileSync(sessionFile.replace(/\.json$/, '-node.json'), JSON.stringify({ wall, stats, report: rep }));
+// <session>-node.json: the same session with this run's report: a baseline of its own (pass it as --session on
+// another tree to compare Node with Node, e.g. a tree without the baseline's sim/whatif changes; --out FILE).
+const outFile = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : sessionFile.replace(/\.json$/, '-node.json');
+writeFileSync(outFile, JSON.stringify({ ...S, report: rep, seconds: wall, stats, source: 'node' }));
+console.log(`written: ${outFile} (a baseline session for --session)`);
