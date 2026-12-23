@@ -25,9 +25,11 @@ import type { AiContext } from './context.ts';
 import { decide } from './decide.ts';
 import { get, gdInt, isEmpty, truthy, type Dict } from './gd.ts';
 import { str } from '@w40k/engine/compat';
+import { cloneValue } from '@w40k/engine/core';
 import { AI_CONSTS } from './params.defaults.ts';
 import { restorePlanningState, snapshotPlanningState } from './memory.ts';
 import { withSuggestRng } from './rng.ts';
+import type { BoardSeedFn } from './rng.ts';
 import { dn } from './util.ts';
 import { decideWindowStratagem } from './reactive/window.ts';
 import { evaluateReactiveStratagem } from './reactive/evaluators.ts';
@@ -61,7 +63,7 @@ const PHASE_DISPLAY_NAMES: Readonly<Record<number, string>> = {
  * the SHOOTING phase eats the stash the live AI's next decision (or the next preview) would
  * have used: the decision is the same, its alternative-target records are not.
  */
-export function suggestAction(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number, focus = ''): Dict {
+export function suggestAction(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number, focus = '', boardSeed?: BoardSeedFn): Dict {
   const m = c.mem;
   const saved = snapshotPlanningState(m);
   let decision: Dict = {};
@@ -73,7 +75,7 @@ export function suggestAction(c: AiContext, phase: number, snapshot: Dict, avail
     if (phase === Phase.MOVEMENT) decision = suggestInProgressMove(c, snapshot, available, player);
     if (isEmpty(decision)) decision = decide(c, phase, snapshot, available, player);
     m.persist.suggestFocusUnitId = '';
-  });
+  }, undefined, boardSeed);
   restorePlanningState(m, saved);
   // UNIT-ORDER: say which unit acts and why it goes first (K card), only when the decision really
   // is about one of the ordered units.
@@ -244,6 +246,8 @@ export interface SuggestionOptions {
   available?: Dict[];
   /** GameState.create_snapshot(false) (default: the live state). */
   snapshot?: Dict;
+  /** The board seed of an unseeded suggestion (rng.ts BoardSeedFn; default: Godot's formula over stringifyGodotJson(units)). */
+  boardSeed?: BoardSeedFn;
   /** _log_ai_thinking_block / _log_ai_thinking (the game log's thinking card). */
   logThinking?: (player: number, header: string, steps: readonly unknown[], context: Dict) => void;
 }
@@ -312,7 +316,7 @@ export function requestSuggestion(c: AiContext, engine: EngineContext, state: St
       meta.available_types = [];
     }
   }
-  if (isEmpty(decision)) decision = suggestAction(c, phase, snapshot, available, player, focus);
+  if (isEmpty(decision)) decision = suggestAction(c, phase, snapshot, available, player, focus, o.boardSeed);
   if (isEmpty(decision)) {
     meta.empty_reason = 'The AI could not find a recommended action here.';
     say(player, meta.empty_reason as string);
@@ -441,5 +445,11 @@ export function acceptDriverFor(drv: AiDriver, o: { isAi?: (player: number) => b
 /** requestSuggestion over an AiDriver: its engine, live state and AI context; the engine's available actions. */
 export function requestDriverSuggestion(drv: AiDriver, focus = '', o: Omit<SuggestionOptions, 'fightSelectingPlayer'> = {}): Suggestion {
   const sel = fightSelectingPlayer(drv.engine, drv.state);
-  return requestSuggestion(drv.c, drv.engine, drv.state, (e, s) => availableActions(e, s), focus, { ...o, fightSelectingPlayer: sel });
+  // GameState.create_snapshot(false): the AI reasons over a copy, so the lazy loadout stamps its
+  // queries write (_loadout_checked / _loadout_version / per-model loadouts) land on the copy and
+  // the preview leaves the live state untouched, whatever the driver's snapshotMode. cloneValue,
+  // as Godot's duplicate(true), keeps the Godot value types (a structuredClone turns the board's
+  // PackedVector2Array terrain polygons into plain {data} objects the terrain queries skip).
+  const snapshot = o.snapshot ?? (cloneValue(drv.state) as Dict);
+  return requestSuggestion(drv.contextFor(snapshot), drv.engine, drv.state, (e, s) => availableActions(e, s), focus, { ...o, snapshot, fightSelectingPlayer: sel });
 }

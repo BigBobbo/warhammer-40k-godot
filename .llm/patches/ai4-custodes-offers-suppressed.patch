@@ -1,0 +1,10 @@
+--- a/web/packages/engine/src/codex/custodes/abilities.ts	2026-12-23 03:48:07.225954739 +0000
++++ b/web/packages/engine/src/codex/custodes/abilities.ts	2026-12-23 04:08:39.000762995 +0000
+@@ -666,6 +666,7 @@
+ /** Offers for `player` in `windowId` (StratagemManager.get_all_window_offers). `offers_suppressed` is a ScenarioRunner switch: never set here. */
+ export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
+   const offers: Dict[] = [];
++  if (env.ctx.settings.offersSuppressed) return offers;
+   for (const slug of WINDOW_ABILITIES[windowId] ?? []) {
+     const targets = targetsFor(env, slug, player, windowId, ctx);
+     if (targets.length === 0) continue;
