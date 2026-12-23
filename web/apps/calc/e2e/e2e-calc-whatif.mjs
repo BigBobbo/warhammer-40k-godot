@@ -1,0 +1,156 @@
+// End-to-end: the what-if opened from the calc's live table (Play › Table › "🔀 What if…", whatif.mjs over
+// @w40k/whatif calc-embed). Orks v Custodes, both armies set up with "Place the rest", the game started; the
+// what-if opens on the table as it stands (the start of this turn), and three options are compared: the AI
+// baseline, "Straight to movement" (the Command phase ended at once) and a 4" board move, N play-outs each,
+// the AI playing both seats in Web Workers. Checks: the start (round, side), the default horizon (Round N,
+// fastest), every play-out valid, a comparison verdict per option, no page errors; closing it returns to the
+// table. Screenshots: calc_whatif_1_open.png, calc_whatif_2_compare.png.
+//
+// Run: cd web && npm run test:e2e:calc:whatif   [--n 40]  (screenshots to $CALC_SHOTS, default web/test-results/screenshots)
+import { mkdtempSync, readFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
+import { startRelay, launchOptions, shotDir, WEB_SHOT_DIR } from '../../../tools/e2e/harness.mjs';
+
+const require = createRequire(import.meta.url);
+let pw;
+try { pw = await import('playwright'); } catch { pw = require('playwright'); }
+const { chromium } = pw;
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-whatif-'));
+const SHOTS = shotDir('CALC_SHOTS', { fallback: WEB_SHOT_DIR });
+const ORKS = readFileSync(join(here, '..', 'fixtures', 'gw-orks-1000.txt'), 'utf8');
+const CUST = readFileSync(join(here, '..', 'fixtures', 'nr-custodes-1995.txt'), 'utf8');
+const argN = process.argv.indexOf('--n');
+const N = argN > 0 ? Number(process.argv[argN + 1]) : 40;
+const WORKERS = 4;
+
+let failures = 0;
+function check(label, cond, detail = '') {
+  if (cond) console.log(`  ok   ${label}`);
+  else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
+}
+
+const server = await startRelay({ dbPath: join(dbDir, 'e2e.db') });
+const BASE = server.base;
+
+try {
+  const browser = await chromium.launch(launchOptions());
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 1300 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  const errs = [], logs = [];
+  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); if (/\[(calc|board|whatif)\] (what-if|mounted|warm)/.test(m.text())) logs.push(m.text()); });
+  page.on('pageerror', e => errs.push(String(e)));
+  // the what-if is a fixed sheet over the calc: a viewport screenshot shows what the player sees
+  const shot = (n) => page.screenshot({ path: join(SHOTS, n) });
+
+  await page.goto(`${BASE}/calc/`);
+  await page.waitForSelector('textarea[data-side="A"]', { timeout: 30000 });
+  for (const [side, text] of [['A', ORKS], ['B', CUST]]) {
+    await page.click('button[data-action="view"][data-value="armies"]');
+    await page.fill(`textarea[data-side="${side}"]`, text);
+    await page.click(`button[data-action="parse"][data-side="${side}"]`);
+  }
+  await page.click('#tab-board');
+  await page.waitForSelector('#board-svg');
+  for (const X of ['A', 'B']) if (await page.locator(`#board-place-all-${X}`).count()) await page.click(`#board-place-all-${X}`);
+  await page.click('#board-live');
+  await page.waitForSelector('#board-live-bar');
+  await page.waitForSelector('#board-whatif-open', { timeout: 30000 });
+  check('Play › Table offers "What if…" on the live table', await page.isVisible('#board-whatif-open'));
+
+  // --- open it: the live table as the start, the default horizon
+  await page.click('#board-whatif-open');
+  await page.waitForSelector('#calc-whatif #whatif-options', { timeout: 120000 });
+  const start = (await page.textContent('#calc-whatif-start')) ?? '';
+  check('the what-if opens over the calc on the live table', /Calc live table · .* vs .* · round 1, .* to move/.test(start), start);
+  const where = (await page.textContent('#calc-whatif #whatif-source-where').catch(() => '')) || (await page.textContent('#calc-whatif .wi-src').catch(() => '')) || '';
+  console.log(`  start: ${start} | ${where.trim().slice(0, 120)}`);
+  const problems = await page.locator('#calc-whatif-problems').count() ? await page.textContent('#calc-whatif-problems') : '';
+  const warnings = await page.locator('#calc-whatif-warnings').count() ? await page.textContent('#calc-whatif-warnings') : '';
+  console.log(`  problems: ${problems || 'none'} | adapter warnings: ${warnings || 'none'}`);
+  const horizon = await page.evaluate(() => document.querySelector('#whatif-horizon').selectedOptions[0].textContent);
+  check('default horizon: the end of the start\'s round', horizon === 'Round 1 (fastest)', horizon);
+  await shot('calc_whatif_1_open.png');
+
+  // --- three options: the AI baseline, straight to movement, a 4" board move
+  const chips = () => page.$$eval('#whatif-legal .chip', els => els.map(e => e.textContent));
+  async function endPhase() {
+    for (let i = 0; i < 4; i++) {
+      const c = await chips();
+      if (c.some(t => /^END_[A-Z_]+|^End /i.test(t))) { await page.locator('#whatif-legal .chip:text-matches("^(END_[A-Z_]+|End )", "i")').first().click(); return; }
+      if (!c.some(t => /^DECLINE_/.test(t))) break;
+      await page.locator('#whatif-legal .chip:text-matches("^DECLINE_")').first().click();
+    }
+    throw new Error(`no phase end among ${JSON.stringify(await chips())}`);
+  }
+  async function boardMove() {
+    const n = await page.locator('#whatif-board g.wi-unit.pick').count();
+    for (let i = 0; i < n; i++) {
+      for (const [ox, oy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
+        let sel = false;
+        for (const s of [`#whatif-board g.wi-unit.pick >> nth=${i}`, `#whatif-board g.wi-unit.pick >> nth=${i} >> circle >> nth=0`]) {
+          try { await page.locator(s).click({ timeout: 3000 }); if (await page.locator('#whatif-board g.wi-unit.sel').count()) { sel = true; break; } } catch { /* next */ }
+        }
+        if (!sel) break;
+        const pt = await page.evaluate(([ox2, oy2]) => {
+          const svg = document.querySelector('#whatif-board'), g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
+          const cs = [...g.querySelectorAll('circle')], cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length, cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
+          const p = new DOMPoint(cx + ox2 * 160, cy + oy2 * (cy < 1200 ? 1 : -1) * 160).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
+        }, [ox, oy]);
+        if (!pt) break;
+        await page.mouse.click(pt.x, pt.y);
+        const note = (await page.locator('#whatif-board-note').count()) ? ((await page.textContent('#whatif-board-note')) ?? '') : '';
+        if (/moves \d/.test(note)) return note;
+        if (await page.locator('[data-wi="board-clear"]').count()) await page.click('[data-wi="board-clear"]');
+      }
+    }
+    return '';
+  }
+  await page.click('#whatif-add');
+  await endPhase();
+  await page.fill('#whatif-label', 'Straight to movement');
+  await page.click('#whatif-save-option');
+  await page.click('#whatif-add');
+  await endPhase();
+  const note = await boardMove();
+  check('a board move the engine accepts for the third option', note !== '', note);
+  await page.fill('#whatif-label', 'Push one unit 4"');
+  await page.click('#whatif-save-option');
+  check('3 options: the AI baseline and two of mine', (await page.locator('#whatif-options .wi-opt').count()) === 3);
+
+  // --- run N play-outs each
+  await page.fill('#whatif-n', String(N));
+  await page.press('#whatif-n', 'Tab');
+  await page.click('#whatif-run');
+  await page.waitForSelector('#whatif-progress', { timeout: 30000 });
+  await page.waitForSelector('#whatif-time', { timeout: 20 * 60 * 1000 });
+  const ms = Number(await page.getAttribute('#whatif-time', 'data-ms'));
+  const rows = await page.$$eval('#whatif-stats tbody tr', trs => trs.map(r => ({ id: r.dataset.option, valid: Number(r.dataset.valid), win: r.dataset.win, margin: r.dataset.margin })));
+  const stops = await page.$$eval('#whatif-errors li', lis => lis.map(li => li.textContent));
+  const paired = await page.$$eval('#whatif-stats tbody td.wi-pv', tds => tds.map(td => ({ kind: td.dataset.paired, text: td.dataset.text })));
+  check(`3 options x ${N} AI play-outs from the live table, every play-out valid (${(ms / 1000).toFixed(1)} s, ${WORKERS}-worker default pool)`, rows.length === 3 && rows.every(r => r.valid === N), JSON.stringify(rows) + ' ' + JSON.stringify(stops));
+  check('a verdict against the baseline for each option', paired.length === 3 && paired[0].kind === 'baseline' && paired.slice(1).every(p => /^(better|worse|mixed|within the dice)/.test(p.text ?? '')), JSON.stringify(paired));
+  const verdict = (await page.locator('#whatif-verdict').count()) ? (await page.textContent('#whatif-verdict')).trim() : '';
+  console.log(`  verdict: ${verdict.slice(0, 200)}`);
+  // the options and the comparison in view (the sheet scrolls, its bar stays on top)
+  await page.evaluate(() => { const el = document.getElementById('calc-whatif'), o = document.querySelector('#calc-whatif #whatif-options'); el.scrollTop = Math.max(0, o.getBoundingClientRect().top + el.scrollTop - 70); });
+  await shot('calc_whatif_2_compare.png');
+
+  // --- close: back to the table
+  await page.click('#calc-whatif-close');
+  check('closing the what-if returns to the live table', (await page.locator('#calc-whatif').count()) === 0 && await page.isVisible('#board-live-bar'));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  console.log(logs.join('\n'));
+  await browser.close();
+} catch (err) {
+  failures++;
+  console.error(err);
+} finally {
+  server.kill();
+}
+console.log(failures ? `\n${failures} check(s) FAILED` : `\nall checks passed; screenshots in ${SHOTS}`);
+process.exit(failures ? 1 : 0);
