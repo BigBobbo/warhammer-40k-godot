@@ -234,6 +234,91 @@ async function melee(device: object, SFX: string, PHONE: boolean): Promise<void>
   if (!(await has('#dice tr[data-context*="hit"]'))) process.stdout.write(`DEBUG melee after fight: ${JSON.stringify(await page.evaluate(() => ({ btns: [...document.querySelectorAll('#panel button[data-action-type]')].map((b) => b.getAttribute('data-action-type')), dice: [...document.querySelectorAll('#dice tr')].map((r) => r.getAttribute('data-context')), staged: (window as any).__board.session.state.phase_state?.fight?.staged_fight_state, hist: (window as any).__board.session.history.slice(-3).map((h: any) => h.action.type), last: (window as any).__board.ui.lastResult && Object.keys((window as any).__board.ui.lastResult) })))}\n`);
   check(await has('#dice tr[data-context*="hit"]'), 'melee: the hit dice of the fight are shown');
   await page.screenshot({ path: join(out, `board-melee-dialog-fought${SFX}.png`), fullPage: true });
+
+  // ---- networked: the DEFENDER's counter-attack through the dialog (seat 2 of a real @w40k/net Room, P1's turn) ----
+  // P1 (driven on the room) fights with the Beast Snagga Boyz; P2's board answers the Counter-Offensive prompt and
+  // assigns the Allarus Custodians' attacks in the dialog: one BATCH_FIGHT_ACTIONS from seat 2 while P1 is active
+  // (the room's FIGHTER_OWNED_ACTIONS / TURN_EXEMPT_ACTIONS, Y1 f2f4c9b11).
+  await page.goto(`${url}?save=ork11e_o34_hunt&phase=10&seed=1&seat=2`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const drive = await page.evaluate(() => {
+    const R = (window as any).__room;
+    const F = (window as any).__board.F;
+    const st = (): any => R.room.state;
+    const log: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const ds = R.decisions();
+      if (ds.some((d: any) => d.kind === 'counter_offensive' && d.player === 2)) return { ok: true, log };
+      const w = F.pendingWindow(st());
+      const av = R.offered() as any[];
+      const fu = String(st().phase_state?.fight?.active_fighter_id ?? '');
+      const owner = (u: string): number => Number(st().units?.[u]?.owner ?? 0);
+      let a: any = w ? F.declineWindowAction(w) : null;
+      a = a ?? av.find((x) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES'].includes(x.type)) ?? av.find((x) => x.type === 'END_PILE_IN' || x.type === 'PILE_IN') ?? av.find((x) => x.type === 'SELECT_FIGHTER' && owner(String(x.unit_id)) === 1);
+      if (!a && fu !== '') a = R.meleeBatch(owner(fu));
+      if (!a) return { ok: false, log, why: `nothing to play (${av.map((x) => x.type).join(',')})` };
+      const dec = ds.find((d: any) => d.responses.includes(a.type));
+      const seat = Number(dec?.player ?? (w ? a.player : 0) ?? 0) || (fu !== '' && /CONTINUE|BATCH/.test(a.type) ? owner(fu) : 0) || owner(String(a.unit_id ?? '')) || Number(st().meta.active_player);
+      const r = R.submit(seat, a);
+      log.push(`P${seat} ${a.type}${a.unit_id ? ` ${a.unit_id}` : ''}: ${r.ok ? `#${r.seq}` : r.reason}`);
+      if (!r.ok) return { ok: false, log, why: r.reason };
+    }
+    return { ok: false, log, why: 'no Counter-Offensive offer' };
+  });
+  check(drive.ok, `net CO: P1's Boyz fought through the room, P2 is offered the Counter-Offensive (${drive.log.slice(-4).join(' | ')}${drive.why ? ` · ${drive.why}` : ''})`);
+  if (drive.ok) {
+    const netSeq = (): Promise<number> => page.evaluate(() => (window as any).__room.seq());
+    const settleNet = async (n: number): Promise<void> => {
+      await page.waitForFunction((k: number) => (window as any).__room.seq() >= k && !(window as any).__board.session.pending, n, { timeout: 10000 });
+    };
+    const co = page.locator('#panel button[data-action-type="USE_COUNTER_OFFENSIVE"]');
+    check((await co.count()) >= 1, 'net CO: seat 2\'s board shows the Counter-Offensive prompt (USE)');
+    await page.screenshot({ path: join(out, `board-melee-net-co-prompt${SFX}.png`), fullPage: true });
+    let n = await netSeq();
+    await co.first().click();
+    await settleNet(n + 1);
+    // the stratagem window(s) on the way to the dialog: declined from seat 2's panel
+    for (let i = 0; i < 4 && !(await has('#AttackAssignmentDialog')); i++) {
+      const d = page.locator('#panel button[data-ui="decline-window"]').first();
+      if ((await d.count()) === 0) break;
+      n = await netSeq();
+      await d.click();
+      await settleNet(n + 1);
+    }
+    const fighterNet = await page.evaluate(() => String((window as any).__room.room.state.phase_state?.fight?.active_fighter_id ?? ''));
+    const activeNet = await page.evaluate(() => Number((window as any).__room.room.state.meta.active_player));
+    check(fighterNet !== '' && activeNet === 1 && (await has('#AttackAssignmentDialog')), `net CO: seat 2's board opens the attack dialog for its counter-attacking ${fighterNet} on P${activeNet}'s turn`);
+    if (await has('#AttackAssignmentDialog')) {
+      await page.screenshot({ path: join(out, `board-melee-net-co-dialog${SFX}.png`), fullPage: true });
+      n = await netSeq();
+      await click('#AttackAssignmentDialog #AllToTargetButton');
+      await click('#AttackAssignmentDialog #ConfirmButton');
+      await settleNet(n + 1);
+      const res = await page.evaluate(() => {
+        const R = (window as any).__room;
+        const r = R.room.lastResult();
+        return { type: r?.action?.type, by: r?.by, subs: (r?.action?.sub_actions ?? []).map((x: any) => `${x.type}${x.unit_id ? `:${x.unit_id}` : ''}`), active: R.room.state.meta.active_player, rejected: (window as any).__board.session.lastRejection };
+      });
+      check(res.type === 'BATCH_FIGHT_ACTIONS' && res.by === 2 && res.active === 1 && res.rejected === null && res.subs[0] === `ASSIGN_ATTACKS:${fighterNet}` && res.subs.slice(-2).join(',') === 'CONFIRM_AND_RESOLVE_ATTACKS,ROLL_DICE', `net CO: the room applied seat 2's BATCH_FIGHT_ACTIONS on P1's turn (${JSON.stringify(res)})`);
+      check(!(await has('#AttackAssignmentDialog')), 'net CO: the dialog closes on Fight!');
+      // the counter-attack resolves from seat 2's board (staged: its hits, then Continue to wounds from its panel).
+      // (a networked board gets no dispatch results, so no dice table: the room's staged fight is the evidence)
+      const staged = (): Promise<any> => page.evaluate(() => { const f = (window as any).__room.room.state.phase_state?.fight; const sf = f?.staged_fight_state ?? {}; return { stage: String(sf.stage ?? ''), attacker: String((sf.assignments ?? [])[Number(sf.current_index ?? 0)]?.attacker ?? ''), fighter: String(f?.active_fighter_id ?? '') }; });
+      const s0 = await staged();
+      check(s0.stage === 'hits_pending' && s0.attacker === fighterNet, `net CO: the room holds the counter-attack's hits for seat 2 (${JSON.stringify(s0)})`);
+      const cw = page.locator('#panel button[data-action-type="CONTINUE_TO_WOUNDS"]');
+      check((await cw.count()) === 1, 'net CO: seat 2\'s board offers Continue to wounds');
+      if ((await cw.count()) === 1) {
+        n = await netSeq();
+        await cw.click();
+        await settleNet(n + 1);
+        const s1 = await staged();
+        const by = await page.evaluate(() => (window as any).__room.room.lastResult()?.by);
+        check(s1.stage === 'wounds_pending' && s1.attacker === fighterNet && by === 2 && (await has('#panel button[data-action-type="CONTINUE_TO_SAVES"]')), `net CO: seat 2's CONTINUE_TO_WOUNDS applied by the room, saves next (${JSON.stringify(s1)}, by P${by})`);
+      }
+      await page.screenshot({ path: join(out, `board-melee-net-co-fought${SFX}.png`), fullPage: true });
+    }
+  }
   await ctx.close();
 }
 
@@ -2393,8 +2478,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       if (one.model) await page.keyboard.up('Shift');
       check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', `consolidate drag dispatched (${one.model ? `model ${one.model}` : 'whole unit'} by ${one.dx}, ${one.dy})`);
     } else {
-      const why = await page.evaluate((u: string) => { const { session, F } = (window as any).__board; return session.trial([F.fightMoveAction(session.state, 'CONSOLIDATE', u, 0, 40)]).reason.slice(0, 160); }, consolidator);
-      check(false, `no legal consolidate drag (engine: ${why})`);
+      // every surviving model in base contact (12.08: they cannot be moved): no drag is legal, the unit consolidates in place
+      const per = await page.evaluate((u: string) => { const { session, F } = (window as any).__board; const st = session.state; return st.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => ({ id: m.id, at: [Math.round(m.position.x), Math.round(m.position.y)], r: String(session.trial([F.fightMoveAction(st, 'CONSOLIDATE', u, 0, 20, new Set([`${u}/${m.id}`]))]).reason ?? 'ok').slice(0, 120) })); }, consolidator);
+      // DEBUG: each model's trial reason for a small move toward its nearest enemy (why no drag is legal)
+      process.stdout.write(`DEBUG consolidate ${consolidator}: ${JSON.stringify(per)}\n`);
+      check(per.length > 0 && per.every((m: any) => /12\.08/.test(m.r)), `no legal consolidate drag: every surviving model of ${consolidator} is in base contact (12.08) (${per.map((m: any) => m.id).join(', ')})`);
+      const btns = await page.evaluate(() => [...document.querySelectorAll('#panel button[data-action-type]')].map((b) => `${b.getAttribute('data-action-type')}:${b.getAttribute('data-unit') ?? ''}`));
+      process.stdout.write(`DEBUG consolidate buttons: ${JSON.stringify(btns)}\n`);
+      check(btns.includes('END_CONSOLIDATION:'), `the player finishes the consolidation from the panel (END_CONSOLIDATION offered: ${btns.join(', ')})`);
     }
     await page.screenshot({ path: join(out, `board-53-fight-consolidate${SFX}.png`), fullPage: true });
   }
