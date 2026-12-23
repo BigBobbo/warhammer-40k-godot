@@ -20,6 +20,7 @@
 //     is_allocation_11e raises UnportedRuleError.
 //   * NetworkManager.is_networked() is ctx.seats.networked.
 
+import { emitVerboseCombatLog } from './combat-log.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Action, ProcessResult, Validation } from '../../core/registry.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
@@ -393,6 +394,7 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
     sp.emit('dice_rolled', db);
   }
   sp.log(result.log_text || 'Attack rolls complete');
+  emitVerboseCombatLog(sp.ctx, sp.state, diceData, [], 0, 'shooting_hits'); // ShootingPhase.gd:1901
   const { hit, wound } = hitWoundData(diceData);
   rs.last_weapon_dice_data = diceData;
   rs.last_weapon_hit_data = hit;
@@ -666,6 +668,7 @@ export function resolveNextWeapon(sp: ShootingPhase): ProcessResult {
     sp.emit('dice_rolled', db);
   }
   sp.log(result.log_text || 'Weapon attacks complete');
+  emitVerboseCombatLog(sp.ctx, sp.state, diceData, [], 0, 'sequential_hits'); // ShootingPhase.gd:4116
   let hitData: Dict = {};
   let woundData: Dict = {};
   for (const db of diceData) {
@@ -814,6 +817,7 @@ export function stagedRollHits(sp: ShootingPhase, current: Dict, weaponId: strin
     diceData.push(db);
   }
   sp.log(gdStr(hres.log_text ?? ''));
+  emitVerboseCombatLog(sp.ctx, sp.state, diceData, [], 0, 'sequential_hits'); // ShootingPhase.gd:4505
   rs.stage = 'hits_pending';
   rs.staged_hit_context = hres.hit_context ?? {};
   rs.staged_assignment = current;
@@ -862,6 +866,11 @@ export function stagedContinueToWounds(sp: ShootingPhase, pause = true): Process
   }
   rs.staged_dice = diceData;
   sp.log(gdStr(wres.log_text ?? ''));
+  // GROT SHIELDS intercepts at the wound stage: the staged flow logged only the hit roll (ShootingPhase.gd:4586-4593).
+  {
+    const gs = (arrOf(wres.dice) as Dict[]).filter((db) => gdStr(db.context ?? '') === 'grot_shields');
+    if (gs.length > 0) emitVerboseCombatLog(sp.ctx, sp.state, gs, [], 0, 'sequential_wounds');
+  }
   const saveDataList = arrOf(wres.save_data_list);
   rs.staged_wound_context = wres.wound_context ?? {};
   rs.staged_save_data_list = saveDataList;
@@ -1136,6 +1145,7 @@ export function processApplySaves(sp: ShootingPhase, action: Action): ProcessRes
   }
   if (allDiffs.length > 0) sp.emit('shooting_damage_applied', { shooter_id: L.active_shooter_id, diffs: dup(allDiffs) });
   const saveLogText = saveLogParts.join(', ');
+  emitVerboseCombatLog(sp.ctx, sp.state, [], saveDiceBlocks, totalCasualties, 'shooting_saves'); // ShootingPhase.gd:7389
   for (const h of hazardLogged) logHazardToGameLog(sp, h);
   setAttackPause(sp, null);
   const rs = L.resolution_state as Dict;

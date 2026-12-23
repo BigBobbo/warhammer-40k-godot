@@ -13,6 +13,7 @@
 import type { LogMessage } from '../engine/context.ts';
 import type { EngineContext } from './registry.ts';
 import type { Tx } from './tx.ts';
+import type { GameLogEntryType } from '../engine/events.ts';
 
 const SINKS: Tx[] = [];
 
@@ -31,4 +32,15 @@ export function gameLog(ctx: Pick<EngineContext, 'logger'>, player: number, text
   ctx.logger.info(line ?? (() => `[GameEventLog P${player}] ${text}`));
   const tx = SINKS[SINKS.length - 1];
   if (tx !== undefined) tx.emit({ type: 'game_log', player, text });
+}
+
+/**
+ * GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry(text): a Game Log line with
+ * no player prefix (the text exactly as Godot adds it, its leading spaces included). The logger line is
+ * GameEventLog._add_entry's DebugLogger line; a game_log_entry event goes to the run in progress.
+ */
+export function gameLogEntry(ctx: Pick<EngineContext, 'logger'>, entry: GameLogEntryType, text: string): void {
+  ctx.logger.info(() => `GameEventLog: ${text}`);
+  const tx = SINKS[SINKS.length - 1];
+  if (tx !== undefined) tx.emit({ type: 'game_log_entry', entry, text });
 }
