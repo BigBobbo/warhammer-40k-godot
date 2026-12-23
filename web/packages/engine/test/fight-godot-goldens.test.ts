@@ -33,8 +33,7 @@ import { loadAllFactionStratagemsDiffs } from '../src/stratagems/index.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../src/engine/windows/state.ts';
 import type { FightLocal } from '../src/phases/state.generated.ts';
 import { FIGHT_DEFAULT } from '../src/phases/state.generated.ts';
-import { fightAvailableActionsFor } from '../src/phases/fight/index.ts';
-import { EPIC_PENDING } from '../src/phases/fight/flow.ts';
+import { fightGodotAvailableActions } from '../src/phases/fight/index.ts';
 
 type Obj = { [k: string]: any };
 
@@ -215,12 +214,9 @@ function runCase(c: Obj): void {
     assert.equal(r.success, step.success, `${label}: success (godot error ${JSON.stringify(step.error)}, engine ${JSON.stringify(r.error ?? r.errors)})`);
     assert.equal(firstDiff(step.digest, digest(g)), '', label);
     // FightPhase.get_available_actions after the step (cases that record it, e.g. Z4-10).
-    // While a COUNTER-OFFENSIVE / EPIC CHALLENGE offer is open the engine lists its answers (Godot's modal
-    // dialogs, see phases/fight/actions.ts): the lists are compared everywhere else.
-    const fl = (g.state.phase_state?.fight ?? {}) as Obj;
-    const modal = fl.awaiting_counter_offensive === true || fl[EPIC_PENDING] !== undefined;
-    if (Array.isArray(step.available) && !modal) {
-      const av = fightAvailableActionsFor(g.ctx, g.state).map((a) => ({ type: String(a.type ?? ''), unit_id: String(a.unit_id ?? ''), player: a.player ?? null }));
+    // Godot's FightPhase.get_available_actions view (fightGodotAvailableActions: no engine-only offer answers).
+    if (Array.isArray(step.available)) {
+      const av = fightGodotAvailableActions(g.ctx, g.state).map((a) => ({ type: String(a.type ?? ''), unit_id: String(a.unit_id ?? ''), player: a.player ?? null }));
       assert.equal(firstDiff(step.available, av, 'available'), '', `${label}: get_available_actions`);
     }
   });
