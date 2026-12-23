@@ -5,7 +5,7 @@
 // prompt read from the state offers the same re-roll dice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
+import { availableActionsFor, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import type { LiveSession } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { pendingRequests } from '@w40k/ui-kit';
@@ -115,4 +115,33 @@ test('no pause, no dock: outside SHOOTING and before any roll', () => {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting-entry'), { seats: 'human' });
   assert.equal(F.shootingStagePause(s.ctx, s.state), null);
   assert.ok(F.STAGED_PAUSE_HIDES.has('RESOLVE_SHOOTING') && F.STAGED_PAUSE_HIDES.has('CONTINUE_SEQUENCE') && !F.STAGED_PAUSE_HIDES.has('END_SHOOTING'));
+});
+
+test('GODOT DEFECT Y4-16: RESOLVE_SHOOTING is never offered while a weapon sequence is under way (hits pause, wounds pause, next-weapon step)', () => {
+  const { s, shooter } = pausedAtHits();
+  // the engine offers it (copied from Godot) ...
+  const offered = (): string[] => availableActionsFor(s.ctx, s.state).actions.map((a) => String(a.type));
+  assert.ok(offered().includes('RESOLVE_SHOOTING'), 'the engine offers RESOLVE_SHOOTING at the pause, as Godot does');
+  // ... the board does not: the staged pause hides it with the other mid-shot actions
+  assert.ok(F.shootingHiddenActions(s.state, F.shootingStagePause(s.ctx, s.state) !== null).has('RESOLVE_SHOOTING'));
+  // past the pauses (the next-weapon / complete step of the same sequence): still hidden
+  for (let i = 0; i < 12; i++) {
+    const p = F.shootingStagePause(s.ctx, s.state);
+    if (p !== null) {
+      run(s, p.primary.action);
+      continue;
+    }
+    if ((s.state.phase_state.shooting.pending_save_data ?? []).length) {
+      run(s, { type: 'ALLOCATE_SAVES', payload: {} });
+      continue;
+    }
+    break;
+  }
+  if (s.state.units[shooter].flags?.has_shot !== true) {
+    assert.match(String(s.state.phase_state.shooting.resolution_state?.mode ?? ''), /^sequential/);
+    assert.ok(F.shootingHiddenActions(s.state, false).has('RESOLVE_SHOOTING'), 'next-weapon / complete step: hidden');
+  }
+  // outside a sequence (no resolution under way): nothing hidden (the board's own one-shot RESOLVE_SHOOTING after CONFIRM_TARGETS)
+  const fresh = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting-entry'), { seats: 'human' });
+  assert.equal(F.shootingHiddenActions(fresh.state, false).size, 0);
 });

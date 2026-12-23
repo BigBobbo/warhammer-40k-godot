@@ -211,16 +211,24 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
       await page.waitForFunction(() => (window as any).__board.session.history.at(-1)?.action.type === 'CONTINUE_TO_SAVES', undefined, { timeout: 10000 });
     } else check(true, 'staged: no wounds caused — the shot went past the wounds pause');
     // the defender's saves and the end of the shot, from the panel (real clicks)
+    let checkedComplete = false;
     for (let i = 0; i < 8 && !(await hasShot(one.u)); i++) {
       if (await has('#shoot-stage-continue:not([disabled])')) await page.locator('#shoot-stage-continue').click();
       else if (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')) await press('ALLOCATE_SAVES');
-      else if (await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await press('COMPLETE_SHOOTING_FOR_UNIT');
+      else if (await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) {
+        // GODOT DEFECT Y4-16: the engine still offers RESOLVE_SHOOTING at this step (as Godot); Godot's UI never sends it
+        check(!(await has('#panel button[data-action-type="RESOLVE_SHOOTING"]')), 'staged: no RESOLVE_SHOOTING at the complete step (Y4-16: it would re-resolve and let the unit shoot twice)');
+        checkedComplete = true;
+        await press('COMPLETE_SHOOTING_FOR_UNIT');
+      }
       else if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) await press('CONTINUE_SEQUENCE');
       else break;
       await new Promise((r) => setTimeout(r, 100));
     }
     const s2 = await st();
+    check(checkedComplete, 'staged: the complete step was reached and checked');
     check((await hasShot(one.u)) && s2.stage === '' && !(await has('#shoot-stage')), `staged: the shot resolved to the end, no stall (${s2.types.slice(-6).join(' → ')})`);
+    check(!s2.types.includes('RESOLVE_SHOOTING'), 'staged: no RESOLVE_SHOOTING was ever sent');
     await page.screenshot({ path: join(out, `board-p5-shoot-stage-done${SFX}.png`), fullPage: true });
   }
 
@@ -241,6 +249,8 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
     const labels = await page.locator('.uk-hud .uk-hud-prompt button').allTextContents();
     const rr = labels.filter((l) => /^Re-roll die \d+ \(\d\)$/.test(l));
     check(labels.includes('Roll to wound') && labels.includes('Fast roll the rest') && rr.length > 0, `kit: the HUD prompt at the hits pause offers the Command Re-roll dice (${labels.join(' | ')})`);
+    // the game app's composition: the board's Controls panel offers no RESOLVE_SHOOTING at the pause either (Y4-16, Z1's web game)
+    check((await page.locator('button[data-action-type="RESOLVE_SHOOTING"]').count()) === 0 && (await page.locator('button[data-action-type="CONTINUE_SEQUENCE"]').count()) === 0, 'kit: no RESOLVE_SHOOTING / CONTINUE_SEQUENCE button at the staged pause (Y4-16)');
     await page.screenshot({ path: join(out, `board-p5-shoot-stage-kit-hits${SFX}.png`), fullPage: true });
     const kcp0 = Number((await st()).cp[String(k1.owner)].cp);
     await page.locator('.uk-hud .uk-hud-prompt button', { hasText: rr[0] }).first().click();
