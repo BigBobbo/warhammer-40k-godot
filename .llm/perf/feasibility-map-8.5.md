@@ -44,7 +44,7 @@ The saving column is the max exact saving as a share of that lever: none / < 25%
 |---|---|---|---|---|---|---|
 | L16 engine tail | 18.8% | 10.9% | C1 (SIM integrates) | flat: the top item is 0.38% (evSnapshot, dispatchRun, paths.hasOwn, applyChangesNow, missions util get) | **owner estimate pending (SIM / C1)**; flat profile → < 25% likely | — |
 | L4a AI movement | 14.9% | 17.7% | AI3 + Z5 | see the L4a detail below; the ready but not-in-8.5 items are worth 0.5–1 pt | **< 25%** (10–20% realistic, 30% stretch) | medium |
-| L4b AI other | 13.9% | 11.6% | AI2 (charge / fight), AI4 (driver), AI1 (shooting AI) | top: ai gd.get 0.75–0.81%, segmentIntersects 0.55%, clone copy 0.3–0.5%, cmFeasible 0.26–0.46%, buildFocusFirePlan 0.30% | **owner estimate pending (AI2)**; AI1 said on 8.3 that shooting AI has no exact lever > 0.3% that keeps the logs | — |
+| L4b AI other | 13.9% | 11.6% | AI2 (charge / fight), AI4 (driver), AI1 (shooting AI) | top: ai gd.get 0.75–0.81%, segmentIntersects 0.55%, clone copy 0.3–0.5%, cmFeasible 0.26–0.46%, buildFocusFirePlan 0.30% | **AI2: ≈0.5–1 pt of total per root (5–8% of L4b) in charge/fight**; AI1 said on 8.3 that shooting AI has no exact lever > 0.3% that keeps the logs | medium (AI2) |
 | L1 targeting + LoS | 8.4% | 17.1% | AI1 (caller memo / spatial index), AI3 (in-kernel rejects) | top: segmentTruthyHitsPolygonEdgePx 1.67%, pointInPrepared 1.21%, effects get 0.77%, pairScanFor 0.61%, circlesDistancePx 0.58% (ironhands) | **owner estimate pending (AI1)**. AI3's kernel part: a03b7cc07 (not in 8.5) takes pointInPrepared ≈ 1.39 → 0.62% ironhands on 8.2 (−0.4 to −0.8 pt). A segment-polygon reject inside the edge loop was tried and is slower. | — |
 | L4c driver staging | 6.4% | 9.3% | AI4 + Y3 (+ AI3 for tryFormationMove) | tryFormationMove self 1.04% (ironhands), positionOverlapsOtherModels 0.33%, clone copy/tree 0.5%, validateDestination 0.28% | **owner estimate pending (SIM / AI4)**. AI3's part (tryFormationMove): < 25% | low |
 | L10 codex helpers | 5.4% | 5.1% | Z1 / Z3 / Z4 / Z5 | flat: gated 0.19–0.26%, hooks #list / any / first, per-faction `has` | < 25% (flat) | medium |
@@ -170,7 +170,12 @@ Total: ≈ −1 to −2 pt of ~15–18%, i.e. 10–15% of L4a realistic, ≈ 25�
 ## Owner estimates requested (to be filled in verbatim)
 
 - **AI1 (L1 LoS):** requested 2026-12-23 02:50 UTC; pending.
-- **AI2 (L4b):** requested 2026-12-23 02:50 UTC; pending.
+- **AI2 (L4b), received 03:03 UTC, verbatim:**
+  > (a) Not in tree 8.5: weapon facts 20e22f72e + 476625106 (on Y4's base; ed581f87 is superseded); terrain-reject proof fix 5fc32da61 (≈0 perf); cmFeasible penalty reorder 0e93ada4a (orks decideCharge 3.3→2.5%, ironhands noise). All on claude/w40k-ai2-charge-fight.
+  > (b) Best exact technique left in AI2's part: a per-decision memo of the charge terrain penalty across evaluateBestCharge / estimateChargeTerrainPenalty / getNearestEnemyForCharge, plus skipping decision-record string formatting (gdFormat) when nothing reads it. The rest of charge/fight (consolidate, pile-in, selectFighter, assign) is ≤0.3% each.
+  > (c) My share of L4b (charge+fight) ≈4.5% orks / 3.4% ih of total run time after 0e93ada4a; max further exact saving ≈0.5–1% of total per root = ~5–8% of the L4b share. Shooting (AI1, ~2.3%), the driver (AI4, 1.3–2%) and the driver's advance recompute (AI3/AI4, 1.0–1.9%) are outside my estimate.
+  > (d) Confidence: medium (measured on 3-game bench profiles, not 3×200).
+  - **Effect on this map:** L4b's realistic exact saving is ≈ 5–8% of the lever, i.e. 0.5–1 pt per root. That is below the uniform −25% used for the realistic high end above, so the realistic numbers are, if anything, optimistic for L4b. The driver's advance recompute (1.0 / 1.9%) is a genuinely different computation (AI3's repeat-memo check: 0 of 444 calls repeat their inputs) and has no exact memo lever.
 - **SIM (L16 engine tail, L4c driver staging):** requested 2026-12-23 02:50 UTC; pending.
 
 The bottom line above does not depend on these: the ironhands bound holds even at 100% saving of the five largest levers.
