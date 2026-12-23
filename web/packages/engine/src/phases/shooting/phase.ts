@@ -26,7 +26,7 @@
 //     counter in phase_state (transport concern, §5.1).
 
 import { emitVerboseCombatLog } from './combat-log.ts';
-import { gameLog } from '../../core/game-log.ts';
+import { gameLog, gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
@@ -1996,11 +1996,15 @@ export class ShootingPhase {
     };
     const assignments = forcedShootAssignments(host, unitId, targetId, board);
     if (assignments.length === 0) {
-      this.log(`${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
+      const noneMsg = `${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`;
+      this.log(noneMsg);
+      gameLog(this.ctx, player, noneMsg, () => `GameEventLog: P${player}: ${noneMsg}`); // add_player_entry (ShootingPhase.gd:5793)
       return;
     }
     const weaponNames = assignments.map((a) => gdStr(dictOf(getWeaponProfile(gdStr(a.weapon_id), board, { legacy: loadout.legacy })).name ?? a.weapon_id));
-    this.log(`${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`);
+    const header = `${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`;
+    this.log(header);
+    gameLogEntry(this.ctx, 'combat_header', `P${player}: ${header}`); // add_combat_header (ShootingPhase.gd:5800)
     const res = resolveShoot(createAttackEnv(this.ctx, board, loadout), { type: 'SHOOT', actor_unit_id: unitId, payload: { assignments } }, board, this.ctx.seeds.make()) as Dict;
     const diffs = (res.diffs ?? []) as Change[];
     let hits = 0;
