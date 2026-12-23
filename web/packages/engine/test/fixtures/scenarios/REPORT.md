@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 438 run
 
-- pass: 431
-- fail: 5
+- pass: 432
+- fail: 4
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 2
 - harness error: 0
@@ -45,8 +45,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | charge_base_contact_enforced | 17 expect_action_result | last_result[success]: expected false, got true |
 | infantry_enters_ruin_wall | 14 expect_action_result | last_result[success]: expected false, got true |
 | iss074_aircraft_reserve_cycle_11e | 18 expect_action_result | last_result[success]: expected true, got false |
-| ork11e_where_dya_fink | 28 execute_script | script[var p = PhaseManager.get_current_phase_instance()
-for d in p]: expected 5, got -1 |
 | reinforcement_no_overlap | 18 expect_action_result | last_result[success]: expected true, got false |
 
 ### unsupported
