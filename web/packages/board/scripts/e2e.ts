@@ -3005,6 +3005,47 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Y5's ui-kit contract (dba24f0d): the host's Rapid Ingress set-up prompt hands the board a 'reinforcement' BoardMove
+  // (rapidIngressPlacementRequest: model_positions in model order, validated by the engine). Here the spec is built in the
+  // page as ui-kit builds it (setup, not under test); the set-up is a real pointer move + click on the board, the
+  // prompt's Confirm sends spec.action(draft).
+  {
+    await page.goto(`${url}?live=rapid-ingress`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+    await page.locator('#panel button[data-action-type="USE_RAPID_INGRESS"]', { hasText: 'Warbikers Gamma' }).first().click();
+    const RIU = (await page.locator('#rapid-ingress').getAttribute('data-unit')) ?? '';
+    const spot = await page.evaluate((u: string) => {
+      const b = (window as any).__board;
+      const s = b.session;
+      const n = s.state.units[u].models.length;
+      const spec = {
+        kind: 'reinforcement', unitId: u, player: 2, notes: ['Rapid Ingress: more than 8" from every enemy model'],
+        action: (d: any) => ({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: 2, unit_id: u, model_positions: Array.from({ length: n }, (_x, i) => d[String(i)] ?? null) }),
+        validate: (d: any) => { const v = s.validate(spec.action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; },
+      };
+      b.riSpec = spec;
+      b.ui.beginMove(spec);
+      let at: { x: number; y: number } | null = null;
+      for (let y = 40; y < 2400 && !at; y += 40) for (const x of [40, 1720]) if (b.ui.draftPlace(x, y).valid) { at = { x, y }; break; }
+      b.ui.beginMove(spec); // the search left a draft: start the request again
+      return at;
+    }, RIU);
+    check(spot !== null, `'reinforcement' BoardMove: a legal set-up spot for ${RIU} (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y] as [number, number]);
+      await page.mouse.move(sp.x, sp.y, { steps: 6 });
+      check((await page.locator('#board svg g.ghost.draft').count()) === 1, "'reinforcement' BoardMove: the formation follows the pointer (draft ghost)");
+      await page.mouse.down();
+      await page.mouse.up();
+      const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null }; });
+      check(d.n > 0 && d.v?.valid === true, `the click places the unit's ${d.n} models (validate: ${JSON.stringify(d.v)})`);
+      await page.screenshot({ path: join(out, `board-ri-reinforcement-boardmove${SFX}.png`), fullPage: true });
+      const r = await page.evaluate(() => { const b = (window as any).__board; const ok = b.ui.run(b.riSpec.action(b.ui.draft())); b.ui.beginMove(null); const h = b.session.history; return { ok, last: [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? null }; });
+      check(r.ok && r.last?.unit_id === RIU && r.last?.player === 2, `Confirm (the prompt's button): PLACE_RAPID_INGRESS_REINFORCEMENT for ${RIU} accepted`);
+    }
+  }
+
   // ================= the board as one networked seat (NetBoardSession: no dispatch results; Y1's human-seat findings) =================
   {
     await page.goto(`${url}?live=fight&seat=1`);

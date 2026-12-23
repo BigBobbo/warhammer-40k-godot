@@ -111,7 +111,7 @@ export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
  * dispatches on its Confirm.
  */
 export interface BoardMoveSpec {
-  kind: 'pile_in' | 'consolidate' | 'disembark' | 'sweeping_advance' | 'acrobatic_escape';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'sweeping_advance' | 'acrobatic_escape';
   unitId: string;
   player: number;
   maxInches?: number;
@@ -128,11 +128,13 @@ const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_adv
   SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
   ACROBATIC_ESCAPE: { decline: 'DECLINE_ACROBATIC_ESCAPE', kind: 'acrobatic_escape', title: 'ACROBATIC ESCAPE' },
 };
-/** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
 /** ShootingController's "instead of shooting" buttons (Perform Action, Start Action, Burn Objective). */
 const INSTEAD_OF_SHOOTING = new Set(['PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
+/** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
 const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
 const IN_RESERVES = 7;
+/** Host-requested moves set up by pointer placement (the formation follows the pointer; a click places it): disembark, a reserves set-up (ui-kit 'reinforcement': Rapid Ingress). */
+const placedKind = (kind: BoardMoveSpec['kind'] | undefined): boolean => kind === 'disembark' || kind === 'reinforcement';
 const DEPLOYMENT = 1;
 
 interface Drag {
@@ -363,7 +365,7 @@ export class BoardUI {
     return m.spec.validate(m.draft);
   }
 
-  /** Disembark: place the formation centred at (x, y). */
+  /** Disembark / reserves set-up ('reinforcement'): place the formation centred at (x, y). */
   draftPlace(x: number, y: number): { valid: boolean; errors: string[] } {
     const m = this.#move;
     if (!m) return { valid: false, errors: ['no board move requested'] };
@@ -384,7 +386,9 @@ export class BoardUI {
   }
 
   #placeDraft(x: number, y: number): BoardDraft {
-    const pos = formationPositions(this.state, this.#move!.spec.unitId, x, y);
+    const m = this.#move!;
+    // a reserves set-up: the arrival formation (along the edge for Strategic Reserves), as the board's own reserves placement
+    const pos = m.spec.kind === 'reinforcement' ? arrivalPositions(this.state, m.spec.unitId, x, y) : formationPositions(this.state, m.spec.unitId, x, y);
     return Object.fromEntries(pos.map((p, i) => [String(i), p]));
   }
 
@@ -1514,7 +1518,7 @@ export class BoardUI {
     const st = this.state;
     const u = st.units?.[unitId];
     if (!u) return null;
-    if (this.#move) return this.#move.spec.kind !== 'disembark' && this.#move.spec.unitId === unitId ? 'draft' : null;
+    if (this.#move) return !placedKind(this.#move.spec.kind) && this.#move.spec.unitId === unitId ? 'draft' : null;
     const phase = this.session.phase;
     const acts = this.#unitActions(unitId);
     if (phase === F.Phase.MOVEMENT) {
@@ -1852,7 +1856,7 @@ export class BoardUI {
       return;
     }
     const d = this.#drag;
-    if (!d && this.#move?.spec.kind === 'disembark') {
+    if (!d && this.#move && placedKind(this.#move.spec.kind)) {
       const p = this.#point(e);
       if (!p) return;
       this.#move.live = this.#placeDraft(p.x, p.y);
@@ -1954,7 +1958,7 @@ export class BoardUI {
       if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
       return;
     }
-    if (this.#move?.spec.kind === 'disembark' && p && !d) {
+    if (placedKind(this.#move?.spec.kind) && p && !d) {
       this.draftPlace(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
     }
