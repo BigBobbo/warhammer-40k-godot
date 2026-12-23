@@ -16,14 +16,9 @@ const PLAN = fileURLToPath(new URL('../../../../.llm/defect-fix-plan.md', import
 
 /** id -> the owner branch that carries its site (and will carry its marker). */
 const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
-  'Y6-7': 'claude/w40k-y6-fight (fight flow.ts forcedFightsPending)',
-  'Y6-8': 'claude/w40k-y6-fight (fight flow.ts on_unit_has_attacked erase)',
-  'Y6-9': 'claude/w40k-y6-fight (fight validate.ts validateAssignAttacks)',
-  'Y6-10': 'claude/w40k-y6-fight (stratagems/core/charge-fight.ts counterOffensiveEligibleUnits)',
   'AI4-REROLL-DOUBLE': 'claude/w40k-ai4-driver (ai/src/driver/movement.ts retry decline)',
   'AI4-AIRCRAFT-MOVE': 'claude/w40k-ai4-driver (entry and site pending from AI4)',
   'Z3-4': 'claude/w40k-z3b-space-wolves dab8cb01f (codex/custodes/abilities.ts phaseStartEntries, engine/windows/phase-end.ts)',
-  'Y6-12': 'claude/w40k-y6-fight (phases/fight/index.ts processUseStratagem)',
 };
 
 function sources(dir: string, out: string[] = []): string[] {
