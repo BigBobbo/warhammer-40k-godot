@@ -71,3 +71,58 @@ test('mountGameOver: the dialog renders banner, scores, rounds and the chart; Re
   go.destroy();
   assert.equal(host.querySelector('.uk-game-over'), null);
 });
+
+test('after game over the HUD asks nothing more (Godot: the phase button returns "Game is complete", ScoringController\'s discard / end handlers return early) though ScoringPhase still offers DISCARD_SECONDARY / END_SCORING', async () => {
+  const { recordedPoints } = await import('./fixture.ts');
+  const { scenarios } = await import('./scenarios.ts');
+  const { pendingRequests } = await import('../src/prompt.ts');
+  const { phaseActions } = await import('../src/phase-bar.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const { ctx } = scenarios();
+  const { points } = recordedPoints();
+  const s = points[points.length - 1].state;
+  assert.equal(s.meta.game_ended, true);
+  const offered = phaseActions(ctx, s).map((a) => String(a.type));
+  assert.ok(offered.includes('END_SCORING') && offered.includes('DISCARD_SECONDARY'), 'the engine (as Godot\'s ScoringPhase) still lists them');
+  assert.deepEqual(pendingRequests(ctx, s).map((r) => r.dialog), [], 'no MissionDiscardDialog / phase prompt');
+  const w = new Window();
+  const host = w.document.createElement('div');
+  w.document.body.appendChild(host);
+  const sent: unknown[] = [];
+  const viewer = Number(s.meta.active_player);
+  const hud = mountHud(host as unknown as HTMLElement, { ctx, state: s, viewer, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+  assert.equal(hud.panels.prompt.request(), null);
+  const end = hud.panels.phaseBar.el.querySelector('.uk-end') as unknown as HTMLElement;
+  assert.ok(end, 'the End Turn button stays');
+  assert.ok(end.hasAttribute('disabled'));
+  assert.equal(end.getAttribute('title'), 'Game is complete');
+  end.click();
+  assert.deepEqual(sent, []);
+  hud.destroy();
+});
+
+test('after game over the Stratagems pane offers nothing (Z3 Phase 6 evidence: COMMAND RE-ROLL still showed ELIGIBLE / Use): every row off, "Game is complete", 0 eligible', async () => {
+  const { recordedPoints } = await import('./fixture.ts');
+  const { scenarios } = await import('./scenarios.ts');
+  const { stratagemListView } = await import('../src/stratagems.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const { ctx } = scenarios();
+  const { points } = recordedPoints();
+  const s = points[points.length - 1].state;
+  assert.equal(s.meta.game_ended, true);
+  for (const viewer of [1, 2]) {
+    const v = stratagemListView({ ctx, state: s, viewer, log: [], selectedUnitId: null });
+    const rows = v.groups.flatMap((g) => g.rows);
+    assert.ok(rows.length > 0, 'the pane still lists the cards');
+    assert.equal(v.eligible, 0);
+    assert.ok(rows.every((r) => !r.canUse && r.reason === 'Game is complete'), JSON.stringify(rows.filter((r) => r.canUse).map((r) => r.id)));
+    const w = new Window();
+    const host = w.document.createElement('div');
+    w.document.body.appendChild(host);
+    const hud = mountHud(host as unknown as HTMLElement, { ctx, state: s, viewer, log: [], selectedUnitId: null }, {});
+    const pane = hud.panels.stratagems.el;
+    assert.doesNotMatch(pane.textContent ?? '', /ELIGIBLE/);
+    assert.ok([...pane.querySelectorAll('[data-uk-action]')].every((b) => b.hasAttribute('disabled')), 'every Use is off');
+    hud.destroy();
+  }
+});
