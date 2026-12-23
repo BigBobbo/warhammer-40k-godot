@@ -44,3 +44,18 @@ Commands:
   baseline (no option) is unchanged. The exit harness now builds options on the legal scenario, as the
   page does.
 - **Board.** An attached character is no longer pickable: it moves with its bodyguard.
+
+## Tracked root g20-reserves, and the estimate before Run (2026-12-23, later)
+
+- **Tracked root.** The exit harness now also runs `g20-reserves`: the g20 recording at R2 · P1 ·
+  Movement, with 6 Ork units in reserves (see `sim/perf/g20-cost.md`).
+  - Options: baseline, End movement now, and one unit remaining stationary.
+  - Its play-outs start mid-phase, without entering the phase.
+  - Its time is reported but is not a gate. `--no-tracked` leaves it out; `--root g20-reserves` runs
+    it alone.
+  - Node, n=200, W=4, default horizon (end of R2): 156.2 s. In the same run the gated roots took
+    38.6 s (orks) and 38.0 s (ironhands). Report: `exit-node-report-tracked.md`.
+- **Estimate before Run.** After a run, choosing another horizon shows "this run ≈ N s (estimated from
+  the last run to round R)". The time is scaled by the number of battle rounds each horizon covers from
+  the start's round, with the full game counted as up to round 5. `estimate-before-run.png`: a run to
+  round 1 at 9 s, then Round 3 chosen, gives ≈ 26 s. e2e-ai.ts checks this.

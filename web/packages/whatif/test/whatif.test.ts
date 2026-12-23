@@ -188,9 +188,16 @@ test('run row: horizon from the start\'s round (fastest first) to the full game,
   assert.match(runHtml({ ...st, untilRound: 1 }, 7, [], null, 5, 3), /<option value="3" selected>Round 3 \(fastest\)/);
   assert.ok(!h.includes('whatif-rate'));
   const same = runHtml(st, 7, [], null, 5, 1, { perSecond: 2.18, untilRound: null, options: 3 });
-  assert.match(same, /id="whatif-rate" data-rate="2.180">last run 2.2 play-outs\/s \(full game\) · this run ≈ 275 s</);
+  assert.match(same, /id="whatif-rate" data-rate="2.180">last run 2.2 play-outs\/s \(full game\) · <span id="whatif-estimate" data-s="275" data-scaled="0">this run ≈ 5 min</);
+  // Another horizon: scaled by the rounds covered from the start's round (full game = 5 rounds from R1).
   const other = runHtml({ ...st, untilRound: 1 }, 7, [], null, 5, 1, { perSecond: 2.18, untilRound: null, options: 3 });
-  assert.match(other, /last run 2.2 play-outs\/s \(full game\)<\/span>/, 'no estimate for another horizon');
+  assert.match(other, /last run 2.2 play-outs\/s \(full game\) · <span id="whatif-estimate" data-s="55" data-scaled="1">this run ≈ 55 s \(estimated from the last run of the full game\)</);
+  // The default run (round 1 from R1, 18.7 play-outs/s, 3 x 200 ≈ 32 s), then Round 3 chosen: ≈ 3 x 32 s.
+  const up = runHtml({ ...st, untilRound: 3 }, 7, [], null, 5, 1, { perSecond: 18.7, untilRound: 1, options: 3 });
+  assert.match(up, /data-s="96" data-scaled="1">this run ≈ 96 s \(estimated from the last run to round 1\)/);
+  assert.match(runHtml({ ...st, untilRound: 1 }, 7, [], null, 5, 1, { perSecond: 18.7, untilRound: 1, options: 3 }), /data-s="32" data-scaled="0">this run ≈ 32 s</);
+  // From an R2 start, the full game covers rounds 2-5: 4x the round-2 run.
+  assert.match(runHtml(st, 7, [], null, 5, 2, { perSecond: 18.7, untilRound: 2, options: 3 }), /data-s="128" data-scaled="1">this run ≈ 2 min/);
 });
 
 test('default horizon (user decision): the end of battle round 1, i.e. the end of the start\'s round; round N / full game stay on offer', () => {

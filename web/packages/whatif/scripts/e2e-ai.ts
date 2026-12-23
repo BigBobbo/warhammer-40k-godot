@@ -199,6 +199,15 @@ try {
   check(rows.length === 3, `3 x ${N} AI play-outs (horizon ${horizonUsed === '' ? 'full game' : `round ${horizonUsed}`}) in ${(ms / 1000).toFixed(1)} s with ${WORKERS} workers: ${rate.toFixed(2)} play-outs/s (${(rate / WORKERS).toFixed(2)} per worker)`);
   process.stdout.write(`rows: ${JSON.stringify(rows)}\nstops: ${JSON.stringify(stops)}\n`);
   await page.screenshot({ path: join(out, `whatif-ai-compare${TAG}.png`), fullPage: true });
+  // A longer horizon before the next Run: the estimate is scaled to it (rounds covered from the start's round).
+  const longer = await page.evaluate<string>(`(() => { const o = [...document.querySelectorAll('#whatif-horizon option')]; const cur = document.querySelector('#whatif-horizon').value; return o[Math.min(o.length - 1, o.findIndex((x) => x.value === cur) + 2)].value; })()`);
+  const lastS = Number(await page.locator('#whatif-estimate').getAttribute('data-s'));
+  await page.locator('#whatif-horizon').selectOption(longer);
+  const scaledS = Number(await page.locator('#whatif-estimate').getAttribute('data-s'));
+  const estText = (await page.locator('#whatif-estimate').textContent()) ?? '';
+  check((await page.locator('#whatif-estimate').getAttribute('data-scaled')) === '1' && scaledS > lastS && /\(estimated from the last run (to round \d|of the full game)\)/.test(estText), `estimate for horizon ${longer === '' ? 'full game' : `round ${longer}`} before Run: "${estText}" (${lastS} s at the run's horizon)`);
+  await page.screenshot({ path: join(out, `whatif-ai-estimate${TAG}.png`), clip: await page.evaluate<{ x: number; y: number; width: number; height: number }>(`(() => { const r = document.querySelector('.wi-run').getBoundingClientRect(); return { x: r.x - 8, y: r.y + window.scrollY - 8, width: r.width + 16, height: r.height + 16 }; })()`), fullPage: true });
+  await page.locator('#whatif-horizon').selectOption(horizonUsed);
 
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })).newPage();
   await phone.goto(`${url}?scenario=40k&ai&workers=${WORKERS}`);
