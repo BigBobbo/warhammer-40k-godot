@@ -63,3 +63,29 @@ for (const id of ['cus11e_prime_target', 'ork11e_hulking_brutes', 'ork11e_instin
     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
   });
 }
+
+// Block 3: CommandController's battle-shock roll call (BattleShockSequenceDialog).
+test('roll call card: ButtonBar clicks and Content reads are mapped', () => {
+  const b = cls('ork11e_ab_thatll_learn_ya', 16);
+  assert.equal(b.map, 'roll_call_button');
+  assert.equal(cls('ork11e_ab_thatll_learn_ya', 18).map, 'roll_call_button');
+  assert.deepEqual(cls('ork11e_ab_thatll_learn_ya', 15).args, { read: 'text', path: 'UnitLabel', fn: 'contains', arg: 'Gretchin' });
+  assert.deepEqual(cls('battleshock_roll_call_command_reroll', 13).args, { read: 'text', path: 'TargetLabel' });
+  assert.deepEqual(cls('ork11e_mob_mentality', 26).args, { read: 'gone' });
+  assert.deepEqual(cls('cus11e_det_null_maiden_vigil', 24).args, { read: 'text', path: 'UnitLabel' });
+  assert.deepEqual(cls('cus11e_det_null_maiden_vigil', 30).args, { read: 'text', path: 'DiceRow/TotalLabel', fn: 'contains', arg: '(-1)' });
+});
+
+// The roll-call rows run whole here: the card's texts are checked against the Godot scenarios' own expectations
+// (UnitLabel / ReasonLabel / TargetLabel / VerdictLabel / EffectsLabel / TotalLabel), the BREAKIN' HEADS refresh and the
+// reopen after the battle_shock_step_start window included.
+for (const id of ['ork11e_ab_thatll_learn_ya', 'ork11e_breakin_heads', 'ork11e_mob_mentality', 'cus11e_det_null_maiden_vigil']) {
+  test(`${id}: the roll call plays with no cut`, () => {
+    const sc = scenario(id);
+    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+    assert.equal(c.status, 'converted', `${id}: ${c.status}`);
+    const r = runConverted(c);
+    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+  });
+}

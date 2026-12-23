@@ -6141,8 +6141,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
+  "keptSteps": 8,
+  "asserts": 4,
   "dropped": [],
   "steps": [
    {
@@ -6167,12 +6167,36 @@
     "script": "GameState.set_edition(11)",
     "equals": 11,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "# Ld 13 cannot be beaten on 2D6, so the test ALWAYS fails and the Command\n# Re-roll is ALWAYS offered — no seed hunting.\nGameState.state[\"units\"][\"U_KOMMANDOS_H\"][\"meta\"][\"stats\"][\"leadership\"] = 13\nGameState.state[\"units\"][\"U_KOMMANDOS_H\"][\"flags\"].merge({\"battle_shocked\": false}, true)\nGameState.state[\"players\"][\"2\"][\"cp\"] = 3\nvar ph = PhaseManager.get_current_phase_instance()\nph._units_tested.clear()\nph._identify_units_needing_tests()\ntree.current_scene.get_node_or_null(\"CommandController\")._refresh_ui()\nreturn ph._units_needing_test",
+    "equals": [
+     "U_KOMMANDOS_H"
+    ],
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 5
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 7
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 8,
    "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
+   "why": "UI script (reaches tree, String), mutates"
   }
  },
  {
@@ -18974,14 +18998,34 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 7,
   "dropped": [
    {
     "index": 3,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 10,
+    "act": "click_if_visible",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -19016,13 +19060,128 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description); the Prosecutor Squad gains BATTLELINE",
+    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Null Maiden Vigil\"\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nD.apply_keyword_grants(2)\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nvar tb = GameState.state.units[\"U_TANKBUSTAS_A\"].models[0]\ntb[\"alive\"] = false\ntb[\"current_wounds\"] = 0\ntree.current_scene._recreate_unit_visuals()\nreturn \"BATTLELINE\" in GameState.state.units[\"U_PROSECUTORS_A\"].meta.keywords",
+    "equals": true,
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 8
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 11
+   },
+   {
+    "act": "tempting_target_pick",
+    "_i": 12,
+    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "expect_phase",
+    "equals": 6,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Tankbustas owe a battle-shock test because of Creeping Dread, at -1",
+    "script": "var q = PhaseManager.get_current_phase_instance().get_battle_shock_queue()\nvar order = []\nvar hit = \"\"\nfor e in q:\n\torder.append(str(e.get(\"unit_id\", \"\")) + \":\" + str(e.get(\"reason\", \"\")))\n\tif str(e.get(\"unit_id\", \"\")) == \"U_TANKBUSTAS_A\":\n\t\thit = \"%s %d %s\" % [str(e.get(\"reason\", \"\")), int(e.get(\"battle_shock_bonus\", 0)), str(e.get(\"battle_shock_malus_source\", \"\"))]\nprint(\"[cus11e creeping dread] queue: \", order)\nreturn hit",
+    "equals": "creeping_dread -1 Creeping Dread",
+    "_i": 15
+   },
+   {
+    "act": "battle_shock_roll_call",
+    "_i": 19,
+    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "the Battle-shock-step windows are not under test — declined",
+    "script": "for i in range(5):\n\tvar p = PhaseManager.get_current_phase_instance()\n\tif p == null or not p.has_pending_stratagem_window():\n\t\tbreak\n\tvar w = p.get_pending_stratagem_window()\n\tNetworkIntegration.route_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": int(w.get(\"player\", 1)), \"window_id\": str(w.get(\"window_id\", \"\"))})\nreturn true",
+    "equals": true,
+    "_i": 21
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 22
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 24,
+    "read": "text",
+    "path": "UnitLabel",
+    "equals": "Tankbustas"
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 25,
+    "read": "text",
+    "path": "ReasonLabel",
+    "fn": "begins_with",
+    "arg": "Creeping Dread",
+    "equals": true
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 26,
+    "read": "text",
+    "path": "TargetLabel",
+    "fn": "contains",
+    "arg": "-1 Creeping Dread",
+    "equals": true
+   },
+   {
+    "act": "roll_call_button",
+    "_i": 28,
+    "node": "/root/BattleShockSequenceDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 29
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 30,
+    "read": "text",
+    "path": "DiceRow/TotalLabel",
+    "fn": "contains",
+    "arg": "(-1)",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_TANKBUSTAS_A\" in PhaseManager.get_current_phase_instance()._units_tested",
+    "equals": true,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches load, tree), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_det_shadowkeepers",
@@ -55817,9 +55976,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 12,
   "dropped": [
    {
     "index": 6,
@@ -55837,9 +55996,24 @@
     "why": "expect_node_visible"
    },
    {
-    "index": 15,
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 25,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 33,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -55908,13 +56082,93 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 13
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 15,
+    "read": "text",
+    "path": "UnitLabel",
+    "fn": "contains",
+    "arg": "Gretchin",
+    "equals": true
+   },
+   {
+    "act": "roll_call_button",
+    "_i": 16,
+    "node": "/root/BattleShockSequenceDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.8,
+    "_i": 17
+   },
+   {
+    "act": "roll_call_button",
+    "_i": 18,
+    "node": "/root/BattleShockSequenceDialog/Content/ButtonBar/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 19
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_A.flags.battle_shocked",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_battle_shocked",
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 23
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 27,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_thatll_learn_ya/Buttons/Use_ork11e_ab_thatll_learn_ya_U_GRETCHIN_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 29
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_A.flags.battle_shocked",
+    "equals": false,
+    "_i": 30
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_RUNTHERD_A.flags.battle_shocked",
+    "equals": false,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "var n := 0\nfor m in GameState.get_unit(\"U_GRETCHIN_A\").models:\n\tif m.get(\"alive\", true):\n\t\tn += 1\nprint(\"[wp-o6] Gretchin left: \", n)\nreturn n >= 1 and n <= 3",
+    "multiline": true,
+    "equals": true,
+    "comment": "D3 of the 4 Gretchin destroyed",
+    "_i": 32
    }
-  ],
-  "cut": {
-   "index": 16,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_warpath",
@@ -57327,9 +57581,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 19,
   "dropped": [
    {
     "index": 6,
@@ -57347,9 +57601,24 @@
     "why": "expect_node_visible"
    },
    {
-    "index": 13,
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 34,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 43,
     "act": "execute_script",
-    "why": "UI script (reaches tree)"
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -57408,13 +57677,176 @@
     "act": "wait_frames",
     "frames": 6,
     "_i": 11
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 13,
+    "read": "text",
+    "path": "UnitLabel",
+    "equals": "Boyz"
+   },
+   {
+    "act": "roll_call_button",
+    "_i": 14,
+    "node": "/root/BattleShockSequenceDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.8,
+    "_i": 15
+   },
+   {
+    "act": "roll_call_button",
+    "_i": 16,
+    "node": "/root/BattleShockSequenceDialog/Content/ButtonBar/KeepRollButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.battle_shocked",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_A.flags.battle_shocked",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "unit_battle_shocked",
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 22
+   },
+   {
+    "act": "window_header",
+    "_i": 23,
+    "lower": false,
+    "equals": "Boyz has become battle-shocked"
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 4,
+    "_i": 25
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_COMMAND",
+     "player": 1
+    },
+    "_i": 26
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "comment": "the phase waits for the decision",
+    "_i": 27
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 29,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_war_horde_breakin_heads/Buttons/Use_faction_ork_war_horde_breakin_heads_U_BOYZ_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 3,
+    "_i": 31
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BOYZ_B.flags.battle_shocked",
+    "equals": false,
+    "_i": 32
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_A.flags.battle_shocked",
+    "equals": false,
+    "_i": 33
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 35
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 36,
+    "read": "text",
+    "path": "VerdictLabel",
+    "fn": "contains",
+    "arg": "BREAKIN' HEADS — NO LONGER BATTLE-SHOCKED",
+    "equals": true
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 37,
+    "read": "text",
+    "path": "EffectsLabel",
+    "fn": "contains",
+    "arg": "the unit is no longer Battle-shocked",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "int(GameState.state[\"units\"][\"U_BOYZ_B\"][\"flags\"][\"ork11e_breakin_heads\"][\"d3\"])",
+    "expect_min": 1,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "script": "int(GameState.state[\"units\"][\"U_BOYZ_B\"][\"flags\"][\"ork11e_breakin_heads\"][\"d3\"])",
+    "expect_max": 3,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "D3 mortal wounds on the 4 remaining W1 Boyz (bodyguard first): alive Boyz = 4 - D3",
+    "script": "var alive = 0\nfor m in GameState.state[\"units\"][\"U_BOYZ_B\"][\"models\"]:\n\tif m.get(\"alive\", true):\n\t\talive += 1\nreturn alive + int(GameState.state[\"units\"][\"U_BOYZ_B\"][\"flags\"][\"ork11e_breakin_heads\"][\"d3\"])",
+    "equals": 4,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "SceneRefs.main()._recreate_unit_visuals()\nreturn true",
+    "equals": true,
+    "_i": 44
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 45
    }
-  ],
-  "cut": {
-   "index": 14,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_charge_flags_end_of_turn",
@@ -78066,9 +78498,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 31,
-  "asserts": 17,
+  "status": "converted",
+  "keptSteps": 38,
+  "asserts": 19,
   "dropped": [
    {
     "index": 7,
@@ -78094,11 +78526,6 @@
     "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
-   },
-   {
-    "index": 26,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
    },
    {
     "index": 27,
@@ -78134,11 +78561,6 @@
     "index": 46,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
-   },
-   {
-    "index": 47,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -78258,6 +78680,12 @@
     "equals": "Your Battle-shock step is starting"
    },
    {
+    "act": "roll_call_read",
+    "_i": 26,
+    "read": "gone",
+    "equals": true
+   },
+   {
     "act": "dispatch_action",
     "action": {
      "type": "BATTLE_SHOCK_TEST",
@@ -78322,13 +78750,46 @@
     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
     "equals": false,
     "_i": 44
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 47,
+    "read": "text",
+    "path": "UnitLabel",
+    "equals": "Beast Snagga Boyz"
+   },
+   {
+    "act": "roll_call_button",
+    "_i": 48,
+    "node": "/root/BattleShockSequenceDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 49
+   },
+   {
+    "act": "roll_call_read",
+    "_i": 50,
+    "read": "text",
+    "path": "VerdictLabel",
+    "fn": "contains",
+    "arg": "AUTO-PASSED — MOB MENTALITY",
+    "equals": true
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BEAST_SNAGGA_BOYZ_A.flags.battle_shocked",
+    "not_equals": true,
+    "_i": 51
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._units_auto_passed.has(\"U_BEAST_SNAGGA_BOYZ_A\")",
+    "equals": true,
+    "_i": 52
    }
-  ],
-  "cut": {
-   "index": 48,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_mow_em_down",

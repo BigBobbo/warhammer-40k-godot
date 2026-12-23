@@ -14,7 +14,7 @@
 // `var main = tree.current_scene` header line with `main` unused.
 
 import { pileInInches as custodesPileInInches } from '../../../src/codex/custodes/stratagems/fight.ts';
-import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
+import { Phase, UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
 import { getWeaponProfile } from '../../../src/weapons/catalog.ts';
@@ -565,8 +565,15 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   // script has set factions[p].detachment (src/codex/custodes/detachments.ts, the functions its codex hooks wrap).
   // `board` (GameState.state or {}) is the live state the env carries.
   'res://scripts/codex/custodes/CustodesDetachments.gd': {
-    methods: new Set(['within_objective_range', 'invuln_save', 'oc_bonus', 'charge_reroll_source', 'fall_back_allows_charge', 'fight_move_cap', 'any_consolidation_mode', 'below_starting_strength', 'below_half_strength']),
+    methods: new Set(['within_objective_range', 'invuln_save', 'oc_bonus', 'charge_reroll_source', 'fall_back_allows_charge', 'fight_move_cap', 'any_consolidation_mode', 'below_starting_strength', 'below_half_strength', 'apply_keyword_grants']),
     make: (run) => hostOf('CustodesDetachments.gd', {
+      // apply_keyword_grants(player) (CustodesDetachments.gd:784; Z5): Godot writes the Silent Sisterhood BATTLELINE grants in
+      // place and returns them as diffs; here the diffs are applied.
+      apply_keyword_grants: (player: number) => {
+        const d = CustodesDet.applyKeywordGrants(envOf(run), Math.trunc(Number(player)));
+        applyStateChanges(run.state, d as never);
+        return d;
+      },
       within_objective_range: (u: Dict, board?: Dict) => CustodesDet.withinObjectiveRange(run.state as Dict, u, boardOr(run, board)),
       invuln_save: (t: Dict, melee: boolean, board?: Dict) => CustodesDet.invulnSave(run.state as Dict, t, melee === true, boardOr(run, board)),
       oc_bonus: (u: Dict) => CustodesDet.ocBonus(run.state as Dict, u),
@@ -726,10 +733,16 @@ export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
       if (m === 'charge_controller') return { __host: 'ChargeController', getMember: (n: string) => { throw new UnsupportedScript(`charge_controller.${n} (UI)`); }, callMethod: (n: string) => { if (n === '_refresh_ui') return null; throw new UnsupportedScript(`charge_controller.${n}() (UI)`); } } as HostObject;
       throw new UnsupportedScript(`main.${m} (UI)`);
     },
-    callMethod: (m: string) => {
+    callMethod: (m: string, a: unknown[]) => {
       if (m === '_recreate_unit_visuals') {
         applyTokenLoadoutStamping(run.state, run.ctx.data.loadout as LoadoutContext | undefined);
         return null;
+      }
+      // (Z5) Main's CommandController (set up in the Command phase only, Main._setup_phase_controllers): its _refresh_ui
+      // redraws the panel from the phase's queries; no game write.
+      if (m === 'get_node_or_null' && String(a[0]) === 'CommandController') {
+        if (Number((run.state.meta as Dict | undefined)?.phase) !== Phase.COMMAND) return null;
+        return { __host: 'CommandController', getMember: (n: string) => { throw new UnsupportedScript(`CommandController.${n} (UI)`); }, callMethod: (n: string) => { if (n === '_refresh_ui') return null; throw new UnsupportedScript(`CommandController.${n}() (UI)`); } } as HostObject;
       }
       throw new UnsupportedScript(`main.${m}() (UI)`);
     },
@@ -775,7 +788,7 @@ export function sceneRefsHost(tree: HostObject): HostObject {
  * Windows" loop (Z1: Window.hide() / queue_free() emit no dialog signal, so no game effect; the harness opens no
  * popup, treeHost's root.get_children() is empty).
  */
-const REDRAWS = [/\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
+const REDRAWS = [/\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\.get_node_or_null\("CommandController"\)\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
   /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
 
 /**

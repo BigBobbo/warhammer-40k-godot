@@ -509,6 +509,7 @@ export class ScenarioRun {
 
   private applyKatah(events: ReadonlyArray<{ type: string; phase?: number }>): void {
     this.actionCount++;
+    this.rollCallObserve(events as ReadonlyArray<{ type: string; [k: string]: unknown }>);
     // Every dispatch path passes here: note the reactive dialog's cards (ShootingController._on_reactive_stratagem_opportunity).
     for (const e of events as ReadonlyArray<{ type: string; name?: string; data?: unknown }>) {
       if (e.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') this.reactiveCards = (((e.data ?? {}) as Dict).available_stratagems ?? []) as Dict[];
@@ -527,6 +528,7 @@ export class ScenarioRun {
   endOfFrame(): void {
     this.logEvents(endOfFrame(this.ctx, this.state).events);
     this.mainWindowPolicy();
+    this.rollCallFrame();
   }
 
   /**
@@ -824,6 +826,9 @@ export class ScenarioRun {
   }
 
   private keepRoll(optional: boolean): StepOutcome {
+    // (Z5) A battle-shock re-roll offered inside the roll call folds into its card (CommandController._on_command_reroll_opportunity
+    // -> _bs_handle_reroll_opportunity): no CommandRerollDialog.
+    if (this.rollCall !== null && this.rollCall.mode === 'reroll_offer') return optional ? { status: 'pass' } : { status: 'fail', error: 'CommandRerollDialog not shown (the roll call card holds the re-roll offer)' };
     const on = (n: string): boolean => {
       try {
         return this.phaseProperty(n) === true;
@@ -846,6 +851,9 @@ export class ScenarioRun {
    *   ChargeController._on_command_reroll_used / _on_ability_reroll_used -> USE_COMMAND_REROLL / USE_ABILITY_REROLL {actor_unit_id}
    */
   private useReroll(optional: boolean): StepOutcome {
+    // (Z5) A battle-shock re-roll offered inside the roll call folds into its card (CommandController._on_command_reroll_opportunity
+    // -> _bs_handle_reroll_opportunity): no CommandRerollDialog.
+    if (this.rollCall !== null && this.rollCall.mode === 'reroll_offer') return optional ? { status: 'pass' } : { status: 'fail', error: 'CommandRerollDialog not shown (the roll call card holds the re-roll offer)' };
     const prop = (n: string): unknown => {
       try {
         return this.phaseProperty(n);
@@ -1175,21 +1183,348 @@ export class ScenarioRun {
   }
 
   /**
-   * CommandPanel BattleShockRollCallButton -> CommandController.start_battle_shock_sequence("", false): nothing with
-   * no queue or an AI active seat; BEGIN_BATTLE_SHOCK_STEP while the step's window has not opened; while a window
-   * waits the roll call reopens after it (deferred); otherwise BattleShockSequenceDialog opens (not emulated).
+   * CommandPanel BattleShockRollCallButton -> CommandController.start_battle_shock_sequence("", false) (CommandController.gd:888):
+   * nothing while the roll call runs, with no queue or an AI active seat; BEGIN_BATTLE_SHOCK_STEP while the step's window
+   * has not opened; while a window waits the roll call reopens once it has closed (stratagem_window_closed ->
+   * call_deferred start_battle_shock_sequence: rollCallFrame); otherwise BattleShockSequenceDialog opens (rollCall).
    */
   private battleShockRollCall(): StepOutcome {
     if (Number(this.state.meta.phase) !== Phase.COMMAND) return { status: 'fail', error: 'BattleShockRollCallButton outside the Command phase' };
-    if (getBattleShockQueue(this.ctx, this.state).length === 0) return { status: 'pass' };
-    if (this.ctx.seats.isAi(Number(this.state.meta.active_player))) return { status: 'pass' };
+    this.rollCallStart(false);
+    return { status: 'pass' };
+  }
+
+  /**
+   * CommandController's Battle-shock roll call (Z5): _bs_* and the BattleShockSequenceDialog it shows (dialogs/
+   * BattleShockSequenceDialog.gd), as a model: the card's mode, the unit under test (a fresh get_battle_shock_queue row),
+   * the settled result, the dice faces and the tally. The tumble's timers are not modelled: a roll settles in the frame
+   * its result arrives (the scenarios wait past ROLL_ANIM_DURATION).
+   */
+  private rollCall: {
+    order: string[];
+    index: number;
+    mode: 'awaiting_roll' | 'rolling' | 'reroll_offer' | 'result' | 'summary';
+    entry: Dict;
+    result: Dict;
+    payload: Dict;
+    dice: [number, number];
+    rerollNote: string;
+    passed: string[];
+    failed: string[];
+    auto: string[];
+    endPhaseAfter: boolean;
+  } | null = null;
+  /** start_battle_shock_sequence connected to the phase's stratagem_window_closed (CONNECT_ONE_SHOT, deferred). */
+  private rollCallReopen: { endPhaseAfter: boolean } | null = null;
+  /** _on_phase_stratagem_window_closed("unit_battle_shocked", used) -> call_deferred _bs_refresh_after_unit_battle_shocked_stratagem. */
+  private rollCallRefresh = false;
+
+  /** start_battle_shock_sequence(start_unit_id = "", end_phase_after). */
+  private rollCallStart(endPhaseAfter: boolean): boolean {
+    if (this.rollCall !== null) return false;
+    if (Number(this.state.meta.phase) !== Phase.COMMAND) return false;
+    const queue = getBattleShockQueue(this.ctx, this.state);
+    if (queue.length === 0) return false;
+    if (this.ctx.seats.isAi(Number(this.state.meta.active_player))) return false;
     if (!battleShockStepWindowOpened(this.state)) {
-      const o = this.windowDispatch({ type: 'BEGIN_BATTLE_SHOCK_STEP' }, 'Battle-shock roll call');
-      if (o.status !== 'pass') return o;
-      if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
+      this.execute({ type: 'BEGIN_BATTLE_SHOCK_STEP', player: this.routedPlayer() });
+      if (hasPendingStratagemWindow(this.state)) {
+        this.ctx.logger.info('[scenario harness] CommandController: Battle-shock step started — roll call opens after the stratagem decision');
+        this.rollCallReopen = { endPhaseAfter };
+        return true;
+      }
     }
-    if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
-    throw new UnsupportedScript('BattleShockRollCallButton: CommandController BattleShockSequenceDialog (the roll call) is not emulated');
+    if (hasPendingStratagemWindow(this.state)) {
+      this.ctx.logger.info('[scenario harness] CommandController: Battle-shock roll call waits — a stratagem window is still open');
+      this.rollCallReopen = { endPhaseAfter };
+      return true;
+    }
+    this.rollCall = { order: queue.map((e) => String(e.unit_id ?? '')), index: 0, mode: 'awaiting_roll', entry: {}, result: {}, payload: {}, dice: [1, 1], rerollNote: '', passed: [], failed: [], auto: [], endPhaseAfter };
+    this.ctx.logger.info(`[scenario harness] CommandController: Battle-shock roll call started — ${queue.length} test(s), order=${JSON.stringify(this.rollCall.order)}`);
+    this.rollCallShowCurrent();
+    return true;
+  }
+
+  /** NetworkIntegration.route_action's single-player `player`: the pending window's decider, else the active player. */
+  private routedPlayer(): number {
+    const decider = getPendingStratagemWindowDecider(this.state);
+    return decider > 0 ? decider : Number(this.state.meta.active_player);
+  }
+
+  /** CommandController command_action_requested -> Main._on_command_action_requested -> NetworkIntegration.route_action. */
+  private rollCallRoute(action: Dict): Dict {
+    return this.execute({ ...action, player: this.routedPlayer(), timestamp: 0 });
+  }
+
+  /** _bs_entry_for(unit_id): the unit's fresh queue row, or {} once it no longer owes a test. */
+  private rollCallEntryFor(uid: string): Dict {
+    return getBattleShockQueue(this.ctx, this.state).find((e) => String(e.unit_id ?? '') === uid) ?? {};
+  }
+
+  /** _bs_show_current -> show_entry(entry, index, total, remaining_after), or _bs_finish past the last unit. */
+  private rollCallShowCurrent(): void {
+    const rc = this.rollCall;
+    if (rc === null) return;
+    for (;;) {
+      if (rc.index >= rc.order.length) {
+        rc.mode = 'summary';
+        rc.result = {};
+        this.ctx.logger.info(`[scenario harness] CommandController: Battle-shock roll call complete — ${rc.passed.length} passed, ${rc.failed.length} failed, ${rc.auto.length} auto-passed`);
+        return;
+      }
+      const entry = this.rollCallEntryFor(rc.order[rc.index]);
+      if (Object.keys(entry).length > 0) {
+        Object.assign(rc, { entry, result: {}, payload: {}, rerollNote: '', mode: 'awaiting_roll', dice: [1, 1] });
+        return;
+      }
+      rc.index++;
+    }
+  }
+
+  /** The dialog's buttons (CommandController's handlers for its signals). */
+  private rollCallButton(s: ScenarioStep): StepOutcome {
+    const optional = !!s.optional;
+    const rc = this.rollCall;
+    const name = String(s.node ?? '').split('/').pop()!;
+    if (rc === null || !this.rollCallButtons().includes(name)) {
+      return optional ? { status: 'pass' } : { status: 'fail', error: `${String(s.node)}: not shown (roll call ${rc === null ? 'closed' : rc.mode})` };
+    }
+    const uid = String(rc.entry.unit_id ?? '');
+    switch (name) {
+      case 'RollButton':
+      case 'CommandRerollButton': {
+        // _on_bs_roll_requested / _on_bs_command_reroll_requested: begin_tumble, then the action; a roll the phase did
+        // not resolve hands the card back (cancel_roll).
+        rc.mode = 'rolling';
+        this.rollCallRoute(name === 'RollButton' ? { type: 'BATTLE_SHOCK_TEST', unit_id: uid } : { type: 'USE_COMMAND_REROLL', unit_id: uid });
+        if (this.rollCall === rc && rc.mode === 'rolling') {
+          this.ctx.logger.info(`[scenario harness] CommandController: Battle-shock roll for ${uid} was not resolved — reverting card`);
+          rc.mode = 'awaiting_roll';
+        }
+        return { status: 'pass' };
+      }
+      case 'InsaneBraveryButton':
+        this.rollCallRoute({ type: 'USE_STRATAGEM', stratagem_id: 'insane_bravery', target_unit_id: uid });
+        return { status: 'pass' };
+      case 'KeepRollButton':
+        this.rollCallRoute({ type: 'DECLINE_COMMAND_REROLL', unit_id: uid });
+        return { status: 'pass' };
+      case 'NextButton':
+        rc.index++;
+        this.rollCallShowCurrent();
+        return { status: 'pass' };
+      case 'AutoResolveButton': {
+        // _on_bs_auto_resolve_requested: the remaining tests back to back (a re-roll pause declined, a stratagem window stops it).
+        const remaining = rc.order.slice(rc.index);
+        for (const u of remaining) {
+          if (Object.keys(this.rollCallEntryFor(u)).length === 0) continue;
+          this.rollCallRoute({ type: 'BATTLE_SHOCK_TEST', unit_id: u });
+          if (this.phaseProperty('_awaiting_reroll_decision') === true) this.rollCallRoute({ type: 'DECLINE_COMMAND_REROLL', unit_id: u });
+          if (hasPendingStratagemWindow(this.state)) break;
+        }
+        rc.index = rc.order.length;
+        this.rollCallShowCurrent();
+        return { status: 'pass' };
+      }
+      case 'CloseButton':
+        // _on_bs_closed -> _bs_teardown -> battle_shock_sequence_finished(end_phase_after) (Main: END_COMMAND only from the
+        // end-of-phase prompt, which the panel's roll call is not).
+        if (rc.endPhaseAfter) throw new UnsupportedScript('BattleShockSequenceDialog Close with end_phase_after (Main._on_end_command_confirmed)');
+        this.rollCall = null;
+        return { status: 'pass' };
+    }
+    throw new UnsupportedScript(`BattleShockSequenceDialog ${name}`);
+  }
+
+  /** The ButtonBar's buttons for the card's mode (_add_*_buttons). */
+  private rollCallButtons(): string[] {
+    const rc = this.rollCall;
+    if (rc === null) return [];
+    const remainingAfter = rc.order.length - rc.index - 1;
+    switch (rc.mode) {
+      case 'awaiting_roll': return [...(rc.entry.insane_bravery_available === true ? ['InsaneBraveryButton'] : []), 'RollButton', 'AutoResolveButton'];
+      case 'reroll_offer': return ['CommandRerollButton', 'KeepRollButton'];
+      case 'result': return ['NextButton', ...(remainingAfter > 0 ? ['AutoResolveButton'] : [])];
+      case 'summary': return ['CloseButton'];
+    }
+    return [];
+  }
+
+  /** The phase signals CommandController follows while the roll call runs (every dispatch path passes applyKatah). */
+  private rollCallObserve(events: ReadonlyArray<{ type: string; [k: string]: unknown }>): void {
+    for (const e of events) {
+      const rc = this.rollCall;
+      if (e.type === 'stratagem_window_closed' && String(e.windowId) === 'unit_battle_shocked' && e.used === true && rc !== null) this.rollCallRefresh = true;
+      if (rc === null) continue;
+      if (e.type === 'battle_shock_test_resolved') {
+        // _on_battle_shock_test_resolved: tally, then settle the card showing that unit.
+        const r = (e.result ?? {}) as Dict;
+        const uid = String(e.unitId ?? '');
+        const nm = String(r.unit_name ?? uid);
+        const list = r.auto_passed === true ? rc.auto : r.test_passed === true ? rc.passed : rc.failed;
+        if (!list.includes(nm)) list.push(nm);
+        if (String(rc.entry.unit_id ?? '') !== uid || rc.mode === 'summary') continue;
+        rc.result = { ...r };
+        if (r.auto_passed !== true) rc.dice = [Math.trunc(Number(r.die1 ?? 1)), Math.trunc(Number(r.die2 ?? 1))];
+        rc.mode = 'result';
+      } else if (e.type === 'decision_required' && e.kind === 'command_reroll') {
+        // _on_command_reroll_opportunity -> _bs_handle_reroll_opportunity: the offer folds into the card.
+        const d = (e.data ?? {}) as Dict;
+        if (String(rc.entry.unit_id ?? '') !== String(d.unit_id ?? '')) continue;
+        rc.payload = { ...((d.roll_context ?? {}) as Dict) };
+        const rolls = (rc.payload.original_rolls ?? [1, 1]) as unknown[];
+        rc.dice = [rolls.length > 0 ? Math.trunc(Number(rolls[0])) : 1, rolls.length > 1 ? Math.trunc(Number(rolls[1])) : 1];
+        rc.mode = 'reroll_offer';
+      } else if (e.type === 'dice_rolled') {
+        // command_reroll_completed -> _on_bs_reroll_completed -> begin_reroll(original_rolls): the discarded dice noted.
+        const dice = (e.dice ?? {}) as Dict;
+        if (dice.command_reroll !== true || dice.context !== 'battle_shock_test') continue;
+        const orig = ((dice.original_rolls ?? []) as unknown[]).map((v) => Math.trunc(Number(v)));
+        rc.rerollNote = `Command Re-roll — discarded ${orig.join(' + ')} = ${orig.reduce((a, b) => a + b, 0)}`;
+        rc.mode = 'rolling';
+      }
+    }
+  }
+
+  /** The deferred calls (end of the action's frame): the roll call's reopen, the BREAKIN' HEADS card refresh. */
+  private rollCallFrame(): void {
+    if (this.rollCallReopen !== null && !hasPendingStratagemWindow(this.state)) {
+      const { endPhaseAfter } = this.rollCallReopen;
+      this.rollCallReopen = null;
+      this.rollCallStart(endPhaseAfter);
+    }
+    if (this.rollCallRefresh) {
+      this.rollCallRefresh = false;
+      this.rollCallRefreshAfterBreakinHeads();
+    }
+  }
+
+  /** _bs_refresh_after_unit_battle_shocked_stratagem (CommandController.gd:1132). */
+  private rollCallRefreshAfterBreakinHeads(): void {
+    const rc = this.rollCall;
+    if (rc === null) return;
+    const uid = String(rc.entry.unit_id ?? '');
+    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict | undefined;
+    if (unit === undefined || ((unit.flags ?? {}) as Dict).battle_shocked === true) return;
+    const bh = ((unit.flags ?? {}) as Dict).ork11e_breakin_heads;
+    if (bh === null || typeof bh !== 'object' || Array.isArray(bh) || Object.keys(bh as Dict).length === 0) return;
+    const row = getBattleShockQueue(this.ctx, this.state, true).find((r) => String(r.unit_id ?? '') === uid);
+    if (row !== undefined) Object.assign(rc.entry, { strength_text: row.strength_text ?? '', alive: row.alive ?? 0, total: row.total ?? 0 });
+    const d3 = Math.trunc(Number((bh as Dict).d3 ?? 0));
+    rc.result.post_test_verdict = "[center][color=#FFD966][b]BREAKIN' HEADS — NO LONGER BATTLE-SHOCKED[/b][/color][/center]";
+    rc.result.post_test_effects = `Failed the test, then BREAKIN' HEADS: D3 = ${d3} mortal wound${d3 === 1 ? '' : 's'}; the unit is no longer Battle-shocked.`;
+    if (rc.mode !== 'summary') rc.mode = 'result';
+    const uname = String(((unit.meta ?? {}) as Dict).name ?? uid);
+    const at = rc.failed.indexOf(uname);
+    if (at >= 0) {
+      rc.failed.splice(at, 1);
+      rc.passed.push(`${uname} (BREAKIN' HEADS)`);
+    }
+    this.ctx.logger.info(`[scenario harness] CommandController: roll-call card refreshed — ${uid} no longer battle-shocked after BREAKIN' HEADS (D3 = ${d3})`);
+  }
+
+  /** A node of the open dialog as a script reads it: its text (VerdictLabel: the BBCode), null when the dialog is closed. */
+  private rollCallText(path: string): string | null {
+    const rc = this.rollCall;
+    if (rc === null) return null;
+    const FAIL_RED = '#E8574E';
+    const PASS_GREEN = '#7ACB7A';
+    const e = rc.entry;
+    const r = rc.result;
+    const ld = Math.trunc(Number(e.leadership ?? 7));
+    const total = (): string => {
+      const [d1, d2] = rc.dice;
+      const bonus = Math.trunc(Number(e.battle_shock_bonus ?? 0));
+      return bonus !== 0 ? `= ${d1 + d2} (${bonus > 0 ? '+' : ''}${bonus}) = ${d1 + d2 + bonus}` : `= ${d1 + d2}`;
+    };
+    const remainingAfter = rc.order.length - rc.index - 1;
+    if (path === 'ButtonBar/NextButton') return rc.mode === 'result' ? (remainingAfter > 0 ? `Next ▶  (${remainingAfter} to go)` : 'Finish ▶') : null;
+    if (path.startsWith('ButtonBar/')) {
+      const texts: Dict = { InsaneBraveryButton: 'INSANE BRAVERY (1 CP)', RollButton: '⚄  Roll 2D6', AutoResolveButton: 'Roll the rest for me', CommandRerollButton: '⟳  Command Re-roll (1 CP)', KeepRollButton: 'Keep the roll', CloseButton: 'Close' };
+      const n = path.slice('ButtonBar/'.length);
+      return this.rollCallButtons().includes(n) ? String(texts[n]) : null;
+    }
+    if (rc.mode === 'summary') {
+      const n = rc.passed.length + rc.failed.length + rc.auto.length;
+      const lines: string[] = [];
+      if (rc.failed.length > 0) lines.push(`[color=${FAIL_RED}][b]Battle-shocked:[/b] ${rc.failed.join(', ')}[/color]`);
+      if (rc.passed.length > 0) lines.push(`[color=${PASS_GREEN}][b]Passed:[/b] ${rc.passed.join(', ')}[/color]`);
+      if (rc.auto.length > 0) lines.push(`[color=#FFD966][b]Insane Bravery:[/b] ${rc.auto.join(', ')}[/color]`);
+      if (lines.length === 0) lines.push('[color=#EBE1C7]No tests were required.[/color]');
+      if (path === 'HeadingLabel') return 'BATTLE-SHOCK COMPLETE';
+      if (path === 'UnitLabel') return `${n} test${n === 1 ? '' : 's'} resolved`;
+      if (path === 'VerdictLabel') return `[center]${lines.join('\n')}[/center]`;
+      throw new UnsupportedScript(`BattleShockSequenceDialog ${path} on the summary card (hidden; its stale text is not modelled)`);
+    }
+    switch (path) {
+      case 'HeadingLabel': return `BATTLE-SHOCK  ·  TEST ${rc.index + 1} OF ${rc.order.length}`;
+      case 'UnitLabel': return String(e.unit_name ?? 'Unit');
+      case 'StrengthLabel': return String(e.strength_text ?? '');
+      case 'ReasonLabel': return String(e.reason_text ?? '');
+      case 'TargetLabel': {
+        let t = `Needs ${ld}+ on 2D6  (Leadership ${ld})`;
+        const malus = Math.trunc(Number(e.battle_shock_malus ?? 0));
+        const plus = Math.trunc(Number(e.battle_shock_bonus ?? 0)) - malus;
+        if (plus > 0) t += `   ·   +${plus} Waaagh! Effigy`;
+        if (malus < 0) t += `   ·   ${malus} ${String(e.battle_shock_malus_source ?? 'to the roll')}`;
+        return t;
+      }
+      case 'RerollNoteLabel': return rc.rerollNote;
+    }
+    // The mode's dice total, verdict and effects (_refresh's match / _render_result).
+    let tot = '';
+    let verdict = '';
+    let effects = '';
+    if (rc.mode === 'rolling') verdict = '[center][color=#D49761]Rolling…[/color][/center]';
+    else if (rc.mode === 'reroll_offer') {
+      tot = total();
+      verdict = `[center][color=${FAIL_RED}][b]FAILED — ${Math.trunc(Number(rc.payload.total ?? 0))} vs Ld ${ld}[/b][/color][/center]`;
+      effects = 'Spend 1 CP to re-roll, or keep the roll and take the Battle-shock.';
+    } else if (rc.mode === 'result') {
+      const passed = r.test_passed === true;
+      const autoPassed = r.auto_passed === true;
+      const ldR = Math.trunc(Number(e.leadership ?? r.leadership ?? 7));
+      const effective = Math.trunc(Number(r.effective_roll ?? r.roll_total ?? 0));
+      if (Object.prototype.hasOwnProperty.call(r, 'post_test_verdict')) {
+        if (!autoPassed) tot = total();
+        verdict = String(r.post_test_verdict ?? '');
+        effects = String(r.post_test_effects ?? '');
+      } else if (autoPassed) {
+        const src = String(r.auto_pass_source ?? 'INSANE BRAVERY');
+        verdict = `[center][color=#FFD966][b]AUTO-PASSED — ${src}[/b][/color][/center]`;
+        effects = Object.prototype.hasOwnProperty.call(r, 'auto_pass_source') ? `${src}: this unit's battle-shock rolls are automatically successful — no dice rolled.` : '1 CP spent. The test is passed automatically — no dice rolled.';
+      } else {
+        tot = total();
+        if (passed && e.was_battle_shocked === true) {
+          verdict = `[center][color=${PASS_GREEN}][b]PASSED — RECOVERED[/b][/color][/center]`;
+          effects = `${effective} vs Ld ${ldR} — no longer Battle-shocked.`;
+        } else if (passed) {
+          verdict = `[center][color=${PASS_GREEN}][b]PASSED — holds its nerve[/b][/color][/center]`;
+          effects = `${effective} vs Ld ${ldR} — the unit is unaffected.`;
+        } else {
+          verdict = `[center][color=${FAIL_RED}][b]FAILED — BATTLE-SHOCKED[/b][/color][/center]`;
+          effects = `${effective} vs Ld ${ldR} — OC 0 · no Stratagems · no Actions · Desperate Escape when Falling Back. Re-test next Command phase to recover.`;
+        }
+      }
+    }
+    switch (path) {
+      case 'DiceRow/TotalLabel': return tot;
+      case 'VerdictLabel': return verdict;
+      case 'EffectsLabel':
+        if (effects === '' && rc.mode !== 'awaiting_roll') throw new UnsupportedScript(`BattleShockSequenceDialog EffectsLabel at ${rc.mode} (hidden; its stale text is not modelled)`);
+        return effects;
+    }
+    throw new UnsupportedScript(`BattleShockSequenceDialog Content/${path}`);
+  }
+
+  /** A script's read of the dialog (classify.ts rollCallRead): a label's text (+ contains / begins_with / ends_with), or its absence. */
+  private rollCallRead(s: ScenarioStep): StepOutcome {
+    if (s.read === 'gone') return this.mappedOutcome(s, { status: 'pass' }, this.rollCall === null);
+    const t = this.rollCallText(String(s.path));
+    if (t === null) return { status: 'fail', error: `get_node("BattleShockSequenceDialog/Content/${String(s.path)}"): node not found (roll call ${this.rollCall === null ? 'closed' : this.rollCall.mode})` };
+    const arg = String(s.arg ?? '');
+    const v = s.fn === 'contains' ? t.includes(arg) : s.fn === 'begins_with' ? t.startsWith(arg) : s.fn === 'ends_with' ? t.endsWith(arg) : t;
+    return this.mappedOutcome(s, { status: 'pass' }, v);
   }
 
   /** A controller's action from a board click, routed through Main: a refusal is a toast there, the click itself still lands. */
@@ -2891,6 +3226,8 @@ export class ScenarioRun {
           identifyUnitsNeedingTests(run.ctx, run.state, new Tx(run.state));
           return null;
         }
+        // CommandPhase.get_battle_shock_queue(include_tested = false) (Z5, src/phases/command/battle-shock.ts): the roll call's rows.
+        if (Number(run.state.meta.phase) === Phase.COMMAND && n === 'get_battle_shock_queue') return structuredClone(getBattleShockQueue(run.ctx, run.state, a.length > 0 ? Boolean(a[0]) : false));
         // Phase queries the engine ports (Z1): ChargePhase.has_pending_charge / get_charge_distance (ChargePhase.gd:3165, :3480),
         // ShootingPhase._can_unit_shoot / ork11e_reactive_move_info, MovementPhase.get_unit_movement / _terrain_rule_keywords /
         // _position_intersects_terrain / _cus11e_lightning_descent_reserves, FightPhase._fights_first_units_11e /
@@ -3584,6 +3921,10 @@ export class ScenarioRun {
           return this.dockStep(s);
         case 'battle_shock_roll_call':
           return this.battleShockRollCall();
+        case 'roll_call_button':
+          return this.rollCallButton(s);
+        case 'roll_call_read':
+          return this.rollCallRead(s);
         case 'command_controller_refresh':
           // Main sets up CommandController in the Command phase only (_setup_phase_controllers); _refresh_ui only redraws.
           return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');

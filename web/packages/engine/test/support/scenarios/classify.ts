@@ -95,6 +95,8 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
+  // (Z5) CommandController's roll call card (BattleShockSequenceDialog): its ButtonBar (harness.ts rollCallButton).
+  if (/^\/root\/BattleShockSequenceDialog\/Content\/ButtonBar\/(?:RollButton|InsaneBraveryButton|CommandRerollButton|KeepRollButton|NextButton|AutoResolveButton|CloseButton)$/.test(node)) return 'roll_call_button';
   // FightController's AttackAssignmentDialog (harness.ts attackDialogStep; the model is injected by run-all).
   {
     const AAD = '/root/AttackAssignmentDialog/Content/ButtonContainer/';
@@ -217,6 +219,24 @@ export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; claus
  * script reads its header (_context_label) ends_with a suffix: harness.ts dice_tray_label.
  */
 const DICE_TRAY_LABEL = /^var log = PhaseManager\.get_current_phase_instance\(\)\.dice_log\nfor i in range\(log\.size\(\) - 1, -1, -1\):\n\tif str\(log\[i\]\.get\("context", ""\)\) == "(\w+)":\n\t\tvar drv = tree\.current_scene\.shooting_controller\.dice_roll_visual\n\t\tdrv\.show_dice_roll\(log\[i\]\)\n\t\treturn drv\._context_label\.ends_with\("([^"\\]*)"\)\nreturn false$/;
+/**
+ * (Z5) Reads of CommandController's roll call card (BattleShockSequenceDialog, harness.ts rollCallRead): a Content node's
+ * text, bare or with contains / begins_with / ends_with; the card through a `d` local; TotalLabel by find_child (with
+ * its debug print); the dialog's absence.
+ */
+function rollCallRead(src: string): { [k: string]: unknown } | null {
+  const t = /^(?:return )?tree\.root\.get_node\("BattleShockSequenceDialog\/Content\/((?:ButtonBar\/|DiceRow\/)?[A-Za-z]+)"\)\.text(?:\.(contains|begins_with|ends_with)\("([^"\\]*)"\))?$/.exec(src);
+  if (t) return { read: 'text', path: t[1], ...(t[2] ? { fn: t[2], arg: t[3] } : {}) };
+  const d = /^var d = tree\.root\.get_node\("BattleShockSequenceDialog"\)\nreturn d\.get_node\("Content\/((?:ButtonBar\/|DiceRow\/)?[A-Za-z]+)"\)\.text$/.exec(src);
+  if (d) return { read: 'text', path: d[1] };
+  const tl = /^var t: String = tree\.root\.get_node\("BattleShockSequenceDialog"\)\.find_child\("TotalLabel", true, false\)\.text\nprint\("[^"\\]*", t\)\nreturn t\.contains\("([^"\\]*)"\)$/.exec(src);
+  if (tl) return { read: 'text', path: 'DiceRow/TotalLabel', fn: 'contains', arg: tl[1] };
+  if (src === 'tree.root.get_node_or_null("BattleShockSequenceDialog") == null' || src === 'return tree.root.get_node_or_null("BattleShockSequenceDialog") == null') return { read: 'gone' };
+  // an AcceptDialog hidden or freed: the harness's card is either open (visible) or gone
+  if (src === 'var d = tree.root.get_node_or_null("BattleShockSequenceDialog")\nreturn d == null or not d.visible') return { read: 'gone' };
+  return null;
+}
+
 const GAME_LOG_DICE_TAB = 'var panel = tree.root.get_node("Main").get_node_or_null("HUD_Left/GameLogPanel")\nif panel == null:\n\tfor n in tree.root.get_node("Main").find_children("*", "", true, false):\n\t\tif n.get("_tab_dice_button") != null:\n\t\t\tpanel = n\n\t\t\tbreak\nif panel == null:\n\treturn "panel not found"\npanel._tab_dice_button.emit_signal("pressed")\nreturn true';
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
@@ -374,6 +394,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
   // drag_board / click coordinates are board px, so later steps do not depend on it.
   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
+  const rc = rollCallRead(src);
+  if (rc) return { what: `BattleShockSequenceDialog read (${String(rc.path ?? rc.read)})`, map: 'roll_call_read', args: rc };
   const dt = DICE_TRAY_LABEL.exec(src);
   if (dt) return { what: `DiceRollVisual header of the last ${dt[1]} roll`, map: 'dice_tray_label', args: { context: dt[1], ends_with: dt[2] } };
   if (src === GAME_LOG_DICE_TAB) return { what: 'GameLogPanel: show the Dice Log tab', map: 'game_log_tab', args: { tab: 'dice', returns: true } };
