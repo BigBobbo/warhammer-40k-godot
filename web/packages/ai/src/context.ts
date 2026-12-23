@@ -21,7 +21,7 @@
 import { isTrackedState, stateEpoch, type EngineContext, type State } from '@w40k/engine/core';
 import { setupQueries, placement } from '@w40k/engine/phases/setup';
 import { modelOverlapsAnyWallMemo } from '@w40k/engine/rules/wall-overlap';
-import { gapToObjectiveRangePx, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
+import { makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import {
   modelInRangeOfHosts,
   objectivePosPx,
@@ -29,8 +29,7 @@ import {
   modelWithinInchesOfObjective,
   modelOc,
   modelEdgeToPointPx,
-  geomModel,
-  geomObjective,
+  modelGapToObjectiveRangePx as missionsModelGapPx,
   objectiveHostAreas11e,
   objectiveIdsByDesignation,
   isObjectiveSecured,
@@ -353,8 +352,7 @@ export function engineMissions(engine: EngineContext, state: State): MissionPort
   return {
     // = missions.modelInObjectiveRange(model, objective, features()) with the host areas hoisted per objective.
     modelInObjectiveRange: (model, objective) => modelInRangeOfHosts(model, objectivePosPx(objective), hosts(objective)),
-    // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
-    modelGapToObjectiveRangePx: (model, objective) => gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features(), 11),
+    modelGapToObjectiveRangePx: (model, objective) => missionsModelGapPx(model, objective, features()),
     modelWithinInchesOfObjective: (model, objective, inches) => modelWithinInchesOfObjective(model, objective, inches, features()),
     modelOc: modelOcMemo(engine, state),
     objectiveHostAreaPolygons: (objective) => objectiveHostAreas11e(objective, features()).map((a) => a.poly),
