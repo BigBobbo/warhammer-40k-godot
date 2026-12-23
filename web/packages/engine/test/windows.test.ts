@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { dispatch } from '../src/core/pipeline.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import type { PhaseHandler } from '../src/core/registry.ts';
+import type { RecordedWindowDecision } from '../src/engine/windows/decider.ts';
 import { Tx } from '../src/core/tx.ts';
 import { UnportedRuleError } from '../src/phases/unported.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
@@ -162,7 +163,7 @@ test('scripted decider: a window the bundle did not record next is a divergence'
   const fo = { stratagem_id: 'fire_overwatch_11e', name: 'FIRE OVERWATCH', cp_cost: 1, targets: [{ unit_id: 'U_A', label: 'A' }] };
   const codex = { stratagem_id: 'dakkastorm', name: 'DAKKASTORM', cp_cost: 1, targets: [{ unit_id: 'U_B', label: 'B' }] };
   const use = (sid: string, tid: string) => ({ use: true, stratagem_id: sid, target_unit_id: tid });
-  const rec = (decision: Obj, offers?: Obj[]) => ({ seq: 7, player: 2, window_id: 'after_enemy_shooting', decision, ...(offers === undefined ? {} : { offers }) });
+  const rec = (decision: Obj, offers?: Obj[]): RecordedWindowDecision => ({ seq: 7, player: 2, window_id: 'after_enemy_shooting', decision: decision as RecordedWindowDecision['decision'], ...(offers === undefined ? {} : { offers }) });
   const divergence = (frag: string) => (e: unknown) => e instanceof WindowDecisionDivergence && e.message.includes(frag);
 
   test('scripted decider: Godot used a stratagem the engine did not offer -> divergence naming both offer lists', () => {
@@ -250,7 +251,7 @@ for (const rec of (G?.bundles ?? []) as Obj[]) {
       const sample = samples.get(Number(d.seq));
       assert.ok(sample, `seq ${d.seq}: no golden sample (facts) for a core window`);
       const state = structuredClone(states.get(`${d.next_action_index}:${d.phase_events_before}`)!);
-      const decider = new ScriptedWindowDecider([{ ...d, offers: coreOffers }]);
+      const decider = new ScriptedWindowDecider([{ ...d, offers: coreOffers } as unknown as RecordedWindowDecision]);
       const ctx = factCtx(sample.facts as Facts, { seats: { isAi: () => true, networked: false }, windowDecider: decider });
       // The codex rule offers are prepended in Godot: with no codex registered only the core ones remain.
       const tx = new Tx(state);

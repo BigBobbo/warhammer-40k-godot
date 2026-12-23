@@ -70,7 +70,7 @@ interface Rig {
 
 function rig(state: Dict, services: Dict = {}, codex: CodexHooks = new CodexHooks()): Rig {
   const logs: string[] = [];
-  const logger: Logger = { debug: (m) => logs.push(m), info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
+  const logger: Logger = { debug: (m) => logs.push(m as string), info: (m) => logs.push(m as string), warn: (m) => logs.push(m as string), error: (m) => logs.push(m as string) };
   const ctx = createContext({ registry: new PhaseRegistry(), data: nodeEngineData(), logger, codex, services: services as never });
   const tx = new Tx(state);
   return { sp: shootingFor(ctx, state, tx), state, tx, ctx, logs };

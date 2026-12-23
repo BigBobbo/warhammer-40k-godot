@@ -1,0 +1,6 @@
+{
+  "summary": "Board: pile in or consolidate model by model",
+  "changes": [
+    "\"Move models one by one\" in a pile-in or consolidation lets you place each model where it goes (models can move different distances and directions), then Confirm sends the whole move; Reset starts over and Cancel leaves it"
+  ]
+}

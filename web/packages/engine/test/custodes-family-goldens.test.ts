@@ -342,8 +342,8 @@ test('Custodes family goldens: coverage', { skip: golden === null ? 'golden not 
     }
   }
   // Every query of the exporter's tables has a TS adapter (the per-sample loop asserts it too).
-  for (const [k] of g.unit_q as Obj[]) assert.ok(Object.hasOwn(UNIT_Q, k), `unit query ${k}`);
-  for (const [k] of g.pair_q as Obj[]) assert.ok(Object.hasOwn(PAIR_Q, k), `pair query ${k}`);
+  for (const [k] of g.unit_q as [string, unknown][]) assert.ok(Object.hasOwn(UNIT_Q, k), `unit query ${k}`);
+  for (const [k] of g.pair_q as [string, unknown][]) assert.ok(Object.hasOwn(PAIR_Q, k), `pair query ${k}`);
   // The window cards the samples reach (a regression net: a port that stops offering one fails here).
   for (const id of [
     'A:cus11e_ab_infernus_firebombs', 'A:cus11e_ab_mobile_hunter', 'A:cus11e_ab_purity_of_execution', 'A:cus11e_ab_sanctified_flames', 'A:cus11e_ab_take_wing',
