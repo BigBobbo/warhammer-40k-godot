@@ -1,0 +1,54 @@
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 89dfa4143..959b54c08 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ 
+ ## Results (phases 6, 7, 9): 437 run
+ 
+-- pass: 430
+-- fail: 5
++- pass: 433
++- fail: 2
+ - blocked (UnportedRuleError of another item): 0
+ - unsupported (reached a Godot member / call with no engine equivalent): 2
+ - harness error: 0
+@@ -42,12 +42,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ 
+ | scenario | step | detail |
+ |---|---|---|
+-| cus11e_psy_chaff_volley | 12 execute_script | script[var main = tree.current_scene
+-var H = load("res://tests/help]: expected unit_has_shot, got unit_selected_to_shoot |
+-| cus11e_superhuman_focus_emperors_chosen | 12 execute_script | script[var main = tree.current_scene
+-var H = load("res://tests/help]: expected phase_end, got  |
+-| cus11e_superhuman_focus_guardians | 12 execute_script | script[var main = tree.current_scene
+-var H = load("res://tests/help]: expected phase_end, got  |
+ | iss074_aircraft_reserve_cycle_11e | 18 expect_action_result | last_result[success]: expected true, got false |
+ | reinforcement_no_overlap | 18 expect_action_result | last_result[success]: expected true, got false |
+ 
+diff --git a/web/packages/engine/test/fixtures/scenarios/expected.json b/web/packages/engine/test/fixtures/scenarios/expected.json
+index f4bde4dbc..b5dad3cb0 100644
+--- a/web/packages/engine/test/fixtures/scenarios/expected.json
++++ b/web/packages/engine/test/fixtures/scenarios/expected.json
+@@ -5,21 +5,6 @@
+    "at": 1,
+    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.board_style)"
+   },
+-  "cus11e_psy_chaff_volley": {
+-   "outcome": "fail",
+-   "at": 12,
+-   "cause": "engine (Custodes abilities): the scenario does not opt in to ability cards, but the engine still offers cus11e_ab_purity_of_execution in unit_selected_to_shoot — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts:666 ignores ctx.settings.offersSuppressed"
+-  },
+-  "cus11e_superhuman_focus_emperors_chosen": {
+-   "outcome": "fail",
+-   "at": 12,
+-   "cause": "engine (phase machine / Custodes): END_SHOOTING advances to CHARGE without the phase_end window — PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window (BasePhase.gd:631) is not ported (SUPERHUMAN FOCUS is offered: getWindowOffers(1, phase_end) lists it)"
+-  },
+-  "cus11e_superhuman_focus_guardians": {
+-   "outcome": "fail",
+-   "at": 12,
+-   "cause": "engine (phase machine / Custodes): END_SHOOTING advances to CHARGE without the phase_end window — PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window (BasePhase.gd:631) is not ported (SUPERHUMAN FOCUS is offered: getWindowOffers(1, phase_end) lists it)"
+-  },
+   "iss074_aircraft_reserve_cycle_11e": {
+    "outcome": "fail",
+    "at": 18,

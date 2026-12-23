@@ -307,6 +307,18 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
 - **R1-4** (recording) `secondary_missions.rng` exists only in 2.1.0 snapshots (Godot never
   saves SecondaryMissionManager._rng and no diff updates it): `fromBundle` keeps it out of
   `initialState` (`initialSecondaryRng`), or a rebuilt state would carry a stale deck RNG.
+- **R1-5** (confirms Y4-10 by running it) A Scorched Earth game cannot record a BURN_OBJECTIVE.
+  4 AI-vs-AI bench games (Orks vs Custodes, 11e dispositions, the fixture's
+  `mission_manager.current_mission` set to MissionData's `scorched_earth` card as
+  MainMenu -> `MissionManager.initialize_mission` stores it, `meta.mission_type` likewise;
+  seeds 4078-4081) all completed with 0 BURN_OBJECTIVE. Each logged 620 SCRIPT ERRORs
+  "Nonexistent function 'get_burnable_objectives_for_unit' in base 'Node (MissionManager.gd)'"
+  at `ShootingPhase._get_burn_objective_options` (ShootingPhase.gd:2338), reached from
+  get_available_actions for every unit that can shoot, so the action is never offered. It was
+  added in 5085ea6ed (P2-82) and is no longer in MissionManager.gd. No Burn Objective oracle is
+  possible until Godot has it back. Blocks the board's Burn Objective e2e (Z2): no recorded game
+  can carry a BURN_OBJECTIVE. Coordinator decision: no Godot fix during Phase 4 (Godot frozen;
+  copy defects now, fix after Phase 4).
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
