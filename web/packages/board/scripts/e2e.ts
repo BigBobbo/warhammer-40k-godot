@@ -1540,14 +1540,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     // the shot resolves in stages: the dock's "resolve the rest" button (real clicks), windows declined, until a model is hurt
     const hurtNow = (): Promise<number> => page.evaluate(() => { let n = 0; for (const x of Object.values((window as any).__board.session.state.units) as any) for (const m of x.models ?? []) if (m.alive === false || Number(m.current_wounds ?? m.wounds ?? 1) < Number(m.wounds ?? 1)) n++; return n; });
     const start = await hurtNow();
+    let savesClicked = 0;
     for (let i = 0; i < 25 && (await hurtNow()) === start; i++) {
       if (await has('#shoot-stage-fast:not([disabled])')) { await page.locator('#shoot-stage-fast').click(); continue; }
       if (await has('#shoot-stage-continue:not([disabled])')) { await page.locator('#shoot-stage-continue').click(); continue; }
       if (await has('#panel button[data-action-type="APPLY_SAVES"]')) { await page.locator('#panel button[data-action-type="APPLY_SAVES"]').first().click(); continue; }
+      // the defender's saves panel answers APPLY_SAVES with its "Roll saves" button (ALLOCATE_SAVES)
+      if (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')) { await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click(); savesClicked++; continue; }
       const stepped = await page.evaluate(() => { const { ui, F } = (window as any).__board; const w = F.pendingWindow(ui.session.state); if (w) { ui.run(F.declineWindowAction(w)); return 'decline'; } if (ui.available().actions.some((a: any) => a.type === 'APPLY_SAVES')) { ui.run({ type: 'ALLOCATE_SAVES', payload: {} }); return 'ALLOCATE_SAVES'; } return ''; });
       if (!stepped) break;
     }
-    check(played.length > 0 && (await hurtNow()) !== start, `damage: played ${played.join(' → ')} and resolved it through the board`);
+    check(played.length > 0 && (await hurtNow()) !== start, `damage: played ${played.join(' → ')} and resolved it through the board (saves rolled by ${savesClicked} click(s) on the saves panel's button)`);
     await page.waitForSelector('#board svg g.damage-feedback', { timeout: 5000 }).catch(() => {});
     const fx = await page.evaluate((prev: any) => {
       const st = (window as any).__board.session.state;
