@@ -248,6 +248,10 @@ function runCase(c: Obj): void {
       const got = { player: pend.player, window_id: pend.window_id, offers: pend.offers, ctx: pend.ctx };
       const want = { player: c.ai_probe.player, window_id: c.ai_probe.window_id, offers: c.ai_probe.offers, ctx: c.ai_probe.ctx };
       assert.equal(firstDiff(want, got, 'ai_probe'), '', `${c.name} step ${i}: the AI probe's window`);
+      // FightPhase.sequencer_11e (the AI's eligibility dep reads the engine's phase_state.fight.sequencer_11e).
+      if (c.ai_probe.sequencer_11e !== undefined) {
+        assert.equal(firstDiff(c.ai_probe.sequencer_11e, (g.state.phase_state as Obj).fight.sequencer_11e, 'sequencer_11e'), '', `${c.name} step ${i}: the sequencer at the AI probe`);
+      }
     }
     const r = dispatch(g.ctx, g.state, structuredClone(step.action) as Action);
     note(g, r);
