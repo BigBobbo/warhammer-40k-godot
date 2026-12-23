@@ -33,7 +33,7 @@ import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -345,6 +345,8 @@ export class AiDriver implements ScoutDriver {
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
     // An AI seat's Advance roll waits on its Command Re-roll answer: answer it, never re-BEGIN.
     if (this.#answerPendingAdvanceReroll()) return 'acted';
+    // This AI seat owes the saves of another player's attack (a human's staged shooting / melee).
+    if (this.#answerAiDefenderSaves(active)) return 'acted';
     let acting = active;
     // A driver for ONE seat (per-seat drivers: a networked room, a worker seat): an activation's
     // attack steps are the active fighter's OWNER's (Y6 fightSeatGate), never the other seat's
@@ -420,6 +422,26 @@ export class AiDriver implements ScoutDriver {
     // the shape MovementPhase emits (engine movement/advance.ts): {unit_id, player, roll_context}
     h(this, owner, { unit_id: uid, player: owner, roll_context: { roll_type: 'advance_roll', original_rolls: [roll], total: roll, unit_id: uid, unit_name: unitName, free_ability_name: String(get(pd, 'free_ability', '')) } });
     return this.deferred.length > 0;
+  }
+
+  /**
+   * The saves another player's attack left for this AI seat's unit (the shooting / fight phase
+   * holds the batch: pending_save_data, pending_melee_save_data). In Godot nobody in AIPlayer rolls
+   * them: the save overlay does, in its auto mode for an AI defender in local play
+   * (AllocationGroupOverlay._compute_auto_mode -> _on_confirm_pressed: CasualtyPreference order,
+   * roll, finalize, APPLY_SAVES), and AIPlayer's stall recovery re-emits saves_required. The
+   * engine's ALLOCATE_SAVES is that overlay flow (src/damage/allocate-saves.ts; an empty payload =
+   * default order + auto picks, CasualtyPreference in auto mode). Without it a human's staged
+   * attack on an AI unit waits forever (Y1: g70 seq 34). Never on this seat's own turn: an AI
+   * attacker's saves are rolled inside its action (ai_atomic), so AI-vs-AI is unchanged.
+   */
+  #answerAiDefenderSaves(active: number): boolean {
+    const d = pendingSavesDefender(this.state);
+    if (d <= 0 || d === active || !this.isAi(d)) return false;
+    if (this.deferred.length > 0) return true;
+    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${active}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
+    this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
+    return true;
   }
 
   /** AI-01 case 1: a pending BasePhase stratagem window owned by an AI seat. */
