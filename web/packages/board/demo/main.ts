@@ -17,6 +17,9 @@
 //                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*, *_pretrigger), human seats
 //     &phase=N         ... entered at phase N (the windowed scenarios' transition_to_phase)
 //     &seed=S          ... RNG test seed S (the scenarios' rng_seed; default 1)
+//     &seat=N          ... the board as seat N of a REAL @w40k/net Room (in-page: both seats on
+//                      InProcessLinks, the room's seat validation and decisions as the server's);
+//                      window.__room.submit(p, action) is seat p acting
 //   ?setup             new game: armies (40k/armies), Force Dispositions, terrain layout, deployment,
 //                      seed -> FORMATIONS ... first COMMAND on the live engine; save / load (JSON file,
 //                      browser storage)
@@ -32,6 +35,9 @@ import { liveSessionFromRecipe, loadGame, newGameSession, saveGame, setupOptions
 import { loadSave } from '@w40k/engine/state';
 import type { SaveFile, SetupTables } from '../src/setup.ts';
 import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/storage.ts';
+import { InProcessLink, MemoryRoomStore, Room } from '@w40k/net';
+import { AttackAssignmentModel } from '../src/attack-dialog.ts';
+import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import type { LiveSession } from '../src/session.ts';
 
 // &bundle=<name>: another recorded game from the engine's replay fixtures (e.g. g03_cvo_disruption_vs_purge_the_foe_2_4003,
@@ -144,6 +150,44 @@ async function runSave(name: string): Promise<void> {
   const session = liveSessionFromRecipe(tables, recipe(entry));
   const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
   $('label').textContent = label;
+  if (params.has('seat')) {
+    // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so
+    // the room's checks (validateSeatAction, decisions, waiting on a seat) apply to what the board sends
+    const seat = Number(params.get('seat')) || 1;
+    const room = Room.create({ room: `save-${name}`, ctx: session.ctx, state: structuredClone(session.state) as never, tokens: { '1': 'demo-1', '2': 'demo-2' }, store: new MemoryRoomStore(), rngSeeds: 'none' });
+    let net: NetBoardSession | null = null;
+    let ui: BoardUI | null = null;
+    const links: { [p: number]: InProcessLink } = {};
+    for (const p of [1, 2]) {
+      links[p] = new InProcessLink(room, { player: p, token: `demo-${p}`, onMessage: (m) => {
+        if (p !== seat || net === null) return;
+        net.received(m as never);
+        ui?.render();
+      } });
+    }
+    net = new NetBoardSession(links[seat].client as never, tables as never, seat);
+    for (const p of [1, 2]) if (!links[p].connect()) throw new Error(`seat ${p} refused by the room`);
+    $('label').textContent = `${label} · networked seat P${seat} (in-page @w40k/net Room)`;
+    ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) · ${label}`, autoActions: false });
+    (window as unknown as { __board: unknown }).__board = { ui, session: net, F: flows };
+    (window as unknown as { __room: unknown }).__room = {
+      room,
+      seat,
+      seq: () => room.currentSeq,
+      submit: (p: number, a: flows.Dict) => room.submit(p, { ...a, player: p }),
+      offered: () => availableActionsFor(room.ctx, room.state).actions,
+      decisions: () => room.openDecisions().map((d) => ({ id: d.id, kind: d.kind, player: d.player, responses: d.responses })),
+      // the other seat's fight: the dialog model's All to Target plan for the active fighter (what its board would send)
+      meleeBatch: (p: number) => {
+        const fu = String((room.state.phase_state as flows.Dict | undefined)?.fight?.active_fighter_id ?? '');
+        if (fu === '') return null;
+        const m = new AttackAssignmentModel(room.ctx, room.state as never, fu, fightEligibleMeleeTargets(room.ctx, room.state as never, fu));
+        m.allToTarget();
+        return m.confirmAction(p);
+      },
+    };
+    return;
+  }
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
 }

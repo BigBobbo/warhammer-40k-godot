@@ -37,7 +37,7 @@ import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { attachedUnitComponentIds, getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
-import { getEligibleTargets } from '../../rules/targeting.ts';
+import { getEligibleTargets, hasEligibleTarget } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
 import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
@@ -74,6 +74,7 @@ import { add as f32add, dist as f32dist, length as f32length, mulS, normalized, 
 import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
+import { boardShare, boardShareShared, boardSource } from '../../core/board-share.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
@@ -149,6 +150,23 @@ export function shootingFor(ctx: EngineContext, state: State, tx: Tx | null): Sh
     instances.set(tx, sp);
   }
   return sp;
+}
+
+/**
+ * get_pending_stratagem_window_decider (ShootingPhase.gd:5492) over a given _ork11e_followup: BasePhase's decider
+ * (the pending window's owner), else — 0 there and a human reactive move in progress — that move's player.
+ */
+export function pendingDeciderWith(state: State, followup: unknown): number {
+  const decider = getPendingStratagemWindowDecider(state);
+  const fu = dictOf(followup);
+  if (decider === 0 && Object.keys(fu).length > 0) return gdInt(fu.player ?? 0);
+  return decider;
+}
+
+/** The same from the state between dispatches (phase_state.shooting, the members written back): no working copy. */
+export function shootingPendingDecider(state: State): number {
+  const sec = state.phase_state?.[SECTION];
+  return pendingDeciderWith(state, isDict(sec) ? sec._ork11e_followup : undefined);
 }
 
 export function dropShooting(tx: Tx): void {
@@ -523,7 +541,9 @@ export class ShootingPhase {
   hasEligibleTargets(unitId: string): boolean {
     // Not memoised (rules/targeting-memo-cache.ts memoHasEligibleTargets): every get_available_actions
     // of a played game follows a write (a fresh epoch), so the memo never hit (perf tree 6: 0 of 1959).
-    if (Object.keys(this.eligibleTargets(unitId, true)).length > 0) return true;
+    // = Object.keys(this.eligibleTargets(unitId, true)).length > 0, as an existence check with the
+    // same logs (rules/targeting.ts hasEligibleTarget; W40K_ASSERT_HET=1 checks it on every call).
+    if (hasEligibleTarget(unitId, this.state, this.targeting)) return true;
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) return true;
     return false;
   }
@@ -1867,10 +1887,7 @@ export class ShootingPhase {
 
   /** get_pending_stratagem_window_decider (ShootingPhase.gd:5492): a human's reactive move keeps the AI attacker idle. */
   pendingStratagemWindowDecider(): number {
-    const decider = getPendingStratagemWindowDecider(this.state);
-    const fu = dictOf(this.L._ork11e_followup);
-    if (decider === 0 && Object.keys(fu).length > 0) return gdInt(fu.player ?? 0);
-    return decider;
+    return pendingDeciderWith(this.state, this.L._ork11e_followup);
   }
 
   /** _ork11e_process_reactive_move_action (ShootingPhase.gd:5617). */
@@ -2315,9 +2332,14 @@ export function unitsWorkBoard(state: Dict): Dict {
   for (const id of Object.keys(units)) {
     const u = units[id];
     const grant = carriesSingleRerollGrant(u);
-    if (!grant && !unitNeedsLoadoutStamp(u)) continue;
+    if (!grant && !unitNeedsLoadoutStamp(u)) {
+      // Shared with the live state: read only (the freeze gate checks it, core/board-share.ts).
+      copy[id] = boardShare(u);
+      continue;
+    }
     const c = stampAbsorbingCopy(u) as Dict;
     if (grant) c.flags = { ...dictOf(c.flags) };
+    boardShareShared(c, u);
     copy[id] = c;
   }
   const work: Dict = { ...state, units: copy };
@@ -2344,7 +2366,11 @@ export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): voi
     if (parts.length !== 5 || parts[0] !== 'units' || parts[2] !== 'models') continue;
     const units = dictOf(board.units);
     // A unit still shared with the live state: copy it before its first write.
-    if (source !== undefined && Object.prototype.hasOwnProperty.call(units, parts[1]) && units[parts[1]] === source[parts[1]]) units[parts[1]] = stampAbsorbingCopy(source[parts[1]]);
+    if (source !== undefined && Object.prototype.hasOwnProperty.call(units, parts[1]) && boardSource(units[parts[1]]) === source[parts[1]]) {
+      const c = stampAbsorbingCopy(source[parts[1]]);
+      boardShareShared(c, source[parts[1]]);
+      units[parts[1]] = c;
+    }
     const models = arrOf(dictOf(units[parts[1]]).models);
     const mi = gdInt(parts[3]);
     if (mi >= 0 && mi < models.length) models[mi][parts[4]] = d.value;
