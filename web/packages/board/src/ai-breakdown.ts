@@ -3,12 +3,13 @@
 // summary, flags (not top-scored, close call), "Why not <runner-up>?" with only the values that differed (▲ favoured the
 // pick, ▼ the runner-up), every option as a bar with "% lower", per-option details on demand, the player-relevant context,
 // the AI's notes and the developer details. Two parallel outputs, as Godot's _Out: HTML for the card, plain text for
-// asserts / Copy (Godot's breakdown_text / full_text). Sorting is stable here (GDScript's sort_custom is not: equal-score
-// ties may list in another order).
+// asserts / Copy (Godot's breakdown_text / full_text). Every sort_custom is Godot's own (godotSortCustom: its introsort,
+// including the order it leaves equal-score ties in).
 import type { Dict } from './flows.ts';
 import { CONTEXT_LABELS, TERMS } from './ai-glossary-data.ts';
 import type { GlossaryTerm } from './ai-glossary-data.ts';
 import { esc } from './svg.ts';
+import { gdFormat, godotSortCustom } from '@w40k/engine/compat';
 
 const BAR_CELLS = 12;
 const MAX_WHY_ROWS = 4;
@@ -34,7 +35,9 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const roundi = (x: number): number => Math.sign(x) * Math.round(Math.abs(x));
 const isEqualApprox = (a: number, b: number): boolean => a === b || Math.abs(a - b) < Math.max(CMP_EPSILON * Math.abs(a), CMP_EPSILON);
 const isZeroApprox = (a: number): boolean => Math.abs(a) < CMP_EPSILON;
-const signed = (f: number, dp: number): string => `${f < 0 ? '-' : '+'}${Math.abs(f).toFixed(dp)}`;
+/** GDScript `fmt % x` (Godot's String formatting: its rounding of exact halves too). */
+const gf = (fmt: string, ...args: unknown[]): string => gdFormat(fmt, args);
+const signed = (f: number, dp: number): string => gf(`%+.${dp}f`, f);
 
 /** String.capitalize: snake_case / spaced words -> "Title Case". */
 function capitalize(s: string): string {
@@ -71,19 +74,19 @@ export function formatValue(key: string, v: unknown): string {
     case 'pts':
       return signed(f, Math.abs(f) < 1 ? 2 : 1);
     case 'in':
-      return `${f.toFixed(1)}"`;
+      return gf('%.1f"', f);
     case 'wounds':
-      return f.toFixed(Math.abs(f) < 10 ? 1 : 0);
+      return gf(Math.abs(f) < 10 ? '%.1f' : '%.0f', f);
     case 'pct':
       return `${roundi(f * 100)}%`;
     case 'mult':
-      return `×${f.toFixed(2)} (${multWord(f)})`;
+      return gf('×%.2f (%s)', f, multWord(f));
     case 'turns':
       return `${roundi(f)}`;
     case 'vp':
-      return `${f.toFixed(1)} VP`;
+      return gf('%.1f VP', f);
   }
-  return f.toFixed(Math.abs(f) < 10 ? 2 : 1);
+  return gf(Math.abs(f) < 10 ? '%.2f' : '%.1f', f);
 }
 
 // ------------------------------------------------------------------ output (_Out)
@@ -113,7 +116,7 @@ function heading(o: Out, title: string, linkKey = '', linkText = ''): void {
 const bd = (c: unknown): Dict => (c && typeof c === 'object' && (c as Dict).score_breakdown && typeof (c as Dict).score_breakdown === 'object' ? (c as Dict).score_breakdown : {});
 const scoreOf = (c: unknown): number => (c && typeof c === 'object' ? Number((c as Dict).score ?? 0) : 0);
 const numericTerms = (b: Dict): Array<[string, number]> => Object.keys(b).filter((k) => isNum(b[k])).map((k) => [k, Number(b[k])]);
-const fmtRaw = (v: unknown): string => (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(3) : typeof v === 'object' ? JSON.stringify(v) : String(v));
+const fmtRaw = (v: unknown): string => (typeof v === 'number' && !Number.isInteger(v) ? gf('%.3f', v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 function gapWords(chosen: number, other: number): string {
   if (isEqualApprox(chosen, other)) return 'the same';
@@ -122,7 +125,7 @@ function gapWords(chosen: number, other: number): string {
     return pct > 0 ? `${pct}% lower` : `${-pct}% higher`;
   }
   const d = Math.abs(chosen - other);
-  return `${d.toFixed(d < 1 ? 2 : 1)} points ${other < chosen ? 'lower' : 'higher'}`;
+  return gf(d < 1 ? '%.2f points %s' : '%.1f points %s', d, other < chosen ? 'lower' : 'higher');
 }
 
 function sharesNumericKey(a: Dict, b: Dict): boolean {
@@ -164,7 +167,7 @@ function analyse(rec: Dict): Analysis {
   const cands = (Array.isArray(rec.candidates) ? rec.candidates : []) as Dict[];
   let chosen = Number(rec.chosen_index ?? -1);
   if (chosen < 0 || chosen >= cands.length) chosen = cands.length ? 0 : -1;
-  const order = cands.map((_, i) => i).sort((a, b) => scoreOf(cands[b]) - scoreOf(cands[a]));
+  const order = godotSortCustom(cands.map((_, i) => i), (a, b) => scoreOf(cands[a]) > scoreOf(cands[b]));
   let runner = -1;
   for (const i of order) {
     if (i !== chosen && cands[i].eligible !== false) {
@@ -224,8 +227,8 @@ function summary(b: Dict, ledger: boolean): string {
   const nums = numericTerms(b);
   if (nums.length === 0) return '';
   if (!ledger) return facts(b, false);
-  const pos = nums.filter((t) => isAddend(t[0]) && t[1] > 0).sort((x, y) => y[1] - x[1]);
-  const neg = nums.filter((t) => isAddend(t[0]) && t[1] < 0).sort((x, y) => x[1] - y[1]);
+  const pos = godotSortCustom(nums.filter((t) => isAddend(t[0]) && t[1] > 0), (x, y) => x[1] > y[1]);
+  const neg = godotSortCustom(nums.filter((t) => isAddend(t[0]) && t[1] < 0), (x, y) => x[1] < y[1]);
   const p = pos.slice(0, 3).map((t) => `${glossaryLabel(t[0])} ${formatValue(t[0], t[1])}`);
   const n = neg.slice(0, 2).map((t) => `${glossaryLabel(t[0])} ${formatValue(t[0], t[1])}`);
   let s = p.length ? `Mostly because of: ${p.join(', ')}.` : '';
@@ -262,7 +265,7 @@ function whyRows(a: Dict, b: Dict, ledger: boolean): Array<[string, string]> {
     }
     diffs.push([k, av, bv, favour, weight]);
   }
-  diffs.sort((x, y) => y[4] - x[4]);
+  godotSortCustom(diffs, (x, y) => x[4] > y[4]);
   const rows: Array<[string, string]> = [];
   for (const d of diffs) {
     if (rows.length >= MAX_WHY_ROWS) break;
@@ -288,7 +291,7 @@ function detailRows(b: Dict, ledger: boolean): Array<[string, string]> {
       if (!isZeroApprox(t[1])) parts.push(t);
     } else fs.push(t);
   }
-  parts.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+  godotSortCustom(parts, (x, y) => Math.abs(x[1]) > Math.abs(y[1]));
   const maxAbs = Math.max(0, ...parts.map((t) => Math.abs(t[1])));
   if (parts.length) rows.push([`<span class="ind2">${span(HEX_DIM, 'Score made of:')}</span>`, '      Score made of:']);
   for (const t of parts) {
@@ -310,9 +313,9 @@ function subRows(cand: Dict): Array<[string, string]> {
   for (const sk of Object.keys(subs)) {
     const terms = subs[sk] as Dict;
     if (!terms || Object.keys(terms).length === 0) continue;
-    const parts = numericTerms(terms).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+    const parts = godotSortCustom(numericTerms(terms), (x, y) => Math.abs(x[1]) > Math.abs(y[1]));
     const total = parts.reduce((a, t) => a + t[1], 0);
-    rows.push([`<span class="ind2">${span(HEX_DIM, `${hint(sk)} ${total.toFixed(1)} made of:`)}</span>`, `      ${glossaryLabel(sk)} ${total.toFixed(1)} made of:`]);
+    rows.push([`<span class="ind2">${span(HEX_DIM, `${hint(sk)} ${gf('%.1f', total)} made of:`)}</span>`, `      ${glossaryLabel(sk)} ${gf('%.1f', total)} made of:`]);
     for (const t of parts) {
       if (Math.abs(t[1]) < 0.05) continue;
       rows.push([`<span class="ind3">${t[1] >= 0 ? span(HEX_GOOD, '+') : span(HEX_BAD, '−')} ${hint(t[0])}: ${esc(signed(t[1], 1))}</span>`, `        ${glossaryLabel(t[0])}: ${signed(t[1], 1)}`]);
@@ -362,7 +365,7 @@ function renderMoveOrder(o: Out, mo: Dict): void {
     } else if (e.engaged === true) tag = 'engaged';
     else if (Number(e.tier ?? 1) === 0) tag = 'just disembarked';
     else if (Number(e.tier ?? 1) === 2) tag = 'transport — moves last';
-    else if (Number(e.behind_front_in ?? -1) > 0.05) tag = `${Number(e.behind_front_in).toFixed(1)}" behind the front`;
+    else if (Number(e.behind_front_in ?? -1) > 0.05) tag = gf('%.1f" behind the front', Number(e.behind_front_in));
     else if (Number(e.behind_front_in ?? -1) >= 0) tag = 'front';
     const nm = String(e.name ?? '');
     const uid = String(e.unit_id ?? '');
@@ -476,13 +479,14 @@ function renderDev(o: Out, records: Dict[], analyses: Analysis[]): void {
     for (const i of a.order) {
       const c = a.cands[i];
       const b = bd(c);
+      // score terms are computed floats in Godot (_fmt_raw: "%.3f" even when whole); context / tuning values keep their ints
       const raw = Object.keys(b).map((k) => {
         if (!TERM_MAP.has(k)) unlabelled.add(k);
-        return `${k}=${fmtRaw(b[k])}`;
+        return `${k}=${typeof b[k] === 'number' ? gf('%.3f', Number(b[k])) : fmtRaw(b[k])}`;
       });
       if (raw.length === 0) raw.push(String(c.description ?? ''));
       const chk = a.ledger && a.sumOk.get(i) !== true ? '  ✗ terms do not sum to score' : '';
-      const line = `  ${i === a.chosen ? '*' : '-'} score=${scoreOf(c).toFixed(3)}${chk}  ${raw.join(', ')}`;
+      const line = `  ${i === a.chosen ? '*' : '-'} score=${gf('%.3f', scoreOf(c))}${chk}  ${raw.join(', ')}`;
       o.line(span(HEX_FAINT, esc(line)), line);
     }
     const ctx = (rec.context ?? {}) as Dict;

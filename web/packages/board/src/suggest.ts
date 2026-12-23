@@ -8,7 +8,7 @@
 // execution path (route the action, stage + confirm the plan; a paused Advance stages once the move
 // begins, on the driver's unit_move_begun listener: observeHumanAction).
 import type { EngineContext } from '@w40k/engine/core';
-import { aiDataFrom, aiRng, configLayers, createAiMemory, loadConfigOverrides } from '@w40k/ai';
+import { aiDataFrom, configLayers, createAiMemory, loadConfigOverrides } from '@w40k/ai';
 import type { AiData } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
 import { acceptDriverFor, acceptSuggestion as aiAccept, canAcceptSuggestion as aiCanAccept, requestDriverSuggestion } from '@w40k/ai/suggest';
@@ -41,8 +41,6 @@ export type SessionDispatch = (action: Dict) => Dict;
 export function suggestionDriver(ctx: EngineContext, state: Dict, data: AiData, dispatch: SessionDispatch): AiDriver {
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
-  // the live AI generator as Godot's randomize() leaves it (unseeded): a preview then seeds from the board (withSuggestRng)
-  aiRng(mem, () => BigInt(Date.now()));
   const t = ctx.data as Dict;
   return new AiDriver({ engine: ctx, state: state as never, mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, loadout: t.loadout, isAi: () => false, installDecider: false, dispatch: (a) => dispatch(a as Dict) as never });
 }
