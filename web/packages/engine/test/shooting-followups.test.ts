@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { cloneValue } from '../src/core/diff.ts';
 import type { Change } from '../src/core/diff.ts';
 import { Tx } from '../src/core/tx.ts';
+import { shootingPhase } from '../src/phases/shooting/index.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { registerCodexModules } from '../src/codex/register.ts';
 import { loadSave } from '../src/state/serializer.ts';
@@ -63,7 +64,7 @@ test('Shooting window follow-ups match Godot (reactive normal / surge moves, for
   const g = golden as Obj;
   const seed = Number(g.header.test_seed);
   const codex = registerCodexModules();
-  const tally: Obj = { cases: 0, moved: 0, stayed: 0, paused: 0, shots: 0, steps: 0, refused: 0, confirmed: 0, skipped: 0, rerolled: 0 };
+  const tally: Obj = { outOfTurn: 0, cases: 0, moved: 0, stayed: 0, paused: 0, shots: 0, steps: 0, refused: 0, confirmed: 0, skipped: 0, rerolled: 0 };
   for (const b of g.boards as Obj[]) {
     const r = loadSave(readFileSync(new URL(`tests/saves/${b.save}`, REPO_40K)), { codec: nodeGzipCodec }) as Obj;
     assert.ok(r.ok, b.save);
@@ -85,6 +86,11 @@ test('Shooting window follow-ups match Godot (reactive normal / surge moves, for
       same(sp.L.dice_log, c.dice_log, `${label}: dice log`);
       same(w.run.syncDiffs, c.sync_diffs, `${label}: window answer diffs`);
       same(members(), c.members, `${label}: phase members`);
+      // the PhaseHandler hooks (ShootingPhase.get_pending_stratagem_window_decider :5492, BasePhase.allows_cross_turn_action)
+      // (between dispatches: the members written back to phase_state.shooting, as the pipeline does at a dispatch's end)
+      const decider = (): Obj => (sp.flush(), { decider: shootingPhase.pendingStratagemWindowDecider(ctx, s as never), cross_turn: [1, 2].map((p) => shootingPhase.allowsCrossTurnAction(ctx, s as never, { type: 'ORK11E_REACTIVE_MOVE_CONFIRM', player: p } as never)) });
+      same(decider(), c.decider, `${label}: pending-window decider`);
+      if (c.decider.decider > 0 && c.decider.decider !== Number(s.meta.active_player)) tally.outOfTurn += 1;
       same(sp.ork11eReactiveMoveInfo(), c.info, `${label}: move info`);
       same(unitsView(s), c.units, `${label}: units after`);
       tally.cases += 1;
@@ -115,6 +121,7 @@ test('Shooting window follow-ups match Godot (reactive normal / surge moves, for
         same(res.ork11e_reactive_move_ended ?? {}, st.ended, `${what}: ended`);
         same(res.ork11e_reactive_move ?? {}, st.info, `${what}: info`);
         same(members(), st.members, `${what}: members`);
+        same(decider(), st.decider, `${what}: pending-window decider`);
         if (res.success && a.type === 'ORK11E_REACTIVE_MOVE_CONFIRM') tally.confirmed += 1;
         if (res.success && a.type === 'ORK11E_REACTIVE_MOVE_SKIP') tally.skipped += 1;
         if (res.success && a.type === 'ORK11E_REACTIVE_MOVE_REROLL') tally.rerolled += 1;
@@ -122,5 +129,5 @@ test('Shooting window follow-ups match Godot (reactive normal / surge moves, for
     }
   }
   console.log(`shooting follow-ups: ${JSON.stringify(tally)}`);
-  assert.ok(tally.moved > 0 && tally.stayed > 0 && tally.paused > 0 && tally.shots > 0 && tally.confirmed > 0 && tally.skipped > 0 && tally.rerolled > 0 && tally.refused > 0, 'every path reached');
+  assert.ok(tally.moved > 0 && tally.stayed > 0 && tally.paused > 0 && tally.shots > 0 && tally.confirmed > 0 && tally.skipped > 0 && tally.rerolled > 0 && tally.refused > 0 && tally.outOfTurn > 0, 'every path reached (a reactive move decided out of turn included)');
 });

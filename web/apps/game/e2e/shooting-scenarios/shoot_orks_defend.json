@@ -1,0 +1,48 @@
+{
+  "id": "shoot_orks_defend",
+  "description": "Player-side shooting e2e: the Orks' defensive cards while the Custodes shoot them (GROT SHIELDS, HULKING BRUTES, SPEEDIEST FREEKS, GUN-CRAZY SHOW-OFFS, GOADED INTO ACTION, FLYIN' HEADBUTT, ...), hot-seat.",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachments": {
+      "2": [
+        "War Horde",
+        "Madcap Meks",
+        "Runt Swarm",
+        "Wreckas",
+        "Bully Boyz",
+        "Da Big Hunt",
+        "Dread Mob",
+        "Shoota Boyz",
+        "Flyboyz",
+        "Kult of Speed",
+        "Blitz Brigade",
+        "Green Tide",
+        "Taktikal Brigade"
+      ],
+      "1": [
+        "Null Maiden Vigil",
+        "Auric Champions",
+        "Lions of the Emperor",
+        "Might of the Moritoi",
+        "Shadowkeepers",
+        "Guardians of the Throne",
+        "Honoured Companions",
+        "Solar Watch",
+        "Emperor’s Chosen",
+        "Emissaries Imperatus",
+        "Aquilan Shield",
+        "Grav-Assault Force",
+        "Dread Host"
+      ]
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    }
+  },
+  "steps": []
+}

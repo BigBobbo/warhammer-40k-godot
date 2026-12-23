@@ -11,6 +11,7 @@
 // U1: Godot's unseeded randi_range fallback is not reproduced).
 
 import type { Change } from '../../../core/diff.ts';
+import { gameLog } from '../../../core/game-log.ts';
 import { roundi } from '../../../compat/math.ts';
 import { str as gdStrOf } from '../../../compat/format.ts';
 import { stateTerrainPieces } from '../../../missions/util.ts';
@@ -74,9 +75,18 @@ export function currentPhase(s: Dict): number {
   return gint(dictOr(s?.meta).phase, -1);
 }
 
-/** CustodesCommon.log_info (print + DebugLogger.info) and _log's GameEventLog line (UI: logged only). */
+/** CustodesCommon.log_info (print + DebugLogger.info). */
 export function logInfo(env: HookEnv, msg: string): void {
   env.ctx.logger.info(msg);
+}
+
+/**
+ * CustodesCodex*._log(player, msg): Common.log_info(line) + Common.game_log(player, msg)
+ * (GameEventLog.add_player_entry). One logger line, the module's `line` (debug log unchanged),
+ * plus a game_log event for the run in progress (core gameLog).
+ */
+export function logPlayerEntry(env: HookEnv, player: number, line: string, msg: string): void {
+  gameLog(env.ctx, player, msg, line);
 }
 
 export function logError(env: HookEnv, msg: string): void {

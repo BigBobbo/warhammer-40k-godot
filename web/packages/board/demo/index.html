@@ -64,13 +64,26 @@
   #dice { margin-top: 8px; } #dice .roll { margin: 4px 0; padding: 4px 6px; background: #2c3038; border-radius: 4px; }
   #dice .rt { font-size: 12px; color: #ddd; } #dice table { font-size: 12px; border-collapse: collapse; } #dice td { padding: 1px 6px; vertical-align: top; }
   .die { display: inline-block; min-width: 16px; margin: 1px; padding: 0 3px; background: #eee; color: #111; border-radius: 3px; text-align: center; font-weight: 700; }
-  .die.failed { background: #e05252; color: #fff; border: 0; cursor: pointer; font: inherit; font-weight: 700; } .die.passed { background: #5bbf6a; color: #fff; } .die.rerolled { outline: 2px solid #ffd400; }
   #shoot-stage { border: 2px solid #c9a227; border-radius: 6px; padding: 6px; margin: 6px 0; background: rgba(201, 162, 39, 0.14); }
   #shoot-stage-status { margin: 4px 0; font-weight: 600; }
   #shoot-stage button.die { min-width: 30px; min-height: 30px; font-size: 15px; }
   #shoot-stage button.die.pass { background: #cdeccd; } #shoot-stage button.die.fail { background: #f6c9c4; }
   #shoot-stage button.die.rerolled { outline: 2px solid #80d9ff; }
   #shoot-stage-continue { font-weight: 700; }
+  #AttackAssignmentDialog { border: 2px solid #c9a227; border-radius: 6px; padding: 6px; margin: 6px 0; background: rgba(201, 162, 39, 0.10); }
+  #AttackAssignmentDialog .aad-title { font-size: 1.05em; margin-bottom: 4px; }
+  #AttackAssignmentDialog .aad-warn { color: #e8b26a; }
+  #AttackAssignmentDialog .aad-group { border: 1px solid rgba(255,255,255,0.18); border-radius: 4px; padding: 4px; margin: 4px 0; opacity: 0.8; }
+  #AttackAssignmentDialog .aad-group.focused { opacity: 1; border-color: #c9a227; }
+  #AttackAssignmentDialog .aad-list button { display: block; width: 100%; text-align: left; margin: 2px 0; }
+  #AttackAssignmentDialog .aad-count { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; }
+  #AttackAssignmentDialog .aad-buttons button { margin: 3px 2px; }
+  #AttackAssignmentDialog .aad-fight { font-weight: 700; }
+  #AttackAssignmentDialog .aad-order-row { margin: 2px 0; }
+  #AttackAssignmentDialog .aad-flat { background: none; border: none; color: inherit; text-decoration: underline; }
+  #AttackAssignmentDialog table.aad-bd { border-collapse: collapse; font-size: 0.9em; }
+  #AttackAssignmentDialog table.aad-bd td, #AttackAssignmentDialog table.aad-bd th { padding: 1px 5px; border-bottom: 1px solid rgba(255,255,255,0.12); text-align: left; }
+  .die.failed { background: #e05252; color: #fff; border: 0; cursor: pointer; font: inherit; font-weight: 700; } .die.passed { background: #5bbf6a; color: #fff; } .die.rerolled { outline: 2px solid #ffd400; }
   #phase-actions, #actions, #shoot-targets, #charge-targets, #fight-targets { margin: 6px 0; }
 </style>
 </head>
