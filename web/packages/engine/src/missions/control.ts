@@ -21,7 +21,6 @@
 // (MissionManager.gd:311-392; port-inventory §6 N20), visual refresh, logging.
 
 import type { Change } from '../core/diff.ts';
-import { withEpochCaches } from '../core/epoch.ts';
 import type { EngineEvent } from '../engine/events.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { dictOf, gdIntOf, get, gdStr, hasAliveModel, stateTerrainPieces } from './util.ts';
@@ -194,10 +193,6 @@ export interface CheckResult {
  * objectives on the board it first sets them up (MissionManager.gd:418-422).
  */
 export function checkAllObjectives(state: Dict, ctx: MissionCtx, opts: CheckOptions = {}): CheckResult {
-  return withEpochCaches(state, () => checkAllObjectivesRun(state, ctx, opts));
-}
-
-function checkAllObjectivesRun(state: Dict, ctx: MissionCtx, opts: CheckOptions): CheckResult {
   const phaseEnd = opts.phaseEnd ?? true;
   const features = opts.features ?? stateTerrainPieces(state);
   const work = newControlWork(state);
