@@ -1,0 +1,1212 @@
+// The 11e FIGHT phase in the game app, end to end, as a player plays it (Playwright, Chromium desktop
+// and iPhone 13): hot-seat Orks vs Adeptus Custodes games resumed from the main menu, then every step
+// clicked / tapped on the board (@w40k/board BoardUI) and the @w40k/ui-kit prompt panels:
+//   fight order (SELECT_FIGHTER by tapping a unit + its button), Fights First, Counter-Offensive,
+//   the 11e Pile In step (a pile-in drag + Confirm move), the attack dialog (weapon -> target,
+//   Confirm), Roll dice / wounds / saves, Epic Challenge, the Consolidate step, Deadly Demise, and
+//   every Orks / Custodes fight-phase stratagem and windowed ability the engine was proved on against
+//   Godot (offer visible -> used from its prompt, a variant / secondary choice from the prompt ->
+//   the effect: CP spent, flag, dice). Each step's effect is screenshotted (deviceScaleFactor 2) into
+//   web/test-results/game-fight/<device>/NN-<step>.png and checked against the engine state (the room's
+//   recorded action, CP, flags) as a secondary check.
+//
+// SET-UP (data only, not under test): each case's board is the Godot oracle's
+// (export_fight_{orks,custodes}_goldens.gd / test/fight-{orks,custodes}-godot-goldens.test.ts): its
+// fixture save (40k/tests/saves), stratagem usage reset, 6 CP each, the COMMAND entry, then the case's
+// prep (detachment, unit placement in engagement, flags, wounds, keywords, abilities, enhancements, CP)
+// written as one room system result, then the FIGHT entry (a room system result, as the game-test
+// host's transition_to_phase). That room is built in Node with @w40k/net's Room + KvRoomStore (the
+// app's own hot-seat room settings and engine context), stored in the page's localStorage with its
+// lobby record, and the player opens it from the main menu's Resume list (a real click). Every player
+// action after that is a real click / tap (touch events on the phone). The few cases with no golden
+// (Deadly Demise, the Sweeping Advance escape) use the same prep format, stated in their spec.
+//
+// A step the player cannot do through the UI is logged BLOCKED (reason + owner) and, only so the run
+// can go on, answered by the harness outside the UI (logged as a BYPASS, never counted as a pass):
+// today the defender's saves in hot-seat (the 'saves' room decision has no prompt and the board offers
+// APPLY_MELEE_SAVES only to the active player: board flows.ts seatActions).
+//
+//   node apps/game/e2e/fight.ts [--device desktop|phone] [--only <id,id>] [--list]   (from web/; SKIP_BUILD=1 reuses the build)
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks, golden JSON and in-page state are untyped JSON */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { loadSave, Phase } from '@w40k/engine/state';
+import { nodeGzipCodec } from '@w40k/engine/state/node';
+import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
+import { SeedSource } from '@w40k/engine/rng';
+import { applyStateChanges, bumpStateEpoch } from '@w40k/engine/core';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { KvRoomStore, Room } from '@w40k/net';
+import { applyRoomSystemWrites, transitionRoomToPhase } from '@w40k/game-test/room-host';
+import { saveGame } from '../src/core/lobby.ts';
+
+type Page = any;
+type Obj = { [k: string]: any };
+const here = fileURLToPath(new URL('.', import.meta.url));
+const app = resolve(here, '..');
+const web = resolve(app, '../..');
+const repo = resolve(web, '..');
+const OUT = join(web, 'test-results', 'game-fight');
+const arg = (name: string, def: string): string => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
+};
+const t0 = Date.now();
+const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
+const VERBOSE = process.env.VERBOSE === '1';
+
+// ═══ data-only preparation (Node): the oracle's per-case prep, as a resumable hot-seat Room ═══
+type Fam = 'orks' | 'custodes';
+const PX = 40.0;
+const GOLDENS: { [fam: string]: Obj } = {};
+function golden(fam: Fam): Obj {
+  GOLDENS[fam] ??= JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(web, `packages/engine/test/fixtures/godot-fight-${fam}-goldens.json.gz`)))));
+  return GOLDENS[fam];
+}
+let DATA: Obj | null = null;
+function data(): Obj {
+  DATA ??= { ...nodeEngineData(), armyTables: JSON.parse(readFileSync(join(web, 'packages/engine/src/data/generated/army-40kdc.json'), 'utf8')) };
+  return DATA;
+}
+/** The app's hot-seat engine context (apps/game/src/ui/play.ts contextFor). */
+const ctxFor = (st: Obj, seed: number): any => createEngineContext(data() as never, { initialState: st as never }, { seeds: new SeedSource({ testModeSeed: BigInt(seed), counter: 0 }), seats: { isAi: () => false, networked: false } } as never);
+
+function placeModels(s: Obj, uid: string, spec: Obj, fromAware: boolean): void {
+  const models: Obj[] = s.units[uid].models ?? [];
+  const from = fromAware ? Number(spec.from ?? 0) : 0;
+  const n = spec.n ?? models.length;
+  for (let i = from; i < models.length; i++) {
+    const k = i - from;
+    if (k < n) models[i].position = { x: (Number(spec.x) + k * Number(spec.dx ?? 1.0)) * PX, y: (Number(spec.y) + k * Number(spec.dy ?? 0.0)) * PX };
+  }
+}
+
+/** export_fight_{orks,custodes}_goldens.gd _apply_prep: the same data-only writes, in the same order. */
+function applyPrep(ctx: any, s: Obj, prep: Obj, fam: Fam): void {
+  if (fam === 'custodes' && prep.active_player !== undefined) s.meta.active_player = Number(prep.active_player);
+  for (const [p, det] of Object.entries<string>(prep.detachments ?? {})) {
+    s.factions[p].detachment = det;
+    applyStateChanges(s, loadAllFactionStratagemsDiffs(ctx, s as never));
+  }
+  if (fam === 'custodes') for (const [p, cp] of Object.entries<number>(prep.cp ?? {})) s.players[p].cp = cp;
+  for (const [uid, spec] of Object.entries<Obj>(prep.place ?? {})) placeModels(s, uid, spec, fam === 'orks');
+  for (const [uid, spec] of Object.entries<Obj>(prep.place2 ?? {})) placeModels(s, uid, spec, true);
+  for (const [uid, pl] of Object.entries<number[][]>(prep.positions ?? {})) {
+    const models: Obj[] = s.units[uid].models ?? [];
+    for (let i = 0; i < Math.min(pl.length, models.length); i++) models[i].position = { x: Number(pl[i][0]) * PX, y: Number(pl[i][1]) * PX };
+  }
+  for (const [uid, f] of Object.entries<Obj>(prep.flags ?? {})) s.units[uid].flags = Object.assign(s.units[uid].flags ?? {}, structuredClone(f));
+  for (const [uid, n] of Object.entries<number>(prep.alive ?? {})) (s.units[uid].models as Obj[]).forEach((m, i) => { if (i >= n) { m.alive = false; m.current_wounds = 0; } });
+  for (const [uid, w] of Object.entries<number>(prep.wounds ?? {})) for (const m of s.units[uid].models as Obj[]) if (m.alive !== false) m.current_wounds = w;
+  for (const [uid, kws] of Object.entries<string[]>(prep.keywords ?? {})) {
+    const kl: string[] = s.units[uid].meta.keywords ?? [];
+    for (const k of kws) if (!kl.includes(k)) kl.push(k);
+    s.units[uid].meta.keywords = kl;
+  }
+  for (const [uid, names] of Object.entries<string[]>(prep.abilities ?? {})) s.units[uid].meta.abilities = [...(s.units[uid].meta.abilities ?? []), ...names.map((name) => ({ name, type: 'Datasheet', description: '' }))];
+  for (const [uid, names] of Object.entries<string[]>(prep.enhancements ?? {})) s.units[uid].meta.enhancements = [...(s.units[uid].meta.enhancements ?? []), ...names];
+  for (const [uid, ws] of Object.entries<Obj[]>(prep.weapons_add ?? {})) s.units[uid].meta.weapons = [...(s.units[uid].meta.weapons ?? []), ...structuredClone(ws)];
+  if (fam === 'orks') for (const [p, cp] of Object.entries<number>(prep.cp ?? {})) s.players[p].cp = cp;
+  if (fam === 'orks' && prep.active_player !== undefined) s.meta.active_player = Number(prep.active_player);
+  bumpStateEpoch(s as never);
+}
+
+interface Prepped { roomId: string; entries: Array<[string, string]>; label: string }
+
+/** A case's game (fixture, usage reset, 6 CP each, COMMAND entry, its prep, the FIGHT entry) as a stored hot-seat room. */
+function prepRoom(spec: Spec): Prepped {
+  const g = spec.golden ? (golden(spec.fam).cases as Obj[]).find((x) => x.name === spec.golden) : null;
+  if (spec.golden && !g) throw new Error(`no ${spec.fam} golden case ${spec.golden}`);
+  const fixture = spec.fixture ?? String(g!.fixture);
+  const seed = spec.seed ?? Number(g!.test_seed);
+  const prep = { ...(g?.prep ?? {}), ...(spec.prep ?? {}) };
+  const loaded = loadSave(readFileSync(join(repo, `40k/tests/saves/${fixture}.w40ksave`)), { codec: nodeGzipCodec }) as any;
+  if (!loaded.ok) throw new Error(`fixture ${fixture}: ${loaded.error}`);
+  const st = loaded.state as Obj;
+  st.stratagem_manager = { ...(st.stratagem_manager ?? {}), usage_history: { '1': [], '2': [] }, active_effects: [] };
+  st.players['1'].cp = 6;
+  st.players['2'].cp = 6;
+  st.meta.phase = Phase.COMMAND;
+  const mem = new Map<string, string>();
+  const kv = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  const roomId = `fe2e-${spec.id}-${Date.now().toString(36)}`;
+  const label = `fight e2e · ${spec.id}`;
+  const cfg = { mode: 'hotseat', label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+  const loadout = data().loadout;
+  const room = Room.create({ room: roomId, ctx: ctxFor(st, seed), state: st as never, tokens: { '1': 'local-1', '2': 'local-2' }, store: new KvRoomStore(kv), config: cfg, localEffect: (s: any) => void stampTokenLoadouts(s, loadout), rngSeeds: 'none', shareRng: true, snapshotEvery: 25, keepResults: 400 } as never);
+  const started = room.start();
+  if (!started.ok) throw new Error(`START_GAME: ${JSON.stringify(started)}`);
+  // the prep as one system result: computed on a copy, written as whole-subtree sets
+  const after = structuredClone(room.state) as Obj;
+  applyPrep(ctxFor(after, seed), after, prep, spec.fam);
+  const before = room.state as Obj;
+  const changes: Array<{ op: string; path: string; value: unknown }> = [];
+  for (const k of Object.keys(after)) {
+    if (JSON.stringify(after[k]) === JSON.stringify(before[k])) continue;
+    if (after[k] && typeof after[k] === 'object' && !Array.isArray(after[k]) && ['units', 'players', 'factions', 'meta'].includes(k)) {
+      for (const k2 of Object.keys(after[k])) if (JSON.stringify(after[k][k2]) !== JSON.stringify(before[k]?.[k2])) changes.push({ op: 'set', path: `${k}.${k2}`, value: after[k][k2] });
+    } else changes.push({ op: 'set', path: k, value: after[k] });
+  }
+  applyRoomSystemWrites(room as never, `fight-e2e prep ${spec.id}`, changes as never);
+  transitionRoomToPhase(room as never, Phase.FIGHT);
+  saveGame(kv, { roomId, role: 'host', seat: 1, token: 'local-1', code: '', label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: room.currentSeq });
+  return { roomId, entries: [...mem.entries()], label };
+}
+
+// ═══ the cases ═══
+/** What a case uses through the UI and how its effect is checked. */
+interface Use {
+  /** USE_WINDOW_STRATAGEM (a window prompt), USE_STRATAGEM (the Stratagems panel), USE_COUNTER_OFFENSIVE / USE_EPIC_CHALLENGE (their prompts). */
+  type: 'window' | 'panel' | 'counter' | 'epic';
+  sid?: string;
+  window?: string;
+  target?: string;
+  /** context.variant_id / secondary_id the prompt's choice must send. */
+  variant?: string;
+  secondary?: string;
+}
+interface Spec {
+  id: string;
+  row: string;
+  fam: Fam;
+  golden?: string;
+  fixture?: string;
+  seed?: number;
+  prep?: Obj;
+  setupNote?: string;
+  use?: Use;
+  /** The effect check after the use (the room's state). */
+  effect?: (st: Obj, use: Obj) => [boolean, string];
+  /** Keep playing after the use until the next attack / save dice are rolled (the effect screenshot). */
+  dice?: 'attack' | 'save' | 'none';
+  /** Flows: the core steps (pile-in / consolidation drags, selection, dialog, dice), Deadly Demise, the escape moves. */
+  flow?: 'core' | 'deadly_demise' | 'sweeping';
+  /** Godot ran the use after a refused choice-less try: the choice (variant / secondary) is required. */
+  needsChoice?: boolean;
+  /** Any target of the offer will do (reactive cards: whichever unit the enemy attacks). */
+  anyTarget?: boolean;
+}
+
+function goldenUse(fam: Fam, name: string): Use {
+  const c = (golden(fam).cases as Obj[]).find((x) => x.name === name)!;
+  const st = (c.steps as Obj[]).find((s) => /^USE_/.test(String(s.action.type)) && s.success);
+  if (!st) throw new Error(`${name}: no successful USE in the golden`);
+  const a = st.action;
+  const type = a.type === 'USE_WINDOW_STRATAGEM' ? 'window' : a.type === 'USE_STRATAGEM' ? 'panel' : a.type === 'USE_COUNTER_OFFENSIVE' ? 'counter' : 'epic';
+  return { type, sid: a.stratagem_id, window: a.window_id, target: a.target_unit_id ?? a.unit_id, variant: a.context?.variant_id, secondary: a.context?.secondary_id };
+}
+type Eff = (st: Obj, u: Obj) => [boolean, string];
+const flag = (uid: string, f: string, v?: unknown): Eff => (st) => {
+  const got = st.units?.[uid]?.flags?.[f];
+  const ok = v === undefined ? got !== undefined && got !== false && got !== null : JSON.stringify(got) === JSON.stringify(v);
+  return [ok, `${uid}.flags.${f} = ${JSON.stringify(got)}`];
+};
+const anyFlag = (uid: string, re: RegExp): Eff => (st) => {
+  const ks = Object.keys(st.units?.[uid]?.flags ?? {}).filter((k) => re.test(k));
+  return [ks.length > 0, `${uid} flags ${ks.map((k) => `${k}=${JSON.stringify(st.units[uid].flags[k])}`).join(', ') || `none matching ${re}`}`];
+};
+const tFlag = (re: RegExp): Eff => (st, u) => anyFlag(String(u.target_unit_id ?? u.unit_id), re)(st, u);
+const effectActive = (re: RegExp): Eff => (st) => {
+  const e = ((st.stratagem_manager?.active_effects ?? []) as Obj[]).filter((x) => re.test(JSON.stringify(x)));
+  return [e.length > 0, `active_effects ${e.map((x) => JSON.stringify(x).slice(0, 120)).join(' | ') || `none matching ${re}`}`];
+};
+const either = (...fs: Eff[]): Eff => (st, u) => {
+  const r = fs.map((f) => f(st, u));
+  return [r.some((x) => x[0]), r.map((x) => x[1]).join(' ; ')];
+};
+const moved = (uid: string): Eff => (st) => {
+  const u = st.units?.[uid];
+  return [Number(u?.status) !== 2 || Object.keys(u?.flags ?? {}).some((k) => /reserve/.test(k)), `${uid} status ${u?.status} flags ${Object.keys(u?.flags ?? {}).filter((k) => /reserve|ab_|reposition/.test(k)).join(',') || '-'}`];
+};
+
+function specs(): Spec[] {
+  const O = (id: string, row: string, g: string, effect?: Eff, extra: Partial<Spec> = {}): Spec => ({ id, row, fam: 'orks', golden: g, use: goldenUse('orks', g), effect, dice: 'attack', ...extra });
+  const C = (id: string, row: string, g: string, effect?: Eff, extra: Partial<Spec> = {}): Spec => ({ id, row, fam: 'custodes', golden: g, use: goldenUse('custodes', g), effect, dice: 'attack', ...extra });
+  return [
+    // ── core flows ──
+    { id: 'core', row: 'Core fight', fam: 'orks', golden: 'mow_em_down', flow: 'core', setupNote: "mow_em_down's prep: the Battlewagon charged (Fights First), Custodian Guard Gamma placed in engagement" },
+    O('counter-offensive', 'COUNTER-OFFENSIVE (Orks)', 'counter_offensive', undefined, { dice: 'attack' }),
+    O('epic-challenge', 'EPIC CHALLENGE (precision)', 'epic_challenge', either(effectActive(/precision/i), tFlag(/precision/))),
+    // ── Orks stratagems ──
+    O('hit-em-harder', "HIT 'EM HARDER", 'hit_em_harder', flag('U_BOYZ_B', 'effect_lethal_hits_melee')),
+    O('mow-em-down', "MOW 'EM DOWN", 'mow_em_down', flag('U_BATTLEWAGON_A', 'ork11e_mow_em_down')),
+    O('unbridled-carnage', 'UNBRIDLED CARNAGE', 'unbridled_carnage', flag('U_BOYZ_B', 'ork11e_plus_attacks_melee')),
+    O('armed-to-da-teef', 'ARMED TO DA TEEF (plain: re-roll 1s)', 'armed_to_da_teef', flag('U_MEGANOBZ_A', 'effect_reroll_hits', 'ones')),
+    O('armed-to-da-teef-variant', 'ARMED TO DA TEEF + variant (Waaagh!: re-roll non-crits)', 'armed_to_da_teef_riled_non_crit', flag('U_MEGANOBZ_A', 'effect_reroll_hits', 'non_crit')),
+    { id: 'orks-is-never-beaten', row: 'ORKS IS NEVER BEATEN', fam: 'orks', golden: 'oinb_declined', use: { type: 'window', sid: 'faction_ork_war_horde_orks_is_never_beaten', window: 'enemy_targets_unit_fight', target: 'U_MEGANOBZ_A' }, anyTarget: true, effect: either(tFlag(/never|fod|fight_on_death|oinb/), effectActive(/never_beaten/)), dice: 'save' },
+    { id: 'too-arrogant-to-die', row: 'TOO ARROGANT TO DIE', fam: 'orks', golden: 'armed_to_da_teef', use: { type: 'window', sid: 'faction_ork_bully_boyz_too_arrogant_to_die', window: 'enemy_targets_unit_fight', target: 'U_MEGANOBZ_A' }, anyTarget: true, effect: either(tFlag(/arrogant|fnp|feel_no_pain/), effectActive(/too_arrogant/)), dice: 'save' },
+    O('crazed-rampage', 'CRAZED RAMPAGE', 'crazed_rampage', either(flag('U_DEFF_DREAD_A', 'ork11e_fod_pending'), anyFlag('U_DEFF_DREAD_A', /crazed|fod/)), { dice: 'save' }),
+    O('keep-it-runnin', "KEEP IT RUNNIN' (+ transport choice)", 'keep_it_runnin', (st) => [st.units?.U_BOYZ_B?.embarked_in != null, `U_BOYZ_B.embarked_in = ${JSON.stringify(st.units?.U_BOYZ_B?.embarked_in)}`], { dice: 'none', needsChoice: true }),
+    O('instinctive-hunters', 'INSTINCTIVE HUNTERS', 'instinctive_hunters', flag('U_BEAST_SNAGGA_BOYZ_A', 'repositioned_to_reserves'), { dice: 'none' }),
+    // ── Orks fight-phase windowed abilities ──
+    { ...O('rokkit-charge', 'Rokkit Charge (ability)', 'ab_fight_rokkit_charge_warpath', flag('U_STORMBOYZ_A', 'ork11e_ab_rokkit_charge')), use: { type: 'window', sid: 'ork11e_ab_rokkit_charge', window: 'unit_selected_to_fight', target: 'U_STORMBOYZ_A' } },
+    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/)),
+    { ...O('kunnin-infiltrator', "Kunnin' Infiltrator (ability)", 'ab_fight_end_all', moved('U_BOSS_SNIKROT_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_kunnin_infiltrator', window: 'fight_phase_end', target: 'U_BOSS_SNIKROT_A' } },
+    { ...O('aerial-manoover', 'Aerial Manoover (ability)', 'ab_fight_end_all', moved('U_DEFFKOPTAS_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_aerial_manoover', window: 'fight_phase_end', target: 'U_DEFFKOPTAS_A' } },
+    { ...O('burna-bomb', 'Burna Bomb (ability, + target choice)', 'ab_fight_end_all', undefined, { dice: 'none', needsChoice: true }), use: { type: 'window', sid: 'ork11e_ab_burna_bomb', window: 'fight_phase_end', target: 'U_BURNA_BOMMER_A', secondary: 'U_CUSTODIAN_GUARD_B' } },
+    { ...O('boom-bomb', 'Boom Bomb (ability, + target choice)', 'ab_fight_end_all', undefined, { dice: 'none', needsChoice: true }), use: { type: 'window', sid: 'ork11e_ab_boom_bomb', window: 'fight_phase_end', target: 'U_BLITZA_BOMMER_A', secondary: 'U_CUSTODIAN_GUARD_B' } },
+    // ── Custodes stratagems ──
+    C('anathema-blademastery', 'ANATHEMA BLADEMASTERY (+ variant: sustained hits)', 'blademastery_sustained', tFlag(/sustained|blademastery/), { needsChoice: true }),
+    C('duty-unto-death', 'DUTY UNTO DEATH', 'duty_unto_death', tFlag(/duty|fod|fight_on_death/), { dice: 'save' }),
+    C('grim-responsibility', 'GRIM RESPONSIBILITY', 'grim_responsibility', tFlag(/grim|effect_/)),
+    C('shield-of-honour', 'SHIELD OF HONOUR', 'shield_of_honour', tFlag(/shield|effect_/), { dice: 'none' }),
+    C('avenge-the-fallen', 'AVENGE THE FALLEN', 'avenge_the_fallen', tFlag(/avenge|effect_/)),
+    C('emperors-domain', "EMPEROR'S DOMAIN (consolidate step)", 'emperors_domain', tFlag(/domain|consolid/), { dice: 'none' }),
+    C('bearers-of-his-light', 'BEARERS OF HIS LIGHT', 'bearers_of_his_light', tFlag(/bearers|effect_/)),
+    C('slayers-of-nightmares', 'SLAYERS OF NIGHTMARES', 'slayers_of_nightmares', tFlag(/slayers|effect_/)),
+    C('indomitable-guardians', 'INDOMITABLE GUARDIANS', 'indomitable_guardians', tFlag(/indomitable|fight|effect_/), { dice: 'none' }),
+    C('lightning-wrath', 'LIGHTNING WRATH (step-unit prompt)', 'lightning_wrath', tFlag(/lightning|wrath|effect_/), { dice: 'none' }),
+    C('honoured-interred', 'HONOURED INTERRED (Stratagems panel)', 'honoured_interred', tFlag(/honoured|interred|effect_/), { dice: 'none' }),
+    C('vigil-unending', 'VIGIL UNENDING (fight phase)', 'vigil_unending', tFlag(/vigil|effect_/), { dice: 'save' }),
+    C('in-auramite-clad', 'IN AURAMITE CLAD (fight phase)', 'in_auramite_clad_gott', tFlag(/auramite|effect_/), { dice: 'save' }),
+    C('superhuman-focus', 'SUPERHUMAN FOCUS (phase_end)', 'superhuman_focus_gott', tFlag(/superhuman|focus|effect_/), { dice: 'none' }),
+    C('katah', "Ka'tah stance (DACATARAI)", 'katah_dacatarai', tFlag(/^cus11e_katah_/)),
+    C('master-of-katahs', "Master of Ka'tahs (second stance, + choice)", 'katah_master_of_katahs', tFlag(/^cus11e_katah_/), { dice: 'none' }),
+    C('martial-mastery', 'Martial Mastery (+ variant: sustained)', 'martial_mastery_sustained', tFlag(/martial|sustained/), { needsChoice: true }),
+    C('counter-offensive-custodes', 'COUNTER-OFFENSIVE (Custodes)', 'counter_offensive'),
+    // ── Deadly Demise: the Battlewagon (DEADLY DEMISE D6) at 1 wound in engagement, the Custodes fight it ──
+    { id: 'deadly-demise', row: 'Deadly Demise (a destroyed Battlewagon rolls)', fam: 'orks', golden: 'mow_em_down', prep: { wounds: { U_BATTLEWAGON_A: 1 } }, setupNote: "mow_em_down's prep + the Battlewagon at 1 wound", flow: 'deadly_demise' },
+    // ── Sweeping Advance / Acrobatic Escape: the end-of-fight escape moves (the board e2e's cus11e_c7_fight set-up) ──
+    { id: 'sweeping-advance', row: 'SWEEPING ADVANCE / ACROBATIC ESCAPE prompt', fam: 'custodes', fixture: 'cus11e_c7_fight', seed: 1, prep: {}, setupNote: 'Godot save cus11e_c7_fight (no golden case): the fight played to its end', flow: 'sweeping' },
+  ];
+}
+
+if (process.argv.includes('--list')) {
+  for (const s of specs()) process.stdout.write(`${s.id.padEnd(28)} ${s.row}   [${s.golden ?? s.fixture}] ${JSON.stringify(s.use ?? s.flow)}\n`);
+  process.exit(0);
+}
+
+// ═══ browser ═══
+const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
+const outDir = join(web, '.build', 'game-e2e-fight');
+const configFile = join(app, 'vite.config.mjs');
+if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
+const srv = await preview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
+const base = srv.resolvedUrls.local[0].replace(/\/$/, '') + (srv.resolvedUrls.local[0].endsWith('/game/') ? '' : '/game');
+say(`app ${base}/`);
+const { chromium, devices } = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<any> }; devices: { [k: string]: any } };
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+
+interface Row { step: string; device: string; result: 'PASS' | 'FAIL' | 'BLOCKED'; detail: string; shots: string[]; owner?: string }
+const ROWS: Row[] = [];
+const BYPASSES: string[] = [];
+
+class Run {
+  page: Page;
+  dev: string;
+  touch = false;
+  cdp: any = null;
+  overrunDone = false;
+  ffDone = false;
+  console: string[] = [];
+  coveredClick = '';
+  coveredRows = new Set<string>();
+  n = 0;
+  errors: string[] = [];
+  constructor(page: Page, dev: string) {
+    this.page = page;
+    this.dev = dev;
+  }
+  async shot(name: string): Promise<string> {
+    const f = join(OUT, this.dev, `${String(++this.n).padStart(2, '0')}-${name}.png`);
+    await this.page.screenshot({ path: f });
+    return f;
+  }
+}
+
+async function resumeGame(page: Page, p: Prepped): Promise<void> {
+  await page.goto(`${base}/`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  await page.evaluate((entries: Array<[string, string]>) => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('w40k-net:') || k === 'w40k-game:online-games') localStorage.removeItem(k);
+    for (const [k, v] of entries) localStorage.setItem(k, v);
+  }, p.entries);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  await page.locator(`#resume button[data-resume="${p.roomId}"]`).click();
+  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await page.waitForTimeout(400);
+}
+
+/** The game as the screen's seat sees it (+ the room's own view, for the secondary checks). */
+async function snap(page: Page): Promise<Obj> {
+  return page.evaluate(() => {
+    const g = (window as any).__game;
+    const play = g?.play;
+    const ui = play?.mounted?.ui;
+    const st = ui?.session?.state ?? {};
+    const room = play?.local?.room;
+    const w = st?.phase_state?.base?._window_pending;
+    const vis = (el: Element): boolean => (el as HTMLElement).getClientRects().length > 0;
+    const pr = document.querySelector('.uk-hud-prompt .uk-prompt') as HTMLElement | null;
+    const F = st?.phase_state?.fight ?? {};
+    const seatM = /You: P(\d)/.exec(document.getElementById('turn-info')?.textContent ?? '');
+    return {
+      seat: seatM ? Number(seatM[1]) : 0,
+      waiting: room?.waitingOn?.() ?? 0,
+      handoff: !!document.querySelector('#handoff button'),
+      over: !!document.getElementById('game-over'),
+      phase: Number(st?.meta?.phase ?? -1),
+      open: (room?.openDecisions?.() ?? []).map((d: any) => ({ id: d.id, kind: d.kind, player: d.player, responses: d.responses })),
+      window: w && Object.keys(w).length ? { id: String(w.window_id), player: Number(w.player), offers: (w.offers ?? []).map((o: any) => ({ sid: String(o.stratagem_id), name: String(o.name ?? ''), targets: (o.targets ?? []).map((t: any) => String(t.unit_id ?? '')) })) } : null,
+      prompt: pr ? {
+        theirs: pr.classList.contains('uk-theirs'),
+        dialog: pr.getAttribute('data-uk-dialog') ?? '',
+        variant: pr.getAttribute('data-uk-variant') ?? '',
+        title: pr.querySelector('h3')?.textContent ?? '',
+        groups: [...pr.querySelectorAll('fieldset.uk-opt-group')].map((f) => ({ legend: f.querySelector('legend')?.textContent ?? '', buttons: [...f.querySelectorAll('button')].map((b) => (b.textContent ?? '').trim()) })),
+        buttons: [...pr.querySelectorAll('button')].filter(vis).map((b) => (b.textContent ?? '').trim()),
+        board: [...pr.querySelectorAll('[data-uk-board]')].map((b) => (b.textContent ?? '').trim()),
+        foot: (pr.querySelector('.uk-prompt-foot button')?.textContent ?? '').trim(),
+        assign: !!pr.querySelector('[data-uk-submit="assign"]'),
+        text: (pr.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      } : null,
+      phaseActions: [...document.querySelectorAll('#board-host #phase-actions button')].filter((b) => !(b as HTMLButtonElement).disabled).map((b) => (b as HTMLElement).dataset.actionType ?? ''),
+      avail: (ui?.available?.().actions ?? []).map((a: any) => ({ type: String(a.type), unit: String(a.unit_id ?? a.actor_unit_id ?? ''), player: a.player ?? null, d: String(a.description ?? '') })),
+      fight: { active: String(F.active_fighter_id ?? ''), pile: Number(F.pile_in_step_11e ?? 0), cons: Number(F.consolidation_step_11e ?? 0), fought: [...(F.units_that_fought ?? [])] },
+      lastSeq: room?.currentSeq ?? 0,
+    };
+  });
+}
+/** The room's recorded actions after seq `from` (the authoritative log). */
+const roomLog = (page: Page, from: number): Promise<Obj[]> => page.evaluate((f: number) => ((window as any).__game.play.local.room.log as any[]).filter((e) => e.seq > f).map((e) => ({ seq: e.seq, by: e.by, action: e.action })), from);
+const roomState = (page: Page): Promise<Obj> => page.evaluate(() => JSON.parse(JSON.stringify((window as any).__game.play.local.room.state)));
+
+/** A unit's model on the board in client px (+ an offset in inches; null: not on the board). */
+async function modelPoint(page: Page, unitId: string, k = 0, dxIn = 0, dyIn = 0): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(([u, i, dx, dy]: [string, number, number, number]) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const m = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position)[i];
+    if (!m) return null;
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    const q = new DOMPoint(m.position.x + dx * 40, m.position.y + dy * 40).matrixTransform(svg.getScreenCTM()!);
+    return { x: q.x, y: q.y };
+  }, [unitId, k, dxIn, dyIn]);
+}
+/** Scroll the board so the unit is in view (the board scrolls in its pane on the phone). */
+async function centerBoardOn(page: Page, unitId: string): Promise<void> {
+  await page.evaluate((u: string) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const m = (st.units[u]?.models ?? []).find((q: any) => q.alive !== false && q.position);
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    if (!m) return void svg.scrollIntoView({ block: 'center' });
+    const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+    let el: HTMLElement | null = svg.parentElement;
+    while (el && el !== document.body) {
+      const s = getComputedStyle(el);
+      if (/(auto|scroll)/.test(s.overflowY + s.overflowX) && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) break;
+      el = el.parentElement;
+    }
+    if (el && el !== document.body) {
+      const r = el.getBoundingClientRect();
+      el.scrollBy({ top: q.y - (r.top + r.height / 2), left: q.x - (r.left + r.width / 2) });
+    } else window.scrollBy(0, q.y - window.innerHeight / 2);
+  }, unitId);
+}
+/** The index (among the alive, placed models) of the unit's first model not covered by a panel; -1: all covered. */
+async function uncoveredModel(page: Page, unitId: string): Promise<number> {
+  await centerBoardOn(page, unitId);
+  return page.evaluate((u: string) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const ms = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position);
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    for (let i = 0; i < ms.length; i++) {
+      const q = new DOMPoint(ms[i].position.x, ms[i].position.y).matrixTransform(svg.getScreenCTM()!);
+      const hit = document.elementFromPoint(q.x, q.y);
+      if (hit && svg.contains(hit)) return i;
+    }
+    return -1;
+  }, unitId);
+}
+/** A real click (a tap on touch devices) on the unit's model. */
+async function tapUnit(r: Run, unitId: string, k = 0): Promise<void> {
+  await centerBoardOn(r.page, unitId);
+  // the first of the unit's models not covered by a panel (on the phone the prompt sits over the board's lower part)
+  const p = await r.page.evaluate(([u, k0]: [string, number]) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const ms = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position);
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    let first: { x: number; y: number } | null = null;
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[(i + k0) % ms.length];
+      const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+      first ??= { x: q.x, y: q.y };
+      const hit = document.elementFromPoint(q.x, q.y);
+      if (hit && svg.contains(hit)) return { x: q.x, y: q.y };
+    }
+    return first;
+  }, [unitId, k]);
+  if (!p) throw new Error(`tapUnit: ${unitId} has no model on the board`);
+  if (r.touch) await r.page.touchscreen.tap(p.x, p.y);
+  else await r.page.mouse.click(p.x, p.y);
+}
+/** A real drag: the mouse on desktop, touch points (CDP Input.dispatchTouchEvent) on the phone. */
+async function drag(r: Run, a: { x: number; y: number }, b: { x: number; y: number }): Promise<void> {
+  const steps = 8;
+  if (r.touch && r.cdp) {
+    await r.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+    for (let i = 1; i <= steps; i++) await r.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * i) / steps, y: a.y + ((b.y - a.y) * i) / steps }] });
+    await r.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    await r.page.mouse.move(a.x, a.y);
+    await r.page.mouse.down();
+    await r.page.mouse.move(b.x, b.y, { steps });
+    await r.page.mouse.up();
+  }
+  await r.page.waitForTimeout(250);
+}
+const prompt = (page: Page): any => page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)');
+async function clickPrompt(r: Run, text: string | RegExp): Promise<boolean> {
+  const b = prompt(r.page).locator('button', { hasText: text }).first();
+  if (!(await b.count())) return false;
+  await b.click();
+  await r.page.waitForTimeout(350);
+  return true;
+}
+async function clickFoot(r: Run): Promise<boolean> {
+  const b = prompt(r.page).locator('.uk-prompt-foot button').first();
+  if (!(await b.count())) return false;
+  await b.click();
+  await r.page.waitForTimeout(350);
+  return true;
+}
+/** A button of the board's Controls panel (#phase-actions; on the phone the panel is the HUD's Controls tab). */
+async function clickPhaseAction(r: Run, type: string): Promise<boolean> {
+  let b = r.page.locator(`#board-host #phase-actions button[data-action-type="${type}"]:not([disabled])`).first();
+  if (!(await b.count())) return false;
+  if (!(await b.isVisible())) {
+    const tab = r.page.locator('.uk-hud [data-uk-tab="controls"], .uk-hud button', { hasText: /^Controls$/ }).first();
+    if (await tab.count()) await tab.click().catch(() => undefined);
+    await r.page.waitForTimeout(200);
+    b = r.page.locator(`#board-host #phase-actions button[data-action-type="${type}"]:not([disabled])`).first();
+  }
+  await b.scrollIntoViewIfNeeded().catch(() => undefined);
+  try {
+    await b.click({ timeout: 4000 });
+  } catch (e) {
+    r.coveredClick = `${type}: ${String(e).split('\n').find((l) => /intercepts pointer events/.test(l))?.trim() ?? String(e).split('\n')[0]}`;
+    return false;
+  }
+  await r.page.waitForTimeout(350);
+  return true;
+}
+const unitName = (st: Obj, uid: string): string => String(st.units?.[uid]?.meta?.name ?? uid);
+const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A pile-in / consolidation through its prompt: "<kind>: <unit>" (a board move), a drag of the unit toward the
+ * nearest enemy (the draft validated live by the engine), then "Confirm move".
+ */
+async function boardMove(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string, label: string, objective = false): Promise<{ ok: boolean; detail: string; covered?: boolean }> {
+  const page = r.page;
+  const st0 = await roomState(page);
+  const name = unitName(st0, unitId);
+  const b = prompt(page).locator('[data-uk-board]', { hasText: new RegExp(`${esc(name)}${objective ? '.*onto' : '(?!.*onto)'}`, 'i') }).first();
+  if (!(await b.count())) return { ok: false, detail: `no "${kind}: ${name}${objective ? ' onto …' : ''}" button in the prompt` };
+  // the direction: toward the nearest enemy model (objective mode: the nearest objective marker)
+  const dir = await page.evaluate(([u, obj]: [string, boolean]) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const me = st.units[u];
+    const m = me.models.find((q: any) => q.alive !== false && q.position);
+    let best: any = null;
+    const consider = (x: number, y: number): void => { const d = Math.hypot(x - m.position.x, y - m.position.y); if (d > 1 && (!best || d < best.d)) best = { d, x: x - m.position.x, y: y - m.position.y }; };
+    if (obj) for (const o of st.board?.objectives ?? []) { if (o.position) consider(o.position.x, o.position.y); }
+    else for (const [id, o] of Object.entries<any>(st.units)) {
+      if (o.owner === me.owner || id === u) continue;
+      for (const q of o.models ?? []) if (q.alive !== false && q.position) consider(q.position.x, q.position.y);
+    }
+    if (!best) return { x: 0, y: 1, d: 0 };
+    return { x: best.x / best.d, y: best.y / best.d, d: best.d / 40 };
+  }, [unitId, objective]);
+  let detail = '';
+  await b.click();
+  await page.waitForTimeout(250);
+  const k = await uncoveredModel(page, unitId);
+  if (k < 0) return { ok: false, covered: true, detail: `every model of ${unitId} is under the prompt panel (no part of the unit can be dragged; the board does not scroll)` };
+  for (const inches of objective ? [Math.min(3, dir.d), 2, 1, 2.9, 0.5] : [0.5, 1, 1.5, 2.5, 0.25, -0.5]) {
+    await b.click();
+    await page.waitForTimeout(250);
+    await centerBoardOn(page, unitId);
+    const a = await modelPoint(page, unitId, k);
+    const z = await modelPoint(page, unitId, k, dir.x * inches, dir.y * inches);
+    if (!a || !z) return { ok: false, detail: `${unitId} not on the board` };
+    await drag(r, a, z);
+    const stEl = prompt(page).locator('[data-uk-board-status]');
+    const valid = await stEl.getAttribute('data-uk-valid').catch(() => '');
+    detail = `${inches.toFixed(2)}" toward the nearest ${objective ? 'objective' : 'enemy model'} (${dir.d.toFixed(2)}" away): ${valid === 'true' ? 'legal' : String(await stEl.textContent().catch(() => '')).slice(0, 140)}`;
+    if (valid === 'true') {
+      await r.shot(`${label}-drafted`);
+      const before = (await snap(page)).lastSeq;
+      await prompt(page).locator('[data-uk-submit="board"]').click();
+      await page.waitForTimeout(500);
+      const log = await roomLog(page, before);
+      const mv = log.find((e) => e.action.type === (kind === 'Pile in' ? 'PILE_IN' : 'CONSOLIDATE'));
+      return { ok: !!mv, detail: `${detail}; recorded ${mv ? `${mv.action.type} ${mv.action.unit_id} (${Object.keys(mv.action.movements ?? {}).length} models moved)` : `nothing (${log.map((e) => e.action.type).join(',')})`}` };
+    }
+  }
+  return { ok: false, detail: `no legal drag found (last: ${detail})` };
+}
+
+/** The board's own pile-in / consolidation drag (no prompt): tap the unit, drag it; the board dispatches on the drop. */
+async function boardDragMove(r: Run, unitId: string, type: 'PILE_IN' | 'CONSOLIDATE', label: string): Promise<{ ok: boolean; detail: string }> {
+  const page = r.page;
+  await tapUnit(r, unitId);
+  await page.waitForTimeout(250);
+  const dir = await page.evaluate((u: string) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const me = st.units[u];
+    const m = me.models.find((q: any) => q.alive !== false && q.position);
+    let best: any = null;
+    for (const [id, o] of Object.entries<any>(st.units)) {
+      if (o.owner === me.owner || id === u) continue;
+      for (const q of o.models ?? []) if (q.alive !== false && q.position) { const d = Math.hypot(q.position.x - m.position.x, q.position.y - m.position.y); if (!best || d < best.d) best = { d, x: q.position.x - m.position.x, y: q.position.y - m.position.y }; }
+    }
+    return best ? { x: best.x / best.d, y: best.y / best.d, d: best.d / 40 } : { x: 0, y: 1, d: 0 };
+  }, unitId);
+  const hint = String(await page.locator('#board-host #drag-hint').textContent().catch(() => '')).trim();
+  for (const inches of [0.5, 1, 2]) {
+    const before = (await snap(page)).lastSeq;
+    await centerBoardOn(page, unitId);
+    const a = await modelPoint(page, unitId, 0);
+    const z = await modelPoint(page, unitId, 0, dir.x * inches, dir.y * inches);
+    if (!a || !z) break;
+    await drag(r, a, z);
+    await page.waitForTimeout(400);
+    const log = await roomLog(page, before);
+    const mv = log.find((e) => e.action.type === type);
+    if (mv) { await r.shot(`${label}-done`); return { ok: true, detail: `drag hint "${hint.slice(0, 80)}"; ${inches}" drag -> ${type} ${mv.action.unit_id} (${Object.keys(mv.action.movements ?? {}).length} models)` }; }
+  }
+  return { ok: false, detail: `no ${type} recorded after board drags (drag hint "${hint.slice(0, 80)}"; nearest enemy ${dir.d.toFixed(1)}"; board error "${await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '')}")` };
+}
+
+/** Answer the defender's 'saves' room decision outside the UI (a BLOCKED step; logged as a bypass). */
+async function bypassSaves(r: Run, why: string): Promise<boolean> {
+  const out = await r.page.evaluate(() => {
+    const play = (window as any).__game.play;
+    const d = play.local.room.openDecisions().find((x: any) => x.kind === 'saves');
+    if (!d) return null;
+    play.sessions[d.player].decide(d.id, { type: 'ALLOCATE_SAVES', player: d.player, payload: {} });
+    return `P${d.player} ${d.id}`;
+  });
+  if (out) BYPASSES.push(`${r.dev}: saves ${out} (${why})`);
+  await r.page.waitForTimeout(400);
+  return out !== null;
+}
+
+interface Policy {
+  fighters: string[];
+  targets: { [fighter: string]: string };
+  used: Obj | null;
+  savesBlocked: boolean;
+  pileInDone: boolean;
+  consDone: boolean;
+  notes: string[];
+}
+
+function policyFor(spec: Spec): Policy {
+  const fighters: string[] = [];
+  const targets: { [f: string]: string } = {};
+  const g = spec.golden ? (golden(spec.fam).cases as Obj[]).find((x) => x.name === spec.golden) : null;
+  for (const s of (g?.steps ?? []) as Obj[]) {
+    if (s.action.type === 'SELECT_FIGHTER' && !fighters.includes(s.action.unit_id)) fighters.push(s.action.unit_id);
+    if (s.action.type === 'BATCH_FIGHT_ACTIONS') for (const x of s.action.sub_actions ?? []) if (x.type === 'ASSIGN_ATTACKS' && !targets[x.unit_id]) targets[x.unit_id] = x.target_id ?? x.target_unit_id;
+  }
+  return { fighters, targets, used: null, savesBlocked: false, pileInDone: false, consDone: false, notes: [] };
+}
+
+/** The case's offer in the open window, for this seat (null: not here). */
+function offerHere(spec: Spec, p: Policy, s: Obj): Obj | null {
+  const u = spec.use;
+  if (!u || u.type !== 'window' || p.used || !s.window || s.window.player !== s.seat) return null;
+  if (u.window && s.window.id !== u.window) return null;
+  const o = s.window.offers.find((x: Obj) => x.sid === u.sid);
+  if (!o) return null;
+  const target = u.target && o.targets.includes(u.target) ? u.target : o.targets[0];
+  if (u.target && target !== u.target && !spec.anyTarget) return null;
+  return { offer: o, target };
+}
+
+/**
+ * One case on one device: resume its room, then play the fight through the UI. The policy declines every prompt
+ * the case does not test, follows the golden's fighter order and attack targets, and uses the case's card when
+ * its prompt offers it.
+ */
+async function runCase(r: Run, spec: Spec): Promise<void> {
+  const page = r.page;
+  const p = policyFor(spec);
+  await resumeGame(page, prepRoom(spec));
+  if (spec.flow === 'deadly_demise') {
+    // diagnosis only (no game effect): mirror the room engine's own log lines about Deadly Demise to the console
+    await page.evaluate(() => {
+      const ctx = (window as any).__game.play.local.room.ctx;
+      const prev = ctx.logger;
+      const tap = (lvl: string) => (m: unknown) => { const t = typeof m === 'function' ? (m as () => string)() : String(m); if (/deadly demise/i.test(t)) console.log(`[engine ${lvl}] ${t}`); return prev?.[lvl]?.(m); };
+      ctx.logger = { ...prev, debug: tap('debug'), info: tap('info'), warn: tap('warn'), error: tap('error') };
+    });
+  }
+  const rowShots: string[] = [];
+  const shot = async (n: string): Promise<void> => void rowShots.push(await r.shot(`${spec.id}-${n}`));
+  const row = (step: string, result: Row['result'], detail: string, owner?: string): void => {
+    ROWS.push({ step, device: r.dev, result, detail, shots: [...rowShots], owner });
+    say(`${result} [${r.dev}] ${step}: ${detail}${rowShots.length ? ` (${rowShots.map((x) => x.split('/').slice(-1)[0]).join(', ')})` : ''}`);
+    rowShots.length = 0;
+  };
+  const core = spec.flow === 'core';
+  const dd = spec.flow === 'deadly_demise';
+  const sweep = spec.flow === 'sweeping';
+  const seen: Obj = { select: '', ff: '', assign: '', hits: false, wounds: false, dd: false, sweep: false, phaseEnd: false };
+  let lastSig = '';
+  let stuck = 0;
+  let effectDone = false;
+  let afterUseDice = -1;
+  const maxSteps = Number(process.env.MAX_STEPS ?? 300);
+  for (let step = 0; step < maxSteps; step++) {
+    const s = await snap(page);
+    const sig = `${s.lastSeq}/${s.seat}/${s.prompt?.title ?? ''}/${s.phaseActions.join(',')}/${s.handoff}`;
+    if (sig === lastSig) stuck++;
+    else { stuck = 0; lastSig = sig; }
+    if (VERBOSE) say(`  ${spec.id} #${s.lastSeq} P${s.seat}/w${s.waiting} ${s.prompt ? `[${s.prompt.dialog}] ${s.prompt.title}${s.prompt.theirs ? ' (theirs)' : ''} {${s.prompt.groups.map((g: Obj) => g.legend).join('|')}} btn=${s.prompt.buttons.join(',')}` : '-'} pa=${s.phaseActions.join(',')} av=${[...new Set(s.avail.map((a: Obj) => a.type))].join(',')} win=${s.window ? `${s.window.id}/P${s.window.player}:${s.window.offers.map((o: Obj) => o.sid.replace(/^faction_/, '')).join(',')}` : '-'} open=${s.open.map((d: Obj) => `${d.kind}/P${d.player}`).join(',')}`);
+    if (s.over || s.phase !== Phase.FIGHT) { p.notes.push(`the Fight phase ended (phase ${s.phase})`); break; }
+    if (stuck > 25) {
+      await shot('stuck');
+      row(`${spec.row}: play on`, 'FAIL', `no progress at #${s.lastSeq} (screen P${s.seat}, room waits on P${s.waiting}; prompt ${JSON.stringify(s.prompt)?.slice(0, 300)}; Controls ${s.phaseActions.join(',')}; available ${s.avail.map((a: Obj) => `${a.type}/${a.unit}`).join(',')}; open ${JSON.stringify(s.open)})`);
+      break;
+    }
+    if (effectDone && !core && !dd && !sweep) break;
+    // ── after the use: play on until the dice that show the effect ──
+    if (p.used && !p.used.failed && !effectDone) {
+      const st = await roomState(page);
+      const dl = (st.phase_state?.fight?.dice_log ?? []) as Obj[];
+      const fresh = dl.slice(Math.max(0, afterUseDice));
+      const wanted = spec.dice === 'none' || spec.dice === undefined || (spec.dice === 'attack' && fresh.some((d) => /hit_roll_melee|wound_roll_melee/.test(String(d.context)))) || (spec.dice === 'save' && fresh.some((d) => /save|fnp|feel/.test(String(d.context))));
+      if (wanted) {
+        if (spec.dice && spec.dice !== 'none') await shot('effect-dice');
+        const eff: [boolean, string] = spec.effect ? spec.effect(st, p.used) : [true, `${p.used.type} recorded`];
+        const early = p.notes.find((n) => n.startsWith('effect-ok:'));
+        row(`${spec.row}: effect`, eff[0] || early ? 'PASS' : 'FAIL', `${eff[0] ? eff[1] : (early?.slice(11) ?? eff[1])}${spec.dice && spec.dice !== 'none' ? `; dice after the use: ${fresh.map((d) => `${d.context} ${(d.rolls_raw ?? []).join('')}${d.threshold ? ` @${d.threshold}` : ''}`).join(' | ') || 'none'}` : ''}`);
+        effectDone = true;
+        continue;
+      }
+    }
+    if (s.handoff) {
+      await page.locator('#handoff button').click();
+      await page.waitForTimeout(300);
+      continue;
+    }
+    // ── the defender's saves: a room decision with no prompt and no button on the defender's screen (BLOCKED) ──
+    const sv = s.open.find((d: Obj) => d.kind === 'saves');
+    if (sv && (s.waiting !== s.seat || !s.avail.some((a: Obj) => a.type === 'APPLY_MELEE_SAVES'))) {
+      if (s.seat !== sv.player) { await page.waitForTimeout(250); if ((await snap(page)).seat !== sv.player) { /* the screen did not move to the defender */ } }
+      if (!p.savesBlocked) {
+        p.savesBlocked = true;
+        await shot('saves-blocked');
+        row('Saves: the defender allocates (hot-seat)', 'BLOCKED', `the room waits on P${sv.player}'s saves (decision '${sv.kind}', responses ${sv.responses.join(',')}); P${s.seat}'s screen shows ${s.prompt && !s.prompt.theirs ? `the prompt "${s.prompt.title}"` : 'no prompt'} and no saves button (available: ${s.avail.map((a: Obj) => a.type).join(',') || 'nothing'}): board flows.ts seatActions gives APPLY_MELEE_SAVES (no player / unit) to the active player only, and ui-kit builds no prompt for the 'saves' decision`, 'Z2 (board flows.ts:663-676 seatActions) + Y5 (saves prompt)');
+      }
+      await bypassSaves(r, spec.id);
+      continue;
+    }
+    if (s.waiting !== s.seat) {
+      await page.waitForTimeout(250);
+      continue;
+    }
+    // an overrun pile-in owed by this seat while its prompt names the other player ("Waiting for Player N")
+    const opi = s.open.find((d: Obj) => d.kind === 'pile_in' && d.player === s.seat);
+    const opu = s.avail.find((a: Obj) => a.type === 'PILE_IN')?.unit ?? '';
+    if (opi && opu && s.prompt?.theirs && !p.notes.includes(`wrong-seat:${opu}`)) {
+      p.notes.push(`wrong-seat:${opu}`);
+      await shot('pile-in-prompt-wrong-player');
+      row('Overrun pile-in (12.06) of a non-active player\'s unit: its prompt', 'FAIL', `the room waits on P${s.seat}'s pile_in decision for ${opu} (P${s.seat} offered PILE_IN/ASSIGN_ATTACKS_UI) but the PileInDialog shows "${s.prompt.title}" for the other player ("${s.prompt.text.slice(0, 80)}")`, 'Y5 (ui-kit PileInDialog request player = the step\'s piling player, not the unit owner)');
+      // the board's own drag (Controls: "Drag the unit … pile in"), a UI path the player still has
+      const res = await boardDragMove(r, opu, 'PILE_IN', `${spec.id}-overrun-board-drag`);
+      if (res.ok) { row('Overrun pile-in via the board drag (no prompt)', 'PASS', `${opu}: ${res.detail}`); continue; }
+      row('Overrun pile-in via the board drag (no prompt)', 'BLOCKED', `${opu}: ${res.detail}`, 'Y5 / Z2');
+      await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), opu);
+      BYPASSES.push(`${r.dev}: overrun PILE_IN ${opu} with no movements (${spec.id}, prompt for the wrong player)`);
+      await page.waitForTimeout(400);
+      continue;
+    }
+    // Deadly Demise: the Battlewagon destroyed -> its roll in the results (held while a unit_destroyed window is open)
+    if (dd && !seen.dd) {
+      const st = await roomState(page);
+      const bw = st.units?.U_BATTLEWAGON_A;
+      if (bw && (bw.models ?? []).every((m: Obj) => m.alive === false)) {
+        if (!seen.ddKilled) seen.ddKilled = s.lastSeq;
+        const ev = await page.evaluate((from: number) => {
+          const hits: string[] = [];
+          for (const e of ((window as any).__game.play.local.room.log as any[]).filter((x) => x.seq >= from - 1)) {
+            const j = JSON.stringify({ events: e.events, result: e.result });
+            const m = j.match(/.{0,60}(Deadly Demise [^"]{0,160}|"kind":"deadly_demise".{0,200})/);
+            if (m) hits.push(`#${e.seq} ${e.action?.type}: ${m[1]}`);
+          }
+          return hits;
+        }, seen.ddKilled);
+        if (ev.length || s.lastSeq - seen.ddKilled > 12) {
+          seen.dd = true;
+          // what the player sees: the dice / results panel and the game log (not the unit cards' ability text)
+          const txt = (await page.locator('#board-host #dice, #board-host #results, #board-host .dice, .uk-log, [data-uk-panel="log"], .uk-hud-log').allTextContents().catch(() => [])).join(' ');
+          await shot('deadly-demise');
+          const shown = /deadly demise/i.test(txt);
+          const lines = await page.evaluate(() => ((window as any).__game.lines ?? []).filter((l: string) => /deadly demise/i.test(l)).slice(-3));
+          const dl = ((await roomState(page)).phase_state?.fight?.dice_log ?? []).filter((d: Obj) => /demise/i.test(JSON.stringify(d)));
+          if (lines.length || dl.length) ev.push(`app log: ${lines.join(' / ')}; dice_log: ${JSON.stringify(dl).slice(0, 200)}`);
+          const engineLog = r.console.slice(-3).join(' / ');
+          const rolled = ev.length > 0 || engineLog !== '';
+          row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', rolled && shown ? 'PASS' : rolled ? 'FAIL' : 'BLOCKED', `Battlewagon destroyed at #${seen.ddKilled}; engine: ${ev.slice(0, 2).join(' || ').slice(0, 400) || `no Deadly Demise in the results up to #${s.lastSeq}`}; on screen (dice / log panels): ${shown ? 'a "Deadly Demise" line' : 'no "Deadly Demise" text'}; engine debug log (browser console): ${engineLog || 'nothing'}`, rolled ? (shown ? undefined : 'engine fight kill.ts:57-77 (the roll only reaches ctx.logger: no dice_log block / event) -> Y5 / Z2 cannot show it') : 'engine (see report)');
+          break;
+        }
+      }
+    }
+    const pr = s.prompt && !s.prompt.theirs ? s.prompt : null;
+    // ── the case's window offer ──
+    const here = pr ? offerHere(spec, p, s) : null;
+    if (here) {
+      const st = await roomState(page);
+      const cp = st.players[String(s.seat)].cp;
+      const o = here.offer;
+      const group = prompt(page).locator('fieldset.uk-opt-group', { has: page.locator('legend', { hasText: new RegExp(esc(o.name || o.sid), 'i') }) });
+      const n = await group.count();
+      const labels = n ? await group.first().locator('button').allTextContents() : [];
+      await shot('offer');
+      row(`${spec.row}: offer visible`, n ? 'PASS' : 'FAIL', `${s.window.id} window, P${s.window.player}: "${o.name}" ${n ? `with ${labels.map((l: string) => `[${l.trim()}]`).join(' ')}` : `NOT in the prompt (${pr!.title}: ${pr!.groups.map((g: Obj) => g.legend).join(' | ')})`} (engine targets ${o.targets.join(',')})`, n ? undefined : 'Y5 (ui-kit stratagem prompt)');
+      if (!n) { p.used = { failed: true }; break; }
+      // the button: the variant / secondary choice, else the target
+      const tName = unitName(st, here.target);
+      let btn = group.first().locator('button').filter({ hasText: new RegExp(esc(tName), 'i') });
+      if (spec.use!.variant) {
+        const v = await page.evaluate(([sid, t, vid]: [string, string, string]) => {
+          const w = (window as any).__game.play.mounted.ui.session.state.phase_state.base._window_pending;
+          const tt = (w.offers.find((x: any) => x.stratagem_id === sid)?.targets ?? []).find((x: any) => x.unit_id === t);
+          return String((tt?.variants ?? []).find((x: any) => x.id === vid)?.label ?? vid);
+        }, [o.sid, here.target, spec.use!.variant]);
+        const vl = v.replace(/^\s*\+\s*\d+\s*CP\s*:\s*/, '').trim();
+        const vb = group.first().locator('button').filter({ hasText: new RegExp(esc(vl.slice(0, 24)), 'i') });
+        if (await vb.count()) btn = vb;
+        else p.notes.push(`variant "${vl}" has no button of its own`);
+      }
+      if (spec.use!.secondary) {
+        const sb = group.first().locator('button').filter({ hasText: new RegExp(esc(unitName(st, spec.use!.secondary)), 'i') });
+        if (await sb.count()) btn = sb;
+      }
+      if (!(await btn.count())) btn = group.first().locator('button');
+      const label = String(await btn.first().textContent()).trim();
+      const before = s.lastSeq;
+      await btn.first().click();
+      await page.waitForTimeout(500);
+      let log = await roomLog(page, before);
+      let use = log.find((e) => /^USE_/.test(e.action.type) && e.action.stratagem_id === o.sid);
+      // a choice prompt that opens after the pick (secondary target / variant)
+      let choice = '';
+      const s2 = await snap(page);
+      if (!use && s2.prompt && !s2.prompt.theirs) {
+        await shot('choice');
+        choice = `then the prompt "${s2.prompt.title}" [${s2.prompt.buttons.join('] [')}]`;
+        const want = spec.use!.secondary ? unitName(st, spec.use!.secondary) : (spec.use!.variant ?? '');
+        if (!(want && (await clickPrompt(r, new RegExp(esc(want), 'i'))))) await prompt(page).locator('button[data-uk-action]:not(.uk-ghost)').first().click().catch(() => undefined);
+        await page.waitForTimeout(500);
+        log = await roomLog(page, before);
+        use = log.find((e) => /^USE_/.test(e.action.type) && e.action.stratagem_id === o.sid);
+      }
+      await shot('used');
+      const st2 = await roomState(page);
+      const cp2 = st2.players[String(s.seat)].cp;
+      const ctx = use?.action?.context ?? {};
+      const choiceOk = !spec.needsChoice || !!(ctx.variant_id || ctx.secondary_id);
+      const err = await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '');
+      row(`${spec.row}: use${spec.needsChoice ? ' (+ choice)' : ''}`, use && choiceOk ? 'PASS' : 'FAIL', use ? `clicked [${label}]${choice ? ` ${choice}` : ''} -> ${use.action.type} ${use.action.stratagem_id} on ${use.action.target_unit_id}${Object.keys(ctx).length ? ` context ${JSON.stringify(ctx)}` : ''}; CP P${s.seat} ${cp} -> ${cp2}` : `clicked [${label}]${choice ? ` ${choice}` : ''}: no USE recorded (${log.map((e) => e.action.type).join(',') || 'nothing'}; board error "${err}")`, use && choiceOk ? undefined : 'Y5 (ui-kit stratagem prompt)');
+      if (use) {
+        p.used = use.action;
+        afterUseDice = (st2.phase_state?.fight?.dice_log ?? []).length;
+        if (spec.effect) { const e = spec.effect(st2, use.action); if (e[0]) p.notes.push(`effect-ok: ${e[1]} (right after the use)`); }
+        continue;
+      }
+      p.used = { failed: true };
+      break;
+    }
+    // ── the prompts ──
+    let toControls = false;
+    if (pr) {
+      const t = `${pr.dialog} ${pr.title}`;
+      // Counter-Offensive / Epic Challenge
+      const isCounter = /CounterOffensive|Counter-Offensive|COUNTER/i.test(t);
+      const isEpic = /EpicChallenge|Epic Challenge/i.test(t);
+      if (isCounter || isEpic) {
+        const mine = !p.used && ((isCounter && spec.use?.type === 'counter') || (isEpic && spec.use?.type === 'epic'));
+        if (mine) {
+          const st = await roomState(page);
+          const cp = st.players[String(s.seat)].cp;
+          const type = isCounter ? 'USE_COUNTER_OFFENSIVE' : 'USE_EPIC_CHALLENGE';
+          await shot('offer');
+          row(`${spec.row}: offer visible`, 'PASS', `prompt "${pr.title}" [${pr.buttons.join('] [')}] (engine: ${s.avail.filter((a: Obj) => /COUNTER|EPIC/.test(a.type)).map((a: Obj) => `${a.type}/${a.unit}`).join(', ')})`);
+          const want = s.avail.find((a: Obj) => a.type === type && a.unit === spec.use!.target)?.unit ?? s.avail.find((a: Obj) => a.type === type)?.unit ?? '';
+          const before = s.lastSeq;
+          const fs = want && isCounter ? prompt(page).locator('fieldset.uk-opt-group', { has: page.locator('legend', { hasText: new RegExp(esc(unitName(st, want)), 'i') }) }).locator('button') : null;
+          if (fs && (await fs.count())) await fs.first().click();
+          else await prompt(page).locator('button[data-uk-action]:not(.uk-ghost)').first().click().catch(() => undefined);
+          await page.waitForTimeout(500);
+          const log = await roomLog(page, before);
+          const use = log.find((e) => e.action.type === type);
+          const st2 = await roomState(page);
+          await shot('used');
+          row(`${spec.row}: use`, use ? 'PASS' : 'FAIL', use ? `${type} ${use.action.unit_id}; CP P${s.seat} ${cp} -> ${st2.players[String(s.seat)].cp}${isCounter ? `; it fights next: active fighter ${st2.phase_state?.fight?.active_fighter_id || '(select it)'}` : ''}` : `nothing recorded (${log.map((e) => e.action.type).join(',')})`);
+          if (!use) { p.used = { failed: true }; break; }
+          p.used = use.action;
+          afterUseDice = (st2.phase_state?.fight?.dice_log ?? []).length;
+          if (spec.effect) { const e = spec.effect(st2, use.action); if (e[0]) p.notes.push(`effect-ok: ${e[1]} (right after the use)`); }
+          continue;
+        }
+        if (await clickFoot(r)) continue;
+      }
+      // a step-unit card (LIGHTNING WRATH / EMPEROR'S DOMAIN): tapping the unit in the Pile In / Consolidate step sends
+      // CUS11E_SELECT_PILE_IN_UNIT / _CONSOLIDATION_UNIT, which opens its unit_selected_to_* window (BoardUI.routeStepUnit)
+      const stepWin = spec.use?.window === 'unit_selected_to_pile_in' ? 'PILE_IN' : spec.use?.window === 'unit_selected_to_consolidate' ? 'CONSOLIDATE' : '';
+      if (pr.board.length && stepWin && !p.used && !p.notes.includes('step-tapped') && s.avail.some((a: Obj) => a.type === stepWin && a.unit === spec.use!.target)) {
+        p.notes.push('step-tapped');
+        await shot('step-prompt');
+        const before = s.lastSeq;
+        if ((await uncoveredModel(page, spec.use!.target!)) < 0) {
+          row(`${spec.row}: tap the unit in the ${stepWin === 'PILE_IN' ? 'Pile In' : 'Consolidate'} step (step-unit route)`, 'BLOCKED', `every model of ${spec.use!.target} is under the ${pr.title} prompt panel (the board pane does not scroll it into view), so it cannot be tapped`, 'Y5 (prompt panel height on the phone) / Z2 (board pan)');
+          await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.select(u), spec.use!.target!);
+          BYPASSES.push(`${r.dev}: BoardUI.select(${spec.use!.target}) for the covered tap (${spec.id})`);
+          await page.waitForTimeout(500);
+          continue;
+        }
+        await tapUnit(r, spec.use!.target!);
+        await page.waitForTimeout(500);
+        const log = await roomLog(page, before);
+        const s2 = await snap(page);
+        row(`${spec.row}: tap the unit in the ${stepWin === 'PILE_IN' ? 'Pile In' : 'Consolidate'} step (step-unit route)`, s2.window?.id === spec.use!.window ? 'PASS' : 'FAIL', `tapped ${spec.use!.target} -> recorded ${log.map((e) => e.action.type).join(', ') || 'nothing'}; window now ${s2.window ? `${s2.window.id}/P${s2.window.player}: ${s2.window.offers.map((o: Obj) => o.name).join(', ')}` : 'none'}`, s2.window?.id === spec.use!.window ? undefined : 'Z2 (BoardUI.routeStepUnit) / Y5');
+        continue;
+      }
+      // the Pile In / Consolidate steps (board moves)
+      if (pr.board.length && /pile/i.test(t)) {
+        if (core && !p.pileInDone) {
+          p.pileInDone = true;
+          await shot('pile-in-prompt');
+          const cands: string[] = s.avail.filter((a: Obj) => a.type === 'PILE_IN').map((a: Obj) => a.unit);
+          let uid = '';
+          let res: { ok: boolean; detail: string; covered?: boolean } = { ok: false, detail: 'no PILE_IN offered' };
+          const tried: string[] = [];
+          for (const c of [...cands.filter((u2) => !/BATTLEWAGON|TRUKK|DREAD|KANS/.test(u2)), ...cands].filter((x, i, a) => a.indexOf(x) === i).slice(0, 6)) {
+            uid = c;
+            res = await boardMove(r, 'Pile in', c, `${spec.id}-pile-in`);
+            if (res.ok) break;
+            tried.push(`${c}: ${res.detail}`);
+          }
+          if (tried.length && res.ok) res.detail += ` (first tried ${tried.join('; ')})`;
+          await shot('pile-in-done');
+          row('Pile In step (11e): a pile-in move dragged on the board, Confirm move', res.ok ? 'PASS' : res.covered ? 'BLOCKED' : 'FAIL', `${uid}: ${res.detail}`, res.ok ? undefined : 'Z2 / Y5 (board move)');
+          continue;
+        }
+        if (await clickFoot(r)) continue;
+        // no decline: the 11e OVERRUN fight's extra pile-in (12.06, a 'pile_in' room decision for the active fighter)
+        const ou = s.avail.find((a: Obj) => a.type === 'PILE_IN')?.unit ?? '';
+        if (ou && !p.notes.includes(`overrun:${ou}`)) {
+          p.notes.push(`overrun:${ou}`);
+          await shot('overrun-pile-in-prompt');
+          const res = await boardMove(r, 'Pile in', ou, `${spec.id}-overrun`);
+          if (res.ok) {
+            if (!r.overrunDone) row('Overrun fight (12.06): the extra pile-in move (no decline offered), dragged + Confirm move', 'PASS', `${ou}: ${res.detail}`);
+            r.overrunDone = true;
+            continue;
+          }
+          // no legal drag (no pile-in target within 5"): the prompt has no "no move" / decline, Confirm needs a legal draft
+          row('Overrun fight (12.06): extra pile-in with no pile-in target in range', 'BLOCKED', `${ou}: ${res.detail}; the PileInDialog offers only "Pile in: ${unitName(await roomState(page), ou)}" + a disabled Confirm move (no "no move" / decline), while the engine accepts PILE_IN with no movements and also offers ASSIGN_ATTACKS_UI`, 'Y5 (ui-kit PileInDialog) + engine flow.ts:405-420 (overrun decision raised with no pile-in target)');
+          await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), ou);
+          BYPASSES.push(`${r.dev}: overrun PILE_IN ${ou} with no movements (${spec.id})`);
+          await page.waitForTimeout(400);
+          continue;
+        }
+        break;
+      }
+      if (pr.board.length && /consolid/i.test(t)) {
+        if ((core || dd) && !p.consDone) {
+          p.consDone = true;
+          const st0c = await roomState(page);
+          const cands: string[] = s.avail.filter((a: Obj) => a.type === 'CONSOLIDATE').map((a: Obj) => a.unit).filter((u2: string) => pr.board.some((x: string) => x.includes(unitName(st0c, u2)) && !/onto/i.test(x)));
+          await shot('consolidate-prompt');
+          let uid = '';
+          let res: { ok: boolean; detail: string; covered?: boolean } = { ok: false, detail: 'no CONSOLIDATE offered' };
+          const tried: string[] = [];
+          for (const c of [...cands.filter((u2) => !/BATTLEWAGON|TRUKK|DREAD|KANS/.test(u2)), ...cands].filter((x, i, a) => a.indexOf(x) === i).slice(0, 6)) {
+            uid = c;
+            res = await boardMove(r, 'Consolidate', c, `${spec.id}-consolidate`);
+            if (res.ok) break;
+            tried.push(`${c}: ${res.detail}`);
+          }
+          if (tried.length && res.ok) res.detail += ` (first tried ${tried.join('; ')})`;
+          await shot('consolidate-done');
+          row('Consolidate step (11e): a consolidation move dragged on the board, Confirm move', res.ok ? 'PASS' : res.covered ? 'BLOCKED' : 'FAIL', `${uid}: ${res.detail}; the prompt's moves: ${pr.board.join(' | ')}`, res.ok ? undefined : 'Z2 / Y5 (board move)');
+          // objective mode (11e: a unit that cannot end in engagement consolidates onto an objective): its own prompt option
+          const s3 = await snap(page);
+          if (!core) continue;
+          const onto = (s3.prompt?.board ?? []).find((x: string) => /onto/i.test(x));
+          const ou = onto ? s3.avail.filter((a: Obj) => a.type === 'CONSOLIDATE').map((a: Obj) => a.unit).find((u2: string) => onto.includes(unitName(st0c, u2))) : undefined;
+          if (onto && ou) {
+            const res2 = await boardMove(r, 'Consolidate', ou, `${spec.id}-consolidate-objective`, true);
+            await shot('consolidate-objective-done');
+            const st3 = await roomState(page);
+            row('Consolidate step (11e), objective mode: "onto <objective>" dragged, Confirm move', res2.ok ? 'PASS' : res2.covered ? 'BLOCKED' : 'FAIL', `${ou} [${onto}]: ${res2.detail}; objectives controlled ${JSON.stringify(st3.board?.objective_control ?? st3.meta?.objective_control ?? '')}`.slice(0, 600), res2.ok ? undefined : 'Z2 / Y5 (board move)');
+          } else row('Consolidate step (11e), objective mode', 'FAIL', `no "onto <objective>" option offered here (${(s3.prompt?.board ?? []).join(' | ') || 'no prompt'})`);
+          continue;
+        }
+        if (await clickFoot(r)) continue;
+      }
+      // the attack dialog (weapon -> target, Confirm); it is shown again while ROLL_DICE is owed (a UI gap, see the report)
+      if (pr.assign) {
+        if (s.phaseActions.includes('ROLL_DICE')) {
+          if (!p.notes.includes('stale-assign')) {
+            p.notes.push('stale-assign');
+            toControls = true;
+            if (core) {
+              await shot('stale-attack-dialog');
+              row('Attack dialog after a reactive window (enemy_targets_unit_fight answered)', 'FAIL', 'the prompt shows the attack dialog again with Confirm (Confirm re-sends ASSIGN_ATTACKS + CONFIRM_AND_RESOLVE_ATTACKS and re-opens the same window: a loop) while the engine owes ROLL_DICE; "Roll dice" is only in the Controls panel (#phase-actions)', 'Y5 (ui-kit AttackAssignmentDialog in pendingRequests) / Y4');
+            }
+          }
+          toControls = true;
+        } else {
+        const fighter = s.fight.active;
+        const want = dd ? 'U_BATTLEWAGON_A' : p.targets[fighter];
+        const st = await roomState(page);
+        const sels = prompt(page).locator('select[data-uk-assign]');
+        const k = await sels.count();
+        const chosen: string[] = [];
+        for (let i = 0; i < k; i++) {
+          const opts = (await sels.nth(i).locator('option').evaluateAll((os: any[]) => os.map((o) => ({ v: o.value, t: o.textContent })))) as Obj[];
+          const o = opts.find((x) => x.v === want) ?? opts.find((x) => x.v === p.targets[fighter]) ?? opts[0];
+          if (o) { await sels.nth(i).selectOption(o.v); chosen.push(String(o.t)); }
+        }
+        const first = core && !seen.assign;
+        if (first) await shot('attack-dialog');
+        const before = s.lastSeq;
+        await prompt(page).locator('[data-uk-submit="assign"]').click();
+        await page.waitForTimeout(500);
+        if (first) {
+          seen.assign = fighter;
+          const log = await roomLog(page, before);
+          row('Attack assignment: the attack dialog (each weapon -> a target), Confirm', log.some((e) => e.action.type === 'ASSIGN_ATTACKS') && log.some((e) => e.action.type === 'CONFIRM_AND_RESOLVE_ATTACKS') ? 'PASS' : 'FAIL', `${unitName(st, fighter)}: ${k} weapon row(s) -> ${[...new Set(chosen)].join(', ')}; recorded ${log.map((e) => `${e.action.type}${e.action.weapon_id ? `(${e.action.weapon_id} -> ${e.action.target_id})` : ''}`).join(', ')}`);
+        }
+        continue;
+        }
+      }
+      // the Sweeping Advance / Acrobatic Escape prompt
+      if (!toControls && /Sweeping|Acrobatic|escape/i.test(t) && sweep && !seen.sweep) {
+        seen.sweep = true;
+        await shot('escape-prompt');
+        row('SWEEPING ADVANCE / ACROBATIC ESCAPE: prompt shown', 'PASS', `prompt "${pr.title}" [${pr.buttons.join('] [')}] (engine: ${s.avail.map((a: Obj) => `${a.type}/${a.unit}`).join(', ')})`);
+        if (await clickFoot(r)) { await shot('escape-declined'); continue; }
+      }
+      // anything else: decline (the foot button), else its first option
+      if (!toControls && pr.foot && (await clickFoot(r))) continue;
+      if (!toControls && pr.buttons.length) {
+        await prompt(page).locator('button[data-uk-action]').first().click().catch(() => undefined);
+        await page.waitForTimeout(300);
+        continue;
+      }
+    }
+    // ── the Controls panel: dice steps, phase steps ──
+    let pressed = false;
+    for (const t of ['ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES', 'SWEEPING_ADVANCE', 'END_PILE_IN', 'END_CONSOLIDATION', 'END_FIGHT']) {
+      if (!s.phaseActions.includes(t)) continue;
+      const before = s.lastSeq;
+      r.coveredClick = '';
+      pressed = await clickPhaseAction(r, t);
+      if (!pressed && r.coveredClick) {
+        // the button is there but something covers it (phone: the stale attack dialog over the Controls tab)
+        if (!r.coveredRows.has(t)) {
+          r.coveredRows.add(t);
+          await shot(`${t.toLowerCase()}-covered`);
+          row(`Controls: ${t} reachable`, 'BLOCKED', `the Controls panel's ${t} button cannot be pressed: ${r.coveredClick.slice(0, 260)}; the prompt over it offers only Confirm (re-assigns attacks: the loop above) and Skip (gives up the attacks)`, 'Y5 (the stale AttackAssignmentDialog covers the HUD tabs) / Y4');
+        }
+        await page.evaluate((ty: string) => { const ui = (window as any).__game.play.mounted.ui; const a = ui.available().actions.find((x: any) => x.type === ty); if (a) ui.run(a); }, t);
+        BYPASSES.push(`${r.dev}: ${t} run on the board session (button covered; ${spec.id})`);
+        await page.waitForTimeout(400);
+        pressed = true;
+      }
+      if (core && t === 'ROLL_DICE' && !seen.hits) {
+        seen.hits = true;
+        await shot('dice-hits');
+        const st = await roomState(page);
+        const dl = (st.phase_state?.fight?.dice_log ?? []) as Obj[];
+        const log = await roomLog(page, before);
+        row('Resolution: Roll dice (hit dice shown)', r.coveredClick ? 'BLOCKED' : log.some((e) => e.action.type === 'ROLL_DICE') && dl.some((d) => /hit/.test(String(d.context))) ? 'PASS' : 'FAIL', dl.filter((d) => /hit/.test(String(d.context))).slice(-1).map((d) => `${d.context} ${(d.rolls_raw ?? []).join('')} -> ${d.successes ?? '?'} hits @${d.threshold}`).join(' | ') || 'no hit dice');
+        // Z4-10: with the hits paused (staged hits_pending) the attack dialog / the board's #weapons must not be offered any
+        // more: a late ASSIGN_ATTACKS is accepted by the engine (and Godot, defect Y6-9) and leaves a stale assignment.
+        // The active fighter is tapped (selected) so the board's own fight panel would show; nothing is clicked.
+        const fighter = String(st.phase_state?.fight?.active_fighter_id ?? '');
+        const stage = String(st.phase_state?.fight?.staged_fight_state?.stage ?? '');
+        if (fighter) await tapUnit(r, fighter).catch(() => undefined);
+        await page.waitForTimeout(300);
+        const late = await page.evaluate(() => {
+          const vis = (el: Element | null): boolean => !!el && (el as HTMLElement).getClientRects().length > 0;
+          const pr = document.querySelector('.uk-hud-prompt .uk-prompt:not(.uk-theirs)');
+          return {
+            dialog: vis(pr?.querySelector('[data-uk-submit="assign"]') ?? null) ? (pr?.querySelector('h3')?.textContent ?? 'attack dialog') : '',
+            weapons: [...document.querySelectorAll('#board-host #weapons button[data-ui="attack"]')].filter((b) => vis(b) && !(b as HTMLButtonElement).disabled).map((b) => (b.textContent ?? '').trim()),
+            targets: [...document.querySelectorAll('#board-host #fight-targets button[data-ui="fight-target"]')].filter(vis).map((b) => (b.textContent ?? '').trim()),
+          };
+        });
+        await shot('after-roll-dice-no-late-assign');
+        const offered = late.dialog !== '' || late.weapons.length > 0;
+        row('After ROLL_DICE (hits paused): no attack dialog / #weapons that would send ASSIGN_ATTACKS again', offered ? 'FAIL' : 'PASS', `stage ${stage || '?'}, ${fighter} tapped: attack dialog ${late.dialog ? `"${late.dialog}" with Confirm` : 'none'}; board #weapons ${late.weapons.length ? `[${late.weapons.join('] [')}]` : 'none'}; #fight-targets ${late.targets.length ? `[${late.targets.join('] [')}]` : 'none'} (not clicked: the engine accepts a late ASSIGN_ATTACKS, Godot defect Y6-9)`, offered ? 'Y4 (attack dialog) / Z2 (board #weapons)' : undefined);
+      } else if (core && t === 'CONTINUE_TO_WOUNDS' && !seen.wounds) {
+        seen.wounds = true;
+        await shot('dice-wounds');
+        const st = await roomState(page);
+        const dl = (st.phase_state?.fight?.dice_log ?? []) as Obj[];
+        row('Resolution: Continue to wounds (wound dice shown)', r.coveredClick ? 'BLOCKED' : dl.some((d) => /wound/.test(String(d.context))) ? 'PASS' : 'FAIL', dl.filter((d) => /wound/.test(String(d.context))).slice(-1).map((d) => `${d.context} ${(d.rolls_raw ?? []).join('')} -> ${d.successes ?? '?'} wounds @${d.threshold}`).join(' | ') || 'no wound dice');
+      }
+      break;
+    }
+    if (pressed) continue;
+    // ── a Stratagems-panel card (USE_STRATAGEM): tap its target on the board, then the row's Use button ──
+    if (spec.use?.type === 'panel' && !p.used && s.avail.some((a: Obj) => a.type === 'SELECT_FIGHTER')) {
+      const tu = spec.use.target!;
+      const st = await roomState(page);
+      const cp = st.players[String(s.seat)].cp;
+      await tapUnit(r, tu);
+      await page.waitForTimeout(350);
+      const li = page.locator(`li.uk-strat[data-uk-strat="${spec.use.sid}"]`).first();
+      if (!(await li.count())) {
+        await shot('panel-missing');
+        row(`${spec.row}: offer visible`, 'FAIL', `no Stratagems-panel row for ${spec.use.sid}`, 'Y5 (ui-kit Stratagems panel)');
+        p.used = { failed: true };
+        break;
+      }
+      if (!(await li.isVisible())) {
+        const tab = page.locator('.uk-hud button', { hasText: /^Stratagems$/ }).first();
+        if (await tab.count()) await tab.click().catch(() => undefined);
+      }
+      await li.scrollIntoViewIfNeeded().catch(() => undefined);
+      const status = String(await li.locator('.uk-strat-status').textContent()).trim();
+      const use = li.locator('button[data-uk-action]');
+      const enabled = (await use.count()) && !(await use.first().isDisabled());
+      await shot('offer');
+      row(`${spec.row}: offer visible`, enabled ? 'PASS' : 'FAIL', `${unitName(st, tu)} tapped; Stratagems panel row "${String(await li.locator('.uk-strat-name').textContent())}" status "${status}", Use ${enabled ? 'enabled' : 'disabled'}`, enabled ? undefined : 'Y5 (ui-kit Stratagems panel)');
+      if (!enabled) { p.used = { failed: true }; break; }
+      const before = s.lastSeq;
+      await use.first().click();
+      await page.waitForTimeout(500);
+      const log = await roomLog(page, before);
+      const u2 = log.find((e) => e.action.type === 'USE_STRATAGEM' && e.action.stratagem_id === spec.use!.sid);
+      const st2 = await roomState(page);
+      await shot('used');
+      row(`${spec.row}: use`, u2 ? 'PASS' : 'FAIL', u2 ? `Use -> USE_STRATAGEM ${u2.action.stratagem_id} on ${u2.action.target_unit_id}; CP P${s.seat} ${cp} -> ${st2.players[String(s.seat)].cp}` : `nothing recorded (${log.map((e) => e.action.type).join(',')}; board error "${await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '')}")`);
+      if (!u2) { p.used = { failed: true }; break; }
+      p.used = u2.action;
+      afterUseDice = (st2.phase_state?.fight?.dice_log ?? []).length;
+      if (spec.effect) { const e = spec.effect(st2, u2.action); if (e[0]) p.notes.push(`effect-ok: ${e[1]} (right after the use)`); }
+      continue;
+    }
+    // ── fight selection: tap the unit on the board, then its Select button ──
+    const sf = s.avail.filter((a: Obj) => a.type === 'SELECT_FIGHTER');
+    if (sf.length) {
+      const can: string[] = sf.map((a: Obj) => a.unit);
+      const u = spec.use;
+      const wantUse = u?.type === 'window' && u.window === 'unit_selected_to_fight' && !p.used ? (u.target ?? '') : '';
+      let pick = (wantUse && can.includes(wantUse) ? wantUse : '') || p.fighters.find((x) => can.includes(x) && !s.fight.fought.includes(x)) || can[0];
+      if (dd) pick = can.find((x) => p.targets[x] === 'U_BATTLEWAGON_A') ?? pick;
+      const stepName = (/\((\w+) step/.exec(sf[0].d) ?? [])[1] ?? '';
+      await tapUnit(r, pick);
+      await page.waitForTimeout(250);
+      const b = page.locator('#board-host button[data-action-type="SELECT_FIGHTER"]:not([disabled])').first();
+      if (!(await b.count())) {
+        await shot('no-select-button');
+        row(`Fight selection: tap ${pick}, then Select`, 'FAIL', `no SELECT_FIGHTER button after tapping ${pick} (offered ${can.join(',')})`, 'Z2 (board)');
+        break;
+      }
+      const first = core && !seen.select;
+      if (first) await shot('select-fighter');
+      const before = s.lastSeq;
+      await b.scrollIntoViewIfNeeded().catch(() => undefined);
+      await b.click();
+      await page.waitForTimeout(450);
+      const log = await roomLog(page, before);
+      const sel = log.find((e) => e.action.type === 'SELECT_FIGHTER');
+      if (first) {
+        seen.select = pick;
+        row('Fight order: tap a unit on the board, then Select (SELECT_FIGHTER)', sel?.action.unit_id === pick ? 'PASS' : 'FAIL', `P${s.seat} tapped ${pick} (offered: ${can.join(', ')}; selection step "${stepName}") -> recorded ${sel ? `SELECT_FIGHTER ${sel.action.unit_id}` : 'nothing'}`);
+      }
+      if (/fights_first/i.test(stepName) && !r.ffDone && sel) {
+        r.ffDone = true;
+        await shot('fights-first');
+        const st = await roomState(page);
+        const charged = Object.entries<Obj>(st.units).filter(([, x]) => x.flags?.charged_this_turn).map(([id]) => id);
+        const ffUnits = Object.entries<Obj>(st.units).filter(([, x]) => x.flags?.fights_first).map(([id]) => id);
+        row('Fights First: the Fights First step offers only the Fights First units; tap + Select', can.every((x) => ffUnits.includes(x)) && sel.action.unit_id === pick ? 'PASS' : 'FAIL', `${spec.id}: selection step "${stepName}" offers ${can.join(', ')} (fights_first flag: ${ffUnits.join(', ') || 'none'}; charged: ${charged.join(', ') || 'none'}) -> SELECT_FIGHTER ${sel.action.unit_id}`);
+      }
+      continue;
+    }
+    // ── a unit's own action (Skip) ──
+    const ua = s.avail.find((a: Obj) => /^SKIP_UNIT/.test(a.type));
+    if (ua) {
+      if (ua.unit) await tapUnit(r, ua.unit).catch(() => undefined);
+      const b = page.locator(`#board-host button[data-action-type="${ua.type}"]:not([disabled])`).first();
+      if (await b.count()) { await b.click(); await page.waitForTimeout(300); continue; }
+    }
+    await page.waitForTimeout(250);
+  }
+  // the rows a case still owes
+  if (spec.use && !p.used) {
+    const s = await snap(page);
+    await shot('never-offered');
+    row(`${spec.row}: offer visible`, 'FAIL', `the ${spec.use.window ?? spec.use.type} offer ${spec.use.sid ?? ''} (target ${spec.use.target ?? '?'}) never reached its seat's prompt (stopped at #${s.lastSeq}, phase ${s.phase}${p.notes.length ? `; ${p.notes.join('; ')}` : ''})`);
+  }
+  if (p.used && !p.used.failed && !effectDone) {
+    const st = await roomState(page);
+    const eff: [boolean, string] = spec.effect ? spec.effect(st, p.used) : [true, `${p.used.type} recorded`];
+    const early = p.notes.find((n) => n.startsWith('effect-ok:'));
+    await shot('effect');
+    row(`${spec.row}: effect`, eff[0] || early ? 'PASS' : 'FAIL', eff[0] ? eff[1] : (early?.slice(11) ?? eff[1]));
+  }
+}
+
+async function device(name: 'desktop' | 'phone', only: Set<string> | null): Promise<void> {
+  mkdirSync(join(OUT, name), { recursive: true });
+  const opts = name === 'phone' ? { ...devices['iPhone 13'], deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
+  const ctx = await browser.newContext(opts);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  const r = new Run(page, name);
+  r.touch = name === 'phone';
+  if (r.touch) r.cdp = await ctx.newCDPSession(page);
+  page.on('pageerror', (e: Error) => r.errors.push(String(e)));
+  page.on('console', (m: any) => { if (/deadly demise/i.test(m.text())) r.console.push(m.text().slice(0, 200)); });
+  page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) r.errors.push(`console: ${m.text()}`); });
+  const t1 = Date.now();
+  for (const spec of specs()) {
+    if (only && !only.has(spec.id)) continue;
+    const tc = Date.now();
+    say(`--- [${name}] ${spec.id}: ${spec.row}`);
+    try {
+      await runCase(r, spec);
+    } catch (e) {
+      ROWS.push({ step: spec.row, device: name, result: 'FAIL', detail: `threw: ${e instanceof Error ? (e.stack ?? e.message).split('\n').slice(0, 4).join(' / ') : String(e)}`, shots: [await r.shot(`${spec.id}-threw`).catch(() => '')] });
+      say(`FAIL [${name}] ${spec.id} threw: ${e instanceof Error ? e.stack : String(e)}`);
+    }
+    say(`    ${spec.id} took ${((Date.now() - tc) / 1000).toFixed(1)}s`);
+  }
+  ROWS.push({ step: 'No page errors', device: name, result: r.errors.length ? 'FAIL' : 'PASS', detail: r.errors.slice(0, 5).join(' / ') || `none (${((Date.now() - t1) / 1000).toFixed(0)}s on this device)`, shots: [] });
+  await ctx.close();
+}
+
+try {
+  const which = arg('device', 'both');
+  const only = arg('only', '') ? new Set(arg('only', '').split(',')) : null;
+  if (which !== 'phone') await device('desktop', only);
+  if (which !== 'desktop') await device('phone', only);
+} finally {
+  await browser.close();
+  await srv.close();
+  const rel = (f: string): string => f.replace(`${web}/`, '');
+  const md = ['| step | device | result | detail | screenshots |', '|---|---|---|---|---|', ...ROWS.map((x) => `| ${x.step} | ${x.device} | ${x.result}${x.owner ? ` (${x.owner})` : ''} | ${x.detail.replace(/\|/g, '/')} | ${x.shots.filter(Boolean).map(rel).join('<br>')} |`)].join('\n');
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, 'report.md'), `${md}\n\nBypasses (harness answers for BLOCKED steps, never counted as a pass):\n${BYPASSES.map((b) => `- ${b}`).join('\n') || '- none'}\n`);
+  const fail = ROWS.filter((x) => x.result === 'FAIL').length;
+  const blocked = ROWS.filter((x) => x.result === 'BLOCKED').length;
+  say(`${ROWS.length - fail - blocked} PASS, ${blocked} BLOCKED, ${fail} FAIL; ${BYPASSES.length} bypass(es); report ${join(OUT, 'report.md')}`);
+  process.exit(fail === 0 ? 0 : 1);
+}
