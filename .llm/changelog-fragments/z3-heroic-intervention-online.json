@@ -1,0 +1,6 @@
+{
+  "summary": "Heroic Intervention no longer breaks the game against the AI or online",
+  "changes": [
+    "When the AI (or your online opponent) charges, the Heroic Intervention prompt now appears normally instead of causing an error."
+  ]
+}
