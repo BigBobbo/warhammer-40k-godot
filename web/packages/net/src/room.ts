@@ -387,6 +387,41 @@ export class Room {
 
   /** A message from a connected seat. */
   receive(player: number, msg: ClientMessage): void {
+    // A seat's message that arrives while the room is still handling one (an in-process seat answering a result
+    // synchronously from its broadcast: Z3's online e2e, the board's COMPLETE_UNIT_CHARGE follow-up of #9 handled
+    // before #9 reached the relay seat, which then saw #10 after #8 — a gap) waits until that one is done, so every
+    // seat receives the results in order.
+    if (this.busy > 0) {
+      this.inbox.push([player, msg]);
+      return;
+    }
+    this.busy += 1;
+    try {
+      this.handle(player, msg);
+    } finally {
+      this.busy -= 1;
+    }
+    this.drainInbox();
+  }
+
+  /** Messages queued by receive() while the room was busy, in arrival order. */
+  private readonly inbox: Array<[number, ClientMessage]> = [];
+  /** > 0 while a message or an action is being handled (receive / step). */
+  private busy = 0;
+
+  private drainInbox(): void {
+    while (this.busy === 0 && this.inbox.length > 0) {
+      const [p, m] = this.inbox.shift()!;
+      this.busy += 1;
+      try {
+        this.handle(p, m);
+      } finally {
+        this.busy -= 1;
+      }
+    }
+  }
+
+  private handle(player: number, msg: ClientMessage): void {
     if (!this.sinks.has(player)) return;
     switch (msg.t) {
       case 'action':
@@ -460,6 +495,19 @@ export class Room {
 
   /** One authoritative step: local effect, `run`, then the result (or a rollback and a rejection). */
   private step(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
+    // a direct submit (the turn timer, a host's own call) is busy too: a seat's synchronous reply waits for its end
+    this.busy += 1;
+    let out: SubmitOutcome;
+    try {
+      out = this.stepNow(action, by, run, ref);
+    } finally {
+      this.busy -= 1;
+    }
+    this.drainInbox();
+    return out;
+  }
+
+  private stepNow(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
     const type = String(action.type ?? '');
     // cloneValue, not structuredClone: a structured clone drops the Godot value classes, so a rejected
     // action restored terrain polygons (GodotPackedVector2Array) as plain {data} objects, which the
