@@ -204,9 +204,14 @@ async function runCase(c: Case): Promise<void> {
       say(`     resumed host invite: ${o.invite}`);
       // the scenario's hermetic setting, as at the start (a resumed room builds a fresh context)
       await o.host.page.evaluate((optIn: boolean) => ((window as any).__game.play.hosted.room.ctx.settings.offersSuppressed = !optIn), c.sc.custodes_abilities === true);
-      await joinFromInvite(o.guest.page, o.invite);
+      // the phone's "The host left the relay … Join again": the menu, Join online game, paste the new invite, Join
+      await o.guest.page.locator('#host-gone button[data-act="menu"]').click();
+      await o.guest.page.click('#btn-join');
+      await o.guest.page.fill('#join-invite', o.invite);
+      await o.guest.page.click('#btn-join-go');
+      await o.guest.page.waitForSelector('#game #board-host svg', { timeout: 60000 });
       await o.host.page.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
-      check((await o.host.page.locator('#lobby-panel').count()) === 0, `[online] ${c.id}: P2 opened the resumed host's new invite -> back in the game`);
+      check((await o.host.page.locator('#lobby-panel').count()) === 0, `[online] ${c.id}: P2 tapped Join again and pasted the resumed host's new invite -> back in the game`);
       await settle(o.guest.page);
       await snap(label, true);
       continue;
