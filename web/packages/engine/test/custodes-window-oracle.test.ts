@@ -31,7 +31,15 @@ import { statesAt } from './support/stratagem-goldens.ts';
 type Dict = { [key: string]: any };
 
 const DIR = new URL('./fixtures/replay/', import.meta.url);
-const files = [...readdirSync(DIR).filter((f) => /^g\d+_(cvc|cvo|ovc)_.*\.json\.gz$/.test(f)).map((f) => new URL(f, DIR)), new URL('./fixtures/replay-bundle-asym-1001.json.gz', import.meta.url)];
+// + the exporter 2.1.0 replay-astartes games with a Custodes army (g28 / g36 / g44 v Space Wolves,
+// g32 v Space Marines): their ka'tah cards at every fight_phase_start / command_phase_main window
+// (e.g. g28 #74: DACATARAI on four readied units).
+const ASTARTES = new URL('./fixtures/replay-astartes/', import.meta.url);
+const files = [
+  ...readdirSync(DIR).filter((f) => /^g\d+_(cvc|cvo|ovc)_.*\.json\.gz$/.test(f)).map((f) => new URL(f, DIR)),
+  new URL('./fixtures/replay-bundle-asym-1001.json.gz', import.meta.url),
+  ...readdirSync(ASTARTES).filter((f) => /^g\d+_(cv[a-z]|[a-z]vc)_.*\.json\.gz$/.test(f)).map((f) => new URL(f, ASTARTES)),
+];
 
 /** Key-sorted JSON (the bundle exporter writes dictionaries with sorted keys). */
 function canon(v: unknown): unknown {
@@ -116,6 +124,11 @@ for (const url of files) {
       if (decision.use && K.isKatahOfferId(sid)) {
         const r = K.useKatah(env, player, sid, String(decision.target_unit_id), { ...wctx, window_id: wid, ...(decision.context ?? {}) });
         assert.ok(r.success, `${where}: use_katah ${r.error}`);
+        applyChanges(cur, r.diffs);
+      } else if (decision.use && sid.startsWith('cus11e_ab_')) {
+        // a datasheet-ability use (e.g. Sword of the Throne on one Blade Champion) before the next window of the step
+        const r = A.use(env, player, sid, String(decision.target_unit_id), { ...wctx, window_id: wid, ...(decision.context ?? {}) })!;
+        assert.ok(r && r.success, `${where}: ability use ${r?.error}`);
         applyChanges(cur, r.diffs);
       } else if (decision.use && D.isRuleOfferId(sid) && !sid.startsWith('ork11e_')) {
         const r = D.useRuleOffer(env, player, sid, String(decision.target_unit_id), { ...wctx, window_id: wid, ...(decision.context ?? {}) })!;

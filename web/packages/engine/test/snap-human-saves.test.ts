@@ -31,6 +31,7 @@ import { Phase } from '../src/state/schema.ts';
 import { GodotRng } from '../src/rng/pcg32.ts';
 import { resolveAllocateSaves } from '../src/damage/allocate-saves.ts';
 import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
+import { movementDeciderView } from './support/movement-decider.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { REPO_40K } from './support/save-roundtrip.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
@@ -91,6 +92,7 @@ test('FIRE OVERWATCH with a human defender: the pause and every APPLY_SAVES batc
       assert.equal(seeds.counter, c.rng_counter, `${label}: RNG counter`);
       same(w.run.syncDiffs, c.sync_diffs, `${label}: window answer diffs`);
       same(members(s), c.members, `${label}: members`);
+      same(movementDeciderView(ctx, s, String(c.followup.target_unit_id)), c.decider, `${label}: pending-window decider + cross-turn`);
       same(w.run.resultExtra, c.result_extra, `${label}: result extras`);
       same(unitsView(s), c.units, `${label}: units`);
       tally[paused ? 'paused' : 'immediate'] += 1;
@@ -107,6 +109,7 @@ test('FIRE OVERWATCH with a human defender: the pause and every APPLY_SAVES batc
         same(res.dice ?? [], st.dice, `${label}: dice`);
         assert.equal(seeds.counter - before, st.draws, `${label}: RNG draws`);
         same(members(s), st.members, `${label}: members after`);
+        same(movementDeciderView(ctx, s, String(c.followup.target_unit_id)), st.decider, `${label}: decider after`);
         same(unitsView(s), st.units, `${label}: units after`);
         same({ 1: s.players['1'], 2: s.players['2'] }, st.players, `${label}: players (CP)`);
         tally.batches += 1;
