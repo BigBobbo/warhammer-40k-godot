@@ -601,6 +601,46 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 5: the Command-phase codex actions of the Orks / Custodes saves, each opened from the generic panel (a sweep
+  // of every ork11e_* / cus11e_* / *_pretrigger save at phase 6 finds: CALL_WAAAGH and PLANT_WAAAGH_BANNER — the Ork
+  // Command panel section above — USE_UNLEASH_THE_LIONS, and the phase_start cards NEUTRONIUM CASCADE MINE and SWORD OF
+  // THE THRONE — its board-tap section below). The two not covered elsewhere:
+  {
+    // UNLEASH THE LIONS (Lions of the Emperor, CommandPhase USE_UNLEASH_THE_LIONS): a phase-action button
+    await page.goto(`${url}?save=custodes_lions_pretrigger&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const LU = 'U_ALLARUS_CUSTODIANS_A';
+    const before = await page.evaluate((u: string) => { const s = (window as any).__board.session.state; return { cp: Number(s.players['1'].cp), units: Object.keys(s.units).length, models: s.units[u].models.filter((m: any) => m.alive !== false).length }; }, LU);
+    // the save's bases overlap (Allarus model 0 under Custodian Guard Epsilon): click its second model, 18 px right of the centre
+    const lp = await screenOf(LU, 18, 0);
+    await page.mouse.move(lp.x, lp.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === LU, 'the Allarus Custodians selected');
+    const ul = page.locator(`#panel button[data-action-type="USE_UNLEASH_THE_LIONS"]`);
+    check((await ul.count()) === 1 && ((await ul.textContent()) ?? '').includes('Unleash the Lions'), `Command phase, the Allarus selected: the "Unleash the Lions" unit action (${(await ul.textContent()) ?? ''})`);
+    await ul.click();
+    const after = await page.evaluate((u: string) => { const s = (window as any).__board.session; const st = s.state; const h = s.history; return { last: h[h.length - 1]?.action?.type, cp: Number(st.players['1'].cp), units: Object.keys(st.units).length, models: (st.units[u]?.models ?? []).filter((m: any) => m.alive !== false).length }; }, LU);
+    check(after.last === 'USE_UNLEASH_THE_LIONS' && after.cp === before.cp - 1 && after.units === before.units + before.models - 1 && after.models === 1,
+      `USE_UNLEASH_THE_LIONS: ${before.models} Allarus become ${before.models} single-model units (units ${before.units} -> ${after.units}), CP ${before.cp} -> ${after.cp}`);
+    await page.screenshot({ path: join(out, `board-p5-cmd-unleash-the-lions${SFX}.png`), fullPage: true });
+
+    // NEUTRONIUM CASCADE MINE (a Custodes datasheet card in the Command phase's phase_start window): its card button
+    await page.goto(`${url}?save=cus11e_c7_fight&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const ncm = page.locator('#panel button[data-ui="use-window"][data-stratagem="cus11e_ab_neutronium_cascade_mine"]');
+    check((await ncm.count()) > 0 && (await ncm.first().getAttribute('data-target')) === 'U_VENATARI_KD_A', 'Command phase start: the NEUTRONIUM CASCADE MINE card (target Venatari)');
+    const victim = String(await ncm.first().getAttribute('data-secondary'));
+    const alive = (u: string): Promise<number> => page.evaluate((id: string) => (window as any).__board.session.state.units[id].models.filter((m: any) => m.alive !== false).length, u);
+    const v0 = await alive(victim);
+    await ncm.first().click();
+    const mine = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1]?.action, win: !!(window as any).__board.F.pendingWindow(s.state) }; });
+    const v1 = await alive(victim);
+    check(mine.last?.type === 'USE_WINDOW_STRATAGEM' && mine.last?.stratagem_id === 'cus11e_ab_neutronium_cascade_mine' && mine.last?.context?.secondary_id === victim && !mine.win && v1 < v0,
+      `NEUTRONIUM CASCADE MINE used from the card on ${victim}: mortal wounds, ${v0} -> ${v1} models (the roll itself is not in the result: no dice panel line)`);
+    await page.screenshot({ path: join(out, `board-p5-cmd-cascade-mine${SFX}.png`), fullPage: true });
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
