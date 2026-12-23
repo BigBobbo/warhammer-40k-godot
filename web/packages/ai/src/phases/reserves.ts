@@ -24,7 +24,7 @@ import { getParam } from '../params.ts';
 import { addThinkingStep, recordChoice, tAdd } from '../records.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { getModelPosition, getUnitCentroid } from '../eval/damage.ts';
-import { evaluateAllObjectives, unitAliveOc } from '../eval/objectives.ts';
+import { evaluateAllObjectives, unitAliveOc, type ObjectiveEvaluation } from '../eval/objectives.ts';
 import {
   dn,
   generateFormationPositions,
@@ -66,6 +66,63 @@ export function decideReservesArrival(c: AiContext, snapshot: Dict, reinforcemen
   const battleRound = get(get(snapshot, 'meta', {}), 'battle_round', get(snapshot, 'battle_round', 1)) as number;
   const objectives = getObjectives(snapshot);
   const enemies = getEnemyUnits(snapshot, player);
+  const outer = objEvalMemo;
+  objEvalMemo = { snapshot, objectives, enemies, player, battleRound, evals: null, effects: [], vpLine: '' };
+  try {
+    return decideReservesArrivalIn(c, snapshot, reinforcementActions, player, battleRound, objectives, enemies);
+  } finally {
+    objEvalMemo = outer;
+  }
+}
+
+/**
+ * Not in Godot (perf, exact): _evaluate_all_objectives on the same (snapshot, objectives, player,
+ * enemies, battle round) inside one _decide_reserves_arrival — once per reinforcement candidate in
+ * _score_reserves_deployment and per placement type in _held_dup_landing_objectives — is computed
+ * once. Godot recomputes it; the result is the same, and a repeat call replays the first one's side
+ * effects in order (its print / debug lines, its "VP stakes" thinking step and
+ * persist.lastVpStakesLine), so logs, thinking steps and records are unchanged. Callers only read
+ * the evaluations.
+ */
+interface ObjEvalMemo {
+  snapshot: Dict;
+  objectives: readonly V[];
+  enemies: Dict;
+  player: number;
+  battleRound: number;
+  evals: ObjectiveEvaluation[] | null;
+  effects: Array<['log' | 'debug' | 'step', string]>;
+  vpLine: string;
+}
+let objEvalMemo: ObjEvalMemo | null = null;
+
+function objectiveEvaluations(c: AiContext, snapshot: Dict, objectives: readonly V[], player: number, enemies: Dict, friendly: Dict, battleRound: number): ObjectiveEvaluation[] {
+  const mm = objEvalMemo;
+  if (mm === null || mm.snapshot !== snapshot || mm.objectives !== objectives || mm.enemies !== enemies || mm.player !== player || mm.battleRound !== battleRound) {
+    return evaluateAllObjectives(c, snapshot, objectives, player, enemies, friendly, battleRound);
+  }
+  if (mm.evals !== null) {
+    for (const [kind, line] of mm.effects) {
+      if (kind === 'log') c.log(line);
+      else if (kind === 'debug') c.debug(line);
+      else addThinkingStep(c.mem, line);
+    }
+    c.mem.persist.lastVpStakesLine = mm.vpLine;
+    return mm.evals;
+  }
+  const effects: Array<['log' | 'debug' | 'step', string]> = [];
+  const cc: AiContext = { ...c, log: (l: string) => { effects.push(['log', l]); c.log(l); }, debug: (l: string) => { effects.push(['debug', l]); c.debug(l); } };
+  const steps0 = c.mem.caches.thinkingSteps.length;
+  const evals = evaluateAllObjectives(cc, snapshot, objectives, player, enemies, friendly, battleRound);
+  // thinking steps after the log lines: the two streams are separate sinks, each replayed in order.
+  for (const t of c.mem.caches.thinkingSteps.slice(steps0)) effects.push(['step', t]);
+  mm.evals = evals;
+  mm.effects = effects;
+  mm.vpLine = c.mem.persist.lastVpStakesLine;
+  return evals;
+}
+
+function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActions: readonly Dict[], player: number, battleRound: number, objectives: V[], enemies: Dict): Dict {
 
   c.log(gdFormat('AIDecisionMaker: [RESERVES] Evaluating %d units in reserves for deployment (Round %d)', [reinforcementActions.length, battleRound]));
   addThinkingStep(c.mem, gdFormat('Evaluating %d unit(s) in reserves for arrival (Round %d)', [reinforcementActions.length, battleRound]));
@@ -276,7 +333,7 @@ export function scoreReservesDeployment(c: AiContext, unit: Dict, _unitId: strin
   else if (battleRound >= 3) score += tAdd(terms, 'arrive_round_urgency', getParam(m, 'RESERVE_DEPLOY_ROUND_4'));
 
   const friendlyUnits = getUnitsForPlayer(snapshot, player);
-  const objEvaluations = evaluateAllObjectives(c, snapshot, objectives, player, enemies, friendlyUnits, battleRound);
+  const objEvaluations = objectiveEvaluations(c, snapshot, objectives, player, enemies, friendlyUnits, battleRound);
   const arriveOcFactor = clampf(gdFloat(unitAliveOc(c, unit)) / 6.0, 0.5, 2.0);
   const dsClearPx = 9.0 * PIXELS_PER_INCH - OBJECTIVE_CONTROL_RANGE_PX;
   let bestArrive = 0.0;
@@ -334,7 +391,7 @@ export function computeReinforcementPositions(c: AiContext, unit: Dict, _unitId:
 /** _held_dup_landing_objectives (FIX-HELD-DUP): objectives the plan's need ledger still wants OC at; all when none. */
 export function heldDupLandingObjectives(c: AiContext, snapshot: Dict, objectives: readonly V[], player: number, enemies: Dict, battleRound: number): V[] {
   const friendlyUnits = getUnitsForPlayer(snapshot, player);
-  const evals = evaluateAllObjectives(c, snapshot, objectives, player, enemies, friendlyUnits, battleRound);
+  const evals = objectiveEvaluations(c, snapshot, objectives, player, enemies, friendlyUnits, battleRound);
   const needs = initialObjectiveOcNeeds(c, evals, friendlyUnits);
   const landing: V[] = [];
   const skipped: string[] = [];
