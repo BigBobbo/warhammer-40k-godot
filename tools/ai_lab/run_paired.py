@@ -190,10 +190,15 @@ def selftest() -> int:
     tmp = tempfile.mkdtemp(prefix="paired_selftest_")
     fails = []
     try:
+        def prof(path):
+            return {"path": path, "inline": {"parameters": {"X": 1.0}}} if path else {"path": ""}
+
         def rec(arm, seed, p1, p2, margin):
             return {"schema": SCHEMA, "schema_version": 1, "game_id": "%s_%d" % (arm, seed),
+                    # A requested profile that loaded is recorded inline (margins_by_seed skips
+                    # games whose path has no inline profile: they played the defaults).
                     "provenance": {"arm": arm, "seed": seed,
-                                   "p1_profile": {"path": p1}, "p2_profile": {"path": p2}},
+                                   "p1_profile": prof(p1), "p2_profile": prof(p2)},
                     "outcome": {"status": "completed", "vp_diff_p2_minus_p1": margin},
                     "vp_events": [], "decisions": [], "action_log": [],
                     "decision_batches_total": 0, "decision_batches_dropped": 0}
@@ -219,6 +224,14 @@ def selftest() -> int:
         base = margins_by_seed(tmp, "M2", "")
         if base:
             fails.append("empty candidate must mean shipped-defaults identity, not match-all: %s" % base)
+
+        # A game whose requested profile did not load (path, no inline) is not evidence.
+        with open(os.path.join(tmp, "g_unloaded.record.json"), "w") as fh:
+            bad = rec("M1", 3, "", cand_a, 50)
+            bad["provenance"]["p2_profile"] = {"path": cand_a}
+            json.dump(bad, fh)
+        if 3 in margins_by_seed(tmp, "M1", cand_a):
+            fails.append("a game whose profile never loaded must be skipped")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for f in fails:
