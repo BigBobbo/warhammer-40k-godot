@@ -2886,6 +2886,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(p.length === 1 && p[0].w === first && p[0].t === TG && p[0].n > 0, `the target click aims only the picked weapon (${JSON.stringify(p)})`);
     check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
     await page.screenshot({ path: join(out, `board-p5-weapon-tree${SFX}.png`), fullPage: true });
+    // Godot labels its panel buttons; no action id shows ("SELECT_SHOOTER: …", "Next END_SHOOTING: …"); the target
+    // sits in its own column on the weapon's line (ShootingController's Tree), not wrapped under it.
+    const btnTexts = (await page.locator('#panel button:visible').allTextContents()).map((t) => t.trim());
+    const raw = btnTexts.filter((t) => /^[A-Z_]+:/.test(t) || /^[A-Z]+(_[A-Z]+)+$/.test(t));
+    check(btnTexts.length > 0 && raw.length === 0, `no panel button shows an action id (${btnTexts.length} buttons${raw.length ? `; raw: ${raw.join(' | ')}` : ''})`);
+    const sameLine = await page.evaluate(() => [...document.querySelectorAll('#weapon-tree .weapon-row')].every((r) => {
+      const b = r.querySelector('button[data-ui="weapon"]')?.getBoundingClientRect();
+      const t = r.querySelector('.weapon-target')?.getBoundingClientRect();
+      return !!b && !!t && t.width > 0 ? Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) < b.height : true;
+    }));
+    check(sameLine, 'each weapon\'s target ("→ name" / "(Click to Select)") is on the weapon\'s line');
     // the same weapon at the same target again: already aimed (info, nothing sent)
     const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
     check((await tree.getAttribute('data-selected')) === first, 'the weapon stays picked after its assignment');
