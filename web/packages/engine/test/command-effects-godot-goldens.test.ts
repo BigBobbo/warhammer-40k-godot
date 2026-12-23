@@ -38,6 +38,9 @@ test('the Godot command-effects goldens are present and from a clean tree', () =
 const EXPECT: { [name: string]: (c: Obj) => boolean } = {
   ork_command_war_horde: (c) => offered(c, 'faction_ork_war_horde_breakin_heads') && step(c, 'DECLINE_WINDOW_STRATAGEM') !== undefined,
   custodes_command_auric_champions: (c) => offered(c, 'cus11e_rule_dreadful_foe') && offered(c, 'cus11e_katah_conservai'),
+  // Battle-round start: AQUILA COMMANDER (P1 Shield-Captain warlord) and Da Boss (P2 Warboss warlord) +1CP each, on top of the Command phase's +1CP.
+  custodes_command_solar_watch: (c) => cp(c.entry, '1') === 8 && cp(c.entry, '2') === 8,
+  ork_command_kult_of_speed: (c) => cp(c.entry, '1') === 7 && cp(c.entry, '2') === 7,
   custodes_command_shield_host: (c) => offered(c, 'cus11e_katah_conservai') && offered(c, 'ork11e_rule_war_cry'),
   ork_call_waaagh: (c) => c.steps[0].success && !c.steps[1].success && last(c).faction_ability_manager.waaagh_active['1'] === true && flag(last(c), 'U_BOYZ_B', 'effect_invuln') === 5,
   ork_bully_boyz_da_boss_is_watchin: (c) => c.steps[0].success && !c.steps[1].success && !c.steps[2].success,
