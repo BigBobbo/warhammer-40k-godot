@@ -4,9 +4,15 @@
 // end point is_point_in_polygon) says a line touches. The adversarial case: a line nearly
 // collinear with an edge, which segment_intersects_segment reports hit up to an edge length past
 // the edge's end, i.e. outside the piece's plain bounding box (the old 2 px box filter missed it).
+// The filter's bounds are AI3's (godot2d.ts segmentMissesPolygonPx): a non-near-parallel edge
+// hits only within its own length (+ slack) of itself, so a piece whose box grown by 2 * len + 2
+// misses the pair's box is dropped unless some edge is near-parallel to the lines (then kept).
+// The near-parallel keep is a float-error margin of the proof: a 3M-line fuzz of edges inside
+// and around the 1e-5 slack band found no hit further than 0.93 edge lengths + 2 px from its
+// edge, so a mutant without it passes these tests; it stays for the proof, not for a known case.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPairContextPx, lineClear11ePxShared, lineOfSight11ePx, losShape, samplePointsPx, segmentTouchesPiecePx } from '../src/geometry/los.ts';
+import { buildPairContextPx, lineOfSight11ePx, losShape, samplePointsPx, segmentTouchesPiecePx } from '../src/geometry/los.ts';
 import { checkLineOfSight, createTargetingMemo, enhancedHasLos, losPieceMayBeTouched, prepared } from '../src/rules/visibility.ts';
 
 type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -53,11 +59,9 @@ test('the LoS piece prefilter keeps every piece a line touches (near-collinear l
   let oldFilterMisses = 0;
   for (let g = 0; g < 60; g++) {
     const pt = prepared(board(rnd, 6), createTargetingMemo());
-    // A context where every touched piece blocks (dense area, nothing excluded, ground level).
-    const ctx0 = { ...buildPairContextPx({ position: { x: -1e4, y: -1e4 } } as never, { position: { x: -1e4, y: -1e4 } } as never, pt.px, pt.groupMap), groundLevel: true };
     const lines: Array<[V, V]> = [];
-    // Near-collinear lines along every edge's line, ends anywhere from 2 edge lengths before to
-    // 3 after, offset across the line by 0 .. 0.01 px (inside and around the 1e-5 slack band).
+    // Near-collinear lines along every edge's line, offset across the line by 0 .. 0.01 px
+    // (inside and around the 1e-5 slack band).
     for (const piece of pt.px) {
       const poly = piece.poly;
       for (let e = 0; e < poly.length; e++) {
@@ -67,8 +71,9 @@ test('the LoS piece prefilter keeps every piece a line touches (near-collinear l
         const nx = -(d.y - c.y) / len;
         const ny = (d.x - c.x) / len;
         for (let k = 0; k < 40; k++) {
-          const t0 = -2 + rnd() * 5;
-          const t1 = -2 + rnd() * 5;
+          // Ends from 6 edge lengths before to 7 after (a near-parallel edge can report a hit far along the line).
+          const t0 = -6 + rnd() * 13;
+          const t1 = -6 + rnd() * 13;
           const o0 = (rnd() - 0.5) * (rnd() < 0.5 ? 2e-4 : 2e-2);
           const o1 = (rnd() - 0.5) * (rnd() < 0.5 ? 2e-4 : 2e-2);
           lines.push([
@@ -84,11 +89,7 @@ test('the LoS piece prefilter keeps every piece a line touches (near-collinear l
       for (let i = 0; i < pt.px.length; i++) {
         if (!segmentTouchesPiecePx(a, b, pt.px[i])) continue;
         touches++;
-        assert.ok(losPieceMayBeTouched(pt, i, x0, y0, x1, y1, a, b, [a], [b]), `layout ${g}: line (${a.x}, ${a.y})-(${b.x}, ${b.y}) touches piece ${i} but was filtered out`);
-        // The per-line skip (lineClear11ePxShared's grown boxes): same verdict on that piece alone.
-        const g4 = [pt.edgeBoxes[i]];
-        const one = [pt.px[i]];
-        assert.equal(lineClear11ePxShared(a, b, one, ctx0, new Uint8Array(1), new Uint8Array(1), g4), lineClear11ePxShared(a, b, one, ctx0, new Uint8Array(1), new Uint8Array(1)), `layout ${g}: per-line skip changed the verdict on piece ${i}`);
+        assert.ok(losPieceMayBeTouched(pt, i, [a], [b]), `layout ${g}: line (${a.x}, ${a.y})-(${b.x}, ${b.y}) touches piece ${i} but was filtered out`);
         const bx = pt.boxes[i]!;
         const old = !(bx[0] > x1 + 2 || bx[2] < x0 - 2 || bx[1] > y1 + 2 || bx[3] < y0 - 2);
         if (!old) oldFilterMisses++;
@@ -108,9 +109,8 @@ test('enhancedHasLos with the prefilter == with every piece (random layouts and 
   for (let g = 0; g < 80; g++) {
     const b = board(rnd, 14);
     const pt = prepared(b, createTargetingMemo());
-    // Reference: every piece near, no per-line skip (grown boxes covering the board).
-    const huge = (x: unknown): [number, number, number, number] | null => (x === null ? null : [-1e9, -1e9, 1e9, 1e9]);
-    const all = { ...pt, boxes: pt.boxes.map(huge), edgeBoxes: pt.edgeBoxes.map((x) => (x === null ? null : new Float64Array([-1e9, -1e9, 1e9, 1e9]))) };
+    // Reference: every piece near (no segment data: no claim, keep).
+    const all = { ...pt, segs: pt.segs.map(() => null) };
     for (let k = 0; k < 25; k++) {
       const m = (id: string): Dict => ({ id, alive: true, base_mm: [25, 32, 40, 60][Math.floor(rnd() * 4)], position: { x: rnd() * 2400, y: rnd() * 1760 }, rotation: rnd() * 6.28 });
       const s = m('s');
@@ -136,7 +136,11 @@ test('the prefilter keeps a far piece an end point tests inside (is_point_in_pol
       ? [{ x: x0, y: y0 }, { x: x0 + w, y: y0 }, { x: x0 + w, y: y0 + h }, { x: x0, y: y0 + h }]
       : [{ x: x0, y: y0 + h / 2 }, { x: x0 + w / 2, y: y0 }, { x: x0 + w, y: y0 + h / 2 }, { x: x0 + w / 2, y: y0 + h }];
     const pt = prepared({ board: { terrain_features: [{ id: 'p', type: 'ruins', piece_class: 'area', polygon: poly, walls: [] }] } }, createTargetingMemo());
-    const r = pt.rays[0]!;
+    // Geometry2D.is_point_in_polygon's far point (float32): bbox max + (max - min) * (1.221313, 1.512312).
+    const pb = pt.px[0].poly;
+    const fx = Math.max(...pb.map((v) => v.x)), fy = Math.max(...pb.map((v) => v.y));
+    const ox = Math.min(...pb.map((v) => v.x)), oy = Math.min(...pb.map((v) => v.y));
+    const r = { qx: f(fx + f(f(fx - ox) * f(1.221313))), qy: f(fy + f(f(fy - oy) * f(1.512312))) };
     const bx = pt.boxes[0]!;
     for (const vtx of pt.px[0].poly) {
       for (const k of [1, 2, 3, 7]) {
@@ -149,9 +153,7 @@ test('the prefilter keeps a far piece an end point tests inside (is_point_in_pol
         if (!(bx[0] - gw > Math.max(a.x, b.x) || bx[2] + gw < Math.min(a.x, b.x) || bx[1] - gh > a.y || bx[3] + gh < a.y)) continue;
         const touch = segmentTouchesPiecePx(a, b, pt.px[0]);
         if (touch) farInside++;
-        if (touch) assert.ok(losPieceMayBeTouched(pt, 0, Math.min(a.x, b.x), a.y, Math.max(a.x, b.x), a.y, a, b, [a], [b]), `piece ${g}: end point (${a.x}, ${a.y}) tests inside but the piece was filtered out`);
-        const ctx = { ...buildPairContextPx({ position: { x: -1e4, y: -1e4 } } as never, { position: { x: -1e4, y: -1e4 } } as never, pt.px, pt.groupMap), groundLevel: true };
-        assert.equal(lineClear11ePxShared(a, b, pt.px, ctx, new Uint8Array(1), new Uint8Array(1), [pt.edgeBoxes[0]]), !touch, `piece ${g}: per-line skip`);
+        if (touch) assert.ok(losPieceMayBeTouched(pt, 0, [a], [b]), `piece ${g}: end point (${a.x}, ${a.y}) tests inside but the piece was filtered out`);
       }
     }
   }

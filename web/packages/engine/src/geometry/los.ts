@@ -216,28 +216,13 @@ export function lineClear11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx: 
  * same tests in the same order otherwise.
  */
 export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[], ctx: PairContext11e, fromIn: Uint8Array, toIn: Uint8Array,
-  grown?: readonly (Float64Array | null)[], ix?: ArrayLike<number>, fromBase = 0, toBase = 0): boolean {
+  ix?: ArrayLike<number>, fromBase = 0, toBase = 0): boolean {
   // `ix` / `fromBase` / `toBase` (optional): the end-point tables are larger ones indexed by
   // fromBase + ix[k] / toBase + ix[k] instead of k (a caller keeping answers per model and piece).
-  // `grown` (optional, per piece: 4 numbers (minX, minY, maxX, maxY) per edge and wall, the
-  // segment's box extended by its own length at both ends + slack; null = no claim). A line whose
-  // box meets none of them cannot hit the piece's edges or walls (the hit lies on the line and on
-  // the edge's line within one edge length of the edge: rules/visibility.ts enhancedHasLos), so
-  // those tests are skipped; the end-point tests are not.
-  const lx0 = from.x < to.x ? from.x : to.x;
-  const lx1 = from.x < to.x ? to.x : from.x;
-  const ly0 = from.y < to.y ? from.y : to.y;
-  const ly1 = from.y < to.y ? to.y : from.y;
-  const far = (k: number): boolean => {
-    const g = grown === undefined ? null : grown[k];
-    if (g === null) return false;
-    for (let e = 0; e < g.length; e += 4) if (!(g[e] > lx1 || g[e + 2] < lx0 || g[e + 1] > ly1 || g[e + 3] < ly0)) return false;
-    return true;
-  };
   for (let k = 0; k < pieces.length; k++) {
     const p = pieces[k];
     const slot = ix === undefined ? k : ix[k];
-    if (!segmentTouchesPieceShared(from, to, p, fromBase + slot, toBase + slot, fromIn, toIn, far(k))) continue;
+    if (!segmentTouchesPieceShared(from, to, p, fromBase + slot, toBase + slot, fromIn, toIn)) continue;
     const pid = p.id;
     const cat = categoryOf(p.src);
     const pclass = String(p.src.piece_class ?? '');
@@ -248,19 +233,18 @@ export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[],
       if (cat === 'dense' && ctx.groundLevel && !ctx.excludeFeatureIds.has(pid)) return false;
     }
   }
-  for (let k = 0; k < pieces.length; k++) {
-    if (far(k)) continue;
-    for (const w of pieces[k].src.walls ?? []) {
+  for (const p of pieces) {
+    for (const w of p.src.walls ?? []) {
       if ((w.blocks_los ?? true) && segmentHitsWallPx(from, to, w)) return false;
     }
   }
   return true;
 }
 
-/** = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables (slots ka / kb); `noEdgeHit`: the edge test is known false. */
-function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, ka: number, kb: number, aIn: Uint8Array, bIn: Uint8Array, noEdgeHit = false): boolean {
+/** = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables (slots ka / kb). */
+function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, ka: number, kb: number, aIn: Uint8Array, bIn: Uint8Array): boolean {
   if (piece.poly.length === 0) return false;
-  if (!noEdgeHit && segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) return true;
+  if (segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) return true;
   if (aIn[ka] === 0) aIn[ka] = pointInPiecePx(a, piece) ? 2 : 1;
   if (aIn[ka] === 2) return true;
   if (bIn[kb] === 0) bIn[kb] = pointInPiecePx(b, piece) ? 2 : 1;

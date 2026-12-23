@@ -69,114 +69,47 @@ export interface PreparedTerrain {
   /** per px piece: [minX, minY, maxX, maxY] over its polygon and wall ends (px); null = nothing to hit */
   boxes: Array<[number, number, number, number] | null>;
   /**
-   * per px piece: 4 numbers (minX, minY, maxX, maxY) per polygon edge and per wall: the box of
-   * that segment extended by its own length at both ends, grown by BOX_SLACK_PX (edgeBoxes: a
-   * line that meets none of them hits no edge or wall of the piece); null = no edge, no wall
+   * per px piece: its polygon edges and walls (pieceSegments), SEG_STRIDE numbers each: the
+   * segment's box grown by 2 * length + 2 px (minX, minY, maxX, maxY), then its vector (end -
+   * start: x, y); null = no claim for this piece (a coordinate beyond +-1e5 px: keep it)
    */
-  edgeBoxes: Array<Float64Array | null>;
-  /** per px piece: its point-in-polygon ray inputs (pieceRay); null = the test is always false (< 3 vertices) */
-  rays: Array<PieceRay | null>;
+  segs: Array<Float64Array | null>;
 }
 
-/** The boxes a line must meet to hit an edge or wall of the piece (see enhancedHasLos). */
-function edgeBoxes(p: PxPiece): Float64Array | null {
-  const segs: number[] = [];
+const REJECT_LIMIT_PX = 1.0e5;
+const SEG_STRIDE = 6;
+
+/** The segments a line can hit on piece p (polygon edges, then walls), for pieceLinesMayHit. */
+function pieceSegments(p: PxPiece): Float64Array | null {
+  const ends: number[] = [];
   const poly = p.poly;
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % poly.length];
-    segs.push(a.x, a.y, b.x, b.y);
+    ends.push(a.x, a.y, b.x, b.y);
   }
   for (const w of p.src.walls ?? []) {
     const a = w.start ? toPx(w.start) : { x: 0, y: 0 };
     const b = w.end ? toPx(w.end) : { x: 0, y: 0 };
-    segs.push(a.x, a.y, b.x, b.y);
+    ends.push(a.x, a.y, b.x, b.y);
   }
-  if (segs.length === 0) return null;
-  const out = new Float64Array(segs.length);
-  for (let k = 0; k < segs.length; k += 4) {
-    const dx = Math.abs(segs[k + 2] - segs[k]) + BOX_SLACK_PX;
-    const dy = Math.abs(segs[k + 3] - segs[k + 1]) + BOX_SLACK_PX;
-    out[k] = Math.min(segs[k], segs[k + 2]) - dx;
-    out[k + 1] = Math.min(segs[k + 1], segs[k + 3]) - dy;
-    out[k + 2] = Math.max(segs[k], segs[k + 2]) + dx;
-    out[k + 3] = Math.max(segs[k + 1], segs[k + 3]) + dy;
+  const out = new Float64Array((ends.length / 4) * SEG_STRIDE);
+  for (let k = 0, o = 0; k < ends.length; k += 4, o += SEG_STRIDE) {
+    const ax = ends[k], ay = ends[k + 1], bx = ends[k + 2], by = ends[k + 3];
+    if (!(Math.abs(ax) <= REJECT_LIMIT_PX && Math.abs(ay) <= REJECT_LIMIT_PX && Math.abs(bx) <= REJECT_LIMIT_PX && Math.abs(by) <= REJECT_LIMIT_PX)) return null;
+    const len = Math.hypot(bx - ax, by - ay);
+    const g = 2 * len + 2;
+    out[o] = Math.min(ax, bx) - g;
+    out[o + 1] = Math.min(ay, by) - g;
+    out[o + 2] = Math.max(ax, bx) + g;
+    out[o + 3] = Math.max(ay, by) + g;
+    out[o + 4] = bx - ax;
+    out[o + 5] = by - ay;
   }
   return out;
 }
 
-/** Whether the box [x0, y0] - [x1, y1] meets one of `boxes` (edgeBoxes). */
-function meetsAny(boxes: Float64Array, x0: number, y0: number, x1: number, y1: number): boolean {
-  for (let k = 0; k < boxes.length; k += 4) {
-    if (!(boxes[k] > x1 || boxes[k + 2] < x0 || boxes[k + 1] > y1 || boxes[k + 3] < y0)) return true;
-  }
-  return false;
-}
-
-/**
- * Geometry2D.is_point_in_polygon's inputs that do not depend on the point: the polygon's bbox
- * [ox, oy] - [fx, fy] and the far point every ray goes to (same float32 steps as
- * isPointInPolygonPx / preparePolygonPx).
- */
-interface PieceRay { ox: number; oy: number; fx: number; fy: number; qx: number; qy: number }
-
-const FAR_MUL_X = Math.fround(1.221313);
-const FAR_MUL_Y = Math.fround(1.512312);
-
-function pieceRay(p: PxPiece): PieceRay | null {
-  const poly = p.poly;
-  if (poly.length < 3) return null;
-  let fx = -1e20;
-  let fy = -1e20;
-  let ox = 1e20;
-  let oy = 1e20;
-  for (const q of poly) {
-    fx = fx > q.x ? fx : q.x;
-    fy = fy > q.y ? fy : q.y;
-    ox = ox < q.x ? ox : q.x;
-    oy = oy < q.y ? oy : q.y;
-  }
-  const f = Math.fround;
-  return { ox, oy, fx, fy, qx: f(fx + f(f(fx - ox) * FAR_MUL_X)), qy: f(fy + f(f(fy - oy) * FAR_MUL_Y)) };
-}
-
-/**
- * Whether is_point_in_polygon(p, piece) can be true by the ray bound of godot2d.ts rayMissesBox
- * (AI3 724bf7ced): an edge hit lies on the ray p -> far point at a ray parameter in [-1, 2]
- * (the 1e-5 side slack), so when that extended ray misses the polygon bbox grown by 1 px the
- * answer is false. Not finite or beyond +-1e5 px: no claim (true). Note the answer can be true
- * for a point well outside the polygon (a ray through a vertex counts twice), which is why the
- * LoS prefilter below asks this and not "is p in the bbox".
- */
-function rayMayReach(px: number, py: number, r: PieceRay): boolean {
-  const L = 1.0e5;
-  if (!(Math.abs(px) <= L && Math.abs(py) <= L && Math.abs(r.qx) <= L && Math.abs(r.qy) <= L
-    && Math.abs(r.ox) <= L && Math.abs(r.oy) <= L && Math.abs(r.fx) <= L && Math.abs(r.fy) <= L)) return true;
-  // Liang-Barsky: p + s (q - p), s in [-1, 2], against the bbox grown by 1 px.
-  const dx = r.qx - px;
-  const dy = r.qy - py;
-  let s0 = -1.0;
-  let s1 = 2.0;
-  for (let k = 0; k < 4; k++) {
-    const q = k === 0 ? -dx : k === 1 ? dx : k === 2 ? -dy : dy;
-    const rr = k === 0 ? px - (r.ox - 1.0) : k === 1 ? r.fx + 1.0 - px : k === 2 ? py - (r.oy - 1.0) : r.fy + 1.0 - py;
-    if (q === 0) {
-      if (rr < 0) return false;
-    } else {
-      const t = rr / q;
-      if (q < 0) {
-        if (t > s1) return false;
-        if (t > s0) s0 = t;
-      } else {
-        if (t < s0) return false;
-        if (t < s1) s1 = t;
-      }
-    }
-  }
-  return s0 <= s1;
-}
-
-const NO_TERRAIN: PreparedTerrain = { pieces: [], px: [], groupMap: new Map(), boxes: [], edgeBoxes: [], rays: [] };
+const NO_TERRAIN: PreparedTerrain = { pieces: [], px: [], groupMap: new Map(), boxes: [], segs: [] };
 
 function pieceBox(p: PxPiece): [number, number, number, number] | null {
   let x0 = Infinity;
@@ -216,7 +149,7 @@ export function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
     const pieces = (raw as Dict[]).map(terrainPieceInches);
     const px = prepPieces(pieces);
     const boxes = px.map(pieceBox);
-    const pt: PreparedTerrain = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, edgeBoxes: px.map(edgeBoxes), rays: px.map(pieceRay) };
+    const pt: PreparedTerrain = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, segs: px.map(pieceSegments) };
     registerStableTerrain(pt.pieces, pt.px, pt.groupMap);
     sharedPrepared.set(board, { raw, version, pt });
     return pt;
@@ -226,7 +159,7 @@ export function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
     const pieces = (raw as Dict[]).map(terrainPieceInches);
     const px = prepPieces(pieces);
     const boxes = px.map(pieceBox);
-    hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, edgeBoxes: px.map(edgeBoxes), rays: px.map(pieceRay) };
+    hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, segs: px.map(pieceSegments) };
     // Built here and owned by the memo (never written): stable terrain for geometry too, so
     // callers handed `pieces` (terrainOf: the AI's terrain port) reuse these px pieces.
     registerStableTerrain(hit.pieces, hit.px, hit.groupMap);
@@ -291,26 +224,26 @@ export function terrainOf(board: Dict, memo: TargetingMemo): TerrainPiece[] {
   return prepared(board, memo).pieces;
 }
 
-/** Slack (px) around the bounding boxes: far above the float32 errors at board scale (~1e-3 px). */
-const BOX_SLACK_PX = 2.0;
-
 /**
  * EnhancedLineOfSight.check_enhanced_visibility(...).has_los at 11e: the centre
  * line, then every shooter sample x target sample in generation order; the
  * first clear line wins. Same kernels as geometry's checkVisibility, without
  * its debug outputs (attempted lines, the blocker union over every line), and
- * each pair only tests the pieces that one of its lines can touch:
- * - Edges and walls. A line a-b (the precise side of segment_intersects_segment) hits an edge
- *   or wall c-d (the side with the 1e-5 slack) only at a point of a-b that lies on c-d's line
- *   at a parameter in [-1, 2] (the slack lets an end through only when the ends are not on
- *   opposite sides, eqApprox-bounded): within one edge extent of the edge. So a piece whose
- *   box, grown by its own width / height (+ BOX_SLACK_PX), misses the box of all the pair's
- *   lines cannot be hit. (Not the plain box: a line nearly collinear with an edge can hit it
- *   up to an edge length past its end.)
- * - End points. A piece no line can hit is touched only by a line with an end point inside
- *   it, and is_point_in_polygon can be true for a point outside the polygon (a ray through a
- *   vertex counts twice), so such a piece is kept when some end point tests inside it
- *   (endPointInside: the same kernel, asked here first).
+ * each pair only tests the pieces that one of its lines can touch (losPieceMayBeTouched):
+ * - Edges and walls (segment_intersects_segment(line, segment): the segment side has the 1e-5
+ *   slack). By AI3's bound (geometry/godot2d.ts, the comment above lineMissesBox /
+ *   segmentMissesPolygonPx), a segment that is not near-parallel to the line (|dq - dr| >=
+ *   10 err) can only report a hit within 1.6 segment lengths of itself, the float32 error
+ *   included; a near-parallel one can report it far away. So a piece is skipped only when, for
+ *   every segment, the pair's sample box misses the segment's box grown by 2 * length + 2 px AND
+ *   no line direction of the pair (the cone of target-box minus shooter-box) is within the
+ *   near-parallel angle of the segment.
+ * - End points. A piece no line can hit is touched only by a line with an end point inside it,
+ *   and is_point_in_polygon can be true for a point outside the polygon (a ray through a vertex
+ *   counts twice), so such a piece is kept when some end point tests inside it
+ *   (pointInPiecePx, cached per model: modelPipTable).
+ * (Not the plain box: a line nearly collinear with an edge can hit it past its end. Before
+ * 522b5dbaa the plain box + 2 px was used; los-prefilter-exact.test.ts has the cases.)
  */
 export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: PreparedTerrain): boolean {
   const sPos = modelPosPx(shooterModel);
@@ -324,45 +257,124 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
   const tRot = tg.rotation ?? 0.0;
   const sp = samplePointsPx(sShape, sPos, sRot, tShape, tPos, tRot);
   const ctx = pairContextOf(sg, tg, pt); // = buildPairContextPx(sg, tg, pt.px, pt.groupMap)
-  let x0 = Math.min(sPos.x, tPos.x);
-  let y0 = Math.min(sPos.y, tPos.y);
-  let x1 = Math.max(sPos.x, tPos.x);
-  let y1 = Math.max(sPos.y, tPos.y);
-  for (const v of sp.shooter.concat(sp.target)) {
-    if (v.x < x0) x0 = v.x;
-    if (v.y < y0) y0 = v.y;
-    if (v.x > x1) x1 = v.x;
-    if (v.y > y1) y1 = v.y;
-  }
+  const pg = pairGeometry(sp.shooter, sp.target);
   // Point-in-piece answers of each model's sample points, kept across pairs (modelPipTable).
   const sTab = modelPipTable(pt, sampleKey(sShape, sPos, sRot, sp.density), sp.shooter.length);
   const tTab = modelPipTable(pt, sampleKey(tShape, tPos, tRot, sp.density), sp.target.length);
   const near: PxPiece[] = [];
   const nearIx: number[] = [];
-  const grown: Array<Float64Array | null> = [];
   for (let i = 0; i < pt.px.length; i++) {
     if (pt.boxes[i] === null) continue;
-    const g = pt.edgeBoxes[i];
-    if (!(g !== null && meetsAny(g, x0, y0, x1, y1))) {
-      // No line of the pair can hit an edge or wall: the piece counts only if an end point tests inside it.
-      const r = pt.rays[i];
-      if (r === null || !(anyInsideCached(pt, i, r, sp.shooter, sTab) || anyInsideCached(pt, i, r, sp.target, tTab))) continue;
-    }
+    if (!pieceMayBeTouched(pt, i, pg, sp.shooter, sp.target, sTab, tTab)) continue;
     near.push(pt.px[i]);
     nearIx.push(i);
-    grown.push(g);
   }
   // The end-point tables are the models' own (slot j * P + piece index): no copy per pair.
   const P = pt.px.length;
   // = lineClear11ePx (the centre line, sample point 0 of each model), through the shared form (same answers: los-shared-endpoints.test.ts).
-  if (lineClear11ePxShared(sPos, tPos, near, ctx, sTab, tTab, grown, nearIx, 0, 0)) return true;
+  if (lineClear11ePxShared(sPos, tPos, near, ctx, sTab, tTab, nearIx, 0, 0)) return true;
   // The sample lines share their end points: one point-in-piece table row per sample point.
   for (let a = 0; a < sp.shooter.length; a++) {
     for (let j = 0; j < sp.target.length; j++) {
-      if (lineClear11ePxShared(sp.shooter[a], sp.target[j], near, ctx, sTab, tTab, grown, nearIx, a * P, j * P)) return true;
+      if (lineClear11ePxShared(sp.shooter[a], sp.target[j], near, ctx, sTab, tTab, nearIx, a * P, j * P)) return true;
     }
   }
   return false;
+}
+
+/** A pair's lines: the box of every end point, and the cone of their directions (target point - shooter point). */
+interface PairGeometry {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** every direction possible (the two boxes overlap) or a coordinate beyond +-1e5 px: no claim */
+  open: boolean;
+  /**
+   * the corners of the box D = T - S every direction (target point - shooter point) lies in, as
+   * [x, y, 1 / |corner|] x 4: the directions' cone is spanned by its two extreme corners
+   */
+  d: Float64Array;
+}
+
+function boxOfPoints(pts: readonly V[]): [number, number, number, number] {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const v of pts) {
+    if (v.x < x0) x0 = v.x;
+    if (v.y < y0) y0 = v.y;
+    if (v.x > x1) x1 = v.x;
+    if (v.y > y1) y1 = v.y;
+  }
+  return [x0, y0, x1, y1];
+}
+
+function pairGeometry(shooter: readonly V[], target: readonly V[]): PairGeometry {
+  const [sx0, sy0, sx1, sy1] = boxOfPoints(shooter);
+  const [tx0, ty0, tx1, ty1] = boxOfPoints(target);
+  const x0 = Math.min(sx0, tx0), y0 = Math.min(sy0, ty0), x1 = Math.max(sx1, tx1), y1 = Math.max(sy1, ty1);
+  const L = REJECT_LIMIT_PX;
+  // Every line direction t - s lies in the box D = T - S.
+  const dx0 = tx0 - sx1, dx1 = tx1 - sx0, dy0 = ty0 - sy1, dy1 = ty1 - sy0;
+  const open = !(Math.abs(x0) <= L && Math.abs(y0) <= L && Math.abs(x1) <= L && Math.abs(y1) <= L) || (dx0 <= 0 && dx1 >= 0 && dy0 <= 0 && dy1 >= 0);
+  if (open) return { x0, y0, x1, y1, open, d: new Float64Array(0) };
+  const d = new Float64Array(12);
+  let o = 0;
+  for (const [cx, cy] of [[dx0, dy0], [dx1, dy0], [dx0, dy1], [dx1, dy1]]) {
+    d[o] = cx;
+    d[o + 1] = cy;
+    d[o + 2] = 1 / Math.hypot(cx, cy);
+    o += 3;
+  }
+  return { x0, y0, x1, y1, open, d };
+}
+
+/**
+ * Whether some line of the pair may report a hit on an edge or wall of piece i (see
+ * enhancedHasLos): true unless every segment is both out of reach (the sample box misses its
+ * grown box) and never near-parallel to a line of the pair (AI3's err bound, x2).
+ */
+function pieceLinesMayHit(pt: PreparedTerrain, i: number, pg: PairGeometry): boolean {
+  const seg = pt.segs[i];
+  const b = pt.boxes[i];
+  if (seg === null || b === null || pg.open) return true;
+  // err (godot2d.ts segmentMissesPolygonPx) over every line of the pair: M <= the largest x then y
+  // distance from the sample box to the piece box, |ab| <= the sample box diagonal.
+  const mx = Math.max(Math.abs(pg.x0 - b[0]), Math.abs(pg.x0 - b[2]), Math.abs(pg.x1 - b[0]), Math.abs(pg.x1 - b[2]));
+  const my = Math.max(Math.abs(pg.y0 - b[1]), Math.abs(pg.y0 - b[3]), Math.abs(pg.y1 - b[1]), Math.abs(pg.y1 - b[3]));
+  const err = 1.0e-6 * (mx + my + Math.hypot(pg.x1 - pg.x0, pg.y1 - pg.y0)) + 1.0e-4;
+  const near = 2 * 10.0 * err;
+  const d = pg.d;
+  for (let o = 0; o < seg.length; o += SEG_STRIDE) {
+    if (!(seg[o] > pg.x1 || seg[o + 2] < pg.x0 || seg[o + 1] > pg.y1 || seg[o + 3] < pg.y0)) return true;
+    // |dq - dr| = |e x u| (e the segment's vector, u a line's unit direction) >= near for every
+    // direction of the cone. e x d is linear in d: if it has one strict sign on D's 4 corners,
+    // the line of e misses the cone and the smallest |e x u| over the cone is at an extreme
+    // corner (|sin| grows with the angle up to pi / 2, and the cone is narrower than pi), so the
+    // smallest over the 4 corners; a sign change or 0 = some line is parallel to e.
+    const ex = seg[o + 4], ey = seg[o + 5];
+    const c0 = ex * d[1] - ey * d[0];
+    const c1 = ex * d[4] - ey * d[3];
+    const c2 = ex * d[7] - ey * d[6];
+    const c3 = ex * d[10] - ey * d[9];
+    if (!((c0 > 0 && c1 > 0 && c2 > 0 && c3 > 0) || (c0 < 0 && c1 < 0 && c2 < 0 && c3 < 0))) return true;
+    if (Math.min(Math.abs(c0) * d[2], Math.abs(c1) * d[5], Math.abs(c2) * d[8], Math.abs(c3) * d[11]) < near) return true;
+  }
+  return false;
+}
+
+/**
+ * enhancedHasLos's piece prefilter (exported for its test): false only when no line from a
+ * shooter point to a target point (shooter[0] / target[0]: the centres) can touch pt.px[i].
+ */
+export function losPieceMayBeTouched(pt: PreparedTerrain, i: number, shooter: readonly V[], target: readonly V[]): boolean {
+  if (pt.boxes[i] === null) return false;
+  const P = pt.px.length;
+  return pieceMayBeTouched(pt, i, pairGeometry(shooter, target), shooter, target, new Uint8Array((shooter.length + 1) * P), new Uint8Array((target.length + 1) * P));
+}
+
+/** The prefilter enhancedHasLos runs (losPieceMayBeTouched with the models' point-in-piece tables). */
+function pieceMayBeTouched(pt: PreparedTerrain, i: number, pg: PairGeometry, shooter: readonly V[], target: readonly V[], sTab: Uint8Array, tTab: Uint8Array): boolean {
+  return pieceLinesMayHit(pt, i, pg) || anyInsideCached(pt, i, shooter, sTab) || anyInsideCached(pt, i, target, tTab);
 }
 
 /**
@@ -398,81 +410,19 @@ function sampleKey(shape: Shape, pos: V, rot: number, density: number): string {
   return `${density}|${nk(pos.x)}|${nk(pos.y)}|${nk(rot)}|${shape.type}|${dims}`;
 }
 
-/** endPointsInside(pt.px[i], r, pts[0], pts) through the model's table (rows: the points, then "any"). */
-function anyInsideCached(pt: PreparedTerrain, i: number, r: PieceRay, pts: readonly V[], tab: Uint8Array): boolean {
+/** Whether some point of pts tests inside pt.px[i] (pointInPiecePx), through the model's table (rows: the points, then "any"). */
+function anyInsideCached(pt: PreparedTerrain, i: number, pts: readonly V[], tab: Uint8Array): boolean {
   const P = pt.px.length;
   const anyIx = pts.length * P + i;
   if (tab[anyIx] !== 0) return tab[anyIx] === 2;
-  const inside = endPointsInsideTab(pt.px[i], r, pts, tab, P, i);
+  let inside = false;
+  for (let j = 0; j < pts.length && !inside; j++) {
+    const ix = j * P + i;
+    if (tab[ix] === 0) tab[ix] = pointInPiecePx(pts[j], pt.px[i]) ? 2 : 1;
+    if (tab[ix] === 2) inside = true;
+  }
   tab[anyIx] = inside ? 2 : 1;
   return inside;
-}
-
-/**
- * enhancedHasLos's piece prefilter (exported for its test): false only when no line between the
- * given end points (inside the box [x0, y0] - [x1, y1]) can touch pt.px[i] (see enhancedHasLos).
- */
-export function losPieceMayBeTouched(pt: PreparedTerrain, i: number, x0: number, y0: number, x1: number, y1: number,
-  sPos: V, tPos: V, shooter: readonly V[], target: readonly V[]): boolean {
-  if (pt.boxes[i] === null) return false;
-  const g = pt.edgeBoxes[i];
-  if (g !== null && meetsAny(g, x0, y0, x1, y1)) return true;
-  const r = pt.rays[i];
-  return r !== null && endPointInside(pt.px[i], r, sPos, tPos, shooter, target);
-}
-
-/**
- * Whether some end point of the pair's lines (the centres, every sample) tests inside the piece
- * (pointInPiecePx, the kernel segmentTouchesPiecePx asks: a pure function of point and polygon),
- * skipping the test where rayMayReach proves it false.
- */
-function endPointInside(piece: PxPiece, r: PieceRay, sPos: V, tPos: V, shooter: readonly V[], target: readonly V[]): boolean {
-  return endPointsInside(piece, r, sPos, shooter) || endPointsInside(piece, r, tPos, target);
-}
-
-/** endPointsInside over pts (pts[0] = the centre), recording each point answer it computes in `tab` (modelPipTable). */
-function endPointsInsideTab(piece: PxPiece, r: PieceRay, pts: readonly V[], tab: Uint8Array, P: number, i: number): boolean {
-  if (!raysMayReachBox(r, pts[0], pts)) return false;
-  for (let j = 0; j < pts.length; j++) {
-    const ix = j * P + i;
-    if (tab[ix] === 0) tab[ix] = rayMayReach(pts[j].x, pts[j].y, r) && pointInPiecePx(pts[j], piece) ? 2 : 1;
-    if (tab[ix] === 2) return true;
-  }
-  return false;
-}
-
-/** endPointInside for one model: its centre and samples; a coarse region test first (all their extended rays). */
-function endPointsInside(piece: PxPiece, r: PieceRay, c: V, pts: readonly V[]): boolean {
-  if (!raysMayReachBox(r, c, pts)) return false;
-  if (rayMayReach(c.x, c.y, r) && pointInPiecePx(c, piece)) return true;
-  for (const v of pts) if (rayMayReach(v.x, v.y, r) && pointInPiecePx(v, piece)) return true;
-  return false;
-}
-
-/** Whether some extended ray (rayMayReach) of c or a point of pts may reach the piece's grown bbox: false is a proof. */
-function raysMayReachBox(r: PieceRay, c: V, pts: readonly V[]): boolean {
-  let bx0 = c.x;
-  let by0 = c.y;
-  let bx1 = c.x;
-  let by1 = c.y;
-  for (const v of pts) {
-    if (v.x < bx0) bx0 = v.x;
-    if (v.y < by0) by0 = v.y;
-    if (v.x > bx1) bx1 = v.x;
-    if (v.y > by1) by1 = v.y;
-  }
-  // Every extended ray p + s (q - p), s in [-1, 2], of a point p of that box runs from 2p - q to
-  // 2q - p, so it lies in the box of those ends over the box's corners: when that misses the
-  // polygon bbox grown by 1 px, no ray reaches it (rayMayReach would say so for each point).
-  const L = 1.0e5;
-  if (Math.abs(bx0) <= L && Math.abs(by0) <= L && Math.abs(bx1) <= L && Math.abs(by1) <= L && Math.abs(r.qx) <= L && Math.abs(r.qy) <= L) {
-    const rx0 = Math.min(2 * bx0 - r.qx, 2 * r.qx - bx1);
-    const rx1 = Math.max(2 * bx1 - r.qx, 2 * r.qx - bx0);
-    const ry0 = Math.min(2 * by0 - r.qy, 2 * r.qy - by1);
-    const ry1 = Math.max(2 * by1 - r.qy, 2 * r.qy - by0);
-    if (rx0 > r.fx + 1.0 || rx1 < r.ox - 1.0 || ry0 > r.fy + 1.0 || ry1 < r.oy - 1.0) return false;
-  }
-  return true;
 }
 
 function hookAny(env: HookEnv | undefined, name: 'cannot_be_hidden', unit: Dict): boolean {
