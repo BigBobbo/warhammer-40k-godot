@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Orks / Custodes 11e rule coverage of the Godot recordings (session R1).
+
+Counts, over every committed bundle in web/packages/engine/test/fixtures/{replay,replay-extra}/
+(plus any extra directories given), how often each Codex: Orks / Codex: Adeptus Custodes rule
+FIRES in Godot:
+  * stratagems: StratagemManager.usage_history in the final snapshot (every use, both players)
+    plus the dedicated AI actions (USE_UNLEASH_THE_LIONS); per detachment, from the 40kdc data
+    (40k/data/40kdc), marked IMPLEMENTED where Godot's codex scripts list them (CustodesCodex*.gd,
+    stratagems/ork_codex/OrkCodex*.gd) and with their AI_KIND (whether the AI scores them);
+  * detachments: games a player had the detachment (snapshot factions.N.detachment) - the
+    detachment RULE is evidenced by its flags where it writes one (see flags);
+  * army rules: Waaagh! (CALL_WAAAGH actions), Martial Ka'tah (cus11e_katah_<stance> flag writes);
+  * enhancements: units carrying one in the initial snapshot (meta.enhancements);
+  * every cus11e_* / ork11e_* unit flag written (set to a truthy value) in any diff: the evidence
+    of the datasheet abilities / detachment rules that keep state on a unit.
+Writes the markdown table to stdout (.llm/orks-custodes-rule-coverage.md).
+
+Usage: python3 40k/tools/parity/rule_coverage.py [EXTRA_BUNDLE_DIR ...] > .llm/orks-custodes-rule-coverage.md
+"""
+import collections
+import glob
+import gzip
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJ = os.path.dirname(os.path.dirname(HERE))
+ROOT = os.path.dirname(PROJ)
+FX = os.path.join(ROOT, "web", "packages", "engine", "test", "fixtures")
+FACTIONS = {"orks": ("ork", "Orks"), "adeptus-custodes": ("ac", "Adeptus Custodes")}
+
+
+def load(name):
+    d = json.load(open(os.path.join(PROJ, "data", "40kdc", name)))
+    return d if isinstance(d, list) else list(d.values())[0]
+
+
+def snake(s):
+    return re.sub(r"[^a-z0-9]+", "_", s.lower().replace("'", "").replace("\u2019", "")).strip("_")
+
+
+def implemented():
+    ids, kinds = set(), {}
+    files = glob.glob(os.path.join(PROJ, "scripts", "codex", "custodes", "CustodesCodex*.gd")) + glob.glob(os.path.join(PROJ, "scripts", "stratagems", "ork_codex", "OrkCodex*.gd"))
+    for f in files:
+        s = open(f).read()
+        for name, target in (("IMPLEMENTED", None), ("AI_KIND", kinds)):
+            for m in re.finditer(r"const %s[^{]*\{(.*?)\n\}" % name, s, re.S):
+                for k, v in re.findall(r'"([a-z0-9-]+)":\s*("?[a-z_]+"?)', m.group(1)):
+                    if target is None:
+                        if v == "true":
+                            ids.add(k)
+                    else:
+                        target[k] = v.strip('"')
+    return ids, kinds
+
+
+def main():
+    dirs = [os.path.join(FX, "replay"), os.path.join(FX, "replay-extra")] + sys.argv[1:]
+    files = sorted(f for d in dirs for f in glob.glob(os.path.join(d, "*.json.gz")))
+    dets = [d for d in load("detachments.json") if isinstance(d, dict) and d.get("faction_id") in FACTIONS]
+    strats = {s["id"]: s for s in load("stratagems.json") if isinstance(s, dict)}
+    enh = {e["id"]: e for e in load("enhancements.json") if isinstance(e, dict)}
+    impl, kinds = implemented()
+
+    uses = collections.Counter(); use_games = collections.defaultdict(set)
+    det_games = collections.defaultdict(set); waaagh = collections.Counter(); waaagh_games = set()
+    katah = collections.Counter(); flags = collections.Counter(); flag_games = collections.defaultdict(set)
+    enh_units = collections.Counter(); games = 0
+    for f in files:
+        b = json.load(gzip.open(f))
+        fa = (b.get("initial_snapshot") or {}).get("factions") or {}
+        if not any(str(v.get("name", "")) in ("Orks", "Adeptus Custodes") for v in fa.values()):
+            continue
+        games += 1
+        gid = os.path.basename(f).split("_")[0] if not os.path.basename(f).startswith("cf_") else "_".join(os.path.basename(f).split("_")[:2])
+        for v in fa.values():
+            det_games[str(v.get("detachment"))].add(gid)
+        for lst in (b["final_snapshot"]["stratagem_manager"].get("usage_history") or {}).values():
+            for u in lst:
+                uses[u["stratagem_id"]] += 1; use_games[u["stratagem_id"]].add(gid)
+        for a in b["actions"]:
+            t = a["action"]["type"]
+            if t == "CALL_WAAAGH":
+                waaagh[gid] += 1; waaagh_games.add(gid)
+            for d in (a.get("unrecorded_diffs") or []) + (a["action"].get("_replay_diffs") or []):
+                m = re.match(r"units\.[^.]+\.flags\.((?:cus11e|ork11e)_[^.]+)$", d["path"])
+                if m and d.get("op") == "set" and d.get("value") not in (None, False, 0, "", [], {}):
+                    flags[m.group(1)] += 1; flag_games[m.group(1)].add(gid)
+                    k = re.match(r"cus11e_katah_(\w+)$", m.group(1))
+                    if k:
+                        katah[k.group(1)] += 1
+        for u in (b["initial_snapshot"].get("units") or {}).values():
+            for e in (u.get("meta", {}).get("enhancements") or []):
+                enh_units[str(e)] += 1
+
+    out = []
+    matched = set()
+    w = out.append
+    w("# Orks / Custodes 11e rule coverage of the Godot recordings")
+    w("")
+    w("Generated by `40k/tools/parity/rule_coverage.py` over %d committed Orks/Custodes bundles (`replay/`, `replay-extra/`%s). "
+      "A stratagem FIRES when Godot's StratagemManager recorded a use (`usage_history`, both players, "
+      "or the dedicated `USE_UNLEASH_THE_LIONS` action, which lands there too). IMPL = listed in Godot's codex "
+      "IMPLEMENTED table; AI = the AI_KIND the AI scores it with (none: the AI never uses it, a human-only "
+      "stratagem in AI-vs-AI recordings)." % (games, ", " + ", ".join(sys.argv[1:]) if sys.argv[1:] else ""))
+    w("")
+    w("## Army rules")
+    w("")
+    w("| rule | fires | games |")
+    w("|---|---|---|")
+    w("| Orks: Waaagh! (CALL_WAAAGH) | %d | %d |" % (sum(waaagh.values()), len(waaagh_games)))
+    for st in sorted(katah):
+        w("| Custodes: Martial Ka'tah, %s (flag writes) | %d | %d |" % (st.upper(), katah[st], len(flag_games["cus11e_katah_" + st])))
+    for st in ("dacatarai", "rendax", "kaptaris", "salvus", "calistus", "conservai"):
+        if st not in katah:
+            w("| Custodes: Martial Ka'tah, %s | 0 | 0 |" % st.upper())
+    for fac_id, (pfx, fname) in FACTIONS.items():
+        w("")
+        w("## %s" % fname)
+        for d in sorted((d for d in dets if d["faction_id"] == fac_id), key=lambda d: d["name"]):
+            gs = det_games.get(d["name"], set())
+            w("")
+            w("### %s: played in %d game(s)%s" % (d["name"], len(gs), (" (" + ", ".join(sorted(gs)) + ")") if gs else ""))
+            w("")
+            w("| stratagem | IMPL | AI | fires | games |")
+            w("|---|---|---|---|---|")
+            # Godot's codex import (IMPLEMENTED / AI_KIND, ids "<name>-<detachment id>") is the rules
+            # source; the 40kdc data's list for the detachment is added where it differs.
+            godot = sorted(k for k in set(impl) | set(kinds) if k.endswith("-" + d["id"]))
+            for sid in godot + [x for x in (d.get("stratagem_ids") or []) if x not in godot]:
+                s = strats.get(sid) or {"name": sid[: -len(d["id"]) - 1].replace("-", " ").upper()}
+                key = "faction_%s_%s_%s" % (pfx, snake(d["id"]), snake(s["name"]))
+                matched.add(key)
+                n = uses.get(key, 0)
+                w("| %s | %s | %s | %d | %s |" % (s["name"] + ("" if sid in godot else " (40kdc only)"), "yes" if sid in impl else "no", kinds.get(sid, "none"), n, ", ".join(sorted(use_games.get(key, set()))) or "-"))
+            es = d.get("enhancement_ids") or []
+            if es:
+                w("")
+                w("Enhancements (units carrying one in the recordings): " + ", ".join("%s %d" % (enh.get(e, {}).get("name", e), enh_units.get(enh.get(e, {}).get("name", e), 0)) for e in es))
+    w("")
+    w("## Core stratagems")
+    w("")
+    w("| stratagem id | fires | games |")
+    w("|---|---|---|")
+    for k in sorted(k for k in uses if not k.startswith("faction_")):
+        w("| %s | %d | %d |" % (k, uses[k], len(use_games[k])))
+    w("")
+    w("## Codex unit flags written (datasheet abilities / detachment rules that keep state on a unit)")
+    w("")
+    w("| flag | writes | games |")
+    w("|---|---|---|")
+    for k in sorted(flags):
+        w("| %s | %d | %d |" % (k, flags[k], len(flag_games[k])))
+    unmatched = sorted(k for k in uses if k.startswith("faction_") and k not in matched)
+    if unmatched:
+        w("")
+        w("Recorded stratagem ids not matched to the 40kdc data: " + ", ".join(unmatched))
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()
