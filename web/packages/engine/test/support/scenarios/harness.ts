@@ -66,8 +66,9 @@ import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/p
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
-import { initializeMission, smmInitializeForGame } from '../../../src/missions/init.ts';
+import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
+import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
@@ -1032,6 +1033,12 @@ export class ScenarioRun {
    * the controller's own active_shooter_id (read as the phase's), networked play.
    */
   private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
+    // ShootingController._refresh_unit_list on entering the Shooting phase: its RulesEngine queries stamp the listed
+    // units' loadouts (token-stamping.ts stampShootingPanel over the live engine data, which carries the stratagem
+    // tables since Y4's d9d755d8c; AI4's note). A cache of the resolved loadout: the state hash, no rule reads differently.
+    if (Number(this.state.meta.phase) === Phase.SHOOTING && events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.SHOOTING)) {
+      if ((this.ctx.data as Dict | undefined)?.loadout) stampShootingPanel(this.state, this.ctx.data as never);
+    }
     this.dockTrack(events);
     this.fightDockTrack(events);
     this.moveTrack(events);
@@ -1777,6 +1784,11 @@ export class ScenarioRun {
           initializeMission(run.ctx, run.state, new Tx(run.state), String(a[0]));
           return null;
         }
+        // MissionManager.check_all_objectives(phase_end = true) (MM:360; Y1, src/missions/init.ts mmCheckAllObjectives).
+        if (n === 'check_all_objectives') {
+          mmCheckAllObjectives(run.ctx, run.state, a.length > 0 ? Boolean(a[0]) : true);
+          return null;
+        }
         throw new UnsupportedScript(`MissionManager.${n}()`);
       },
     };
@@ -1785,9 +1797,15 @@ export class ScenarioRun {
     const secondaryMissionManager: HostObject = {
       __host: 'SecondaryMissionManager',
       getMember: (n) => { throw new UnsupportedScript(`SecondaryMissionManager.${n}`); },
-      callMethod: (n) => {
+      callMethod: (n, a) => {
         if (n === 'initialize_for_game') {
           smmInitializeForGame(run.ctx, run.state);
+          return null;
+        }
+        // SecondaryMissionManager.setup_tactical_deck(player) (SMM:101-147; Y1, smmSetupTacticalDeck: the Command
+        // entry's own deck build, reseeded from meta.game_seed or drawn from the run's seed).
+        if (n === 'setup_tactical_deck') {
+          smmSetupTacticalDeck(run.ctx, run.state, Number(a[0]));
           return null;
         }
         throw new UnsupportedScript(`SecondaryMissionManager.${n}()`);

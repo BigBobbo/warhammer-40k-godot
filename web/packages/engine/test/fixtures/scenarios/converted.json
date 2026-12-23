@@ -17716,13 +17716,33 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
+  "keptSteps": 17,
+  "asserts": 6,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -17740,12 +17760,98 @@
     "act": "expect_phase",
     "equals": 6,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nMissionManager.check_all_objectives()\nreturn H.setup(1, \"Emperor's Chosen\", {\"cp\": {\"2\": 0}})",
+    "comment": "setup privileges (see description)",
+    "equals": "Emperor's Chosen",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nPhaseManager.transition_to_phase(7)\nreturn int(GameState.get_current_phase())",
+    "comment": "setup privilege: straight to the phase under test",
+    "equals": 7,
+    "_i": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 6
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 7,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "comment": "the End Movement Phase button's action",
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.window_id()",
+    "equals": "movement_phase_end",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 13
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ac_emperor’s_chosen_impenetrable_bastion/Buttons/Use_faction_ac_emperor’s_chosen_impenetrable_bastion_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 18
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 21,
+    "node": "/root/StratagemChoiceDialog/Content/Choice_obj_nml_2"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 22
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 24,
    "act": "execute_script",
-   "why": "UI script (reaches tree, load, MissionManager), mutates"
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -24148,8 +24254,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
+  "keptSteps": 4,
+  "asserts": 2,
   "dropped": [
    {
     "index": 1,
@@ -24172,12 +24278,20 @@
     "act": "expect_phase",
     "equals": 7,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nH.move_to(\"U_CALADIUS_A\", 22.0, 56.0)\nH.move_to(\"U_GRETCHIN_C\", 31.0, 49.0)\nH.move_to(\"U_SHIELD_CAPTAIN_A\", 14.0, 52.0)\nH.move_to(\"U_TRAJANN_A\", 10.0, 52.0)\nfor m in GameState.state.units[\"U_CALADIUS_A\"].models:\n\tm[\"current_wounds\"] = 1\nGameState.state.units[\"U_CALADIUS_A\"].meta.stats[\"save\"] = 7\nMissionManager.check_all_objectives()\nreturn H.setup(2, \"Grav-Assault Force\", {})",
+    "comment": "setup privileges (see description)",
+    "equals": "Grav-Assault Force",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 5,
    "act": "execute_script",
-   "why": "UI script (reaches tree, load, MissionManager), mutates"
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -30795,7 +30909,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 5,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -30820,10 +30934,15 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 5,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -34319,7 +34438,7 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 6,
+  "keptSteps": 7,
   "asserts": 2,
   "dropped": [
    {
@@ -34365,10 +34484,15 @@
     "act": "execute_script",
     "script": "MissionManager.initialize_mission(\"take_and_hold\")",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 8
    }
   ],
   "cut": {
-   "index": 8,
+   "index": 9,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -34423,7 +34547,7 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 9,
+  "keptSteps": 10,
   "asserts": 2,
   "dropped": [
    {
@@ -34479,10 +34603,15 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_WARBOSS_B\")[\"models\"][0].merge({\"position\": {\"x\": 880.0, \"y\": 1180.0}}, true)",
     "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 10,
+   "index": 11,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -34501,11 +34630,16 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 9,
   "asserts": 2,
   "dropped": [
    {
     "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 10,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
    }
@@ -34552,10 +34686,15 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_WARBOSS_B\")[\"models\"][0].merge({\"position\": {\"x\": 880.0, \"y\": 1180.0}}, true)",
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 9,
+   "index": 11,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -34702,7 +34841,7 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 6,
   "asserts": 2,
   "dropped": [
    {
@@ -34738,10 +34877,15 @@
     "act": "execute_script",
     "script": "MissionManager.initialize_mission(\"take_and_hold\")",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 6
    }
   ],
   "cut": {
-   "index": 6,
+   "index": 7,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -34760,7 +34904,7 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 5,
   "asserts": 1,
   "dropped": [
    {
@@ -34790,10 +34934,15 @@
     "act": "execute_script",
     "script": "MissionManager.initialize_mission(\"take_and_hold\")",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 6,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -34949,7 +35098,7 @@
   "cut": {
    "index": 3,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, MissionManager), mutates"
+   "why": "UI script (reaches TerrainManager), mutates"
   }
  },
  {
@@ -34966,7 +35115,7 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 15,
+  "keptSteps": 16,
   "asserts": 2,
   "dropped": [
    {
@@ -35052,10 +35201,15 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][9].merge({\"position\": {\"x\": 520.0, \"y\": 560.0}}, true)",
     "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 16
    }
   ],
   "cut": {
-   "index": 16,
+   "index": 17,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -35160,7 +35314,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 5,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -35185,10 +35339,15 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 5,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -35198,143 +35357,6 @@
   "file": "iss065b_plunder_action_11e.json",
   "fixture": "audit_374_kunnin",
   "totalSteps": 30,
-  "options": {
-   "fixture": "audit_374_kunnin",
-   "rng_seed": 42,
-   "disable_ai": true,
-   "edition": 11
-  },
-  "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
-  "steps": [
-   {
-    "act": "wait_seconds",
-    "seconds": 0.6,
-    "_i": 0
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.phase",
-    "equals": 7,
-    "_i": 1
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.active_player",
-    "equals": 2,
-    "_i": 2
-   },
-   {
-    "act": "execute_script",
-    "script": "SecondaryMissionManager.initialize_for_game()",
-    "_i": 3
-   }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
-  }
- },
- {
-  "id": "iss065b_tempting_target_board_pick_11e",
-  "file": "iss065b_tempting_target_board_pick_11e.json",
-  "fixture": "audit_374_kunnin",
-  "totalSteps": 31,
-  "options": {
-   "fixture": "audit_374_kunnin",
-   "rng_seed": 42,
-   "edition": 11
-  },
-  "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
-  "steps": [
-   {
-    "act": "wait_seconds",
-    "seconds": 0.6,
-    "_i": 0
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.phase",
-    "equals": 7,
-    "_i": 1
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.active_player",
-    "equals": 2,
-    "_i": 2
-   },
-   {
-    "act": "execute_script",
-    "script": "SecondaryMissionManager.initialize_for_game()",
-    "_i": 3
-   }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
-  }
- },
- {
-  "id": "iss065c_beacon_designation_11e",
-  "file": "iss065c_beacon_designation_11e.json",
-  "fixture": "audit_374_kunnin",
-  "totalSteps": 21,
-  "options": {
-   "fixture": "audit_374_kunnin",
-   "rng_seed": 42,
-   "disable_ai": true,
-   "edition": 11
-  },
-  "phase": 7,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
-  "dropped": [],
-  "steps": [
-   {
-    "act": "wait_seconds",
-    "seconds": 0.6,
-    "_i": 0
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.phase",
-    "equals": 7,
-    "_i": 1
-   },
-   {
-    "act": "expect_state",
-    "path": "meta.active_player",
-    "equals": 2,
-    "_i": 2
-   },
-   {
-    "act": "execute_script",
-    "script": "SecondaryMissionManager.initialize_for_game()",
-    "_i": 3
-   }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
-  }
- },
- {
-  "id": "iss065d_guard_prompt_11e",
-  "file": "iss065d_guard_prompt_11e.json",
-  "fixture": "audit_374_kunnin",
-  "totalSteps": 26,
   "options": {
    "fixture": "audit_374_kunnin",
    "rng_seed": 42,
@@ -35366,6 +35388,158 @@
    },
    {
     "act": "execute_script",
+    "script": "SecondaryMissionManager.initialize_for_game()",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
+   }
+  ],
+  "cut": {
+   "index": 5,
+   "act": "execute_script",
+   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+  }
+ },
+ {
+  "id": "iss065b_tempting_target_board_pick_11e",
+  "file": "iss065b_tempting_target_board_pick_11e.json",
+  "fixture": "audit_374_kunnin",
+  "totalSteps": 31,
+  "options": {
+   "fixture": "audit_374_kunnin",
+   "rng_seed": 42,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "prefix",
+  "keptSteps": 5,
+  "asserts": 2,
+  "dropped": [],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.initialize_for_game()",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
+   }
+  ],
+  "cut": {
+   "index": 5,
+   "act": "execute_script",
+   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+  }
+ },
+ {
+  "id": "iss065c_beacon_designation_11e",
+  "file": "iss065c_beacon_designation_11e.json",
+  "fixture": "audit_374_kunnin",
+  "totalSteps": 21,
+  "options": {
+   "fixture": "audit_374_kunnin",
+   "rng_seed": 42,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "prefix",
+  "keptSteps": 5,
+  "asserts": 2,
+  "dropped": [],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.initialize_for_game()",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
+   }
+  ],
+  "cut": {
+   "index": 5,
+   "act": "execute_script",
+   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+  }
+ },
+ {
+  "id": "iss065d_guard_prompt_11e",
+  "file": "iss065d_guard_prompt_11e.json",
+  "fixture": "audit_374_kunnin",
+  "totalSteps": 26,
+  "options": {
+   "fixture": "audit_374_kunnin",
+   "rng_seed": 42,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": 7,
+  "status": "prefix",
+  "keptSteps": 6,
+  "asserts": 2,
+  "dropped": [],
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 0
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 7,
+    "_i": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
     "script": "PhaseManager.apply_state_changes([{\"op\": \"set\", \"path\": \"units.U_WARBOSS_B.models.0.position\", \"value\": Vector2(880, 1230)}])",
     "_i": 3
    },
@@ -35373,10 +35547,15 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 6,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -36892,7 +37071,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 5,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -36917,10 +37096,15 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 5,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -37513,7 +37697,7 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 3,
+  "keptSteps": 5,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -37532,10 +37716,20 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(1)",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 5,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -37625,7 +37819,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 6,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -37655,10 +37849,15 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 6,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -37676,7 +37875,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 6,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -37706,10 +37905,15 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.initialize_for_game()",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.setup_tactical_deck(2)",
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 6,
    "act": "execute_script",
    "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
   }
@@ -39245,11 +39449,31 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 8,
+  "keptSteps": 12,
   "asserts": 1,
   "dropped": [
    {
     "index": 9,
+    "act": "execute_script",
+    "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 15,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
    }
@@ -39295,12 +39519,32 @@
     "act": "execute_script",
     "script": "GameState.state[\"units\"][\"U_KOMMANDOS_H\"][\"models\"][2].merge({\"position\": Vector2(1000.0, 2260.0)}, true)",
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 10
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 11
+   },
+   {
+    "act": "wait_for_tweens",
+    "timeout_s": 6,
+    "_i": 16
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 10,
+   "index": 19,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
@@ -79831,13 +80075,38 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
+  "keptSteps": 16,
+  "asserts": 5,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -79855,12 +80124,90 @@
     "act": "expect_phase",
     "equals": 7,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nMissionManager.check_all_objectives()\nreturn H.setup(1, {\"cp\": {\"2\": 0}})",
+    "comment": "setup privilege: the Space Marine player gets the seven WP-M3a detachments (stratagems reloaded), auto wound allocation, the Ork player has 0 CP (no Ork stratagem windows — not under test)",
+    "equals": "7 detachments",
+    "_i": 4
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 5
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 6,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "comment": "the End Movement Phase button's action",
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "movement_phase_end",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 13
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_phobos_shadow_force_mortis_snares/Buttons/Use_faction_sm_phobos_shadow_force_mortis_snares_U_INCURSOR_SQUAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 18
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 20,
+    "node": "/root/StratagemChoiceDialog/Content/Choice_obj_nml_2"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 21
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 22
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 23,
    "act": "execute_script",
-   "why": "UI script (reaches tree, load, MissionManager), mutates"
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -80785,13 +81132,38 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
+  "keptSteps": 15,
+  "asserts": 5,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -80809,12 +81181,85 @@
     "act": "expect_phase",
     "equals": 7,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nMissionManager.check_all_objectives()\nreturn H.setup(1, {\"cp\": {\"2\": 0}})",
+    "comment": "setup privilege: the Space Marines player gets the eight WP-M2b detachments (stratagems reloaded), auto wound allocation, the other player 0 CP (no stratagem windows not under test)",
+    "equals": "Terminator Storm Force + Assault Brethren + Gravis Linebreaker Force + Devastator Brethren + Gravis Siege Force + Tactical Brethren + Ironclad Champions + Tacticus Firestorm Force",
+    "_i": 4
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 5,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 6
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "comment": "the End Movement Phase button's action",
+    "_i": 8
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.window_id()",
+    "equals": "movement_phase_end",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3b_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 12
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 16,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_gravis_siege_force_stand_unyielding/Buttons/Use_faction_sm_gravis_siege_force_stand_unyielding_U_ERADICATOR_SQUAD_WITH_MELTA_RIFLES_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 17
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 20,
+    "node": "/root/StratagemChoiceDialog/Content/Choice_obj_home_2"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 21
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 22
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 23,
    "act": "execute_script",
-   "why": "UI script (reaches tree, load, MissionManager), mutates"
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -80831,13 +81276,38 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
+  "keptSteps": 16,
+  "asserts": 5,
   "dropped": [
    {
     "index": 1,
     "act": "click_if_visible",
     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (helper reads the Game Log / a dialog)"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -80855,12 +81325,90 @@
     "act": "expect_phase",
     "equals": 7,
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nMissionManager.check_all_objectives()\nreturn H.setup(1, {\"cp\": {\"2\": 0}})",
+    "comment": "setup privilege: the Space Marine player gets the seven WP-M3a detachments (stratagems reloaded), auto wound allocation, the Ork player has 0 CP (no Ork stratagem windows — not under test)",
+    "equals": "7 detachments",
+    "_i": 4
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 5
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 6,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 7
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "comment": "the End Movement Phase button's action",
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.window_id()",
+    "equals": "movement_phase_end",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/sm11e_m3a_scen.gd\")\nreturn H.decider()",
+    "equals": 1,
+    "_i": 13
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_sm_gauntlet_task_force_storm_and_secure/Buttons/Use_faction_sm_gauntlet_task_force_storm_and_secure_U_RHINO_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "_i": 18
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 21,
+    "node": "/root/StratagemChoiceDialog/Content/Choice_obj_home_2"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 22
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 24,
    "act": "execute_script",
-   "why": "UI script (reaches tree, load, MissionManager), mutates"
+   "why": "UI script (reaches tree, load), mutates"
   }
  },
  {
@@ -86454,8 +87002,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 2,
+  "keptSteps": 6,
+  "asserts": 3,
   "dropped": [
    {
     "index": 1,
@@ -86481,6 +87029,21 @@
     "index": 8,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
    }
   ],
   "steps": [
@@ -86504,12 +87067,25 @@
     "path": "units.U_WULFEN_A.meta.stats.objective_control",
     "equals": 0,
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privilege: the Battle Leader steps 10\" away; objective control re-checked",
+    "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nH.move_to(\"U_WOLF_GUARD_BATTLE_LEADER_A\", 24.0, 16.0)\nMissionManager.check_all_objectives()\nreturn true",
+    "equals": true,
+    "_i": 10
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 10,
+   "index": 16,
    "act": "execute_script",
-   "why": "UI script (reaches load, MissionManager), mutates"
+   "why": "UI script (reaches load), mutates"
   }
  },
  {
@@ -89937,9 +90513,20 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 2,
+  "keptSteps": 3,
   "asserts": 1,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 4,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -89951,12 +90538,17 @@
     "path": "meta.phase",
     "equals": 8,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 3
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 6,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
