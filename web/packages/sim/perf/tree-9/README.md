@@ -90,3 +90,19 @@ Tree **b4264db4** (`perf-tree-9.2.sh`, verified from a clean worktree). It adds:
 | L16 engine tail | 10.8% | flat: top 0.26% (evSnapshot, phaseNoModelOverlaps, pipeline) |
 | L5 availableActions | 7.0% | |
 | L7 GC | 5.1% | |
+
+## Tree 9.3 = tree 9.2 + AI3 8f9653ea2
+
+Tree **bc86c207** (`perf-tree-9.3.sh`, verified from a clean worktree). AI3's change is the reserves candidate loop: the omni list per decision, the grid built once per placement type, integer keys and a cached radius.
+
+**Exactness:** `bench --check` is identical vs cp12 on both roots, in normal and freeze mode. 9.3 in Node replays 9.2's browser run 600/600 identically.
+
+**Mid-game (g20 R2 → end of R2):**
+
+| measure | 9.2 | 9.3 |
+|---|---|---|
+| single core, 12 play-outs (`scripts/midgame-prof.ts`), A/B ×3 | 1255 / 1067 / 988 ms | 978 / 963 / 904 ms (pairs −22 / −10 / −8%, ≈ −12%); fingerprints identical |
+| browser 3 × 200, W = 4, A/B ×2 | 112.8 / 136.1 s | 132.8 / 135.1 s (within this session's ±15% host noise) |
+| Node 3 × 200, W = 4 | — | 130.7 s (856 ms compute per play-out) |
+
+The host drifted strongly during the browser pairs: 9.2 alone ran 112.8 s and then 136.1 s. The single-core interleaved figure is the reliable one.
