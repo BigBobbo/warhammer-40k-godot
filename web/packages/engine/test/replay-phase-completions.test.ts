@@ -58,10 +58,15 @@ function segments(src: ReplaySource, assistUnportedEntry: boolean): SegmentRepor
   return [...replayPhaseSegments(src, SEGMENT_PHASE_ORDER, { beforeAction, assistUnportedEntry }).values()].flat();
 }
 
-/** Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference. */
+/**
+ * Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference. None since
+ * Y3's f58beeef (canonical segments.ts, cp6 merge): rebuildLeavingPhaseState completes the previous phase
+ * from Godot's state before the entry, so the 2.0.0 SCORING#2..6 entries (before: stopped on the inferred
+ * completion) now get the 2.1.0 results too.
+ */
 const EXPECTED_2_1_BETTER: { [mode: string]: string[] } = {
-  plain: ['SCORING#2', 'SCORING#3', 'SCORING#4', 'SCORING#5', 'SCORING#6'],
-  assisted: ['SCORING#2', 'SCORING#3', 'SCORING#4', 'SCORING#5', 'SCORING#6'],
+  plain: [],
+  assisted: [],
 };
 
 for (const assist of [false, true]) {
