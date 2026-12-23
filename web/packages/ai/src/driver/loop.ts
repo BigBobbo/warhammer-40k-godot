@@ -79,6 +79,14 @@ export interface DriverOptions {
    * decision records: AIPlayer._all_decision_records in Godot), e.g. for the exam harness.
    */
   onDecision?: (player: number, decision: Dict) => void;
+  /**
+   * runGame's step boundary (the what-if fork, SIM lever 1): called before each step at a clean
+   * point (no call_deferred work queued: `deferred` is empty), with the steps taken and the
+   * submit counters so far. Returning 'stop' ends runGame there ({stopped: 'boundary'}) with the
+   * state and the AI memory untouched, so a caller can copy [state, mem] together and resume with
+   * a fresh driver. Skipped while deferred work is pending. Absent: no behaviour change.
+   */
+  onStepBoundary?: (info: { steps: number; submitted: number; accepted: number }) => 'stop' | void;
   /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
   maxSteps?: number;
   /**
@@ -112,8 +120,8 @@ export interface DriverOptions {
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
 
 export interface GameResult {
-  /** Why the loop stopped. */
-  stopped: 'game_over' | 'idle' | 'max_steps';
+  /** Why the loop stopped ('boundary': onStepBoundary asked to stop). */
+  stopped: 'game_over' | 'idle' | 'max_steps' | 'boundary';
   steps: number;
   submitted: number;
   accepted: number;
@@ -762,7 +770,11 @@ export class AiDriver implements ScoutDriver {
     const max = this.o.maxSteps ?? 100000;
     let steps = 0;
     let idle = 0;
+    const boundary = this.o.onStepBoundary;
     while (steps < max) {
+      if (boundary !== undefined && this.deferred.length === 0 && boundary({ steps, submitted: this.submitted, accepted: this.accepted }) === 'stop') {
+        return { stopped: 'boundary', steps, submitted: this.submitted, accepted: this.accepted, winner: null };
+      }
       const out = this.step();
       steps += 1;
       if (out === 'game_over') break;
