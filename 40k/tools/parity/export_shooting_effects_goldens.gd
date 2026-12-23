@@ -1,6 +1,6 @@
 extends "res://tools/parity/export_shooting_goldens.gd"
 
-# Parity oracle for the EFFECTS of the Ork shooting stratagems on the attacks they modify
+# Parity oracle for the EFFECTS of the Ork / Custodes shooting rules on the attacks they modify
 # (session Z3, Orks / Custodes SHOOTING + COMMAND rule-effect parity). It is Y6's live
 # ShootingPhase oracle (export_shooting_goldens.gd: the same fixtures staging, data-only
 # prep, phase entry, scripted autoplay, digest — every unit's models / flags, CP, the
@@ -98,12 +98,95 @@ func _cases() -> Array:
 		"shots": [allarus], "reactive": {"csv": CSV_SPF, "target": "U_WARBIKERS_A"}})
 	out.append({"name": "speediest_freeks_declined", "fixture": "ork11e_orks_reactive", "prep": {"detachments": {"2": "Kult of Speed"}, "unready": true, "move_to": {"U_WARBIKERS_A": [38.0, 36.0]}},
 		"shots": [allarus], "reactive": {"decline": true}})
+	_batch_2(out)
 	return out
+
+const ORK_DETACHMENTS := ["War Horde", "Madcap Meks", "Wurrband", "Runt Swarm", "Wreckas", "Brute Bosses", "Bully Boyz", "Da Big Hunt", "Dread Mob", "Shoota Boyz", "Flyboyz", "Kult of Speed", "Blitz Brigade", "Green Tide", "Taktikal Brigade"]
+const CUSTODES_DETACHMENTS := ["Shield Host", "Lions of the Emperor", "Talons of the Emperor", "Auric Champions", "Null Maiden Vigil", "Solar Spearhead", "Guardians of the Throne", "Emperor’s Chosen", "Aquilan Shield", "Dread Host", "Honoured Companions", "Might of the Moritoi", "Shadowkeepers", "Solar Watch"]
+
+## Batch 2: the detachment rules' passive shooting effects (every Ork / Custodes detachment, the whole army
+## shooting with every window declined: Dakka! Dakka! Dakka!, Unpredictable Genius, Skyborne Loons, Adrenaline
+## Junkies, Da Hunt is On, Magna Imperator, ...), the Shooting-phase window offers that are not stratagems
+## (TRY DAT BUTTON! — Dread Mob, one / two D6 / no option; AMMO RUNTS; PURITY OF EXECUTION; the SALVUS
+## ka'tah) and TIP OF THE TALON (Aquilan Shield).
+func _batch_2(out: Array) -> void:
+	# Every Ork shooter of ork11e_orks_active with a target in sight (zz probe: RulesEngine.get_eligible_targets).
+	var ork_shots := [["U_BOYZ_B", "U_CUSTODIAN_GUARD_A"], ["U_DEFF_DREAD_A", "U_CUSTODIAN_GUARD_C"], ["U_MEK_GUNZ_A", "U_CUSTODIAN_GUARD_C"],
+		["U_TANKBUSTAS_A", "U_CUSTODIAN_GUARD_C"], ["U_TRUKK_A", "U_CUSTODIAN_GUARD_D"], ["U_DAKKAJET_A", "U_CUSTODIAN_GUARD_E"],
+		["U_FLASH_GITZ_A", "U_CUSTODIAN_GUARD_E"], ["U_MEGANOBZ_A", "U_BLADE_CHAMPION_A"], ["U_BATTLEWAGON_A", "U_CUSTODIAN_GUARD_C"],
+		["U_BEAST_SNAGGA_BOYZ_A", "U_ALLARUS_CUSTODIANS_A"]]
+	for d in ORK_DETACHMENTS:
+		out.append({"name": "ork_detachment_" + str(d).to_lower().replace(" ", "_"), "fixture": "ork11e_orks_active",
+			"prep": {"detachments": {"1": d}, "unready": true}, "shots": _shots(ork_shots, 700)})
+	# TRY DAT BUTTON! (Dread Mob): the Deff Dread selected to shoot; one D6, two D6 (hazard roll), no option.
+	var dread := {"unit": "U_DEFF_DREAD_A", "target": "U_CUSTODIAN_GUARD_C", "rng_seed": 808}
+	for v in ["one", "two"]:
+		out.append({"name": "try_dat_button_" + v, "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}, "unready": true},
+			"shots": [dread], "use": {"unit_selected_to_shoot": {"id": "ork11e_rule_try_dat_button", "target": "U_DEFF_DREAD_A", "variant": v}}})
+	out.append({"name": "try_dat_button_no_option", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}, "unready": true},
+		"shots": [dread], "use": {"unit_selected_to_shoot": {"id": "ork11e_rule_try_dat_button", "target": "U_DEFF_DREAD_A"}}})
+	out.append({"name": "try_dat_button_declined", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}, "unready": true}, "shots": [dread]})
+	# AMMO RUNTS (Boyz B, War Horde).
+	out.append({"name": "ammo_runts", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "War Horde"}, "unready": true},
+		"shots": [{"unit": "U_BOYZ_B", "target": "U_CUSTODIAN_GUARD_A", "rng_seed": 101}],
+		"use": {"unit_selected_to_shoot": {"id": "ork11e_ab_ammo_runts", "target": "U_BOYZ_B"}}})
+	# Every Custodes shooter of cus11e_c5_active with a target in sight, spread over the Ork units.
+	var cus_shots := [["U_CALADIUS_A", "U_NOBZ_A"], ["U_CONTEMPTOR_A", "U_MEGANOBZ_A"], ["U_CUSTODIAN_GUARD_B", "U_DEFF_DREAD_A"],
+		["U_CUSTODIAN_WARDENS_A", "U_DEFF_DREAD_A"], ["U_PROSECUTORS_A", "U_GRETCHIN_C"], ["U_SHIELD_CAPTAIN_A", "U_GRETCHIN_C"],
+		["U_TELEMON_A", "U_DEFF_DREAD_A"], ["U_TRAJANN_A", "U_DEFF_DREAD_A"], ["U_WITCHSEEKERS_A", "U_GRETCHIN_C"]]
+	for d in CUSTODES_DETACHMENTS:
+		out.append({"name": "custodes_detachment_" + str(d).to_lower().replace(" ", "_").replace("’", ""), "fixture": "cus11e_c5_active",
+			"prep": {"detachments": {"1": d}, "unready": true}, "shots": _shots(cus_shots, 750)})
+	# The Prosecutors (readied: no "unready") shoot Gretchin C: the SALVUS ka'tah, PURITY OF EXECUTION,
+	# TIP OF THE TALON (Aquilan Shield); their declined twin.
+	var pros := {"unit": "U_PROSECUTORS_A", "target": "U_GRETCHIN_C", "rng_seed": 7}
+	out.append({"name": "salvus", "fixture": "cus11e_c5_active", "prep": {"detachments": {"1": "Shield Host"}},
+		"shots": [pros], "use": {"unit_selected_to_shoot": {"id": "cus11e_katah_salvus", "target": "U_PROSECUTORS_A"}}})
+	out.append({"name": "purity_of_execution", "fixture": "cus11e_c5_active", "prep": {"detachments": {"1": "Shield Host"}},
+		"shots": [pros], "use": {"unit_selected_to_shoot": {"id": "cus11e_ab_purity_of_execution", "target": "U_PROSECUTORS_A"}}})
+	out.append({"name": "prosecutors_declined", "fixture": "cus11e_c5_active", "prep": {"detachments": {"1": "Shield Host"}}, "shots": [pros]})
+	out.append({"name": "tip_of_the_talon", "fixture": "cus11e_c5_active", "prep": {"detachments": {"1": "Aquilan Shield"}, "unready": true},
+		"shots": [pros], "use": {"unit_selected_to_shoot": {"id": "faction_ac_aquilan_shield_tip_of_the_talon", "target": "U_PROSECUTORS_A"}}})
+	out.append({"name": "tip_of_the_talon_declined", "fixture": "cus11e_c5_active", "prep": {"detachments": {"1": "Aquilan Shield"}, "unready": true}, "shots": [pros]})
+
+func _shots(pairs: Array, seed0: int) -> Array:
+	var sh: Array = []
+	var i := 0
+	for p in pairs:
+		i += 1
+		sh.append({"unit": p[0], "target": p[1], "rng_seed": seed0 + i})
+	return sh
 
 ## Y6's autoplay, plus the reactive dialog's variant pick (USE_REACTIVE_STRATAGEM context.variant_id,
 ## ShootingPhase._process_use_reactive_stratagem: "the action may carry the dialog's variant/secondary
 ## picks in action.context").
 func _next_actions(phase, c: Dictionary) -> Array:
+	# A window offer named by its id (rule / ability offers have no stratagem csv_id): "use": {wid: {"id": ...}}.
+	if phase.has_pending_stratagem_window():
+		var pend: Dictionary = phase.get_pending_stratagem_window()
+		var wid := str(pend.get("window_id", ""))
+		var want: Dictionary = c.get("use", {}).get(wid, {})
+		if want.has("id"):
+			for o in pend.get("offers", []):
+				if str(o.get("stratagem_id", "")) != str(want.id):
+					continue
+				for t in o.get("targets", []):
+					var tgt := str(t.get("unit_id", ""))
+					if str(want.get("target", "")) != "" and tgt != str(want.target):
+						continue
+					c.use.erase(wid)  # once per case
+					var use := {"type": "USE_WINDOW_STRATAGEM", "player": int(pend.get("player", 0)), "window_id": wid, "stratagem_id": str(o.stratagem_id), "target_unit_id": tgt}
+					if want.has("variant"):
+						use["context"] = {"variant_id": str(want.variant)}
+					var sec = t.get("secondary", null)
+					if sec is Dictionary and not sec.get("options", []).is_empty():
+						# As Y6's: a try without the secondary choice (refused), then the first option offered.
+						var with_choice := use.duplicate(true)
+						var cx: Dictionary = with_choice.get("context", {})
+						cx["secondary_id"] = str(sec.options[0].get("id", ""))
+						with_choice["context"] = cx
+						return [use, with_choice]
+					return [use]
 	var actions: Array = super._next_actions(phase, c)
 	var rw: Dictionary = c.get("reactive", {})
 	if rw.has("variant"):
