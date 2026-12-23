@@ -1118,6 +1118,11 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         if (tgt && !tgt.on) await clickBoardPanel(r, `button[data-ui="aad-target"][data-target="${tgt.id}"]`);
         if (first) await shot('attack-dialog');
         const before = s.lastSeq;
+        // a fighter with no regular melee weapon, only Extra Attacks ones (11e Kill Rig): the dialog lists no weapon row
+        const eaUnit = await page.evaluate(() => {
+          const d = document.querySelector('#board-host #AttackAssignmentDialog');
+          return !!d && !!d.querySelector('.aad-ea') && d.querySelectorAll('button[data-ui="aad-weapon"]').length === 0;
+        });
         const why = await clickBoardPanel(r, 'button[data-ui="aad-confirm"]');
         if (why) {
           // covered (phone): the DOM click the covered button would have sent
@@ -1130,6 +1135,10 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         // weapon first"), as Godot's AttackAssignmentDialog._on_confirmed does (AttackAssignmentDialog.gd:2782); Godot's AI
         // fights it with those weapons (G-FIGHT-ORKS ab_fight_rokkit_charge_warpath) and the engine accepts that
         const eaOnly = log.length === 0 && (await page.evaluate(() => /IN ADDITION to another weapon/.test(document.querySelector('#board-host #AttackAssignmentDialog')?.textContent ?? '')));
+        if (eaUnit && !eaOnly) {
+          await shot('extra-attacks-only-fought');
+          row('Attack dialog: a unit whose melee weapons are all Extra Attacks can fight (Fight!)', log.length ? 'PASS' : 'FAIL', `${unitName(st, fighter)} (no regular melee weapon): Fight! recorded ${log.map((e) => `${e.action.type}${e.action.type === 'BATCH_FIGHT_ACTIONS' ? ` [${(e.action.sub_actions ?? []).filter((x: Obj) => x.type === 'ASSIGN_ATTACKS').map((x: Obj) => x.weapon_id).join(', ')}]` : ''}`).join(', ') || 'nothing'}`, log.length ? undefined : 'Y4 (board attack-dialog.ts)');
+        }
         if (eaOnly) {
           await shot('extra-attacks-only-refused');
           row('Attack dialog: a unit whose melee weapons are all Extra Attacks can fight (Fight!)', 'FAIL', `${unitName(st, fighter)}: Fight! records nothing; the dialog says "Extra Attacks weapons must be used IN ADDITION to another weapon — assign a regular weapon first" and lists no regular weapon (every melee weapon of the unit has [EXTRA ATTACKS] in the 11e data), so the player can only go Back. Godot's dialog does the same (AttackAssignmentDialog.gd:2782); its AI fights with them`, 'Y4 (board attack-dialog.ts, a copied Godot dialog defect)');
