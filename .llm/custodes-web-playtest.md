@@ -84,3 +84,38 @@ stances included) match Godot, so this is coverage, not a defect.
    engine accepts HOLD_SECONDARY again and again (2,605 times in one run) and the prompt stays.
 12. Gap 2 also covers the melee **`saves` room decision** for the hot-seat defender (no Roll saves
    prompt after the handoff); the driver answers it with ALLOCATE_SAVES through session.decide.
+
+## Re-run 2026-12-23 (wave 9 fixes, throwaway merge)
+
+Tree: Z4 21768e6ea + Y3 b14e1795 + Y4 d9d755d8c + Y1 99d097e7c + Y5 a2eeece1 + AI4 c0e928677 + Z1
+a8bdfb2c0 (Z1 is needed for the new-game cloud-army picker, 549acff75, which is not on epic-bell yet).
+Hot-seat vs `tutorial_orks`, rounds 1-3. The driver now presses End Turn on the mission-discard dialog
+and has `DEPLOY=second` (the roll-off winner deploys second: the other seat order).
+
+| Run | Seat order | Result |
+|---|---|---|
+| SEED=23 | Custodes deploy first, take turn 1 | PASS, rounds 1-3 |
+| SEED=25 DEPLOY=second | Orks take turn 1 | PASS, rounds 1-3 |
+| SEED=24 DEPLOY=second | Orks take turn 1 | STUCK R1 P2 Command (gap 13) |
+
+No hidden room decisions in any run: the reactive stratagem and the melee saves prompts now show for
+the hot-seat defender (gaps 2 / 12 fixed). Gaps 1, 3, 4, 7 were fixed by their owners.
+
+Status of the old gaps:
+- **Gap 9** was the driver: it checked for the roll-off dialog only after the not-my-turn branch.
+- **Gap 10** is a copied Godot defect (Y6-9). Godot also accepts ASSIGN_ATTACKS mid-resolution; the
+  dialog-close fix is on the UI side (Y4).
+- **Gap 11** was the driver: Score / Hold are toggles; End Turn / Discard close the dialog
+  (MissionDiscardDialog.gd).
+
+13. **Hot-seat deadlock: Beacon pick vs the opponent's phase_start window** (room / game app, Y1).
+   Repro: `MODE=hotseat P2_ARMY=tutorial_orks SEED=24 DEPLOY=second`.
+   - At R1, in P2's Command phase, the room's open decisions are two: a P2 `secondary_interaction`
+     (Beacon, drawer_selects_unit) and a P1 `stratagem_window` phase_start (Sword of the Throne,
+     Blade Champion).
+   - The engine refuses RESOLVE_BEACON_UNIT for every unit: "Waiting for Player 1 to decide on a
+     stratagem" (session.validate, the driver's STUCK dump). So beaconRequest is null.
+   - The HUD on P2's seat shows P1's window as "Waiting for Player 1…", and no handoff to P1 is offered.
+   - Neither seat can act. A seat should be offered the decision the engine accepts first: P1's window,
+     then the Beacon pick.
+   - SEED=25 has the same window without a Beacon and plays on.

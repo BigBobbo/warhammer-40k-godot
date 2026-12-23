@@ -410,6 +410,8 @@ async function gameHalf(): Promise<void> {
             shooting: Object.fromEntries(Object.entries(st.phase_state?.shooting ?? {}).filter(([k, v]) => /awaiting|pending|active|reactive|decid/i.test(k) && v !== false && v !== '' && v != null).map(([k, v]) => [k, JSON.stringify(v).slice(0, 200)])),
             window: JSON.stringify(st.phase_state?.base?._window_pending ?? {}).slice(0, 400),
             followup: JSON.stringify(st.phase_state?.base?._window_followup ?? st.phase_state?.base?._window_followup_pending ?? null).slice(0, 300),
+            // what the engine says about a Beacon pick for the seat to move (a room secondary_interaction left open)
+            beaconValidate: Object.keys(st.units).filter((u) => Number(st.units[u].owner) === Number(st.meta.active_player)).slice(0, 2).map((u) => { try { return `${u}: ${JSON.stringify(ui.session.validate({ type: 'RESOLVE_BEACON_UNIT', player: Number(st.meta.active_player), unit_id: u })).slice(0, 200)}`; } catch (e) { return `${u}: threw ${String(e).slice(0, 120)}`; } }),
           };
         });
         say(`STUCK dump: ${JSON.stringify(dump, null, 1).slice(0, 5000)}`);
@@ -479,6 +481,19 @@ async function gameHalf(): Promise<void> {
           if ((repeats.get(k) ?? 0) > 3) { check(false, `"${s.prompt.title}" Confirm does nothing (${JSON.stringify(why).slice(0, 300)})`); await shot('submit-stuck'); break; }
           continue;
         }
+        // MissionDiscardDialog (Godot MissionDiscardDialog.gd): Score / Hold are toggles that keep the dialog open;
+        // only End Turn (END_SCORING) or Discard (+1 CP, then END_SCORING) close it. The driver keeps the default
+        // toggle and presses End Turn (Z4-11 was the driver re-clicking the first toggle).
+        if (/Discard (a )?Secondary|Discard secondaries/i.test(s.prompt.title)) {
+          const endTurn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*End Turn/i }).first();
+          if (await endTurn.count()) {
+            const t = String(await endTurn.textContent()).trim();
+            await endTurn.click().catch(() => undefined);
+            note(`R${s.round} P${s.active} "${s.prompt.title}": pressed "${t}" (END_SCORING)`);
+            await page.waitForTimeout(150);
+            continue;
+          }
+        }
         const prefBtn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*(Fast roll|Roll saves|Allocate)/i }).first();
         const dec = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
         if (await prefBtn.count()) await prefBtn.click().catch(() => undefined);
@@ -489,6 +504,8 @@ async function gameHalf(): Promise<void> {
           let pickI = 0;
           const nb = await all.count();
           let pref = -1;
+          // DEPLOY=second: the roll-off winner deploys second (Attacker) — the other seat order (default: first, Defender)
+          if (process.env.DEPLOY === 'second') for (let i = 0; i < nb && pref < 0; i++) { const t = String(await all.nth(i).textContent()); if (/DEPLOY SECOND|\(Attacker\)/i.test(t)) pref = i; }
           for (let i = 0; i < nb && pref < 0; i++) { const t = String(await all.nth(i).textContent()); if (/^\s*(Fast roll|Roll saves|Allocate|Continue|Confirm|Keep|OK|Done|Accept)/i.test(t)) pref = i; }
           for (let i = 0; i < nb && pref < 0; i++) { const t = String(await all.nth(i).textContent()); if (/gain \d+ CP/i.test(t)) pref = i; }
           // a prompt that keeps coming back after the same click (e.g. HOLD_SECONDARY on "Discard secondaries?"): rotate to the next button
@@ -538,6 +555,25 @@ async function gameHalf(): Promise<void> {
           movesTried.add(next);
           note(`R${s.round} move ${uid}: ${await dragToward(page, uid, 6)}`);
           continue;
+        }
+        // every unit tried, but a move is still open (the drag found no legal end point): Confirm it if it staged
+        // anything, else Reset it — END_MOVEMENT is not offered while a unit is mid-move
+        if (s.active === 1) {
+          const open = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; return Object.keys(st.units).find((u) => Number(st.units[u].owner) === Number(st.meta.active_player) && st.units[u].flags?.movement_active) ?? ''; });
+          if (open) {
+            const k = `${s.round}:open:${open}`;
+            const n = (promptRepeats.get(k) ?? 0) + 1;
+            promptRepeats.set(k, n);
+            if (n <= 4) {
+              await tapUnit(page, open);
+              await page.waitForTimeout(150);
+              const conf = page.locator('#board-host button[data-action-type="CONFIRM_UNIT_MOVE"]:not([disabled])').first();
+              const reset = page.locator('#board-host button[data-action-type="RESET_UNIT_MOVE"]:not([disabled])').first();
+              const b = n <= 2 && (await conf.count()) ? conf : reset;
+              const t = String(await b.textContent().catch(() => '')).trim();
+              if (await b.count()) { await b.click().catch(() => undefined); note(`R${s.round} ${open}: move left open after the drag — pressed "${t}"`); await page.waitForTimeout(250); continue; }
+            }
+          }
         }
       }
       if ([PH.SHOOTING, PH.CHARGE, PH.FIGHT].includes(s.phase as any)) {
