@@ -6,7 +6,7 @@
 
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '../../core/registry.ts';
-import type { Tx } from '../../core/tx.ts';
+import { Tx } from '../../core/tx.ts';
 import { Phase } from '../../state/schema.ts';
 import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
 import { baseValidate } from '../base.ts';
@@ -22,6 +22,19 @@ export * as actions11e from './actions-11e.ts';
 export * as firingDeck from './firing-deck.ts';
 export * as shootingQueries from './queries.ts';
 export { availableActions, phaseShootingSummary, currentShootingState, hasUnitActedThisPhase, validateLoadedState } from './queries.ts';
+
+/**
+ * `phase._compute_engagement_flags()` for a scenario harness (Godot scenarios call it on the live
+ * ShootingPhase after repositioning units, ShootingPhase.gd:470): writes every deployed unit's
+ * flags.in_engagement on `state`, as Godot writes GameState directly, through the ported
+ * ShootingPhase.computeEngagementFlags (the one the phase entry runs). Returns the changes applied;
+ * the "Unit U_X is in engagement range" lines go to ctx.logger, as the phase's own log does.
+ */
+export function computeShootingEngagementFlags(ctx: EngineContext, state: State): Change[] {
+  const tx = new Tx(state);
+  shootingFor(ctx, state, tx).computeEngagementFlags();
+  return tx.batches.flatMap((b) => b.changes);
+}
 
 /** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
 const core: PhaseHandler = {

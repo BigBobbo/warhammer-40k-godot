@@ -35,13 +35,13 @@
 //            (11e 17.03 forbids engaged non-M/V targets for everyone; the 10e
 //            gate only covers friendly engagement and lets other enemies pass.)
 
-import { withEpochCaches } from '../core/epoch.ts';
+import { isTrackedState, stateEpoch, withEpochCaches } from '../core/epoch.ts';
 import { gdFormat, str } from '../compat/format.ts';
 import { isZero } from '../compat/f32.ts';
 import { gdRound } from '../compat/math.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { fromWeapon, hasAbility } from '../weapons/ability-registry.ts';
-import { isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
+import { hunterProfileTargetKeywords, isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponCanTargetGiven } from '../weapons/keywords.ts';
 import type { WeaponTables } from '../weapons/catalog.ts';
 import { hasEffectGrantBlast } from '../effects/query.ts';
 import { FLAG_PSYCHIC_VEIL } from '../effects/vocabulary.ts';
@@ -109,9 +109,12 @@ function isNull(v: unknown): boolean {
 
 // ── weapon / unit predicates ─────────────────────────────────────────────
 
-/** RulesEngine.has_indirect_fire: special_rules contains "indirect fire", or an INDIRECT FIRE keyword. */
-export function hasIndirectFire(weaponId: string, board: Dict, deps: Pick<WeaponDeps, 'getWeaponProfile'>): boolean {
-  const profile = deps.getWeaponProfile(weaponId, board);
+/**
+ * RulesEngine.has_indirect_fire: special_rules contains "indirect fire", or an INDIRECT FIRE keyword.
+ * `profile` (perf, not in Godot): deps.getWeaponProfile(weaponId, board) when the caller already has
+ * it (a rebuild reads the same weapon: the D-CAT-3 keyword append is made by the first build).
+ */
+export function hasIndirectFire(weaponId: string, board: Dict, deps: Pick<WeaponDeps, 'getWeaponProfile'>, profile: Dict = deps.getWeaponProfile(weaponId, board)): boolean {
   if (isEmptyDict(profile)) return false;
   if (str(get(profile, 'special_rules', '')).toLowerCase().includes('indirect fire')) return true;
   for (const kw of get(profile, 'keywords', []) as unknown[]) if (str(kw).toUpperCase() === 'INDIRECT FIRE') return true;
@@ -195,7 +198,7 @@ export function checkTargetVisibility(actorUnitId: string, targetUnitId: string,
   const profile = deps.getWeaponProfile(weaponId, board);
   if (isEmptyDict(actor) || isEmptyDict(target) || isEmptyDict(profile)) return { visible: false, reason: 'Invalid units or weapon' };
   const rangeIn = rangeOf(profile, 12, actor, deps.env);
-  return checkTargetVisibilityCore(actor, target, rangeIn, hasIndirectFire(weaponId, board, deps), get(profile, 'name', weaponId), board, deps);
+  return checkTargetVisibilityCore(actor, target, rangeIn, hasIndirectFire(weaponId, board, deps, profile), get(profile, 'name', weaponId), board, deps);
 }
 
 /**
@@ -230,7 +233,7 @@ function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: st
     const empty = isEmptyDict(profile);
     wi = empty || isEmptyDict(actor)
       ? { empty: true, name: '', rangeIn: 0, indirect: false }
-      : { empty: false, name: get(profile, 'name', weaponId), rangeIn: rangeOf(profile, 12, actor, deps.env), indirect: hasIndirectFire(weaponId, board, deps) };
+      : { empty: false, name: get(profile, 'name', weaponId), rangeIn: rangeOf(profile, 12, actor, deps.env), indirect: hasIndirectFire(weaponId, board, deps, profile) };
     if (!isEmptyDict(actor)) weaponInputs?.set(weaponId, wi);
   }
   if (isEmptyDict(actor) || isEmptyDict(target) || wi.empty) return false;
@@ -291,8 +294,8 @@ export interface EligibleTargetsOptions {
 /**
  * RulesEngine.get_eligible_targets(actor_unit_id, board, first_match_only,
  * only_target_ids): target id -> {weapons_in_range, unit_name,
- * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions
- * (or a boolean: keysOnly, for back-compat).
+ * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions,
+ * or a boolean keysOnly followed by the options (both call shapes are in use).
  */
 export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}, legacyOpts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
   // The agreed shape is opts: EligibleTargetsOptions; a boolean there means keysOnly, and then the
@@ -309,6 +312,36 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
   return withEpochCaches(board, () => (visBoard === board ? run() : withEpochCaches(visBoard, run)));
 }
 
+/** A weapon's target-independent filters in getEligibleTargets (read-only: shared between calls). */
+interface WeaponFacts { readonly hunter: readonly string[]; readonly pistol: boolean }
+
+/**
+ * Perf (not in Godot): the weapon facts map of one getEligibleTargets call. On a TRACKED board
+ * (core/epoch.ts: isTrackedState; inside withEpochCaches during the pipeline too, where the epoch
+ * is bumped on entry and exit) it is kept per epoch and per legacy weapon table (tables.legacy, the
+ * only part of `tables` getWeaponProfile reads), so every shooter asked about in that epoch shares
+ * it. Both facts read only getWeaponProfile(weaponId, board, tables): the board's datasheet weapons
+ * (or the legacy table), which an epoch does not change. The D-CAT-3 keyword append a profile
+ * build may make lands in the weapon's own keywords before the first answer is read, and Hunter's
+ * reads (target_restrictions, abilities, special_rules) come before it. Untracked boards (AI
+ * views, copies) get a fresh map per call, as before.
+ */
+const NO_LEGACY = {};
+const weaponFactsMemo = new WeakMap<object, { epoch: number; byLegacy: WeakMap<object, Map<string, WeaponFacts>> }>();
+function weaponFactsFor(board: Dict, tables: WeaponTables | undefined): Map<string, WeaponFacts> {
+  if (!isTrackedState(board)) return new Map();
+  const epoch = stateEpoch(board);
+  let m = weaponFactsMemo.get(board);
+  if (m === undefined || m.epoch !== epoch) {
+    m = { epoch, byLegacy: new WeakMap() };
+    weaponFactsMemo.set(board, m);
+  }
+  const legacy = (tables?.legacy ?? NO_LEGACY) as object;
+  let facts = m.byLegacy.get(legacy);
+  if (facts === undefined) m.byLegacy.set(legacy, (facts = new Map()));
+  return facts;
+}
+
 function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
@@ -321,6 +354,18 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   const only = onlyTargetIds !== null && onlyTargetIds.length > 0 ? new Set(onlyTargetIds) : null;
   const weaponInputs = new Map<string, WeaponVisInputs>();
+  // Per-call weapon facts: the board is read-only here, so a weapon's Hunter keywords and PISTOL
+  // test (each a getWeaponProfile build) are the same for every target (AI1, tree 8 profile).
+  // On a TRACKED board they are shared by every call in the epoch (weaponFactsFor): every shooter.
+  const weaponFacts = weaponFactsFor(board, deps.tables);
+  const factsOf = (weaponId: string): WeaponFacts => {
+    let f = weaponFacts.get(weaponId);
+    if (f === undefined) {
+      f = { hunter: hunterProfileTargetKeywords(weaponId, board, deps.tables), pistol: isPistolWeapon(weaponId, board, deps.tables) };
+      weaponFacts.set(weaponId, f);
+    }
+    return f;
+  };
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -353,8 +398,10 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
       for (const weaponId of unitWeapons[modelId]) {
         if (weaponsInRange.includes(weaponId) || checked.has(weaponId)) continue;
         checked.add(weaponId);
-        if (!weaponProfileCanTarget(weaponId, target, board, deps.tables)) continue;
-        let isPistol = isPistolWeapon(weaponId, board, deps.tables);
+        const facts = factsOf(weaponId);
+        // weaponProfileCanTarget with the weapon's Hunter keywords from facts (keywords.ts weaponCanTargetGiven, AI2 ed581f87e).
+        if (!weaponCanTargetGiven(facts.hunter, target, board)) continue;
+        let isPistol = facts.pistol;
         if (!isPistol && inEng) {
           isPistol = isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
         }
