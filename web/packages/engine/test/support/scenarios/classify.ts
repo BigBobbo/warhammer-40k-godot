@@ -167,6 +167,10 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (pe) return { what: `phase-end prompt (${pe.map})`, map: pe.map, args: pe.args };
   // CommandController._refresh_ui (a panel rebuild): Main creates the controller only for the Command phase.
   if (src === 'var cc = tree.current_scene.get_node_or_null("CommandController")\nif cc == null:\n\treturn "NO_CONTROLLER"\ncc._refresh_ui()\nreturn true') return { what: 'CommandController._refresh_ui', map: 'command_controller_refresh' };
+  // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
+  if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
+  if (src === 'str(main.movement_controller.active_unit_id) != ""') return { what: 'MovementController.active_unit_id != ""', map: 'controller_read', args: { read: 'move_active_set' } };
+  if (src === 'PhaseManager.get_current_phase_instance().active_shooter_id != "" and PhaseManager.get_current_phase_instance().active_shooter_id == main.shooting_controller.active_shooter_id') return { what: 'ShootingController.active_shooter_id agrees with the phase', map: 'controller_read', args: { read: 'shooter_agrees' } };
   // CommandRerollDialog Keep Roll found by name (the dialog must be open: [0] of nothing errors).
   if (src === 'get_tree().root.find_children("KeepRollButton", "", true, false)[0].emit_signal("pressed")') return { what: 'CommandRerollDialog Keep Roll', map: 'keep_roll' };
   if (REDRAW_ONLY.has(src) || /^main\.update_unit_visuals\("[A-Za-z0-9_]+"\)$/.test(src)) return { what: 'redraw only', map: 'noop' };
@@ -176,8 +180,12 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   return null;
 }
 
-/** Method names that change something when a UI script calls them (a UI script with an expectation is only dropped when it calls none). */
-const MUTATOR = /^(_?(select|click|confirm|press|emit|apply|set_|start|begin|end_|toggle|open|close|do_|execute|dispatch|place|move|drag|on_|show|hide|clear|reset|refresh|configure|load|queue|add|remove|use|decline|accept|cancel|commit|undo|_on_|_handle|handle|request|trigger|submit|finish|grab|warp|simulate|call|transition|enter|exit|advance|skip|roll|resolve|assign|perform|choose|pick|route|send|submit|spend|deal|kill|destroy|heal|damage|play|act|take|make|give|grant|spawn|deploy|redeploy|embark|disembark|attach|detach|charge|fight|shoot|fire|merge|erase|append|push_back|push_front|pop_back|pop_front|insert|resize|fill|sort|shuffle|reverse))/;
+/**
+ * Method names that change something when a UI script calls them (a UI script with an expectation is only dropped when it
+ * calls none). A verb matches as a whole word of the snake_case name (`select`, `select_unit`; not `selected`, `active_unit_id`,
+ * `player`); the `set_` / `end_` / `on_` / `_handle` forms are prefixes.
+ */
+const MUTATOR = /^_?(?:(?:set_|end_|do_|on_|_on_|_handle)|(?:select|click|confirm|activate|press|emit|apply|start|begin|toggle|open|close|execute|dispatch|place|move|drag|show|hide|clear|reset|refresh|configure|load|queue|add|remove|use|decline|accept|cancel|commit|undo|handle|request|trigger|submit|finish|grab|warp|simulate|call|transition|enter|exit|advance|skip|roll|resolve|assign|perform|choose|pick|route|send|spend|deal|kill|destroy|heal|damage|play|act|take|make|give|grant|spawn|deploy|redeploy|embark|disembark|attach|detach|charge|fight|shoot|fire|merge|erase|append|push_back|push_front|pop_back|pop_front|insert|resize|fill|sort|shuffle|reverse)(?:_|$))/;
 
 export type StepClass = 'engine' | 'neutral' | 'ui_read' | 'mapped' | 'cut';
 
@@ -188,12 +196,17 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (NEUTRAL.has(s.act)) return r('neutral');
   if (ENGINE_ACTS.has(s.act)) return r('engine');
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
+  // click_node {button_text: "End X Phase"} (ScenarioRunner._find_visible_button_by_text): the End-Phase confirm's OK
+  // (its ok_button_text is the phase action's bare label) or ShootingPhaseSummaryDialog's "End Shooting Phase".
+  if (s.act === 'click_node' && !s.node && /^End [A-Z][a-z]+ Phase$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'phase_end_text', { text: s.button_text });
   if (s.act === 'click_if_visible' || s.act === 'click_node') {
     const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
     if (m) return r('mapped', String(s.node), m);
     if (s.act === 'click_node') return r('cut', s.act);
     return r('cut', `click_if_visible ${s.node}`);
   }
+  // ScenarioRunner._do_click_unit: a left click on the unit's token, read by the phase's controller (harness.ts clickUnit).
+  if (s.act === 'click_unit') return r('mapped', `click_unit ${String(s.unit_id ?? '')}`, 'click_unit_board', { unit_id: s.unit_id, ctrl: !!s.ctrl, shift: !!s.shift });
   if (s.act === 'execute_script' || s.act === 'wait_for_script') {
     const known = knownScript(String(s.script ?? ''));
     if (known) return r('mapped', `known UI script: ${known.what}`, known.map, known.args);

@@ -72,7 +72,8 @@ import { positionOverlapsOtherModels, toV } from '../../../src/phases/movement/g
 import { missionCoreHooks } from '../../../src/missions/index.ts';
 import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { movementDefaults } from '../../../src/phases/movement/local.ts';
-import { Phase } from '../../../src/state/schema.ts';
+import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
+import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 import { helperLoader, treeHost } from './helpers.ts';
@@ -232,7 +233,14 @@ export class ScenarioRun {
   }
 
   /** ScenarioRunner._katah_policy_on_phase_changed: clear flags.cus11e_readied on every COMMAND entry unless "martial_katah": true. */
+  /** The last ShootingPhase.reactive_stratagem_opportunity's available_stratagems (the reactive StratagemDialog's cards). */
+  private reactiveCards: Dict[] = [];
+
   private applyKatah(events: ReadonlyArray<{ type: string; phase?: number }>): void {
+    // Every dispatch path passes here: note the reactive dialog's cards (ShootingController._on_reactive_stratagem_opportunity).
+    for (const e of events as ReadonlyArray<{ type: string; name?: string; data?: unknown }>) {
+      if (e.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') this.reactiveCards = (((e.data ?? {}) as Dict).available_stratagems ?? []) as Dict[];
+    }
     if (this.scenario.martial_katah) return;
     if (!events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.COMMAND)) return;
     for (const u of Object.values(this.state.units ?? {}) as Dict[]) if (u.flags && Object.prototype.hasOwnProperty.call(u.flags, 'cus11e_readied')) delete u.flags.cus11e_readied;
@@ -268,6 +276,8 @@ export class ScenarioRun {
       this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
       endOfFrame(this.ctx, this.state);
       if (!r.success) return;
+      // The decline can end the phase (movement_phase_end -> SHOOTING): ShootingController.set_phase sees that entry too.
+      this.shootingControllerFrame(r.events);
     }
   }
 
@@ -493,6 +503,19 @@ export class ScenarioRun {
         this.phaseEnd.confirm = false;
         return this.mappedOutcome(s, this.phaseActionPress(true), s.returns ?? null);
       }
+      case 'phase_end_text': {
+        // The first visible, enabled Button whose text is exactly this: the confirm's OK carries the phase's
+        // "End X Phase" label; the shooting summary's ConfirmEndShooting reads "End Shooting Phase".
+        const ph = Number(this.state.meta.phase);
+        const name = String(PHASE_NAMES[ph] ?? '');
+        const label = `End ${name.charAt(0)}${name.slice(1).toLowerCase()} Phase`;
+        if (this.phaseEnd.shootingSummary !== null && s.text === 'End Shooting Phase') return this.phaseEndStep({ ...s, act: 'confirm_end_shooting' });
+        if (this.phaseEnd.confirm && s.text === label) {
+          this.phaseEnd.confirm = false;
+          return this.phaseActionPress(true);
+        }
+        throw new UnsupportedScript(`click_node "${String(s.text)}": no emulated dialog shows that button (phase ${name})`);
+      }
       case 'phase_end_read': {
         const open = s.dialog === 'confirm' ? this.phaseEnd.confirm : s.dialog === 'end_fight' ? this.phaseEnd.endFight !== null : this.phaseEnd.shootingSummary !== null;
         if (s.form === 'open_strict' && !this.phaseEnd.confirmMade) return { status: 'fail', error: 'Main._phase_end_confirm is null (never shown)' };
@@ -544,6 +567,94 @@ export class ScenarioRun {
     }
     if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
     throw new UnsupportedScript('BattleShockRollCallButton: CommandController BattleShockSequenceDialog (the roll call) is not emulated');
+  }
+
+  /** A controller's action from a board click, routed through Main: a refusal is a toast there, the click itself still lands. */
+  private clickDispatch(action: Dict, uid: string): StepOutcome {
+    const r = dispatch(this.ctx, this.state, action as Action);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+    if (r.success) this.shootingControllerFrame(r.events);
+    else this.ctx.logger.info(`[scenario harness] click_unit ${uid}: ${String(action.type)} refused (${r.error ?? ''}) — a toast in Godot`);
+    return { status: 'pass' };
+  }
+
+  /** MovementController.active_unit_id, for the turn it belongs to (Main recreates the controller per phase). */
+  private moveCtl: { key: string; activeUnit: string } = { key: '', activeUnit: '' };
+  private moveCtlActive(): string {
+    const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
+    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '' };
+    return this.moveCtl.activeUnit;
+  }
+
+  /**
+   * ScenarioRunner click_unit: a left click on the unit's token, as the phase's controller reads it (its _input runs
+   * before Main's). Emulated: the Shooting phase's click-to-select (ShootingController._try_click_select_shooter ->
+   * _select_shooter_by_unit_id: SELECT_SHOOTER {actor_unit_id}) and the Movement phase's
+   * (MovementController._try_click_select_unit -> _on_unit_selected: BEGIN_NORMAL_MOVE {actor_unit_id}, or nothing for
+   * a unit with an open move / an engaged unit). Any other branch (target assignment, model selection / drag, the
+   * switch / reserves / disembark flows, other phases, modifier clicks) is not emulated.
+   */
+  private clickUnit(s: ScenarioStep): StepOutcome {
+    const uid = String(s.unit_id ?? '');
+    const unit = (this.state.units ?? {})[uid] as Dict | undefined;
+    const not = (why: string): never => { throw new UnsupportedScript(`click_unit ${uid}: ${why} (not emulated)`); };
+    if (!unit) return { status: 'fail', error: `no token found for unit ${uid}` };
+    if (s.ctrl || s.shift) not('a modifier click (multi-select)');
+    if (this.ctx.seats.networked) not('networked play');
+    const ph = Number(this.state.meta.phase);
+    const ap = Number(this.state.meta.active_player);
+    const own = Number(unit.owner ?? 0) === ap;
+    const attached = unit.attached_to !== null && unit.attached_to !== undefined && unit.attached_to !== '';
+    if (ph === Phase.SHOOTING) {
+      const sp = new ShootingPhase(this.ctx, this.state, null);
+      const L = sp.L as Dict;
+      // A resolving sequence (the dock's weapon order / stage pauses), a save allocation (save_dialog_showing: no input)
+      // or a reactive decision: the click's handling depends on dialogs the harness does not model.
+      const resolving = String(((L.resolution_state ?? {}) as Dict).phase ?? '');
+      if (resolving !== '' && resolving !== 'idle') not(`a shooting sequence is resolving (${resolving})`);
+      if (L.pending_save_data && Object.keys(L.pending_save_data as Dict).length > 0) not('the save allocation dialog is up');
+      if (L.awaiting_reactive_stratagem === true) not('a reactive stratagem decision is open');
+      if (!own) not('an enemy token (ShootingController target assignment)');
+      if (attached) not('an attached character token (hit-tested to its bodyguard)');
+      const active = String(L.active_shooter_id ?? '');
+      const shot = ((L.units_that_shot ?? []) as unknown[]).map(String);
+      const selectable = uid !== active && !shot.includes(uid) && sp.canUnitShoot(unit);
+      if (!selectable) {
+        if (active === '') return { status: 'pass' }; // _try_click_select_shooter declines and no shooter: nothing happens
+        not('the click falls through to _handle_board_click (target assignment)');
+      }
+      return this.clickDispatch({ type: 'SELECT_SHOOTER', actor_unit_id: uid }, uid);
+    }
+    if (ph === Phase.MOVEMENT) {
+      const M = (((this.state.phase_state ?? {}) as Dict).movement ?? {}) as Dict;
+      if (M._awaiting_reroll_decision === true) not('a Command Re-roll decision is open');
+      const active = this.moveCtlActive();
+      if (!own) not('an enemy token (model selection)');
+      if (uid === active) not('the active unit (model selection / drag)');
+      if (attached) not('an attached character token');
+      // _is_unit_selectable_in_list: a row from get_available_actions (actor_unit_id; PLACE_REINFORCEMENT unit_id), not DISEMBARK_BLOCKED.
+      const actions = movementAvailableActions(this.ctx, this.state) as Dict[];
+      const rows = actions.filter((a) => String(a.actor_unit_id ?? (a.type === 'PLACE_REINFORCEMENT' ? a.unit_id : '') ?? '') === uid);
+      if (rows.length === 0) not('a unit the unit list does not offer (model selection)');
+      const firstRow = actions.find((a) => String(a.actor_unit_id ?? '') === uid);
+      if (firstRow !== undefined && firstRow.type === 'DISEMBARK_BLOCKED') not('a disabled (blocked disembark) row');
+      const moves = (M.active_moves ?? {}) as Dict;
+      const pending = (id: string): boolean => {
+        const m = moves[id] as Dict | undefined;
+        return !!m && m.completed !== true && (((m.staged_moves ?? []) as unknown[]).length > 0 || ((m.model_moves ?? []) as unknown[]).length > 0);
+      };
+      if (active !== '' && pending(active)) not('UnitSwitchConfirmDialog (the active unit has an unconfirmed move)');
+      if (Number(unit.status) === 7) not('a reserve unit (reinforcement placement)');
+      this.moveCtl.activeUnit = uid;
+      if (unit.embarked_in !== null && unit.embarked_in !== undefined && unit.embarked_in !== '') not('an embarked unit (disembark flow)');
+      const existing = moves[uid] as Dict | undefined;
+      if (existing && existing.completed !== true) return { status: 'pass' }; // an open move keeps its data: no BEGIN_NORMAL_MOVE
+      if (isUnitEngagedMp(this.state, uid)) return { status: 'pass' }; // r3:F12: waits for Fall Back / Remain Stationary
+      return this.clickDispatch({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: uid }, uid);
+    }
+    return not(`a click in phase ${ph}`);
   }
 
   /** EpicChallengeDialog Decline (FightController._on_epic_challenge_declined): DECLINE_EPIC_CHALLENGE for the open offer. */
@@ -620,7 +731,9 @@ export class ScenarioRun {
     const parts = node.split('/');
     const card = parts[parts.length - 3].replace(/^Card_/, '');
     const button = parts[parts.length - 1];
-    const sid = Object.keys(stratagemRegistry(this.ctx, this.state).stratagems).find((id) => validateNodeName(id) === card);
+    // A card of the dialog: a registry stratagem, or a folded-in offer (codex ability cards) of the last opportunity.
+    const cardIds = this.reactiveCards.map((c) => String(((c.offer ?? {}) as Dict).stratagem_id ?? ((c.stratagem ?? {}) as Dict).id ?? ''));
+    const sid = Object.keys(stratagemRegistry(this.ctx, this.state).stratagems).find((id) => validateNodeName(id) === card) ?? cardIds.find((id) => id !== '' && validateNodeName(id) === card);
     const rest = sid !== undefined && button.startsWith(`Use_${card}_`) ? button.slice(`Use_${card}_`.length) : null;
     const uid = rest === null ? undefined : Object.keys(this.state.units ?? {}).sort((a, b) => b.length - a.length).find((u) => rest === u || rest.startsWith(`${u}_`));
     if (sid === undefined || rest === null || uid === undefined) return optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: no reactive offer matches` };
@@ -1152,6 +1265,19 @@ export class ScenarioRun {
           return this.keepRoll(!!s.optional);
         case 'use_reroll':
           return this.useReroll(!!s.optional);
+        case 'controller_read': {
+          // MovementController.active_unit_id: the unit the harness's click_unit selected this phase.
+          // ShootingController.active_shooter_id: read as the phase's (see shootingControllerFrame).
+          if (s.read === 'shooter_agrees') {
+            if (Number(this.state.meta.phase) !== Phase.SHOOTING) throw new UnsupportedScript('main.shooting_controller outside the Shooting phase');
+            return this.mappedOutcome(s, { status: 'pass' }, String((new ShootingPhase(this.ctx, this.state, null).L as Dict).active_shooter_id ?? '') !== '');
+          }
+          if (Number(this.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript('main.movement_controller outside the Movement phase');
+          const id = this.moveCtlActive();
+          return this.mappedOutcome(s, { status: 'pass' }, s.read === 'move_active_set' ? id !== '' : id);
+        }
+        case 'click_unit_board':
+          return this.clickUnit(s);
         case 'battle_shock_roll_call':
           return this.battleShockRollCall();
         case 'command_controller_refresh':
@@ -1162,6 +1288,7 @@ export class ScenarioRun {
         case 'phase_action':
         case 'phase_end_ok':
         case 'phase_end_read':
+        case 'phase_end_text':
         case 'confirm_end_fight':
         case 'confirm_end_shooting':
           return this.phaseEndStep(s);
