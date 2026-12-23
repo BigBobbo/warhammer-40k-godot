@@ -11,8 +11,9 @@ option (common random numbers), and comparing the outcomes.
   session, adapters for saves / calc tables / replay bundles). Docs:
   `packages/whatif/README.md`; design: `.llm/whatif-ui-design.md`.
 
-SIM owns both packages (branch `claude/w40k-sim`); the API below is the one on
-that branch.
+SIM owns both packages (branch `claude/w40k-sim`). This page matches SIM's
+head `cb59789eb` (the default horizon landed in `167d2e42b`); it reaches this
+branch through the merge train.
 
 ## 1. Set up a position
 
@@ -44,22 +45,31 @@ const report = await branch(root, choices, { scenario, policy, seeds, n, executo
 - `playOut(state, options)` runs one option without comparison.
 
 The UI mounts with `mount(el, { scenario, scenarioRef, sources, createExecutor,
-policies, storage, onPlayBranch, defaultN, calcDeps, now })`; the standalone
+policies, storage, onPlayBranch, defaultN, defaultHorizon, calcDeps, now })`; the standalone
 demo runs with `npm run dev -w @w40k/whatif` (`?scenario=40k`,
 `?scenario=40k&ai`). The board shows the panel over a live game
 (`packages/board`).
 
 ## 3. Horizon
 
-- `untilRound?: number`: a play-out stops once `meta.battle_round >
-  untilRound` (stop reason `horizon`; the VP leader is the winner). Unset = to
-  the end of the game (stop `game_end`).
-- UI: the `#whatif-horizon` select ("Round N (fastest)" / "Full game
-  (slowest)"); a value below the root's round is raised to it.
-- **Decision (user):** play-outs stop at the end of battle round 1 by default;
-  longer horizons on demand. **Status:** not yet the default on
-  `claude/w40k-sim` at the time of writing — the controller still defaults to
-  the full game (`untilRound: null`). SIM owns the change.
+- **Default (user decision): the end of the start's battle round.**
+  `DEFAULT_HORIZON = 1` (`packages/whatif/src/session.ts`, exported from
+  `@w40k/whatif`); `effectiveHorizon(untilRound, startRound)`
+  (`src/render.ts`) raises a value below the start's round to that round, so
+  from a round-3 position the default stops after round 3.
+- Engine side: `untilRound?: number` on `branch` / `playOut`; a play-out stops
+  once `meta.battle_round > untilRound` (stop reason `horizon`; the VP leader
+  is the winner). Unset = to the end of the game (stop `game_end`).
+- UI: the Run row's `#whatif-horizon` select, "Round N (fastest)" first (the
+  default) up to "Full game (slowest)". `mount(el, { defaultHorizon })` sets
+  a session's starting value (`null` = full game); a saved session keeps its
+  own `run.untilRound`.
+- Estimate before Run: after a compare run, `#whatif-estimate` shows "this
+  run ≈ N s". Picking another horizon scales it by the battle rounds covered
+  from the start's round and marks it "(estimated from the last run …)"
+  (`data-scaled="1"`).
+- Same seeds give the same table at a given horizon; a longer horizon is a
+  different (longer) play-out, not a different sample.
 
 ## 4. Workers
 
@@ -104,7 +114,7 @@ Run from `web/`:
 | Command | What it does |
 |---|---|
 | `npm run bench -w @w40k/sim -- --n 20 --options 3 --workers 0,2` | Simulator overhead on the synthetic mini game; every worker count must give an identical report |
-| `node packages/whatif/scripts/exit-harness.ts --n 12 --policy ai --workers 2 --node --until-round 1 --out <dir>` | 3 options × N play-outs from the Combat Calc fixture roots, in Node workers; throughput and stop table |
+| `node packages/whatif/scripts/exit-harness.ts --n 12 --policy ai --workers 2 --node --out <dir>` | 3 options × N play-outs from the Combat Calc fixture roots, in Node workers; throughput and stop table. `--horizon default\|full\|N` (default: the end of the root's round; `--until-round N` is the old spelling of `N`) |
 | `node packages/whatif/scripts/bench-game.ts --root orks-vs-custodes --save <file>` / `--check <file>` | Full seeded games; determinism gate for engine / AI changes |
 | `npm run test -w @w40k/sim`, `npm run test -w @w40k/whatif` | Unit suites |
-| `npm run test:e2e -w @w40k/whatif`, `npm run test:e2e:ai -w @w40k/whatif` | Browser e2e of the panel (screenshots in `web/test-results/whatif/`) |
+| `npm run test:e2e -w @w40k/whatif`, `npm run test:e2e:ai -w @w40k/whatif -- --n 10 --workers 2` | Browser e2e of the panel (screenshots in `web/test-results/whatif/`). The AI e2e checks the default horizon is "Round N (fastest)", accepts `--horizon default\|full\|N`, and checks the scaled estimate |

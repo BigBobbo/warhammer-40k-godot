@@ -142,10 +142,11 @@ It writes `.llm/scenario-runner-report.md` and
 - **Cut:** the first state-changing UI step with no engine binding. Nothing
   after it is played, so a pass with a cut passes only the engine prefix.
   `decision_cut` (gamepad `pad_*` steps, camera pan) is neither pass nor fail.
-- **Codex focus table:** "By codex focus" groups scenarios by id prefix:
-  `ork11e_` (Orks), `cus11e_` (Custodes), `sm11e_`, `sw11e_`. The Orks and
-  Custodes rows (pass / complete / whole) are the progress metric for the
-  fixture armies.
+- **Prefix metric (the "By codex focus" table):** `run-all` groups scenarios
+  by id prefix: `ork11e_` (Orks), `cus11e_` (Custodes), `sm11e_` (Space
+  Marines), `sw11e_` (Space Wolves), the rest as core rules. The Orks and
+  Custodes rows (pass / of which complete / of which whole) are the progress
+  metric for the fixture armies; `--only ork11e_` runs one prefix.
 - **Pins:** `packages/engine/test/fixtures/scenarios/expected.json` (and
   `expected-y6.json`) pin every non-pass as `{outcome, at, cause}`. The tests
   `scenarios-engine.test.ts` / `scenarios-engine-y6.test.ts` fail if a pinned
@@ -178,7 +179,7 @@ Every e2e drives the real page in Chromium (`/opt/pw-browsers/chromium`, or
 | One app | `node tools/run-e2e.mjs --app calc` (`--list`, `-j N`, `--no-build`, substring filters) | as above |
 | Builder | `npm run test:e2e:builder-main` (and `:custodes`, `:orks`, `:codex`, `:multidet`, `:gw-import`, `:loadout-swap`) | |
 | Terrain | `npm run test:e2e:terrain` | |
-| Calc | `npm run test:e2e:calc` (`:fast` runs in parallel; `:<name>`) | |
+| Calc | `npm run test:e2e:calc` (`:fast` runs in parallel; `:<name>`) | `test-results/screenshots/e2e-shard-*.log` for `:fast` |
 | Game app | `npm run test:e2e -w @w40k/game` (`:custodes`, `:reroll`) | `test-results/game/` |
 | Board, ui-kit, what-if | `npm run test:e2e -w @w40k/board` / `@w40k/ui-kit` / `@w40k/whatif` | `test-results/<pkg>/` |
 | AI seat | `npm run test:e2e:seat -w @w40k/ai` | `test-results/ai-seat/` |
@@ -191,11 +192,31 @@ full run (`npm run test:e2e`), `node tools/test-count-guard.mjs test-results/e2e
 checks every script's count against the baseline. After a partial run it
 reports the scripts that did not run as `GUARD FAIL … no log`; that is expected.
 
+### Known flake: calc `:fast` part 1 under load
+
+`npm run test:e2e:calc:fast` failed once (2026-12-23) with a Playwright
+`TimeoutError` in part 1 (`test-results/screenshots/e2e-shard-1.log`): the tap
+on `#event-coverage button.cov[data-disp="reconnaissance"][data-v="2"]`
+("Reconnaissance layout B") resolved, was visible, enabled and stable, then
+never completed. Repro conditions: the four calc parts running in parallel
+while other e2e suites (game, board, ui-kit, AI seat, net) ran on the same
+machine. Rerun alone, all 962 checks passed. It is reported to the calc e2e
+owner; until it is fixed, a failure there under load is this flake, but do not
+retry it away: record it.
+
 ## 6. The `window.__game` test hook
 
-The game app installs `window.__game` on every build
-(`apps/game/src/main.ts` → `installAppTestHost`, `apps/game/src/ui/test-host.ts`).
-There is no build flag for it today.
+`apps/game/src/main.ts` installs `window.__game` (`installAppTestHost`,
+`apps/game/src/ui/test-host.ts`) only in dev servers and test builds:
+`import.meta.env.DEV || import.meta.env.VITE_W40K_TEST_HOOK === '1'`. A
+release build (`npm run build`) folds the condition to false and leaves the
+test host and `@w40k/game-test` out of the bundle. The e2e scripts set
+`VITE_W40K_TEST_HOOK=1` before they build (`apps/game/e2e/run.ts`,
+`custodes.ts`, and game-test's `startAppServer` in
+`packages/game-test/scripts/host-server.ts`, which `reroll-reload.ts` and
+`game-test --app` use). A script that builds the game itself must set it too.
+(Added by AI4 `be38c4e7b`, on `claude/w40k-ai4-driver` head `de5f94683`; it
+reaches this branch through the merge train.)
 
 - API: `GameTestApi` (`packages/game-test/src/api.ts`): `getState`, `getPath`,
   `phase`, `availableActions`, `dispatch`, `lastResult`, `selectUnit`,

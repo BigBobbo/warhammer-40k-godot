@@ -91,7 +91,8 @@ those files; do not remove log lines.
 ### Driving the app (replaces the Godot MCP bridge)
 
 - `window.__game` (`apps/game/src/ui/test-host.ts`, API in
-  `packages/game-test/src/api.ts`): `getState`, `availableActions`,
+  `packages/game-test/src/api.ts`; present in dev servers and in builds made
+  with `VITE_W40K_TEST_HOOK=1`, never in a release build): `getState`, `availableActions`,
   `dispatch`, `selectUnit`, `transitionToPhase`, `waitForIdle`, logs/errors,
   `scenarioStep`. `?scenario=<id>` loads a fixture; wait for
   `#app[data-ready="true"]`.
