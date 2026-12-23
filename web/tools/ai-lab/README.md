@@ -12,7 +12,8 @@ same inputs and writes the same files, so the lab's tools read them unchanged.
 | `bash 40k/tests/run_ai_benchmark.sh [GAMES] [FIXTURE] [P1] [P2]` | `bash web/tools/ai-lab/run-ai-benchmark.sh [GAMES] [FIXTURE] [P1] [P2]` (same env vars) |
 | the report Python in `run_ai_benchmark.sh` | `node web/tools/ai-lab/report.ts <base> <result.json>…` |
 | `tools/ai_lab/run_lanes.py` / `run_paired.py` / `vs_baseline.py` / `cem_driver.py` … | the same scripts: **Node is their default** (`AI_LAB_RUNNER=godot` / `--runner godot` = Godot) |
-| `rollout.py`, `ai_versions.py` | still Godot by default: they need `--bench-override` / `--bench-pN-ai` (not ported) |
+| `rollout.py` | **Node by default** (`--bench-override` is ported; critic case p7_lone_flip, 3 seeds: same summary as Godot, 13 s vs 99 s) |
+| `ai_versions.py` | still Godot by default: it needs `--bench-pN-ai` (AB-SEAT, not ported) |
 | `ai_fix_loop.sh` / `ai_improve_loop.sh` (play a match, grep the log) | `node tools/ai_lab/loop_match.ts --bench-fixture=… --bench-seed=N` (default `AI_LOOP_RUNNER=node`) |
 
 ```bash
@@ -48,7 +49,8 @@ so relative `--bench-out` paths land where `run_lanes.py` looks for them.
 | `--bench-difficulty` | accepted and ignored (the AI has one strength; Godot ignores it too) |
 | `--bench-11e`, `--bench-dispositions`, `--bench-layout`, `--bench-deployment` on a **save** fixture | `_kick_off`'s 11e set-up, in Godot's order: the save's faction stratagem lists rebuilt (as Godot does when it loads a save), `_apply_bench_layout` (predeploy fixtures only: terrain layout into `board.terrain` / `terrain_features` in snapshot form, deployment zones, objectives for the deployment), `SecondaryMissionManager.initialize_for_game` (`--bench-11e`), `initialize_dispositions_11e` (`--bench-dispositions`, or the seed-derived pair under `--bench-11e`). Equal to the recorded kick-off of every replay bundle (test 1b below) |
 | a **legacy** save start (none of those flags) | plays, but **not comparable with Godot**: Godot then scores 10e `hold_objectives` primaries, which the engine does not port (no primary VP on Node). Use the 11e flags |
-| `--bench-override`, `--bench-p1/p2-ai`, `--exam`, `--exam-out` | **error** (not ported: `AIDecisionMaker` rollout overrides, AB-SEAT seat code from a git ref, B4 exams). Asked for and not honoured is fatal, as for profiles |
+| `--bench-override=FILE` | `AIDecisionMaker` rollout overrides: the JSON array is armed on the AI (`[ROLLOUT] N override(s) armed` log line), each forced decision marks its entry `used`, and the result's `rollout_overrides` lists them. A file that is not a JSON array is a set-up error |
+| `--bench-p1/p2-ai`, `--exam`, `--exam-out` | **error** (not ported: AB-SEAT seat code from a git ref, B4 exams). Asked for and not honoured is fatal, as for profiles |
 | `--bench-max-steps=N` | Node only: no-progress bound in AI steps (default 200000) |
 
 Statuses and exit codes as Godot: `completed` 0, `stalled` 2 (the AI has nothing
@@ -71,7 +73,7 @@ material_start, material_end, start_round, rollout_overrides, secondary_events`.
 - `secondary_events` from the engine's `secondary_mission` / secondary `victory_points_scored`
   events (`drawn`, `scored`, `discarded`), with `round, phase, active, player, kind, mission, vp, note`.
 - Differences: `perf_seconds` is `{}` (Godot's per-call AI timers are not ported);
-  `rollout_overrides` is `{}` (overrides are refused, see above); `wall_seconds` is Node
+  `wall_seconds` is Node
   wall time (no `time_scale` pacing, so much shorter).
 - A set-up failure writes Godot's minimal `{status: "error", note, fixture, seed}`.
 

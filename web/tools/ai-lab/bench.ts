@@ -90,14 +90,15 @@ export interface BenchArgs {
   dispositions: string;
   layout: string;
   deployment: string;
+  /** --bench-override=<json>: AIDecisionMaker rollout overrides (one-shot forced move / shoot / charge decisions). */
+  override: string;
   /** Node only: a safety bound on AI evaluation steps (a stall without a clock). */
   maxSteps: number;
   /** Flags accepted and ignored, as Godot does (--bench-difficulty) or not applicable here (objective-cache modes). */
   ignored: string[];
   /**
-   * Flags that ask for something the Node runner cannot honour yet: AIDecisionMaker rollout
-   * overrides (--bench-override), per-seat AI code from a git ref (--bench-p1-ai / --bench-p2-ai,
-   * AB-SEAT), B4 exams (--exam / --exam-out). Asked for and not honoured is FATAL, as a profile
+   * Flags that ask for something the Node runner cannot honour yet: per-seat AI code from a git
+   * ref (--bench-p1-ai / --bench-p2-ai, AB-SEAT), B4 exams (--exam / --exam-out). Asked for and not honoured is FATAL, as a profile
    * that cannot be loaded is in Godot: the game would otherwise report a normal result.
    */
   unsupported: string[];
@@ -108,7 +109,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   const a: BenchArgs = {
     fixture: 'mirror_custodes_2000_postdeploy', seed: -1, out: 'test_results/bench/result.json', recordOut: '',
     p1Profile: '', p2Profile: '', p1Plan: '', p2Plan: '', arm: '', gitSha: '', maxSeconds: 600, timeScale: 3,
-    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', maxSteps: 200000, ignored: [], unsupported: [],
+    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', maxSteps: 200000, ignored: [], unsupported: [],
   };
   const val = (s: string): string => s.slice(s.indexOf('=') + 1);
   for (const s of argv) {
@@ -130,7 +131,8 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
     else if (s.startsWith('--bench-layout=')) a.layout = val(s);
     else if (s.startsWith('--bench-deployment=')) a.deployment = val(s);
     else if (s.startsWith('--bench-max-steps=')) a.maxSteps = Math.trunc(Number(val(s)));
-    else if (s.startsWith('--bench-override=') || s.startsWith('--bench-p1-ai=') || s.startsWith('--bench-p2-ai=') || s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
+    else if (s.startsWith('--bench-override=')) a.override = val(s);
+    else if (s.startsWith('--bench-p1-ai=') || s.startsWith('--bench-p2-ai=') || s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
     else if (s.startsWith('--bench-')) a.ignored.push(s);
   }
   // Default the record alongside the result file: run_1.json -> run_1.record.json
@@ -315,7 +317,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
       actions_taken: drv === null ? 0 : drv.mem.driver.actionLog.length,
       wall_seconds: elapsed(), time_scale: args.timeScale, perf_seconds: {},
       vp_start: vpStart, material_start: materialStart, material_end: state === null ? {} : materialLost(state), start_round: startRound,
-      rollout_overrides: {}, secondary_events: secondaryEvents,
+      rollout_overrides: drv === null ? [] : cloneValue(drv.mem.config.rolloutOverrides), secondary_events: secondaryEvents,
     };
   };
   const finish = (result: Dict, status: keyof typeof EXIT): BenchGame => {
@@ -334,7 +336,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   // _finish_with_error: Godot writes the minimal dict for set-up failures.
   const setupError = (note: string): BenchGame => finish({ status: 'error', note, fixture: args.fixture, seed }, 'error');
 
-  if (args.unsupported.length > 0) return setupError(`not supported by the Node runner yet: ${args.unsupported.join(' ')} (AIDecisionMaker rollout overrides / AB-SEAT seat code / B4 exams); run these through Godot`);
+  if (args.unsupported.length > 0) return setupError(`not supported by the Node runner yet: ${args.unsupported.join(' ')} (AB-SEAT seat code / B4 exams); run these through Godot`);
   // 1) The start state.
   const ref = resolveFixture(args.fixture);
   if (ref === null) return setupError(`fixture load failed: ${args.fixture}`);
@@ -452,6 +454,15 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     say(`[AIBench] Loaded plan '${String(plan.name ?? '?')}' for P${p} from ${resolved}`);
   }
 
+  // --bench-override (after the plans, as AIBenchmarkRunner._kick_off): AIDecisionMaker.set_rollout_overrides.
+  if (args.override !== '') {
+    const resolved = resolveInputPath(args.override);
+    let parsed: unknown = null;
+    try { parsed = resolved === '' ? null : JSON.parse(readFileSync(resolved, 'utf8')); } catch { parsed = null; }
+    if (!Array.isArray(parsed)) return setupError(`--bench-override: ${args.override} is not a JSON array`);
+    mem.config.rolloutOverrides = cloneValue(parsed) as Dict[];
+    drv.c.log(`AIDecisionMaker: [ROLLOUT] ${parsed.length} override(s) armed: ${JSON.stringify(parsed)}`);
+  }
   vpStart = vpSummary(st);
   materialStart = materialLost(st);
   startRound = Math.trunc(Number(st.meta?.battle_round ?? 0));

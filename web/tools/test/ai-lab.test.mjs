@@ -211,8 +211,10 @@ test('set-up errors are fatal and named (AIBenchmarkRunner._finish_with_error)',
   assert.match(g.result.note, /profile for P1 could not be resolved/);
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy');
   assert.match(g.result.note, /needs --bench-seed/);
-  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-override=/tmp/o.json');
-  assert.match(g.result.note, /not supported by the Node runner yet: --bench-override=/, 'rollout overrides asked for and not honoured: fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-override=/no/such/override.json');
+  assert.match(g.result.note, /--bench-override: \/no\/such\/override.json is not a JSON array/, 'AIBenchmarkRunner._kick_off: an unreadable override is fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-p1-ai=V0');
+  assert.match(g.result.note, /not supported by the Node runner yet: --bench-p1-ai=V0/, 'per-seat AI code asked for and not honoured: fatal');
   assert.deepEqual(validateRecord(g.record), [], 'an errored game still writes a valid record');
 });
 
@@ -263,6 +265,23 @@ test('loop_match.ts (the AI loops on Node): the GAME: line is the result file\'s
   const w = res.winner === 1 ? 'P1' : res.winner === 2 ? 'P2' : 'DRAW';
   assert.match(game, new RegExp(`^GAME: winner=${w} p1_vp=${res.vp.player1.total} p2_vp=${res.vp.player2.total} kills=\\d+ p1_secondaries=\\d+ p2_secondaries=\\d+$`));
   assert.ok(readFileSync(join(ud, 'm.log'), 'utf8').trimEnd().endsWith(game), 'the log ends with the GAME line');
+});
+
+test('--bench-override: the rollout override forces the decision, is marked used and is reported (AIDecisionMaker ROLLOUT)', () => {
+  const dir = tmp();
+  const ov = join(dir, 'override.json');
+  // critic case s7454 (round 3, P2 Movement): Gamma advances to the centre instead of flipping obj_nml_1 alone.
+  writeFileSync(ov, JSON.stringify([{ kind: 'move', unit: 'U_CUSTODIAN_GUARD_C_P2', objective: 'obj_center', mode: 'advance', round: 3, player: 2 }]));
+  const run = (extra) => playBenchGame(parseBenchArgs(['--bench-fixture=critic_lone_flip_s7454_r3', '--bench-seed=5001', '--bench-stop-round=4', '--bench-out=test_results/bench/ro.json', ...extra]));
+  const a = run([]);
+  const b = run([`--bench-override=${ov}`]);
+  assert.deepEqual(a.result.rollout_overrides, [], 'none armed: [] (AIDecisionMaker._rollout_overrides)');
+  assert.equal(b.result.status, 'completed', b.result.note);
+  assert.equal(b.result.rollout_overrides.length, 1);
+  assert.equal(b.result.rollout_overrides[0].used, true, 'the override fired');
+  const gamma = (g) => g.record.action_log.find((e) => e.player === 2 && String(e.description).startsWith('Custodian Guard Sodality Gamma'));
+  assert.match(gamma(b).description, /obj_center/, `B: ${gamma(b).description}`);
+  assert.doesNotMatch(gamma(a).description, /obj_center/, `A (the AI's own choice): ${gamma(a).description}`);
 });
 
 /** run_ai_benchmark.sh's embedded aggregation (its python3 heredoc), run as written. */
