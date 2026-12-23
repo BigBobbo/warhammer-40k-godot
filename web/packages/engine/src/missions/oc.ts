@@ -146,6 +146,23 @@ export function unitOcInRange(
   state: Dict,
   memo?: OcMemo,
 ): number {
+  // Godot's order is: no OC -> 0, battle-shocked -> 0, undeployed / in Reserves -> 0, then the
+  // per-model sum over the models in range. Every early exit gives 0, so the cheap tests run
+  // first and the model OC (codex hooks: queries, no writes) is computed only for a unit with
+  // a model in range — the same value, without the hooks for units nowhere near the marker.
+  const status = get<unknown>(unit, 'status', UnitStatus.UNDEPLOYED);
+  if (status === UnitStatus.UNDEPLOYED) return 0;
+  if (status === UnitStatus.IN_RESERVES) return 0;
+  const objPx = objectivePosPx(objective);
+  const models = arrOf(get(unit, 'models', []));
+  let inRange: number[] | null = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = dictOf(models[i]);
+    if (!isAlive(model)) continue;
+    if (get<unknown>(model, 'position', null) === null) continue;
+    if (modelInRangeOfHosts(model, objPx, hosts)) (inRange ??= []).push(i);
+  }
+  if (inRange === null) return 0;
   const m = memo ? unitOcMemo(unitId, unit, ctx, state, memo) : null;
   const ocValue = m ? m.peak : unitPeakModelOc(unit, ctx, state);
   if (ocValue <= 0) return 0;
@@ -154,20 +171,8 @@ export function unitOcInRange(
     m.shocked ??= groupBattleShocked(unitId, units);
     if (m.shocked) return 0;
   } else if (groupBattleShocked(unitId, units)) return 0;
-  const status = get<unknown>(unit, 'status', UnitStatus.UNDEPLOYED);
-  if (status === UnitStatus.UNDEPLOYED) return 0;
-  if (status === UnitStatus.IN_RESERVES) return 0;
-  const objPx = objectivePosPx(objective);
   let total = 0;
-  const models = arrOf(get(unit, 'models', []));
-  for (let i = 0; i < models.length; i++) {
-    const model = dictOf(models[i]);
-    if (!isAlive(model)) continue;
-    const pos = get<unknown>(model, 'position', null);
-    if (pos === null) continue;
-    const mOc = m ? m.per[i] : modelOc(unit, model, ctx, state);
-    if (modelInRangeOfHosts(model, objPx, hosts)) total += mOc;
-  }
+  for (const i of inRange) total += m ? m.per[i] : modelOc(unit, dictOf(models[i]), ctx, state);
   return total;
 }
 

@@ -2,7 +2,7 @@
 // seats: windows pause for the board's prompt), with the same helpers the UI uses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { availableActionsFor, liveSessionFromBundle } from '../src/index.ts';
+import { availableActionsFor, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import type { LiveSession } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { attachForScenario } from '../src/scenario.ts';
@@ -35,7 +35,7 @@ const centre = (s: LiveSession, u: string): [number, number] => {
 };
 
 test('MOVEMENT: advance (dice) then drag; fall back from engagement; attached character moves with its bodyguard', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 31, { seats: 'human' });
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
   const U = 'U_CUSTODIAN_GUARD_B';
   assert.ok(avail(s).some((a) => a.type === 'BEGIN_ADVANCE' && a.actor_unit_id === U));
   const adv = run(s, { type: 'BEGIN_ADVANCE', actor_unit_id: U });
@@ -51,14 +51,14 @@ test('MOVEMENT: advance (dice) then drag; fall back from engagement; attached ch
   assert.ok(v.valid, v.reason);
   assert.equal(s.state.units[U].flags.advanced, true);
 
-  const f = liveSessionFromBundle(B, engineTables(), 323, { seats: 'human' });
+  const f = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'fall-back'), { seats: 'human' });
   const W = 'U_WAZDAKKA_GUTSMEK_A';
   assert.ok(avail(f).some((a) => a.type === 'BEGIN_FALL_BACK' && a.actor_unit_id === W), 'fall back offered when engaged');
   const fd = search(f, (dx, dy) => F.unitMoveActions(f.state, W, dx, dy, 'BEGIN_FALL_BACK'), null, [240, 320, 400]);
   assert.ok(f.dispatchAll(F.unitMoveActions(f.state, W, fd[0], fd[1], 'BEGIN_FALL_BACK')).valid);
   assert.equal(f.state.units[W].flags.fell_back, true);
 
-  const a = liveSessionFromBundle(B, engineTables(), 31, { seats: 'human', editEntry: (st) => attachForScenario(st, 'U_BLADE_CHAMPION_A', 'U_CUSTODIAN_GUARD_A') });
+  const a = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human', editEntry: (st) => attachForScenario(st, 'U_BLADE_CHAMPION_A', 'U_CUSTODIAN_GUARD_A') });
   assert.equal(F.actingUnit(a.state, 'U_BLADE_CHAMPION_A'), 'U_CUSTODIAN_GUARD_A', 'clicking the character acts for the bodyguard');
   const c0 = { ...a.state.units.U_BLADE_CHAMPION_A.models[0].position };
   const ad = search(a, (dx, dy) => F.unitMoveActions(a.state, 'U_CUSTODIAN_GUARD_A', dx, dy, true), [0, 1], [120, 80, 160, 60]);
@@ -70,7 +70,7 @@ test('MOVEMENT: advance (dice) then drag; fall back from engagement; attached ch
 });
 
 test('SHOOTING: select shooter -> eligible targets -> assign -> confirm -> resolve -> saves -> casualties removed', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 279, { seats: 'human' });
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting-kill'), { seats: 'human' });
   const SH = 'U_ALLARUS_CUSTODIANS_A';
   run(s, { type: 'SELECT_SHOOTER', actor_unit_id: SH });
   assert.equal(F.activeShooter(s.state), SH);
@@ -91,7 +91,7 @@ test('SHOOTING: select shooter -> eligible targets -> assign -> confirm -> resol
 });
 
 test('CHARGE: declare (targets from the engine) -> roll -> re-roll prompt -> charge move drag (legal / illegal) -> complete', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 286, { seats: 'human' });
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'charge'), { seats: 'human' });
   const U = 'U_CUSTODIAN_GUARD_C';
   const t = F.chargeTargets(s.ctx, s.state, U);
   assert.ok(t.includes('U_WAZDAKKA_GUTSMEK_A') && t.includes('U_STORMBOYZ_C'), t.join());
@@ -111,7 +111,7 @@ test('CHARGE: declare (targets from the engine) -> roll -> re-roll prompt -> cha
 });
 
 test('FIGHT: pile in (drag) -> select fighter -> assign attacks (engine weapon ids) -> dice steps -> saves -> consolidate', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 417, { seats: 'human' });
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'fight-2'), { seats: 'human' });
   // pile-ins in the order the engine asks (P2 then P1)
   for (let i = 0; i < 6; i++) {
     const p = avail(s).find((a) => a.type === 'PILE_IN');
@@ -143,8 +143,10 @@ test('FIGHT: pile in (drag) -> select fighter -> assign attacks (engine weapon i
 });
 
 test('stratagem window: END_MOVEMENT opens FIRE OVERWATCH for the other player -> decline closes it; use spends CP', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 31, { seats: 'human', replayTo: 92 });
-  assert.equal(s.history.length, 61, 'recorded movement replayed into the history');
+  const k = resolveAnchor(B, 'movement');
+  const upto = resolveAnchor(B, 'movement-end');
+  const s = liveSessionFromBundle(B, engineTables(), k, { seats: 'human', replayTo: upto });
+  assert.equal(s.history.length, upto - k, 'recorded movement replayed into the history');
   run(s, { type: 'END_MOVEMENT' });
   const w = F.pendingWindow(s.state);
   assert.ok(w, 'window pending');
@@ -161,7 +163,7 @@ test('stratagem window: END_MOVEMENT opens FIRE OVERWATCH for the other player -
 });
 
 test('Shift-drag model filter: only the grabbed model is staged / moved', () => {
-  const s = liveSessionFromBundle(B, engineTables(), 31, { seats: 'human' });
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
   const only = new Set(['U_PROSECUTORS_A/m2']);
   const acts = F.unitMoveActions(s.state, 'U_PROSECUTORS_A', 10, 0, true, only);
   assert.deepEqual(acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').map((a) => a.payload.model_id), ['m2']);

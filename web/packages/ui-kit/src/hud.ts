@@ -10,6 +10,7 @@ import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
 import { mountPrompt } from './prompt.ts';
+import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
 import { mountSecondaries } from './secondaries.ts';
@@ -46,7 +47,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -73,17 +74,34 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   boardMain.appendChild(boardSlot);
 
   let current = model;
+  // The phase bar's End button: Godot's End-Phase gate first (endphase.ts), then the END_* action.
+  const barEvents: UiEvents = {
+    ...events,
+    onAction(a) {
+      const ask = opts.confirmEndPhase !== false && /^END_/.test(String(a.type)) ? endPhaseRequest(current.ctx, current.state, a) : null;
+      if (ask !== null) hud.prompt(ask);
+      else events.onAction?.(a);
+    },
+  };
+  // Prompt answers: a host-side cancel (__UI_CANCEL__) just closes the prompt.
+  const promptEvents: UiEvents = {
+    ...events,
+    onAction(a) {
+      if (a.type === '__UI_CANCEL__') hud.prompt(null);
+      else events.onAction?.(a);
+    },
+  };
   // The army strip lives in the left column on desktop and in the sheet on
   // phones: one panel, moved by CSS (the sheet copy shares its element).
   const panels = {
-    phaseBar: mountPhaseBar(q('.uk-hud-top'), model, events),
+    phaseBar: mountPhaseBar(q('.uk-hud-top'), model, barEvents),
     army: mountArmyStrip(q('.uk-hud-left'), model, events),
     unit: mountUnitCard(q('[data-uk-tabpane="unit"].uk-hud-pane'), model, events),
     stratagems: mountStratagems(q('[data-uk-tabpane="stratagems"]'), model, events),
     secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, events),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents),
   };
   let promptReq: DecisionRequest | null | undefined;
   const sheetArmy = q('.uk-hud-army-sheet');
@@ -116,7 +134,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     prompt(req) {
       promptReq = req;
       panels.prompt.destroy();
-      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, events, req ?? undefined);
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, req ?? undefined);
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },
     setDraft: (d) => panels.prompt.setDraft(d),

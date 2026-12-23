@@ -15,8 +15,18 @@
 
 import type { EngineContext } from '@w40k/engine/engine';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
-import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
+import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+import { shootingFor } from '@w40k/engine/phases/shooting';
+import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
+import { currentPositions } from '@w40k/engine/rules/reactive-move';
+import { getUnitWeapons } from '@w40k/engine/data';
+import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
+import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
+import { engagementRangeInches } from '@w40k/engine/geometry';
+import { buildAttachedAllocationUnit11e, startAllocation } from '@w40k/engine/damage';
+import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -77,11 +87,325 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
   return out;
 }
 
+// ------------------------------------------------------------------ group selection (MovementController multi-select)
+
+/** A group member's key, as ModelFilter reads it: `${sourceUnitId}/${modelId}` (attached characters reuse the bodyguard's model ids). */
+export const groupKey = (sourceUnitId: string, modelId: string): string => `${sourceUnitId}/${modelId}`;
+
+/** MovementController._select_all_unit_models: every alive model of the unit and its attached characters. */
+export function allGroupKeys(state: Dict, unitId: string): string[] {
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) for (const m of alive(state.units?.[id])) out.push(groupKey(id, String(m.id)));
+  return out;
+}
+
+/** MovementController._select_models_in_box: the unit's (and attached characters') alive models whose centre is inside the box (board px corners). */
+export function modelsInBox(state: Dict, unitId: string, a: { x: number; y: number }, b: { x: number; y: number }): string[] {
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)])
+    for (const m of alive(state.units?.[id])) {
+      const x = Number(m.position.x), y = Number(m.position.y);
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) out.push(groupKey(id, String(m.id)));
+    }
+  return out;
+}
+
+// ------------------------------------------------------------------ reactive moves (Ork11eReactiveMovePanel)
+
+type Pt = { x: number; y: number };
+
+/**
+ * A window follow-up's reactive move in progress, made by `player` (often NOT the active player):
+ * ShootingPhase._ork11e_followup (GRAB IT, GOADED INTO ACTION, Mobile Hunter, Vengeful Surge, Predatory
+ * Instinct, ...) or FightPhase sm11e_fight_move (WIND-SWIFT EVASION). Its actions are ORK11E_REACTIVE_MOVE_*.
+ */
+export interface ReactiveMove {
+  phase: number;
+  player: number;
+  /** 'normal' | 'surge' */
+  kind: string;
+  unitId: string;
+  source: string;
+  maxInches: number;
+  roll: number;
+  rerollAllowed: boolean;
+  rerolled: boolean;
+  endCondition: string;
+  surgeTarget: string;
+  /** `${unit}:${model index}` -> where the model started the move. */
+  origin: { [key: string]: Pt };
+  /** The staged translation from the origin (STAGE {translation}). */
+  translation: Pt;
+}
+
+export function reactiveMove(state: Dict): ReactiveMove | null {
+  const phase = Number(state.meta?.phase ?? -1);
+  const ps = state.phase_state ?? {};
+  const fu: Dict | null = phase === Phase.SHOOTING ? ps.shooting?._ork11e_followup ?? null : phase === Phase.FIGHT ? ps.fight?.sm11e_fight_move ?? null : null;
+  if (!fu || typeof fu !== 'object' || Object.keys(fu).length === 0 || !fu.unit_id) return null;
+  const origin: { [key: string]: Pt } = {};
+  for (const [k, p] of Object.entries((fu.origin ?? {}) as Dict)) origin[k] = { x: Number((p as Dict).x ?? 0), y: Number((p as Dict).y ?? 0) };
+  const tr = (fu.translation ?? {}) as Dict;
+  return {
+    phase,
+    player: Number(fu.player ?? 0),
+    kind: String(fu.kind ?? 'normal'),
+    unitId: String(fu.unit_id),
+    source: String(fu.source ?? ''),
+    maxInches: Number(fu.max_inches ?? 0),
+    roll: Number(fu.roll ?? 0),
+    rerollAllowed: !!fu.reroll_allowed,
+    rerolled: !!fu.rerolled,
+    endCondition: String(fu.end_condition ?? ''),
+    surgeTarget: String(fu.surge_target ?? ''),
+    origin,
+    translation: { x: Number(tr.x ?? 0), y: Number(tr.y ?? 0) },
+  };
+}
+
+/**
+ * MovementPhase._ork11e_reactive_move: a reactive normal move in the Movement phase (SWIFT AS THE EAGLE,
+ * SCARPER!, WHILE THEIR BACKS ARE TURNED, ...): the other player's unit moves with the regular
+ * STAGE_MODEL_MOVE / CONFIRM_UNIT_MOVE (its active move is set up), and nothing else is accepted meanwhile.
+ */
+export function movementReactiveMove(state: Dict): { player: number; unitId: string; maxInches: number; source: string } | null {
+  if (Number(state.meta?.phase ?? -1) !== Phase.MOVEMENT) return null;
+  const rm = state.phase_state?.movement?._ork11e_reactive_move;
+  if (!rm || typeof rm !== 'object' || !rm.unit_id) return null;
+  return { player: Number(rm.player ?? 0), unitId: String(rm.unit_id), maxInches: Number(rm.max_inches ?? 0), source: String(rm.source ?? '') };
+}
+
+/** Any reactive move holds the phase (its own actions only). */
+export function reactivePending(state: Dict): boolean {
+  return reactiveMove(state) !== null || movementReactiveMove(state) !== null;
+}
+
+/** A move panel action (Ork11eReactiveMovePanel buttons): AUTO / REROLL / RESET / SKIP / CONFIRM. */
+export function reactiveMoveAction(rm: ReactiveMove, type: string): Dict {
+  return { type, player: rm.player };
+}
+
+/** ORK11E_REACTIVE_MOVE_STAGE for a translation from the origin (the phase clamps it to the maximum). */
+export function reactiveStageAction(rm: ReactiveMove, t: Pt): Dict {
+  return { type: 'ORK11E_REACTIVE_MOVE_STAGE', player: rm.player, payload: { translation: { x: Math.round(t.x * 100) / 100, y: Math.round(t.y * 100) / 100 } } };
+}
+
+/** STAGE of the models where they are now (the panel's status after an Auto-move: per-model positions). */
+export function reactiveStageCurrent(state: Dict, rm: ReactiveMove): Dict {
+  const model_positions: Dict = {};
+  for (const [k, p] of Object.entries(currentPositions(rm.unitId, state))) model_positions[k] = { x: p.x, y: p.y };
+  return { type: 'ORK11E_REACTIVE_MOVE_STAGE', player: rm.player, payload: { model_positions } };
+}
+
+/** The origin's centre (ShootingController._ork11e_handle_move_input: a click puts the unit's centre there). */
+export function reactiveOriginCentre(rm: ReactiveMove): Pt {
+  const ps = Object.values(rm.origin);
+  if (ps.length === 0) return { x: 0, y: 0 };
+  return { x: ps.reduce((a, p) => a + p.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.y, 0) / ps.length };
+}
+
+/** The translation clamped to the move's maximum (as the phase does), board px. */
+export function clampTranslation(rm: ReactiveMove, t: Pt): Pt {
+  const max = rm.maxInches * 40;
+  const len = Math.hypot(t.x, t.y);
+  return len > max && len > 0 ? { x: (t.x * max) / len, y: (t.y * max) / len } : t;
+}
+
+/** The moving unit's models (its group: bodyguard + attached characters) as `${unit}:${index}` keys of the origin. */
+export function reactiveGroupUnits(rm: ReactiveMove): string[] {
+  return [...new Set(Object.keys(rm.origin).map((k) => k.slice(0, k.lastIndexOf(':'))))];
+}
+
 // ------------------------------------------------------------------ SHOOTING
 
 /** The active shooter (ShootingPhase.active_shooter_id), '' when none. */
 export function activeShooter(state: Dict): string {
   return String(state.phase_state?.shooting?.active_shooter_id ?? '');
+}
+
+/**
+ * ShootingController._select_target_for_current_weapon: the weapon picked in the weapon tree aimed at a target.
+ * The first assignment of a weapon commits every bearer that can fire at it now (range / LoS, not yet committed);
+ * no bearer left: "already aimed at" (info) or "can't fire on" (warning). action null = nothing to send.
+ */
+export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | '' } {
+  const split = splitFireOptions(ctx, state, shooterId, weaponId, targetId);
+  if (split.eligible_remaining.length === 0) {
+    const here = split.already_allocated.filter((m) => split.committed_target_by_model[m] === targetId);
+    const blocked = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m) && split.reasons[m] !== 'dead').length;
+    if (here.length > 0) {
+      const total = Math.max(split.bearers.length, here.length);
+      return { action: null, tone: 'info', message: `${names.weapon} is already aimed at ${names.target} (${here.length} of ${total})${blocked > 0 ? ` — the other ${blocked} can't reach it (range / line of sight)` : ''}` };
+    }
+    if (split.movable.length > 0) return { action: null, tone: 'warn', message: `${names.weapon}: every bearer that can reach ${names.target} is aimed elsewhere — clear that assignment first` };
+    return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
+  }
+  return { action: { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } }, message: '', tone: '' };
+}
+
+/** The active shooter's non-shooting options (ShootingController's Perform Action / Start Action / Burn Objective buttons). */
+export interface ShootingActionButtons {
+  /** the best secondary-mission action (highest VP): PERFORM_SECONDARY_ACTION */
+  perform: { action: Dict; label: string } | null;
+  /** 11e actions it can start instead of shooting (16.01): START_ACTION each */
+  start: Array<{ action: Dict; label: string; description: string }>;
+  /** the 11e Start Action query is not ported yet (UnportedRuleError: ActionsManager), '' = it answered */
+  blocked: string;
+  /** Scorched Earth: the best burnable objective: BURN_OBJECTIVE */
+  burn: { action: Dict; label: string } | null;
+}
+
+/**
+ * _update_perform_action_button / _update_start_action_button / _update_burn_objective_button for `shooterId`
+ * (the phase's _get_secondary_action_options, get_startable_11e_actions, _get_burn_objective_options), on a copy.
+ */
+export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId: string): ShootingActionButtons {
+  const out: ShootingActionButtons = { perform: null, start: [], blocked: '', burn: null };
+  if (shooterId === '') return out;
+  const sp = shootingFor(ctx, structuredClone(state) as never, null) as unknown as { [k: string]: (id: string) => Dict[] };
+  // An unported query (UnportedRuleError) offers nothing — the button is absent, as in Godot where the same calls
+  // fail (Burn Objective: copied Godot defect R1-5, MissionManager lost get_burnable_objectives_for_unit). Only the
+  // Start Action one is reported (`blocked`): Godot offers that action, the web port does not have it yet.
+  const query = (name: string): Dict[] => {
+    try {
+      return sp[name](shooterId) ?? [];
+    } catch (err) {
+      if ((err as { name?: string }).name !== 'UnportedRuleError') throw err;
+      if (name === 'startable11eActions') out.blocked = String((err as Error).message);
+      return [];
+    }
+  };
+  const best = (opts: Dict[], key: string): Dict | null => opts.reduce<Dict | null>((b, o) => (b === null || Number(o[key] ?? 0) > Number(b[key] ?? 0) ? o : b), null);
+  const perform = best(query('secondaryActionOptions'), 'vp_value');
+  if (perform) out.perform = { label: String(perform.description ?? 'Perform Action'), action: { type: 'PERFORM_SECONDARY_ACTION', actor_unit_id: shooterId, payload: { action_name: perform.action_name ?? '', location: perform.location ?? '', mission_id: perform.mission_id ?? '' } } };
+  if (Number(state.meta?.edition ?? 11) >= 11) {
+    out.start = query('startable11eActions').map((a) => ({ label: `Start Action: ${String(a.name ?? 'Action')}`, description: String(a.description ?? ''), action: { type: 'START_ACTION', actor_unit_id: shooterId, payload: { action_id: String(a.id ?? '') } } }));
+  }
+  const burn = best(query('burnObjectiveOptions'), 'burn_vp');
+  if (burn) out.burn = { label: `BURN ${String(burn.objective_id)} (${burn.zone === 'no_mans_land' ? 'NML' : 'Enemy DZ'}, +${Number(burn.burn_vp ?? 0)} VP)`, action: { type: 'BURN_OBJECTIVE', actor_unit_id: shooterId, objective_id: burn.objective_id, burn_vp: burn.burn_vp ?? 0 } };
+  return out;
+}
+
+/** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
+export interface SavesBatchPreview {
+  targetId: string;
+  defender: number;
+  rolls: number[];
+  failed: number;
+  casualties: number;
+  /** 'pick': the defender picks casualties; 'done': nothing to choose */
+  step: string;
+  /** group id -> casualties to pick there / its locked (pre-wounded) models / its members (virtual model indices) */
+  required: { [gid: string]: number };
+  locked: { [gid: string]: number[] };
+  members: { [gid: string]: number[] };
+  candidates: number[];
+  /** virtual model index -> the real model (RulesEngine._build_attached_allocation_unit_11e sources) */
+  models: { [vi: number]: { unitId: string; modelId: string; label: string; wounds: number } };
+}
+
+/** The defender's pending saves rolled ahead with `seed` — the ALLOCATE_SAVES rng_seed they will be sent with. */
+export interface SavesPreview {
+  seed: number;
+  /** SHOOTING: the first pending batch only (ALLOCATE_SAVES answers one); FIGHT: every pending melee batch (payload.allocations) */
+  phase: number;
+  defender: number;
+  batches: SavesBatchPreview[];
+}
+
+/**
+ * AllocationGroupOverlay's manual allocation, previewed: the save dice and the pick requirements exactly as
+ * ALLOCATE_SAVES {rng_seed: seed} will roll them — src/damage/allocate-saves.ts startAllocation on a copy with the
+ * phase's own RNG use: SHOOTING one GodotRng(seed) for the first batch (ShootingPhase allocateSavesSummaries), FIGHT
+ * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
+ * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
+ */
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number): SavesPreview | null {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  if (!Array.isArray(pending) || pending.length === 0) return null;
+  const work = structuredClone(state);
+  const env = { ctx, state: work } as never;
+  const rng = new GodotRng(BigInt(seed));
+  const batches: SavesBatchPreview[] = [];
+  for (const sd of phase === Phase.SHOOTING ? pending.slice(0, 1) : pending) {
+    const targetId = String(sd.target_unit_id ?? '');
+    const defender = Number(work.units?.[targetId]?.owner ?? 0);
+    const st = startAllocation(env, sd as never, defender, {}, work, rng, {});
+    if (!st.session || !st.batch) return null;
+    const virt = buildAttachedAllocationUnit11e(env, targetId, work);
+    const models: SavesBatchPreview['models'] = {};
+    virt.sources.forEach((src, vi) => {
+      const m = (work.units?.[src.unit_id]?.models ?? [])[src.model_index] ?? {};
+      const name = String(work.units?.[src.unit_id]?.meta?.display_name ?? work.units?.[src.unit_id]?.meta?.name ?? src.unit_id);
+      models[vi] = { unitId: src.unit_id, modelId: String(m.id ?? src.model_index), label: `${name} ${String(m.id ?? src.model_index)}`, wounds: Number(m.current_wounds ?? m.wounds ?? 0) };
+    });
+    const pick = st.session.pick;
+    batches.push({
+      targetId, defender, rolls: [...st.session.current_rolls], failed: Number(st.batch.saves_failed ?? 0), casualties: Number(st.batch.casualties ?? 0), step: st.session.step,
+      required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
+    });
+  }
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches };
+}
+
+/** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
+export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
+  const one = (i: number): Dict => (p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {});
+  if (p.phase === Phase.FIGHT) return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, allocations: p.batches.map((_b, i) => one(i)) } };
+  return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, ...one(0) } };
+}
+
+/** One unit of "Shoot All Remaining": every ranged weapon in range at its nearest eligible target. */
+export interface AutoShootEntry {
+  unitId: string;
+  unitName: string;
+  targetId: string;
+  targetName: string;
+  assignments: Array<{ weapon_id: string; target_unit_id: string; model_ids: string[] }>;
+}
+
+/**
+ * ShootingController._build_auto_shoot_plan (T5-UX3): the units the phase offers SELECT_SHOOTER for (can shoot,
+ * not shot, their own actor), minus the active shooter while its assignments are pending; target = the eligible
+ * one with the closest model-to-model distance; one assignment per weapon in range, with every model carrying it.
+ */
+export function autoShootPlan(ctx: EngineContext, state: Dict, actions: readonly Dict[]): AutoShootEntry[] {
+  const sh = state.phase_state?.shooting ?? {};
+  const busy = String(sh.active_shooter_id ?? '') !== '' && (sh.pending_assignments ?? []).length > 0 ? String(sh.active_shooter_id) : '';
+  const ids = [...new Set(actions.filter((a) => a.type === 'SELECT_SHOOTER').map((a) => String(a.actor_unit_id ?? '')))].filter((id) => id !== '' && id !== busy);
+  const env = previewEnv(ctx, state);
+  const loadout = (ctx.data as Dict).loadout;
+  const out: AutoShootEntry[] = [];
+  for (const uid of ids) {
+    const eligible = getEligibleTargets(uid, state as never, env.targeting as never) as Dict;
+    let best = '';
+    let bestD = Infinity;
+    for (const tid of Object.keys(eligible))
+      for (const a of alive(state.units?.[uid]))
+        for (const b of alive(state.units?.[tid])) {
+          const d = modelDistancePxState(a, b);
+          if (d < bestD) {
+            bestD = d;
+            best = tid;
+          }
+        }
+    if (best === '') continue;
+    const byWeapon = new Map<string, string[]>();
+    const uw = getUnitWeapons(uid, state as never, loadout) as { [modelId: string]: string[] };
+    for (const m of Object.keys(uw)) for (const w of uw[m]) {
+      const l = byWeapon.get(w) ?? [];
+      if (!l.includes(m)) l.push(m);
+      byWeapon.set(w, l);
+    }
+    const inRange = (eligible[best]?.weapons_in_range ?? []) as string[];
+    const assignments = [...byWeapon].filter(([w]) => inRange.includes(w)).map(([w, ms]) => ({ weapon_id: w, target_unit_id: best, model_ids: ms }));
+    if (assignments.length === 0) continue;
+    const meta = state.units?.[uid]?.meta ?? {};
+    out.push({ unitId: uid, unitName: String(meta.display_name ?? meta.name ?? uid), targetId: best, targetName: String(eligible[best]?.unit_name ?? best), assignments });
+  }
+  return out;
 }
 
 /** RulesEngine.get_eligible_targets for the shooter: target unit ids. */
@@ -94,6 +418,91 @@ export function shootingTargets(ctx: EngineContext, state: Dict, shooterId: stri
 export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId: string, targetId: string): Dict[] {
   const plan = planBulkAssign(ctx, state, shooterId, targetId, { mode: 'quick_assign', validate: shootingAssignValidator(ctx, state) });
   return (plan?.payloads ?? []).map((p) => ({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: p }));
+}
+
+// ------------------------------------------------------------------ seats (networked)
+
+/** The actions a seat may take: unit actions of its own units, and phase-level ones (the room refuses the rest anyway). */
+/** FIGHT actions that carry neither a player nor a unit but belong to the active fighter's owner (the room's FIGHTER_OWNED_ACTIONS). */
+const FIGHTER_OWNED_ACTIONS = ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION', 'ASSIGN_ATTACKS_UI', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'];
+
+export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
+  if (seat === undefined || seat === 0) return [...actions];
+  const units = state.units ?? {};
+  const active = Number(state.meta?.active_player ?? 0);
+  // FIGHT: the active fighter (often NOT the active player's: alternating fights) and the staged reveal's defender
+  const fight = Number(state.meta?.phase) === Phase.FIGHT ? (state.phase_state?.fight ?? {}) : {};
+  const fighter = String(fight.active_fighter_id ?? '');
+  const fighterOwner = fighter !== '' && units[fighter] ? Number(units[fighter].owner) : 0;
+  const staged = fight.staged_fight_state ?? {};
+  const revealing = ['hits_pending', 'wounds_pending'].includes(String(staged.stage ?? ''));
+  const assignment = revealing ? ((staged.assignments ?? []) as Dict[])[Number(staged.current_index ?? 0)] : undefined;
+  const target = String(assignment?.target ?? assignment?.target_unit_id ?? assignment?.target_id ?? '');
+  const defender = target !== '' && units[target] ? Number(units[target].owner) : 0;
+  return actions.filter((a) => {
+    // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
+    if (a.player !== undefined && a.player !== null && a.player !== '') return Number(a.player) === seat;
+    const u = String(a.actor_unit_id ?? a.unit_id ?? '');
+    if (u !== '' && units[u] !== undefined) return Number(units[u].owner) === seat;
+    const t = String(a.type ?? '');
+    // the staged reveal (hits / wounds shown before the next step): the fighter's owner or the defender continues
+    // (the room's stagedRevealDefender: an AI attacker's reveal waits on the human defender)
+    if (revealing && (t === 'CONTINUE_TO_WOUNDS' || t === 'CONTINUE_TO_SAVES')) return seat === fighterOwner || seat === defender || (fighterOwner === 0 && defender === 0);
+    // the active fighter's own steps go to its owner
+    if (fighterOwner !== 0 && FIGHTER_OWNED_ACTIONS.includes(t)) return seat === fighterOwner;
+    // phase-level (END_SHOOTING, ...): the active player's
+    return active === 0 || active === seat;
+  });
+}
+
+/**
+ * The action Godot's ShootingController sends by itself for the local human seat (null: none now).
+ * Board behaviour, not a rule: the phase accepts these from any client, Godot's controller makes them.
+ *  - _activate_resolution_dock / _dock_auto_start_single_weapon: confirmed targets awaiting a weapon
+ *    order with ONE weapon type -> RESOLVE_WEAPON_SEQUENCE {weapon_order: the assignments, fast_roll: false}.
+ *  - _refresh_unit_list's auto-select (phase entry, and after each action): no active shooter, no
+ *    pending stratagem window / follow-up decider -> SELECT_SHOOTER {payload: {auto_selected: true}}
+ *    for the first row of the shooter list (the player's units in order, attached CHARACTERs in their
+ *    bodyguard's row) that has not shot, can shoot and has an eligible target.
+ * `isHuman(player)`: the controller acts for a human active player only (networked: the local seat).
+ * Reads a copy of the state (the eligibility queries stamp loadouts, as Godot's list refresh does).
+ */
+export function shootingAutoAction(ctx: EngineContext, state: Dict, isHuman: (player: number) => boolean, opts: { autoSelect?: boolean } = {}): Dict | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const st = structuredClone(state);
+  const sp = shootingFor(ctx, st as never, null);
+  const player = sp.currentPlayer();
+  if (!isHuman(player)) return null;
+  const rs = (sp.L.resolution_state ?? {}) as Dict;
+  if (String(rs.phase ?? '') === 'awaiting_weapon_order') {
+    const order = (Array.isArray(rs.assignments) ? rs.assignments : []) as Dict[];
+    const kinds = new Set(order.map((a) => String(a.weapon_id ?? '')));
+    return kinds.size === 1 ? { type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(order), fast_roll: false } } : null;
+  }
+  if (opts.autoSelect === false) return null;
+  if (String(sp.L.active_shooter_id ?? '') !== '') return null;
+  if (hasPendingStratagemWindow(st as never) || getPendingStratagemWindowDecider(st as never) > 0) return null;
+  const shot = (sp.L.units_that_shot ?? []) as string[];
+  for (const [id, unit] of sp.unitsForPlayer(player)) {
+    if (sp.shootingActorFor(id) !== id) continue;
+    if (!sp.canUnitShoot(unit)) continue;
+    if (shot.includes(id)) continue;
+    if (!sp.hasEligibleTargets(id)) continue;
+    return { type: 'SELECT_SHOOTER', actor_unit_id: id, payload: { auto_selected: true } };
+  }
+  return null;
+}
+
+/**
+ * The Rapid Ingress unit waiting to be set up (MovementPhase._rapid_ingress_unit_id after
+ * USE_RAPID_INGRESS) and the player placing it; null when none. Godot opens its placement dialog
+ * from the phase's signal; the phase does not list PLACE_RAPID_INGRESS_REINFORCEMENT as available.
+ */
+export function rapidIngressPending(state: Dict): { unitId: string; player: number } | null {
+  const m = state.phase_state?.movement ?? {};
+  const u = String(m._rapid_ingress_unit_id ?? '');
+  if (u === '' || !state.units?.[u]) return null;
+  return { unitId: u, player: Number(m._rapid_ingress_player ?? state.units[u].owner ?? 0) };
 }
 
 // ------------------------------------------------------------------ CHARGE
@@ -111,6 +520,121 @@ export function chargeMoveActions(state: Dict, unitId: string, dx: number, dy: n
     { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } },
     { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId },
   ];
+}
+
+/** ChargeController.SNAP_ANGLE_SWEEP_DEG: approach-direction offsets tried in order (most direct first). */
+export const SNAP_ANGLE_SWEEP_DEG = [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90, 105, -105, 120, -120, 135, -135, 150, -150, 165, -165, 180];
+const SNAP_GAPS_INCHES = [0, 0.25, 0.5, 0.9];
+/** Measurement.base_radius_px (the circle of base_mm). */
+const baseRadiusPx = (m: Dict): number => (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+
+export interface SnapResult {
+  /** APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE for the models placed (null: none could move) */
+  actions: Dict[] | null;
+  /** models placed in (or within 0.9" of) base contact / moved as close as they could / left where they are */
+  contact: string[];
+  closest: string[];
+  unplaced: string[];
+}
+
+/**
+ * ChargeController._on_auto_path_charge ("Snap to Contact", T-092): every model of the charging unit (and its
+ * attached characters) goes to the nearest declared target in base-to-base contact — else a 0.25 / 0.5 / 0.9"
+ * gap — sweeping the approach angle when the straight spot is taken; a spot must pass the engine's per-model
+ * drop check (preview chargeModelDrop: distance, overlap, terrain, direction, board) with the models placed so
+ * far, and not end in engagement range of a non-target enemy. No spot: as close as the charge allows
+ * (_find_closest_charge_position, straight at the nearest target). The phase judges the whole move on dispatch.
+ */
+export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): SnapResult {
+  const out: SnapResult = { actions: null, contact: [], closest: [], unplaced: [] };
+  const unit = state.units?.[unitId];
+  if (!unit) return out;
+  const pend = pendingCharge(state as never, unitId);
+  const targets = (((pend.targets ?? []) as string[]).length ? pend.targets : pend.selectable_targets ?? []) as string[];
+  if (targets.length === 0) return out;
+  const work = structuredClone(state);
+  const owner = Number(unit.owner);
+  const er = engagementRangeInches(Number(state.meta?.edition ?? 11) as never) * 40;
+  const tps: Array<{ x: number; y: number; r: number }> = [];
+  for (const t of targets) for (const m of alive(state.units?.[t])) tps.push({ x: Number(m.position.x), y: Number(m.position.y), r: baseRadiusPx(m) });
+  const others: Array<{ x: number; y: number; r: number }> = [];
+  for (const [id, u] of Object.entries((state.units ?? {}) as Dict)) {
+    if (Number(u.owner) === owner || targets.includes(id)) continue;
+    for (const m of alive(u)) others.push({ x: Number(m.position.x), y: Number(m.position.y), r: baseRadiusPx(m) });
+  }
+  if (tps.length === 0) return out;
+  const nearOther = (p: { x: number; y: number }, r: number): boolean => others.some((o) => Math.hypot(o.x - p.x, o.y - p.y) - o.r - r <= er);
+  const maxPx = Number(pend.distance ?? 0) * 40;
+  const paths: Dict = {};
+  const rows: Array<{ key: string; src: string; idx: number }> = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) ((state.units?.[id]?.models ?? []) as Dict[]).forEach((m, idx) => {
+    if (m && m.alive !== false && m.position) rows.push({ key: id === unitId ? String(m.id) : `${id}:${String(m.id)}`, src: id, idx });
+  });
+  const ok = (key: string, from: { x: number; y: number }, to: { x: number; y: number }): boolean => chargeModelDrop(ctx, work as never, unitId, key, [from, to], targets).ok;
+  for (const row of rows) {
+    const m = work.units[row.src].models[row.idx];
+    const from = { x: Number(m.position.x), y: Number(m.position.y) };
+    const r = baseRadiusPx(m);
+    const sorted = [...tps].sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y));
+    let at: { x: number; y: number } | null = null;
+    search: for (const gap of SNAP_GAPS_INCHES)
+      for (const t of sorted) {
+        let dx = t.x - from.x;
+        let dy = t.y - from.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) [dx, dy] = [1, 0];
+        else [dx, dy] = [dx / len, dy / len];
+        const d = t.r + r + gap * 40;
+        for (const deg of SNAP_ANGLE_SWEEP_DEG) {
+          const a = (deg * Math.PI) / 180;
+          const c = { x: t.x - (dx * Math.cos(a) - dy * Math.sin(a)) * d, y: t.y - (dx * Math.sin(a) + dy * Math.cos(a)) * d };
+          if (Math.hypot(c.x - from.x, c.y - from.y) > maxPx + 0.5) continue;
+          if (nearOther(c, r) || !ok(row.key, from, c)) continue;
+          at = c;
+          break search;
+        }
+      }
+    if (at) out.contact.push(row.key);
+    else {
+      // as close as the charge allows, straight at the nearest target model
+      const t = sorted[0];
+      const len = Math.hypot(t.x - from.x, t.y - from.y);
+      const reach = Math.min(maxPx, Math.max(0, len - t.r - r));
+      for (let f = 1; f > 0.04 && !at; f -= 0.05) {
+        const c = { x: from.x + ((t.x - from.x) / len) * reach * f, y: from.y + ((t.y - from.y) / len) * reach * f };
+        if (!nearOther(c, r) && ok(row.key, from, c)) at = c;
+      }
+      if (at) out.closest.push(row.key);
+      else out.unplaced.push(row.key);
+    }
+    if (at) {
+      paths[row.key] = [[from.x, from.y], [Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100]];
+      m.position = { ...m.position, x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+    }
+  }
+  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
+  return out;
+}
+
+/**
+ * ChargePhase's Heroic Intervention move in progress (15.11: the defender's unit, after USE_HEROIC_INTERVENTION),
+ * or null: heroic_intervention_unit_id + heroic_intervention_pending_charge {targets, mode, distance}.
+ */
+export function heroicInterventionMove(state: Dict): { unitId: string; player: number; mode: string; distance: number; targets: string[] } | null {
+  if (Number(state.meta?.phase) !== Phase.CHARGE) return null;
+  const l = state.phase_state?.charge ?? {};
+  const unitId = String(l.heroic_intervention_unit_id ?? '');
+  const pend = l.heroic_intervention_pending_charge ?? {};
+  if (unitId === '' || !state.units?.[unitId] || Object.keys(pend).length === 0) return null;
+  return { unitId, player: Number(l.heroic_intervention_player ?? state.units[unitId].owner ?? 0), mode: String(pend.mode ?? ''), distance: Number(pend.distance ?? 0), targets: ((pend.targets ?? []) as unknown[]).map(String) };
+}
+
+/** APPLY_HEROIC_INTERVENTION_MOVE for the HI unit translated by (dx, dy) (ChargeController's HI drag + Confirm). */
+export function heroicInterventionMoveAction(state: Dict, unitId: string, dx: number, dy: number, only?: ModelFilter): Dict {
+  const hi = heroicInterventionMove(state);
+  const paths: Dict = {};
+  for (const m of alive(state.units?.[unitId])) if (pick(only, unitId, m)) paths[String(m.id)] = [[Number(m.position.x), Number(m.position.y)], [Number(m.position.x) + dx, Number(m.position.y) + dy]];
+  return { type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: unitId, player: hi?.player ?? 0, payload: { per_model_paths: paths } };
 }
 
 // ------------------------------------------------------------------ FIGHT
@@ -236,6 +760,8 @@ export interface Decision {
   kind: string;
   player: number;
   data: Dict;
+  /** The answering action's `player` when it differs from the seat that decides (A Tempting Target: the drawer's). */
+  actingPlayer?: number;
 }
 
 const DECISION_LABELS: { [kind: string]: string } = {
@@ -253,6 +779,8 @@ const DECISION_LABELS: { [kind: string]: string } = {
   card_action: 'Card action',
   codex_reactive_move: 'Reactive move?',
   epic_challenge: 'Epic Challenge?',
+  counter_offensive: 'Counter-Offensive? (2 CP: fight next)',
+  reactive_stratagem: 'Stratagem against the attack?',
 };
 
 export function decisionLabel(kind: string): string {
@@ -261,7 +789,13 @@ export function decisionLabel(kind: string): string {
 
 /** The decision_required events of a step (not the stratagem windows: the pending-window prompt covers those). */
 export function decisionsFrom(events: readonly Dict[] | undefined): Decision[] {
-  return (events ?? []).filter((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window').map((e) => ({ kind: String(e.kind), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict }));
+  const out: Decision[] = [];
+  for (const e of events ?? []) {
+    if (e?.type === 'decision_required' && e.kind !== 'stratagem_window') out.push({ kind: String(e.kind), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict });
+    // ShootingPhase's reactive_stratagem_opportunity signal (the defender answers while the attack waits): the room's 'reactive_stratagem' decision
+    else if (e?.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') out.push({ kind: 'reactive_stratagem', player: Number(e.data?.defending_player ?? 0), data: (e.data ?? {}) as Dict });
+  }
+  return out;
 }
 
 const ANSWERS: { [kind: string]: string[] } = {
@@ -276,14 +810,82 @@ const ANSWERS: { [kind: string]: string[] } = {
   end_turn_redeploy: ['CONFIRM_REDEPLOY', 'SKIP_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY'],
   card_action: ['RESOLVE_CARD_ACTION', 'SKIP_CARD_ACTION'],
   coherency_removal: ['REMOVE_MODEL_FOR_COHERENCY'],
+  counter_offensive: ['USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'],
 };
+
+/**
+ * Decisions whose answers carry a choice from the event's data (Godot's dialog
+ * lists one button per option), built before the generic ones.
+ */
+function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
+  // the unit as the board names it (Godot's dialogs: display_name, e.g. 'Warbikers Gamma'), else the row's datasheet name
+  const nameOf = (r: Dict): string => String(state?.units?.[String(r.unit_id)]?.meta?.display_name ?? r.unit_name ?? r.unit_id);
+  if (d.kind === 'counter_offensive') {
+    // FightController Counter-Offensive dialog: one button per eligible unit (StratagemManager rows), and decline
+    const rows = (d.data.eligible_units ?? []) as Dict[];
+    return [
+      ...rows.map((r) => ({ type: 'USE_COUNTER_OFFENSIVE', unit_id: String(r.unit_id), player: d.player, description: `Counter-Offensive: ${nameOf(r)}` })),
+      { type: 'DECLINE_COUNTER_OFFENSIVE', player: d.player, description: 'No Counter-Offensive' },
+    ];
+  }
+  if (d.kind === 'reactive_stratagem') {
+    // ShootingController reactive-stratagem prompt: one button per offered stratagem x eligible unit, and decline
+    const player = Number(d.data.defending_player ?? d.player);
+    const out: Dict[] = [];
+    for (const o of (d.data.available_stratagems ?? []) as Dict[]) {
+      const st = (o.stratagem ?? {}) as Dict;
+      for (const u of (o.eligible_units ?? []) as unknown[]) {
+        const uid = typeof u === 'object' && u !== null ? String((u as Dict).unit_id ?? '') : String(u);
+        out.push({ type: 'USE_REACTIVE_STRATAGEM', stratagem_id: String(st.id ?? ''), target_unit_id: uid, player, description: `${String(st.name ?? st.id)} (${Number(st.cp_cost ?? 0)} CP): ${nameOf({ unit_id: uid })}` });
+      }
+    }
+    out.push({ type: 'DECLINE_REACTIVE_STRATAGEM', player, description: 'No stratagem' });
+    return out;
+  }
+  if (d.kind === 'heroic_intervention' && Array.isArray(d.data.eligible_units)) {
+    // HeroicInterventionDialog (15.11): per eligible unit, a button per mode (Leap to Defend / Into the Fray), and decline
+    const rows = d.data.eligible_units as Dict[];
+    return [
+      ...rows.flatMap((r) => [
+        { type: 'USE_HEROIC_INTERVENTION', unit_id: String(r.unit_id), player: d.player, mode: 'leap_to_defend', description: `Heroic Intervention: ${nameOf(r)} — Leap to Defend` },
+        { type: 'USE_HEROIC_INTERVENTION', unit_id: String(r.unit_id), player: d.player, mode: 'into_the_fray', description: `Heroic Intervention: ${nameOf(r)} — Into the Fray` },
+      ]),
+      { type: 'DECLINE_HEROIC_INTERVENTION', player: d.player, description: 'No Heroic Intervention' },
+    ];
+  }
+  if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
+    // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline
+    const rows = d.data.eligible_units as Dict[];
+    return [
+      ...rows.map((r) => ({ type: 'USE_RAPID_INGRESS', unit_id: String(r.unit_id), player: d.player, description: `Rapid Ingress: ${nameOf(r)}` })),
+      { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
+    ];
+  }
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'a_tempting_target') {
+    // A Tempting Target: the opponent picks a No Man's Land objective for the drawer (RESOLVE_TEMPTING_TARGET, player = the drawer)
+    const objs = ((state?.board?.objectives ?? []) as Dict[]).filter((o) => String(o.zone ?? '') === 'no_mans_land');
+    const player = d.actingPlayer ?? Number(d.data.drawer ?? d.data.player ?? d.player);
+    return objs.map((o) => ({ type: 'RESOLVE_TEMPTING_TARGET', player, objective_id: String(o.id), description: `A Tempting Target: ${String(o.name ?? o.id)}` }));
+  }
+  return null;
+}
 
 /**
  * The answers to a decision the engine accepts now: the available actions of
  * the kind's types first, else actions built from the event's data (Godot's
  * dialogs build them the same way: unit_id / player from the signal payload).
  */
-export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, available: readonly Dict[], d: Decision): Dict[] {
+export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, available: readonly Dict[], d: Decision, state?: Dict): Dict[] {
+  const choices = choiceAnswers(state, d);
+  if (choices !== null) {
+    return choices.filter((a) => {
+      try {
+        return validate(a).valid;
+      } catch {
+        return false;
+      }
+    });
+  }
   const types = ANSWERS[d.kind] ?? [];
   const fromList = available.filter((a) => types.includes(String(a.type))).map((a) => (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES' ? asDispatchable(a)! : a));
   const unit = d.data.unit_id ?? d.data.vehicle_unit_id;
@@ -305,4 +907,16 @@ export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, avail
       return false;
     }
   });
+}
+
+/**
+ * The active fighter's attack targets while its attacks are being assigned (ASSIGN_ATTACKS_UI
+ * offered): FightPhase._get_eligible_melee_targets of the state, the ids SELECT_FIGHTER's result
+ * carries as attack_targets. For a session without dispatch results (networked) or after a reload.
+ */
+export function fightAttackTargets(ctx: EngineContext, state: Dict, available: readonly Dict[]): { fighter: string; targets: string[] } | null {
+  const fid = String(state.phase_state?.fight?.active_fighter_id ?? '');
+  if (fid === '' || Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  if (!available.some((a) => a.type === 'ASSIGN_ATTACKS_UI' && String(a.unit_id ?? a.actor_unit_id ?? '') === fid)) return null;
+  return { fighter: fid, targets: Object.keys(fightEligibleMeleeTargets(ctx, state as never, fid)) };
 }

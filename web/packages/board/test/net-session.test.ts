@@ -2,7 +2,7 @@
 // sends, pending until the room's result / refusal, state = the room's, no undo, decisions per seat.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { liveSessionFromBundle, NetBoardSession, unitMoveActions } from '../src/index.ts';
+import { liveSessionFromBundle, NetBoardSession, resolveAnchor, unitMoveActions } from '../src/index.ts';
 import type { NetMessage, RoomDecision } from '../src/index.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
@@ -10,7 +10,7 @@ import { B, engineTables } from './support/cf-g01.ts';
 type Dict = { [k: string]: any };
 
 function rig() {
-  const room = liveSessionFromBundle(B, engineTables(), 31, { seats: 'human' });
+  const room = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
   const queue: Array<{ action: Dict }> = [];
   const decided: Array<{ id: string; action: Dict }> = [];
   const decisions = new Map<string, RoomDecision>();

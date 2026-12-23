@@ -421,8 +421,10 @@ export function drive(spec: DriveSpec): DriveResult {
       try {
         res = dispatch(ctx, state, unrecorded, { observer });
       } catch (e) {
-        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
-        if (e instanceof WindowDecisionDivergence) return stopAt(steps[cursor], 'window_decision', `${e.message} (in the unrecorded ${unrecorded.type} inferred ${after})`);
+        // Exporter 2.1.0 records the completion (comp.recorded): name it as such, not as an inference.
+        const what = comp?.recorded != null ? `in the recorded phase-completing ${unrecorded.type} (step ${comp.recorded.step})` : `in the unrecorded ${unrecorded.type} inferred ${after}`;
+        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', `${e.message} (${what})`);
+        if (e instanceof WindowDecisionDivergence) return stopAt(steps[cursor], 'window_decision', `${e.message} (${what})`);
         throw e;
       }
       if (!res.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} inferred ${after} was refused: ${res.error ?? res.failure}`);
