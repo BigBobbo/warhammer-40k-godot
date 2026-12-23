@@ -30,6 +30,7 @@ import {
   hasLos,
   isDict,
   isEngaged,
+  gameLog,
   logInfo,
   nearestEnemyInches,
   targetEntry,
@@ -523,7 +524,8 @@ export function swiftRuinApplies(state: Dict, player: number, strat: Dict, targe
 }
 
 export function swiftRuinRecord(env: HookEnv, player: number): Change[] {
-  logInfo(env, `CustodesAbilities: Swift Ruin — Rapid Ingress -1 CP, not counted against the once-per-phase limit (P${player})`);
+  // Common.log_info + _event_log (CustodesAbilities.gd:720-721)
+  gameLog(env, player, 'Swift Ruin: this RAPID INGRESS is -1 CP and does not count against its once-per-phase limit', `CustodesAbilities: Swift Ruin — Rapid Ingress -1 CP, not counted against the once-per-phase limit (P${player})`);
   return [armyUseDiff(env.state, player, 'swift_ruin')];
 }
 
@@ -926,7 +928,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
     s.apply(arrOr(res.diffs) as Change[]);
   });
   const logText = gstr(res.log ?? '');
-  if (logText !== '') logInfo(env, `CustodesAbilities: ${logText}`);
+  if (logText !== '') gameLog(env, player, logText, `CustodesAbilities: ${logText}`); // log_info + _event_log (CustodesAbilities.gd:1141-1143)
   const out: Dict = { success: true, diffs, stratagem_name: display(slug), cp_cost: 0 };
   let followup = dictOr(res.followup);
   if (Object.keys(followup).length === 0 && (REOFFER_WINDOWS.includes(windowId) || REOFFER_IF_ABILITY_LEFT.includes(windowId))) {

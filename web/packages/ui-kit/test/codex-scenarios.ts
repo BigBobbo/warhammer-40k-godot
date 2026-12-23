@@ -40,7 +40,7 @@ import { Phase } from '@w40k/engine/state';
 import { fileURLToPath } from 'node:url';
 import { formationsRequest } from '../src/forms.ts';
 import { pendingRequests, windowRequest } from '../src/prompt.ts';
-import type { State } from '../src/model.ts';
+import type { Dict, State } from '../src/model.ts';
 import { loadSource } from './fixture.ts';
 import type { Scenario } from './scenarios.ts';
 
@@ -151,6 +151,39 @@ export function phaseEndScenario(): { source: ReplaySource; human: EngineContext
     return phaseEnd;
   }
   throw new Error('g68: no phase_end window at a recorded END_SHOOTING');
+}
+
+let bastion: { source: ReplaySource; human: EngineContext; scenario: Scenario } | null = null;
+
+/**
+ * cus_bastion (g68 with Emperor's Chosen added to P1's detachments, as withDetachments): a recorded END_MOVEMENT
+ * of P1's, dispatched for a HUMAN seat, whose "end of any phase" window offers IMPENETRABLE BASTION
+ * (faction_ac_*: CustodesStratagems11e.impenetrable-bastion-emperors-chosen) on a unit controlling an objective — its
+ * target carries the objective pick (targets[].secondary, kind 'objective').
+ */
+export function bastionScenario(): { source: ReplaySource; human: EngineContext; scenario: Scenario } {
+  if (bastion !== null) return bastion;
+  const source = loadSource(G68);
+  const human = humanContext(source);
+  const states = new Map<number, State>();
+  replaySegments(source, Phase.MOVEMENT, { atHashPoint: (s, step) => states.set(step.step, cloneValue(s) as State) });
+  let best: { k: number; st: State; n: number } | null = null;
+  for (const [k, base] of [...states].sort((x, y) => x[0] - y[0])) {
+    const next = source.steps[k + 1]?.kind === 'phase' ? source.steps[k + 2] : source.steps[k + 1];
+    if (next?.kind !== 'action' || next.action?.type !== 'END_MOVEMENT' || Number(base.meta?.active_player) !== 1) continue;
+    const st = withDetachments(human, cloneValue(base) as State, 1, ["Emperor's Chosen"]);
+    if (!dispatch(human, st, cloneValue(next.action) as never).success) continue;
+    const offers = ((st.phase_state?.base?._window_pending ?? {}) as { offers?: Dict[] }).offers ?? [];
+    const card = offers.find((o) => /^faction_ac_.*bastion/.test(String(o.stratagem_id ?? '')));
+    if (card === undefined) continue;
+    const n = Math.max(0, ...((card.targets ?? []) as Dict[]).map((t) => ((t.secondary as Dict | undefined)?.options as unknown[] | undefined)?.length ?? 0));
+    if (best === null || n > best.n) best = { k, st, n };
+    if (n >= 2) break;
+  }
+  if (best === null) throw new Error("g68 + Emperor's Chosen: no IMPENETRABLE BASTION offer at a recorded END_MOVEMENT of P1");
+  const w = windowRequest(best.st)!;
+  bastion = { source, human, scenario: { id: 'cus_bastion', title: "Adeptus Custodes — end of the Movement phase (IMPENETRABLE BASTION, Emperor's Chosen)", step: best.k, viewer: w.player, selectedUnitId: null, state: best.st, log: [] } };
+  return bastion;
 }
 
 /** The recording's own state after every step (initial state + recorded diffs), cached per file. */

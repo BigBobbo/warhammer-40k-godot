@@ -38,7 +38,9 @@ import type { V } from '../compat/f32.ts';
 import { hasEffectAdvanceAndCharge, hasEffectFallBackAndCharge } from '../effects/query.ts';
 import { chargeTerrainPenalty } from '../geometry/terrain.ts';
 import { shapesOverlapPx } from '../geometry/bases.ts';
-import { modelOverlapsAnyWall, pxToPoint, terrainFeatures } from '../phases/setup/placement.ts';
+import { pxToPoint } from '../phases/setup/placement.ts';
+// Perf (not in Godot): the state's converted terrain reused while it cannot have changed (rules/wall-overlap.ts).
+import { modelOverlapsAnyWallMemo, terrainFeaturesMemo } from './wall-overlap.ts';
 import { checkUnitCoherency } from './coherency.ts';
 import { canMoveThrough11e } from '../geometry/terrain.ts';
 import { geomModel, modelsOverlapPx } from '../phases/setup/placement.ts';
@@ -197,6 +199,14 @@ export function chargeMinDistanceToTarget(unitId: string, targetId: string, boar
   for (const tm of modelsOf(target)) if (alive(tm)) tms.push(boundedPx(tm));
   const ums: BoundedPx[] = [];
   for (const model of chargeUnitModels(unitId, board)) if (alive(model)) ums.push(boundedPx(model));
+  return chargeMinDistancePrepared(ums, tms);
+}
+
+/**
+ * chargeMinDistanceToTarget over prepared lists: `ums` the charger group's alive models, `tms` the
+ * target's alive models, both boundedPx (a caller enumerating many pairs prepares each list once).
+ */
+export function chargeMinDistancePrepared(ums: readonly BoundedPx[], tms: readonly BoundedPx[]): number {
   // distIn(model, tm) = modelDistancePxPrepared / PX_PER_INCH. The minimum is order-free, so the pair with
   // the smallest lower bound is measured first; then every pair surely past the running minimum is skipped.
   let best = -1;
@@ -300,7 +310,7 @@ export interface Validation {
 
 /** RulesEngine._calculate_charge_terrain_penalty_rules over TerrainManager's features (inches). */
 export function chargePathTerrainPenalty(env: MoveEnv, path: readonly PathPoint[], hasFly: boolean, keywords: readonly unknown[]): number {
-  const features = terrainFeatures(env.state as never);
+  const features = terrainFeaturesMemo(env.state as never);
   let total = 0.0;
   for (let i = 1; i < path.length; i++) {
     total += chargeTerrainPenalty(pxToPoint(ptVec(path[i - 1])), pxToPoint(ptVec(path[i])), hasFly, keywords.map(String), features, 11);
@@ -488,7 +498,7 @@ export function validateBaseToBasePossible(env: MoveEnv, unitId: string, paths: 
       const b2b = { ...model, position: b2bPos };
       const penalty = chargePathTerrainPenalty(env, [start, b2bPos], unitKw.includes('FLY'), unitKw);
       if (toClose + penalty > rolledDistance) continue;
-      if (modelOverlapsAnyWall(env.ctx, env.state as never, b2b, b2bPos, Number(get(b2b, 'rotation', 0.0)), [])) continue;
+      if (modelOverlapsAnyWallMemo(env.ctx, env.state as never, b2b, b2bPos, Number(get(b2b, 'rotation', 0.0)), [])) continue;
       if (distIn(b2b, tm) > close + bandTol) continue;
       if (finals.size > 1) {
         let nearby = false;
@@ -807,7 +817,7 @@ function phaseNoWallOverlaps(env: MoveEnv, board: Dict, unitId: string, paths: D
     if (ref === null) continue;
     const fin = pathEnd(path);
     const kws = ownUnitKeywords(board, ref.unit_id, keywordsOf(unitAt(board, ref.unit_id)));
-    if (modelOverlapsAnyWall(env.ctx, env.state as never, ref.model, fin, Number(get(ref.model, 'rotation', 0.0)), kws)) {
+    if (modelOverlapsAnyWallMemo(env.ctx, env.state as never, ref.model, fin, Number(get(ref.model, 'rotation', 0.0)), kws)) {
       errors.push(`Model ${key} would end its charge overlapping a wall`);
     }
   }
@@ -817,7 +827,7 @@ function phaseNoWallOverlaps(env: MoveEnv, board: Dict, unitId: string, paths: D
 /** ChargePhase._validate_no_solid_terrain_on_paths (ISS-054, 13.06): each segment's base swept against solid dense features. */
 function phaseNoSolidTerrainOnPaths(env: MoveEnv, board: Dict, unitId: string, paths: Dict, unitKeywords: unknown[]): Validation {
   const errors: string[] = [];
-  const features = terrainFeatures(env.state as never);
+  const features = terrainFeaturesMemo(env.state as never);
   for (const key of Object.keys(paths)) {
     const path = paths[key];
     if (!pathOk(path, 2)) continue;

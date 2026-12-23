@@ -34,6 +34,7 @@
 // stratagem layer); SELFLESS SERVICE's follow-up throws UnportedRuleError (Z3/Z4).
 
 import type { Change } from '../../core/diff.ts';
+import { owned } from '../../core/diff.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -72,6 +73,7 @@ import {
   chargeRollNeedText,
   closestHiTarget11e,
   eligibleTargetsForUnit,
+  withChargeQueryScope,
   getEffectPlusCharge,
   hasAbilityChargeReroll,
   isChargeRollSufficient,
@@ -156,7 +158,7 @@ function commit(r: Run): void {
     const j = JSON.stringify((r.l as Dict)[k]);
     if (j === undefined) continue;
     if (r.committed[k] !== j) {
-      changes.push(setLocal(S, k, JSON.parse(j)));
+      changes.push(setLocal(S, k, owned(JSON.parse(j))));
       r.committed[k] = j;
     }
   }
@@ -1448,6 +1450,8 @@ export function chargeAvailableActions(ctx: EngineContext, state: State): Dict[]
   }
   const e = chargeEnv(ctx, state);
   const mine = unitsForPlayer(state, cp);
+  // Read-only enumeration: the per-enumeration charge memo (queries.ts withChargeQueryScope).
+  withChargeQueryScope(state, () => {
   for (const [unitId, unit] of mine) {
     if (!(canUnitCharge(e, unit, cp) && !l.completed_charges.includes(unitId))) continue;
     const nm = str(unit.meta?.name ?? unitId);
@@ -1463,6 +1467,7 @@ export function chargeAvailableActions(ctx: EngineContext, state: State): Dict[]
       actions.push({ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, rolled_distance: c.distance, target_ids: c.targets ?? [], selectable_targets: c.selectable_targets ?? [], description: 'Apply charge movement for ' + nm });
     }
   }
+  });
   const cur = l.current_charging_unit;
   if (cur !== null && l.units_that_charged.includes(cur) && !l.completed_charges.includes(cur)) {
     const u = mine.find(([id]) => id === cur)?.[1] ?? {};
@@ -1477,9 +1482,11 @@ export function eligibleChargeUnits(ctx: EngineContext, state: State): string[] 
   const l = chargeLocal(state);
   const cp = currentPlayer(state);
   const e = chargeEnv(ctx, state);
-  return unitsForPlayer(state, cp)
-    .filter(([id, u]) => canUnitCharge(e, u, cp) && !l.completed_charges.includes(id))
-    .map(([id]) => id);
+  return withChargeQueryScope(state, () =>
+    unitsForPlayer(state, cp)
+      .filter(([id, u]) => canUnitCharge(e, u, cp) && !l.completed_charges.includes(id))
+      .map(([id]) => id),
+  );
 }
 
 // ── the oracle gap: actions that complete the phase are never recorded ──

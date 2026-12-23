@@ -6,8 +6,7 @@ import { liveSessionFromBundle, NetBoardSession, resolveAnchor, unitMoveActions 
 import type { NetMessage, RoomDecision } from '../src/index.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 function rig() {
   const room = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
