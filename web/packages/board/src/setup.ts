@@ -5,7 +5,7 @@
 // formations for DEPLOY_UNIT, and save / load (entry state + recipe + action
 // history -> JSON; loading replays the history through the engine).
 
-import { applyChanges, startPhase } from '@w40k/engine/core';
+import { startPhase } from '@w40k/engine/core';
 import { Tx } from '@w40k/engine/core';
 import type { EngineContext } from '@w40k/engine/engine';
 import { createEngineContext } from '@w40k/engine/engine-context';
@@ -17,7 +17,6 @@ import { newGameState } from '@w40k/engine/phases/setup';
 import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyStateChanges } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
-import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { LiveSession } from './session.ts';
 import type { EngineTables, HistoryEntry, Prologue } from './session.ts';
 
@@ -97,8 +96,7 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
   };
   // MissionManager.initialize_mission (+ dispositions) in newGameState's slot, then the
   // secondaries after the armies (MainMenu P2-85): the engine's own port (missions/init.ts).
-  const setupCtx = createEngineContext(tables, { initialState: { meta: { game_config: gameConfig } } });
-  const hooks = newGameMissionHooks(setupCtx);
+  const hooks = newGameMissionHooks(createEngineContext(tables, { initialState: { meta: { game_config: gameConfig } } }));
   const state = newGameState({
     gameId: cfg.gameId ?? `board-${cfg.seed}`,
     createdAt: cfg.createdAt ?? 0,
@@ -110,10 +108,6 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
     armies: { 1: armies[1], 2: armies[2] },
     initMission: hooks.initMission,
   });
-  // ArmyListManager.apply_army_to_game_state ends each army with StratagemManager.load_faction_stratagems_for_player
-  // (ArmyListManager.gd:404-407): the faction / detachment stratagems both armies bring, registered per player
-  // (stratagem_manager.player_faction_stratagems — getStratagemOwner and the stratagem panel read it).
-  applyChanges(state, loadAllFactionStratagemsDiffs(setupCtx, state));
   hooks.afterArmies(state);
   // ArmyListManager.apply_army_to_game_state ends with StratagemManager.load_faction_stratagems_for_player
   // (ArmyListManager.gd:404-407) for each seat: the faction / detachment stratagem id lists every window
