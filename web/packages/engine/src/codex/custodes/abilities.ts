@@ -693,6 +693,8 @@ const PHASE_NAMES: { readonly [p: number]: string } = { 6: 'command', 7: 'moveme
 export function phaseStartEntries(env: HookEnv, phase: number): Dict[] {
   const out: Dict[] = [];
   if (!([PH.COMMAND, PH.MOVEMENT, PH.SHOOTING, PH.CHARGE, PH.FIGHT] as number[]).includes(phase)) return out;
+  // GODOT DEFECT Z3-4 (copied): CustodesAbilities.phase_start_entries (:897-899) offers no
+  // "start of any phase" ability online (Sword of the Throne, …); hot seat / vs AI offer them.
   if (env.ctx.seats.networked) return out;
   const active = activePlayer(env.state);
   const ctx: Dict = { phase: PHASE_NAMES[phase] };
