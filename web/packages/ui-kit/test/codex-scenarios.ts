@@ -7,6 +7,7 @@
 //   sw_doctrines    P1 Command phase: the COMBAT DOCTRINES block (SWArmyRules11e)
 //   sw_high_king    P1 END_COMMAND -> Movement phase_start: HIGH KING OF FENRIS,
 //                   whose secondary pick is the unit in strategic reserves
+//   cus_unleash     P2's recorded USE_UNLEASH_THE_LIONS (Lions of the Emperor): the UNLEASH THE LIONS prompt
 //   cus_conservai   P2 END_COMMAND -> command_phase_main: the CONSERVAI ka'tah card
 //   sw_formations   Formations (the initial state, unconfirmed): the UNIT SPLITS rows (SW11E_SPLIT_UNIT)
 //   cus_calistus    P2's recorded BEGIN_* move -> unit_selected_to_move: the CALISTUS ka'tah card
@@ -19,6 +20,7 @@
 //                   g28's Space Wolves list gains the Champions of Fenris detachment, whose Countercharge
 //                   makes Heroic Intervention on an ADEPTUS ASTARTES CHARACTER unit 1 CP cheaper; no
 //                   recorded SW list takes it, and no engine action changes an army list.
+//   cus_phase_end   g68: the end-of-Shooting phase_end window (SUPERHUMAN FOCUS) for a human seat (phaseEndScenario)
 //   cus_sweeping_advance  g68 (R1: Custodes vs Orks, the Shield-Captain on Dawneagle Jetbike): P1's
 //                   SWEEPING ADVANCE offer after the Jetbike's consolidation (FightPhase awaiting_sweeping_advance;
 //                   SweepingAdvanceDialog) — the ENGINE's state at the recorded hash point after action 521 (FIGHT
@@ -29,7 +31,8 @@
 //                   decision is applied as recorded instead of stopping.
 // Scenarios are FOUND by what the engine offers, not pinned to step numbers.
 
-import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { applyChanges, applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import type { EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments, segmentContext } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
@@ -92,6 +95,20 @@ export function fightStatesKatahAssist(source: ReplaySource): { states: Map<numb
   return { states, assisted };
 }
 
+/**
+ * ARMY-LIST EDIT (labelled; tests only): `player`'s army also takes the `detachments` (with its own kept), and its
+ * faction stratagems are reloaded as StratagemManager.load_all_faction_stratagems does at game start — for rules
+ * no recorded army fields (e.g. the Dread Host / Honoured Companions unit_selected_to_* stratagems).
+ */
+export function withDetachments(ctx: EngineContext, st: State, player: number, detachments: readonly string[]): State {
+  const f = st.factions?.[String(player)] as { detachment?: string; detachments?: string[] } | undefined;
+  if (f === undefined) throw new Error(`no faction for P${player}`);
+  const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
+  f.detachments = [...own, ...detachments.filter((d) => !own.includes(d))];
+  applyChanges(st as never, loadAllFactionStratagemsDiffs(ctx, st as never));
+  return st;
+}
+
 let sweeping: { source: ReplaySource; human: EngineContext; scenario: Scenario; assisted: string[] } | null = null;
 
 /** cus_sweeping_advance (see the header), with the context of its own game (g68). */
@@ -107,6 +124,33 @@ export function sweepingAdvanceScenario(): { source: ReplaySource; human: Engine
     return sweeping;
   }
   throw new Error('g68: no Sweeping Advance offer in the FIGHT segment states');
+}
+
+let phaseEnd: { source: ReplaySource; human: EngineContext; scenario: Scenario } | null = null;
+
+/**
+ * cus_phase_end (g68, Custodes Guardians of the Throne): the engine's SHOOTING state at the hash point before a recorded
+ * END_SHOOTING, dispatched for a HUMAN seat: the completion holds on the "end of any phase" window
+ * (BasePhase.cus11e_open_phase_end_window) offering SUPERHUMAN FOCUS — Godot's AI answered it there.
+ */
+export function phaseEndScenario(): { source: ReplaySource; human: EngineContext; scenario: Scenario } {
+  if (phaseEnd !== null) return phaseEnd;
+  const source = loadSource(G68);
+  const human = humanContext(source);
+  const states = new Map<number, State>();
+  replaySegments(source, Phase.SHOOTING, { atHashPoint: (s, step) => states.set(step.step, cloneValue(s) as State) });
+  for (const [k, base] of [...states].sort((x, y) => x[0] - y[0])) {
+    // exporter 2.1.0: the phase-completing END_SHOOTING is recorded after the phase step it caused
+    const next = source.steps[k + 1]?.kind === 'phase' ? source.steps[k + 2] : source.steps[k + 1];
+    if (next?.kind !== 'action' || next.action?.type !== 'END_SHOOTING') continue;
+    const st = cloneValue(base) as State;
+    if (!dispatch(human, st, cloneValue(next.action) as never).success) continue;
+    const w = windowRequest(st);
+    if (w === null || w.title.indexOf('Phase End') < 0) continue;
+    phaseEnd = { source, human, scenario: { id: 'cus_phase_end', title: 'Adeptus Custodes — end of the Shooting phase (SUPERHUMAN FOCUS)', step: k, viewer: w.player, selectedUnitId: null, state: st, log: [] } };
+    return phaseEnd;
+  }
+  throw new Error('g68: no phase_end window at a recorded END_SHOOTING');
 }
 
 /** The recording's own state after every step (initial state + recorded diffs), cached per file. */
@@ -163,6 +207,14 @@ export function codexScenarios(): CodexScenarios {
     const f = endCommand(1, /^sw11e_ab_high_king_of_fenris$/);
     if (f === null) throw new Error('g28: no Movement phase_start window with HIGH KING OF FENRIS');
     list.push(mk('sw_high_king', 'Space Wolves — High King of Fenris (Movement phase start)', f[0], f[1], 1));
+  }
+  {
+    // UNLEASH THE LIONS (Lions of the Emperor, Z4): the recorded state before P2's USE_UNLEASH_THE_LIONS.
+    const i = source.steps.findIndex((s) => s.kind === 'action' && s.action?.type === 'USE_UNLEASH_THE_LIONS');
+    if (i < 1) throw new Error('g28: no recorded USE_UNLEASH_THE_LIONS');
+    const st = at(i - 1);
+    if (!pendingRequests(human, st).some((r) => r.dialog === 'UnleashTheLions')) throw new Error('g28: no UNLEASH THE LIONS prompt before its recorded use');
+    list.push(mk('cus_unleash', 'Adeptus Custodes — Unleash the Lions (Command phase)', i - 1, st, 2));
   }
   {
     const f = endCommand(2, /^cus11e_katah_/);

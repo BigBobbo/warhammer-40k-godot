@@ -1,4 +1,6 @@
 // Demo. Two modes:
+//   (N / K: an action number or an ANCHORS name — first-turn, movement, fall-back, shooting,
+//    shooting-kill, charge, fight, fight-2, movement-end, r3-fight, r4-fight)
 //   ?action=N          replay viewer: cf_g01 rebuilt from its recorded diffs at action N (slider)
 //   ?live=K|movement   live engine (createEngineContext, browser-safe): continue cf_g01 just
 //                      before action K (or its first MOVEMENT action), human seats (stratagem
@@ -9,23 +11,41 @@
 //     &seats=recorded  AI seats answer windows with the recorded decisions instead
 //     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
+//     &bundle=NAME    another replay fixture (engine/test/fixtures/replay/NAME.json.gz; g03_... = Custodes)
+//     &legacy=1       ... its exporter 2.0.0 copy (replay-legacy-2.0)
+//   ?save=NAME         live engine on a Godot test save (40k/tests/saves/NAME.w40ksave: codex
+//                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*, *_pretrigger), human seats
+//     &phase=N         ... entered at phase N (the windowed scenarios' transition_to_phase)
+//     &seed=S          ... RNG test seed S (the scenarios' rng_seed; default 1)
 //   ?setup             new game: armies (40k/armies), Force Dispositions, terrain layout, deployment,
 //                      seed -> FORMATIONS ... first COMMAND on the live engine; save / load (JSON file,
 //                      browser storage)
 import { engineDataFromJson } from '@w40k/engine/engine-context';
 import { parseGodotJson } from '@w40k/engine/state';
-import { actionCount, actionLabel, boardView, firstActionInPhase, flows, liveSessionFromBundle, renderBoardSvg, stateAtAction, unitMoveActions } from '../src/index.ts';
+import { actionCount, actionLabel, availableActionsFor, boardView, flows, liveSessionFromBundle, NetBoardSession, renderBoardSvg, resolveAnchor, stateAtAction, unitMoveActions } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
 import { mountKit } from './kit.ts';
 import '@w40k/ui-kit/ui-kit.css';
 import { attachForScenario } from '../src/scenario.ts';
-import { loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
+import { liveSessionFromRecipe, loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
+import { loadSave } from '@w40k/engine/state';
 import type { SaveFile, SetupTables } from '../src/setup.ts';
 import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/storage.ts';
 import type { LiveSession } from '../src/session.ts';
 
-const BUNDLE_URL = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+// &bundle=<name>: another recorded game from the engine's replay fixtures (e.g. g03_cvo_disruption_vs_purge_the_foe_2_4003,
+// a Custodes game: its FIGHT start offers the ka'tah stances); cf_g01 (codex-free) by default.
+// &legacy=1: the exporter 2.0.0 copy (engine/test/fixtures/replay-legacy-2.0) — action numbers of a scenario written against it.
+const REPLAY_URLS = new URLSearchParams(location.search).has('legacy')
+  ? (import.meta.glob('../../engine/test/fixtures/replay-legacy-2.0/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string })
+  : (import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string });
+const BUNDLE_NAME = new URLSearchParams(location.search).get('bundle') ?? 'cf_g01_cvo_disruption_vs_disruption_1_4001';
+const BUNDLE_URL = (() => {
+  const hit = Object.entries(REPLAY_URLS).find(([path]) => path.endsWith(`/${BUNDLE_NAME}.json.gz`));
+  if (!hit) throw new Error(`?bundle=${BUNDLE_NAME}: no such replay fixture (${Object.keys(REPLAY_URLS).length} known)`);
+  return new URL(hit[1], location.href);
+})();
 // ctx.data tables (ENGINE_DATA_FILES), as Vite assets.
 const DATA_URLS: { [file: string]: URL } = {
   'leaders-pairings.json': new URL('../../engine/src/data/generated/leaders-pairings.json', import.meta.url),
@@ -40,6 +60,11 @@ const DATA_URLS: { [file: string]: URL } = {
 };
 
 const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
+// Godot test saves (codex fixtures) for ?save=NAME
+const SAVE_URLS = {
+  ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+};
 const ARMY_TABLES_URL = new URL('../../engine/src/data/generated/army-40kdc.json', import.meta.url);
 
 declare const DecompressionStream: { new (format: string): unknown };
@@ -71,8 +96,38 @@ async function setupTables(): Promise<SetupTables> {
 
 if (params.has('setup')) {
   await runSetup();
+} else if (params.has('save')) {
+  await runSave(params.get('save') ?? '');
 } else await runBundle();
 document.body.setAttribute('data-ready', '1');
+
+/** A Godot .w40ksave's text (a save over 50 KB is base64 gzip): StateSerializer's JSON. */
+async function saveText(url: string): Promise<string> {
+  const text = (await (await fetch(url)).text()).trim();
+  if (text.startsWith('{')) return text;
+  const bin = atob(text);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip') as never);
+  return new Response(stream).text();
+}
+
+async function runSave(name: string): Promise<void> {
+  document.body.classList.add('live');
+  $('replay-controls').hidden = true;
+  const url = Object.entries(SAVE_URLS).find(([p]) => p.endsWith(`/${name}.w40ksave`))?.[1];
+  if (!url) throw new Error(`no test save ${name}`);
+  const r = loadSave(await saveText(url)) as { ok: boolean; error?: string; state?: { [k: string]: any } };
+  if (!r.ok || !r.state) throw new Error(`load ${name}: ${r.error}`);
+  const entry = r.state;
+  const phase = params.has('phase') ? Number(params.get('phase')) : null;
+  if (phase !== null) entry.meta.phase = phase;
+  const session = liveSessionFromRecipe(await loadTables(), { entry, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human', prologue: phase !== null ? 'start' : 'reenter' });
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}`;
+  $('label').textContent = label;
+  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
+  (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
+}
 
 async function runSetup(): Promise<void> {
   document.body.classList.add('live');
@@ -179,14 +234,22 @@ const N = actionCount(bundle);
 
 if (params.has('live')) {
   const p = params.get('live') ?? '';
-  const k = p === 'movement' || p === '' ? firstActionInPhase(bundle, 7) : Math.max(1, Math.min(N, Number(p)));
+  const k = Math.max(1, Math.min(N, resolveAnchor(bundle, p === '' ? 'movement' : p)));
   document.body.classList.add('live');
   $('replay-controls').hidden = true;
   $('label').textContent = `Live engine from before ${actionLabel(bundle, k)}${params.has('upto') ? ` (recorded play to #${params.get('upto')})` : ''}${params.has('attach') ? ` · scenario: ${params.get('attach')} attached` : ''}`;
+  // the recording's action #n (1-based) without the exporter's annotations: the e2e plays the other seat's recorded actions with it
+  const recorded = (n: number): { [k: string]: unknown } => {
+    const e = (bundle as { actions: Array<{ [k: string]: unknown }> }).actions[n - 1];
+    const a = { ...((e.action as { [k: string]: unknown }) ?? e) };
+    for (const key of Object.keys(a)) if (key.startsWith('_')) delete a[key];
+    return a;
+  };
+  const anchor = (name: string): number => resolveAnchor(bundle, name);
   const attach = (params.get('attach') ?? '').split(':');
   const session = liveSessionFromBundle(bundle as never, await loadTables(), k, {
     seats: params.get('seats') === 'recorded' ? 'recorded' : 'human',
-    replayTo: params.has('upto') ? Number(params.get('upto')) : undefined,
+    replayTo: params.has('upto') ? resolveAnchor(bundle, params.get('upto')!) : undefined,
     editEntry: attach.length === 2 ? (st) => attachForScenario(st, attach[0], attach[1]) : undefined,
   });
   if (params.has('kit')) {
@@ -196,14 +259,46 @@ if (params.has('live')) {
     (document.querySelector('.wrap') as HTMLElement).hidden = true;
     const kit = mountKit(host, session, () => `live from #${k}`);
     (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, unitMoveActions, k, F: flows };
+  } else if (params.has('seat')) {
+    // &seat=N: the board as one seat of a networked game. The live session above plays the room
+    // (in-page, answering asynchronously like a server); the board drives a NetBoardSession for
+    // seat N over a client that gets the room's state and result messages (no result payloads).
+    // window.__room.play(action) is the other seat acting.
+    const seat = Number(params.get('seat')) || 1;
+    const room = session;
+    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map<string, unknown>(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a };
+    const net = new NetBoardSession(client as never, await loadTables(), seat);
+    let seq = 0;
+    let ui: BoardUI | null = null;
+    const apply = (action: { [k: string]: unknown }): boolean => {
+      const r = room.dispatch(action);
+      if (!r.success) {
+        net.received({ t: 'rejected', actionType: String(action.type), reason: String(r.error ?? 'refused') } as never);
+        ui?.render();
+        return false;
+      }
+      client.state = structuredClone(room.state);
+      // the room's open decisions, as @w40k/net opens them: decision_required + the reactive stratagem signal, for the seat that answers
+      for (const d of flows.decisionsFrom(r.events as never)) client.decisions.set(`d${seq + 1}:${d.kind}`, { id: `d${seq + 1}:${d.kind}`, kind: d.kind, player: d.player, actingPlayer: d.player, data: d.data, responses: [] });
+      net.received({ t: 'result', seq: ++seq, action, by: Number((room.state.units as { [k: string]: { owner?: number } })?.[String(action.unit_id ?? action.actor_unit_id ?? '')]?.owner ?? seat), events: r.events ?? [] } as never);
+      ui?.render();
+      return true;
+    };
+    client.submit = (a) => void setTimeout(() => apply(a), 0);
+    client.decide = (id: string, a: { [k: string]: unknown }) => void setTimeout(() => { if (apply(a)) client.decisions.delete(id); }, 0);
+    ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
+    $('label').textContent += ` · networked seat P${seat}`;
+    (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows, recorded, anchor };
+    (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions };
   } else {
-    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
-    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
+    // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
+    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });
+    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows, recorded, anchor };
   }
 } else {
   const slider = $<HTMLInputElement>('action');
   slider.max = String(N);
-  const q = Number(params.get('action'));
+  const q = params.has('action') ? resolveAnchor(bundle, params.get('action')!) : 0;
   let current = Number.isFinite(q) && q >= 0 ? Math.min(q, N) : 0;
   const show = (n: number): void => {
     current = Math.max(0, Math.min(N, n));
