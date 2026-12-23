@@ -34,7 +34,7 @@ import { toReplaySource } from './source.ts';
 import { formatReport, replay } from './replayer.ts';
 import type { ReplayReport } from './replayer.ts';
 import { engineRegistry } from './registry.ts';
-import { applyTokenLoadoutStamping } from './godot-ui-effects.ts';
+import { applyTokenLoadoutStamping, nodeTokenStamper } from './godot-ui-effects.ts';
 import { recordedPathAssist, residualAssist } from './assist.ts';
 import { formatSegment, parsePhase, replayPhaseSegments } from './segments.ts';
 import type { SegmentReport } from './segments.ts';
@@ -94,7 +94,9 @@ function main(argv: string[]): number {
     try {
       const source = toReplaySource(readReplayFile(f) as { [key: string]: unknown }, basename(f));
       const ctx = mode === 'engine' ? engineContextFor(source) : undefined;
-      const beforeAction = uiEffects ? (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) : undefined;
+      const stamper = uiEffects ? nodeTokenStamper() : null;
+      const beforeAction = stamper ? (s: { [k: string]: any }) => void stamper.beforeAction(s) : undefined;
+      const uiEffectsAtHashPoint = stamper ? (s: { [k: string]: any }, st: { batches?: any[] }) => void stamper.atHashPoint(s, st) : undefined;
       const assist = assistFile !== '' && mode === 'engine' ? residualAssist(source, toReplaySource(readReplayFile(assistFile) as { [key: string]: unknown }, basename(assistFile))) : null;
       const pathAssist = assistPaths.length > 0 && mode === 'engine' ? recordedPathAssist(source, assistPaths) : null;
       const atHashPoint =
@@ -104,7 +106,7 @@ function main(argv: string[]): number {
               pathAssist?.apply(s, st);
             }
           : undefined;
-      const r = replay(source, { mode, ctx, maxActions, beforeAction, atHashPoint });
+      const r = replay(source, { mode, ctx, maxActions, beforeAction, uiEffectsAtHashPoint, atHashPoint });
       if (pathAssist && !json) {
         for (const e of pathAssist.log) {
           const where = e.kind === 'action' ? `action ${e.actionIndex}` : `phase step ${e.step} (enter ${e.phase})`;
