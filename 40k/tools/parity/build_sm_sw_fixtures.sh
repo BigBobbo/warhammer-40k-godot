@@ -70,5 +70,6 @@ build orks_custodes_nmv_2000_predeploy --p1=recon_stomps --p2=custodes_nmv_2000
 # g101-g126 (rule coverage): one Orks / Custodes list per never-played detachment, paired.
 python3 "$HERE/make_detachment_lists.py" > "$USERDIR/saves/cov_pairs.txt"
 cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
+python3 "$HERE/make_detachment_lists.py" --swapped >> "$USERDIR/saves/cov_pairs.txt"   # g127-g152: seats swapped
 while read -r fx p1 p2; do build "$fx" --p1="$p1" --p2="$p2"; done < "$USERDIR/saves/cov_pairs.txt"
 echo "fixtures written to $HERE/fixtures/"

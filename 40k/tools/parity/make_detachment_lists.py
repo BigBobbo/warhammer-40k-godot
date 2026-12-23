@@ -11,7 +11,7 @@ Bases (only the detachment changes; the lists carry no enhancements):
 Writes fixtures/armies/cov_ork_<slug>.json, cov_cus_<slug>.json and prints the PAIRS (fixture name,
 P1 list, P2 list) for build_sm_sw_fixtures.sh.
 
-Usage: python3 40k/tools/parity/make_detachment_lists.py [--pairs]
+Usage: python3 40k/tools/parity/make_detachment_lists.py [--swapped]
 """
 import copy
 import json
@@ -53,12 +53,14 @@ def lists():
     return out
 
 
-def pairs(names):
+def pairs(names, swapped=False):
+    """The 13 pairs; seats alternate by pair. swapped=True: each pair with its seats the other way
+    round (round 3: the other player moves first / the other army is the attacker)."""
     res = []
     for i, o in enumerate(ORKS):
         c = CUSTODES[i % len(CUSTODES)]
         on, cn = names[o], names[c]
-        if i % 2 == 0:
+        if (i % 2 == 0) != swapped:
             res.append(("cov_%s__%s_predeploy" % (on[4:], cn[4:]), on, cn))
         else:
             res.append(("cov_%s__%s_predeploy" % (cn[4:], on[4:]), cn, on))
@@ -67,5 +69,5 @@ def pairs(names):
 
 if __name__ == "__main__":
     names = lists()
-    for fx, p1, p2 in pairs(names):
+    for fx, p1, p2 in pairs(names, "--swapped" in sys.argv[1:]):
         print(fx, p1, p2)
