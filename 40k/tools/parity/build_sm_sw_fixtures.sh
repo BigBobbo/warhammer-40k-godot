@@ -72,4 +72,8 @@ python3 "$HERE/make_detachment_lists.py" > "$USERDIR/saves/cov_pairs.txt"
 cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
 python3 "$HERE/make_detachment_lists.py" --swapped >> "$USERDIR/saves/cov_pairs.txt"   # g127-g152: seats swapped
 while read -r fx p1 p2; do build "$fx" --p1="$p1" --p2="$p2"; done < "$USERDIR/saves/cov_pairs.txt"
+# g153+ (rule coverage round 4): pairs aimed at the stratagems no recording fired yet, both seat orders.
+python3 "$HERE/make_detachment_lists.py" --round4 > "$USERDIR/saves/cov4_pairs.txt"
+cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
+while read -r fx p1 p2; do build "$fx" --p1="$p1" --p2="$p2"; done < "$USERDIR/saves/cov4_pairs.txt"
 echo "fixtures written to $HERE/fixtures/"
