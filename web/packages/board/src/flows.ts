@@ -23,7 +23,7 @@ import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
-import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
+import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
@@ -752,8 +752,10 @@ export function chargeTargets(ctx: EngineContext, state: Dict, unitId: string): 
 export function chargeMoveActions(state: Dict, unitId: string, dx: number, dy: number, only?: ModelFilter): Dict[] {
   const paths: Dict = {};
   for (const m of alive(state.units?.[unitId])) if (pick(only, unitId, m)) paths[String(m.id)] = [[Number(m.position.x), Number(m.position.y)], [Number(m.position.x) + dx, Number(m.position.y) + dy]];
+  // 11e (ChargeController ISS-049 _infer_11e_targets_from_moves): the targets the models end engaged with
+  const inferred = chargeTargetsFromMoves(state as never, unitId, paths);
   return [
-    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } },
+    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths, ...(inferred.length ? { target_unit_ids: inferred } : {}) } },
     { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId },
   ];
 }
@@ -850,7 +852,9 @@ export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): 
       m.position = { ...m.position, x: at.x, y: at.y };
     }
   }
-  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
+  // 11e: the move carries the targets its models end engaged with (_infer_11e_targets_from_moves, ISS-049)
+  const inferred = chargeTargetsFromMoves(state as never, unitId, paths);
+  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths, ...(inferred.length ? { target_unit_ids: inferred } : {}) } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
   return out;
 }
 

@@ -42,6 +42,7 @@ import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
+import { aiChargeMoveActions, compactChargeMoveActions } from './charge-fallback.ts';
 import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
 import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import type { LosLine } from './hotkeys.ts';
@@ -1425,12 +1426,34 @@ export class BoardUI {
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
   snapToContact(unitId: string): Verdict {
     const r = F.snapToContact(this.session.ctx, this.state, unitId);
-    if (!r.actions) {
+    const snap = r.actions ? r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
+    // the per-model snap can leave a formation the phase refuses as a whole (coherency, every target engaged, 11.04):
+    // then the AI's legal charge formation (AIDecisionMaker._compute_charge_move), when the phase takes it (G5)
+    if (!snap || !this.session.trial(snap).valid) {
+      // then a compact block around the target (web, for formations neither mover gets right: an attached CHARACTER, 11.04)
+      const refusal = (apply: Dict): string | null => {
+        const t = this.session.trial([apply]);
+        return t.valid ? null : String(t.reason ?? 'refused');
+      };
+      const ai = aiChargeMoveActions(this.session.ctx, this.state, unitId, (apply) => refusal(apply) === null);
+      let aiMove = ai ? ai.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
+      if (!aiMove || !this.session.trial(aiMove).valid) {
+        const cc = compactChargeMoveActions(this.session.ctx, this.state, unitId, refusal);
+        aiMove = cc ? cc.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
+      }
+      if (aiMove && this.session.trial(aiMove).valid) {
+        const v = this.runAll(aiMove);
+        this.chargeNote = v.valid ? `Snapped into a legal charge formation (${Object.keys((aiMove[0].payload?.per_model_paths ?? {}) as Dict).length} model(s))` : '';
+        this.render();
+        return v;
+      }
+    }
+    if (!snap) {
       this.chargeNote = 'No model can move toward the charge targets';
       this.render();
       return { valid: false, reason: this.chargeNote, failedAt: -1 };
     }
-    const v = this.runAll(r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE'));
+    const v = this.runAll(snap);
     this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
     this.render();
     return v;
