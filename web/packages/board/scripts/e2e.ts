@@ -2862,8 +2862,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(arrive >= 1, `reserves tray: ${arrive} unit(s) may arrive (R2 P2 MOVEMENT)`);
     check((await page.locator(`#reserves button[data-unit="${RU}"]`).getAttribute('data-reserve')) === 'strategic_reserves', `${RU} listed with its reserve type`);
     await page.locator(`#reserves button[data-unit="${RU}"]`).click();
-    check(await has('#reinforce #place-reserve'), 'arrive-from-reserves offered for the selected unit');
-    await page.locator('#reinforce #place-reserve').click();
+    // Deffkoptas have Deep Strike and are in Strategic Reserves: the DeepStrikePlacementDialog choice; this case arrives by Strategic Reserves rules
+    const dsChoice = await has('#reinforce #place-strategic-reserves');
+    check(dsChoice ? await has('#reinforce #place-deep-strike') : await has('#reinforce #place-reserve'), `arrive-from-reserves offered for the selected unit${dsChoice ? ' (Deep Strike / Strategic Reserves choice)' : ''}`);
+    await page.locator(dsChoice ? '#reinforce #place-strategic-reserves' : '#reinforce #place-reserve').click();
     const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
       page.evaluate(([bx, by]: [number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
