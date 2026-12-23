@@ -1070,8 +1070,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const rec = await page.evaluate(() => (window as any).__board.recorded(461));
     const dest = (rec.movements ?? rec.payload?.movements ?? {})[`${BC}:0`] as { x: number; y: number };
-    await clickUnit(GU);
-    check(await has('#fight-draft-start'), `g70 #461: ${GU}'s consolidation offers "Move models one by one"`);
+    // the bodyguard has no model left: the Blade Champion's model is clicked (it acts through its bodyguard)
+    await clickUnit(BC);
+    check(await has('#fight-draft-start'), `g70 #461: ${GU}'s consolidation (only its Blade Champion left) offers "Move models one by one"`);
     await page.locator('#fight-draft-start').click();
     const from = await page.evaluate((u: string) => ({ ...(window as any).__board.session.state.units[u].models[0].position }), BC);
     const toScr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y]);
