@@ -97,3 +97,14 @@ First runs, Orks vs Custodes (`--bundle replay-extra/g68_cvo_purge_the_foe_vs_pu
 - The AI seat bridges ShootingPhase's `reactive_stratagem_opportunity` signal to its driver (`ai-game/seat.ts`).
 - Open: the fight phase at g68 R3 seq 239 (P2's SELECT_FIGHTER accepted during P1's consolidation:
   P2's pile-in can never be answered), and the CONTINUE_SEQUENCE policy loop at a staged hit pause.
+- **Full game with no patches (2026-12-23, this branch after the epic-bell merge 66245c4cd):** R1's g83
+  (Lions of the Emperor Custodes P1 vs Orks, `--human 1 --active --use Unleash`) PASSES 12/12. Round 5,
+  986 results, 0 desyncs; the human page reloaded at R3, the host restarted at R4; ~280 clicks, 0
+  assisted. UNLEASH THE LIONS was offered on the Allarus Custodians and used through its button (seq
+  217, R2 Command; screenshot `codex-unleash-the-lions`).
+- Fixed in the runner: the engine's offer description picks between same-type buttons
+  (DISCARD_SECONDARY of a named card); codex offers match by action type with `_` as spaces.
+- Open:
+  - a desktop pile-in that moves two models by different amounts (g83 seq 485) is not one drag:
+    board gap (Z2);
+  - CONTINUE_SEQUENCE at a staged hit pause is a policy loop.

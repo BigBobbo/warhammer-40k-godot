@@ -301,7 +301,11 @@ const MOVE_BEGIN = new Set(['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BA
  * Perform the decision's first step through the board. Multi-action steps the board does in one gesture (a move:
  * BEGIN + STAGE_MODEL_MOVE… + CONFIRM_UNIT_MOVE is one drag) are taken together; everything else is one button.
  */
-export async function perform(page: Page, d: Decision, state: StateView): Promise<Performed> {
+/**
+ * `hint`: the engine's own description of the offer the AI's action matches (its button's label carries it), to
+ * tell same-type buttons apart (DISCARD_SECONDARY of one card or another, ...).
+ */
+export async function perform(page: Page, d: Decision, state: StateView, hint = ''): Promise<Performed> {
   const a = d.actions[0];
   if (!a) return { done: false, what: `no decision (${d.outcome})` };
   const type = String(a.type);
@@ -457,6 +461,13 @@ export async function perform(page: Page, d: Decision, state: StateView): Promis
     `#actions button[data-action-type="${type}"]`,
     `button[data-action-type="${type}"]`,
   ].filter(Boolean).join(', ');
+  // several buttons of the type: the one whose label carries the engine's description of the AI's offer
+  if (hint !== '' && (await page.locator(btn(unit)).count()) > 1) {
+    const loc = page.locator(btn(unit)).filter({ hasText: hint, visible: true }).first();
+    if (await loc.count()) {
+      if (await loc.click({ timeout: 2000 }).then(() => true, () => false)) return { done: true, what: `${type} "${hint}"` };
+    }
+  }
   if (await clickSel(page, btn(unit))) return { done: true, what: `${type}${unit ? ` ${unit}` : ''}` };
   if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
   return { done: false, what: type, gap: `button: no ${type} button${unit ? ` for ${unit}` : ''}` };

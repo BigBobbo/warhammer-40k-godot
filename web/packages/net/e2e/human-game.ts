@@ -37,7 +37,7 @@ import { Room, stateHashes } from '../src/index.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
 import { lockstepContext } from './ai-game/seat.ts';
-import { ShadowPolicy, perform } from './active-human.ts';
+import { ShadowPolicy, perform, tapUnit } from './active-human.ts';
 
 declare const process: { argv: string[]; env: { [k: string]: string | undefined }; stdout: { write(s: string): void }; exitCode: number; exit(n: number): never };
 
@@ -360,7 +360,27 @@ try {
       if (a0 && tries < 2 && act.repeat < 3) {
         act.tries.set(key, tries + 1);
         const rej0 = Number(await attr(H, 'data-rejections'));
-        const r = await perform(pages[H], d, room.state as unknown as Dict).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
+        // the engine's offer the AI's action is (same type and fields): its description tells same-type buttons apart
+        const hint = (() => {
+          const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => Array<{ [k: string]: unknown }> } | undefined;
+          try {
+            const offers = h?.availableActions?.(room.ctx, structuredClone(room.state)) ?? [];
+            const same = offers.find((o) => o.type === a0.type && Object.entries(a0).every(([k, v]) => k.startsWith('_') || k === 'player' || !(k in o) || JSON.stringify(o[k]) === JSON.stringify(v)));
+            return String(same?.description ?? '');
+          } catch {
+            return '';
+          }
+        })();
+        // a codex prompt the policy takes: shown (screenshot) before the click
+        for (const n of CODEX_PROMPTS) {
+          if (codexSeen.has(n) || !new RegExp(n, 'i').test(`${String(a0.type).replace(/_/g, ' ')} ${hint}`)) continue;
+          codexSeen.set(n, `seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}: ${String(a0.type)} ${hint}`);
+          // a unit's own offer shows once the unit is selected (a tap on its token, as the player does)
+          const u = String(a0.actor_unit_id ?? a0.unit_id ?? '');
+          if (u !== '') await tapUnit(pages[H], u).catch(() => false);
+          await shot(`codex-${n.toLowerCase().replace(/[^a-z]+/g, '-')}`, [H]);
+        }
+        const r = await perform(pages[H], d, room.state as unknown as Dict, hint).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
         // a board gap only when the engine offers the AI's action to the human now (else the policy's step is stale
         // for this state — e.g. END_FIGHT while the human's phase-end stratagem window is open — and is played passively)
         const offered = (() => {
@@ -394,7 +414,7 @@ try {
             }
             stats.trace.push(`#${seq0} active ${r.what}`);
             if (stats.trace.length > 40) stats.trace.shift();
-            for (const n of CODEX_PROMPTS) if (new RegExp(n, 'i').test(`${String(a0.type)} ${JSON.stringify(a0)}`) && !codexUsed.has(n)) codexUsed.set(n, `seq ${seq0}: active ${r.what}`);
+            for (const n of CODEX_PROMPTS) if (new RegExp(n, 'i').test(`${String(a0.type).replace(/_/g, ' ')} ${hint}`) && !codexUsed.has(n)) codexUsed.set(n, `seq ${seq0}: active ${r.what}`);
             continue;
           }
           act.noEffect += 1;
