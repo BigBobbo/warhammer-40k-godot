@@ -1,0 +1,27 @@
+:root { font-family: system-ui, sans-serif; color: #1d1d1d; background: #ece8dc; }
+body { margin: 0; }
+#app { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; padding: 12px; height: 100vh; box-sizing: border-box; }
+#board-wrap { min-height: 0; display: flex; align-items: center; justify-content: center; background: #2b2a26; border-radius: 8px; padding: 8px; }
+#board { width: 100%; height: 100%; max-height: calc(100vh - 40px); touch-action: manipulation; }
+#board .model { cursor: pointer; }
+#hud { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+#phase-bar { background: #1d1d1d; color: #fff; border-radius: 8px; padding: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+#phase-bar .phase { font-weight: 700; font-size: 1.15rem; letter-spacing: .04em; }
+#phase-bar .cp { flex-basis: 100%; font-size: .85rem; opacity: .85; }
+#phase-bar .err { background: #b3261e; border-radius: 4px; padding: 2px 6px; font-size: .8rem; }
+section { background: #fff; border-radius: 8px; padding: 10px; }
+section h3 { margin: 0 0 6px; font-size: .95rem; }
+#actions ol { margin: 0; padding-left: 1.2em; max-height: 40vh; overflow: auto; }
+#actions button { font: inherit; font-size: .85rem; padding: 6px 8px; margin: 2px 0; min-height: 36px; text-align: left; width: 100%; border-radius: 6px; border: 1px solid #aaa; background: #f6f4ee; }
+.flag { display: inline-block; background: #efe6ff; border-radius: 4px; padding: 1px 5px; margin: 2px; font-size: .75rem; }
+.muted { color: #777; }
+.ok { color: #1f7a1f; } .bad { color: #b3261e; }
+#boot-error { position: fixed; inset: 0; background: #fff; color: #b3261e; padding: 20px; white-space: pre-wrap; }
+/* phone: board on top, HUD below */
+@media (max-width: 760px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; padding: 8px; }
+  #board { max-height: 70vh; }
+  #actions ol { max-height: none; }
+}
+/* __game.prepareScreenshot(): nothing animates, no caret */
+.game-test-screenshot *, .game-test-screenshot *::before, .game-test-screenshot *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }

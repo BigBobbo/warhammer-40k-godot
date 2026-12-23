@@ -36,7 +36,7 @@ export function roundtripSample(goldenFiles: Array<{ id: string }>, versionOf: (
 
 /** TS load -> TS save of one fixture. Returns the saved text (compressed when >= 50 KB, as Godot) and the sha256 of its JSON. */
 export function tsResave(id: string): { text: string; jsonSha256: string } {
-  const r = loadSave(readFileSync(new URL(id, REPO_40K)), { codec: nodeGzipCodec });
+  const r = loadSave(readFileSync(new URL(id, REPO_40K)), { codec: nodeGzipCodec, godotTypes: true });
   if (!r.ok) throw new Error(`${id}: ${r.error}`);
   const json = serializeGameState(r.state, { timestamp: ROUNDTRIP_TIMESTAMP, compression: false });
   const text = serializeGameState(r.state, { timestamp: ROUNDTRIP_TIMESTAMP, codec: nodeGzipCodec });

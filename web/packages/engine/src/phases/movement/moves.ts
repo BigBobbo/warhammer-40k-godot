@@ -67,6 +67,8 @@ import { activeMoves, eraseMove, getMove, hasMove, ml, mlGet, putMove, setMl } f
 import type { Dict } from './local.ts';
 import { checkFireOverwatchOpportunity, checkKrumpAndRunOpportunity, checkScatterOpportunity } from './reactive.ts';
 import { effectiveLeadership } from './leadership.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
+import { owned } from '../../core/diff.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const valid = (): { valid: true; errors: string[] } => ({ valid: true, errors: [] });
@@ -134,7 +136,7 @@ export function validateBeginNormalMove(m: MCtx, action: Action): Dict {
   if (unitIsAircraft(m.state, unitId)) return invalid('AIRCRAFT can only make ingress moves');
   if (truthy(unit.flags?.moved ?? false)) return invalid('Unit has already moved this phase');
   if (Object.prototype.hasOwnProperty.call(ml(m.state)._normal_moves_this_phase ?? {}, unitId)) {
-    logPhase(m, `Normal move denied for ${unitId}: already made a Normal move this phase`);
+    logPhase(m, () => `Normal move denied for ${unitId}: already made a Normal move this phase`);
     return invalid('Unit has already made a Normal move this phase');
   }
   if (truthy(unit.flags?.cannot_move ?? false)) return invalid('Unit cannot move (disembarked from transport that moved)');
@@ -251,7 +253,7 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   const dest = (payload.dest ?? []) as unknown[];
   if (unitId === '' || modelId === '' || !Array.isArray(dest) || dest.length !== 2) return invalid('Missing required fields');
   if (!hasMove(m.state, unitId)) {
-    logPhase(m, `ERROR: No active move for unit ${unitId}. Active moves: ${JSON.stringify(Object.keys(activeMoves(m.state)))}`);
+    logPhase(m, () => `ERROR: No active move for unit ${unitId}. Active moves: ${JSON.stringify(Object.keys(activeMoves(m.state)))}`);
     return invalid('No active move for unit');
   }
   const moveData = activeMoves(m.state)[unitId] as Dict;
@@ -265,7 +267,7 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   const original = op !== undefined ? toV(op) : current;
   const gate = checkDenseTerrainGate(m.ctx, m.state, unitId, moveData, current, destV, model);
   if (!gate.valid) {
-    logPhase(m, `  FAILED: ${JSON.stringify(gate.errors)}`);
+    logPhase(m, () => `  FAILED: ${JSON.stringify(gate.errors)}`);
     return gate;
   }
   let total = distanceInches(original, destV);
@@ -274,7 +276,7 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   let cap = Number(moveData.move_cap_inches ?? 0);
   if (truthy(moveData.pivot_cost_applied ?? false)) cap -= Number(moveData.pivot_value ?? 0.0);
   if (total > cap + MOVEMENT_CAP_EPSILON) {
-    logPhase(m, `  FAILED: Distance ${total.toFixed(1)}" exceeds cap ${cap.toFixed(1)}"`);
+    logPhase(m, () => `  FAILED: Distance ${total.toFixed(1)}" exceeds cap ${cap.toFixed(1)}"`);
     return invalid(`Model ${modelId} would exceed movement cap: ${total.toFixed(1)}" > ${cap.toFixed(1)}"`);
   }
   return validateDestination(m, unitId, owner, modelId, moveData, current, destV, model, true) ?? valid();
@@ -469,9 +471,9 @@ export function openSelectedToMoveWindows(m: MCtx, action: Action, moveType: str
   const active = currentPlayer(m.state);
   const entries = [{ player: active, window_id: 'unit_selected_to_move', ctx: { phase: 'movement', unit_id: unitId, move_type: moveType } }];
   if (moveType === 'fall_back') entries.push({ player: active === 1 ? 2 : 1, window_id: 'enemy_selected_to_fall_back', ctx: { phase: 'movement', enemy_unit_id: unitId } as Dict as never });
-  const resumeCtx = { phase: 'movement', unit_id: unitId, move_type: moveType, action: structuredClone(action) };
+  const resumeCtx = { phase: 'movement', unit_id: unitId, move_type: moveType, action: cloneStructured(action) };
   if (openStratagemWindows(m.w, entries, '_resume_after_selected_to_move', resumeCtx)) {
-    logPhase(m, `Waiting for Player ${getPendingStratagemWindowDecider(m.state)}'s stratagem decision: ${unitId} selected to make a ${moveType} move`);
+    logPhase(m, () => `Waiting for Player ${getPendingStratagemWindowDecider(m.state)}'s stratagem decision: ${unitId} selected to make a ${moveType} move`);
     return true;
   }
   return false;
@@ -494,13 +496,13 @@ export function processBeginNormalMoveAfterWindows(m: MCtx, action: Action): Pro
     tookToSkies = true;
     const flyMod = takeToSkiesModifier(unit);
     moveInches = Math.max(0.0, moveInches + flyMod);
-    logPhase(m, `[11e] ${unitId} takes to the skies: cap ${moveInches}" (${flyMod >= 0 ? '+' : ''}${flyMod.toFixed(1)}"), may move through models and terrain`);
+    logPhase(m, () => `[11e] ${unitId} takes to the skies: cap ${moveInches}" (${flyMod >= 0 ? '+' : ''}${flyMod.toFixed(1)}"), may move through models and terrain`);
   }
   const shwMobile = truthy(payload.shw_mobile_gamble ?? false) && isSuperHeavyWalker(unit);
   const pivot = pivotValueForUnit(unit);
   putMove(m.tx, unitId, newMoveData('NORMAL', { took_to_skies: tookToSkies, shw_mobile: shwMobile }, moveInches, pivot));
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_begun', data: { unit_id: unitId, mode: 'NORMAL' } });
-  logPhase(m, `Beginning normal move for ${gdStr(unit.meta?.name ?? unitId)} (M: ${Math.trunc(moveInches)}")`);
+  logPhase(m, () => `Beginning normal move for ${gdStr(unit.meta?.name ?? unitId)} (M: ${Math.trunc(moveInches)}")`);
   const changes: Change[] = [
     { op: 'set', path: `units.${unitId}.flags.move_cap_inches`, value: moveInches },
     { op: 'set', path: `units.${unitId}.flags.movement_active`, value: true },
@@ -526,7 +528,7 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
     tookToSkies = true;
     const flyMod = takeToSkiesModifier(unit);
     moveInches = Math.max(0.0, moveInches + flyMod);
-    logPhase(m, `[11e] ${unitId} takes to the skies: cap ${moveInches}" (${flyMod >= 0 ? '+' : ''}${flyMod.toFixed(1)}"), may move through models and terrain`);
+    logPhase(m, () => `[11e] ${unitId} takes to the skies: cap ${moveInches}" (${flyMod >= 0 ? '+' : ''}${flyMod.toFixed(1)}"), may move through models and terrain`);
   }
   const shwMobile = truthy(payload.shw_mobile_gamble ?? false) && isSuperHeavyWalker(unit);
   const pivot = pivotValueForUnit(unit);
@@ -534,7 +536,7 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
   // "battle_shocked": unit.status_effects.battle_shocked (Godot reads status_effects, a Dictionary .get on it)
   const se = unit.status_effects;
   md.battle_shocked = se !== null && typeof se === 'object' && !Array.isArray(se) ? (se.battle_shocked ?? false) : false;
-  logPhase(m, `Beginning fall back for ${gdStr(unit.meta?.name ?? unitId)} (M: ${Math.trunc(moveInches)}")`);
+  logPhase(m, () => `Beginning fall back for ${gdStr(unit.meta?.name ?? unitId)} (M: ${Math.trunc(moveInches)}")`);
   const hazardChanges: Change[] = [];
   const env = moveEnv(m);
   const tmpl = getMoveType('fall_back')!;
@@ -542,12 +544,12 @@ export function processBeginFallBackAfterWindows(m: MCtx, action: Action): Proce
   let mode = gdStr(payload.fall_back_mode ?? sel.mode);
   if (!sel.available.includes(mode)) mode = gdStr(sel.mode);
   md.fall_back_mode = mode;
-  logPhase(m, `[11e] Fall-back mode for ${unitId}: ${mode} (available: [${sel.available.map((x) => `"${x}"`).join(', ')}])`);
+  logPhase(m, () => `[11e] Fall-back mode for ${unitId}: ${mode} (available: [${sel.available.map((x) => `"${x}"`).join(', ')}])`);
   if (mode === 'desperate_escape') {
     const fbCtx = tmpl.beforeMoving(env, unitId, m.state, m.ctx.seeds.make(), { mode });
     md.desperate_escape_ctx = fbCtx;
     const hz = (fbCtx.hazard ?? {}) as Dict;
-    logPhase(m, `[11e] Desperate escape hazard rolls for ${unitId}: ${JSON.stringify(hz.rolls ?? [])} (${Math.trunc(Number(hz.failures ?? 0))} failure(s))`);
+    logPhase(m, () => `[11e] Desperate escape hazard rolls for ${unitId}: ${JSON.stringify(hz.rolls ?? [])} (${Math.trunc(Number(hz.failures ?? 0))} failure(s))`);
     const henv = { ctx: m.ctx, state: m.state };
     if (m.ctx.codex.any('where_dya_fink_forces_desperate_escape', henv, unitId, m.state)) {
       md.fall_back_mode_forced_by = "WHERE D'YA FINK YOU'RE GOING?";
@@ -593,7 +595,7 @@ export function processSetModelDest(m: MCtx, action: Action): ProcessResult {
   if (md.mode === 'FALL_BACK') crosses = pathCrossesEnemy(m.ctx, m.state, current, destV, unitId);
   md.model_moves.push({ model_id: modelId, from: posDict(current), dest: posDict(destV), crosses_enemy: crosses });
   putMove(m.tx, unitId, md);
-  return result(true, [{ op: 'set', path: `units.${unitId}.models.${getModelIndex(m.state, unitId, modelId)}.position`, value: posDict(destV) }]);
+  return result(true, [{ op: 'set', path: `units.${unitId}.models.${getModelIndex(m.state, unitId, modelId)}.position`, value: owned(posDict(destV)) }]);
 }
 
 /** MovementPhase._process_stage_model_move (T-082 path-summed distance). */
@@ -604,7 +606,7 @@ export function processStageModelMove(m: MCtx, action: Action): ProcessResult {
   const dest = payload.dest as unknown[];
   const rotation = Object.prototype.hasOwnProperty.call(payload, 'rotation') ? payload.rotation : 0.0;
   const destV = vec(Number(dest[0]), Number(dest[1]));
-  m.ctx.logger.info(`[MovementPhase] Processing STAGE_MODEL_MOVE for model ${modelId} to (${destV.x}, ${destV.y})`);
+  m.ctx.logger.info(() => `[MovementPhase] Processing STAGE_MODEL_MOVE for model ${modelId} to (${destV.x}, ${destV.y})`);
   const md = getMove(m.state, unitId);
   const { model, owner } = stageModelOwner(m.state, unitId, modelId, gdStr(payload.model_source_unit_id ?? ''));
   const key = `${owner}:${modelId}`;
@@ -627,14 +629,14 @@ export function processStageModelMove(m: MCtx, action: Action): ProcessResult {
   let cap = Number(md.move_cap_inches ?? 0);
   if (truthy(md.pivot_cost_applied ?? false)) cap -= Number(md.pivot_value ?? 0.0);
   putMove(m.tx, unitId, md);
-  m.ctx.logger.info(`  - Distance this segment: ${distIn}"`);
-  m.ctx.logger.info(`  - Total distance from origin: ${total}"`);
-  m.ctx.logger.info(`  - Remaining for this model: ${cap - total}"`);
+  m.ctx.logger.info(() => `  - Distance this segment: ${distIn}"`);
+  m.ctx.logger.info(() => `  - Total distance from origin: ${total}"`);
+  m.ctx.logger.info(() => `  - Remaining for this model: ${cap - total}"`);
   return result(true, [], '', {
     staged: true,
     model_distance: total,
     model_remaining: cap - total,
-    model_distances: structuredClone(md.model_distances),
+    model_distances: cloneStructured(md.model_distances),
     pivot_cost_applied: md.pivot_cost_applied ?? false,
     pivot_value: md.pivot_value ?? 0.0,
   });
@@ -646,7 +648,7 @@ export function processBeginModelDrag(m: MCtx, action: Action): ProcessResult {
   const payload = (action.payload ?? {}) as Dict;
   const modelId = gdStr(payload.model_id ?? '');
   const owner = beginModelDragOwner(m.state, unitId, modelId, gdStr(payload.model_source_unit_id ?? ''));
-  logPhase(m, `BEGIN_MODEL_DRAG: ${unitId} picks up ${modelId} (${owner})`);
+  logPhase(m, () => `BEGIN_MODEL_DRAG: ${unitId} picks up ${modelId} (${owner})`);
   m.tx.emit({ type: 'phase_signal', name: 'model_drag_requested', data: { unit_id: unitId, model_id: modelId, owner_unit_id: owner } });
   return result(true, [], '', { model_id: modelId, model_source_unit_id: owner });
 }
@@ -723,7 +725,7 @@ export function processUndoLastModelMove(m: MCtx, action: Action): ProcessResult
   const lastMove = md.model_moves.pop() as Dict;
   putMove(m.tx, unitId, md);
   const from = lastMove.from;
-  return result(true, [{ op: 'set', path: `units.${unitId}.models.${getModelIndex(m.state, unitId, gdStr(lastMove.model_id))}.position`, value: from ? posDict(toV(from)) : null }]);
+  return result(true, [{ op: 'set', path: `units.${unitId}.models.${getModelIndex(m.state, unitId, gdStr(lastMove.model_id))}.position`, value: owned(from ? posDict(toV(from)) : null) }]);
 }
 
 /** MovementPhase._process_reset_unit_move. */
@@ -737,7 +739,7 @@ export function processResetUnitMove(m: MCtx, action: Action): ProcessResult {
     if (op && !(Number(op.x) === 0 && Number(op.y) === 0)) {
       const [src, mid] = splitKey(k, unitId);
       const idx = getModelIndex(m.state, src, mid);
-      if (idx >= 0) changes.push({ op: 'set', path: `units.${src}.models.${idx}.position`, value: { x: op.x, y: op.y } });
+      if (idx >= 0) changes.push({ op: 'set', path: `units.${src}.models.${idx}.position`, value: owned({ x: op.x, y: op.y }) });
     }
   }
   const orot = md.original_rotations ?? {};
@@ -765,7 +767,7 @@ export function processResetUnitMove(m: MCtx, action: Action): ProcessResult {
         }
       }
     }
-    if (idx >= 0) changes.push({ op: 'set', path: `units.${owner}.models.${idx}.position`, value: from ? posDict(toV(from)) : null });
+    if (idx >= 0) changes.push({ op: 'set', path: `units.${owner}.models.${idx}.position`, value: owned(from ? posDict(toV(from)) : null) });
   }
   changes.push({ op: 'remove', path: `units.${unitId}.flags.movement_active` });
   changes.push({ op: 'remove', path: `units.${unitId}.flags.move_cap_inches` });
@@ -800,7 +802,7 @@ function buildFinalOccupancy(state: State, pending: readonly Change[]): Map<stri
       const path = `units.${uid}.models.${i}.position`;
       const posVal = pendingPos.has(path) ? pendingPos.get(path) : mo.position;
       if (posVal === null || posVal === undefined) continue;
-      occ.set(`${uid}:${mid}`, { ...structuredClone(mo), position: posVal });
+      occ.set(`${uid}:${mid}`, { ...cloneStructured(mo), position: posVal });
     }
   }
   return occ;
@@ -823,7 +825,7 @@ function moveAttachedCharacters(m: MCtx, bodyguardId: string, attachedIds: reado
     }
   }
   if (delta === null) {
-    m.ctx.logger.info(`[MovementPhase] WARNING: Could not determine move delta for attached characters of ${bodyguardId}`);
+    m.ctx.logger.info(() => `[MovementPhase] WARNING: Could not determine move delta for attached characters of ${bodyguardId}`);
     return changes;
   }
   const occ = buildFinalOccupancy(m.state, pending);
@@ -843,8 +845,8 @@ function moveAttachedCharacters(m: MCtx, bodyguardId: string, attachedIds: reado
       const others = [...occ.entries()].filter(([k]) => k !== key).map(([, v]) => geomModel(v));
       const found = toPx(nearestFreeSpot(geomModel(mo), toIn(ideal), others));
       const newPos = found.x === ideal.x && found.y === ideal.y ? ideal : found;
-      occ.set(key, { ...structuredClone(mo), position: posDict(newPos) });
-      changes.push({ op: 'set', path: `units.${cid}.models.${i}.position`, value: posDict(newPos) });
+      occ.set(key, { ...cloneStructured(mo), position: posDict(newPos) });
+      changes.push({ op: 'set', path: `units.${cid}.models.${i}.position`, value: owned(posDict(newPos)) });
     }
     changes.push({ op: 'set', path: `units.${cid}.flags.moved`, value: true });
   }
@@ -857,7 +859,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
   const md = getMove(m.state, unitId);
   const changes: Change[] = [];
   const additionalDice: Dict[] = [];
-  m.ctx.logger.info(`[MovementPhase] Confirming unit move with ${(md.staged_moves ?? []).length} staged moves`);
+  m.ctx.logger.info(() => `[MovementPhase] Confirming unit move with ${(md.staged_moves ?? []).length} staged moves`);
   const confirmUnit = getUnit(m.state, unitId);
   const attachedForLookup = (confirmUnit.attachment_data?.attached_characters ?? []) as unknown[];
   for (const sm of (md.staged_moves ?? []) as Dict[]) {
@@ -886,7 +888,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
         }
       }
     }
-    changes.push({ op: 'set', path: `units.${owner}.models.${idx}.position`, value: { x: sm.dest.x, y: sm.dest.y } });
+    changes.push({ op: 'set', path: `units.${owner}.models.${idx}.position`, value: owned({ x: sm.dest.x, y: sm.dest.y }) });
     changes.push({ op: 'set', path: `units.${owner}.models.${idx}.rotation`, value: Object.prototype.hasOwnProperty.call(sm, 'rotation') ? sm.rotation : 0.0 });
   }
   let maxMoved = 0.0;
@@ -920,7 +922,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
         const p = toV(b.position);
         const np = vec(p.x + delta.x, p.y + delta.y);
         const bi = getModelIndex(m.state, unitId, bmid);
-        if (bi >= 0) changes.push({ op: 'set', path: `units.${unitId}.models.${bi}.position`, value: posDict(np) });
+        if (bi >= 0) changes.push({ op: 'set', path: `units.${unitId}.models.${bi}.position`, value: owned(posDict(np)) });
       }
     }
   }
@@ -934,7 +936,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
     const nm = mlGet(m.state, '_normal_moves_this_phase');
     nm[unitId] = true;
     setMl(m.tx, '_normal_moves_this_phase', nm);
-    logPhase(m, `P2-72: Marked ${unitId} as having made a Normal move this phase`);
+    logPhase(m, () => `P2-72: Marked ${unitId} as having made a Normal move this phase`);
   }
   const mtMap: Dict = { NORMAL: 'normal', ADVANCE: 'advance', FALL_BACK: 'fall_back' };
   if (Object.prototype.hasOwnProperty.call(mtMap, md.mode)) {
@@ -945,16 +947,16 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
     const keep = m.ctx.codex.any('move_keeps_action_eligibility', henv, u);
     if (['ADVANCE', 'FALL_BACK'].includes(md.mode) && (truthy(u.flags?.ork11e_mind_on_mission ?? false) || keep)) {
       fx = fx.filter((c) => !gdStr(c.path ?? '').endsWith('.cannot_start_action'));
-      logPhase(m, `[11e] codex rider — ${unitId}'s ${md.mode} move leaves it eligible to start an action`);
+      logPhase(m, () => `[11e] codex rider — ${unitId}'s ${md.mode} move leaves it eligible to start an action`);
     }
     changes.push(...fx);
-    logPhase(m, `[11e] Applied ${mtMap[md.mode]} template AFTER effects for ${unitId} (${fx.length} ops)`);
+    logPhase(m, () => `[11e] Applied ${mtMap[md.mode]} template AFTER effects for ${unitId} (${fx.length} ops)`);
     if (md.mode === 'FALL_BACK' && gdStr(md.fall_back_mode ?? '') === 'desperate_escape') {
       const shocked = truthy(getUnit(m.state, unitId).flags?.battle_shocked ?? false);
       if (!shocked) {
         const r = forceBattleShockTest(m.ctx, m.state, m.tx, unitId, effectiveLeadership(m.ctx, m.state, unitId), rangeRng(m.ctx.seeds.make()), 0, 'Desperate Escape');
         changes.push(...((r.diffs ?? []) as Change[]));
-        logPhase(m, `[11e 09.07] Desperate escape battle-shock roll for ${unitId}: ${JSON.stringify(r.dice ?? [])} = ${Math.trunc(Number(r.total ?? 0))} vs Ld ${Math.trunc(Number(r.leadership ?? 0))} — ${r.passed ?? true ? 'passed' : 'battle-shocked'}`);
+        logPhase(m, () => `[11e 09.07] Desperate escape battle-shock roll for ${unitId}: ${JSON.stringify(r.dice ?? [])} = ${Math.trunc(Number(r.total ?? 0))} vs Ld ${Math.trunc(Number(r.leadership ?? 0))} — ${r.passed ?? true ? 'passed' : 'battle-shocked'}`);
       }
       changes.push({ op: 'set', path: `units.${unitId}.flags.pending_battleshock_roll`, value: false });
     }
@@ -967,9 +969,9 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
     if (roll === 1) {
       changes.push({ op: 'set', path: `units.${unitId}.flags.battle_shocked`, value: true });
       appendDice(m, { unit_id: unitId, unit_name: name, type: 'Super-Heavy Walker MOBILE gamble', rolls: [roll], result: 'battle-shocked' });
-      logPhase(m, `[11e 24.35] ${name} gambled MOBILE — rolled 1 → battle-shocked`);
+      logPhase(m, () => `[11e 24.35] ${name} gambled MOBILE — rolled 1 → battle-shocked`);
     } else {
-      logPhase(m, `[11e 24.35] ${name} gambled MOBILE — rolled ${roll} → safe`);
+      logPhase(m, () => `[11e 24.35] ${name} gambled MOBILE — rolled ${roll} → safe`);
     }
   }
   if (md.mode === 'ADVANCE') {
@@ -1002,7 +1004,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
   }
   const unit = getUnit(m.state, unitId);
   const unitName = gdStr(unit.meta?.name ?? unitId);
-  logPhase(m, `Confirmed ${gdStr(md.mode).toLowerCase()} move for ${unitName}`);
+  logPhase(m, () => `Confirmed ${gdStr(md.mode).toLowerCase()} move for ${unitName}`);
   md.completed = true;
   putMove(m.tx, unitId, md);
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_confirmed', data: { unit_id: unitId, mode: md.mode, models_moved: md.model_moves.length } });
@@ -1013,7 +1015,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
   if (md.mode === 'ADVANCE' && m.ctx.codex.any('shokk_boosta_active', henv, unitId)) {
     const sb = m.ctx.codex.concat('on_advance_move_ended', henv, unitId) as Change[];
     changes.push(...sb);
-    logPhase(m, `Shokk-boosta: ${unitName} ended its boosted advance — hazard rolls made (${sb.length} diff(s))`);
+    logPhase(m, () => `Shokk-boosta: ${unitName} ended its boosted advance — hazard rolls made (${sb.length} diff(s))`);
   }
   if (md.mode === 'NORMAL' || md.mode === 'ADVANCE') {
     const windowId = md.mode === 'NORMAL' ? 'unit_ended_normal_move' : 'unit_ended_advance_move';
@@ -1022,7 +1024,7 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
     const opened = openStratagemWindow(m.w, currentPlayer(m.state), windowId, wctx, '_resume_after_unit_ended_normal_move');
     restoreMovePositions(staged);
     if (opened) {
-      logPhase(m, `Waiting for Player ${currentPlayer(m.state)}'s ${windowId} stratagem decision for ${unitId}`);
+      logPhase(m, () => `Waiting for Player ${currentPlayer(m.state)}'s ${windowId} stratagem decision for ${unitId}`);
       return result(true, changes, '', { dice: additionalDice });
     }
   }
@@ -1080,7 +1082,7 @@ export function stageMovePositions(state: State, changes: readonly Change[]): St
       seen.add(key);
       saved.push({ model: models[idx], field: parts[4], had: Object.prototype.hasOwnProperty.call(models[idx], parts[4]), value: models[idx][parts[4]] });
     }
-    models[idx][parts[4]] = structuredClone((c as Dict).value);
+    models[idx][parts[4]] = cloneStructured((c as Dict).value);
   }
   return saved;
 }
@@ -1098,7 +1100,7 @@ export function restoreMovePositions(saved: readonly StagedWrite[]): void {
  * enemy_ended_move window, then the unit's own post-move abilities.
  */
 export function postMovePrompts(m: MCtx, unitId: string, md: Dict, changes: Change[], additionalDice: Dict[]): ProcessResult {
-  setMl(m.tx, '_ork11e_pending_move_changes', structuredClone(changes) as unknown[]);
+  setMl(m.tx, '_ork11e_pending_move_changes', cloneStructured(changes) as unknown[]);
   checkFireOverwatchOpportunity(m, unitId, 'move end');
   if (md.mode === 'FALL_BACK' && checkKrumpAndRunOpportunity(m, unitId, changes)) return result(true, changes, '', { dice: additionalDice });
   if (checkScatterOpportunity(m, unitId, changes)) return result(true, changes, '', { dice: additionalDice });
@@ -1121,7 +1123,7 @@ export function tryEnemyEndedMoveWindow(m: MCtx, continueActiveAbilities: boolea
   const l = ml(m.state);
   if (Object.keys(l._ork11e_eem_pending ?? {}).length === 0) return false;
   if (l._awaiting_fire_overwatch || l._awaiting_overwatch_decision || l._awaiting_krump_and_run || l._awaiting_scatter || l._krump_and_run_unit_id !== '' || l._scatter_unit_id !== '' || hasPendingStratagemWindow(m.state) || windowBase(m.state)._window_followup_pending) return false;
-  const pending = structuredClone(l._ork11e_eem_pending) as Dict;
+  const pending = cloneStructured(l._ork11e_eem_pending) as Dict;
   setMl(m.tx, '_ork11e_eem_pending', {});
   const triggerId = gdStr(pending.unit_id ?? '');
   const trigger = getUnit(m.state, triggerId);
@@ -1132,14 +1134,14 @@ export function tryEnemyEndedMoveWindow(m: MCtx, continueActiveAbilities: boolea
     enemy_unit_id: triggerId,
     move_type: gdStr(pending.move_type ?? ''),
     continue_active_abilities: continueActiveAbilities,
-    engagement_at_phase_start: structuredClone(l._engagement_at_phase_start ?? {}),
+    engagement_at_phase_start: cloneStructured(l._engagement_at_phase_start ?? {}),
   };
   const staged = stageMovePositions(m.state, (l._ork11e_pending_move_changes ?? []) as Change[]);
   setMl(m.tx, '_ork11e_pending_move_changes', []);
   const opened = openStratagemWindow(m.w, defender, 'enemy_ended_move', wctx, '_resume_after_enemy_ended_move');
   restoreMovePositions(staged);
   if (opened) {
-    logPhase(m, `Waiting for Player ${defender}'s enemy_ended_move stratagem decision (${triggerId} ended a ${gdStr(pending.move_type ?? '')} move)`);
+    logPhase(m, () => `Waiting for Player ${defender}'s enemy_ended_move stratagem decision (${triggerId} ended a ${gdStr(pending.move_type ?? '')} move)`);
     return true;
   }
   return false;
@@ -1233,7 +1235,7 @@ export function remainStationaryChanges(m: MCtx, unitId: string, unit: Dict): Ch
   for (const c of (unit.attachment_data?.attached_characters ?? []) as unknown[]) {
     changes.push({ op: 'set', path: `units.${gdStr(c)}.flags.moved`, value: true });
     changes.push({ op: 'set', path: `units.${gdStr(c)}.flags.remained_stationary`, value: !disembarked });
-    m.ctx.logger.info(`[MovementPhase] Propagated remain stationary flags to attached character ${gdStr(c)}`);
+    m.ctx.logger.info(() => `[MovementPhase] Propagated remain stationary flags to attached character ${gdStr(c)}`);
   }
   return changes;
 }
@@ -1243,7 +1245,7 @@ export function processRemainStationary(m: MCtx, action: Action): ProcessResult 
   const unitId = gdStr(action.actor_unit_id ?? '');
   const unit = getUnit(m.state, unitId);
   const changes = remainStationaryChanges(m, unitId, unit);
-  logPhase(m, truthy(unit.disembarked_this_phase ?? false) ? `${gdStr(unit.meta?.name ?? unitId)} remained stationary (disembarked this phase — no Heavy bonus)` : `${gdStr(unit.meta?.name ?? unitId)} remained stationary`);
+  logPhase(m, () => (truthy(unit.disembarked_this_phase ?? false) ? `${gdStr(unit.meta?.name ?? unitId)} remained stationary (disembarked this phase — no Heavy bonus)` : `${gdStr(unit.meta?.name ?? unitId)} remained stationary`));
   if (hasMove(m.state, unitId)) {
     const md = getMove(m.state, unitId);
     md.completed = true;
@@ -1279,7 +1281,7 @@ export function processLockMovementMode(m: MCtx, action: Action): ProcessResult 
     md.mode_locked = true;
     if (mode !== '') md.mode = mode;
     putMove(m.tx, unitId, md);
-    logPhase(m, `Locked movement mode for ${gdStr(getUnit(m.state, unitId).meta?.name ?? unitId)}: ${gdStr(md.mode)}`);
+    logPhase(m, () => `Locked movement mode for ${gdStr(getUnit(m.state, unitId).meta?.name ?? unitId)}: ${gdStr(md.mode)}`);
   }
   return result(true, []);
 }
@@ -1294,7 +1296,7 @@ export function processSetAdvanceBonus(m: MCtx, action: Action): ProcessResult {
     const unit = getUnit(m.state, unitId);
     md.move_cap_inches = unitMovement(m, unit) + Number(bonus);
     putMove(m.tx, unitId, md);
-    logPhase(m, `Set advance bonus for ${gdStr(unit.meta?.name ?? unitId)}: +${Math.trunc(Number(bonus))}" (total: ${Math.trunc(Number(md.move_cap_inches))}")`);
+    logPhase(m, () => `Set advance bonus for ${gdStr(unit.meta?.name ?? unitId)}: +${Math.trunc(Number(bonus))}" (total: ${Math.trunc(Number(md.move_cap_inches))}")`);
   }
   return result(true, []);
 }
@@ -1309,7 +1311,7 @@ export function processSetTakeToSkies(m: MCtx, action: Action): ProcessResult {
   md.took_to_skies = enabled;
   md.move_cap_inches = newCap;
   putMove(m.tx, unitId, md);
-  logPhase(m, enabled ? `[11e] ${unitId} takes to the skies (mid-move toggle): cap ${newCap.toFixed(1)}"` : `[11e] ${unitId} will not take to the skies: cap back to ${newCap.toFixed(1)}"`);
+  logPhase(m, () => (enabled ? `[11e] ${unitId} takes to the skies (mid-move toggle): cap ${newCap.toFixed(1)}"` : `[11e] ${unitId} will not take to the skies: cap back to ${newCap.toFixed(1)}"`));
   return result(true, [{ op: 'set', path: `units.${unitId}.flags.move_cap_inches`, value: newCap }]);
 }
 
@@ -1321,7 +1323,7 @@ export function processApplyPivotCost(m: MCtx, action: Action): ProcessResult {
   md.pivot_cost_applied = true;
   putMove(m.tx, unitId, md);
   const eff = Number(md.move_cap_inches) - pivot;
-  logPhase(m, `PIVOT COST: ${gdStr(getUnit(m.state, unitId).meta?.name ?? unitId)} — ${pivot.toFixed(0)}" deducted from movement (effective cap: ${eff.toFixed(1)}")`);
+  logPhase(m, () => `PIVOT COST: ${gdStr(getUnit(m.state, unitId).meta?.name ?? unitId)} — ${pivot.toFixed(0)}" deducted from movement (effective cap: ${eff.toFixed(1)}")`);
   return result(true, [], '', { pivot_cost_applied: true, pivot_value: pivot, effective_move_cap: eff });
 }
 
