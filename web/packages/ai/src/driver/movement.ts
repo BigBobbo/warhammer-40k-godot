@@ -61,7 +61,7 @@ export interface MoveDriverIo {
 }
 
 /** AIPlayer.ACCEPT_FLAG */
-export const ACCEPT_FLAG = '_ai_accept_suggestion';
+export const ACCEPT_FLAG = '_accepted_suggestion';
 
 type Dests = Dict;
 
