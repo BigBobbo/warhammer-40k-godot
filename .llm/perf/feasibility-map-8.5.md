@@ -26,6 +26,15 @@ Seconds in rows 3–7 are 8.5-session machine terms (104.3 / 209.9 s divided by 
 - **Reachable instead** (SIM tree 8.6 horizons): after 1 round, orks 33.1 s ✓ and ironhands 39.4 s ✓; after 2 rounds, orks 65.2 s (near), ironhands 139.9 s. More workers (W = 8 / 16) scale the full-game times roughly linearly.
 - **Correctness note from AI1:** the 8.5 / 8.6 LoS piece prefilter can drop a piece that a near-collinear line touches. The exact fix (claude/w40k-ai1-shooting 522b5dbaa / 0ef783732) costs about +1.1 / +1.3 pp; that is the 8.6 L1 step above noise.
 
+### AI1's L1 update on tree 8.6 (received 05:10 UTC, verbatim)
+
+> - Pair-scan reuse across epochs (840bb8480, exact, assertion mode) takes L1 from 14.56% → 13.51% on ironhands and 8.69% → 7.99% on orks (profile A/B, 6 games per root).
+> - The hasEligibleTargets existence check (98b521f87) saves ~0.5 pt on ironhands.
+> - What's left in L1 is mostly first-time LoS. Ironhands: 25.8k enhancedHasLos runs, 20.8k unique, ~5.4% of game time. Plus per-call overhead around the scans.
+> - My earlier "15–30% of L1 net" now looks like the upper end. Realised so far: ~10% of L1 (ironhands). The proof-of-blocked-pair idea is still unprototyped.
+
+So L1's realised share sits at the low end of the bottom-up range above (≈ 1.5 pt ironhands, 0.7 pt orks); the conclusion stands.
+
 ### SIM's estimates (received 04:29 UTC, verbatim excerpt)
 
 > L16 engine tail, 18.3 / 10.7%: It is a flat tail: ~500 engine functions, the top self is 0.38%, and no file is above 1.2%. [...] Best exact technique: per-site work. Epoch/content memos, fewer intermediate copies and lazy snapshots. There is no single kernel. Max exact saving: 15–25% of the share (≈3–4.5 pt orks, 1.5–2.5 pt ih). Confidence medium-low: every site is under 1.2%, so it takes many small patches.
