@@ -13,7 +13,8 @@
     "./harness-host": "./src/harness-host.ts",
     "./inprocess": "./src/inprocess.ts",
     "./room-host": "./src/room-host.ts",
-    "./moves": "./src/moves.ts"
+    "./moves": "./src/moves.ts",
+    "./gaps": "./src/gaps.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

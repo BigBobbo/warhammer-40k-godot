@@ -140,6 +140,88 @@ No stratagem was offered in Scoring. On phone, Fight's Epic Challenge Use was co
 | G11 | Fight, Overrun pile-in | The prompt forces a drag ("Confirm move" disabled until a move, no "no pile-in"), although `ASSIGN_ATTACKS_UI` is offered. 4 empty prompt panels render beside it. | `PILE_IN` with no movements | Y6 |
 | G12 | Shooting | After a weapon resolves, "Next weapon (N left)" and `CONTINUE_SEQUENCE` do nothing; only "Complete shooting" moves on. Seen on the first multi-weapon shooter (the remaining weapons may have no eligible target; not root-caused). | Complete shooting | Y4 |
 
+### The standing gate (stable ids, `--strict`, per-checkpoint diff)
+
+Every GAP gets a stable id (`src/gaps.ts gapId`, exported as `@w40k/game-test/gaps`; `test/gaps.test.ts` maps real gap texts):
+- `G1`–`G12` as in the table above.
+- `G2` comes from the refused offers.
+- `G7` comes from the page errors or a refused `END_*`.
+- `HELD-<phase>`: a phase held by another gap (a consequence, not a gap of its own).
+- `GX-<slug>`: a new one.
+
+Each run writes `<out>/gaps.json` (`{viewport: {id: count}}`).
+
+```
+node packages/game-test/scripts/app-turn.ts --strict --baseline ../.llm/phase7-gaps-baseline.json
+```
+
+- `--strict` exits 1 on any gap id.
+- `--baseline` prints the ids that are new, fixed, or whose count changed.
+
+Baseline: `.llm/phase7-gaps-baseline.json`, recorded on **cp14** (4c7235afb, fresh build). Both viewports played 4 rounds to R5 P1 Command.
+
+| Viewport | Ids on cp14 |
+|---|---|
+| desktop | G1×1, G2×4, G3×3, G5×4, G6×3, G7×3, G12×2, HELD-charge×3 |
+| phone | G1×2, G2×4, G3×3, G4×1, G5×10, G7×3, G12×2, HELD-charge×3 |
+
+Not seen on cp14:
+- G8 (melee saves prompt) and G9 (the attack prompt that stayed): after the merged Y5 / Y6 ports, the defender's saves and the AttackAssignmentDialog port's **Fight!** (Best Weapons, Fight!) go through.
+- G11 (the forced pile-in drag) also did not occur.
+- G10 (phone Roll dice) is gone with the new fight panel.
+- Desktop made no charge (every Snap hit G5 first), so G4 shows only on phone.
+
+cp14 also changed:
+- The end-of-phase confirmation ("End Command Phase?" with the End button's own label, and Go Back).
+- The fight UI (the AttackAssignmentDialog port in the side panel).
+
+The explorer follows both.
+
+### What Godot does at each gap (port this, do not invent)
+
+Paths are under `40k/`. The behaviour was traced in code, not run. The key lines were spot-checked: HandoffManager.gd:20-22, ChargeController.gd:1389 and :3568-3574, PileInDialog.gd:94, AttackAssignmentDialog.gd:2837-2840, FightController.gd:4506, and Main.gd (no Heroic Intervention references).
+
+- **G3 — the opponent's window during your turn (hot-seat).**
+  - `MovementPhase._complete_movement_phase` → `open_stratagem_window_both_players("movement_phase_end")` (phases/MovementPhase.gd:5845).
+  - Main → `_on_stratagem_window_opened` (scripts/Main.gd:16343) → `_show_stratagem_window_dialog` (:16397): a `StratagemDialog` on the **shared screen**, for whichever player decides. It has "Use on <unit>" (dialogs/StratagemDialog.gd:615), "Examine Board", "Decline" (:385) and "Decline — don't offer again this phase" (:392).
+  - For a non-active decider there is also a waiting overlay (`show_reactive_stratagem_waiting`, Main.gd:1411), which is **not** a privacy screen. `HandoffManager` ("PASS THE DEVICE") deliberately skips reactive windows (autoloads/HandoffManager.gd:20-22).
+  - The "Skip Overwatch" HUD toggle (on by default) drops FIRE OVERWATCH offers and auto-declines an empty window (Main.gd:16355-16366).
+  - Web today: "Waiting for Player 1…" with no dialog for P1. Port: show the decider's dialog. Whether to add a handoff screen first is a product call, since Godot has none here.
+- **G4 — 11e targets after the roll.**
+  - Godot has **no post-roll picker**. Targets are picked before the roll and locked after DECLARE (scripts/ChargeController.gd:3734); rows the roll can't reach get "— beyond roll" (:3755).
+  - On Confirm, `_infer_11e_targets_from_moves` (:3642) takes the engaged enemies (filtered to `selectable_targets`) as `payload.target_unit_ids` (:3568-3574).
+  - Port: snap / drag should infer `target_unit_ids` from the final positions in the same way.
+  - Giving up: **Godot has no way either.** "Skip Charge" is disabled once the roll succeeds (`can_skip … not awaiting_movement`, :1389). End Charge Phase opens "Finish/Confirm your charge move first" (Main.gd:6686). So that half of G4 is parity.
+- **G5 — Snap to Contact.**
+  - `_on_auto_path_charge` (ChargeController.gd:5606) places each model **independently**. Each spot must pass `_validate_charge_position` (:3385): within the distance, **no overlap**, on the board, closer to a target, no engagement with a non-target, clear path. Gaps tried: 0 / 0.25 / 0.5 / 0.9"; angles: `SNAP_ANGLE_SWEEP_DEG` (:60).
+  - No spot: `_find_closest_charge_position`, else the model is left unplaced (partial placement, with info text at :5740-5752).
+  - Coherency is not checked in the snap; the engine rejects it on Confirm, and `on_charge_move_rejected` (:3629) resets the models.
+  - The web snap produced overlaps with target models, so port the per-model overlap check.
+- **G6 — Heroic Intervention.**
+  - END_CHARGE → `_process_end_charge` (phases/ChargePhase.gd:1813) sets `awaiting_heroic_intervention` and emits `heroic_intervention_opportunity` (:1842-1852).
+  - `ChargeController._on_heroic_intervention_opportunity` (:4904) opens `dialogs/HeroicInterventionDialog.gd` on the shared screen, plus the waiting overlay.
+  - The dialog has per-unit rows "Leap to Defend (N CP)" and "Into the Fray (N CP)" (:162-171), "Examine Board" (:198) and "Decline" (:207). No timer.
+- **G7 — the End button and the seed.**
+  - Godot's End Charge Phase sends only `{type: END_CHARGE}` (Main.gd:13011; Main.gd never mentions heroic intervention).
+  - USE_HEROIC_INTERVENTION comes only from the dialog (ChargeController.gd:4949/:4962).
+  - Its roll uses `RNGService.new(payload.rng_seed or -1)`; -1 → `randomize()` (RulesEngine.gd:562-570; ChargePhase.gd:3892). Seeds are added only for networked games (NetworkManager.gd:1196-1210).
+  - So the web's End-phase dispatch of USE_HEROIC_INTERVENTION is not Godot behaviour, and the local game must supply a seed (or fresh randomness) for it.
+- **G8 — the defender's melee saves.**
+  - `FightController._on_melee_saves_required` (scripts/FightController.gd:4440) always shows it in hot-seat (`should_show_dialog = true`, :4506). In 11e it creates an `AllocationGroupOverlay` (:4529-4532) → APPLY_MELEE_SAVES.
+  - This is the **same overlay as shooting** (ShootingController.gd:3196-3198): "Roll Saves" / "Confirm Order & Roll Saves" (AllocationGroupOverlay.gd:172/439), Keep Rolls (:473), Confirm Removal / Auto-pick (:553/:562), Done (:496).
+- **G9 — after Confirm.**
+  - The "Fight!" button's `_on_confirmed` (dialogs/AttackAssignmentDialog.gd:2770) **hides and frees the dialog** (:2837-2840).
+  - `FightController._on_attacks_confirmed` (:2524) sends one BATCH_FIGHT_ACTIONS: the ASSIGN_ATTACKS for each weapon, then CONFIRM_AND_RESOLVE_ATTACKS, then **ROLL_DICE**. There is no separate roll button; the resolution dock pauses only for Command Re-rolls (:2570).
+- **G10 — phone.** N/a. Godot has no phone layout for this; touch is mapped to mouse (autoloads/TouchInputAdapter.gd).
+- **G11 — Overrun pile-in.**
+  - `pile_in_required` (phases/FightPhase.gd:5137-5147) → `FightController._on_pile_in_required` (:2268) → `dialogs/PileInDialog.gd`: "Auto Pile In" (:77), "Reset Positions" (:86), **"Skip (No Movement)"** (:94), "Confirm Move" (:104).
+  - Skip sends PILE_IN with empty movements (FightController.gd:2365). The attack dialog follows the PILE_IN (FightPhase.gd:1177-1192).
+- **G12 — Next weapon.**
+  - "Next Weapon ▶" → CONTINUE_SEQUENCE (ShootingResolutionDock.gd:284/332). `_validate_continue_sequence` (phases/ShootingPhase.gd:6693) refuses only when not sequential or when no weapons are left.
+  - `_resolve_next_weapon` (:3947) skips weapons whose target was destroyed (:3991-4016) and completes the unit when none are left (:4021-4043).
+  - A weapon with no model in range / LoS resolves with **zero hits** (RulesEngine.gd:2210-2225), not a refusal.
+  - So a "Next weapon" that does nothing is a web defect. Owner Y4: check whether the dock dispatches, and what the engine answers.
+
 Not gaps:
 - On phone, controls covered by the prompt panel where the prompt offers the same step: Resolve shooting, re-roll declines.
 - Token drags not driven (`moveUnitTo` is the harness command).

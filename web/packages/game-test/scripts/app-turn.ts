@@ -21,6 +21,11 @@
 // visible buttons and a screenshot. Every gap is a place a player would be stuck.
 //
 //   node packages/game-test/scripts/app-turn.ts [--out DIR] [--url URL] [--turns N] [--viewport desktop|phone|both] [--skip-flows]
+//                                              [--strict] [--baseline gaps.json]
+// Every GAP gets a stable id (gapId: G1..G12 as in .llm/phase7-test-hook.md §4, HELD-* for a phase held by another
+// gap, GX-<slug> for a new one); page errors and refused offers too. OUT/gaps.json holds {viewport: {id: count}}.
+// --strict: exit 1 on any GAP, page error or refused offer (a standing gate: re-run as each fix lands).
+// --baseline: print the ids new / fixed / changed against an earlier gaps.json (the per-checkpoint diff).
 // --turns: player turns (default 8 = four battle rounds; the game may end sooner).
 // --skip-flows: the earlier round check (End every phase but Movement; --turns 2 by default then).
 // Output: web/test-results/game-test-app-turn/<viewport>/ (git-ignored) with report.json.
@@ -30,6 +35,7 @@ import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike } from '../src/playwright.ts';
 import { declinePendingWindows, moveUnitTo, PX_PER_INCH, resolveCoherencyRemovals } from '../src/moves.ts';
+import { gapId, pageErrorId, refusedOfferId } from '../src/gaps.ts';
 import { startAppServer, WEB } from './host-server.ts';
 
 type Dict = { [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state dicts
@@ -39,6 +45,8 @@ const arg = (name: string, def: string): string => {
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
 };
 const SKIP_FLOWS = process.argv.includes('--skip-flows');
+const STRICT = process.argv.includes('--strict');
+const BASELINE = arg('baseline', '');
 const OUT = resolve(arg('out', join(WEB, 'test-results', 'game-test-app-turn')));
 const TURNS = Number(arg('turns', SKIP_FLOWS ? '2' : '8'));
 const VIEWPORTS = arg('viewport', 'both') === 'both' ? ['desktop', 'phone'] : [arg('viewport', 'desktop')];
@@ -71,6 +79,7 @@ const CONTEXTS: { [name: string]: Record<string, unknown> } = {
 };
 
 interface Gap {
+  id?: string;
   viewport: string;
   turn: number;
   player: number;
@@ -93,6 +102,7 @@ interface Control {
   group: string;
   end: boolean;
 }
+
 
 const log = (s: string): void => {
   process.stdout.write(`${s}\n`);
@@ -207,9 +217,10 @@ async function play(vp: string): Promise<Dict> {
         visible_buttons: (await controls()).filter((c) => !/^(Use|Log|Dice|☰|Surrender|Details|Datasheet)$/.test(c.text)).map((c) => (c.at ? `${c.at}: ${c.text}` : c.text)),
         screenshot: '',
       };
-      g.screenshot = await screenshot(`GAP_${waitingOnWhat.replace(/\W+/g, '_').slice(0, 40)}`);
+      g.id = gapId(g);
+      g.screenshot = await screenshot(`GAP_${g.id}`);
       report.gaps.push(g);
-      log(`  GAP [${phaseName}] ${waitingOnWhat} -> ${workaround}`);
+      log(`  GAP ${g.id} [${phaseName}] ${waitingOnWhat} -> ${workaround}`);
     };
     /** The board position of a unit's first alive model, in page coordinates. */
     const unitPoint = (unitId: string, modelId?: string): Promise<{ x: number; y: number } | null> =>
@@ -401,7 +412,8 @@ async function play(vp: string): Promise<Dict> {
       const end = cs.find((c) => c.end);
       if (end) {
         await press(end, 'end phase');
-        const confirm = (await controls()).find((c) => !c.end && /^End (phase|turn)$/i.test(c.text));
+        // the confirmation: "End phase" / "End turn", or (cp14's prompt "End Command Phase?") the End button's own label
+        const confirm = (await controls()).find((c) => !c.end && (/^End (phase|turn)$/i.test(c.text) || (c.prompt && c.text === end.text)));
         if (confirm) await press(confirm, 'end phase');
         if ((await progressKey()) !== before) return;
         await gap(`"${end.text}": nothing happened`, 'END_* through __game');
@@ -448,8 +460,19 @@ async function play(vp: string): Promise<Dict> {
         if ((await driver.phase()).name !== phaseName) return;
         throw new Error(`${phaseName}: still no END_* offered`);
       }
-      const r = await driver.dispatch({ ...e, player: e.player ?? player });
-      if (!r.success) throw new Error(`${e.type} refused: ${r.error}`);
+      let r = await driver.dispatch({ ...e, player: e.player ?? player });
+      if (!r.success) {
+        // END_* itself refused (cp14 phone: END_CHARGE -> "SeedSource: no seed available", G7): answer what is
+        // pending (a decline / skip offer) and retry once
+        const out = (await offers()).find((a) => /^(DECLINE_|SKIP_)/.test(String(a.type)));
+        await gap(`${e.type} refused: ${String(r.error).slice(0, 140)}`, out ? `${out.type} through __game, then ${e.type} again` : 'none');
+        if (out === undefined) throw new Error(`${e.type} refused: ${r.error}`);
+        const r0 = await driver.dispatch({ ...out, player: out.player ?? player });
+        if (!r0.success) throw new Error(`${out.type} refused: ${r0.error}`);
+        if ((await driver.phase()).name !== phaseName) return;
+        r = await driver.dispatch({ ...e, player: e.player ?? player });
+        if (!r.success) throw new Error(`${e.type} refused: ${r.error}`);
+      }
     };
 
     /** A stratagem from the panel (its Use button), for a phase where no prompt offered one. */
@@ -702,7 +725,12 @@ async function play(vp: string): Promise<Dict> {
         const target = cs.find((c) => c.ui === 'fight-target');
         if (target) await press(target, 'fight target');
         for (const w of (await controls()).filter((c) => c.ui === 'attack')) await press(w, 'fight weapon');
-        const confirm = (await controls()).find((c) => c.text === 'Confirm');
+        // the AttackAssignmentDialog port (cp14): Best Weapons when nothing is assigned yet, then Fight! (Godot's
+        // _on_confirmed: hide + ASSIGN_ATTACKS..., CONFIRM_AND_RESOLVE_ATTACKS, ROLL_DICE); earlier builds: Confirm
+        const assigned = await page.evaluate(() => /^\s*1\. /m.test(document.body.innerText));
+        const best = (await controls()).find((c) => /^Best Weapons/.test(c.text));
+        if (best && !assigned) await press(best, 'fight best weapons');
+        const confirm = (await controls()).find((c) => c.text === 'Fight!') ?? (await controls()).find((c) => c.text === 'Confirm');
         if (confirm) await press(confirm, 'fight confirm');
         await settle();
         report.flows.fights++;
@@ -790,14 +818,45 @@ try {
   await browser.close();
 }
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(reports, null, 2));
-let bad = false;
+// the id list per viewport ({id: count}) and its diff against a baseline
+const ids: { [vp: string]: { [id: string]: number } } = {};
 for (const r of reports) {
-  log(`\n[${r.viewport}] ${r.status === 'pass' ? 'PASS' : `FAIL: ${r.failure}`}`);
-  for (const r2 of (r.refused_offers ?? []) as Dict[]) log(`  offered but refused: T${r2.turn} P${r2.player} ${r2.action} ${r2.unit}: ${r2.error}`);
-  log(`  gaps (${r.gaps.length}):`);
-  for (const g of r.gaps as Gap[]) log(`  - T${g.turn} P${g.player} ${g.phase}: ${g.waiting_on} -> ${g.workaround}`);
-  if (r.phases_without_stratagem?.length) log(`  phases with no stratagem used: ${r.phases_without_stratagem.join(', ')}`);
-  bad ||= r.status !== 'pass';
+  const m: { [id: string]: number } = {};
+  const add = (id: string): void => {
+    m[id] = (m[id] ?? 0) + 1;
+  };
+  for (const g of r.gaps as Gap[]) add(g.id ?? gapId(g));
+  for (const e of (r.page_errors ?? []) as Dict[]) add(pageErrorId(String(e.error)));
+  for (const o of (r.refused_offers ?? []) as Dict[]) add(refusedOfferId(o));
+  ids[r.viewport] = Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })));
 }
+writeFileSync(join(OUT, 'gaps.json'), JSON.stringify(ids, null, 2));
+let scriptFailed = false;
+let anyGap = false;
+for (const r of reports) {
+  // a verify FAIL that only reflects page errors is a gap (G7...), not a script failure
+  const pageOnly = /^verify FAIL: (log\.no_errors|page\.no_errors)/.test(String(r.failure ?? '')) && r.end !== undefined;
+  log(`\n[${r.viewport}] ${r.status === 'pass' ? 'PASS' : pageOnly ? 'PASS (page errors listed as gaps)' : `FAIL: ${r.failure}`}`);
+  scriptFailed ||= r.status !== 'pass' && !pageOnly;
+  log(`  gap ids (${Object.keys(ids[r.viewport]).length}): ${Object.entries(ids[r.viewport]).map(([k, n]) => `${k}×${n}`).join(', ') || 'none'}`);
+  for (const g of r.gaps as Gap[]) log(`  - ${g.id} T${g.turn} P${g.player} ${g.phase}: ${g.waiting_on.slice(0, 160)} -> ${g.workaround}`);
+  for (const e of (r.page_errors ?? []) as Dict[]) log(`  - ${pageErrorId(String(e.error))} T${e.turn} P${e.player} ${e.phase} after "${e.control}": ${String(e.error).slice(0, 120)}`);
+  for (const o of (r.refused_offers ?? []) as Dict[]) log(`  - ${refusedOfferId(o)} T${o.turn} P${o.player} ${o.action} ${o.unit}: ${o.error}`);
+  if (r.phases_without_stratagem?.length) log(`  phases with no stratagem used: ${r.phases_without_stratagem.join(', ')}`);
+  anyGap ||= Object.keys(ids[r.viewport]).length > 0;
+}
+if (BASELINE !== '' && existsSync(BASELINE)) {
+  const base = JSON.parse(readFileSync(BASELINE, 'utf8')) as typeof ids;
+  for (const vp of Object.keys(ids)) {
+    const now = ids[vp];
+    const was = base[vp] ?? {};
+    const fresh = Object.keys(now).filter((k) => !(k in was));
+    const fixed = Object.keys(was).filter((k) => !(k in now));
+    const changed = Object.keys(now).filter((k) => k in was && was[k] !== now[k]).map((k) => `${k} ${was[k]}→${now[k]}`);
+    log(`\n[${vp}] vs ${BASELINE}: new ${fresh.join(', ') || 'none'}; fixed ${fixed.join(', ') || 'none'}; count changed ${changed.join(', ') || 'none'}`);
+  }
+}
+const bad = scriptFailed || (STRICT && anyGap);
+if (STRICT && anyGap) log('\n--strict: gaps remain (see the ids above)');
 log(`output ${OUT}`);
 if (bad) process.exitCode = 1;
