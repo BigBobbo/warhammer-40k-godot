@@ -1,11 +1,11 @@
 // MissionManager objective-range geometry (autoloads/MissionManager.gd:475-620). Spec §4.9.
 
-import { baseRadiusPx } from './bases.ts';
+import { baseRadiusPx, boundablePx, prepModel, segmentRejectReachPx } from './bases.ts';
 import type { GeomModel } from './bases.ts';
 import { isPointInPolygonPx } from './godot2d.ts';
 import { edgeToPointDistancePx } from './measure.ts';
 import type { Edition } from './measure.ts';
-import { baseOverlapsPolygonPx, baseWithinOfPolygonPx, pointToLineDistancePx } from './polygon.ts';
+import { baseOverlapsPolygonPx, baseWithinOfPolygonPx, pmHitsPolygonEdgesPx, pointToLineDistancePx } from './polygon.ts';
 import type { TerrainPiece } from './terrain.ts';
 import { gdInt, maxf, minf, polyToPx, toPx } from './f32.ts';
 import type { Point, V } from './f32.ts';
@@ -30,6 +30,44 @@ export interface Objective {
  */
 export function objectiveHostAreas(obj: Objective, features: readonly TerrainPiece[], edition: Edition = 11): TerrainPiece[] {
   if (edition < 11) return [];
+  // Perf (not in Godot): per features array, per objective CONTENT (callers build a fresh Objective per
+  // call): the lookup reads only the pieces and the objective's position and source_pieces. The pieces
+  // array and its pieces are never written while in use (terrain changes replace them). The answer is
+  // shared: callers only read it. W40K_OBJ_GEOM_CHECK=1 recomputes on every hit. The objective's source_pieces
+  // are compared as strings, as the lookup reads them (String(pieceId)).
+  const px = obj.position.x;
+  const py = obj.position.y;
+  const sp = obj.source_pieces;
+  let memo = HOST_MEMO.get(features);
+  if (memo === undefined || memo.n !== features.length) HOST_MEMO.set(features, (memo = { n: features.length, entries: [] }));
+  for (const e of memo.entries) {
+    if (Object.is(e.x, px) && Object.is(e.y, py) && sameSp(e.sp, sp)) {
+      if (OBJ_GEOM_CHECK && !sameRefs(e.hosts, objectiveHostAreasUncached(obj, features))) throw new Error(`W40K_OBJ_GEOM_CHECK: cached host areas differ at (${px}, ${py})`);
+      return e.hosts;
+    }
+  }
+  const out = objectiveHostAreasUncached(obj, features);
+  // A handful of objectives per game: a short list, compared by numbers (no key strings).
+  if (memo.entries.length < 64) memo.entries.push({ x: px, y: py, sp: sp === undefined ? undefined : sp.map((x) => String(x)), hosts: out });
+  return out;
+}
+
+const OBJ_GEOM_CHECK = typeof process !== 'undefined' && process.env?.W40K_OBJ_GEOM_CHECK === '1';
+interface HostEntry { x: number; y: number; sp: string[] | undefined; hosts: TerrainPiece[] }
+const HOST_MEMO = new WeakMap<readonly TerrainPiece[], { n: number; entries: HostEntry[] }>();
+
+function sameSp(a: readonly string[] | undefined, b: readonly unknown[] | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== String(b[i])) return false;
+  return true;
+}
+
+function sameRefs(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+function objectiveHostAreasUncached(obj: Objective, features: readonly TerrainPiece[]): TerrainPiece[] {
   const areas: TerrainPiece[] = [];
   for (const pieceId of obj.source_pieces ?? []) {
     for (const piece of features) {
@@ -67,8 +105,43 @@ export function withinOfObjective(m: GeomModel, obj: Objective, inches: number, 
   return edgeToPointDistancePx(m, toPx(obj.position)) <= marginPx + OBJECTIVE_MARKER_RADIUS_INCHES * 40;
 }
 
-/** MissionManager._model_distance_to_polygon_px (circle-radius approximation; INF for < 3 vertices). */
+/**
+ * MissionManager._model_distance_to_polygon_px. Perf (not in Godot): the edge distances first, then the
+ * overlap test without the edge-hit scan when every edge is beyond the base's reach (no edge can touch the
+ * base: bases.ts segmentRejectReachPx), which leaves the centre-in-polygon test. Same answer as
+ * modelDistanceToPolygonPxReference; W40K_OBJ_GEOM_CHECK=1 compares the two on every call.
+ */
 function modelDistanceToPolygonPx(m: GeomModel, poly: readonly V[]): number {
+  if (poly.length < 3) return Infinity;
+  if (m.position === null || m.position === undefined) return modelDistanceToPolygonPxReference(m, poly);
+  const pos = toPx(m.position);
+  let best = Infinity; // minf, as Godot (adopts a NaN edge distance)
+  let minD = Infinity; // the true minimum for the reject; a NaN disables it
+  let rejectable = boundablePx(pos);
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const d = pointToLineDistancePx(pos, a, poly[(i + 1) % poly.length]);
+    best = minf(best, d);
+    if (Number.isNaN(d) || !boundablePx(a)) rejectable = false;
+    else if (d < minD) minD = d;
+  }
+  let overlaps: boolean;
+  if (isPointInPolygonPx(pos, poly)) overlaps = true;
+  else {
+    const pm = prepModel(m);
+    const reach = segmentRejectReachPx(pm.shape, pm.pos);
+    overlaps = rejectable && minD > reach ? false : pmHitsPolygonEdgesPx(pm, poly);
+  }
+  const out = overlaps ? 0.0 : maxf(0.0, best - baseRadiusPx(gdInt(m.base_mm ?? 32)));
+  if (OBJ_GEOM_CHECK) {
+    const ref = modelDistanceToPolygonPxReference(m, poly);
+    if (!Object.is(ref, out)) throw new Error(`W40K_OBJ_GEOM_CHECK: model distance to polygon ${out} vs reference ${ref}`);
+  }
+  return out;
+}
+
+/** MissionManager._model_distance_to_polygon_px as Godot orders it (circle-radius approximation; INF for < 3 vertices). */
+export function modelDistanceToPolygonPxReference(m: GeomModel, poly: readonly V[]): number {
   if (poly.length < 3) return Infinity;
   if (baseOverlapsPolygonPx(m, poly)) return 0.0;
   if (m.position === null) return Infinity;
