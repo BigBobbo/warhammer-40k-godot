@@ -54,6 +54,8 @@ import { loadSave } from '../src/state/serializer.ts';
 import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { CodexHooks } from '../src/codex/hooks.ts';
+import { registerCodexModules } from '../src/codex/register.ts';
+import { ork11eAbMods } from '../src/attack/faction.ts';
 import { modelDistancePxState } from '../src/rules/state-geometry.ts';
 import * as E from '../src/codex/orks/enhancements.ts';
 import { F_RILED, group, has as abHas, onPhaseTransitionInPlace } from '../src/codex/orks/abilities.ts';
@@ -184,6 +186,12 @@ const emptyMods = (): Dict => ({ hit_plus: false, hit_minus: false, hit_reroll: 
 function mods(actor: string, target: string, melee: boolean, wname = '', bearers: string[] = []): Dict {
   const prof = { name: wname, type: melee ? 'Melee' : 'Ranged', range: melee ? 0 : 24 };
   return E.mergeAttackMods(S, emptyMods(), u(actor), u(target), prof, melee, S, bearers);
+}
+/** The attack path's view (src/attack/faction.ts ork11eAbMods over every registered codex module), not E.mergeAttackMods alone. */
+function realPathMods(actor: string, target: string, melee: boolean, wname = ''): Dict {
+  const prof = { name: wname, type: melee ? 'Melee' : 'Ranged', range: melee ? 0 : 24 };
+  const rctx = createContext({ registry: new PhaseRegistry([]), data: { armyTables: tables }, codex: registerCodexModules(new CodexHooks()), seeds: new SeedSource({ freshSeed: () => 4242 }) });
+  return ork11eAbMods({ ctx: rctx, state: S } as never, u(actor), u(target), prof, melee, S);
 }
 function offer(player: number, windowId: string, c: Dict, slug: string): Dict {
   const cc = { ...cloneValue(c), window_id: windowId };
@@ -491,6 +499,7 @@ test('7. Dread Mob', () => {
   const r = use(1, 'dreadherder', 'U_DEFF_DREAD_A', 'unit_selected_to_shoot', c);
   assert.ok(r.success, JSON.stringify(r));
   assert.equal(mods('U_DEFF_DREAD_A', 'U_CUSTODIAN_GUARD_A', false).hit_reroll, 'ones', 'the walker re-rolls hit 1s');
+  assert.equal(realPathMods('U_DEFF_DREAD_A', 'U_CUSTODIAN_GUARD_A', false).hit_reroll, 'ones', 'and on the real attack path (attack/faction.ts ork11eAbMods: OrkAbilities11e.attack_mods ends with the enhancement merge)');
   phase(P_FIGHT);
   assert.equal(mods('U_DEFF_DREAD_A', 'U_CUSTODIAN_GUARD_A', true).hit_reroll, 'ones', 'and in the Fight phase');
   phase(P_SHOOT);

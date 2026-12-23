@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: objectives can be controlled again after a refused move",
+  "changes": [
+    "Fixed: once the game refused any action (an illegal move, a wrong button), no objective standing in an area terrain piece could be controlled for the rest of the game, so objective control and primary VP stayed at zero. Units inside an objective's terrain area now control it as in the desktop game"
+  ]
+}

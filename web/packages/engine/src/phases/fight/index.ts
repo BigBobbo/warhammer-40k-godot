@@ -29,7 +29,7 @@ import { windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { windowEventsFlush } from '../../engine/windows/events.ts';
 import { executeGenericWindowFollowup } from '../../engine/windows/followups.ts';
-import { windowError } from '../../engine/windows/queue.ts';
+import { WINDOW_ACTION_TYPES, windowError } from '../../engine/windows/queue.ts';
 import { executeFightFollowup, fightMoveAction, fightMoveGate } from './codex-sites.ts';
 import { onPhaseEnd as uamPhaseEnd } from '../../abilities/unit.ts';
 import { onPhaseEnd as stratPhaseEnd } from '../../stratagems/effects.ts';
@@ -197,11 +197,22 @@ function processFightActionInner(rt: FightRt, action: Dict): F.Result {
   }
 }
 
-/** USE_STRATAGEM (fight-phase active stratagems; for the submitting player, SOAK-2). */
+/**
+ * USE_STRATAGEM (fight-phase active stratagems; for the submitting player, SOAK-2). Two Godot paths reach the use:
+ * - the AI's USE_STRATAGEM through FightPhase._process_use_stratagem (FightPhase.gd:6329), which calls
+ *   StratagemManager.use_stratagem(player, id, target) WITHOUT the action's context (GODOT DEFECT Y6-12: an AI
+ *   choice such as FIGHT PROPPA's chosen_ability is dropped);
+ * - a human's Stratagem-panel use (Main._on_stratagem_panel_use_requested and its prompts, e.g. _prompt_fight_proppa /
+ *   _prompt_push_it_stratagem), which calls use_stratagem(player, id, target, context) itself, outside the phase.
+ * The web's panel sends that use as this action, so the context is forwarded for a human seat and dropped for an AI
+ * seat, as in Godot. (No recorded Godot USE_STRATAGEM carries a context: 453 actions over 216 bundles.)
+ */
 function processUseStratagem(rt: FightRt, action: Dict): F.Result {
   const sid = String(get(action, 'stratagem_id', ''));
   const player = Math.trunc(Number(get(action, 'player', rt.currentPlayer())));
-  const r = useStratagem(rt.ctx, rt.state, rt.tx, player, sid, String(get(action, 'target_unit_id', '')));
+  const raw = get(action, 'context', null);
+  const context = !rt.ctx.seats.isAi(player) && raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Dict) : {};
+  const r = useStratagem(rt.ctx, rt.state, rt.tx, player, sid, String(get(action, 'target_unit_id', '')), context);
   if (!r.success) return F.createResult(false, [], String(get(r, 'error', 'Stratagem use failed')));
   rt.debug(() => `FightPhase: Stratagem ${String(get(r, 'stratagem_name', sid))} used (target=${String(get(action, 'target_unit_id', ''))})`);
   return F.createResult(true, (r.diffs ?? []) as Change[], '', { log_text: `Used ${String(get(r, 'stratagem_name', sid))}` });
@@ -389,8 +400,25 @@ const inner: PhaseHandler = {
  * wrapper. `availableActions` is FightPhase.get_available_actions (the AI driver's duck-type);
  * `afkPlayer` / `timeoutAction` are the turn timer's (NetworkManager).
  */
+const windowed = withStratagemWindows(inner, SPEC);
+
 export const fightPhase: PhaseHandler & { availableActions: typeof fightAvailableActionsFor; afkPlayer: typeof fightAfkPlayer; timeoutAction: typeof fightTimeoutAction } = {
-  ...withStratagemWindows(inner, SPEC),
+  ...windowed,
+  /**
+   * FightPhase.execute_action runs its kill scan on EVERY successful result (FightPhase.gd:377-381),
+   * window answers included: a USE / DECLINE_WINDOW_STRATAGEM whose resumed attack destroys a unit gets
+   * its Deadly Demise, kill credit and secondary reports like any fight action. The window wrapper
+   * never calls inner.process for those, so the result's changes (BasePhase's window result: the USE's
+   * diffs and the resumed flow's) are kept here for afterAction.
+   */
+  process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
+    const mark = tx.batches.length;
+    const r = windowed.process(ctx, state, action, tx);
+    if (r.success && WINDOW_ACTION_TYPES.includes(String(action.type ?? ''))) {
+      pendingKillScan.set(tx, tx.batches.slice(mark).filter((b) => b.source === 'result').flatMap((b) => b.changes));
+    }
+    return r;
+  },
   afterAction: inner.afterAction,
   availableActions: fightAvailableActionsFor,
   // @w40k/net TurnTimer duck-types (NetworkManager FIGHT branches): pure queries.
