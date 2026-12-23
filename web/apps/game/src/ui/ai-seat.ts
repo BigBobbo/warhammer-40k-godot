@@ -10,6 +10,7 @@ import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
 import type { LoadoutContext } from '@w40k/engine/data';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import * as aiInstall from '@w40k/ai/driver/install';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
@@ -58,6 +59,11 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   const deps = { mem, data: ai.aiData, ...aiTableInputs(tables), engine: ctx };
   ctx.windowDecider = new AiWindowDecider(deps);
   ctx.decider = new AiDecider(deps);
+  // AI4's installAiServices (claude/w40k-ai4-driver 5b51f851f): the engine's own AI services on this context, e.g.
+  // AIDecisionMaker.computeDisembarkPositions that READIED BRAWLERS' assault disembark asks the engine for. Without
+  // them the room's engine throws UnportedRuleError when the AI seat's unit disembarks (g70). Looked up by name
+  // until that export reaches this branch.
+  (aiInstall as unknown as { installAiServices?: (e: EngineContext, o: { data: AiData; abilityEffects: unknown; loadout: unknown }) => void }).installAiServices?.(ctx, { data: ai.aiData, ...aiTableInputs(tables) });
   return ctx;
 }
 
@@ -308,7 +314,8 @@ export class WorkerAiSeat {
     this.o = o;
     this.worker = o.makeWorker?.() ?? new Worker(new URL('./ai-worker.ts', import.meta.url), { type: 'module', name: `ai-seat-${o.seat}` });
     this.worker.addEventListener('message', (ev: MessageEvent) => {
-      const m = ev.data as { t?: string; msg?: { t?: string } & Dict; status?: AiSeatStatus; line?: string };
+      // typed message (works with the app's Dict = { [key: string]: unknown } too)
+      const m = ev.data as { t?: string; msg?: { t?: string } & Dict; status?: AiSeatStatus; line?: unknown };
       if (this.stopped) return;
       if (m.t === 'send') {
         const t = String(m.msg?.t ?? '');
