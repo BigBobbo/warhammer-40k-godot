@@ -14,7 +14,7 @@ import { edgeToPointDistancePx } from '../geometry/measure.ts';
 import { baseOverlapsPolygonPx } from '../geometry/polygon.ts';
 import { polyToPx } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
-import { geomModel, get, gdStr, posPx, pxToInPoint } from './util.ts';
+import { SHARED_TERRAIN_PIECES, geomModel, get, gdStr, posPx, pxToInPoint } from './util.ts';
 import type { Dict } from './util.ts';
 
 /** MissionManager.gd:524 — 3" + the 20 mm radius of a 40 mm marker, in px. */
@@ -46,8 +46,20 @@ export interface HostArea {
  * whose polygon contains the marker (TerrainManager.area_at).
  */
 export function objectiveHostAreas11e(objective: Dict, features: readonly TerrainPiece[]): HostArea[] {
-  return objectiveHostAreas(geomObjective(objective), features, 11).map((piece) => ({ piece, poly: polyToPx(piece.polygon ?? []) }));
+  // the shared pieces of a pipeline state (util.ts stateTerrainPieces) are a new array whenever the
+  // terrain may have changed; an objective dict is replaced (never written in place) by a board write
+  const byObj = HOSTS.get(features);
+  const hit = byObj?.get(objective);
+  if (hit !== undefined) return hit;
+  const hosts = objectiveHostAreas(geomObjective(objective), features, 11).map((piece) => ({ piece, poly: polyToPx(piece.polygon ?? []) }));
+  if (SHARED_TERRAIN_PIECES.has(features)) {
+    if (byObj === undefined) HOSTS.set(features, new WeakMap([[objective, hosts]]));
+    else byObj.set(objective, hosts);
+  }
+  return hosts;
 }
+/** Host areas per shared pieces array, per objective dict (only for util.ts's shared pieces). */
+const HOSTS = new WeakMap<readonly TerrainPiece[], WeakMap<object, HostArea[]>>();
 
 /**
  * MissionManager._model_in_objective_range(model, objective, host_areas):
