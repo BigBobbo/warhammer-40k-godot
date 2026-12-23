@@ -28,6 +28,7 @@
 import type { HookEnv, HookName, HookSpec } from './hooks.ts';
 import { HOOK_SPECS } from './hooks.ts';
 import { applyChanges, cloneValue, owned } from '../core/diff.ts';
+import { boardShare, boardSource } from '../core/board-share.ts';
 import { godotIsValidInt, godotToInt, isDict as isPlainDict, splitPath } from '../core/paths.ts';
 import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
@@ -426,13 +427,14 @@ export interface FactionId {
 export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (work: Dict) => void): Change[] {
   const before = units(state);
   const wu: Dict = {};
-  for (const uid of Object.keys(before)) wu[uid] = ids.has(uid) ? cloneValue(before[uid]) : before[uid];
+  // Units outside `ids` are shared with the live state: read only (the freeze gate checks it, core/board-share.ts).
+  for (const uid of Object.keys(before)) wu[uid] = ids.has(uid) ? cloneValue(before[uid]) : boardShare(before[uid]);
   mutate({ ...state, units: wu });
   const out: Change[] = [];
   for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(wu)) {
     if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(wu[uid])) } as Change);
-    else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
+    else if (ids.has(uid) || boardSource(wu[uid]) !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
   }
   return out;
 }
