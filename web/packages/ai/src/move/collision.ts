@@ -16,7 +16,7 @@
 // Measurement.models_overlap is the engine's shape test through
 // c.measurement.shapesOverlap. The _prof_* counters go to c.mem.persist.prof.
 
-import { add, clamp, dist, divS, dot, lerp, length, mulS, normalized, sub, vec, type V } from '@w40k/engine/compat';
+import { add, clamp, dist, divS, dot, f, lerp, length, mulS, normalized, sub, vec, type V } from '@w40k/engine/compat';
 import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
@@ -286,11 +286,9 @@ export function tryMoveWithCollisionCheck(
       for (let ring = 1; ring < 15; ring++) {
         const ringRadius = step * ring;
         const pointsInRing = maxi(8, ring * 8);
+        const trig = ringTrig(pointsInRing);
         for (let pIdx = 0; pIdx < pointsInRing; pIdx++) {
-          const angle = (2.0 * Math.PI * pIdx) / pointsInRing;
-          let candidate = vec(anchor.x + Math.cos(angle) * ringRadius, anchor.y + Math.sin(angle) * ringRadius);
-          candidate = vec(clamp(candidate.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), candidate.y);
-          candidate = vec(candidate.x, clamp(candidate.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+          const candidate = boardClampedPoint(anchor.x + trig.cos[pIdx] * ringRadius, anchor.y + trig.sin[pIdx] * ringRadius);
 
           if (origPos !== null && moveCapPx > 0.0) {
             if (dist(origPos, candidate) > moveCapPx) continue;
@@ -357,6 +355,38 @@ function positionCollidesWithDeployedP(c: AiContext, pos: V, baseMm: number, obs
   baseType: string, baseDimensions: Dict, radiusFactor = 1.0): boolean {
   prof(c, 'pcd_calls');
   return positionCollidesWithDeployed(pos, baseMm, obstacles, minGapPx, baseType, baseDimensions, radiusFactor);
+}
+
+// ---------------------------------------------------------------- spiral candidates
+
+/**
+ * Math.cos / Math.sin of (2.0 * Math.PI * pIdx) / points for every pIdx: the same double expression the
+ * ring loops evaluate per candidate, so the same values (speed only: computed once per ring size).
+ */
+interface RingTrig { cos: Float64Array; sin: Float64Array }
+const ringTrigCache = new Map<number, RingTrig>();
+function ringTrig(points: number): RingTrig {
+  let t = ringTrigCache.get(points);
+  if (t === undefined) {
+    const cos = new Float64Array(points);
+    const sin = new Float64Array(points);
+    for (let pIdx = 0; pIdx < points; pIdx++) {
+      const angle = (2.0 * Math.PI * pIdx) / points;
+      cos[pIdx] = Math.cos(angle);
+      sin[pIdx] = Math.sin(angle);
+    }
+    t = { cos, sin };
+    ringTrigCache.set(points, t);
+  }
+  return t;
+}
+
+/**
+ * = vec(x, y), then vec(clamp(.x, margin, W - margin), .y), then vec(.x, clamp(.y, margin, H - margin)):
+ * the same float32 values (fround is idempotent) with one Vector2 instead of three.
+ */
+function boardClampedPoint(x: number, y: number): V {
+  return { x: f(clamp(f(x), BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX)), y: f(clamp(f(y), BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX)) };
 }
 
 // ---------------------------------------------------------------- formation move
@@ -448,15 +478,11 @@ export function tryFormationMove(
     for (let ring = 0; ring < maxRings; ring++) {
       const ringRadius = step * ring;
       const points = ring === 0 ? 1 : maxi(8, ring * 6);
+      const trig = ring === 0 ? null : ringTrig(points);
       for (let pIdx = 0; pIdx < points; pIdx++) {
-        let candidate: V;
-        if (ring === 0) candidate = modelDest;
-        else {
-          const angle = (2.0 * Math.PI * pIdx) / points;
-          candidate = vec(modelDest.x + Math.cos(angle) * ringRadius, modelDest.y + Math.sin(angle) * ringRadius);
-        }
-        candidate = vec(clamp(candidate.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), candidate.y);
-        candidate = vec(candidate.x, clamp(candidate.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+        const candidate = trig === null
+          ? boardClampedPoint(modelDest.x, modelDest.y)
+          : boardClampedPoint(modelDest.x + trig.cos[pIdx] * ringRadius, modelDest.y + trig.sin[pIdx] * ringRadius);
 
         if (origPos !== null && moveCapPx > 0.0) {
           if (dist(origPos, candidate) > moveCapPx) continue;

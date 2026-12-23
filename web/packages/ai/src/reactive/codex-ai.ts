@@ -244,7 +244,10 @@ export function defaultWindowCodexAi(): WindowCodexAi {
         const v = s(c, player, sid, tid, windowId, ctx);
         if (v !== null) return v;
       }
-      throw new NotPortedError(U, `datasheet ability ai_score (${sid} in ${windowId})`);
+      // Godot (AIDecisionMaker.gd:27031): an id CustodesAbilities does not handle is scored by
+      // OrkAbilities11e.ai_score, and the SW / SM modules override only their own ids, so an id no
+      // module handles gets OrkAbilities11e's answer (0.0 for an unknown slug).
+      return orks.orkAbilitiesActivated.aiScore({ ctx: c.engine, state: c.gameState.state as Dict }, player, sid, tid, windowId, ctx);
     },
   };
 }
