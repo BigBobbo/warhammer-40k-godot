@@ -210,7 +210,8 @@ async function clickSel(page: Page, sel: string): Promise<boolean> {
 /** Wait for the board's drag/placement ghost to be judged (data-valid "true" / "false"). */
 async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string> {
   await page.waitForFunction((s: string) => { const v = document.querySelector(s)?.getAttribute('data-valid'); return v === 'true' || v === 'false'; }, sel, { timeout: ms }).catch(() => undefined);
-  return (await page.locator(sel).first().getAttribute('data-valid').catch(() => null)) ?? '';
+  // a direct read: a locator read waits Playwright's 30 s default when the ghost is gone
+  return page.evaluate((s2: string) => document.querySelector(s2)?.getAttribute('data-valid') ?? '', sel).catch(() => '');
 }
 
 /**
@@ -283,7 +284,7 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
       await press(page, p);
       return { ok: true, why: '' };
     }
-    if (why === '') why = `at the AI's spot: ghost ${v === '' ? 'not judged' : 'illegal'}${String(await page.locator('g.ghost.placement .ghost-reason').first().getAttribute('data-reason').catch(() => null) ?? '').replace(/^(.)/, ' — $1')}`;
+    if (why === '') why = `at the AI's spot: ghost ${v === '' ? 'not judged' : 'illegal'}${String(await page.evaluate(() => document.querySelector('g.ghost.placement .ghost-reason')?.getAttribute('data-reason') ?? '').catch(() => '')).replace(/^(.)/, ' — $1')}`;
   }
   // nothing legal near the AI's spot (it may use rules the board does not offer, e.g. Deep Strike for a unit in Strategic
   // Reserves): a player sets the unit up wherever the board's placement allows — the legal spot nearest the AI's, found
@@ -291,13 +292,17 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
   const spot = await page.evaluate(([cx, cy]: [number, number]) => {
     const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } } } }).__human.ui;
     let best: { x: number; y: number; d: number } | null = null;
-    for (let y = 20; y < 2400; y += 40) for (let x = 20; x < 1760; x += 40) {
-      const d = Math.hypot(x - cx, y - cy);
-      if (best !== null && d >= best.d) continue;
-      try {
-        if (ui.placementVerdict(x, y).valid) best = { x, y, d };
-      } catch {
-        // a spot the preview cannot judge
+    // rings around the AI's spot, 2" apart, 16 directions: the first legal one is (about) the nearest
+    for (let r = 80; r <= 2400 && best === null; r += 80) {
+      for (let k = 0; k < 16 && best === null; k++) {
+        const x = cx + Math.cos((k * Math.PI) / 8) * r;
+        const y = cy + Math.sin((k * Math.PI) / 8) * r;
+        if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
+        try {
+          if (ui.placementVerdict(x, y).valid) best = { x, y, d: r };
+        } catch {
+          // a spot the preview cannot judge
+        }
       }
     }
     return best;
@@ -429,19 +434,48 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       // the board's per-model fight draft (Z2 3022349c): each moving model to its own end point, then ONE PILE_IN / CONSOLIDATE
       await clickSel(page, '#fight-draft-start');
       let placed = 0;
-      for (const x of moving) {
+      // (read without waiting: the panel may be gone, and a locator read would wait Playwright's 30 s default)
+      const draftMoved = async (): Promise<number> => page.evaluate(() => Number(document.getElementById('fight-draft')?.dataset.moved ?? 0));
+      // the front model first (along the mean move, as the board's own unit moves order them), then a second pass for any
+      // model an intermediate overlap refused
+      const mean = moving.reduce((acc, x) => ({ dx: acc.dx + vec(x).dx, dy: acc.dy + vec(x).dy }), { dx: 0, dy: 0 });
+      const order = [...moving].sort((p, q) => (Number(q.m.position!.x) * mean.dx + Number(q.m.position!.y) * mean.dy) - (Number(p.m.position!.x) * mean.dx + Number(p.m.position!.y) * mean.dy));
+      const queue = [...order, ...order];
+      const done = new Set<unknown>();
+      for (const x of queue) {
+        if (done.has(x)) continue;
         const from = { x: Number(x.m.position!.x), y: Number(x.m.position!.y) };
         const v = vec(x);
+        const before = await draftMoved();
         if (onTouch) {
           // touch: Pick models, tap the model, Pick models again (disarm), then drag it (only the picked models move)
           await clickSel(page, '#pick-models');
           await press(page, await screenAt(page, from.x, from.y));
           await clickSel(page, '#pick-models');
-          if ((await dragUnit(page, unit, v.dx, v.dy, 'g.ghost', null, from)) > 0) placed += 1;
-        } else if ((await dragUnit(page, unit, v.dx, v.dy, 'g.ghost', from)) > 0) placed += 1;
+        }
+        // a plain drag to the AI's point (Shift on desktop: that model only); the draft panel judges it (data-moved / data-valid)
+        const p0 = await screenAt(page, from.x, from.y);
+        const p1 = await screenAt(page, from.x + v.dx, from.y + v.dy);
+        await page.mouse.move(p0.x, p0.y);
+        if (!onTouch) await page.keyboard.down('Shift');
+        await page.mouse.down();
+        if (!onTouch) await page.keyboard.up('Shift');
+        await page.mouse.move(p1.x, p1.y, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+        if ((await draftMoved()) > before) {
+          placed += 1;
+          done.add(x);
+        }
       }
       if (placed > 0 && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} draft ${unit}: ${placed}/${moving.length} model(s)` };
+      const why = await page.evaluate(() => {
+        const fd = document.getElementById('fight-draft') as HTMLElement | null;
+        const reason = document.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? document.querySelector('.ghost-reason')?.textContent ?? '';
+        return `draft ${fd ? JSON.stringify({ ...fd.dataset }) : 'panel absent'}${reason ? `, ghost: ${reason}` : ''}`;
+      }).catch(() => '');
       await clickSel(page, '#fight-draft-cancel');
+      return { done: false, what: type, gap: `${type.toLowerCase()}: the fight draft took ${placed}/${moving.length} model move(s) for ${unit} (${why})` };
     } else if (moving.length === 1 && !onTouch) {
       const { m, d } = moving[0];
       const from = { x: Number(m.position!.x), y: Number(m.position!.y) };

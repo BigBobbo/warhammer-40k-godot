@@ -418,7 +418,12 @@ try {
           if (u !== '') await tapUnit(pages[H], u).catch(() => false);
           await shot(`codex-${n.toLowerCase().replace(/[^a-z]+/g, '-')}`, [H]);
         }
-        const r = await perform(pages[H], d, room.state as unknown as Dict, hint).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
+        // a board step that hangs (a wait that never resolves) is reported with its action, not a silent stall
+        const t0p = Date.now();
+        const r = await Promise.race([
+          perform(pages[H], d, room.state as unknown as Dict, hint),
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`perform timed out after 30 s (${String(a0.type)})`)), 30000)),
+        ]).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
         // a board gap only when the engine offers the AI's action to the human now (else the policy's step is stale
         // for this state — e.g. END_FIGHT while the human's phase-end stratagem window is open — and is played passively)
         const offered = (() => {
@@ -429,6 +434,7 @@ try {
             return true;
           }
         })();
+        if (Date.now() - t0p > 10000) say(`slow board step (${((Date.now() - t0p) / 1000).toFixed(0)} s) at seq ${seq0}: ${String(a0.type)} -> ${r.what}`);
         if (r.gap !== undefined && !offered) {
           act.stale += 1;
           if (act.stale <= 5) say(`policy step not offered by the engine at seq ${seq0} (played passively): ${r.gap}`);
