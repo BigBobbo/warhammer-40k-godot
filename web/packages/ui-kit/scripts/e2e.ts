@@ -98,6 +98,7 @@ const EXPECT: { [id: string]: string | null } = {
   readied_brawlers: 'DisembarkDialog',
   reactive_custodes: 'StratagemDialog',
   rapid_ingress: 'RapidIngressDialog',
+  melee_saves: 'WoundAllocation',
 };
 
 try {
@@ -256,6 +257,19 @@ try {
     st = await status();
     check(st.ok === 'true' && /USE_RAPID_INGRESS: ok/.test(st.text), `${vp.name} rapid ingress: Arrive accepted (${st.text})`);
     check((await page.locator('.uk-hud-prompt [data-uk-dialog="RapidIngressDialog"][data-uk-variant="board"]').count()) === 1, `${vp.name} rapid ingress: the set-up follows`);
+
+    // melee_saves (Z4-12): the defender's seat — Roll saves from the pending state, on load and after a reload.
+    await page.goto(`${url}#melee_saves`);
+    await page.waitForFunction('window.__ukReady === true');
+    const ms = page.locator('.uk-hud-prompt [data-uk-dialog="WoundAllocation"]');
+    check(/^Saves — /.test((await ms.locator('h3').textContent()) ?? ''), `${vp.name} melee saves: the defender's prompt from the state`);
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    check((await ms.locator('[data-uk-action]', { hasText: 'Roll saves' }).count()) === 1, `${vp.name} melee saves: Roll saves after a reload`);
+    await shot('melee-saves');
+    await ms.locator('[data-uk-action]', { hasText: 'Roll saves' }).click();
+    st = await status();
+    check(st.ok === 'true' && /ALLOCATE_SAVES: ok/.test(st.text), `${vp.name} melee saves: accepted (${st.text})`);
 
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);

@@ -133,6 +133,29 @@ const out = [
     if (!dispatch(hum, s, g25.steps[k - 1].action!).success || s.phase_state?.movement?._awaiting_rapid_ingress !== true) throw new Error('g25: no Rapid Ingress pause');
     return { id: 'rapid_ingress', title: "Movement — the opponent's Rapid Ingress at the end of P1's Movement phase (g25)", step: k - 1, viewer: reacting, selectedUnitId: null, state: s, log: [], game: 'g25' };
   })(),
+  // Z4-12: a cf_g01 fight with human seats — FightPhase waits on the DEFENDER's melee saves; their seat gets the
+  // Roll saves prompt from the state (hot-seat handoff).
+  ((): Record<string, unknown> => {
+    const source = loadSource();
+    const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const caps = new Map<number, Rec>();
+    replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st)) });
+    const fight = hum.registry.get(Phase.FIGHT) as unknown as { availableActions(c: typeof hum, st: Rec): Rec[] };
+    for (let k = 1; k < source.steps.length; k++) {
+      const rec = source.steps[k].action;
+      if (rec?.type !== 'ROLL_DICE' || !caps.has(k - 1)) continue;
+      const s = cloneValue(caps.get(k - 1)) as Rec;
+      if (!dispatch(hum, s, rec).success) continue;
+      for (let g = 0; g < 10 && s.phase_state.fight.awaiting_melee_saves !== true; g++) {
+        const next = fight.availableActions(hum, s).find((a) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'].includes(String(a.type)));
+        if (next === undefined || !dispatch(hum, s, { ...next, player: Number(next.player ?? rec.player) } as never).success) break;
+      }
+      if (s.phase_state.fight.awaiting_melee_saves !== true) continue;
+      const target = String(s.phase_state.fight.pending_melee_save_data[0].target_unit_id);
+      return { id: 'melee_saves', title: "Fight — the defender's melee saves after a hot-seat handoff (cf_g01)", step: k, viewer: Number(s.units[target].owner), selectedUnitId: null, state: s, log: [] };
+    }
+    throw new Error('cf_g01: no melee saves pause');
+  })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
 process.stdout.write(`wrote ${out.length} scenarios to ${dir}states.json\n`);

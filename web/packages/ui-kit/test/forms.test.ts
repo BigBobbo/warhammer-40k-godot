@@ -595,3 +595,46 @@ test('RapidIngressDialog on g25 (the reacting player human): from the pending st
   assert.equal(handed.units[godotUnit].status, UnitStatus.DEPLOYED);
   assert.ok(!pendingRequests(hum, handed).some((q) => q.dialog === 'RapidIngressDialog'), 'nothing left to ask');
 });
+
+// ── Melee saves for the hot-seat defender (Z4-12) ──
+
+test('melee saves (cf_g01 fight, human seats): FightPhase waits on the defender\'s wound allocation; the Roll saves prompt comes from the state on the defender\'s seat (handoff / reload) and the click is accepted', () => {
+  const hum = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const fight = hum.registry.get(Phase.FIGHT) as unknown as { availableActions(c: typeof hum, st: State): Action[] };
+  let found = 0;
+  for (let k = 1; k < source.steps.length && found < 3; k++) {
+    const rec = source.steps[k].action;
+    // Godot's ROLL_DICE (after CONFIRM_AND_RESOLVE_ATTACKS); with human seats the fight then pauses at each stage.
+    if (rec?.type !== 'ROLL_DICE' || !caps.has(k - 1)) continue;
+    const s = cloneValue(caps.get(k - 1)!) as State;
+    let r = dispatch(hum, s, rec);
+    if (!r.success) continue;
+    // The attacker continues through the dice stages (FightController's dock) until the defender must save.
+    for (let g = 0; g < 10 && (s.phase_state!.fight as State).awaiting_melee_saves !== true; g++) {
+      const next = fight.availableActions(hum, s).find((a) => ['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'].includes(String(a.type)));
+      if (next === undefined) break;
+      r = dispatch(hum, s, { ...next, player: Number(next.player ?? rec.player) } as Action);
+      assert.ok(r.success, `${String(next.type)}: ${r.error}`);
+    }
+    if ((s.phase_state!.fight as State).awaiting_melee_saves !== true) continue;
+    found++;
+    const target = String(((s.phase_state!.fight as State).pending_melee_save_data as State[])[0].target_unit_id);
+    const defender = Number(s.units[target].owner);
+    assert.notEqual(defender, Number(rec.player), 'the defender, not the attacker, answers');
+    // The defender's seat after a handoff has only the state.
+    const handed = JSON.parse(JSON.stringify(s)) as State;
+    const req = pendingRequests(hum, handed).find((q) => q.player === defender)!;
+    assert.ok(req, 'a prompt for the defender');
+    assert.deepEqual([req.dialog, req.key, req.title, req.options[0].label], ['WoundAllocation', `melee-saves:${target}`, `Saves — ${String(handed.units[target].meta.display_name ?? handed.units[target].meta.name)}`, 'Roll saves']);
+    const sent: Action[] = [];
+    const p = mountPrompt(docHost(), { ctx: hum, state: handed, viewer: defender }, { onAction: (a) => sent.push(a) }, req);
+    (p.el.querySelector('[data-uk-action]') as unknown as HTMLElement).click();
+    assert.deepEqual(sent, [{ type: 'ALLOCATE_SAVES', player: defender, payload: {} }]);
+    ok(hum, handed, sent[0]);
+    assert.equal((handed.phase_state!.fight as State).awaiting_melee_saves, false);
+    assert.ok(!pendingRequests(hum, handed).some((q) => q.key === req.key), 'answered');
+  }
+  assert.ok(found > 0, 'cf_g01 reaches a melee saves pause with human seats');
+});

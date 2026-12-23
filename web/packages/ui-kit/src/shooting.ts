@@ -89,7 +89,11 @@ function nextWeaponRequest(ctx: EngineContext, state: State, info: Dict): Decisi
 
 /** The defender's saves (pending_save_data): the engine allocates and rolls (ALLOCATE_SAVES); the board may offer manual allocation. */
 function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null {
-  const pending = (local(state).pending_save_data ?? []) as Dict[];
+  return savesFor(ctx, state, (local(state).pending_save_data ?? []) as Dict[], 'saves');
+}
+
+/** The defender's Roll saves for `pending` save data: ALLOCATE_SAVES with no allocations = the engine's own allocation. */
+function savesFor(ctx: EngineContext, state: State, pending: Dict[], keyPrefix: string): DecisionRequest | null {
   if (pending.length === 0) return null;
   const first = pending[0];
   const target = String(first.target_unit_id ?? '');
@@ -98,7 +102,7 @@ function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null 
   if (!engineAccepts(ctx, state, a)) return null;
   const wounds = pending.reduce((n, sd) => n + Number(sd.wounds_to_save ?? sd.wounds ?? 0), 0);
   return {
-    key: `saves:${target}`,
+    key: `${keyPrefix}:${target}`,
     dialog: 'WoundAllocation',
     variant: 'dice',
     player: defender,
@@ -106,6 +110,18 @@ function savesRequest(ctx: EngineContext, state: State): DecisionRequest | null 
     body: `${wounds} wound(s) to save${first.ap !== undefined ? ` (AP ${first.ap})` : ''}. The engine allocates and rolls.`,
     options: [{ id: 'roll', label: 'Roll saves', tone: 'primary', action: a, highlight: [target] }],
   };
+}
+
+/**
+ * The defender's melee saves (Z4-12): FightPhase waits for the defender's wound allocation
+ * (phase_state.fight.awaiting_melee_saves, pending_melee_save_data; FightController's saves step, like the
+ * shooting one) — from the state alone, so a hot-seat handoff / reload reaches the defender's seat.
+ */
+export function meleeSavesRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const f = (state.phase_state?.fight ?? {}) as Dict;
+  if (f.awaiting_melee_saves !== true) return null;
+  return savesFor(ctx, state, (f.pending_melee_save_data ?? []) as Dict[], 'melee-saves');
 }
 
 /**

@@ -22,7 +22,7 @@ import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequest
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
-import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
+import { shootingRequestFromResult, shootingRequests, meleeSavesRequest } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
 import { assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
@@ -432,7 +432,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  return [...(w ? [w] : []), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  return [...(w ? [w] : []), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
