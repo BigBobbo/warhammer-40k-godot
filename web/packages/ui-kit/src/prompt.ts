@@ -265,7 +265,10 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
       if (opts.length > 0) uses = [];
       const d = decline[0];
       if (opts.length > 0) {
-        out.push({ key: `phase:${spec.id}:${player}`, dialog: spec.id, variant: spec.variant, player, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action } });
+        // The moving unit's owner answers (Godot's FightController opens the dialog for the unit's player): in the
+        // opponent's Fight phase the offered PILE_IN carries no player and `player` falls back to the active one.
+        const mover = Number(opts[0].action.player ?? player);
+        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
         continue;
       }
     }

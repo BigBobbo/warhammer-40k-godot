@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } from '@w40k/engine/core';
 import { fileURLToPath } from 'node:url';
-import type { Action } from '@w40k/engine/core';
+import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
@@ -29,7 +29,9 @@ import {
   transportEmbarkRequest,
 } from '../src/forms.ts';
 import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
+import type { DecisionRequest } from '../src/prompt.ts';
 import { endPhaseRequest } from '../src/endphase.ts';
+import { phaseActions } from '../src/phase-bar.ts';
 import type { State } from '../src/model.ts';
 import { loadSource, recordedPoints } from './fixture.ts';
 
@@ -710,4 +712,71 @@ test('AttackAssignmentDialog with alternative weapon profiles (Godot save ork11e
   settle(() => av().some((a) => a.type === 'SELECT_FIGHTER'));
   assert.ok(av().some((a) => a.type === 'SELECT_FIGHTER' && a.unit_id === 'U_BLADE_CHAMPION_A'), `P2 may fight with the Blade Champion next — avail ${av().map((a) => `${a.type}:${String(a.unit_id ?? '')}`).join(',')} — pending ${pendingRequests(hum, s).map((q) => q.dialog).join(',')} — BC alive ${(s.units.U_BLADE_CHAMPION_A.models as State[]).filter((m) => m.alive !== false).length}`);
   await fightWith('U_BLADE_CHAMPION_A');
+});
+
+test('PileInDialog / ConsolidateDialog: the moving unit\'s owner answers, also in the opponent\'s Fight phase (Z4-14)', () => {
+  // The engine's PILE_IN / CONSOLIDATE offers carry no player (FightPhase.get_available_actions). With no decline
+  // offered beside them (the active fighter's own pile-in, actions.ts:86), the request fell back to the active
+  // player: a pile-in for the non-active player's unit showed "Waiting for Player <active>" and nobody could answer.
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const moveOnly = (c: EngineContext, st: State) => phaseActions(c, st).filter((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE');
+  let total = 0;
+  let opponents = 0;
+  source.steps.forEach((st, i) => {
+    const a = st.action;
+    if (a === undefined || (a.type !== 'PILE_IN' && a.type !== 'CONSOLIDATE') || st.phaseCompleting === true) return;
+    const s = caps.get(i - 1);
+    if (s === undefined) return;
+    const owner = Number(s.units?.[String(a.unit_id)]?.owner ?? 0);
+    const uid = String(a.unit_id);
+    const dialog = a.type === 'PILE_IN' ? 'PileInDialog' : 'ConsolidateDialog';
+    for (const available of [undefined, moveOnly]) {
+      const req: DecisionRequest | undefined = pendingRequests(ctx, s, available as never).find((r) => r.dialog === dialog && r.options.some((o) => o.action.unit_id === uid));
+      if (req === undefined) continue;
+      assert.equal(req.player, owner, `step ${i}: ${a.type} ${String(a.unit_id)} asked of its owner (${available ? 'move offers only' : 'phase offers'})`);
+      if (req.decline) assert.equal(Number(req.decline.action.player), owner, `step ${i}: decline sent by the owner`);
+      total++;
+      if (owner !== Number(s.meta?.active_player)) opponents++;
+    }
+  });
+  assert.ok(total > 0);
+  assert.ok(opponents > 0, 'cf_g01 has a pile-in / consolidation by the non-active player');
+});
+
+test('Rapid Ingress for the reacting player (Z3 core_rapid_ingress_reactive: cus11e_c5_reactive, Custodian Wardens in reserves): after P1 ends Movement, P2\'s seat gets the RapidIngressDialog prompt, and the stratagem panel\'s RAPID INGRESS Use sends the same USE_RAPID_INGRESS — both accepted', async () => {
+  const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  const { SeedSource } = await import('@w40k/engine/rng');
+  const { mountHud } = await import('../src/hud.ts');
+  const s = loadGodotSave('cus11e_c5_reactive');
+  // Z3's prep: the Wardens (P2) into strategic reserves; the active player P1 in its Movement phase.
+  s.units.U_CUSTODIAN_WARDENS_A.status = UnitStatus.IN_RESERVES;
+  for (const m of s.units.U_CUSTODIAN_WARDENS_A.models as State[]) m.position = null;
+  const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 4242, counter: 0 }) });
+  s.meta.phase = Phase.MOVEMENT;
+  startPhase(hum, s);
+  assert.equal(Number(s.meta.active_player), 1);
+  ok(hum, s, { type: 'END_MOVEMENT', player: 1 });
+  assert.equal(Number(s.meta.phase), Phase.MOVEMENT, 'MovementPhase waits on the Rapid Ingress decision');
+  // P2's seat after the hot-seat handoff (or an online client): the state alone.
+  const handed = JSON.parse(JSON.stringify(s)) as State;
+  const req = pendingRequests(hum, handed).find((q) => q.player === 2)!;
+  assert.ok(req, 'a prompt for P2');
+  assert.deepEqual([req.dialog, req.title, req.options.map((o) => `${o.group} / ${o.label}`), req.decline?.label], ['RapidIngressDialog', 'Rapid Ingress Available - Player 2', ['[SR] Custodian Wardens / Arrive (1 CP)'], 'Decline']);
+  const sent: Action[] = [];
+  const hud = mountHud(docHost(), { ctx: hum, state: handed, viewer: 2, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+  assert.equal(hud.panels.prompt.request()?.dialog, 'RapidIngressDialog', 'the HUD raises it on P2\'s seat');
+  (hud.panels.prompt.el.querySelector('.uk-prompt [data-uk-action]') as unknown as HTMLElement).click();
+  // The stratagem panel's RAPID INGRESS row: its Use is the same answer (USE_STRATAGEM would leave the game waiting).
+  const row = hud.panels.stratagems.el.querySelector('[data-uk-strat^="rapid_ingress"]')!;
+  assert.ok(row, 'RAPID INGRESS listed');
+  (row.querySelector('[data-uk-action]') as unknown as HTMLElement).click();
+  hud.destroy();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], sent[0], 'the panel sends what the prompt sends');
+  assert.deepEqual([sent[0].type, sent[0].player, sent[0].unit_id], ['USE_RAPID_INGRESS', 2, 'U_CUSTODIAN_WARDENS_A']);
+  ok(hum, handed, sent[0]);
+  assert.equal((handed.phase_state!.movement as State)._rapid_ingress_unit_id, 'U_CUSTODIAN_WARDENS_A');
+  // Then the set-up, still on P2's seat.
+  assert.equal(pendingRequests(hum, handed).find((q) => q.player === 2)?.dialog, 'RapidIngressDialog');
 });
