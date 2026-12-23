@@ -189,7 +189,7 @@ const DECLINE_UNLESS_CARD = /^var d = tree\.root\.get_node_or_null\("StratagemDi
 const ENSURE_VISIBLE = /^(main\.get_node|main\.get_tree\(\)\.root\.get_node)\("([^"]+)"\)\.ensure_control_visible\(\1\("\2\/[^"]+"\)\)$/;
 const EV_COUNT = 'ScenarioRunner\\.event_log_count_containing\\("((?:[^"\\\\]|\\\\.)*)"\\)';
 /**
- * The positive Game Log waits (Z1, wait_for_script only): `[return ]ScenarioRunner.event_log_count_containing("X")` with expect_min >= 1 (mode
+ * The positive Game Log checks (Z1): `[return ]ScenarioRunner.event_log_count_containing("X")` with expect_min >= 1 (mode
  * count), or `return <count("X") >= N> [and <count("Y") >= M> ...]` expected true (mode all). Anything else (== 0,
  * not_equals, other code) stays a UI script: the harness's log can count low, never high.
  */
@@ -199,9 +199,9 @@ export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; claus
   const unq = (x: string): string => x.replace(/\\(.)/g, '$1');
   const single = new RegExp(`^(?:return )?${EV_COUNT}$`).exec(src);
   const keys = ['equals', 'not_equals', 'exists', 'expect_min', 'expect_max'].filter((k) => Object.prototype.hasOwnProperty.call(s, k));
-  // Only the waits are bound: a count read is an assertion the classifier drops as a UI read, and stays dropped until the
-  // harness's log holds Godot's combat lines (add_combat_header / add_combat_result) and the phases' own entries too.
-  if (s.act !== 'wait_for_script') return null;
+  // A count read is bound as an "at least N" check too: the harness's log holds the engine's player entries, the
+  // combat lines (add_combat_*) and AIPlayer's lines; what it still lacks (phase headers, VP / CP info lines, AI
+  // thinking) can only make it count low, so a read Godot passes can fail here, never the reverse.
   if (single && keys.length === 1 && keys[0] === 'expect_min' && Number(s.expect_min) >= 1) return { mode: 'count', clauses: [{ needle: unq(single[1]), min: Number(s.expect_min) }] };
   const clause = `${EV_COUNT} >= (\\d+)`;
   if (!new RegExp(`^return ${clause}(?: and ${clause})*$`).test(src)) return null;

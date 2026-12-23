@@ -3,9 +3,11 @@
 // count.
 //
 // Kept: GameEventLog._on_action_taken (_format_action over the action PhaseManager.phase_action_taken carries: the
-// dispatched action with the phase's _log_text and its player) and add_player_entry (the engine's game_log events,
-// core/game-log.ts). Not kept: the phase headers, ShootingController's combat cards (add_shooting_combat_log), the
-// add_info_entry lines (VP, CP), AIPlayer's add_ai_entry / thinking lines, player notes. So the log here is a SUBSET of
+// dispatched action with the phase's _log_text and its player), add_player_entry (the engine's game_log events,
+// core/game-log.ts, and the Shooting phase's game_log_entry signals), the combat lines the engine emits as
+// game_log_entry events (add_combat_* / add_info_entry: the Shooting phase's verbose combat log, the Fight On Death
+// and follow-up lines), and AIPlayer's add_ai_entry for its submissions and window uses. Not kept: the phase headers,
+// the info lines no engine site emits yet (VP, CP), AI thinking, player notes. So the log here is a SUBSET of
 // Godot's: a needle found here is in Godot's log, while a count here can be lower than Godot's. The classifier
 // (classify.ts eventLogClauses) therefore binds only "at least N" checks to it.
 
@@ -196,7 +198,12 @@ export function godotLogLines(state: Dict, result: { success: boolean; action?: 
   if (!result.success) return [];
   const out: string[] = [];
   for (const e of result.events ?? []) {
-    if (isDict(e) && e.type === 'game_log') out.push(`P${Math.trunc(Number(e.player ?? 0))}: ${str(e.text)}`);
+    if (!isDict(e)) continue;
+    if (e.type === 'game_log') out.push(`P${Math.trunc(Number(e.player ?? 0))}: ${str(e.text)}`);
+    // add_combat_header / _detail / _result / add_info_entry: the text as Godot adds it (core/game-log.ts gameLogEntry).
+    else if (e.type === 'game_log_entry') out.push(str(e.text));
+    // The Shooting phase's own add_player_entry lines (its 'game_log_entry' phase signal: hazard rolls, PRIME TARGET).
+    else if (e.type === 'phase_signal' && e.name === 'game_log_entry' && isDict(e.data)) out.push(`P${Math.trunc(Number(e.data.player ?? 0))}: ${str(e.data.text)}`);
   }
   out.push(...windowUseLines(state, result.events ?? []));
   if (isDict(result.action)) {
