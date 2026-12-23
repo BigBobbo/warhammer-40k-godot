@@ -20,6 +20,7 @@ import { assaultDisembarkGate, processSkipAssaultDisembark, validateSkipAssaultD
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import { Tx } from '../../core/tx.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { cloneValue } from '../../core/diff.ts';
 import { SILENT_LOGGER } from '../../engine/context.ts';
 import { str as gdStr } from '../../compat/format.ts';
@@ -38,7 +39,7 @@ import { setupPhaseHandler } from '../base.ts';
 import { unported } from '../unported.ts';
 import { logPhase, mctx, result } from './context.ts';
 import type { MCtx } from './context.ts';
-import { alive, effectiveEr, inErShapeAware, isZeroV, modelPos } from './geometry.ts';
+import { alive, effectiveEr, ifPosFaithful, inErShapeAware, modelPos, unplaced } from './geometry.ts';
 import { pxModelCache } from '../../rules/state-geometry.ts';
 import { ml, movementDefaults, setMl, SECTION } from './local.ts';
 import type { Dict } from './local.ts';
@@ -98,6 +99,7 @@ export function computeEngagementSnapshot(state: State): Dict {
   const out: Dict = {};
   const units = (state.units ?? {}) as Dict;
   const px = pxModelCache();
+  const y31 = ifPosFaithful(state);
   for (const uid of Object.keys(units)) {
     const u = units[uid] as Dict;
     if (isUnitDestroyedCheck(u)) continue;
@@ -106,7 +108,7 @@ export function computeEngagementSnapshot(state: State): Dict {
     const engaged: string[] = [];
     for (const mo of (u.models ?? []) as Dict[]) {
       if (!alive(mo)) continue;
-      if (isZeroV(modelPos(mo))) continue;
+      if (unplaced(y31, mo, modelPos(mo))) continue;
       for (const eid of Object.keys(units)) {
         if (eid === uid || engaged.includes(eid)) continue;
         const eu = units[eid] as Dict;
@@ -116,7 +118,7 @@ export function computeEngagementSnapshot(state: State): Dict {
         let found = false;
         for (const em of (eu.models ?? []) as Dict[]) {
           if (!alive(em)) continue;
-          if (isZeroV(modelPos(em))) continue;
+          if (unplaced(y31, em, modelPos(em))) continue;
           if (inErShapeAware(mo, em, effectiveEr(), px)) {
             engaged.push(eid);
             found = true;
@@ -227,6 +229,12 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
     // The READIED BRAWLERS half (./assault-disembark.ts).
     const adGate = rmGate === null ? assaultDisembarkGate(state, action) : null;
     if (adGate !== null && !adGate.valid) return adGate;
+  }
+  // GODOT DEFECT Y3-4: validate_action gates only USE / DECLINE_COMMAND_REROLL on _awaiting_reroll_decision, so a second
+  // BEGIN_ADVANCE re-rolls the Advance for free. Fixed (15.02: the re-roll is the player's one decision on that roll):
+  // while it waits, no move begins, no unit remains stationary and the phase does not end.
+  if (l._awaiting_reroll_decision && (type.startsWith('BEGIN_') || type === 'REMAIN_STATIONARY' || type === 'END_MOVEMENT') && !godotDefect(ctx, 'Y3-4')) {
+    return invalid(`Decide the Command Re-roll for ${gdStr(l._reroll_pending_unit_id ?? '')}'s Advance roll first (15.02)`);
   }
   switch (type) {
     case 'BEGIN_NORMAL_MOVE':

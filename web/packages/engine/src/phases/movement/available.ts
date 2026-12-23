@@ -15,6 +15,7 @@
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { str as gdStr, fixedExact } from '../../compat/format.ts';
 import { availableMoveTypes, getMoveType } from '../../rules/movetypes/registry.ts';
@@ -26,7 +27,7 @@ import type { MCtx } from './context.ts';
 import { isUnitEngagedMp } from './geometry.ts';
 import { activeMoves, ml } from './local.ts';
 import type { Dict } from './local.ts';
-import { moveEnv } from './moves.ts';
+import { moveEnv, validateConfirmUnitMove } from './moves.ts';
 import { lightningDescentReserves, reservesForPlayer } from './index.ts';
 import { surgeMoveInches } from './transports.ts';
 
@@ -127,11 +128,13 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   // Active moves: completion read from the synced flags.moved (T2-12).
   // GODOT DEFECT Y3-3: CONFIRM_UNIT_MOVE is offered for every unfinished active move, even when
   // _validate_confirm_unit_move will refuse it (broken coherency, a Fall Back ending in engagement
-  // range). Copied as-is; RESET_UNIT_MOVE (always offered beside it) is the way out.
+  // range). Copied as-is; RESET_UNIT_MOVE (always offered beside it) is the way out. Fixed (03.01 / 09.07): offered
+  // only when _validate_confirm_unit_move accepts it.
+  const y33 = godotDefect(ctx, 'Y3-3');
   const am = activeMoves(state);
   for (const id of Object.keys(am)) {
     if ((getUnit(state, id).flags ?? {}).moved) continue;
-    actions.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id, description: 'Confirm move' });
+    if (y33 || validateConfirmUnitMove(m, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id }).valid === true) actions.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id, description: 'Confirm move' });
     actions.push({ type: 'RESET_UNIT_MOVE', actor_unit_id: id, description: 'Reset move' });
     if ((am[id].model_moves ?? []).length > 0 || (am[id].staged_moves ?? []).length > 0) {
       actions.push({ type: 'UNDO_LAST_MODEL_MOVE', actor_unit_id: id, description: 'Undo last model' });
@@ -216,6 +219,11 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       filtered.push({ type: TYPE_FOR_MT[mt], actor_unit_id: uid, description: `${LABEL_FOR_MT[mt]} ${uName}` });
       ctx.logger.info(() => `MovementPhase: [11e] top-up offering ${TYPE_FOR_MT[mt]} for ${uid}`);
     }
+  }
+  // GODOT DEFECT Y3-4 (fixed, 15.02): while the Advance roll waits for its Command Re-roll decision the phase's validate
+  // refuses these, so they are not offered either (Godot offers them and accepts a second BEGIN_ADVANCE).
+  if (ml(state)._awaiting_reroll_decision && !godotDefect(ctx, 'Y3-4')) {
+    return filtered.filter((a) => !(String(a.type).startsWith('BEGIN_') || a.type === 'REMAIN_STATIONARY' || a.type === 'END_MOVEMENT'));
   }
   return filtered;
 }
