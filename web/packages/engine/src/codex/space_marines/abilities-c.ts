@@ -15,7 +15,7 @@
 //     (one RNG per Godot make_rng call);
 //   * GameConstants.edition is always 11 (the `_edition_11()` guards are gone);
 //   * NetworkManager is not part of the engine (never networked here);
-//   * GameEventLog lines (UI) and prints become env.ctx.logger calls.
+//   * prints become env.ctx.logger calls; GameEventLog lines are core gameLog.
 //
 // GODOT DEFECTs copied (.llm/godot-defects-copied.md, section Z5-C):
 //   Z5-C1 _aquilon_project writes the attacker's flags (and the LIVE unit's)
@@ -25,6 +25,8 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { gameLog } from '../../core/game-log.ts';
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
@@ -38,7 +40,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { applyStateChanges } from '../../core/diff.ts';
 import { getAllWindowOffers } from '../../stratagems/offers.ts';
-import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffs, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffsOn, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import * as C from '../astartes/common.ts';
 
@@ -239,7 +241,7 @@ export function isM4cSheet(u: Dict): boolean {
 
 /** SMAbilitiesC.is_sm_unit (:238): an ADEPTUS ASTARTES unit of a Space Marine army. */
 export function isSmUnit(env: HookEnv, u: Dict): boolean {
-  if (!isDict(u) || Object.keys(u).length === 0 || !hasKeyword(u, KW_AA)) return false;
+  if (!isDict(u) || C.noKeys(u) || !hasKeyword(u, KW_AA)) return false;
   return C.isSmArmy(env.state, gint(u.owner, 0));
 }
 
@@ -257,7 +259,7 @@ function wargearHas(u: Dict, itemFold: string): boolean {
 /** SMAbilitiesC.has (:258): an M4c datasheet that lists the ability of `slug` (codex rules apply). */
 export function has(env: HookEnv, u: Dict, slug: string): boolean {
   const row = ABILITIES[slug];
-  if (row === undefined || !isDict(u) || Object.keys(u).length === 0) return false;
+  if (row === undefined || !isDict(u) || C.noKeys(u)) return false;
   if (!row[1].includes(sheetOf(u))) return false;
   const want = row[0];
   let found = false;
@@ -384,9 +386,9 @@ function log(env: HookEnv, msg: string): void {
   env.ctx.logger.info(`SMAbilitiesC: ${msg}`);
 }
 
-/** SMAbilitiesC._event_log: GameEventLog.add_player_entry (UI, Phase 5): kept as a logger line. */
+/** SMAbilitiesC._event_log: GameEventLog.add_player_entry (core gameLog: the logger line + a game_log event). */
 function eventLog(env: HookEnv, player: number, text: string): void {
-  env.ctx.logger.info(`[GameEventLog P${player}] ${text}`);
+  gameLog(env.ctx, player, text);
 }
 
 /** RulesEngine.make_rng() (the shared test-seed counter). */
@@ -833,7 +835,7 @@ export function leadership(env: HookEnv, u: Dict, ld: number): number {
 
 /** SMAbilitiesC.model_oc (:788): Seeker (10), Honour of the Company (+1), Terror Troops (-1). */
 export function modelOc(env: HookEnv, u: Dict, model: Dict, oc: number): number {
-  if (!isDict(u) || Object.keys(u).length === 0) return oc;
+  if (!isDict(u) || C.noKeys(u)) return oc;
   const uid = uidOf(u);
   if (uid === '') return oc;
   let out = oc;
@@ -847,11 +849,19 @@ export function modelOc(env: HookEnv, u: Dict, model: Dict, oc: number): number 
 export function terrorTroopsSource(env: HookEnv, u: Dict, model: Dict): string {
   const owner = gint(u.owner, 0);
   const all = units(env.state);
-  for (const rid of Object.keys(all)) {
+  // Every check here is a pure read, so their order does not matter: on a tracked state only the
+  // Terror Troops units (holderIds, cached per state epoch); otherwise the owner first, has() last.
+  const inRange = (rid: string, known: boolean): boolean => {
     const r = dictOr(all[rid]);
     const ro = gint(r.owner, 0);
-    if (ro === owner || ro === 0 || !has(env, r, 'terror_troops') || !C.isOnBattlefield(r)) continue;
-    if (unitDistanceInches({ models: [model] }, r) <= TERROR_RANGE_IN + 0.001) return rid;
+    if (ro === owner || ro === 0 || (!known && !has(env, r, 'terror_troops')) || !C.isOnBattlefield(r)) return false;
+    return unitDistanceInches({ models: [model] }, r) <= TERROR_RANGE_IN + 0.001;
+  };
+  const cached = C.holderIds(env.state, 'smc:terror_troops', (r) => has(env, r, 'terror_troops'));
+  if (cached !== null) {
+    for (const rid of cached) if (inRange(rid, true)) return rid;
+  } else {
+    for (const rid in all) if (Object.hasOwn(all, rid) && inRange(rid, false)) return rid;
   }
   return '';
 }
@@ -1060,9 +1070,31 @@ export function onUnitHasFought(env: HookEnv, unitId: string): Change[] {
 // EXPIRY / permanent states (SMAbilitiesC.gd:1063-1123)
 // ===========================================================================
 
-/** SMAbilitiesC.on_phase_transition (:1063): in place in Godot; here the net diffs. */
+/**
+ * The units SMAbilitiesC.on_phase_transition can write: the holders of its expiring flags,
+ * and (applyPermanentGrants) every unit without a flags dictionary (it gets {}), the Codex
+ * Adept / Skilled Riders groups and the units still marked with those grants.
+ */
+const TRANSITION_TOUCH = [F_FORGEFATHER, F_OVERLAP, F_COLD, F_BANNER, F_RF, PT_FLAG, F_SHADOWS, F_DOCTRINE_SRC, 'ork11e_fod_source', F_CODEX_ADEPT, F_MOBILE];
+export function phaseTransitionTouch(env: HookEnv): Set<string> {
+  const ids = C.flagHolders(env.state, TRANSITION_TOUCH, true);
+  const us = units(env.state);
+  for (const uid of Object.keys(us)) {
+    const u = dictOr(us[uid]);
+    if (!isAlive(u)) continue;
+    if (has(env, u, 'codex_adept') || has(env, u, 'skilled_riders')) for (const gid of group(env, uid)) ids.add(gid);
+  }
+  return ids;
+}
+
+/** SMAbilitiesC.on_phase_transition (:1063): in place in Godot; here the net diffs (only the touchable units copied). */
 export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: number): Change[] {
-  return inPlaceDiffs(env.state, (work) => {
+  return inPlaceDiffsOn(env.state, phaseTransitionTouch(env), phaseTransitionMutator(env, oldPhase, newPhase));
+}
+
+/** The in-place body of SMAbilitiesC.on_phase_transition. */
+export function phaseTransitionMutator(env: HookEnv, oldPhase: number, newPhase: number): (work: Dict) => void {
+  return (work) => {
     const wenv: HookEnv = { ctx: env.ctx, state: work };
     const us = units(work);
     const active = gint(dictOr(work.meta).active_player, 1);
@@ -1097,7 +1129,7 @@ export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: numb
     applyPermanentGrants(wenv);
     // Godot str(Array) of Strings
     if (cleared.length > 0) log(env, `phase ${oldPhase} -> ${newPhase} expired [${cleared.map((c) => `"${c}"`).join(', ')}]`);
-  });
+  };
 }
 
 /** SMAbilitiesC._apply_permanent_grants (:1094): Codex Adept (three doctrines), Skilled Riders (Mobile); in place on `env.state`. */
@@ -1555,7 +1587,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   // GameState.apply_state_changes(diffs): the rest of use() reads the state after them.
   let after: HookEnv = env;
   if (diffs.length > 0) {
-    const copy = structuredClone(env.state);
+    const copy = snapshotSharingStatic(env.state); // history / board shared: never written here
     applyStateChanges(copy, diffs);
     after = { ctx: env.ctx, state: copy };
   }
@@ -1590,7 +1622,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     let pool = 0;
     for (const m of u.models ?? []) if (truthy(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
     // GameState.create_snapshot(): a deep copy of the live state.
-    const board = structuredClone(env.state);
+    const board = snapshotSharingStatic(env.state);
     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? makeRng(env) : null);
     first = false;
     out.diffs.push(...res.diffs);
@@ -1919,7 +1951,8 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('charge_reroll_source', (env, u) => chargeRerollSource(env, u), `${S}.charge_reroll_source`);
   codex.register('blocks_charge', (env, u) => blocksCharge(env, u), `${S}.blocks_charge`);
   codex.register('grants_stealth', (env, u) => grantsStealth(env, u), `${S}.grants_stealth`);
-  codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => C.unitNumberMemo(env.state, 'smc:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
   codex.register('moves_through_models', (env, id) => movesThroughModels(env, id), `${S}.moves_through_models`);
   codex.register('ignores_vertical_distance', (env, id) => ignoresVerticalDistance(env, id), `${S}.ignores_vertical_distance`);
   codex.register('grants_deep_strike', (env, u) => grantsDeepStrike(env, u), `${S}.grants_deep_strike`);
