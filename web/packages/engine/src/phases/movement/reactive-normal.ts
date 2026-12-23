@@ -17,7 +17,8 @@
 // ends the move, which finishes the follow-up (_finish_window_followup). AI
 // decider: the unit is translated rigidly now and CONFIRM_UNIT_MOVE's diffs
 // are applied and merged into the window answer (_window_sync_diffs).
-// GameEventLog lines and _ork11e_refresh_board_visuals are UI (logged only).
+// GameEventLog lines go through core gameLog (logger line kept byte-identical, plus a
+// game_log event); _ork11e_refresh_board_visuals is UI (logged only).
 
 import type { Change } from '../../core/diff.ts';
 import type { V } from '../../compat/f32.ts';
@@ -29,6 +30,7 @@ import { missionState } from '../../missions/state.ts';
 import { pivotValueForUnit } from '../../rules/movement.ts';
 import { modelsOverlapPx } from '../setup/placement.ts';
 import { getUnit, isUnitDestroyedCheck } from '../base.ts';
+import { gameLog } from '../../core/game-log.ts';
 import { logPhase, result } from './context.ts';
 import type { MCtx } from './context.ts';
 import type { ProcessResult } from '../../core/registry.ts';
@@ -192,7 +194,8 @@ export function autoReactiveMove(m: MCtx, player: number, unitId: string, cap: n
   const diffs = ((res.changes ?? []) as Change[]).slice();
   if (diffs.length > 0) m.tx.apply('window_followup', diffs);
   const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
-  logPhase(m, () => `[GameEventLog P${player}] ${source}: ${name} made a normal move of ${fmt(movedIn, 1)}"`);
+  const text = `${source}: ${name} made a normal move of ${fmt(movedIn, 1)}"`;
+  gameLog(m.ctx, player, text, () => `[7][INFO] [GameEventLog P${player}] ${text}`);
   logPhase(m, () => `${source}: AI moved ${unitId} ${fmt(movedIn, 1)}" (cap ${fmt(cap, 1)}")`);
   return diffs;
 }
@@ -250,7 +253,8 @@ export function confirmOrk11eReactiveMove(m: MCtx, unitId: string, md: Dict, cha
   const autoMoving = !!ml(m.state)._ork11e_auto_moving;
   if (!autoMoving) {
     const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
-    logPhase(m, () => `[GameEventLog P${rmPlayer}] ${rmSource}: ${name} made a normal move of ${fmt(rmMax, 1)}"`);
+    const text = `${rmSource}: ${name} made a normal move of ${fmt(rmMax, 1)}"`;
+    gameLog(m.ctx, rmPlayer, text, () => `[7][INFO] [GameEventLog P${rmPlayer}] ${text}`);
   }
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_confirmed', data: { unit_id: unitId, mode: 'NORMAL', models_moved: (md.model_moves ?? []).length } });
   if (autoMoving) return result(true, changes);
