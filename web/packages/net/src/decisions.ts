@@ -51,6 +51,11 @@ interface KindSpec {
   key?: (data: Dict) => string;
   /** The timeout answer (null: none). */
   timeout?: (d: Decision) => Dict | null;
+  /**
+   * An AI seat's open decision holds the turn (Room.waitingOn) only while this is true (undefined: always).
+   * A HUMAN seat's always holds it (the dialog is modal on its screen).
+   */
+  aiHolds?: (state: Dict) => boolean;
 }
 
 /** Any phase_state section (base, command, movement, charge, ...) with one of these flags set. */
@@ -110,6 +115,11 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     responses: fixed('USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT'),
     open: (state) => flagged('_awaiting_rapid_ingress')(state) || anySection(state, (sec) => typeof sec._rapid_ingress_unit_id === 'string' && sec._rapid_ingress_unit_id !== ''),
     timeout: decline('DECLINE_RAPID_INGRESS'),
+    // An AI seat routes its precomputed placement once, right after USE_RAPID_INGRESS; one the engine refuses
+    // is only logged (AIPlayer._execute_rapid_ingress_sequence: no retry, no decline — the CP is spent, the
+    // unit stays in reserves) and the active player's END_MOVEMENT completes the phase (Godot cf_g08 #272/#465).
+    // So after the pick the AI seat's placement stage does not hold the turn; the use/decline choice does.
+    aiHolds: flagged('_awaiting_rapid_ingress'),
   },
   // The engine keeps these offers in its phase locals; the decision closes with them (an offer the
   // engine drops without an answer — e.g. the fight sequence moving on — must not keep the room waiting).

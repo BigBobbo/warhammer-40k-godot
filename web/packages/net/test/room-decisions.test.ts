@@ -22,7 +22,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'DECLINE_REACTIVE_STRATAGEM']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'DECLINE_REACTIVE_STRATAGEM', 'ADVANCE', 'DECLINE_COMMAND_REROLL']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -74,6 +74,11 @@ const toy: PhaseHandler = {
         return { success: true, changes: [] };
       case 'ANSWER':
         return { success: true, changes: [{ op: 'set', path: 'meta.answered', value: p }] };
+      case 'ADVANCE': // an Advance roll the active player may re-roll (MovementPhase _awaiting_reroll_decision)
+        tx.emit({ type: 'decision_required', kind: 'command_reroll', player: p, data: { unit_id: 'U1' } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement', value: { _awaiting_reroll_decision: true } }, { op: 'set', path: 'meta.advances', value: Number(state.meta.advances ?? 0) + 1 }] };
+      case 'DECLINE_COMMAND_REROLL':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._awaiting_reroll_decision', value: false }] };
       case 'ADD':
         return { success: true, changes: [{ op: 'set', path: `players.${p}.vp`, value: Number(state.players[String(p)].vp) + 1 }] };
       case 'NEXT_PHASE':
@@ -159,6 +164,46 @@ test('the deciding seat may answer its own decision as a plain action out of tur
   b.client.submit({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', unit_id: 'U9' });
   assert.equal(room.state.meta.placed, 'U9', JSON.stringify(b.client.rejections.at(-1)));
   assert.deepEqual(room.openDecisions(), []);
+});
+
+test('Rapid Ingress of an AI seat: its use/decline choice holds the turn; after USE its placement does not (a refused one is only logged in Godot) — the active human plays on', () => {
+  const room = makeRoom(undefined, [2]);
+  const { a, b } = join(room);
+  a.client.submit({ type: 'RI_OFFER' });
+  assert.equal(room.waitingOn(), 2, 'the AI seat\'s choice holds the turn');
+  b.client.submit({ type: 'USE_RAPID_INGRESS', unit_id: 'U9' });
+  assert.equal(room.state.meta.ingress, 2);
+  assert.equal(room.openDecisions().length, 1, 'the placement may still come (the decision stays open)');
+  assert.equal(room.waitingOn(), 1, 'but the game waits on the active player again (AIPlayer._execute_rapid_ingress_sequence: placement refused -> push_error only)');
+  a.client.submit({ type: 'ADD' });
+  assert.equal(room.state.players['1'].vp, 1, `the active human acts: ${JSON.stringify(a.client.rejections.at(-1))}`);
+  // a HUMAN seat's placement stage keeps holding the turn (its placement dialog is modal)
+  const h = makeRoom();
+  const j = join(h);
+  j.a.client.submit({ type: 'RI_OFFER' });
+  j.b.client.submit({ type: 'USE_RAPID_INGRESS', unit_id: 'U9' });
+  assert.equal(h.waitingOn(), 2, 'the human RI player still places');
+});
+
+test('a human seat answers its own open offer before anything else (Godot\'s modal dialog): no second Advance roll while the re-roll is pending', () => {
+  const room = makeRoom();
+  const { a } = join(room);
+  a.client.submit({ type: 'ADVANCE' });
+  assert.equal(room.state.meta.advances, 1);
+  assert.equal(room.openDecisions()[0]?.kind, 'command_reroll');
+  a.client.submit({ type: 'ADVANCE' });
+  assert.match(a.client.rejections.at(-1)!.reason, /answer your command_reroll decision first/);
+  assert.equal(room.state.meta.advances, 1, 'no fresh roll');
+  a.client.submit({ type: 'DECLINE_COMMAND_REROLL' });
+  assert.deepEqual(room.openDecisions(), [], JSON.stringify(a.client.rejections.at(-1)));
+  a.client.submit({ type: 'ADVANCE' });
+  assert.equal(room.state.meta.advances, 2, 'answered: the seat plays on');
+  // an AI seat's offer does not gate it (Godot's single AIPlayer answers in its own flow)
+  const ai = makeRoom(undefined, [1]);
+  const j = join(ai);
+  j.a.client.submit({ type: 'ADVANCE' });
+  j.a.client.submit({ type: 'ADVANCE' });
+  assert.equal(ai.state.meta.advances, 2);
 });
 
 test('a kind without a state predicate closes on its seat\'s answer or a phase change; unrelated actions keep it open', () => {
