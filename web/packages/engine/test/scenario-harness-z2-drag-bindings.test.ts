@@ -64,10 +64,11 @@ test('drag_board without a selection (a single-model drag) / outside the Movemen
   const sc = scenario('ork11e_ai_takeover_pending_followup');
   const r = new ScenarioRun({ ...sc, steps: [] }, null, HOOKS);
   const drag: ScenarioStep = { act: 'drag_board_controller', from_x: 1400, from_y: 1480, to_x: 1400, to_y: 1600 };
-  // no unit active yet: no selection, so the press starts a single-model drag
+  // no unit active yet: no selection; the press lands on no model of an active unit (AI3's single-model drag
+  // _start_model_drag needs one), so it stays unsupported
   const o1 = r.step(drag);
   assert.equal(o1.status, 'unsupported');
-  assert.match(String(o1.error), /single-model drag/);
+  assert.match(String(o1.error), /a press on no model/);
   // Ctrl+A done, but no clamp hook (the engine-side pin runs): unsupported, not an unclamped guess
   const noHook = play('ork11e_ai_takeover_pending_followup', 10, {});
   const o2 = noHook.run.step(drag);
