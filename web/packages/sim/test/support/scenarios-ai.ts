@@ -53,6 +53,8 @@ export function aiSeats(seed: number, trace?: SubmitTrace): ScenarioAiFactory {
     // The harness's Game Log hears every AI dispatch (hooks.dispatched; Z1), as in game-test's ai-seats.ts.
     const driver = new AiDriver({
       engine: ctx, state, mem, data, abilityEffects, loadout,
+      // AllocationGroupOverlay's auto mode rolls an AI defender's saves at Done (the harness's savesDone), not AIPlayer.
+      uiRollsDefenderSaves: true,
       ...(trace ? { onSubmit: (a, r) => trace(a, r as never) } : {}),
       ...(hooks ? { dispatch: (a: Action) => { const r = dispatch(ctx, state, a); hooks.dispatched(r); return r; } } : {}),
     });

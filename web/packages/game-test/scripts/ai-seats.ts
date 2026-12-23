@@ -50,6 +50,8 @@ export function aiSeats(seed: number): ScenarioAiFactory {
     // The harness's Game Log hears every AI dispatch (hooks.dispatched; Z1): the driver's default dispatch, observed.
     const driver = new AiDriver({
       engine: ctx, state, mem, data, abilityEffects: abilityEffects as never, loadout,
+      // AllocationGroupOverlay's auto mode rolls an AI defender's saves at Done (the harness's savesDone), not AIPlayer.
+      uiRollsDefenderSaves: true,
       ...(hooks ? { dispatch: (a: Action) => { const r = dispatch(ctx, state, a); hooks.dispatched(r); return r; } } : {}),
     });
     return {
