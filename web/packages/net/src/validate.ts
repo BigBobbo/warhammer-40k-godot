@@ -10,7 +10,7 @@
 // The host-only auto_timeout bypass (:2777) is the Room's `system` submit.
 
 import type { Action, EngineContext, State } from '@w40k/engine/core';
-import { allowsCrossTurnAction } from '@w40k/engine/engine/windows';
+import { allowsCrossTurnAction, getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import { Phase } from '@w40k/engine/state';
 import type { Dict } from './protocol.ts';
 
@@ -81,6 +81,19 @@ function activeFighterOwner(state: State): number {
  */
 interface CrossTurnHandler {
   allowsCrossTurnAction?(ctx: EngineContext, state: State, action: Dict): boolean;
+}
+
+/**
+ * The seat a pending stratagem window / human follow-up waits on, as Godot asks the phase instance
+ * (NetworkManager:3103-3116, 3176): the phase's get_pending_stratagem_window_decider override when it
+ * has one (ShootingPhase :5492, MovementPhase :5910 — the player of a human reactive move in progress,
+ * with no window open), else BasePhase's. Duck-typed PhaseHandler hook `pendingStratagemWindowDecider`
+ * (Z4-3); 0 = nobody.
+ */
+export function windowDecider(ctx: EngineContext, state: State): number {
+  const h = ctx.registry.get(Number(state.meta?.phase)) as { pendingStratagemWindowDecider?(ctx: EngineContext, state: State): number } | undefined;
+  if (typeof h?.pendingStratagemWindowDecider === 'function') return Math.trunc(Number(h.pendingStratagemWindowDecider(ctx, state)) || 0);
+  return getPendingStratagemWindowDecider(state);
 }
 
 export interface SeatValidation {

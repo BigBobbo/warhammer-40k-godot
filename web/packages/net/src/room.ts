@@ -25,18 +25,18 @@
 // Clients must run the same `localEffect` before applying each result
 // (NetClient option): it must be deterministic and idempotent.
 
-import { dispatch, startPhase } from '@w40k/engine/core';
+import { cloneValue, dispatch, startPhase } from '@w40k/engine/core';
 import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
+import { Phase } from '@w40k/engine/state';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
 import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
-import { stagedRevealDefender, validateSeatAction } from './validate.ts';
+import { stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
 import { asDecisionEvent, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
-import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -216,7 +216,7 @@ export class Room {
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
     if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];
-    const decider = getPendingStratagemWindowDecider(this.state);
+    const decider = windowDecider(this.ctx, this.state);
     if (decider > 0) return decider;
     // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)
     const reveal = stagedRevealDefender(this.ctx, this.state);
@@ -224,6 +224,16 @@ export class Room {
     const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { afkPlayer?: (ctx: unknown, state: State) => number } | undefined;
     const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
     if (hook > 0) return hook;
+    // The pre-battle roll-offs offer a step to one player who need not be the active one: the deployment
+    // roll-off's winner chooses the deployment order (RollOffPhase CHOOSE_DEPLOYMENT {player: winner}).
+    // Godot shows its roll-off dialog on both screens; here the turn (the hot-seat handoff, the
+    // waiting line) goes to that player (Z4-7: hot-seat SEED=5, P2 won, P1's screen said "your move"
+    // and had nothing to press).
+    const phase = Number(this.state.meta?.phase);
+    if (phase === Phase.ROLL_OFF || phase === Phase.FIRST_TURN_ROLLOFF) {
+      if (offered === undefined) offered = this.offeredSeats();
+      if (offered !== null && offered.size === 1) return [...offered][0];
+    }
     return Math.trunc(Number(this.state.meta?.active_player ?? 0));
   }
 
@@ -235,7 +245,7 @@ export class Room {
     const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { availableActions?: (ctx: unknown, state: State) => Array<{ player?: unknown }> } | undefined;
     if (h?.availableActions === undefined) return null;
     try {
-      const offers = h.availableActions(this.ctx, structuredClone(this.state)) as Array<{ player?: unknown; unit_id?: unknown; actor_unit_id?: unknown }>;
+      const offers = h.availableActions(this.ctx, cloneValue(this.state)) as Array<{ player?: unknown; unit_id?: unknown; actor_unit_id?: unknown }>;
       const units = (this.state.units ?? {}) as { [id: string]: { owner?: unknown } | undefined };
       // an offer's seat: its player, else the owner of the unit it names (CONSOLIDATE {unit_id}); neither: unknown
       const seats = offers.map((a) => (a.player !== undefined && a.player !== null ? Math.trunc(Number(a.player)) : Math.trunc(Number(units[String(a.unit_id ?? a.actor_unit_id ?? '')]?.owner ?? 0))));
@@ -443,13 +453,17 @@ export class Room {
   /** One authoritative step: local effect, `run`, then the result (or a rollback and a rejection). */
   private step(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
     const type = String(action.type ?? '');
-    const before = structuredClone(this.state);
+    // cloneValue, not structuredClone: a structured clone drops the Godot value classes, so a rejected
+    // action restored terrain polygons (GodotPackedVector2Array) as plain {data} objects, which the
+    // mission terrain reader saw as no polygon at all: no objective in an area piece could be controlled
+    // for the rest of the game (Z1's hot-seat play-test).
+    const before = cloneValue(this.state);
     const seedsBefore = this.ctx.seeds.snapshot();
     let res: DispatchResult;
     let afterEffect: State;
     try {
       this.localEffect?.(this.state);
-      afterEffect = structuredClone(this.state);
+      afterEffect = cloneValue(this.state);
       res = run();
     } catch (e) {
       this.restoreState(before, seedsBefore);

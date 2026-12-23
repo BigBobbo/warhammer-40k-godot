@@ -1,6 +1,6 @@
 // Room / client / store behaviour on a toy phase (fast; no recorded game).
 import { test } from 'node:test';
-import { Phase } from '@w40k/engine/state';
+import { GodotPackedVector2Array, GodotVector2, Phase } from '@w40k/engine/state';
 import assert from 'node:assert/strict';
 import { createContext, PhaseRegistry } from '@w40k/engine/core';
 import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
@@ -94,6 +94,54 @@ test('results are broadcast to both seats; refusals go to the submitter only; a 
   assert.match(a.client.rejections.at(-1)!.reason, /unported rule \(test\)/);
   assert.equal(room.state.players['1'].vp, 3, 'the mid-dispatch write was rolled back');
   assert.equal(room.currentSeq, 1);
+});
+
+test('a rolled-back action keeps the Godot value classes (terrain polygons stay PackedVector2Array)', () => {
+  // Z1 play-test: the rollback restored a structuredClone, which leaves a GodotPackedVector2Array as a
+  // plain {data} object; the mission terrain reader then saw no polygon and no objective in an area
+  // piece could be controlled for the rest of the game.
+  const room = makeRoom();
+  const poly = new GodotPackedVector2Array([new GodotVector2(160, 660), new GodotVector2(160, 200), new GodotVector2(440, 200)]);
+  room.state.board = { terrain_features: [{ id: 'area-large-30', polygon: poly, position: new GodotVector2(300, 430) }] };
+  const [a] = pair(room);
+  a.client.submit({ type: 'ADD', n: -1 });
+  a.client.submit({ type: 'BOOM' });
+  assert.equal(a.client.rejections.length, 2);
+  const f = room.state.board.terrain_features[0];
+  assert.ok(f.polygon instanceof GodotPackedVector2Array, 'polygon class kept');
+  assert.deepEqual(f.polygon.data, poly.data);
+  assert.ok(f.position instanceof GodotVector2, 'Vector2 class kept');
+  a.client.submit({ type: 'ADD', n: 2 });
+  assert.ok(room.state.board.terrain_features[0].polygon instanceof GodotPackedVector2Array, 'and after a later result');
+});
+
+test("waitingOn asks the phase's pendingStratagemWindowDecider override first (Z4-3: Godot inst.get_pending_stratagem_window_decider)", () => {
+  // ShootingPhase :5492 / MovementPhase :5910: a human reactive move in progress waits on its player
+  // although no window is open and it is the other player's turn.
+  let mover = 0;
+  const hooked: PhaseHandler & { pendingStratagemWindowDecider(ctx: EngineContext, state: State): number } = { ...toy, pendingStratagemWindowDecider: () => mover };
+  const ctx: EngineContext = createContext({ registry: new PhaseRegistry([hooked]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: PHASE, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [] };
+  const room = Room.create({ room: 'hook', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  assert.equal(room.waitingOn(), 1, 'hook 0: the active player');
+  mover = 2;
+  assert.equal(room.waitingOn(), 2, 'hook names P2: the room waits on P2 in P1\'s turn');
+});
+
+test('roll-off phases: the room waits on the one seat offered a step (Z4-7: the deployment roll-off winner chooses)', () => {
+  let offers: Array<{ type: string; player?: number }> = [{ type: 'ROLL_OFF_DEPLOYMENT', player: 1 }];
+  const rollOff = { ...toy, phase: Phase.ROLL_OFF, availableActions: () => offers } as PhaseHandler;
+  const ctx: EngineContext = createContext({ registry: new PhaseRegistry([rollOff]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.ROLL_OFF, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [] };
+  const room = Room.create({ room: 'ro', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  assert.equal(room.waitingOn(), 1, 'the roll: the active player');
+  offers = [{ type: 'CHOOSE_DEPLOYMENT', player: 2 }, { type: 'CHOOSE_DEPLOYMENT', player: 2 }];
+  assert.equal(room.waitingOn(), 2, 'P2 won: its choice, in P1\'s turn');
+  offers = [{ type: 'CHOOSE_DEPLOYMENT', player: 2 }, { type: 'X' }];
+  assert.equal(room.waitingOn(), 1, 'an offer naming nobody: no conclusion, the active player');
+  state.meta.phase = PHASE;
+  offers = [{ type: 'CHOOSE_DEPLOYMENT', player: 2 }];
+  assert.equal(room.waitingOn(), 1, 'other phases keep the active player');
 });
 
 test("rng stamping: actions get payload.rng_seed from the session seed; 'none' leaves them alone", () => {
