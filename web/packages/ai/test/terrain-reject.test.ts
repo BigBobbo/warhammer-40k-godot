@@ -141,3 +141,68 @@ test('chargePenaltyCandidates keeps everything when a coordinate is out of the c
     assert.equal(chargePenaltyCandidates(bad, vec(10, 10), pieces, boxOf), pieces);
   }
 });
+
+// AI3's adversarial cases for the corrected proofs (engine test/godot2d-pip-reject.test.ts):
+// polygons with an edge collinear with Godot's far point (a [-1, 2] ray-segment bound misses the
+// counted hit there), and segments grazing a vertex or running along / nearly parallel to an
+// edge's line (a pad of 0 lets a hit through). Every reject must agree with the float32 kernels.
+test('terrain rejects agree with the float32 kernels on the near-parallel / collinear cases', () => {
+  let s = 4242 >>> 0;
+  const r = (): number => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const FAR = [1.221313, 1.512312];
+  let pipRejects = 0, segRejects = 0, n = 0;
+  for (let i = 0; i < 4000; i++) {
+    const ox = Math.round(r() * 1500), oy = Math.round(r() * 1500);
+    const w = 1 + Math.round(r() * 400), h = r() < 0.3 ? 0 : 1 + Math.round(r() * 400);
+    const c = pt(ox + w, oy + h);
+    const fx = f(c.x + f(f(c.x - ox) * f(FAR[0]))), fy = f(c.y + f(f(c.y - oy) * f(FAR[1])));
+    const t = 0.0005 + r() * 0.05;
+    const polys: V[][] = [
+      [pt(ox, oy), pt(ox + w, oy), c, pt(c.x - t * (fx - c.x), c.y - t * (fy - c.y)), pt(ox, oy + h)],
+      [pt(ox, oy), pt(ox + w, oy), pt(ox + w, oy + h), pt(ox, oy + h)],
+      [pt(ox, oy), pt(ox + w * 0.9, oy + 3), pt(ox + w, oy + h), pt(ox + 2, oy + h * 0.8)],
+    ];
+    for (const poly of polys) {
+      const box = pxBoxOf(poly);
+      for (let q = 0; q < 6; q++) {
+        // Points on / just off the line through the far point.
+        const k = r() * 6 - 2;
+        const off = (r() - 0.5) * [0, 1e-4, 1e-3, 1][Math.floor(r() * 4)];
+        const dx = fx - c.x, dy = fy - c.y, L = Math.hypot(dx, dy) || 1;
+        const p = pt(fx + k * dx - (off * dy) / L, fy + k * dy + (off * dx) / L);
+        if (!pointMayBeInside(p, box)) {
+          pipRejects++;
+          assert.equal(isPointInPolygonPx(p, poly), false, `inside after a point reject: ${JSON.stringify(p)} in ${JSON.stringify(poly)}`);
+        }
+        // Segments along / nearly parallel to an edge's line, or grazing a vertex from outside.
+        const j = Math.floor(r() * poly.length);
+        const e = poly[j], e2 = poly[(j + 1) % poly.length];
+        const ex = e2.x - e.x, ey = e2.y - e.y, el = Math.hypot(ex, ey) || 1;
+        const segLen = [0.5, 5, 50, 800][Math.floor(r() * 4)];
+        let a: V, b: V;
+        if (r() < 0.6) {
+          const t0 = (r() < 0.5 ? -1 : 1) * (r() * 60);
+          const tilt = (r() - 0.5) * [0, 1e-7, 1e-5, 1e-3][Math.floor(r() * 4)];
+          a = pt(e.x + t0 * ex, e.y + t0 * ey);
+          b = pt(a.x + (segLen * (ex - tilt * ey)) / el, a.y + (segLen * (ey + tilt * ex)) / el);
+        } else {
+          const cx = poly.reduce((acc, v) => acc + v.x, 0) / poly.length, cy = poly.reduce((acc, v) => acc + v.y, 0) / poly.length;
+          const ol = Math.hypot(e.x - cx, e.y - cy) || 1;
+          const ux = (e.x - cx) / ol, uy = (e.y - cy) / ol;
+          const gap = [1e-4, 1e-3, 4e-3, 2e-2][Math.floor(r() * 4)];
+          const ang = (r() - 0.5) * Math.PI;
+          a = pt(e.x + gap * ux, e.y + gap * uy);
+          b = pt(a.x + segLen * (ux * Math.cos(ang) - uy * Math.sin(ang)), a.y + segLen * (ux * Math.sin(ang) + uy * Math.cos(ang)));
+        }
+        if (!segmentMayCross(a, b, box)) {
+          segRejects++;
+          for (let m = 0; m < poly.length; m++) {
+            assert.equal(segmentIntersectsSegmentPx(a, b, poly[m], poly[(m + 1) % poly.length]), null, `edge hit after a segment reject: ${JSON.stringify(a)}-${JSON.stringify(b)} vs ${JSON.stringify(poly)}`);
+          }
+        }
+        n++;
+      }
+    }
+  }
+  assert.ok(pipRejects > n * 0.05 && segRejects > n * 0.05, `rejects exercised: pip ${pipRejects}, seg ${segRejects} of ${n}`);
+});
