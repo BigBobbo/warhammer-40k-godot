@@ -18,6 +18,7 @@ import type { HookEnv } from '../hooks.ts';
 import { PH, orkD6, activePlayer, battleRound, currentPhase, gbool, gint, gstr, hasKeyword, isOnBattlefield, unit, unitName, units, attachedGroupIds } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { group, groupHas, groupHasKeyword, groupHeadId, groupRiledUp, has, hasId } from './abilities.ts';
+import { mergeAttackMods } from './enhancements.ts';
 import {
   batchIsHolder,
   eachModelWithin,
@@ -127,6 +128,20 @@ export function inProphetAura(state: Dict, actorId: string, owner: number): bool
     if (within(state, uid, actorId, 6.0)) return true;
   }
   return false;
+}
+
+/**
+ * OrkAbilities11e.attack_mods as Godot returns it to a direct caller (the scenario harness's
+ * static `load("res://scripts/codex/orks/OrkAbilities11e.gd").attack_mods(...)`): attackMods,
+ * then OrkEnhancements11e.merge_attack_mods, except where Godot returns before its last line
+ * (no actor, or the actor's group is not ORKS). The engine's own attack path keeps the two
+ * hooks separate (src/attack/faction.ts ork11eAbMods).
+ */
+export function attackModsWithEnhancements(env: HookEnv, actorUnit: Dict, targetUnit: Dict, weaponProfile: Dict, isMelee: boolean, board: Dict = {}, bearerIds: unknown[] = []): Dict {
+  const m = attackMods(env, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
+  const actorId = uidOf(actorUnit);
+  if (actorId === '' || Object.keys(actorUnit ?? {}).length === 0 || !groupHasKeyword(env.state, actorId, 'ORKS')) return m;
+  return mergeAttackMods(env.state, m, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
 }
 
 /** OrkAbilities11e.attack_mods(actor_unit, target_unit, weapon_profile, is_melee, _board, bearer_ids) (without the enhancement merge: see the header). */
