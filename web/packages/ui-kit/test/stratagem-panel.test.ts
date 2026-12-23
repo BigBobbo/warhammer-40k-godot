@@ -22,11 +22,16 @@ type Step = { act: string; node?: string; _i?: number };
 const converted = JSON.parse(readFileSync(`${SCENARIO_FIXTURES_DIR}converted.json`, 'utf8')) as Array<{ id: string; options: object; steps: Step[] }>;
 const raw = (id: string): Step[] => JSON.parse(readFileSync(new URL(`../../../../40k/tests/scenarios/sp/${id}.json`, import.meta.url), 'utf8')).steps as Step[];
 
-/** The scenario's state where the harness stops (its converted prefix ends at the panel click). */
+/**
+ * The scenario's state at the panel's Use click. The converted steps now carry the S panel itself (s_panel_toggle /
+ * s_panel_use / pick_window_secondary, the engine harness's S panel classes), so the prefix stops at the first
+ * s_panel_use: from there this test drives the HUD's own Stratagems pane instead.
+ */
 function atPanel(id: string): { ctx: EngineContext; state: State } {
   const c = converted.find((x) => x.id === id)!;
   const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
-  for (const s of c.steps) assert.equal(run.step(s as never).status, 'pass', `${id} step ${String(s._i)}`);
+  const end = c.steps.findIndex((s) => s.act === 's_panel_use');
+  for (const s of end < 0 ? c.steps : c.steps.slice(0, end)) assert.equal(run.step(s as never).status, 'pass', `${id} step ${String(s._i)}`);
   return { ctx: run.ctx, state: run.state as State };
 }
 
