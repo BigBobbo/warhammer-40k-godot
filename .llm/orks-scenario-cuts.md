@@ -34,4 +34,4 @@ They are delivered as a patch for Y2 to apply, not committed here.
 | Y2 | classifier false positive: `OrkAbilities11e.get` is `m.get` on a result dict (enh_temperamental_shokka; counted in click_node above) | — |
 | Y4 | `phase._compute_engagement_flags()` (goaded_into_action, grot_shields, hulking_brutes, reactive_core_then_codex, reactive_dont_offer_again, speediest_freeks) | 6 |
 | Y4 | AttackAssignmentDialog (det_da_big_hunt, step 26) | 1 |
-| out | builder flow / no fixture (enh_builder_cloud_army) | 1 |
+| covered on web | ork11e_enh_builder_cloud_army: builder flow, no fixture. Its web equivalent is `cd web && npm run test:e2e:orks-game` (web/apps/builder/e2e/e2e-orks-codex-game.mjs: the builder half, then the cloud army in a new web game, with the scenario's checks) | 1 |

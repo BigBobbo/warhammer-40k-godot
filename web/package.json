@@ -30,6 +30,7 @@
     "test:e2e:builder-main": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-builder.mjs",
     "test:e2e:custodes": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-custodes-codex.mjs",
     "test:e2e:orks": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-orks-codex.mjs",
+    "test:e2e:orks-game": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-orks-codex-game.mjs",
     "test:e2e:codex": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-codex-datasheets.mjs",
     "test:e2e:multidet": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-multi-detachment.mjs",
     "test:e2e:gw-import": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-gw-import-space-wolves.mjs",
