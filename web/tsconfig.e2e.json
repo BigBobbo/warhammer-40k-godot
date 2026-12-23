@@ -2,11 +2,7 @@
   "//": "npm run typecheck's second step (tsc -b tsconfig.e2e.json): the browser e2e projects, checked as their own projects (type-checking an e2e together with its package's test/ and scripts/ never finishes). Kept out of tsconfig.json so they are not inputs of the production image build (tools/test/deploy-paths.test.mjs).",
   "files": [],
   "references": [
-    {
-      "path": "./packages/ai/tsconfig.e2e.json"
-    },
-    {
-      "path": "./packages/net/tsconfig.e2e.json"
-    }
+    { "path": "./packages/ai/tsconfig.e2e.json" },
+    { "path": "./packages/net/tsconfig.e2e.json" }
   ]
 }

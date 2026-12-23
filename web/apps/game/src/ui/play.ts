@@ -7,7 +7,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { PHASE_NAMES, computeStateHash } from '@w40k/engine/state';
 import { NetBoardSession } from '@w40k/board/net-session';
 import type { SetupTables } from '@w40k/board/setup';
-import { KvRoomStore } from '@w40k/net';
+import { KvRoomStore, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor } from '../core/online.ts';
@@ -19,7 +19,8 @@ import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
-import { AiSeat, lockstepContext } from './ai-seat.ts';
+import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
+import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
@@ -71,7 +72,7 @@ export class PlayScreen {
   private local: LocalGame | null = null;
   private hosted: HostedGame | null = null;
   private guest: GuestGame | null = null;
-  private ai: AiSeat | null = null;
+  private ai: WorkerAiSeat | null = null;
   private sessions: { [seat: number]: NetBoardSession } = {};
   private mounted: Mounted | null = null;
   private handoff: HandoffState = { showing: 1, pending: 0 };
@@ -159,9 +160,22 @@ export class PlayScreen {
 
   private async attachAi(): Promise<void> {
     if (this.cfg.mode !== 'vs_ai' || this.local === null) return;
-    const aiData = await loadAiData();
-    this.ai = new AiSeat({ seat: 2, client: this.local.client(2), tables: this.d.tables as never, aiData, aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1, inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed, humanSeats: [1], started: this.local.room.currentSeq > 0, localEffect: localEffectFor(this.d.tables) as never, log: (l) => this.d.log(`[ai] ${l}`) });
-    void this.ai.run();
+    // the AI seat thinks in a Web Worker (ai-worker.ts) on its own NetClient for seat 2: what it
+    // sends goes to the room as seat 2, and every message the room sends seat 2 is forwarded
+    // (onMessage). The page's seat-2 client stays the board's mirror.
+    const room = this.local.room;
+    this.ai = new WorkerAiSeat({
+      roomId: this.roomId,
+      seat: 2,
+      token: 'local-2',
+      aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1,
+      inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
+      humanSeats: [1],
+      started: room.currentSeq > 0,
+      toRoom: (msg) => room.receive(2, wire(msg) as never),
+      onStatus: () => this.renderAiStatus(),
+      log: (l) => this.d.log(`[ai] ${l}`),
+    });
   }
 
   private async openRelay(): Promise<void> {
@@ -215,6 +229,7 @@ export class PlayScreen {
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
         <span id="presence"></span>
+        ${this.cfg.mode === 'vs_ai' ? '<span id="ai-status" data-status="waiting"></span><button id="btn-ai-pause" title="Pause / resume the AI">Pause AI</button>' : ''}
         <button id="btn-surrender">Surrender</button>
       </header>
       <div id="board-host"></div>
@@ -232,6 +247,11 @@ export class PlayScreen {
     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
       this.confirmSurrender = true;
       this.render();
+    });
+    root.querySelector('#btn-ai-pause')?.addEventListener('click', () => {
+      if (this.ai === null) return;
+      if (this.ai.paused) this.ai.resume();
+      else this.ai.pause();
     });
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
     this.ticker = window.setInterval(() => this.tick(), 500);
@@ -269,6 +289,7 @@ export class PlayScreen {
       this.hosted.claimVictory();
     }
     this.renderTimer();
+    this.renderAiStatus(); // the thinking seconds tick
     if (disconnectView(this.disc, Date.now()).open) this.render();
   }
 
@@ -305,7 +326,8 @@ export class PlayScreen {
     strip.dataset.code = this.code;
     strip.dataset.desyncs = String(c.desyncs.length);
     strip.hidden = !this.d.settings.showNetDebug;
-    if (!strip.hidden && st) strip.textContent = `#${c.seq} · hash ${computeStateHash(st as never)} · desyncs ${c.desyncs.length}${this.ai ? ` · AI resyncs ${this.ai.replica.resyncs}` : ''}`;
+    if (!strip.hidden && st) strip.textContent = `#${c.seq} · hash ${computeStateHash(st as never)} · desyncs ${c.desyncs.length}${this.ai ? ` · AI resyncs ${this.ai.status.resyncs}` : ''}`;
+    this.renderAiStatus();
     // overlays, most important first
     const ov = root.querySelector('#overlay') as HTMLElement;
     let html = '';
@@ -375,6 +397,20 @@ export class PlayScreen {
     this.render();
   }
 
+  /** The topbar's AI indicator: thinking (with the seconds so far), waiting, paused. */
+  private renderAiStatus(): void {
+    const el = this.d.root.querySelector('#ai-status') as HTMLElement | null;
+    const btn = this.d.root.querySelector('#btn-ai-pause') as HTMLButtonElement | null;
+    if (el === null || this.ai === null) return;
+    const s: AiSeatStatus = this.ai.status;
+    el.dataset.status = s.status;
+    el.textContent = aiStatusText(s, this.ai.thinkingSince === null ? 0 : Date.now() - this.ai.thinkingSince);
+    if (btn !== null) {
+      btn.textContent = s.status === 'paused' ? 'Resume AI' : 'Pause AI';
+      btn.disabled = s.status === 'game_over';
+    }
+  }
+
   private leave(): void {
     window.clearInterval(this.ticker);
     this.ai?.stop();
@@ -384,6 +420,14 @@ export class PlayScreen {
     void this.guest?.close();
     this.d.exit();
   }
+}
+
+/** The AI indicator's text (topbar #ai-status). */
+export function aiStatusText(s: AiSeatStatus, thinkingMs: number): string {
+  if (s.status === 'thinking') return `AI thinking… ${(thinkingMs / 1000).toFixed(1)}s`;
+  if (s.status === 'paused') return 'AI paused';
+  if (s.status === 'game_over') return 'AI: game over';
+  return s.lastActions > 0 ? `AI waiting (last: ${s.lastActions} action${s.lastActions === 1 ? '' : 's'} in ${(s.lastThinkMs / 1000).toFixed(1)}s)` : 'AI waiting';
 }
 
 /** "SCOUT_MOVES" -> "Scout moves" (engine PHASE_NAMES, Godot's Phase enum). */
