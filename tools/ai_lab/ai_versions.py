@@ -35,6 +35,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import run_lanes  # noqa: E402
+
+# Phase 7: AB-SEAT plays each seat with its own AIDecisionMaker.gd from a git ref
+# (--bench-p1-ai / --bench-p2-ai), which only Godot can do: the lab's Node default does
+# not apply here unless AI_LAB_RUNNER is set explicitly (the Node runner refuses the flags).
+if "AI_LAB_RUNNER" not in os.environ:
+    run_lanes.AI_LAB_RUNNER = "godot"
 from build_index import find_records, load_record, SCHEMA, _int, _num  # noqa: E402
 from run_paired import Args, stats  # noqa: E402
 

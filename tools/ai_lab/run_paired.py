@@ -58,6 +58,11 @@ class Args:
         self.__dict__.update(kw)
 
 
+# Phase 7: the rules every arm is played under (run_lanes --bench-11e / --dispositions /
+# --layout), set once from the command line so both arms of a pair always match.
+RULES: dict = {}
+
+
 def play_arm(seeds, fixture, arm, p1, p2, season, difficulty, time_scale,
              max_seconds, lanes, stamp, sha, p1_plan="", p2_plan=""):
     # PM-10: the plan is held CONSTANT across both arms and both seats; what
@@ -67,7 +72,7 @@ def play_arm(seeds, fixture, arm, p1, p2, season, difficulty, time_scale,
     a = Args(fixture=fixture, arm=arm, p1_profile=p1, p2_profile=p2,
              p1_plan=p1_plan, p2_plan=p2_plan,
              difficulty=difficulty, time_scale=time_scale, max_seconds=max_seconds,
-             lanes=lanes, seeds="", season=season, skip_gate=True)
+             lanes=lanes, seeds="", season=season, skip_gate=True, **RULES)
     import concurrent.futures
     ud = run_lanes.userdata_dir()
     out = {}
@@ -246,7 +251,15 @@ def main(argv=None) -> int:
                     help="also play an A/A arm as a live harness guard")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--runner", choices=("node", "godot"), default=run_lanes.AI_LAB_RUNNER,
+                    help="who plays the games: node (default; AI_LAB_RUNNER) or godot")
+    ap.add_argument("--bench-11e", dest="bench_11e", action="store_true",
+                    help="11e rules (see run_lanes.py --bench-11e); needs --layout on a *_predeploy fixture")
+    ap.add_argument("--dispositions", default="")
+    ap.add_argument("--layout", default="")
     args = ap.parse_args(argv)
+    run_lanes.AI_LAB_RUNNER = args.runner
+    RULES.update(bench_11e=args.bench_11e, dispositions=args.dispositions, layout=args.layout)
     if args.selftest:
         return selftest()
     if not args.candidate or not args.season:

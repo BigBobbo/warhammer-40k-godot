@@ -47,9 +47,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PROJECT = os.path.join(REPO, "40k")
 GODOT_BIN = "/root/.cache/godot/Godot_v4.4.1-stable_linux.x86_64"
-# Phase 7: AI_LAB_RUNNER=node uses the Node runner (web/tools/ai-lab/bench-game.ts).
-# Rollouts pass --bench-override, which the Node runner refuses (not ported yet):
-# keep the default (godot) for rollouts until it is.
+# Phase 7: the lab's default runner is Node (run_lanes.py), but rollouts pass
+# --bench-override (AIDecisionMaker rollout overrides), which the Node runner refuses
+# (not ported yet): rollouts stay on Godot unless AI_LAB_RUNNER=node is set explicitly.
 AI_LAB_RUNNER = os.environ.get("AI_LAB_RUNNER", "godot")
 NODE_BENCH = os.path.join(REPO, "web", "tools", "ai-lab", "bench-game.ts")
 sys.path.insert(0, HERE)
