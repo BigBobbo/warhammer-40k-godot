@@ -3450,6 +3450,10 @@ export class ScenarioRun {
             if (preset >= 0 && preset <= 2) this.aiSpeedPreset = preset;
           }
           return { status: 'pass' };
+        case 'game_log_tab':
+          // GameLogPanel (Main's HUD_Left) switched to a tab: a view toggle; the panel exists for the whole game, so the
+          // script's own return value is true.
+          return this.mappedOutcome(s, { status: 'pass' }, true);
         case 'recreate_unit_visuals':
           // Main._recreate_unit_visuals: TokenVisual stamps each unit's resolved loadout again.
           applyTokenLoadoutStamping(this.state, this.ctx.data.loadout as never);

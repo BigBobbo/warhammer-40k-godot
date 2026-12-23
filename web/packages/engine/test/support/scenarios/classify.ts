@@ -191,6 +191,12 @@ export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; claus
   return { mode: 'all', clauses };
 }
 const CAMERA_FRAME = /^var m = tree\.root\.get_node\("Main"\)\nvar focus := Vector2\(-?[\d.]+, -?[\d.]+\)\nvar z := [\d.]+\nvar vp: Vector2 = m\.get_viewport\(\)\.get_visible_rect\(\)\.size\nm\.camera\.position = focus\nm\.camera\.zoom = Vector2\(z, z\)\nm\.view_zoom = z\nm\.view_offset = focus - vp \/ \(2\.0 \* z\)\nm\.update_view_transform\(\)\nreturn true$/;
+/**
+ * Main's Game Log panel (HUD_Left/GameLogPanel, GameLogPanel.gd) switched to its Dice Log tab before a screenshot
+ * (_tab_dice_button.pressed): a view toggle, no game effect. The panel is part of Main's HUD for the whole game, so the
+ * script returns true (its "panel not found" branch never runs).
+ */
+const GAME_LOG_DICE_TAB = 'var panel = tree.root.get_node("Main").get_node_or_null("HUD_Left/GameLogPanel")\nif panel == null:\n\tfor n in tree.root.get_node("Main").find_children("*", "", true, false):\n\t\tif n.get("_tab_dice_button") != null:\n\t\t\tpanel = n\n\t\t\tbreak\nif panel == null:\n\treturn "panel not found"\npanel._tab_dice_button.emit_signal("pressed")\nreturn true';
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
   'var n = 0\nfor w in tree.root.find_children("*", "AcceptDialog", true, false):\n\tif w.visible and w.get_script() != null and str(w.get_script().resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tw._on_decline_pressed()\n\t\tn += 1\nreturn n': 'count',
@@ -336,6 +342,7 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
   // drag_board / click coordinates are board px, so later steps do not depend on it.
   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
+  if (src === GAME_LOG_DICE_TAB) return { what: 'GameLogPanel: show the Dice Log tab', map: 'game_log_tab', args: { tab: 'dice', returns: true } };
   const sg = suggestionRead(src);
   if (sg) return { what: `AI suggestion card read (${String(sg.read)})`, map: 'suggest_read', args: sg };
   const fd = fightDockScript(src.replace(HELPER_PREAMBLE, ''));
