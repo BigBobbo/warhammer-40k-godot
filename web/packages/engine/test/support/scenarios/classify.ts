@@ -104,6 +104,10 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton') return 'fight_dock_fast';
   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton') return 'shooting_dock_button';
   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton') return 'shooting_dock_fast';
+  // ShootingPanel ActionOnlyButton (ShootingController._on_action_only_pressed: the 16.01 chooser for units that cannot shoot)
+  // and the ActionChoiceDialog's Pick_<unit>_<action> (_dispatch_start_action: START_ACTION; harness.ts actionChoice).
+  if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/ActionOnlyButton') return 'action_only_button';
+  if (/^\/root\/ActionChoiceDialog\/Content\/Pick_[^/]+$/.test(node)) return 'action_choice_pick';
   // ShootingPanel Confirm Targets (ShootingController._on_confirm_pressed -> shoot_action_requested CONFIRM_TARGETS; disabled while
   // the controller holds no assignment: harness.ts confirmTargetsButton).
   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton') return 'confirm_targets_button';
@@ -423,6 +427,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // click_node {button_text: "Fast Roll ⏩" / "Fast Roll All ⏩"}: the resolution dock's DockFastButton by its text
   // (ShootingResolutionDock._on_fast_pressed; harness.ts dockFastText).
   if (s.act === 'click_node' && !s.node && (s.button_text === 'Fast Roll ⏩' || s.button_text === 'Fast Roll All ⏩')) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_fast_text', { text: s.button_text });
+  // click_node {button_text: "Confirm (N weapons[, M unassigned])"}: the ShootingPanel's Confirm Targets by its label
+  // (ShootingController._update_ui_state; harness.ts confirmTargetsText)
+  if (s.act === 'click_node' && !s.node && /^Confirm \(\d+ weapons(, \d+ unassigned)?\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'confirm_targets_text', { text: s.button_text });
   // click_node {button_text: the dock's primary label} (ShootingResolutionDock primary_button by its text; harness.ts dockPrimaryText)
   if (s.act === 'click_node' && !s.node && ['Roll to Hit ▶', 'Roll to Wound ▶', 'Continue to Saving Throws ▶', 'Next Weapon ▶', 'Complete Shooting'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_primary_text', { text: s.button_text });
   if (s.act === 'click_if_visible' || s.act === 'click_node') {

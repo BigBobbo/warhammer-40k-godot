@@ -102,7 +102,7 @@ import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
 import { allocationAutoMode, finalizeAllocation, pickCasualties, rerollSave, startAllocation } from '../../../src/damage/allocate-saves.ts';
 import { applyChanges } from '../../../src/core/diff.ts';
-import { autoAssignSoleTarget, soleAutoAssignTarget } from '../../../src/preview/shooting.ts';
+import { autoAssignSoleTarget, soleAutoAssignTarget, unassignedWeapons } from '../../../src/preview/shooting.ts';
 import type { AllocationSession } from '../../../src/damage/allocate-saves.ts';
 import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-command.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
@@ -2467,6 +2467,56 @@ export class ScenarioRun {
     }
   }
 
+  /**
+   * ScenarioRunner._find_visible_button_by_text on the ShootingPanel's Confirm Targets, whose label
+   * ShootingController._update_ui_state writes: "Confirm (N weapons)" / "Confirm (N weapons, M unassigned)" with N the
+   * controller's weapon_assignments (the pending assignments by weapon) and M _count_unassigned_weapons
+   * (preview/shooting.ts unassignedWeapons); "Confirm Targets" (disabled) with none. Pressed: CONFIRM_TARGETS.
+   */
+  private confirmTargetsText(text: string): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.SHOOTING) return { status: 'fail', error: `no visible button with text "${text}"` };
+    const shooter = String(((((this.state.phase_state ?? {}) as Dict).shooting ?? {}) as Dict).active_shooter_id ?? '');
+    const n = Object.keys(weaponAssignmentsOf(pendingAssignmentsOf(this.state as Dict))).length;
+    const u = shooter !== '' ? unassignedWeapons(this.ctx, this.state as Dict, shooter) : 0;
+    const label = n === 0 ? 'Confirm Targets' : u > 0 ? `Confirm (${n} weapons, ${u} unassigned)` : `Confirm (${n} weapons)`;
+    if (n === 0 || label !== text) return { status: 'fail', error: `no visible button with text "${text}" (Confirm Targets reads "${label}")` };
+    this.controllerDispatch({ type: 'CONFIRM_TARGETS' }, 0, true);
+    return { status: 'pass' };
+  }
+
+  /**
+   * ShootingPanel ActionOnlyButton (ShootingController._update_action_only_button / _on_action_only_pressed,
+   * ShootingController.gd:4834-4872): shown while a unit of the active player that has not shot and cannot be selected
+   * to shoot can start an 11e action (16.01); pressed, it opens the ActionChoiceDialog with one Pick_<unit>_<action> per
+   * startable action (_show_action_choice_dialog), whose press sends START_ACTION {actor_unit_id, payload: {action_id}}
+   * (_dispatch_start_action), routed through Main.
+   */
+  private actionChoice: Array<{ node: string; unit: string; action: string }> | null = null;
+
+  private actionOnlyButton(optional: boolean, node: string): StepOutcome {
+    const missing = (): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `${node} not visible` });
+    if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return missing();
+    const sp = new ShootingPhase(this.ctx, this.state, null);
+    const shot = (sp.L.units_that_shot ?? []) as string[];
+    const options: Array<{ node: string; unit: string; action: string }> = [];
+    for (const [uid, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
+      if (shot.includes(uid) || sp.canUnitShoot(unit)) continue;
+      for (const a of sp.startable11eActions(uid)) options.push({ node: `/root/ActionChoiceDialog/Content/Pick_${uid}_${String(a.id ?? '')}`, unit: uid, action: String(a.id ?? '') });
+    }
+    if (options.length === 0) return missing();
+    if (this.actionChoice === null) this.actionChoice = options; // an open chooser is not re-opened
+    return { status: 'pass' };
+  }
+
+  private actionChoicePick(node: string, optional: boolean): StepOutcome {
+    const o = this.actionChoice?.find((x) => x.node === node);
+    if (o === undefined) return optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${node}` };
+    this.actionChoice = null;
+    this.ctx.logger.info(`[scenario harness] ActionChoiceDialog: START_ACTION ${o.unit} ${o.action}`);
+    this.controllerDispatch({ type: 'START_ACTION', actor_unit_id: o.unit, payload: { action_id: o.action } }, 0, true);
+    return { status: 'pass' };
+  }
+
   /** ResolutionDockBase._pause_should_stop (no fast-finish in a scenario). */
   private pauseShouldStop(info: Dict): boolean {
     if (this.pausePolicy === 'never') return false;
@@ -3288,6 +3338,12 @@ export class ScenarioRun {
           if (Number(this.state.meta.phase) !== Phase.FIGHT || (this.fightDock.state !== 'staged_hits' && this.fightDock.state !== 'staged_wounds')) return s.optional ? { status: 'pass' } : { status: 'fail', error: `node ${String(s.node)} not visible` };
           this.fightDockFast();
           return { status: 'pass' };
+        case 'confirm_targets_text':
+          return this.confirmTargetsText(String(s.text ?? ''));
+        case 'action_only_button':
+          return this.actionOnlyButton(!!s.optional, String(s.node ?? ''));
+        case 'action_choice_pick':
+          return this.actionChoicePick(String(s.node ?? ''), !!s.optional);
         case 'confirm_targets_button': {
           // ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton: shown in the Shooting phase; disabled while
           // the controller's weapon_assignments (the phase's pending assignments) are empty (_update_ui_state) -- a click

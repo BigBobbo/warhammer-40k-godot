@@ -3,7 +3,8 @@
 //     the casualties written at _finalize_batch -> Done (the board put back, the engine's ONE ALLOCATE_SAVES with the
 //     overlay's seeds replayed: windows open only then);
 //   * ShootingResolutionDock DockFastButton / "Fast Roll ⏩" / "Fast Roll All ⏩" and the primary button by its label;
-//   * ShootingPanel ConfirmTargetsButton (CONFIRM_TARGETS while the controller holds assignments);
+//   * ShootingPanel ConfirmTargetsButton (CONFIRM_TARGETS while the controller holds assignments), also by its
+//     "Confirm (N weapons…)" label; ActionOnlyButton -> ActionChoiceDialog Pick_<unit>_<action> (START_ACTION);
 //   * ShootingPhase's deferred _auto_continue_next_weapon (a Fast Roll All's result.continuation).
 // Each scenario now plays complete (or past the step where it was cut), its Godot expectations holding. (The
 // FightResolutionDock Fast Roll: DockFastButton continues the activation's staged pauses.)
@@ -34,6 +35,9 @@ test('the overlay\'s manual buttons are mapped; ConfirmRemovalButton (board pick
   assert.notEqual(classifyStep(click('/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton')).cls, 'cut');
   assert.notEqual(classifyStep(click('/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton')).cls, 'cut');
   assert.notEqual(classifyStep(click('/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton')).cls, 'cut');
+  for (const text of ['Confirm (1 weapons)', 'Confirm (4 weapons, 2 unassigned)']) assert.notEqual(classifyStep({ act: 'click_node', button_text: text }).cls, 'cut', text);
+  assert.notEqual(classifyStep(click('/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/ActionOnlyButton')).cls, 'cut');
+  assert.notEqual(classifyStep(click('/root/ActionChoiceDialog/Content/Pick_U_GRETCHIN_D_hold_position')).cls, 'cut');
   for (const text of ['Fast Roll ⏩', 'Fast Roll All ⏩', 'Next Weapon ▶', 'Complete Shooting']) assert.notEqual(classifyStep({ act: 'click_node', button_text: text }).cls, 'cut', text);
 });
 
@@ -50,6 +54,11 @@ for (const [id, overlayAt, expectAt] of [
   ['ork11e_grot_shields', 52, 71],
   // Confirm Targets (#40), DockFastButton (#44)
   ['ork11e_close_range_dakka', 40, 44],
+  // ActionOnlyButton (#44) -> ActionChoiceDialog Pick_U_GRETCHIN_D_hold_position (#48): the advanced Gretchin start the action (#50)
+  ['ork11e_det_runt_swarm', 44, 50],
+  // "Confirm (1 weapons)" (#9) / "Confirm (4 weapons)" (#11) by label
+  ['ork11e_enh_da_krunch', 9, 12],
+  ['ork11e_enh_targetin_squigs', 11, 14],
   // Fast Roll All, then the deferred _auto_continue_next_weapon: weapon 2 (the loaned Tankbustas guns) resolves (#53-58)
   ['ork11e_drive_by_bustin', 43, 58],
 ] as const) {
