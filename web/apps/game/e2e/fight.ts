@@ -986,11 +986,25 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
             r.overrunDone = true;
             continue;
           }
-          // no legal drag (no pile-in target within 5"): the prompt has no "no move" / decline, Confirm needs a legal draft
-          row('G11: Overrun fight (12.06): extra pile-in with no pile-in target in range', 'BLOCKED', `${ou}: ${res.detail}; the PileInDialog offers only "Pile in: ${unitName(await roomState(page), ou)}" + a disabled Confirm move (no "no move" / decline), while the engine accepts PILE_IN with no movements and also offers ASSIGN_ATTACKS_UI`, 'Y5 (ui-kit PileInDialog) + engine flow.ts:405-420 (overrun decision raised with no pile-in target)');
-          await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), ou);
-          BYPASSES.push(`${r.dev}: overrun PILE_IN ${ou} with no movements (${spec.id})`);
+          // no legal drag (no pile-in target within 5"): Confirm move with nothing dragged (Y5 7f08e26f: on when the
+          // engine accepts empty movements, "…or Confirm to stay where they are") sends PILE_IN {movements: {}}
+          const before = (await snap(page)).lastSeq;
+          await prompt(page).locator('[data-uk-board]', { hasText: new RegExp(esc(unitName(await roomState(page), ou)), 'i') }).first().click().catch(() => undefined);
+          await page.waitForTimeout(250);
+          const cm = prompt(page).locator('[data-uk-submit="board"]').first();
+          const on = (await cm.count()) > 0 && !(await cm.isDisabled());
+          const status = String(await prompt(page).locator('[data-uk-board-status]').first().textContent().catch(() => '')).trim();
+          if (on) await cm.click();
           await page.waitForTimeout(400);
+          const lg = (await roomLog(page, before)).find((e) => e.action.type === 'PILE_IN');
+          await shot('overrun-no-move-confirmed');
+          const okNm = !!lg && Object.keys(lg.action.movements ?? {}).length === 0;
+          row('G11: Overrun fight (12.06): extra pile-in with no pile-in target in range -> Confirm move without moving', okNm ? 'PASS' : 'FAIL', `${ou}: drag: ${res.detail}; Confirm move ${on ? 'enabled' : 'disabled'} ("${status}"); recorded ${lg ? `PILE_IN ${lg.action.unit_id} movements ${JSON.stringify(lg.action.movements ?? {})}` : 'nothing'}`, okNm ? undefined : 'Y5 (ui-kit PileInDialog no-move Confirm)');
+          if (!okNm) {
+            await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), ou);
+            BYPASSES.push(`${r.dev}: overrun PILE_IN ${ou} with no movements (${spec.id})`);
+            await page.waitForTimeout(400);
+          }
           continue;
         }
         break;
@@ -1089,7 +1103,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       const key = `aad:${fighter}@${s.lastSeq}`;
       if (p.notes.includes(key)) {
         // G9: the same dialog after its Fight! (nothing recorded, or the dialog re-raised): a loop
-        if (!p.notes.includes('aad-loop')) {
+        if (!p.notes.includes('aad-loop') && !p.notes.includes('ea-only')) {
           p.notes.push('aad-loop');
           await shot('attack-dialog-again');
           row('G9: the attack dialog closes after Fight! (no second ASSIGN + CONFIRM)', 'FAIL', `${unitName(st, fighter)}: the board panel's AttackAssignmentDialog is still up with Fight! enabled at #${s.lastSeq}`, 'Y4 (board attack dialog) / Y5');
@@ -1108,7 +1122,27 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
           BYPASSES.push(`${r.dev}: attack dialog Fight! clicked through the DOM (covered: ${why.slice(0, 80)}; ${spec.id})`);
         }
         await page.waitForTimeout(500);
-        const log = await roomLog(page, before);
+        let log = await roomLog(page, before);
+        // a unit whose melee weapons are ALL Extra Attacks (11e Kill Rig): the dialog refuses Fight! ("assign a regular
+        // weapon first"), as Godot's AttackAssignmentDialog._on_confirmed does (AttackAssignmentDialog.gd:2782); Godot's AI
+        // fights it with those weapons (G-FIGHT-ORKS ab_fight_rokkit_charge_warpath) and the engine accepts that
+        const eaOnly = log.length === 0 && (await page.evaluate(() => /IN ADDITION to another weapon/.test(document.querySelector('#board-host #AttackAssignmentDialog')?.textContent ?? '')));
+        if (eaOnly) {
+          await shot('extra-attacks-only-refused');
+          row('Attack dialog: a unit whose melee weapons are all Extra Attacks can fight (Fight!)', 'FAIL', `${unitName(st, fighter)}: Fight! records nothing; the dialog says "Extra Attacks weapons must be used IN ADDITION to another weapon — assign a regular weapon first" and lists no regular weapon (every melee weapon of the unit has [EXTRA ATTACKS] in the 11e data), so the player can only go Back. Godot's dialog does the same (AttackAssignmentDialog.gd:2782); its AI fights with them`, 'Y4 (board attack-dialog.ts, a copied Godot dialog defect)');
+          await page.evaluate(([u, t]: [string, string]) => {
+            const ui = (window as any).__game.play.mounted.ui;
+            const st0 = ui.session.state;
+            const pl = Number(st0.units[u].owner);
+            const ws = (st0.units[u].meta?.weapons ?? []).filter((w: any) => String(w.type ?? '').toLowerCase() === 'melee').map((w: any) => String(w.name));
+            ui.run({ type: 'BATCH_FIGHT_ACTIONS', player: pl, sub_actions: [...ws.map((w: string) => ({ type: 'ASSIGN_ATTACKS', unit_id: u, target_id: t, weapon_id: w, attacking_models: [], player: pl })), { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: pl }, { type: 'ROLL_DICE', player: pl }] });
+          }, [fighter, tgt?.id ?? s.aad.targets[0]?.id ?? ''] as [string, string]);
+          BYPASSES.push(`${r.dev}: BATCH_FIGHT_ACTIONS for the all-Extra-Attacks ${fighter} (dialog refuses Fight!; ${spec.id})`);
+          await page.waitForTimeout(500);
+          log = await roomLog(page, before);
+          p.notes.push('ea-only');
+          if (!first) continue;
+        }
         const subs = log.flatMap((e) => (e.action.type === 'BATCH_FIGHT_ACTIONS' ? (e.action.sub_actions ?? []).map((x: Obj) => x.type) : [e.action.type]));
         const ok = subs.includes('ASSIGN_ATTACKS') && subs.includes('CONFIRM_AND_RESOLVE_ATTACKS');
         const s2 = await snap(page);
@@ -1192,11 +1226,20 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       const before = s.lastSeq;
       await use.first().click();
       await page.waitForTimeout(500);
+      // the target picker (Godot's stratagem "Select your unit" step): the tapped unit's button
+      let picked = '';
+      const pick = prompt(page).locator('button[data-uk-action]', { hasText: new RegExp(`^\\s*${esc(unitName(st, tu))}\\s*$`) }).first();
+      if ((await roomLog(page, before)).length === 0 && (await pick.count())) {
+        await shot('target-picker');
+        picked = ` -> picker "${String(await prompt(page).locator('h3').first().textContent()).trim()}" [${unitName(st, tu)}]`;
+        await pick.click();
+        await page.waitForTimeout(500);
+      }
       const log = await roomLog(page, before);
       const u2 = log.find((e) => e.action.type === 'USE_STRATAGEM' && e.action.stratagem_id === spec.use!.sid);
       const st2 = await roomState(page);
       await shot('used');
-      row(`${spec.row}: use`, u2 ? 'PASS' : 'FAIL', u2 ? `Use -> USE_STRATAGEM ${u2.action.stratagem_id} on ${u2.action.target_unit_id}; CP P${s.seat} ${cp} -> ${st2.players[String(s.seat)].cp}` : `nothing recorded (${log.map((e) => e.action.type).join(',')}; board error "${await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '')}")`);
+      row(`${spec.row}: use`, u2 ? 'PASS' : 'FAIL', u2 ? `Use${picked} -> USE_STRATAGEM ${u2.action.stratagem_id} on ${u2.action.target_unit_id}; CP P${s.seat} ${cp} -> ${st2.players[String(s.seat)].cp}` : `nothing recorded (${log.map((e) => e.action.type).join(',')}; board error "${await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '')}")`);
       if (!u2) { p.used = { failed: true }; break; }
       p.used = u2.action;
       afterUseDice = (st2.phase_state?.fight?.dice_log ?? []).length;
