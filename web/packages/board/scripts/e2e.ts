@@ -2276,6 +2276,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await settle(n + 1);
       const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
       check(ft.length > 0 && (await page.locator('#fight-targets button[data-ui="fight-target"]').count()) === ft.length, `networked: attack targets from the state (${ft.join(', ')})`);
+      // regression (Y1, g72 R5): a cached activation of the same fighter with another target list (an earlier fight of
+      // that unit) must give way to the targets now — test seam: the stale cache is planted, the panel re-derives
+      const stale = await page.evaluate((u: string) => { const { ui } = (window as any).__board; ui.fight = { fighter: u, targets: ['U_STALE_TARGET'], target: 'U_STALE_TARGET' }; ui.render(); return { targets: ui.activeFight()?.targets ?? [], board: document.querySelector('#board')?.getAttribute('data-targets') ?? '' }; }, fighter);
+      check(JSON.stringify([...stale.targets].sort()) === JSON.stringify([...ft].sort()) && !stale.board.includes('U_STALE_TARGET'), `a stale cached fighter target list is replaced by the state's (${stale.targets.join(', ')})`);
       if (ft.length) {
         await clickUnit(ft[0]);
         check(await has('#weapons button[data-ui="attack"]'), 'networked: melee weapons offered');

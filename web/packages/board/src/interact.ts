@@ -433,11 +433,14 @@ export class BoardUI {
     const fid = String(this.state.phase_state?.fight?.active_fighter_id ?? '');
     if (fid === '') return null;
     const f = this.fight;
-    if (f && f.fighter === fid) return f;
-    // No SELECT_FIGHTER result here (a networked session gets the room's state, not the result; or a reload).
+    // The targets now (the engine's _request_attack_assignment list, from the state). A cached activation is kept
+    // only while it is this one: the same unit fighting again later (next round, Fights Last ...) must not reuse an
+    // old target list (Y1: g72 R5, a stale Stormboyz offered while the room asked for the Big Mek).
     const d = F.fightAttackTargets(this.session.ctx, this.state, this.available().actions);
+    if (f && f.fighter === fid && (!d || (d.targets.length === f.targets.length && d.targets.every((t) => f.targets.includes(t))))) return f;
+    // No SELECT_FIGHTER result here (a networked session gets the room's state, not the result; or a reload).
     if (!d) return null;
-    this.fight = { ...d, target: '' };
+    this.fight = { ...d, target: f && f.fighter === fid && d.targets.includes(f.target) ? f.target : '' };
     return this.fight;
   }
 
