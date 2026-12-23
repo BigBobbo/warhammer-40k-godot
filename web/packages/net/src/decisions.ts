@@ -90,7 +90,16 @@ const other = (p: number): number => (p === 1 ? 2 : 1);
 export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   stratagem_window: {
     responses: fixed('USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM'),
-    open: (state, d) => hasPendingStratagemWindow(state) && String(getPendingStratagemWindow(state)?.window_id ?? '') === String(d.data.window_id ?? ''),
+    // the same window id AND the same decider: both players can be offered a window at the same timing (Y4's repro:
+    // P1's movement_phase_end, declined, then P2's queued movement_phase_end) — P1's must close when P2's opens, or
+    // the room keeps waiting on P1 (a human decision goes first) and the game deadlocks
+    open: (state, d) => {
+      if (!hasPendingStratagemWindow(state)) return false;
+      const w = getPendingStratagemWindow(state);
+      if (String(w?.window_id ?? '') !== String(d.data.window_id ?? '')) return false;
+      const decider = Math.trunc(Number(w?.player ?? 0));
+      return decider === 0 || decider === d.player;
+    },
     key: (data) => String(data.window_id ?? ''),
     timeout: decline('DECLINE_WINDOW_STRATAGEM', 'window_id'),
   },

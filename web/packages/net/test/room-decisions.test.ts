@@ -513,3 +513,38 @@ test('cf_g01 with P2 human: the end-of-movement FIRE OVERWATCH window becomes P2
   assert.equal(extra.length, 1, extra.map((e) => e.slice(0, 120)).join(' | '));
   assert.deepEqual([JSON.parse(extra[0]).type, JSON.parse(extra[0]).player], ['END_MOVEMENT', 1]);
 });
+
+test('a window decision closes when the next queued window of the same id goes to the other player (Y4: movement_phase_end for both)', () => {
+  // P1's window opens; declining it opens P2's queued window with the SAME window_id (BasePhase's window queue).
+  const both: PhaseHandler = {
+    phase: Phase.MOVEMENT,
+    actionTypes: new Set(['END_MOVEMENT', 'DECLINE_WINDOW_STRATAGEM']),
+    validate: () => ({ valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      const p = Number(a.player);
+      if (a.type === 'END_MOVEMENT') {
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 1, data: { window_id: 'movement_phase_end', offers: [{ stratagem_id: 'impenetrable_bastion' }] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: { player: 1, window_id: 'movement_phase_end' } }] };
+      }
+      if (p === 1 && state.phase_state?.base?._window_pending?.player === 1) {
+        tx.emit({ type: 'stratagem_window_closed', player: 1 } as never);
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 2, data: { window_id: 'movement_phase_end', offers: [{ stratagem_id: 'fire_overwatch_11e' }] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: { player: 2, window_id: 'movement_phase_end' } }] };
+      }
+      return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: {} }, { op: 'set', path: 'meta.declined_by', value: p }] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([both]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.MOVEMENT, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  const room = Room.create({ room: 'both', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  const open = (): string[] => room.openDecisions().map((d) => `${d.kind}/P${d.player}`);
+  assert.equal(room.submit(1, { type: 'END_MOVEMENT', player: 1 }).ok, true);
+  assert.deepEqual(open(), ['stratagem_window/P1']);
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(room.submit(1, { type: 'DECLINE_WINDOW_STRATAGEM', player: 1, window_id: 'movement_phase_end' }).ok, true);
+  assert.deepEqual(open(), ['stratagem_window/P2'], "P1's decision closed, P2's opened");
+  assert.equal(room.waitingOn(), 2, 'the room waits on P2 (hot-seat hands over)');
+  assert.equal(room.submit(2, { type: 'DECLINE_WINDOW_STRATAGEM', player: 2, window_id: 'movement_phase_end' }).ok, true);
+  assert.deepEqual(open(), []);
+  assert.equal(room.state.meta?.declined_by, 2);
+});
