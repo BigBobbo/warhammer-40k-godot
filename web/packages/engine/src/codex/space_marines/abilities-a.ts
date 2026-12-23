@@ -10,8 +10,9 @@
 // record_stratagem_override, ...) answer only for SMAbilitiesA's own ids /
 // arguments, and return undefined (a `first` hook's "not mine") otherwise.
 
+import { unitNumberMemo } from '../astartes/common.ts';
 import { selfApplied } from './group-api.ts';
-import { ADEPTUS_ASTARTES, forFaction, inPlaceDiffs } from '../common.ts';
+import { ADEPTUS_ASTARTES, forFaction, inPlaceDiffsOn } from '../common.ts';
 import type { Dict } from '../common.ts';
 import type { CodexHooks } from '../hooks.ts';
 import { applyListBuild } from '../../data/army/listbuild/sm-abilities-a.ts';
@@ -58,7 +59,8 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
   codex.register('can_use', (env, player, sid, target, context) => (K.handlesId(sid) ? K.canUse(env, player, sid, target, context) : undefined), `${S}.can_use`);
   codex.register('charge_reroll_source', (env, u) => C.chargeRerollSource(env.state, u), `${S}.charge_reroll_source`);
   codex.register('conditional_lone_operative', (env, u) => C.conditionalLoneOperative(env.state, u), `${S}.conditional_lone_operative`);
-  codex.register('detection_range_bonus', (env, u) => C.detectionRangeBonus(env.state, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => unitNumberMemo(env.state, 'sma:detection', u, () => C.detectionRangeBonus(env.state, u)), `${S}.detection_range_bonus`);
   codex.register('disembark_setup_errors', (env, unitId, positions) => C.disembarkSetupErrors(env.state, unitId, positions), `${S}.disembark_setup_errors`);
   codex.register('drop_pod_landed', (env, unitId) => C.dropPodLanded(env, unitId), `${S}.drop_pod_landed`);
   codex.register('embark_block_reason', (env, transportId) => C.embarkBlockReason(env.state, transportId), `${S}.embark_block_reason`);
@@ -77,7 +79,7 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
     C.mergeAttackMods(env, m, actor, target, wp, melee, board ?? {}, bearers ?? []);
   }, `${S}.merge_attack_mods`);
   codex.register('omni_scramblers_denial_retired', (env, u) => C.omniScramblersDenialRetired(env.state, u), `${S}.omni_scramblers_denial_retired`);
-  codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, oldPhase: number, newPhase: number) => inPlaceDiffs(env.state, (w) => C.onPhaseTransitionInPlace(env, w, oldPhase, newPhase))), `${S}.on_phase_transition`);
+  codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, oldPhase: number, newPhase: number) => inPlaceDiffsOn(env.state, C.phaseTransitionTouch(env.state), (w) => C.onPhaseTransitionInPlace(env, w, oldPhase, newPhase))), `${S}.on_phase_transition`);
   codex.register('on_reinforcement_set_up', (env, unitId) => C.onReinforcementSetUp(env, unitId), `${S}.on_reinforcement_set_up`);
   codex.register('phase_start_entries', (env, phase, existing) => K.phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
   codex.register('range_bonus_inches', (env, actor, wp) => C.rangeBonusInches(env.state, actor, wp ?? {}), `${S}.range_bonus_inches`);

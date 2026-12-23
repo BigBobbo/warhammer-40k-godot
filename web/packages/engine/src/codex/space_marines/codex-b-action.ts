@@ -17,8 +17,9 @@
 //
 // Godot's in-place writes (clear; MissionManager.secure_objective) are diffs
 // here; dice come from env.ctx.seeds (RulesEngine.make_rng()); the Game Log
-// line (Common.game_log, UI) is kept only as the logger line.
+// line (Common.game_log) is core gameLog, keeping the module's logger line.
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import type { Change } from '../../core/diff.ts';
 import { toInt } from '../../compat/strings.ts';
 import { vec } from '../../compat/f32.ts';
@@ -65,6 +66,7 @@ import {
   pos,
 } from '../astartes/common.ts';
 import type { SmCodexGroup } from './group-api.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -123,8 +125,8 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-function log(env: HookEnv, _player: number, msg: string): void {
-  logInfo(env, `SMCodexBAction: ${msg}`);
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SMCodexBAction: ${msg}`);
 }
 
 /** SMCodexBAction._name (:659). */
@@ -240,7 +242,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     if (Object.keys(u).length === 0 || !isAlive(u)) continue;
     let pool = 0;
     for (const m of u.models ?? []) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
-    const board = structuredClone(env.state);
+    const board = snapshotSharingStatic(env.state);
     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? env.ctx.seeds.make() : null);
     first = false;
     out.diffs.push(...res.diffs);

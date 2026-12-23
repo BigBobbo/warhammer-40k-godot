@@ -74,6 +74,33 @@ export function planShards(options: number, n: number, chunk: number): Shard[] {
   return out;
 }
 
+/**
+ * planShards with GUIDED sizes (pools, when no chunk is given): each option's
+ * seeds are cut into shards of min(chunk, ceil(remaining * options / (2 *
+ * workers))) play-outs, at least 1, so they shrink as a run ends and the last
+ * shards are single play-outs: the workers finish together instead of idling
+ * behind one long shard (the scheduling tail). Same order as planShards (round
+ * k of every option, then round k + 1); each option's sizes are the same, so
+ * the rounds line up. Results are addressed by (option, seed index), so the
+ * output does not depend on the plan.
+ */
+export function planGuidedShards(options: number, n: number, chunk: number, workers: number): Shard[] {
+  const cap = Math.max(1, Math.floor(chunk));
+  const sizes: number[] = [];
+  for (let left = n; left > 0; ) {
+    const s = Math.min(cap, left, Math.max(1, Math.ceil((left * options) / (2 * Math.max(1, workers)))));
+    sizes.push(s);
+    left -= s;
+  }
+  const out: Shard[] = [];
+  let start = 0;
+  for (const size of sizes) {
+    for (let option = 0; option < options; option++) out.push({ id: out.length, option, start, end: start + size });
+    start += size;
+  }
+  return out;
+}
+
 /** A default chunk: ~8 shards per worker for load balance, between 1 and 25 play-outs each. */
 export function defaultChunk(total: number, workers: number): number {
   return Math.max(1, Math.min(25, Math.ceil(total / Math.max(1, workers * 8))));

@@ -18,8 +18,9 @@
 // (is_same on the live GameState: a loaded save starts a fresh baseline) is
 // dropped — the baseline belongs to the state it is stored in. Godot's
 // in-place writes (clear, MissionManager.secure_objective, the snare's
-// mortal wounds) are returned as diffs. GameEventLog lines are UI (Phase 5).
+// mortal wounds) are returned as diffs. GameEventLog lines are core gameLog.
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyStateChanges } from '../../core/index.ts';
 import { createAttackEnv } from '../../attack/env.ts';
@@ -59,6 +60,7 @@ import {
   pos,
 } from '../astartes/common.ts';
 import type { SmCodexGroup } from './group-api.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -95,8 +97,8 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-function log(env: HookEnv, _player: number, msg: string): void {
-  logInfo(env, `SMCodexACommand: ${msg}`);
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SMCodexACommand: ${msg}`);
 }
 
 const gdArr = (a: readonly unknown[]): string => `[${a.map((x) => `"${gstr(x)}"`).join(', ')}]`;
@@ -423,7 +425,7 @@ export function snareDetect(env: HookEnv, phaseName: string): Change[] {
   const moved = movedUnits(settled, now);
   const out: Change[] = snareBaselineDiffs(s, now, actionType);
   if (moved.length === 0) return out;
-  const work: Dict = structuredClone(s);
+  const work: Dict = snapshotSharingStatic(s); // history / board shared: never written here
   const wenv: HookEnv = { ctx: env.ctx, state: work };
   const applied: Change[] = [];
   const apply = (d: Change[]): void => {
