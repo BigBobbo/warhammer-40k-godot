@@ -136,3 +136,30 @@ for (const id of ['sm11e_ab_a_drop_pod', 'sm11e_ab_a_movement_cards', 'sm11e_det
     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
   });
 }
+
+// Block 6 (Y2's handed-off rows): RulesEngine.eligible_to_charge, the conditional End Consolidation press, a bare
+// "Decline", ShootingController's N (SKIP_UNIT), the Examine Board toggle, Main's disconnect AI takeover; and the engine's
+// _window_exempt_action override (ShootingPhase.gd:1449: an ASSIGN_TARGET burst continues while its deferred
+// unit_selected_to_shoot window waits).
+test('block 6 mappings', () => {
+  assert.equal(cls('cus11e_enh_unstoppable_destroyer', 19).map, 'end_consolidation_if');
+  assert.deepEqual(cls('cus11e_enh_unstoppable_destroyer', 19).args, { player: 2, returns: true });
+  assert.equal(cls('ork11e_det_brute_bosses', 46).map, 'decline_text');
+  assert.equal(cls('ork11e_deferred_window_panel_refresh', 33).map, 'key_shoot_skip');
+  assert.equal(cls('ork11e_flyin_headbutt_ai_attacker_defender_saves', 24).map, 'examine_board_toggle');
+  assert.equal(cls('ork11e_ai_takeover_pending_window', 26).map, 'ai_takeover');
+  assert.equal(cls('cus11e_ab_mobile_hunter', 67).cls, 'engine');
+  const conv = convertScenario(scenario('ork11e_ai_takeover_pending_window'), 'sp/ork11e_ai_takeover_pending_window.json', readFixtureInfo(String(scenario('ork11e_ai_takeover_pending_window').fixture)));
+  assert.equal(conv.status, 'needs_ai', 'the takeover gives a seat to the AI');
+});
+
+for (const id of ['cus11e_ab_mobile_hunter', 'ork11e_deferred_window_panel_refresh', 'ork11e_flyin_headbutt_ai_attacker_defender_saves', 'ork11e_grab_it']) {
+  test(`${id}: plays with no cut`, () => {
+    const sc = scenario(id);
+    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+    assert.equal(c.status, 'converted', `${id}: ${c.status}`);
+    const r = runConverted(c);
+    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+  });
+}

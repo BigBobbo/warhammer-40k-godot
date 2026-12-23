@@ -34,7 +34,7 @@ import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/wi
 import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
 import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
 import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
-import { chargeTargetsWithin12 } from '../../../src/rules/charge.ts';
+import { chargeTargetsWithin12, eligibleToCharge } from '../../../src/rules/charge.ts';
 import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
@@ -46,6 +46,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { gdFormat } from '../../../src/compat/format.ts';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { UnportedRuleError } from '../../../src/phases/unported.ts';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
 import type { Action, EngineContext, State } from '../../../src/core/index.ts';
 import type { DispatchResult } from '../../../src/core/pipeline.ts';
@@ -2266,6 +2267,8 @@ export class ScenarioRun {
    * (_on_action_for_ai_suggestion_card): reads after one are not modelled. Escape closes an open card.
    */
   private card: { card: SuggestionCard; cycle: string[]; stamp: number } | null = null;
+  /** (Z5) ReactiveDecisionUI examining: the StratagemDialog hidden by its Examine Board toggle. */
+  private examining = false;
   private actionCount = 0;
 
   private suggestStep(s: ScenarioStep): StepOutcome {
@@ -2284,6 +2287,11 @@ export class ScenarioRun {
         return { status: 'pass' };
       }
       case 'key_escape':
+        // (Z5) Escape while examining the board returns to the held decision (ReactiveDecisionUI: "press Escape to return").
+        if (this.examining) {
+          this.examining = false;
+          return { status: 'pass' };
+        }
         if (this.card === null) throw new UnsupportedScript('Escape with no AI suggestion card open (its other handlers are not modelled)');
         this.card = null;
         return { status: 'pass' };
@@ -2319,6 +2327,27 @@ export class ScenarioRun {
     const value = (n: boolean): unknown => (s.returns === 'count' ? (n ? 1 : 0) : s.returns === 'word' ? (n ? 'declined' : 'absent') : true);
     if (!open) return this.mappedOutcome(s, { status: 'pass' }, value(false));
     return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_EPIC_CHALLENGE', unit_id: String(pending.unit_id), player: Number(pending.player) }, 'Epic Challenge Decline'), value(true));
+  }
+
+  /**
+   * click_node {button_text: "Decline"} (Z5; ScenarioRunner._find_visible_button_by_text): the Decline of the one emulated
+   * dialog showing — EpicChallengeDialog (fight._epic_challenge_pending), CounterOffensiveDialog (awaiting_counter_offensive)
+   * or StratagemDialog (a pending window / the reactive prompt). None: no such button (the click fails); more than one: the
+   * tree-walk order between them is not modelled (unsupported).
+   */
+  private declineText(s: ScenarioStep): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    const fight = Number(this.state.meta.phase) === Phase.FIGHT;
+    const epic = fight && Object.keys((L?._epic_challenge_pending ?? {}) as Dict).length > 0;
+    const counter = fight && L?.awaiting_counter_offensive === true;
+    const reactive = !hasPendingStratagemWindow(this.state) && Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true;
+    const window = hasPendingStratagemWindow(this.state) || reactive;
+    const shown = [epic && 'epic', counter && 'counter', window && 'window'].filter(Boolean);
+    if (shown.length === 0) return { status: 'fail', error: 'click_node "Decline": no visible Button reads "Decline"' };
+    if (shown.length > 1) throw new UnsupportedScript(`click_node "Decline": several dialogs show a Decline (${shown.join(', ')})`);
+    if (epic) return this.declineEpicChallenge({ ...s, returns: undefined });
+    if (counter) return this.declineCounterOffensive(false);
+    return this.declineDialog({ ...s, returns: undefined });
   }
 
   /**
@@ -3851,6 +3880,8 @@ export class ScenarioRun {
         // (Z5) RulesEngine.get_unit_fnp(unit) (:16699, src/damage/fnp.ts), _get_model_effective_invuln(model, unit, default)
         // (:7659, src/rules/model-stats.ts), has_effect_precision_melee(unit) (:9628 -> EffectPrimitivesData, src/effects/query.ts).
         if (n === 'get_unit_fnp') return getUnitFnp((a[0] ?? {}) as Dict, { ctx: run.ctx, state: run.state as Dict });
+        // (Z5) RulesEngine.eligible_to_charge(unit_id, board) (:12057, src/rules/charge.ts) over the phases' move environment.
+        if (n === 'eligible_to_charge') return eligibleToCharge(fightMoveEnv(run.ctx, run.state), String(a[0]), (a[1] ?? run.state) as Dict);
         if (n === '_get_model_effective_invuln') return getModelEffectiveInvuln((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, Math.trunc(Number(a[2] ?? 0)));
         if (n === 'has_effect_precision_melee') return hasEffectPrecisionMelee((a[0] ?? {}) as Dict);
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
@@ -4311,6 +4342,33 @@ export class ScenarioRun {
           return this.rollCallButton(s);
         case 'sw_doctrine_button':
           return this.swDoctrineButton(s);
+        case 'key_shoot_skip': {
+          // ShootingController._unhandled_input shoot_skip_unit (ShootingController.gd:5345, _keyboard_skip_unit): SKIP_UNIT for
+          // the active shooter, then the unit list refreshes (auto-select). Outside the Shooting phase N is Main's
+          // toggle_unit_labels: a view toggle.
+          if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.isAi(Number(this.state.meta.active_player))) return { status: 'pass' };
+          const active = String(new ShootingPhase(this.ctx, this.state, null).L.active_shooter_id ?? '');
+          if (active === '') return { status: 'pass' };
+          this.controllerDispatch({ type: 'SKIP_UNIT', actor_unit_id: active }, 0, true);
+          return { status: 'pass' };
+        }
+        case 'decline_text':
+          return this.declineText(s);
+        case 'examine_board_toggle':
+          // ReactiveDecisionUI.set_examining (ReactiveDecisionUI.gd:147): the StratagemDialog hides while the player looks at
+          // the board; nothing is decided. Escape (or the toggle again) brings it back. The dialog shows while a window waits.
+          if (!hasPendingStratagemWindow(this.state)) return s.optional ? { status: 'pass' } : { status: 'fail', error: 'ExamineBoardToggle: no StratagemDialog' };
+          this.examining = !this.examining;
+          return { status: 'pass' };
+        case 'end_consolidation_if': {
+          // The script presses End Consolidation only while player N consolidates; it returns true either way.
+          const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+          if (Number(this.state.meta.phase) === Phase.FIGHT && Number(L?.consolidating_player_11e ?? 0) === Number(s.player)) {
+            const o = this.endFightStep('consolidation', false);
+            if (o.status !== 'pass') return o;
+          }
+          return this.mappedOutcome(s, { status: 'pass' }, true);
+        }
         case 'command_end_button':
           // CommandController._on_end_command_pressed: END_COMMAND through Main._on_command_action_requested (a refusal is a
           // log line there, the click itself still lands). The panel exists in the Command phase only.
@@ -4390,6 +4448,28 @@ export class ScenarioRun {
           const uid = String(s.node ?? '').split('/').pop()!.replace(/^Fight_/, '');
           const owner = Number(((this.state.units ?? {}) as Dict)[uid]?.owner ?? this.state.meta.active_player);
           return this.windowDispatch({ type: 'SELECT_FIGHTER', unit_id: uid, player: owner }, `Fight_${uid}`);
+        }
+        case 'ai_takeover': {
+          // Main._on_disconnect_continue_single_player(N) (Main.gd:12632): NetworkManager.finalize_disconnect_as_single_player,
+          // AIPlayer.ai_players[N] = true / [other] = false, enabled, _request_evaluation (the AI answers what the departed
+          // player owes between the next steps).
+          const p = Number(s.player);
+          this.ctx.seats = { ...this.ctx.seats, isAi: (q: number) => q === p };
+          if (this.ai === null) {
+            if (this.aiFactory === null) throw new UnsupportedScript('Main._on_disconnect_continue_single_player needs the AI driver (a needs_ai run)');
+            this.ai = this.aiFactory(this.ctx, this.state, this.aiHooks);
+          }
+          this.ctx.logger.info(`[scenario harness] Main: AI enabled for Player ${p} (disconnect: continuing in single-player)`);
+          // AIPlayer AI-01 case 2 (AIPlayer.gd:1925-1980): the AI finishes a follow-up the departed seat owes (a Movement reactive
+          // move / assault disembark, a Shooting reactive or surge move). The @w40k/ai driver answers only case 1 (a pending
+          // window, loop.ts answerAiOwnedPendingWindow): isolate the gap instead of letting the follow-up hang.
+          {
+            const ps = (this.state.phase_state ?? {}) as Dict;
+            const owed = [((ps.movement ?? {}) as Dict)._ork11e_reactive_move, ((ps.movement ?? {}) as Dict)._ork11e_assault_disembark, ((ps.shooting ?? {}) as Dict)._ork11e_followup]
+              .some((f) => f !== null && typeof f === 'object' && Object.keys(f as Dict).length > 0 && Number((f as Dict).player ?? 0) === p);
+            if (owed) throw new UnportedRuleError('AI4 driver: AIPlayer AI-01 follow-up', 'AIPlayer._ai01 pending follow-up (AIPlayer.gd:1925)', `player ${p}'s seat owes a follow-up move`);
+          }
+          return this.mappedOutcome(s, { status: 'pass' }, true);
         }
         case 'ai_all_human':
           // AIPlayer.configure({1: HUMAN, 2: HUMAN}) / enabled = false: is_ai_player() is false for every seat.

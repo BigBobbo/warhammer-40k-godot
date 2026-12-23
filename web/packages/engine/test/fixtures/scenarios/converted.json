@@ -21441,8 +21441,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 4,
+  "keptSteps": 22,
+  "asserts": 5,
   "dropped": [
    {
     "index": 5,
@@ -21453,6 +21453,36 @@
     "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 26,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -21552,10 +21582,38 @@
     "property": "consolidation_step_11e",
     "equals": 1,
     "_i": 17
+   },
+   {
+    "act": "end_consolidation_if",
+    "_i": 19,
+    "player": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidating_player_11e",
+    "equals": 1,
+    "_i": 21
+   },
+   {
+    "act": "consolidation_step_unit",
+    "_i": 23,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_BLADE_CHAMPION_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
    }
   ],
   "cut": {
-   "index": 19,
+   "index": 31,
    "act": "execute_script",
    "why": "UI script (reaches tree), mutates"
   }
@@ -57820,9 +57878,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 10,
+  "status": "needs_ai",
+  "keptSteps": 34,
+  "asserts": 14,
   "dropped": [
    {
     "index": 4,
@@ -57997,13 +58055,74 @@
     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
     "equals": 2,
     "_i": 30
+   },
+   {
+    "act": "ai_takeover",
+    "_i": 32,
+    "player": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_for_script",
+    "timeout_s": 30,
+    "poll_s": 0.5,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p._ork11e_reactive_move.is_empty() and p.get_pending_stratagem_window_decider() == 0",
+    "comment": "the AI (now Player 2) ends the Gretchin's SCARPER! move",
+    "_i": 33
+   },
+   {
+    "act": "event_log_count",
+    "_i": 34,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "took over Player 2",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C.flags.moved",
+    "equals": true,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_current_phase()",
+    "equals": 7,
+    "_i": 36
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 37
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 41,
+    "returns": true,
+    "equals": true
    }
   ],
-  "cut": {
-   "index": 32,
-   "act": "execute_script",
-   "why": "UI script (reaches SceneRefs), mutates"
-  }
+  "reason": "AIPlayer plays seat(s)  during the steps"
  },
  {
   "id": "ork11e_ai_takeover_pending_window",
@@ -58018,9 +58137,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 20,
-  "asserts": 7,
+  "status": "needs_ai",
+  "keptSteps": 29,
+  "asserts": 11,
   "dropped": [
    {
     "index": 4,
@@ -58044,6 +58163,16 @@
    },
    {
     "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 30,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    }
@@ -58167,13 +58296,75 @@
     "path": "success",
     "equals": false,
     "_i": 24
+   },
+   {
+    "act": "ai_takeover",
+    "_i": 26,
+    "player": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_for_script",
+    "timeout_s": 30,
+    "poll_s": 0.5,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p.get_pending_stratagem_window_decider() == 0",
+    "comment": "the AI (now Player 2) answers the SCARPER! window and finishes its move",
+    "_i": 27
+   },
+   {
+    "act": "event_log_count",
+    "_i": 28,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "took over Player 2",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
+    "equals": true,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_current_phase()",
+    "equals": 7,
+    "_i": 32
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_MOVEMENT",
+     "player": 1
+    },
+    "_i": 33
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "comment": "the human Custodes player has the phase back",
+    "_i": 34
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 35
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 37,
+    "returns": true,
+    "equals": true
    }
   ],
-  "cut": {
-   "index": 26,
-   "act": "execute_script",
-   "why": "UI script (reaches SceneRefs), mutates"
-  }
+  "reason": "AIPlayer plays seat(s)  during the steps"
  },
  {
   "id": "ork11e_armed_to_da_teef",
@@ -61279,9 +61470,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 52,
+  "asserts": 16,
   "dropped": [
    {
     "index": 4,
@@ -61310,6 +61501,36 @@
    },
    {
     "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 37,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 40,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 49,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 50,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 51,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 52,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
    }
@@ -61459,13 +61680,164 @@
     "equals": "U_DAKKAJET_A",
     "comment": "the next shooter (Dakkajet) is auto-selected",
     "_i": 32
+   },
+   {
+    "act": "key_shoot_skip",
+    "_i": 33
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+    "equals": "U_DEFF_DREAD_A",
+    "comment": "the Deff Dread is auto-selected (deferred window)",
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "_i": 36
+   },
+   {
+    "act": "quick_assign",
+    "_i": 38,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_PROSECUTORS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 39
+   },
+   {
+    "act": "window_header",
+    "_i": 41,
+    "lower": false,
+    "equals": "Deff Dread has been selected to shoot"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._sts_held_actions.size()",
+    "equals": 1,
+    "comment": "the burst's second ASSIGN_TARGET is held too",
+    "_i": 42
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 44,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_war_horde_close_range_dakka/Buttons/Use_faction_ork_war_horde_close_range_dakka_U_DEFF_DREAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 45
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "comment": "1 CP spent on CLOSE-RANGE DAKKA",
+    "_i": 46
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.ork11e_close_range_dakka",
+    "equals": true,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nif p.pending_assignments.size() != 2:\n\treturn \"pending %d\" % p.pending_assignments.size()\nfor a in p.pending_assignments:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_PROSECUTORS_A\":\n\t\treturn str(a)\nreturn \"ok\"",
+    "equals": "ok",
+    "comment": "both held assignments applied after Use",
+    "_i": 48
+   },
+   {
+    "act": "confirm_targets_button",
+    "_i": 54,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 55
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 56,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 57
+   },
+   {
+    "act": "shooting_dock_fast",
+    "_i": 58,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 59
+   },
+   {
+    "act": "saves_done",
+    "_i": 60,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 61
+   },
+   {
+    "act": "saves_done",
+    "_i": 62,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 63
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 64,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 65
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().units_that_shot.has(\"U_DEFF_DREAD_A\")",
+    "equals": true,
+    "comment": "the Deff Dread's burst resolved",
+    "_i": 66
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"to_hit\" and str(d.get(\"target_unit_id\", \"\")) == \"U_PROSECUTORS_A\" and int(d.get(\"rapid_fire_value\", 0)) == 3:\n\t\treturn true\nreturn false",
+    "equals": true,
+    "comment": "the big shoota hit roll used RAPID FIRE 3",
+    "_i": 67
    }
-  ],
-  "cut": {
-   "index": 33,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ork11e_delicious_eating_squigs",
@@ -62368,9 +62740,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 40,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 52,
+  "asserts": 9,
   "dropped": [
    {
     "index": 14,
@@ -62394,6 +62766,11 @@
    },
    {
     "index": 41,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 48,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -62627,13 +63004,72 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 45
+   },
+   {
+    "act": "decline_text",
+    "_i": 46
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 47
+   },
+   {
+    "act": "aad_all",
+    "_i": 49,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 50,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 51
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 53
+   },
+   {
+    "act": "fight_dock",
+    "_i": 54,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 55
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 56,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 57
+   },
+   {
+    "act": "execute_script",
+    "script": "bool(GameState.get_unit(\"U_WARBOSS_A\").models[0].get(\"alive\", true))",
+    "equals": false,
+    "comment": "removed once its unit has fought",
+    "_i": 58
    }
-  ],
-  "cut": {
-   "index": 46,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_bully_boyz",
@@ -65721,9 +66157,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 13,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 5,
   "dropped": [
    {
     "index": 5,
@@ -65732,6 +66168,11 @@
    },
    {
     "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -65806,13 +66247,79 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 14
+   },
+   {
+    "act": "decline_text",
+    "_i": 15
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 16
+   },
+   {
+    "act": "aad_all",
+    "_i": 18,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 19,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 21,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 22
+   },
+   {
+    "act": "fight_dock",
+    "_i": 23,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 24
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BOYZ_B\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and int(d.get(\"sustained_hits_value\", 0)) == 1):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "Get Stuck In: [SUSTAINED HITS 1] on the Boyz' melee hit roll",
+    "_i": 28
    }
-  ],
-  "cut": {
-   "index": 15,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_det_wreckas",
@@ -73431,9 +73938,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 42,
+  "asserts": 13,
   "dropped": [
    {
     "index": 6,
@@ -73452,6 +73959,26 @@
    },
    {
     "index": 22,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 40,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 47,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -73564,13 +74091,133 @@
     "script": "PhaseManager.get_current_phase_instance().pending_save_data.size()",
     "equals": 1,
     "_i": 21
+   },
+   {
+    "act": "examine_board_toggle",
+    "_i": 24,
+    "node": "/root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 25
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 26,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.count_alive_models(GameState.get_unit(\"U_GRETCHIN_C\"))",
+    "equals": 10,
+    "comment": "nothing rolled, nothing applied",
+    "_i": 29
+   },
+   {
+    "act": "key_escape",
+    "_i": 31
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 32
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 34,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ev_dd_released.has(\"U_DAKKAJET_A\")",
+    "equals": true,
+    "comment": "declined: the held Deadly Demise resolved",
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 37
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 39
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 42
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 43,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 44
+   },
+   {
+    "act": "saves_confirm_removal",
+    "_i": 45,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 46
+   },
+   {
+    "act": "saves_done",
+    "_i": 48,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_save_data.size()",
+    "equals": 0,
+    "_i": 50
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_F\" in PhaseManager.get_current_phase_instance().units_that_shot",
+    "equals": true,
+    "comment": "the AI activation completed",
+    "_i": 51
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ork11e_flyin_headbutt_defender_saves",
@@ -125172,7 +125819,7 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 6,
   "asserts": 2,
   "dropped": [
    {
@@ -125189,6 +125836,11 @@
     "index": 6,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -125213,10 +125865,20 @@
     "equals": 1,
     "comment": "the decider is the ACTIVE human player — no 'waiting for opponent' block should ever be up",
     "_i": 5
+   },
+   {
+    "act": "examine_board_toggle",
+    "_i": 8,
+    "node": "/root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 8,
+   "index": 12,
    "act": "click_node",
    "why": "click_node"
   }

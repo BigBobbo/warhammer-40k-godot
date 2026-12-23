@@ -103,6 +103,8 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
+  // (Z5) The reactive dialogs' Examine Board toggle (ReactiveDecisionUI.add_examine_toggle): hides the StratagemDialog.
+  if (node === '/root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle') return 'examine_board_toggle';
   // (Z5) The CommandPanel's own End Command Phase button (CommandController._on_end_command_pressed: END_COMMAND) and
   // the Saga of the Great Wolf HOWLING ONSLAUGHT button (SWDetachments11e.build_command_ui).
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton') return 'command_end_button';
@@ -386,6 +388,15 @@ const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[
 /** Main._get_phase_action_label's labels (the phase-end confirm's ok_button_text; the fight steps' own labels). */
 const PHASE_ACTION_LABELS: ReadonlySet<string> = new Set(['End Deployment', 'End Redeployment', 'End Scout Moves', 'End Command Phase', 'End Movement Phase', 'End Shooting Phase', 'End Charge Phase', 'Finish Pile Ins', 'Finish Consolidations', 'Pass (Unable to Fight)', 'End Fight Phase', 'End Turn']);
 
+/**
+ * (Z5) Main._on_disconnect_continue_single_player(N) (Main.gd:12632): the departed seat goes to the AI, the other stays
+ * human; then the script reads AIPlayer.enabled / is_ai_player back.
+ */
+const AI_TAKEOVER = /^SceneRefs\.main\(\)\._on_disconnect_continue_single_player\(([12])\)\nreturn AIPlayer\.enabled and AIPlayer\.is_ai_player\(([12])\) and not AIPlayer\.is_ai_player\(([12])\)$/;
+
+/** (Z5) The FightPanel's End Consolidation button pressed only while player N consolidates (FightController). */
+const END_CONSOLIDATION_IF = /^var ph = PhaseManager\.get_current_phase_instance\(\)\nif int\(ph\.consolidating_player_11e\) == ([12]):\n\ttree\.root\.get_node\("Main\/HUD_Right\/VBoxContainer\/FightScrollContainer\/FightPanel\/ConsolidationStepPanel\/EndConsolidationButton"\)\.pressed\.emit\(\)\nreturn true$/;
+
 export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
   // TokenVisual.katah_readied_marker over the TokenLayer's tokens (Z2, cus11e_katah_readied_marker): the badged units
   // (and the badges on an owner's models) / one unit's tokens + badges against another unit's badges.
@@ -436,6 +447,10 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
   // drag_board / click coordinates are board px, so later steps do not depend on it.
   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
+  const tk = AI_TAKEOVER.exec(src);
+  if (tk && tk[2] === tk[1] && Number(tk[3]) === 3 - Number(tk[1])) return { what: `AI takes over player ${tk[1]} (disconnect, continue single-player)`, map: 'ai_takeover', args: { player: Number(tk[1]), returns: true } };
+  const ec = END_CONSOLIDATION_IF.exec(src);
+  if (ec) return { what: `End Consolidation if player ${ec[1]} consolidates`, map: 'end_consolidation_if', args: { player: Number(ec[1]), returns: true } };
   const rc = rollCallRead(src);
   if (rc) return { what: `BattleShockSequenceDialog read (${String(rc.path ?? rc.read)})`, map: 'roll_call_read', args: rc };
   const dt = DICE_TRAY_LABEL.exec(src);
@@ -552,6 +567,8 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (s.act === 'click_node' && !s.node && /^Confirm \(\d+ weapons(, \d+ unassigned)?\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'confirm_targets_text', { text: s.button_text });
   // click_node {button_text: the dock's primary label} (ShootingResolutionDock primary_button by its text; harness.ts dockPrimaryText)
   if (s.act === 'click_node' && !s.node && ['Roll to Hit ▶', 'Roll to Wound ▶', 'Continue to Saving Throws ▶', 'Next Weapon ▶', 'Complete Shooting'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_primary_text', { text: s.button_text });
+  // (Z5) click_node {button_text: "Decline"}: the one visible dialog whose Decline button reads so (harness.ts declineText).
+  if (s.act === 'click_node' && !s.node && s.button_text === 'Decline') return r('mapped', 'click_node "Decline"', 'decline_text');
   if (s.act === 'click_if_visible' || s.act === 'click_node') {
     const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
     if (m) return r('mapped', String(s.node), m);
@@ -560,6 +577,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   }
   // Main's K hotkey (ai_suggestion -> _on_ai_suggestion_pressed) and Escape on the open suggestion card (harness.ts suggestStep).
   if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && (s.keycode === 'K' || s.keycode === 'Escape')) return r('mapped', `simulate_key ${String(s.keycode)}`, s.keycode === 'K' ? 'key_suggest' : 'key_escape');
+  // (Z5) N: in the Shooting phase ShootingController's shoot_skip_unit (_keyboard_skip_unit: SKIP_UNIT for the active
+  // shooter); elsewhere Main's toggle_unit_labels (a view toggle). harness.ts keyShootSkip.
+  if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && s.keycode === 'N') return r('mapped', 'simulate_key N', 'key_shoot_skip');
   // MovementController select_all (KeybindingManager default Ctrl+A -> _select_all_unit_models) and ScenarioRunner
   // drag_board (a real press / motion / release in board px, read by the phase's controller): harness.ts selectAllModels /
   // dragBoard (Z2: the MovementController group drag; other branches stop the run as unsupported).
@@ -734,6 +754,8 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
       return true;
     }
     if (c.cls === 'engine' && (s.act === 'execute_script' || s.act === 'wait_for_script')) aiConfigured = AI_SEAT.test(String(s.script ?? '')) || aiConfigured;
+    // (Z5) the disconnect takeover gives a seat to the AI too.
+    if (c.cls === 'mapped' && c.map === 'ai_takeover') aiConfigured = true;
     switch (c.cls) {
       case 'neutral':
         // Waits are kept: they are the time AIPlayer seats act in (harness.ts); a no-op without them.
