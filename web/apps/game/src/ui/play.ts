@@ -10,7 +10,7 @@ import type { SetupTables } from '@w40k/board/setup';
 import { KvRoomStore, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
-import type { ContextFor } from '../core/online.ts';
+import type { ContextFor, StartOptions } from '../core/online.ts';
 import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
@@ -107,18 +107,19 @@ export class PlayScreen {
   // ── starting ─────────────────────────────────────────────────────────
 
   /** A new local game (hot-seat / vs AI) or a hosted one, from the menu's initial state. */
-  async startNew(state: Dict, host?: { tokens: { 1: string; 2: string } }): Promise<void> {
+  /** A new game from `state` (start.midGame: a game already under way, e.g. a what-if branch — see StartOptions). */
+  async startNew(state: Dict, host?: { tokens: { 1: string; 2: string } }, start: StartOptions = {}): Promise<void> {
     const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
     const config = { ...this.cfg };
     const withState = (c: Dict): Dict => ({ ...c, __state: state });
     const localEffect = localEffectFor(this.d.tables);
     if (this.cfg.mode === 'host') {
-      this.hosted = HostedGame.create({ roomId: this.roomId, tokens: host!.tokens, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) }, state as never, config);
+      this.hosted = HostedGame.create({ roomId: this.roomId, tokens: host!.tokens, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) }, state as never, config, start);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: host!.tokens[1], guestToken: host!.tokens[2], code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
       saveLobby(this.d.kv, this.record);
       await this.openRelay();
     } else {
-      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: [...HUMAN_SEATS[this.cfg.mode]], onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config);
+      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: [...HUMAN_SEATS[this.cfg.mode]], onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config, start);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
       saveLobby(this.d.kv, this.record);
       this.local.connect();

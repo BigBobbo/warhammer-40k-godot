@@ -55,13 +55,15 @@ export class HostedGame {
   }
 
   /** A new game: the Room over the initial state, stored, the host seat connected, the game started. */
-  static create(o: HostOptions, state: State, config: Dict): HostedGame {
+  static create(o: HostOptions, state: State, config: Dict, start: StartOptions = {}): HostedGame {
     const store = new KvRoomStore(o.kv);
     const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': o.tokens[1], '2': o.tokens[2] }, store, config, rngSeeds: 'none', localEffect: o.localEffect, snapshotEvery: 25, keepResults: 400 });
     const g = new HostedGame(o, room, store);
     if (!g.me.connect()) throw new Error('host seat refused');
-    const st = room.start();
-    if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+    if (start.midGame !== true) {
+      const st = room.start();
+      if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+    } else o.logger?.info(`HostedGame ${o.roomId}: a mid-game state (no START_GAME: R${String(state.meta?.battle_round ?? '?')} phase ${String(state.meta?.phase ?? '?')})`);
     g.timer?.start();
     o.logger?.info(`HostedGame ${o.roomId}: created (P${g.seat} hosts, P${g.guestSeat} joins over the relay)`);
     return g;
@@ -140,6 +142,15 @@ export class GuestGame {
   }
 }
 
+/**
+ * How a new game starts. midGame: the state is a game already under way (a what-if branch, plan §4 Phase 4.2
+ * "Play this branch"): the Room takes it as it is — no START_GAME, whose startPhase would re-enter the current
+ * phase (entry hooks again, phase locals reset, the Command phase's CP granted twice) — as a resumed game does.
+ */
+export interface StartOptions {
+  midGame?: boolean;
+}
+
 export interface LocalOptions {
   roomId: string;
   kv: SyncKv;
@@ -173,11 +184,11 @@ export class LocalGame {
   static readonly ROOM_OPTS = { rngSeeds: 'none' as const, shareRng: true, snapshotEvery: 25, keepResults: 400 };
 
   /** A new game (not connected yet: attach AI seats to its clients, then begin()). */
-  static create(o: LocalOptions, state: State, config: Dict): LocalGame {
+  static create(o: LocalOptions, state: State, config: Dict, start: StartOptions = {}): LocalGame {
     const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store: new KvRoomStore(o.kv), config, localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
     const g = new LocalGame(o, room);
-    g.fresh = true;
-    o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')})`);
+    g.fresh = start.midGame !== true;
+    o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')}${g.fresh ? '' : `; a mid-game state, no START_GAME: R${String(state.meta?.battle_round ?? '?')} phase ${String(state.meta?.phase ?? '?')}`})`);
     return g;
   }
 
