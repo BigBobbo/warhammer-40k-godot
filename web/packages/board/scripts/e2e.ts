@@ -1401,6 +1401,34 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-parity-8-objective-badges${SFX}.png`), fullPage: true, clip });
   }
 
+  // parity #9: name plate [alive/total], special-weapon dashes, model-type ring (Godot TokenVisual.gd:1724-1802,
+  // 1526-1558, 1601-1693). On load: one plate per unit under its first alive model, the Lootas' Kustom Mega-blastas
+  // and Spanner carry the four amber dashes, and the mixed-profile Ork mobs their model-type rings. A real END_SCORING
+  // click raises the 03.03 coherency choice; one removal (ui.run: the board's removal prompt is Y3's) drops a model,
+  // and its unit's plate counts one fewer.
+  {
+    await page.goto(`${url}?save=asym_orks_vs_custodes_postdeploy&phase=11&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const tk = (): Promise<any> => page.evaluate(() => { const st = (window as any).__board.session.state; const plates = [...document.querySelectorAll('#board svg g.name-plate')]; const onBoard = Object.entries<any>(st.units).filter(([, u]) => !u.embarked_in && Number(u.status ?? 2) >= 2 && u.models.some((m: any) => m.alive !== false && m.position)).length; const byUnit: any = {}; for (const g of plates) byUnit[g.getAttribute('data-unit')!] = { model: g.getAttribute('data-model'), alive: Number(g.getAttribute('data-alive')), total: Number(g.getAttribute('data-total')), text: g.querySelector('text:last-of-type')?.textContent, fill: g.querySelector('text:last-of-type')?.getAttribute('fill') }; return { plates: plates.length, onBoard, byUnit, dashes: [...document.querySelectorAll('#board svg g.model[data-special-weapon="true"]')].map((g) => `${g.getAttribute('data-unit')}/${g.getAttribute('data-model')}`).sort(), rings: [...document.querySelectorAll('#board svg g.model[data-type-ring]')].map((g) => g.getAttribute('data-unit')), amber: document.querySelector('#board svg g.special-weapon path:last-child')?.getAttribute('stroke') }; });
+    const t0 = await tk();
+    check(t0.plates === t0.onBoard && t0.plates > 0, `parity #9: one name plate per unit on the board (${t0.plates}/${t0.onBoard})`);
+    const lp = t0.byUnit.U_LOOTAS_A;
+    check(!!lp && lp.model === 'm1' && /\[11\/11\]$/.test(lp.text) && lp.fill === 'rgb(153,179,77)', `parity #9: the Lootas plate "${lp?.text}" under m1 in the Ork accent colour (${lp?.fill})`);
+    check(JSON.stringify(t0.dashes.filter((k: string) => k.startsWith('U_LOOTAS_A/'))) === JSON.stringify(['U_LOOTAS_A/m10', 'U_LOOTAS_A/m11', 'U_LOOTAS_A/m9']) && t0.amber === 'rgb(255,184,31)', `parity #9: amber dashes on the Lootas' special weapons (${t0.dashes.join(' ')})`);
+    check(['U_LOOTAS_A', 'U_BOYZ_F', 'U_MEGANOBZ_L'].every((u) => t0.rings.includes(u)) && !t0.rings.some((u: string) => !/^U_(LOOTAS|BOYZ|MEGANOBZ)/.test(u)), `parity #9: model-type rings on the mixed-profile mobs only (${[...new Set(t0.rings)].join(', ')})`);
+    const shot = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ms = (window as any).__board.session.state.units.U_LOOTAS_A.models as any[]; const ctm = svg.getScreenCTM()!; const pts = ms.map((m) => new DOMPoint(m.position.x, m.position.y).matrixTransform(ctm)); const pad = 90 * ctm.a; const x0 = Math.min(...pts.map((p) => p.x)) - pad; const x1 = Math.max(...pts.map((p) => p.x)) + pad; const y0 = Math.min(...pts.map((p) => p.y)) - pad; const y1 = Math.max(...pts.map((p) => p.y)) + pad; const b = svg.getBoundingClientRect(); const L = Math.max(b.left, x0); const T = Math.max(b.top, y0); return { x: L, y: T + window.scrollY, width: Math.min(b.right, x1) - L, height: Math.min(b.bottom, y1) - T }; });
+    await page.screenshot({ path: join(out, `board-parity-9-token-markers${SFX}.png`), fullPage: true, clip: shot });
+    await page.locator('#panel button[data-action-type="END_SCORING"]').click();
+    await page.waitForSelector('#board svg g.coherency-warnings', { timeout: 10000 }).catch(() => {});
+    const removed = await page.evaluate(() => { const { ui } = (window as any).__board; const e = ui.session.state.phase_state.scoring._coherency_removal_pending[0]; ui.run({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: e.unit_id, model_id: e.offenders[0] }); return { unit: e.unit_id, model: e.offenders[0] }; });
+    const t1 = await tk();
+    const b0 = t0.byUnit[removed.unit];
+    const b1 = t1.byUnit[removed.unit];
+    check(!!b0 && !!b1 && b1.alive === b0.alive - 1 && b1.total === b0.total && b1.text.endsWith(`[${b0.alive - 1}/${b0.total}]`), `parity #9: a model removed from ${removed.unit}: its plate counts ${b0?.alive}/${b0?.total} -> ${b1?.alive}/${b1?.total}`);
+    check(removed.model !== b0.model || b1.model !== b0.model, `parity #9: the plate stays on (or moves to) the first model with wounds (${b0?.model} -> ${b1?.model}, removed ${removed.model})`);
+    await page.screenshot({ path: join(out, `board-parity-9-plate-after-removal${SFX}.png`), fullPage: true });
+  }
+
   // 03.03 Regaining Coherency (Godot CoherencyWarningVisual via ScoringController._spawn_coherency_markers): END_SCORING
   // with the Ork blobs out of their 9" envelope raises the removal choice, and every pending offender flashes red on the
   // board, ringed by its dashed 2" reach; each unit's most isolated model carries the OUT OF COHERENCY label. A removal

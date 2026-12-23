@@ -12,6 +12,7 @@
 import { boardView, PX_PER_INCH } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 import { objectiveLabelsSvg } from './objective-markers.ts';
+import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -135,6 +136,11 @@ function katahReadiedBadge(b: BaseView): string {
   return `<g class="katah-readied" pointer-events="none"><polygon points="${pts}" fill="rgb(219,173,56)" stroke="rgb(26,18,5)" stroke-width="3" stroke-linejoin="round"/><text x="${n(cx)}" y="${n(cy + 8.5)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="rgb(26,18,5)">K</text></g>`;
 }
 
+/** TokenVisual's `min(bounds.size.x, bounds.size.y) / 2` for a base. */
+function baseMinRadius(b: BaseView): number {
+  return b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
+}
+
 function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false, battleShocked = false): string {
   const rot = m.rotationDeg !== 0 ? ` rotate(${n(m.rotationDeg)})` : '';
   const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
@@ -146,7 +152,12 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahRead
   const wound = m.wounded ? `<circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/>` : '';
   const shock = battleShocked && m.alive ? battleShockBadge(m.base) : '';
   const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''} transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}${shock}${badge}</g>`;
+  // parity #9: the letter style's Layer 3b model-type ring, and the special-weapon dashes on the rim at screen
+  // N / E / S / W (undo the token's rotation); both on the base's inscribed circle (min(bounds) / 2)
+  const r = baseMinRadius(m.base);
+  const typeRing = m.typeRing && m.alive ? modelTypeRingSvg(r, m.typeRing) : '';
+  const special = m.specialWeapon && m.alive ? (m.rotationDeg !== 0 ? `<g transform="rotate(${n(-m.rotationDeg)})">${specialWeaponSvg(r)}</g>` : specialWeaponSvg(r)) : '';
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''} transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${typeRing}${wound}${shock}${badge}${special}</g>`;
 }
 
 /** SVG markup of an engine State (or a BoardView already built). */
@@ -213,9 +224,11 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('over-units');
   if (opts.labels !== false) {
     out.push('<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">');
+    // parity #9: TokenVisual's name plate under the unit's first alive model (not the centroid)
     for (const u of v.units) {
-      if (!u.models.some((m) => m.alive)) continue;
-      out.push(`<text x="${n(u.cx)}" y="${n(u.cy - 30)}" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="${esc(u.id)}">${esc(u.name)}</text>`);
+      if (!u.models.some((m) => m.alive) || !u.plate) continue;
+      const anchor = u.models.find((m) => m.alive && m.modelId === u.plate!.modelId) ?? u.models.find((m) => m.alive)!;
+      out.push(namePlateSvg(u.plate, anchor.x, anchor.y, baseMinRadius(anchor.base), u.id));
     }
     out.push('</g>');
   }
