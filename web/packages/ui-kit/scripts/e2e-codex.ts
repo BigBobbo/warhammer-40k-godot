@@ -177,6 +177,16 @@ try {
     check(st.ok === 'true' && /DECLINE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} phase_end declined (${st.text})`);
     await shot('cus_phase_end-answered');
 
+    // 5a'. IMPENETRABLE BASTION (Emperor's Chosen, faction_ac_*): one row per unit × objective it controls (Main.gd:16420-16446).
+    p = await open('cus_bastion');
+    check(p.dialog === 'StratagemDialog' && /IMPENETRABLE BASTION/.test(p.text), `${vp.name} cus_bastion: IMPENETRABLE BASTION card (${p.dialog})`);
+    const bastionRows = p.buttons.filter((b) => / → (HOME|CENTER|OBJ|NML)/i.test(b));
+    check(bastionRows.length >= 1 && bastionRows.length === p.buttons.length - 1, `${vp.name} cus_bastion: every card row names its objective (${p.buttons.join(' | ')})`);
+    await shot('cus_bastion');
+    st = await answer(bastionRows[0] ?? '');
+    check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} cus_bastion: the objective row is accepted (${st.text})`);
+    await shot('cus_bastion-answered');
+
     // 5b. Sweeping Advance (SweepingAdvanceDialog.gd) for the Shield-Captain on Dawneagle Jetbike (g68, engine FIGHT state).
     p = await open('cus_sweeping_advance');
     check(p.dialog === 'SweepingAdvanceDialog', `${vp.name} cus_sweeping_advance: prompt ${p.dialog}`);

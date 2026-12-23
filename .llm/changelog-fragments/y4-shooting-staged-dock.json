@@ -1,9 +1,0 @@
-{
-  "summary": "Web game: shooting rolls pause after the hits and wounds, with Command Re-roll dice",
-  "changes": [
-    "In a local web game a shot now stops after the hit roll and after the wound roll, as in the desktop game: \"Roll to Wound\" and \"Continue to Saving Throws\" move it on, and \"Fast Roll\" finishes the shot",
-    "At each pause you can spend a Command Re-roll (1 CP) on a single die by clicking it; a die that was already re-rolled is shown locked",
-    "Buttons that would restart or abandon the shot are hidden until the shot is resolved",
-    "The pause names the weapon by its datasheet name"
-  ]
-}

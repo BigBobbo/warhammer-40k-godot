@@ -28,6 +28,8 @@ import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
+import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
+import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
 import { isSuperHeavyWalker } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
@@ -292,6 +294,87 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   return out;
 }
 
+/**
+ * TEST SETUP (an army-list edit, not a rule): add detachments to `player`'s list and load their stratagems — the
+ * ui-kit / Godot tests' withDetachments / _set_detachment, for fixtures whose recorded army lacks a card.
+ */
+export function addDetachments(ctx: EngineContext, state: Dict, player: number, names: readonly string[]): Dict {
+  const f = state.factions?.[String(player)] as { detachment?: string; detachments?: string[] } | undefined;
+  if (!f) throw new Error(`no faction for P${player}`);
+  const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
+  f.detachments = [...own, ...names.filter((d) => !own.includes(d))];
+  applyChanges(state as never, loadAllFactionStratagemsDiffs(ctx, state as never));
+  return state;
+}
+
+/**
+ * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
+ * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ */
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
+  const out: Array<{ player: number; text: string }> = [];
+  for (const e of events ?? []) {
+    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
+  }
+  return out;
+}
+
+/** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
+export interface MarkedForDeathPrompt {
+  drawer: number;
+  /** the opponent: picks the Alpha targets from their own units (step 1); the drawer then picks the Gamma (step 2) */
+  opponent: number;
+  units: string[];
+  required: number;
+}
+
+/**
+ * The pending Marked for Death interaction (secondary_missions: an active marked_for_death card with
+ * pending_interaction), else null. Units: SMM._get_opponent_units_on_battlefield(drawer); the Alpha count is the card's
+ * interaction_details.alpha_targets (3), lowered when the opponent has fewer than that + 1 units and fallback_if_fewer
+ * (MarkedForDeathDialog.gd:40-45).
+ */
+export function markedForDeathPrompt(state: Dict): MarkedForDeathPrompt | null {
+  const ps = state.secondary_missions?.player_state ?? {};
+  for (const pk of Object.keys(ps)) {
+    const m = ((ps[pk]?.active ?? []) as Dict[]).find((x) => x?.id === 'marked_for_death' && x.pending_interaction === true);
+    if (!m) continue;
+    const drawer = Number(pk);
+    const units = opponentUnitsOnBattlefield(state as never, drawer);
+    const det = (m.interaction_details ?? {}) as Dict;
+    let required = Number(det.alpha_targets ?? 3);
+    if (det.fallback_if_fewer !== false && units.length < required + 1) required = Math.max(0, units.length - 1);
+    return { drawer, opponent: drawer === 1 ? 2 : 1, units, required };
+  }
+  return null;
+}
+
+/** RESOLVE_MARKED_FOR_DEATH for the picks (player = the drawer, whose card it is). */
+export function markedForDeathAction(p: MarkedForDeathPrompt, alpha: readonly string[], gamma: string): Dict {
+  return { type: 'RESOLVE_MARKED_FOR_DEATH', player: p.drawer, alpha_targets: [...alpha], gamma_target: gamma };
+}
+
+/** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
+export function canShwMobileGamble(state: Dict, unitId: string): boolean {
+  const u = state.units?.[unitId];
+  return !!u && Number(state.meta?.edition ?? 11) >= 11 && isSuperHeavyWalker(u);
+}
+
+/**
+ * MovementController._unit_can_turbo_boost -> FactionAbilityManager.unit_can_turbo_boost (Turbo Boostas, the
+ * Speedwaaagh! detachment rule): a SPEED FREEKS or TRUKK unit, not AIRCRAFT, of a Speedwaaagh! player, at 11e
+ * (the same test as engine phases/movement/advance.ts unitCanTurboBoost, which reads it at BEGIN_ADVANCE).
+ */
+export function canTurboBoost(state: Dict, unitId: string): boolean {
+  const u = state.units?.[unitId];
+  if (!u || Number(state.meta?.edition ?? 11) < 11) return false;
+  const owner = Number(u.owner ?? 0);
+  if (owner <= 0 || !playerHasDetachment(state as never, owner, 'Speedwaaagh!')) return false;
+  const kw = ((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase());
+  return !kw.includes('AIRCRAFT') && (kw.includes('SPEED FREEKS') || kw.includes('TRUKK'));
+}
+
 /** A Command Re-roll chip at a staged pause: the die's face (a re-rolled die shows its new face, locked). */
 export interface ShootingStageChip {
   index: number;
@@ -404,39 +487,6 @@ export function shootingHiddenActions(state: Dict, paused: boolean): Set<string>
 }
 
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
-
-/**
- * TEST SETUP (an army-list edit, not a rule): add detachments to `player`'s list and load their stratagems — the
- * ui-kit / Godot tests' withDetachments / _set_detachment, for fixtures whose recorded army lacks a card.
- */
-export function addDetachments(ctx: EngineContext, state: Dict, player: number, names: readonly string[]): Dict {
-  const f = state.factions?.[String(player)] as { detachment?: string; detachments?: string[] } | undefined;
-  if (!f) throw new Error(`no faction for P${player}`);
-  const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
-  f.detachments = [...own, ...names.filter((d) => !own.includes(d))];
-  applyChanges(state as never, loadAllFactionStratagemsDiffs(ctx, state as never));
-  return state;
-}
-
-/** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
-export function canShwMobileGamble(state: Dict, unitId: string): boolean {
-  const u = state.units?.[unitId];
-  return !!u && Number(state.meta?.edition ?? 11) >= 11 && isSuperHeavyWalker(u);
-}
-
-/**
- * MovementController._unit_can_turbo_boost -> FactionAbilityManager.unit_can_turbo_boost (Turbo Boostas, the
- * Speedwaaagh! detachment rule): a SPEED FREEKS or TRUKK unit, not AIRCRAFT, of a Speedwaaagh! player, at 11e
- * (the same test as engine phases/movement/advance.ts unitCanTurboBoost, which reads it at BEGIN_ADVANCE).
- */
-export function canTurboBoost(state: Dict, unitId: string): boolean {
-  const u = state.units?.[unitId];
-  if (!u || Number(state.meta?.edition ?? 11) < 11) return false;
-  const owner = Number(u.owner ?? 0);
-  if (owner <= 0 || !playerHasDetachment(state as never, owner, 'Speedwaaagh!')) return false;
-  const kw = ((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase());
-  return !kw.includes('AIRCRAFT') && (kw.includes('SPEED FREEKS') || kw.includes('TRUKK'));
-}
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
 export interface SavesBatchPreview {
@@ -841,7 +891,15 @@ export function meleeWeaponIds(ctx: EngineContext, state: Dict, unitId: string):
 export interface PendingWindowView {
   player: number;
   windowId: string;
-  offers: Array<{ stratagemId: string; name: string; cp: number; text: string; targets: string[] }>;
+  offers: Array<{
+    stratagemId: string;
+    name: string;
+    cp: number;
+    text: string;
+    targets: string[];
+    /** Target unit id -> its secondary choice ids (context.secondary_id: a unit, an objective, …), for targets that need one. */
+    secondary: Record<string, string[]>;
+  }>;
 }
 
 /** The stratagem window waiting for a human decision, or null. */
@@ -854,12 +912,25 @@ export function pendingWindow(state: Dict): PendingWindowView | null {
     cp: Number(o.cp_cost ?? 0),
     text: String(o.effect_text ?? ''),
     targets: (Array.isArray(o.targets) ? o.targets : []).map((t: unknown) => (t && typeof t === 'object' ? String((t as Dict).unit_id ?? '') : String(t))).filter((t: string) => t !== ''),
+    secondary: Object.fromEntries(
+      (Array.isArray(o.targets) ? o.targets : [])
+        .filter((t: unknown) => t && typeof t === 'object' && Object.prototype.hasOwnProperty.call(t, 'secondary'))
+        .map((t: Dict) => [String(t.unit_id ?? ''), (Array.isArray(t.secondary?.options) ? t.secondary.options : []).map((x: Dict) => String(x.id ?? ''))]),
+    ),
   }));
   return { player: Number(p.player ?? 0), windowId: String(p.window_id), offers };
 }
 
-export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string): Dict {
-  return { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+/**
+ * USE_WINDOW_STRATAGEM on one offered target. A target with a secondary choice (FIRE OVERWATCH's
+ * unit, an objective, …) carries context.secondary_id, as Godot requires (BasePhase:
+ * action.get("context", {}) -> "<name> needs a <kind> choice"): `secondaryId`, else the first offered.
+ */
+export function useWindowAction(w: PendingWindowView, stratagemId: string, targetUnitId: string, secondaryId?: string): Dict {
+  const a: Dict = { type: 'USE_WINDOW_STRATAGEM', player: w.player, window_id: w.windowId, stratagem_id: stratagemId, target_unit_id: targetUnitId };
+  const choices = w.offers.find((o) => o.stratagemId === stratagemId)?.secondary?.[targetUnitId];
+  if (choices !== undefined) a.context = { secondary_id: secondaryId || choices[0] || '' };
+  return a;
 }
 
 export function declineWindowAction(w: PendingWindowView): Dict {
@@ -1057,6 +1128,14 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       ...rows.map((r) => ({ type: 'USE_RAPID_INGRESS', unit_id: String(r.unit_id), player: d.player, description: `Rapid Ingress: ${nameOf(r)}` })),
       { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
+  }
+  // Marked for Death: a two-step pick (the board's #mfd panel, MarkedForDeathDialog), not one button per answer
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'marked_for_death') return [];
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'beacon' && state) {
+    // Beacon (drawer_selects_unit): the drawer designates one of their units — RESOLVE_BEACON_UNIT (SMM resolve_beacon_unit,
+    // the eligible units of SMM._get_beacon_eligible_units: alive, deployed or embarked in a deployed transport). Y1's fix.
+    const player = d.actingPlayer ?? Number(d.data.drawer ?? d.player);
+    return beaconEligibleUnits(state as never, player).map((u) => ({ type: 'RESOLVE_BEACON_UNIT', player, unit_id: u.unit_id, description: `Beacon: ${u.unit_name}` }));
   }
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'a_tempting_target') {
     // A Tempting Target: the opponent picks a No Man's Land objective for the drawer (RESOLVE_TEMPTING_TARGET, player = the drawer)

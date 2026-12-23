@@ -352,6 +352,12 @@ test('get_startable_11e_actions: [] once the unit has shot; otherwise ActionsMan
   // Nothing injected: the ported ActionsManager (missions/primary/actions.ts). No primary card registers
   // a mission action here, so only the generic Hold Position (16.01) is startable.
   assert.deepEqual(A.startable11eActions(rig(mkState(twoUnits())).sp, 'U1'), [{ id: 'hold_position', name: 'Hold Position', description: 'Dig in on this position. The unit gives up shooting and cannot charge this turn; the action completes at the end of your turn.' }]);
+  // Without an injected one, the engine's ActionsManager (Y1's port, missions/primary/actions.ts; was
+  // UnportedRuleError before it was wired): no mission card on this state -> the default Hold Position.
+  const real = rig(mkState(twoUnits()));
+  const startable = A.startable11eActions(real.sp, 'U1');
+  assert.deepEqual(startable, getStartableActions(real.ctx, 'U1', real.state as never, 1, 2) as unknown as Dict[]);
+  assert.deepEqual(startable.map((a) => a.id), ['hold_position']);
 });
 
 test('_validate_start_action: refusals, startable, ineligible reasons, not available', () => {
@@ -417,6 +423,11 @@ test('_process_start_action: gives up shooting (16.01), mission_ actions notify 
     { op: 'set', path: 'units.U1.flags.cannot_shoot', value: true },
     { op: 'set', path: 'units.U1.flags.has_shot', value: true },
   ]);
+  // The engine's ActionsManager (was UnportedRuleError): Hold Position starts, the unit gives up shooting (16.01).
+  const hp = A.processStartAction(rig(mkState(twoUnits())).sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'hold_position' } });
+  assert.equal(hp.success, true, String(hp.error ?? ''));
+  assert.ok((hp.changes as Dict[]).some((c) => c.path === 'units.U1.flags.performing_action' && c.value === 'hold_position'), JSON.stringify(hp.changes));
+  assert.ok((hp.changes as Dict[]).some((c) => c.path === 'units.U1.flags.has_shot' && c.value === true));
 });
 
 test('_process_start_action: CONSERVAI (CustodesKatah) keeps the unit eligible to shoot', () => {
