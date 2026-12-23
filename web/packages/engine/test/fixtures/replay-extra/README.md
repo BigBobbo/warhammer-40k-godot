@@ -58,16 +58,3 @@ Command phase (after action 31) is P1's, so UNLEASH THE LIONS (a panel stratagem
 uses it) is reachable by the human seat. 1075 actions, re-exported IDENTICAL. Not covered: the
 Neutronium Cascade Mine enhancement (not in the data) and Sweeping Advance (the Dawneagle
 Jetbike's, a Guardians of the Throne list: g68).
-
-## g101-g126: rule coverage (exporter 2.1.0, from 9f0cd34c1)
-
-One Orks and one Custodes list per Codex 11e detachment the corpus never played
-(`40k/tools/parity/make_detachment_lists.py`: `ork11e_codex_test.json` / `cus11e_codex_test.json` +
-the Dawneagle Jetbike, only the detachment changed), paired into 13 predeploy fixtures
-(`fixtures/cov_*_predeploy`), two seeds each (rows g101-g113, g114-g126). `40k/tools/parity/rule_coverage.py`
-counts the rules each fires; the 14 committed bundles are the smallest set firing every rule the 26 fire
-(one per pair, plus g124, the only ORKS IS NEVER BEATEN). The other 12 are manifest-only (`MANIFEST.json`
-sha256; regenerate with `run_batch.sh --only=<id>` from 9f0cd34c1). Each committed one re-exported
-IDENTICAL and replays hash-exact in recorded mode; with the AI installed 12 are COMPLETE, g110 and g118
-stop at a Movement-end stratagem the engine does not apply yet (ai `ork-custodes-full-replay-extra.test.ts`).
-Table: `.llm/orks-custodes-rule-coverage.md`.
