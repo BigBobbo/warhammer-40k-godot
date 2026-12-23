@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createContext, dispatch, Tx, transitionToPhase } from '../src/core/index.ts';
+import { createContext, dispatch, startPhase, Tx, transitionToPhase } from '../src/core/index.ts';
 import type { Action, EngineContext, State } from '../src/core/index.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { loadSave } from '../src/state/serializer.ts';
@@ -137,4 +137,40 @@ test('VICTORY BEFORE DEATH (test_custodes_codex_other.gd _section_vbd, :508-560)
   declineUntil(ctx, st, '__none__');
   const other = getWindowOffers(ctx, st, 2, 'unit_destroyed', { unit_id: 'U_CUSTODIAN_WARDENS_A' }).map((o) => String(o.stratagem_id));
   assert.ok(!other.includes(VBD), 'not offered for a non-GRAV-ASSAULT unit');
+});
+
+test('fixture tests/saves/cus11e_vbd_pretrigger (Godot-built by tests/helpers/gen_cus11e_vbd_fixture.gd): entered at SHOOTING like the board demo (?save=…&phase=8), the Gretchin destroy the Caladius and VICTORY BEFORE DEATH secures obj_home_2', () => {
+  const ctx = createContext({ registry: engineRegistry(), data: nodeEngineData(), codex: registerCodexModules(), hooks: missionCoreHooks(), seeds: new SeedSource({ testModeSeed: 7 }), seats: { isAi: () => false, networked: false }, settings: { offersSuppressed: false, disableVehicleCollision: false, autoAllocateWounds: true } });
+  ctx.stratagemRules = liveStratagemRules(ctx);
+  const r = loadSave(readFileSync(new URL('tests/saves/cus11e_vbd_pretrigger.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  const s = r.state as Dict;
+  const st = s as State;
+  assert.equal(s.factions['2'].detachment, 'Grav-Assault Force');
+  assert.ok((s.stratagem_manager?.player_faction_stratagems?.['2'] ?? []).includes(VBD), 'the save carries P2 Grav-Assault Force stratagem ids');
+  assert.equal(objectiveController(s, 'obj_home_2'), 2, 'P2 controls obj_home_2');
+  assert.equal(Number(s.units.U_CALADIUS_A.meta.stats.save), 7);
+  s.meta.phase = Phase.SHOOTING;
+  assert.ok(startPhase(ctx, st).success !== false);
+  declineUntil(ctx, st, '__none__');
+  const w = getUnitWeapons('U_GRETCHIN_C', s, loadoutCtx());
+  let wid = '';
+  for (const mid of Object.keys(w)) for (const x of w[mid]) wid = String(x);
+  const mids = Object.keys(w).filter((mid) => w[mid].includes(wid));
+  let killed = false;
+  for (const sd of [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59]) {
+    dispatch(ctx, st, { type: 'SHOOT', actor_unit_id: 'U_GRETCHIN_C', player: 1, payload: { assignments: [{ weapon_id: wid, target_unit_id: 'U_CALADIUS_A', model_ids: mids }], rng_seed: sd } } as Action);
+    declineUntil(ctx, st, 'unit_destroyed');
+    if (pendingId(st) === 'unit_destroyed' || s.units.U_CALADIUS_A.models[0].alive === false) { killed = true; break; }
+    const L = s.phase_state?.shooting;
+    if (L && Array.isArray(L.units_that_shot)) L.units_that_shot = L.units_that_shot.filter((u: string) => u !== 'U_GRETCHIN_C');
+    if (s.units.U_GRETCHIN_C.flags) delete s.units.U_GRETCHIN_C.flags.has_shot;
+  }
+  assert.ok(killed, 'the Gretchin destroy the Caladius');
+  const pend = getPendingStratagemWindow(st) as Dict;
+  assert.ok(pend.window_id === 'unit_destroyed' && Number(pend.player) === 2, `unit_destroyed for P2 (${pend.window_id})`);
+  const cp0 = Number(s.players['2'].cp);
+  const use = dispatch(ctx, st, { type: 'USE_WINDOW_STRATAGEM', player: 2, window_id: 'unit_destroyed', stratagem_id: VBD, target_unit_id: 'U_CALADIUS_A', context: { secondary_id: 'obj_home_2' } } as Action);
+  assert.ok(use.success && Number(s.players['2'].cp) === cp0 - 1, `USE -1 CP (${use.error ?? ''})`);
+  assert.equal(objectiveSecuredBy(s, 'obj_home_2'), 2, 'obj_home_2 secured by P2');
 });
