@@ -3057,11 +3057,44 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const tgts = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
   check((await page.locator('#board svg g.unit.target').count()) === tgts.length && tgts.length > 0, `targets highlighted on the board (${tgts.join(', ')})`);
   await page.screenshot({ path: join(out, `board-53-shoot-targets${SFX}.png`), fullPage: true });
+  // parity #5: shooting aids (Godot ShootingController.gd:2221-2378 + RangeCircle.gd:22-91 range circles / distance
+  // labels; :1990-2070 target chips; LOSLineVisual.gd:52-176 + :5787-5807 the hover LoS line; ShootingLineVisual.gd:91-180)
+  {
+    const rings = await page.locator('#board svg g.shooting-aids-under g.range-ring').count();
+    const labels = await page.locator('#board svg g.shooting-aids-under g.range-label').count();
+    const want = await page.evaluate((u: string) => {
+      const { session } = (window as any).__board;
+      const st = session.state;
+      const enemies = Object.keys(st.units).filter((k) => Number(st.units[k].owner) !== Number(st.meta.active_player) && (st.units[k].models ?? []).some((m: any) => m.alive !== false));
+      return { enemies: enemies.length, shooter: String(st.phase_state?.shooting?.active_shooter_id ?? ''), u };
+    }, SHOOTER);
+    check(rings > 0 && labels === want.enemies && want.shooter === SHOOTER, `parity #5: weapon range circles (${rings}) from ${SHOOTER} and a distance label over each enemy unit (${labels}/${want.enemies})`);
+    const under = await page.evaluate(() => { const g = document.querySelector('#board svg g.shooting-aids-under'); const first = document.querySelector('#board svg g.unit'); return !!g && !!first && (g.compareDocumentPosition(first) & 4) !== 0; });
+    check(under, 'parity #5: the circles and labels are drawn under the tokens (Godot z 0 / 5 < tokens 10)');
+    await page.screenshot({ path: join(out, `board-parity-5-range${SFX}.png`), fullPage: true });
+    const hp = await screenOf(tgts[0]);
+    await page.mouse.move(hp.x, hp.y);
+    await page.waitForSelector(`#board svg g.los-line[data-target="${tgts[0]}"]`, { timeout: 3000 }).catch(() => undefined);
+    const los = await page.locator(`#board svg g.los-line[data-target="${tgts[0]}"]`).getAttribute('data-los').catch(() => null);
+    check(los !== null && ['clear', 'obscured', 'blocked'].includes(los), `parity #5: the cursor on ${tgts[0]} draws the hover LoS line (${los}) with its range label`);
+    await page.screenshot({ path: join(out, `board-parity-5-los${SFX}.png`), fullPage: true });
+  }
   const TGT = tgts[0];
   const aliveBefore = await alive(TGT);
   await clickUnit(TGT);
   check(await has('#assignments li'), 'weapons assigned (ASSIGN_TARGET from the engine quick-assign plan)');
+  {
+    const chip = await page.locator(`#board svg g.target-chip[data-unit="${TGT}"]`).getAttribute('data-letter').catch(() => null);
+    check(chip === 'A', `parity #5: target chip "A" over ${TGT} (${chip})`);
+    await page.screenshot({ path: join(out, `board-parity-5-chips${SFX}.png`), fullPage: true });
+  }
   await press('CONFIRM_TARGETS');
+  {
+    const shot = await page.locator(`#board svg g.shooting-line g.shot[data-target="${TGT}"]`).count();
+    check(shot === 1, `parity #5: the shooting line + tracer from ${SHOOTER} to ${TGT} after CONFIRM_TARGETS (${shot})`);
+    await new Promise((r) => setTimeout(r, 450));
+    await page.screenshot({ path: join(out, `board-parity-5-shooting-line${SFX}.png`), fullPage: true });
+  }
   await press('RESOLVE_SHOOTING', SHOOTER);
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
   for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {

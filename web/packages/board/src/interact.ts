@@ -44,6 +44,8 @@ import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
+import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, shootingAidsUnderSvg, shotEffectSvg, shotLines } from './shooting-aids.ts';
+import type { ShotEffect } from './shooting-aids.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -238,6 +240,10 @@ export class BoardUI {
   #av: AvailableActions | null = null;
   /** the primary coherency markers last drawn (a new set pans to them) */
   #coherencyKey = '';
+  // board parity #5 (shooting-aids.ts): the activation's chip letters and the shooting line's transient effect
+  #chipLetters = new TargetChipLetters();
+  #shotKey = '';
+  #shotFx: ShotEffect | null = null;
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -2014,7 +2020,11 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
-    this.#hoverUnit = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
+    const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
+    const hoverChanged = hover !== this.#hoverUnit;
+    this.#hoverUnit = hover;
+    // ShootingController._handle_board_hover: the LoS line follows the cursor over the enemy units (parity #5)
+    if (hoverChanged && this.session.phase === F.Phase.SHOOTING && F.activeShooter(this.state)) this.#toolOverlays();
     const pd = this.#panDrag;
     if (pd) {
       const dy = e.clientY - pd.y0;
@@ -2527,6 +2537,7 @@ export class BoardUI {
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
+    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line')) g.remove();
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2553,7 +2564,30 @@ export class BoardUI {
       // ...and pans to the worst offender(s): a flashing ring is no help off-screen
       if (cohKey !== '') queueMicrotask(() => this.reveal([...new Set(coh.filter((k) => k.primary).map((k) => k.unitId))]));
     }
-    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    // board parity #5: range circles / distance labels / target chips under the tokens, the hover LoS line and the
+    // shooting line (_on_shooting_begun, a 4.4 s effect) above them
+    const aids = shootingAids(this.session.ctx, this.state, { seat: this.session.seat || 0, hover: this.#hoverUnit, letters: this.#chipLetters });
+    const under = shootingAidsUnderSvg(aids);
+    if (under) {
+      const uh = document.createElementNS(SVGNS, 'g');
+      uh.innerHTML = under;
+      const first = svg.querySelector('g.unit');
+      if (uh.firstElementChild) {
+        if (first?.parentNode) first.parentNode.insertBefore(uh.firstElementChild, first);
+        else svg.appendChild(uh.firstElementChild);
+      }
+    }
+    const sl = this.session.phase === F.Phase.SHOOTING ? shotLines(this.session.ctx, this.state) : null;
+    if (sl && sl.key !== this.#shotKey) {
+      const seat = this.session.seat || 0;
+      this.#shotFx = { key: sl.key, shooter: sl.shooter, start: performance.now(), animate: !seat || seat === Number(this.state.meta?.active_player), lines: sl.lines };
+      setTimeout(() => this.#toolOverlays(), SHOT_EFFECT_MS + 50);
+    }
+    this.#shotKey = sl?.key ?? '';
+    const fxAge = this.#shotFx ? performance.now() - this.#shotFx.start : Infinity;
+    if (this.#shotFx && fxAge >= SHOT_EFFECT_MS) this.#shotFx = null;
+    const over = shootingAidsOverSvg(aids, this.#scale) + (this.#shotFx ? shotEffectSvg(this.#shotFx, fxAge) : '');
+    holder.innerHTML = over + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
