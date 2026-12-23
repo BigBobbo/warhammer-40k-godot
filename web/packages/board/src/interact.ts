@@ -41,6 +41,8 @@ import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import type { LosLine } from './hotkeys.ts';
+import { acceptSuggestion, canAcceptSuggestion, overlaySummary, requestSuggestion, suggestionCardHtml, suggestionOverlaySvg } from './suggest.ts';
+import type { AiData, Suggestion } from './suggest.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -87,6 +89,11 @@ export interface BoardUIOptions {
    * the auto-selected next shooter, the one-weapon RESOLVE_WEAPON_SEQUENCE (flows.shootingAutoAction).
    */
   autoActions?: boolean;
+  /**
+   * The AI data (@w40k/ai aiDataFrom of packages/ai/src/data/generated/ai-data.json), loaded on the first
+   * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
+   */
+  aiData?: () => Promise<AiData>;
 }
 
 type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
@@ -220,6 +227,11 @@ export class BoardUI {
   /** Held-L sight-line overview (LoSDebugVisual.debug_enabled + overview_lines). */
   losHeld = false;
   losLines: LosLine[] = [];
+  /** The open AI suggestion card (AISuggestionBreakdownPanel) and its board overlay; null when closed. */
+  suggestion: Suggestion | null = null;
+  suggestionStatus = '';
+  #suggestionHash = -1;
+  #aiData: AiData | null = null;
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
@@ -1848,6 +1860,9 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'ai-suggest') void this.suggest();
+    else if (ui === 'ai-close') this.closeSuggestion();
+    else if (ui === 'ai-accept') void this.acceptSuggestion();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'mfd-pick') this.markedForDeathPick(String(t.dataset.unit));
     else if (ui === 'mfd-next' && this.#mfd) {
@@ -1960,6 +1975,8 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
+    if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
@@ -2008,6 +2025,14 @@ export class BoardUI {
       this.render();
       return true;
     }
+    if (e.key === 'Escape' && this.suggestion) {
+      this.closeSuggestion();
+      return true;
+    }
+    if (plain && !e.repeat && k === 'k' && this.opts.aiData) {
+      void this.suggest();
+      return true;
+    }
     if (!plain || e.repeat) return plain && (k === 'l' || k === 't');
     if (k === 't') {
       this.tape.toggleMeasureMode();
@@ -2046,10 +2071,53 @@ export class BoardUI {
     svg.querySelector('g.los-overview')?.remove();
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
-    holder.innerHTML = (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    svg.querySelector('g.ai-suggestion-overlay')?.remove();
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
+  }
+
+  /**
+   * Main._on_ai_suggestion_pressed -> AIPlayer.request_suggestion: open (or refresh) the card with what the AI would
+   * do for whoever owes the decision now. Pure preview: nothing is dispatched.
+   */
+  async suggest(): Promise<Suggestion | null> {
+    if (!this.opts.aiData) return null;
+    this.#aiData ??= await this.opts.aiData();
+    this.suggestion = requestSuggestion(this.session.ctx, this.state, this.#aiData);
+    this.#suggestionHash = this.session.hash;
+    this.render();
+    return this.suggestion;
+  }
+
+  /** The card's close (✕ / Esc): the board overlay goes with it. */
+  closeSuggestion(): void {
+    this.suggestion = null;
+    this.suggestionStatus = '';
+    this.render();
+  }
+
+  /** The card's "✔ Accept" (AIPlayer.accept_suggestion): carry the suggestion out, then refresh to the next one. */
+  async acceptSuggestion(): Promise<boolean> {
+    const sg = this.suggestion;
+    if (!sg) return false;
+    const r = acceptSuggestion(() => this.state, sg, (a) => {
+      const x = this.session.dispatch(stripUi(a));
+      if (x.success) this.#record(a, (x.result ?? {}) as Dict);
+      return { success: x.success, error: x.error, result: (x.result ?? {}) as Dict };
+    });
+    this.error = r.success ? '' : (r.error ?? '');
+    await this.suggest();
+    this.suggestionStatus = r.success ? `✔ Done: ${r.description}` : `✘ ${r.error ?? 'refused'}`;
+    this.render();
+    this.opts.onChange?.();
+    return r.success;
+  }
+
+  /** AISuggestionBoardOverlay.summary(): what the overlay draws (actors, targets, moves, goal). */
+  suggestionOverlay(): ReturnType<typeof overlaySummary> {
+    return overlaySummary(this.state, this.suggestion?.decision ?? {});
   }
 
   #unitGroup(svg: Element, unitId: string): Element | null {
@@ -2461,6 +2529,8 @@ export class BoardUI {
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
+    if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
+    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, canAcceptSuggestion(this.suggestion), this.suggestionStatus));
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;

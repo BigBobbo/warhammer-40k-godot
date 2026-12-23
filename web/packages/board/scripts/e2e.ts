@@ -1013,6 +1013,51 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
+  // opens the card with what the AI would do and draws it on the board (SUGGESTED ring, a dashed path + ghost per planned
+  // model) without dispatching anything; Esc closes card and overlay; the K key opens it again; Accept carries the move
+  // out (the unit moved, nothing dragged) and the card refreshes to the next unit; in Shooting the target is ringed.
+  if (!PHONE) {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const sug = (): Promise<any> => page.evaluate(() => {
+      const b = (window as any).__board;
+      const g = document.querySelector('#board svg g.ai-suggestion-overlay');
+      const d = b.ui.suggestion?.decision ?? {};
+      return { open: !!document.querySelector('#ai-suggestion'), type: d.type ?? '', actor: d.actor_unit_id ?? d.unit_id ?? '', dests: Object.keys(d._ai_model_destinations ?? {}).length,
+        would: document.querySelector('#ai-would')?.textContent ?? '', status: document.querySelector('#ai-accept-status')?.textContent ?? '',
+        accept: !!document.querySelector('#ai-accept:not([disabled])'), actors: g?.getAttribute('data-actors') ?? '', targets: g?.getAttribute('data-targets') ?? '', moves: Number(g?.getAttribute('data-moves') ?? 0),
+        ghosts: g ? g.querySelectorAll('g.ghost-dest').length : 0, n: b.session.history.length, hash: b.session.hash };
+    });
+    const k0 = await sug();
+    await page.locator('#ai-suggest').click();
+    await page.waitForSelector('#ai-suggestion', { timeout: 30000 });
+    let k1 = await sug();
+    check(k1.open && k1.would !== '' && k1.n === k0.n && k1.hash === k0.hash, `"Suggest (K)" opens the card (${k1.would.slice(0, 90)}) — nothing dispatched`);
+    check(k1.actors === k1.actor && k1.moves === k1.dests && k1.ghosts === k1.dests && k1.moves >= 1, `the board shows it: ${k1.actor} ringed, ${k1.moves} dashed path(s) + ghost base(s) at the planned destinations`);
+    await page.screenshot({ path: join(out, `board-p7-ai-suggestion${SFX}.png`), fullPage: true });
+    await page.keyboard.press('Escape');
+    k1 = await sug();
+    check(!k1.open && k1.moves === 0 && k1.actors === '', 'Esc closes the card and clears the board overlay');
+    await page.keyboard.press('k');
+    await page.waitForSelector('#ai-suggestion', { timeout: 30000 });
+    k1 = await sug();
+    check(k1.open && k1.accept && k1.n === k0.n, `the K key opens it again (${k1.type} for ${k1.actor}; Accept enabled)`);
+    await page.locator('#ai-accept').click();
+    await page.waitForFunction((n: number) => (window as any).__board.session.history.length > n && /Done/.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), k0.n, { timeout: 30000 });
+    const k2 = await sug();
+    const moved = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].flags?.moved === true, k1.actor);
+    check(moved && k2.n > k0.n && k2.open && k2.actor !== k1.actor, `Accept carries it out: ${k1.actor} moved (${k2.n - k0.n} action(s)), the card says "${k2.status.slice(0, 60)}" and shows the next unit (${k2.actor})`);
+    await page.screenshot({ path: join(out, `board-p7-ai-suggestion-accepted${SFX}.png`), fullPage: true });
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.keyboard.press('k');
+    await page.waitForSelector('#ai-suggestion', { timeout: 30000 });
+    const k3 = await sug();
+    check(k3.open && k3.targets !== '', `Shooting: K suggests ${k3.type} — its target ${k3.targets} ringed and linked`);
+    await page.screenshot({ path: join(out, `board-p7-ai-suggestion-shooting${SFX}.png`), fullPage: true });
+  }
+
   // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
   // the Command phase is quick-saved, played on (setup), then quick-loaded twice: the state hash, CP and phase are the
   // saved ones each time (a load re-runs no start-of-Command step).

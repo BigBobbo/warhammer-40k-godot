@@ -32,6 +32,8 @@ import { liveSessionFromRecipe, loadGame, newGameSession, saveGame, setupOptions
 import { loadSave } from '@w40k/engine/state';
 import type { SaveFile, SetupTables } from '../src/setup.ts';
 import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/storage.ts';
+import { aiDataFrom } from '../src/suggest.ts';
+import type { AiData } from '../src/suggest.ts';
 import type { LiveSession } from '../src/session.ts';
 
 // &bundle=<name>: another recorded game from the engine's replay fixtures (e.g. g03_cvo_disruption_vs_purge_the_foe_2_4003,
@@ -61,6 +63,11 @@ const DATA_URLS: { [file: string]: URL } = {
 
 const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 // Godot test saves (codex fixtures) for ?save=NAME
+const AI_DATA_URL = new URL('../../ai/src/data/generated/ai-data.json', import.meta.url);
+let aiDataP: Promise<AiData> | null = null;
+/** The AI data for the K suggestion (fetched on the first suggestion). */
+const loadAiData = (): Promise<AiData> => (aiDataP ??= fetch(AI_DATA_URL).then(async (r) => aiDataFrom(await r.json())));
+
 const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
@@ -144,7 +151,7 @@ async function runSave(name: string): Promise<void> {
   const session = liveSessionFromRecipe(tables, recipe(entry));
   const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
   $('label').textContent = label;
-  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
+  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
   quickSaveKeys(tables, () => ui);
 }
@@ -236,7 +243,7 @@ async function runSetup(): Promise<void> {
     $('setup').hidden = true;
     $('label').textContent = label;
     if (ui) ui.setSession(session);
-    else ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label });
+    else ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, aiData: loadAiData });
     (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
     renderSaves(session);
   };
