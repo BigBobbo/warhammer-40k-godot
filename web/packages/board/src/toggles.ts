@@ -157,7 +157,7 @@ export function auraRingsSvg(rings: readonly AuraRing[]): string {
 // ------------------------------------------------------------------ 112: the 1" grid
 
 /**
- * Main._toggle_grid_overlay. GODOT DEFECT (copied as-is): the grid is hard-coded 60" wide by 44" tall while the
+ * Main._toggle_grid_overlay. GODOT DEFECT Z4-6 (copied as-is): the grid is hard-coded 60" wide by 44" tall while the
  * battlefield is 44" x 60" (SettingsService board_width_inches 44 / board_height_inches 60), so it overruns the right
  * edge by 16" and stops 16" short of the bottom.
  */
@@ -422,7 +422,7 @@ function probeBaseRadius(m: Dict): number {
 }
 
 /**
- * LineOfSightManager.calculate_los_to_position: every deployed model (GODOT DEFECT, copied: dead models with a
+ * LineOfSightManager.calculate_los_to_position: every deployed model (GODOT DEFECT Z4-7, copied: dead models with a
  * position are not skipped) within 72" (centre to the point) with EnhancedLineOfSight to a 1 mm base at `target`.
  */
 export function losProbe(state: Dict, target: V): ProbeSight[] {

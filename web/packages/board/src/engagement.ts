@@ -311,7 +311,7 @@ function arrowSvg(from: V, to: V, valid: boolean): string {
 function pathSvg(m: FightMoveModel): string {
   const { original: from, current: to } = m;
   const len = Math.hypot(to.x - from.x, to.y - from.y);
-  // GODOT DEFECT (copied as-is): distance_ok is a hard-coded 3", not the unit's fight-move cap (a 6" Custodes move
+  // GODOT DEFECT Z4-5 (copied as-is): distance_ok is a hard-coded 3", not the unit's fight-move cap (a 6" Custodes move
   // past 3" is coloured "over" while the arrow / validity, which use the cap, say it is fine).
   const ok = m.inches <= 3.0;
   const c = m.valid && ok ? ENGAGEMENT_COLORS.pathValid : !ok ? ENGAGEMENT_COLORS.pathOver : ENGAGEMENT_COLORS.path;
