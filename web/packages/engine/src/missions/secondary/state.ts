@@ -150,6 +150,37 @@ const json = (v: unknown): string | undefined => JSON.stringify(v);
 /** Keys whose per-player entries diffs() writes one by one. */
 const PER_PLAYER = new Set(['player_state', 'active_actions']);
 
+/** A dump key's JSON and, for a PER_PLAYER dict, each player's. */
+interface KeyStrings { s: string | undefined; sub?: Map<string, string | undefined> }
+
+/**
+ * JSON.stringify(v) and JSON.stringify(v[pk]) for every own key of v, with v's string built from
+ * the per-key ones (perf, not in Godot: one stringify pass instead of two). For a plain object
+ * (Object.prototype, no toJSON) JSON.stringify writes exactly '{' + the own enumerable string keys
+ * in Object.keys order, as "key":value, skipping undefined values, joined by ',' + '}'.
+ */
+function jsonByKey(v: Dict): KeyStrings {
+  const sub = new Map<string, string | undefined>();
+  const plain = Object.getPrototypeOf(v) === Object.prototype && typeof (v as { toJSON?: unknown }).toJSON !== 'function';
+  const parts: string[] = [];
+  for (const pk of Object.keys(v)) {
+    const ps = json(v[pk]);
+    sub.set(pk, ps);
+    if (ps !== undefined) parts.push(`${JSON.stringify(pk)}:${ps}`);
+  }
+  return { s: plain ? `{${parts.join(',')}}` : json(v), sub };
+}
+
+/** Each top-level key's strings, as DumpSnapshot keeps them. */
+function keyStrings(d: Dict): Map<string, KeyStrings> {
+  const out = new Map<string, KeyStrings>();
+  for (const k of Object.keys(d)) {
+    const v = d[k];
+    out.set(k, PER_PLAYER.has(k) && isDict(v) ? jsonByKey(v) : { s: json(v) });
+  }
+  return out;
+}
+
 /**
  * What diffs() compares the working copy against: the JSON of the dump at the
  * start of the call (or the last commit), per top-level key and, for
@@ -164,10 +195,13 @@ class DumpSnapshot {
   }
   /** Object.assign(before, clone(d)): d's keys replaced (in place) or appended, the others kept. */
   assign(d: Dict): void {
-    for (const k of Object.keys(d)) {
-      const v = d[k];
-      this.keys.set(k, json(v));
-      if (PER_PLAYER.has(k) && isDict(v)) this.sub.set(k, new Map(Object.keys(v).map((pk) => [pk, json(v[pk])])));
+    this.assignStrings(keyStrings(d));
+  }
+  /** assign(d) with d's strings already made (keyStrings(d), nothing written to d since). */
+  assignStrings(ks: Map<string, KeyStrings>): void {
+    for (const [k, e] of ks) {
+      this.keys.set(k, e.s);
+      if (e.sub !== undefined) this.sub.set(k, e.sub);
       else this.sub.delete(k);
     }
   }
@@ -199,6 +233,8 @@ export class SmmWork {
   readonly d: SecondaryMissionsDump;
   private readonly before: DumpSnapshot;
   private rngLive: GodotRng | null = null;
+  /** The strings of the working copy the last diffs() made (null: none, or the no-dump branch). */
+  private lastStrings: Map<string, KeyStrings> | null = null;
   private rngTouched = false;
 
   constructor(ctx: EngineContext, state: State, tx: Tx) {
@@ -281,12 +317,17 @@ export class SmmWork {
       return out;
     }
     const live = dictOf(this.state[SM]);
+    // The working copy's strings, kept for commit's snapshot update (perf: not re-made there).
+    const ks = keyStrings(this.d as unknown as Dict);
+    this.lastStrings = ks;
     for (const key of Object.keys(this.d)) {
       const now = (this.d as Dict)[key];
-      if (json(now) === this.before.key(key) && Object.hasOwn(live, key)) continue;
+      const e = ks.get(key) as KeyStrings;
+      if (e.s === this.before.key(key) && Object.hasOwn(live, key)) continue;
       if (PER_PLAYER.has(key) && isDict(now) && isDict(live[key])) {
+        const sub = e.sub as Map<string, string | undefined>;
         for (const pk of Object.keys(now)) {
-          if (json(now[pk]) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
+          if (sub.get(pk) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
           out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value: owned(cloneForState(now[pk])) });
         }
         continue;
@@ -298,10 +339,14 @@ export class SmmWork {
 
   /** Apply the dump diffs (the end of the Godot call). Safe to call more than once. */
   commit(source = 'secondary_missions'): void {
+    this.lastStrings = null;
     const changes = this.diffs();
+    const ks = this.lastStrings as Map<string, KeyStrings> | null;
     this.tx.apply(source, changes);
-    // A second commit diffs against what is now in the state.
-    this.before.assign(this.d as unknown as Dict);
+    // A second commit diffs against what is now in the state. The strings diffs() just made are
+    // the working copy's (tx.apply writes copies of its values, never the working copy itself).
+    if (ks !== null) this.before.assignStrings(ks);
+    else this.before.assign(this.d as unknown as Dict);
   }
 }
 

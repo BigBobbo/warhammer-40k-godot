@@ -85,7 +85,7 @@ test('getEligibleTargets with a separate visibility board: both boards are lifte
   const ctx = ctxWith((_c: EngineContext, st: State): ProcessResult => {
     // Snap shooting's shape: a derived copy for targeting, the live board for visibility.
     const copy = structuredClone(st) as Obj;
-    const scoped = T.getEligibleTargets('U_CUST', copy, d, false, null, false, { visibilityBoard: st as Obj });
+    const scoped = T.getEligibleTargets('U_CUST', copy, d, false, null, { visibilityBoard: st as Obj });
     const plain = T.getEligibleTargets('U_CUST', structuredClone(st) as Obj, d);
     seen.push({ scoped, plain, trackedAfter: isTrackedState(st) });
     return { success: true, changes: [] };
