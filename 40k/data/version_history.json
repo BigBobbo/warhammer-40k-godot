@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.228.0",
+      "date": "2026-12-23",
+      "summary": "Web game: play with the armies you saved from the Army Builder",
+      "changes": [
+        "The web game's New game screen has the same Army Lists row as the desktop game: Army Builder (browser) opens the builder, and Refresh Cloud Armies fetches the lists you saved to the cloud",
+        "Cloud armies appear in both army pickers as \"<Army Name> (Cloud)\". Picking one and pressing Start downloads it (\"Downloading armies...\") and starts the game with it",
+        "The web game and the Army Builder use the same player id on the same server, so a list saved in the builder shows up in the game"
+      ]
+    },
+    {
       "version": "1.227.6",
       "date": "2026-12-22",
       "summary": "Army Builder and Combat Calc: the rules data loads as separate files",
