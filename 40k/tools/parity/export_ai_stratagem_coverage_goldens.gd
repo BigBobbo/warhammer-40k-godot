@@ -28,7 +28,7 @@ extends SceneTree
 # the unit is not destroyed / shocked in the state). Same samples, variants and pokes.
 #
 # --mode=events: at every --stride-th Fight phase entry, per player and per own alive unit U (V = the
-# next one), the state with U destroyed (every model alive = false) and V battle-shocked
+# next one, or an Attached unit's head in turn), the state with U destroyed (every model alive = false) and V battle-shocked
 # (flags.battle_shocked), then unit_destroyed {unit_id: U}, enemy_unit_has_attacked {destroyed: [U]}
 # and unit_battle_shocked {unit_id: V} (FLYIN' HEADBUTT, INFESTED WAR ZONE, BREAKIN' HEADS, VICTORY
 # BEFORE DEATH need a really destroyed / shocked unit). --dets=a,b restricts the detachment swaps.
@@ -233,9 +233,13 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 						var at4 := {"file": file, "actions": ai, "events": ei}
 						for p in [1, 2]:
 							var own: Array = _owned_alive(saved4, p)
+							# The battle-shocked unit: an Attached unit's head where there is one (BREAKIN' HEADS needs one), in turn.
+							var heads: Array = own.filter(func(x): return not saved4.units[x].get("attachment_data", {}).get("attached_characters", []).is_empty())
 							for k in range(own.size()):
 								var u: String = own[k]
-								var v: String = own[(k + 1) % own.size()]
+								var v: String = heads[k % heads.size()] if not heads.is_empty() else own[(k + 1) % own.size()]
+								if v == u:
+									v = own[(k + 1) % own.size()]
 								var extra := _kill_pokes(saved4, u)
 								extra.append({"op": "set", "path": "units.%s.flags.battle_shocked" % v, "value": true})
 								n += _samples_at(at4, saved4, p, samples, func(s): _events(s.calls, p, u, v), extra)
