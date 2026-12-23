@@ -2269,6 +2269,66 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 5: Taktikal Know-wotz split (Z1's ORK11E_SPLIT_UNIT) — DeploymentController._maybe_offer_combat_squad_split:
+  // starting to deploy the 10-model Kommandos asks "Split Unit?" (Split / Deploy as 10). A new game, P2 = the
+  // orks_taktikal army; setup (not under test): formations, roll-off, the units deployed before the Kommandos' turn
+  // go to reserves (or the first legal spot).
+  {
+    await page.goto(`${url}?setup`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator('#p2-army').selectOption('orks_taktikal');
+    await page.locator('#start').click();
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    const setup = await page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      const kommandos = (): string => Object.keys(session.state.units).find((id) => /kommandos/i.test(String(session.state.units[id].meta?.name ?? '')) && session.state.units[id].models.length === 10) ?? '';
+      const K = kommandos();
+      for (let i = 0; i < 120; i++) {
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'DEPLOY_UNIT' && a.unit_id === K)) return { ok: true, K, steps: i };
+        const c = av.find((a: any) => a.type === 'CONFIRM_FORMATIONS');
+        if (c) {
+          if (session.validate(c).valid && ui.run(c)) continue;
+          const w = av.filter((a: any) => a.type === 'DESIGNATE_WARLORD').find((a: any) => session.trial([a, c]).valid);
+          if (w) { ui.run(w); ui.run(c); continue; }
+        }
+        const t = ['ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT'].map((x) => av.find((a: any) => a.type === x)).find(Boolean);
+        if (t) { ui.run(t); continue; }
+        const d = av.find((a: any) => a.type === 'DEPLOY_UNIT');
+        if (d) {
+          const u = String(d.unit_id);
+          if (['strategic_reserves', 'deep_strike'].some((r) => session.validate({ type: 'PLACE_IN_RESERVES', unit_id: u, reserve_type: r }).valid && ui.run({ type: 'PLACE_IN_RESERVES', unit_id: u, reserve_type: r }))) continue;
+          ui.startPlacing(u);
+          let placed = false;
+          for (let y = 2; y < 58 && !placed; y += 1.5) for (let x = 2; x < 42 && !placed; x += 1.5) if (ui.placementVerdict(x * 40, y * 40).valid) placed = ui.placeAt(x * 40, y * 40).valid;
+          if (placed) continue;
+        }
+        const n = av.find((a: any) => /^END_|^CONFIRM_/.test(String(a.type)));
+        if (n && ui.run(n)) continue;
+        return { ok: false, K, av: av.map((a: any) => a.type).slice(0, 12) };
+      }
+      return { ok: false, K };
+    });
+    check(setup.ok === true, `setup: a new game with orks_taktikal reaches the Kommandos' deployment (${JSON.stringify(setup)})`);
+    const K = String(setup.K);
+    await page.locator(`#offboard-units button[data-unit="${K}"]`).click();
+    const sp = page.locator('#split-unit');
+    check((await sp.count()) === 1 && ((await sp.textContent()) ?? '').includes('can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).') && (await page.locator('#split-yes').textContent()) === 'Split' && (await page.locator('#split-no').textContent()) === 'Deploy as 10' && (await page.locator('#place').count()) === 0,
+      'starting to deploy the 10 Kommandos: "Split Unit?" — Split / Deploy as 10 (no placement yet)');
+    await page.screenshot({ path: join(out, `board-p5-ork-split${SFX}.png`), fullPage: true });
+    await page.locator('#split-yes').click();
+    const after = await page.evaluate((k: string) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      const u = s.state.units;
+      return { last: h[h.length - 1].action, a: u[k]?.models?.length, b: u[`${k}_SPLIT`]?.models?.length, na: u[k]?.meta?.display_name, nb: u[`${k}_SPLIT`]?.meta?.display_name, sel: (window as any).__board.ui.selected };
+    }, K);
+    check(after.last.type === 'ORK11E_SPLIT_UNIT' && after.last.unit_id === K && after.a === 5 && after.b === 5 && /Bomb Squig/.test(String(after.na)) && /Found 'Em!/.test(String(after.nb)) && after.sel === '',
+      `Split: ORK11E_SPLIT_UNIT — ${after.na} (5) + ${after.nb} (5); back to the unit list`);
+    await page.locator(`#offboard-units button[data-unit="${K}"]`).click();
+    check((await page.locator('#split-unit').count()) === 0 && (await page.locator('#place').count()) === 1, 'a split half deploys normally (no second offer)');
+  }
+
   // ================= Phase 5.4: game setup + save / load =================
   {
     const go = async (q: string): Promise<void> => {

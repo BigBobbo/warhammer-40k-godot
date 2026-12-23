@@ -1385,6 +1385,41 @@ export class BoardUI {
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
   }
 
+  // ------------------------------------------------------------------ Taktikal Know-wotz split (ORK11E_SPLIT_UNIT)
+
+  /** Units whose "Deploy as 10" was chosen: the split is not offered again for them (this session, as Godot). */
+  #splitDeclined = new Set<string>();
+
+  /**
+   * The unit the "Split Unit?" prompt is for: `unitId` when it is about to be deployed (DEPLOY_UNIT offered), its owner
+   * may split it now (codex/orks/split.ts splitCandidates: an undeployed 10-model Taktikal Know-wotz / Combat Squads
+   * unit, not a half) and the split was not declined; the AI never splits (Godot's AI does not). Else null.
+   */
+  splitOffer(unitId: string): string | null {
+    if (!unitId || this.#splitDeclined.has(unitId) || !this.#unitActions(unitId).some((a) => a.type === 'DEPLOY_UNIT')) return null;
+    const owner = Number(this.state.units?.[unitId]?.owner ?? 0);
+    if (this.session.seat && this.session.seat !== owner) return null;
+    return orks.splitCandidates(this.state as never, owner).includes(unitId) ? unitId : null;
+  }
+
+  /** "Split": ORK11E_SPLIT_UNIT, then back to the unit list (Godot does not auto-deploy after the split). */
+  splitUnit(unitId: string): boolean {
+    const owner = Number(this.state.units?.[unitId]?.owner ?? 0);
+    const ok = this.run({ type: orks.ORK11E_SPLIT_UNIT, unit_id: unitId, player: owner });
+    if (ok) {
+      this.selected = '';
+      this.render();
+    }
+    return ok;
+  }
+
+  /** "Deploy as 10": deploy normally (placement starts) and do not offer the split again for this unit. */
+  declineSplit(unitId: string): void {
+    this.#splitDeclined.add(unitId);
+    this.placing = unitId;
+    this.render();
+  }
+
   // ------------------------------------------------------------------ Take to the skies (21.03)
 
   /** Ticks made before the unit's move began (MovementController folds them into the BEGIN_* payload). */
@@ -1727,6 +1762,8 @@ export class BoardUI {
     const st = this.state;
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'split-unit') this.splitUnit(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
+    else if (ui === 'split-decline') this.declineSplit(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'shw') this.setShwGamble(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'turbo') this.setTurbo(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
@@ -2401,7 +2438,11 @@ export class BoardUI {
         out.push('</div>');
       }
       // DEPLOYMENT: place the unit (pointer placement) or put it in reserves
-      if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
+      const splitOffer = av.phase === DEPLOYMENT ? this.splitOffer(this.selected) : null;
+      if (splitOffer) {
+        // DeploymentController._maybe_offer_combat_squad_split (DeploymentController.gd:511-552): the "Split Unit?" dialog
+        out.push(`<div id="split-unit" data-unit="${esc(splitOffer)}"><b>Split Unit?</b><div>${esc(this.#name(splitOffer))} can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).<br>Split before deployment?</div><button data-ui="split-unit" id="split-yes">Split</button> <button data-ui="split-decline" id="split-no">Deploy as 10</button></div>`);
+      } else if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
         const extras = deploymentExtras(s, st, this.selected);
         out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
