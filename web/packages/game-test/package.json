@@ -12,12 +12,14 @@
     "./playwright": "./src/playwright.ts",
     "./harness-host": "./src/harness-host.ts",
     "./inprocess": "./src/inprocess.ts",
-    "./room-host": "./src/room-host.ts"
+    "./room-host": "./src/room-host.ts",
+    "./moves": "./src/moves.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
-    "test:e2e": "node scripts/e2e.ts"
+    "test:e2e": "node scripts/e2e.ts",
+    "test:e2e:turn": "node scripts/app-turn.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"

@@ -1,0 +1,29 @@
+{
+  "id": "app_turn_orks_custodes",
+  "fixture": "asym_orks_vs_custodes_postdeploy",
+  "disable_ai": true,
+  "viewports": [
+    "desktop"
+  ],
+  "description": "Phase 7 move_unit_to / full-turn driver: the Orks vs Custodes post-deploy save at battle round 1. scripts/app-turn.ts plays a whole player turn through window.__game (moveUnitTo in Movement, END_* each phase) with a screenshot per phase; the steps here only check the boot.",
+  "steps": [
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 6
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.active_player",
+      "equals": 1
+    },
+    {
+      "act": "screenshot",
+      "label": "00_loaded"
+    },
+    {
+      "act": "verify_delivery",
+      "expected_phase": 6
+    }
+  ]
+}
