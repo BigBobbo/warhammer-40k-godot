@@ -16,6 +16,7 @@ import { newGameState } from '../src/phases/setup/new-game.ts';
 import { initializeMission, initializeSecondariesForGame, newGameMissionHooks, smmInitializeForGame } from '../src/missions/init.ts';
 import { Tx } from '../src/core/tx.ts';
 import { MISSION_SAVE_KEYS } from '../src/missions/state.ts';
+import { applyChanges } from '../src/core/diff.ts';
 
 type Dict = { [k: string]: any };
 const GOLD = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/godot-new-game-mission-goldens.json.gz', import.meta.url))).toString());
@@ -78,8 +79,11 @@ test('smmInitializeForGame: SecondaryMissionManager.initialize_for_game() alone 
   const ctx = createContext({ registry: new PhaseRegistry([]), data: DATA });
   const { state } = run(fixed.config);
   assert.notDeepEqual(json(state.secondary_missions.player_state), tactical.result.secondary_missions.player_state, 'the fixed set-up wrote its missions');
-  state.secondary_missions.units_destroyed_this_turn = ['U1'];
-  state.secondary_missions.active_actions = { '1': [{ id: 'x' }], '2': [] };
+  // Poke through the applier (stored values may be owned, frozen ones: W40K_OWNED_FREEZE=1).
+  applyChanges(state, [
+    { op: 'set', path: 'secondary_missions.units_destroyed_this_turn', value: ['U1'] },
+    { op: 'set', path: 'secondary_missions.active_actions', value: { '1': [{ id: 'x' }], '2': [] } },
+  ]);
   smmInitializeForGame(ctx, state);
   assert.deepEqual(json(state.secondary_missions.player_state), tactical.result.secondary_missions.player_state, 'both players back to the default state (SMM:89-99)');
   assert.deepEqual(state.secondary_missions.units_destroyed_this_turn, []);
