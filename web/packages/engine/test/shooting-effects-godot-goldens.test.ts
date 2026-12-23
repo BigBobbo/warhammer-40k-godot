@@ -62,7 +62,7 @@ for (const [k, id] of Object.entries(POST)) {
 test('the Godot shooting-effects goldens are present and from a clean tree', () => {
   assert.equal(GOLDENS.header?.format, 'w40k-shooting-goldens');
   assert.ok(!String(GOLDENS.header?.git_commit ?? '').endsWith('-dirty'), String(GOLDENS.header?.git_commit));
-  assert.equal(CASES.length, 98);
+  assert.equal(CASES.length, 104);
 });
 
 // What each case exists for, checked on Godot's own record (the effect shows in the dice where this seed lets it).
@@ -88,6 +88,13 @@ const EXPECT: { [name: string]: (c: Obj) => boolean } = {
   purity_of_execution: (c) => refused(c, 'purity_of_execution') && used(c, 'purity_of_execution')?.action.context?.secondary_id !== undefined,
   tip_of_the_talon: (c) => used(c, 'tip_of_the_talon') !== undefined,
   ...BATCH3,
+  // Batch 4 (R1's never-fired Shooting-phase stratagems).
+  z4_goaded_into_action: (c) => used(c, 'goaded_into_action') !== undefined && (c.steps as Obj[]).some((s) => String(s.action.type).startsWith('ORK11E_REACTIVE_MOVE') && s.success),
+  z4_goaded_into_action_declined: (c) => declinedAny(c) && !(c.steps as Obj[]).some((s) => String(s.action.type).startsWith('ORK11E_REACTIVE_MOVE')),
+  z4_advanced_stabilisers: (c) => used(c, 'advanced_stabilisers') !== undefined && (c.steps as Obj[]).some((s) => s.action.type === 'SHOOT' && s.success),
+  z4_advanced_stabilisers_declined: (c) => declinedAny(c) && (c.steps as Obj[]).some((s) => s.action.type === 'SHOOT' && !s.success && /non-Assault/.test(String(s.error))),
+  z4_honoured_interred: (c) => (c.steps as Obj[]).some((s) => s.action.type === 'USE_STRATAGEM' && s.success) && hitRerolls(c) > 0,
+  z4_honoured_interred_declined: (c) => hitRerolls(c) === 0 && !sameDice(c, byName('z4_honoured_interred')),
 };
 
 const shots = (c: Obj): Obj[] => (c.steps as Obj[]).filter((s) => s.action.type === 'SHOOT');
@@ -104,7 +111,7 @@ function detachmentCase(c: Obj): boolean {
 test('every golden case exercises its feature (Godot ran it)', () => {
   for (const c of CASES) {
     const name = String(c.name);
-    const check = /^(ork|custodes)_detachment_/.test(name) ? detachmentCase : name.endsWith('_declined') ? declinedAny : EXPECT[name];
+    const check = /^(ork|custodes)_detachment_/.test(name) ? detachmentCase : (EXPECT[name] ?? (name.endsWith('_declined') ? declinedAny : undefined));
     assert.ok(check !== undefined, `no expectation for case ${name}`);
     assert.ok(check(c), `${name}: the golden does not exercise its feature`);
     assert.equal(c.phase_done, true, `${name}: the Shooting phase completed in Godot`);

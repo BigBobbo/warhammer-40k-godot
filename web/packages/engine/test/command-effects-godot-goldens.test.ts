@@ -33,7 +33,7 @@ test('the Godot command-effects goldens are present and from a clean tree', () =
   assert.equal(GOLDENS.header?.format, 'w40k-command-effects-goldens');
   assert.ok(!String(GOLDENS.header?.git_commit ?? '').endsWith('-dirty'), String(GOLDENS.header?.git_commit));
   assert.equal(GOLDENS.header?.auto_allocate_wounds, false);
-  assert.equal(CASES.length, 63);
+  assert.equal(CASES.length, 65);
   for (const c of CASES) assert.equal(c.phase_done, true, `${c.name}: Godot completed the Command phase`);
 });
 
@@ -84,6 +84,10 @@ const EXPECT: { [name: string]: (c: Obj) => boolean } = {
   // Tactical mode: the entry draws two cards from the deck (16 -> 14).
   z3_tactical_orks: (c) => c.entry.secondary['1'].mode === 'tactical' && c.entry.secondary['1'].deck.length === 14 && byName('ork_command_war_horde').entry.secondary['1'].deck.length === 16,
   z3_tactical_custodes: (c) => c.entry.secondary['1'].mode === 'tactical' && c.entry.secondary['1'].deck.length === 14,
+  // GILDED CHAMPION (panel): Trajann's spent Moment Shackle given back (1 CP).
+  z4_gilded_champion: (c) => c.steps[0].action.type === 'USE_STRATAGEM' && c.steps[0].success && flag(last(c), 'U_TRAJANN_A', 'cus11e_gilded_champion') === 'Moment Shackle'
+    && flag(last(c), 'U_TRAJANN_A', 'moment_shackle_used') === undefined && cp(last(c), '1') === cp(c.entry, '1') - 1,
+  z4_gilded_champion_declined: (c) => flag(last(c), 'U_TRAJANN_A', 'moment_shackle_used') === true,
   custodes_auric_dreadful_foe_used: (c) => step(c, 'USE_WINDOW_STRATAGEM', 'dreadful_foe')?.success === true && flag(last(c), 'U_BOYZ_B', 'cus11e_dreadful_foe_of') === 1,
 };
 
