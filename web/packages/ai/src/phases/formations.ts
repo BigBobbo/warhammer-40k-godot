@@ -10,7 +10,7 @@
 // codex hook — unit points until session U registers the Ork detachment.
 
 import { gdClamp, gdFormat, gdMax, isValidFloat, isValidInt, str } from '@w40k/engine/compat';
-import { setupQueries } from '@w40k/engine/phases/setup';
+import { findSupremeCommanderUnit, setupQueries } from '@w40k/engine/phases/setup';
 import { UnitStatus } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, isEmpty, stableSort, stripEdges, truthy, type Dict } from '../gd.ts';
@@ -68,6 +68,20 @@ export function decideFormations(c: AiContext, snapshot: Dict, available: readon
 /** _choose_warlord: only when no warlord is designated; attached characters first, then wounds. */
 export function chooseWarlord(c: AiContext, snapshot: Dict, actions: readonly Dict[], player: number): Dict {
   const all = unitsOf(snapshot);
+  // AI4 FIX (not copied — .llm/godot-defects-copied.md AI4-SUPREME): Godot's _choose_warlord ignores
+  // Supreme Commander ("This model must be your Warlord", FormationsPhase._validate_designate_warlord /
+  // CONFIRM_FORMATIONS), so an army with one (Ghazghkull Thraka, Trajann Valoris) whose warlord the AI
+  // scored elsewhere — or that came with another warlord already set — could never confirm. The AI
+  // designates the Supreme Commander whenever it is offered.
+  const supreme = findSupremeCommanderUnit(snapshot as never, player);
+  if (supreme !== '' && !truthy(get(metaOf(get(all, supreme, {}) as Dict), 'is_warlord', false))) {
+    const a = actions.find((x) => str(get(x, 'unit_id', '')) === supreme);
+    if (a !== undefined) {
+      const name = dn(get(all, supreme, {}) as Dict, supreme);
+      c.log(`AIDecisionMaker: Warlord designation — ${name} (Supreme Commander: must be the Warlord)`);
+      return { ...a, _ai_description: `AI designates ${name} as Warlord (Supreme Commander)` };
+    }
+  }
   for (const uid of Object.keys(all)) {
     const u = all[uid];
     if (gdInt(get(u, 'owner', 0)) === player && truthy(get(metaOf(u), 'is_warlord', false))) return {};
