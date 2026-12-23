@@ -63,6 +63,17 @@ function features(env: PrefEnv): readonly TerrainPiece[] {
   return env.features ?? stateTerrainPieces(env.state);
 }
 
+/**
+ * Perf (not in Godot): the state's terrain pieces converted at most once per computePreferredTargets
+ * call (it read them per model x objective). The call only reads the state, so every conversion in
+ * it gives the same pieces; a caller's own `features` is used as before.
+ */
+function withCallFeatures(env: PrefEnv): PrefEnv {
+  if (env.features !== undefined) return env;
+  let f: readonly TerrainPiece[] | undefined;
+  return { ctx: env.ctx, state: env.state, get features() { return (f ??= stateTerrainPieces(env.state)); } };
+}
+
 function log(env: PrefEnv, line: string): void {
   env.ctx.logger.info(line);
 }
@@ -71,7 +82,8 @@ function log(env: PrefEnv, line: string): void {
  * CasualtyPreference.compute_preferred_targets: the die-first order of every
  * alive model index of `unit` (possibly a folded Attached unit).
  */
-export function computePreferredTargets(unit: Dict, env: PrefEnv, opts: { defender_player?: number } = {}): number[] {
+export function computePreferredTargets(unit: Dict, envIn: PrefEnv, opts: { defender_player?: number } = {}): number[] {
+  const env = withCallFeatures(envIn);
   const models = arrOf(get(unit, 'models', [])) as Dict[];
   const alive: number[] = [];
   for (let i = 0; i < models.length; i++) if (truthy(get(dictOf(models[i]), 'alive', true))) alive.push(i);
