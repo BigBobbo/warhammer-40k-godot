@@ -43,6 +43,7 @@ import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measurin
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, canAcceptSuggestion, overlaySummary, requestSuggestion, suggestionCardHtml, suggestionOverlaySvg } from './suggest.ts';
 import type { AiData, Suggestion } from './suggest.ts';
+import { VisionMap, visionMapUnits } from './vision-map.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -232,6 +233,10 @@ export class BoardUI {
   suggestionStatus = '';
   #suggestionHash = -1;
   #aiData: AiData | null = null;
+  /** The vision map panel (VisionMapPanel, Shift+L) is open; its map (VisionMapOverlay) for the picked unit, if any. */
+  visionPanel = false;
+  visionMap: VisionMap | null = null;
+  #visionHash = -1;
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
@@ -1860,6 +1865,8 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'vision-unit') this.showVisionFor(String(t.dataset.unit ?? ''));
+    else if (ui === 'vision-close') this.toggleVisionPanel(false);
     else if (ui === 'ai-suggest') void this.suggest();
     else if (ui === 'ai-close') this.closeSuggestion();
     else if (ui === 'ai-accept') void this.acceptSuggestion();
@@ -2025,6 +2032,11 @@ export class BoardUI {
       this.render();
       return true;
     }
+    // Main: los_vision_map (Shift+L) toggles the vision map panel; closing it drops the shading
+    if (k === 'l' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat) this.toggleVisionPanel();
+      return true;
+    }
     if (e.key === 'Escape' && this.suggestion) {
       this.closeSuggestion();
       return true;
@@ -2072,6 +2084,21 @@ export class BoardUI {
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
+    svg.querySelector('g.vision-map')?.remove();
+    // the vision map sits under the tokens (VisionMapOverlay z_index -3), re-cast when the board changed (its world signature)
+    if (this.visionMap) {
+      if (rebuild && this.#visionHash !== this.session.hash) {
+        this.visionMap = this.state.units?.[this.visionMap.sourceUnitId] ? new VisionMap(this.state, this.visionMap.sourceUnitId) : null;
+        this.#visionHash = this.session.hash;
+      }
+      const vh = document.createElementNS(SVGNS, 'g');
+      vh.innerHTML = this.visionMap?.svg() ?? '';
+      const first = svg.querySelector('g.unit');
+      if (vh.firstElementChild) {
+        if (first?.parentNode) first.parentNode.insertBefore(vh.firstElementChild, first);
+        else svg.appendChild(vh.firstElementChild);
+      }
+    }
     holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
@@ -2089,6 +2116,20 @@ export class BoardUI {
     this.#suggestionHash = this.session.hash;
     this.render();
     return this.suggestion;
+  }
+
+  /** Main._toggle_vision_map_panel / _close_vision_map_panel (closing clears the shading). */
+  toggleVisionPanel(open = !this.visionPanel): void {
+    this.visionPanel = open;
+    if (!open) this.visionMap = null;
+    this.render();
+  }
+
+  /** VisionMapPanel._on_row_selected: a unit id shades what it sees; '' (the Off row) clears. */
+  showVisionFor(unitId: string): void {
+    this.visionMap = unitId === '' ? null : new VisionMap(this.state, unitId);
+    this.#visionHash = this.session.hash;
+    this.render();
   }
 
   /** The card's close (✕ / Esc): the board overlay goes with it. */
@@ -2118,6 +2159,21 @@ export class BoardUI {
   /** AISuggestionBoardOverlay.summary(): what the overlay draws (actors, targets, moves, goal). */
   suggestionOverlay(): ReturnType<typeof overlaySummary> {
     return overlaySummary(this.state, this.suggestion?.decision ?? {});
+  }
+
+  /** VisionMapPanel: the unit list (Off + every unit on the board), the legend and the status line. */
+  #visionPanelHtml(): string {
+    const vm = this.visionMap;
+    const sel = vm?.sourceUnitId ?? '';
+    const row = (uid: string, label: string, colour: string): string => `<li><button data-ui="vision-unit" data-unit="${esc(uid)}"${uid === sel ? ' aria-pressed="true" class="on"' : ''} style="color:${colour}">${esc(label)}</button></li>`;
+    const rows = visionMapUnits(this.state).map((r) => row(r.uid, `P${r.owner} · ${r.name}`, r.owner === 1 ? '#7fb2ff' : '#ff8f80'));
+    const status = !vm ? 'Off — pick a unit' : vm.reason !== '' ? vm.reason : `≈${Math.round(vm.seenRatio() * 100)}% of the board in this unit's sight`;
+    return `<div id="vision-map-panel"><b>👁 Vision Map</b> <button data-ui="vision-close" id="vision-close" title="Close (clears the shading)">✕</button>
+      <div class="hint">Shades every spot the chosen unit can see — any range, terrain only. Pick a unit:</div>
+      <ul id="vision-units">${row('', '— Off —', '#333')}${rows.join('')}</ul>
+      <div class="legend"><span style="background:rgba(255,107,41,0.6)">&nbsp;&nbsp;&nbsp;</span> Seen by the unit <span style="background:rgba(13,31,140,0.6)">&nbsp;&nbsp;&nbsp;</span> Hidden from the unit</div>
+      <div id="vision-status">${esc(status)}</div>
+      <small>Ray-cast from each model at ground level; shadow edges follow the terrain exactly. A base edge can still peek out from just inside a shadow.</small></div>`;
   }
 
   #unitGroup(svg: Element, unitId: string): Element | null {
@@ -2530,6 +2586,7 @@ export class BoardUI {
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
+    if (this.visionPanel) out.push(this.#visionPanelHtml());
     if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, canAcceptSuggestion(this.suggestion), this.suggestionStatus));
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card

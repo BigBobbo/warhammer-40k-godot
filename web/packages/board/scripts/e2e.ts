@@ -1011,6 +1011,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const off = await los();
       check(!off.held && off.drawn === 0, `${label}: releasing L clears them`);
     }
+    // Shift+L: the vision map (los_vision_map_deployment). The panel's unit list is clicked for real: an ENEMY unit's map
+    // shades what it sees (a genuine seen / hidden mix, its fans agreeing with the exact judge), another row re-targets it,
+    // Off and ✕ clear it.
+    const vm = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const g = document.querySelector('#board svg g.vision-map'); const m = b.ui.visionMap; return { panel: !!document.querySelector('#vision-map-panel'), status: document.querySelector('#vision-status')?.textContent ?? '', unit: g?.getAttribute('data-unit') ?? '', fans: g ? g.querySelectorAll('path.fan').length : 0, under: !!g && !!g.nextElementSibling && !!g.parentElement?.querySelector('g.unit'), check: m ? m.selfCheck(100) : null, ratio: m ? m.seenRatio() : -1 }; });
+    await page.keyboard.press('Shift+L');
+    let v = await vm();
+    check(v.panel && v.status === 'Off — pick a unit' && v.unit === '', `Shift+L opens the vision map panel ("${v.status}")`);
+    const rows = await page.evaluate(() => { const st = (window as any).__board.session.state; const me = Number(st.meta.active_player); return [...document.querySelectorAll('#vision-units button[data-unit]')].map((b) => b.getAttribute('data-unit') ?? '').filter((u) => u !== '' && Number(st.units[u].owner) !== me); });
+    check(rows.length >= 2, `the unit list has the enemy units (${rows.length})`);
+    await page.locator(`#vision-units button[data-unit="${rows[0]}"]`).click();
+    v = await vm();
+    check(v.unit === rows[0] && v.fans >= 1 && v.ratio > 0.02 && v.ratio < 0.98 && /^≈\d+% of the board in this unit's sight$/.test(v.status) && v.check.mismatches === 0 && v.check.checked > 50,
+      `a click on ${rows[0]} shades what it sees: ${v.status} (${v.fans} ray-cast fan(s); rendered fans vs the exact judge ${v.check.mismatches} mismatches of ${v.check.checked})`);
+    await page.screenshot({ path: join(out, `board-p7-vision-map${SFX}.png`), fullPage: true });
+    await page.locator(`#vision-units button[data-unit="${rows[1]}"]`).click();
+    v = await vm();
+    check(v.unit === rows[1], `one click re-targets the map to ${rows[1]}`);
+    await page.locator('#vision-units button[data-unit=""]').click();
+    v = await vm();
+    check(v.panel && v.unit === '' && v.status === 'Off — pick a unit', 'the Off row clears the shading');
+    await page.locator(`#vision-units button[data-unit="${rows[0]}"]`).click();
+    await page.locator('#vision-close').click();
+    v = await vm();
+    check(!v.panel && v.unit === '', 'Close (✕) closes the panel and clears the shading');
   }
 
   // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
