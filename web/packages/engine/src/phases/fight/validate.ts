@@ -265,7 +265,7 @@ function baseMoveCap(rt: FightRt, unitId: string, base = 3.0): number {
 }
 
 /** _fight_effective_move_cap */
-function effectiveMoveCap(rt: FightRt, unit: Dict, model: Dict, rotations: Dict, key: string, baseCap = 3.0): number {
+export function effectiveMoveCap(rt: FightRt, unit: Dict, model: Dict, rotations: Dict, key: string, baseCap = 3.0): number {
   let cap = baseMoveCap(rt, String(get(unit, 'id', '')), baseCap);
   const nr = Object.prototype.hasOwnProperty.call(rotations, key) ? rotations[key] : null;
   if (nr !== null && nr !== undefined) {
