@@ -12,7 +12,15 @@ const walk = (d: string): string[] => readdirSync(d).flatMap((f) => statSync(joi
 type Row = { id: string; fac: string; outcome: string; status: string; step: string; kind: string; need: string; owner: string };
 const rows: Row[] = [];
 const norm = (s: string): string => s.replace(/\s+/g, ' ').replace(/\|/g, '\\|');
+/** Rows claimed by name (coordinator routing, 2026-12-23): they win over the need-based guess. */
+const CLAIMED: { [id: string]: string } = {
+  ...Object.fromEntries(['cus11e_katah_kaptaris_fight_start', 'cus11e_katah_calistus_move', 'cus11e_det_lions_of_the_emperor', 'cus11e_prime_target', 'ork11e_hulking_brutes', 'ork11e_auto_shoot_grab_it', 'ork11e_enh_surly_as_a_squiggoth', 'ork11e_ab_thatll_learn_ya', 'ork11e_unstable_energies_budget', 'ork11e_det_war_horde', 'ork11e_enh_kaptins_hat', 'ork11e_grab_it_last_shooter', 'ork11e_drive_by_bustin', 'ork11e_long_uncontrolled_bursts', 'ork11e_instinctive_hunters'].map((id) => [id, 'Z5'])),
+  cus11e_golden_light: 'AI3',
+  cus11e_katah_readied_marker: 'Z2',
+};
+
 function owner(kind: string, need: string, fac: string): string {
+  if (/StratagemPanelButton/.test(need)) return 'Y5';
   const n = need;
   if (/ResolutionDock|Fast Roll|shooting_dock|ShootingResolutionDock|AllocationGroupOverlay|ShootingPanel|ConfirmTargetsButton|Confirm \(\d+ weapons?\)/.test(n)) return 'Y4';
   if (/KatahStance/.test(n)) return 'Z4';
@@ -56,7 +64,7 @@ for (const f of walk(join(ROOT, 'sp'))) {
     else if (act === 'drag_board' || act === 'drag') { kind = 'drag'; need = act; }
     else { kind = act; need = norm(c.cut?.why ?? act); }
   }
-  rows.push({ id, fac, outcome: r.outcome, status, step, kind, need, owner: owner(kind, need, fac) });
+  rows.push({ id, fac, outcome: r.outcome, status, step, kind, need, owner: CLAIMED[id] ?? owner(kind, need, fac) });
 }
 const L: string[] = [];
 const count = (fac: string, st: string[]): number => rows.filter((r) => r.fac === fac && st.includes(r.status)).length;
@@ -94,7 +102,7 @@ L.push('| a board/AI model the engine package cannot import | `ScenarioUiHooks` 
 L.push('| an act that emulates UI (counts as emulation in reports) | `run.ts` `UI_EMULATION_ACTS` |', '');
 L.push('Patch model (Z1\'s): build on the latest `claude/w40k-y2-command` tip, regenerate pins, commit, and put `git format-patch` output in `.llm/patches/<session>-<topic>-on-y2-<sha>.patch` on your branch; send Y2 the path + your branch SHA. Y2 applies with `git am -3`, re-pins and pushes. One harness editor avoids merge fights in `harness.ts` / `classify.ts`.', '');
 L.push('## Owners', '');
-L.push('Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decline. Z2: drag, Ctrl+A, charge panel. Z1: Ork setup/rule bindings, TankShock, ensure_control_visible, DontOfferAgain, DisembarkDialog, Ork11eReactiveMovePanel, event_log_count_containing. Z4: Custodes setup/rule bindings. AI3: movement / reserves / deployment / AI suggestion UI. Y2: everything generic left (ConfirmTargetsButton, StratagemPanelButton, BattleShock roll call, GameLog panel reads, …). The owner column is a first guess from the needed node — re-route by message if wrong.', '');
+L.push('Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decline. Z2: drag, Ctrl+A, charge panel. Z1: Ork setup/rule bindings, TankShock, ensure_control_visible, DontOfferAgain, DisembarkDialog, Ork11eReactiveMovePanel, event_log_count_containing. Z4: Custodes setup/rule bindings. AI3: movement / reserves / deployment / AI suggestion UI. Y5: StratagemPanelButton (the S panel). Z5: 15 rows claimed by name. Y2: everything generic left (BattleShock roll call, item lists, AI takeover, …). The owner column is a first guess from the needed node — re-route by message if wrong.', '');
 const kinds = new Map<string, Row[]>();
 for (const r of rows.filter((r) => r.status === 'cut' || r.status === 'fail')) { const k = r.kind; if (!kinds.has(k)) kinds.set(k, []); kinds.get(k)!.push(r); }
 L.push('## Cuts by kind (biggest group first)', '');

@@ -51,7 +51,7 @@ Patch model (Z1's): build on the latest `claude/w40k-y2-command` tip, regenerate
 
 ## Owners
 
-Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decline. Z2: drag, Ctrl+A, charge panel. Z1: Ork setup/rule bindings, TankShock, ensure_control_visible, DontOfferAgain, DisembarkDialog, Ork11eReactiveMovePanel, event_log_count_containing. Z4: Custodes setup/rule bindings. AI3: movement / reserves / deployment / AI suggestion UI. Y2: everything generic left (ConfirmTargetsButton, StratagemPanelButton, BattleShock roll call, GameLog panel reads, …). The owner column is a first guess from the needed node — re-route by message if wrong.
+Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decline. Z2: drag, Ctrl+A, charge panel. Z1: Ork setup/rule bindings, TankShock, ensure_control_visible, DontOfferAgain, DisembarkDialog, Ork11eReactiveMovePanel, event_log_count_containing. Z4: Custodes setup/rule bindings. AI3: movement / reserves / deployment / AI suggestion UI. Y5: StratagemPanelButton (the S panel). Z5: 15 rows claimed by name. Y2: everything generic left (BattleShock roll call, item lists, AI takeover, …). The owner column is a first guess from the needed node — re-route by message if wrong.
 
 ## Cuts by kind (biggest group first)
 
@@ -66,47 +66,47 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 | ork11e_ai_takeover_pending_window | 26 | UI script (reaches SceneRefs), mutates — `SceneRefs.main()._on_disconnect_continue_single_player(2)` | Y2 |
 | cus11e_det_grav_assault_force | 3 | UI script (reaches StateSerializer, FileAccess, JSON, tree, load), mutates — `GameState.state["factions"]["2"]["detachment"] = "Grav-Assault Force"` | Z4 |
 | ork11e_ctrl_a_select_all_no_pan | 10 | UI script (reaches tree, InputEventKey, KEY_CTRL, Input), mutates — `var m = tree.current_scene` | Z2 |
-| cus11e_golden_light | 9 | UI script (reaches tree, load), mutates — `var main = tree.current_scene` | Y2 |
-| cus11e_prime_target | 34 | UI script (reaches tree, load), mutates — `var main = tree.current_scene` | Y2 |
-| ork11e_instinctive_hunters | 36 | UI script (reaches tree, MissionManager), mutates — `var al = GameState.get_unit("U_ALLARUS_CUSTODIANS_A")` | Y2 |
-| cus11e_katah_kaptaris_fight_start | 40 | UI script (reaches tree), mutates — `var d = tree.root.get_node("Main").get_node("FightController").fight_resolution_dock` | Y2 |
-| cus11e_katah_readied_marker | 6 | UI script (reaches tree), mutates — `var layer = tree.root.get_node("Main").get_node("BoardRoot/TokenLayer")` | Y2 |
-| ork11e_hulking_brutes | 58 | UI script (reaches tree), mutates — `var log = PhaseManager.get_current_phase_instance().dice_log` | Y2 |
-| cus11e_det_lions_of_the_emperor | 24 | UI script (reaches tree), mutates — `var ph = PhaseManager.get_current_phase_instance()` | Y2 |
+| cus11e_golden_light | 9 | UI script (reaches tree, load), mutates — `var main = tree.current_scene` | AI3 |
+| cus11e_prime_target | 34 | UI script (reaches tree, load), mutates — `var main = tree.current_scene` | Z5 |
+| ork11e_instinctive_hunters | 36 | UI script (reaches tree, MissionManager), mutates — `var al = GameState.get_unit("U_ALLARUS_CUSTODIANS_A")` | Z5 |
+| cus11e_katah_kaptaris_fight_start | 40 | UI script (reaches tree), mutates — `var d = tree.root.get_node("Main").get_node("FightController").fight_resolution_dock` | Z5 |
+| cus11e_katah_readied_marker | 6 | UI script (reaches tree), mutates — `var layer = tree.root.get_node("Main").get_node("BoardRoot/TokenLayer")` | Z2 |
+| ork11e_hulking_brutes | 58 | UI script (reaches tree), mutates — `var log = PhaseManager.get_current_phase_instance().dice_log` | Z5 |
+| cus11e_det_lions_of_the_emperor | 24 | UI script (reaches tree), mutates — `var ph = PhaseManager.get_current_phase_instance()` | Z5 |
 | cus11e_enh_unstoppable_destroyer | 19 | UI script (reaches tree), mutates — `var ph = PhaseManager.get_current_phase_instance()` | Y2 |
-| ork11e_auto_shoot_grab_it | 6 | UI script (reaches tree), mutates — `var sc = tree.root.get_node("Main").shooting_controller` | Y2 |
-| ork11e_enh_surly_as_a_squiggoth | 217 | UI script (reaches tree), no expectation (side effect) — `var want := ["End Fight Phase", "Finish Consolidations"]` | Y2 |
+| ork11e_auto_shoot_grab_it | 6 | UI script (reaches tree), mutates — `var sc = tree.root.get_node("Main").shooting_controller` | Z5 |
+| ork11e_enh_surly_as_a_squiggoth | 217 | UI script (reaches tree), no expectation (side effect) — `var want := ["End Fight Phase", "Finish Consolidations"]` | Z5 |
 
 ### click (dialog/button) — 16
 
 | id | step | needs | owner |
 |---|---|---|---|
-| ork11e_ab_thatll_learn_ya | 16 | /root/BattleShockSequenceDialog/Content/ButtonBar/RollButton | Y2 |
+| ork11e_ab_thatll_learn_ya | 16 | /root/BattleShockSequenceDialog/Content/ButtonBar/RollButton | Z5 |
 | ork11e_mob_mentality | 48 | /root/BattleShockSequenceDialog/Content/ButtonBar/RollButton | Y2 |
 | ork11e_readied_brawlers | 7 | /root/DisembarkDialog | Z1 |
-| cus11e_gilded_champion | 9 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| cus11e_honoured_interred | 9 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| cus11e_unleash_the_lions | 5 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| ork11e_delicious_eating_squigs | 5 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| ork11e_delicious_eating_squigs_after_move | 21 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| ork11e_dread_power | 4 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| ork11e_hit_em_harder_own_turn | 8 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
-| ork11e_no_stale_boot_stratagems | 6 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y2 |
+| cus11e_gilded_champion | 9 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| cus11e_honoured_interred | 9 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| cus11e_unleash_the_lions | 5 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| ork11e_delicious_eating_squigs | 5 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| ork11e_delicious_eating_squigs_after_move | 21 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| ork11e_dread_power | 4 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| ork11e_hit_em_harder_own_turn | 8 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
+| ork11e_no_stale_boot_stratagems | 6 | /root/Main/HUD_Bottom/HBoxContainer/StratagemPanelButton | Y5 |
 | ork11e_flyin_headbutt_ai_attacker_defender_saves | 24 | /root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle | Y2 |
-| ork11e_unstable_energies_budget | 8 | button_text "[Enter] End Movement Phase" | Y2 |
+| ork11e_unstable_energies_budget | 8 | button_text "[Enter] End Movement Phase" | Z5 |
 | ork11e_det_brute_bosses | 46 | button_text "Decline" | Y2 |
-| ork11e_det_war_horde | 15 | button_text "Decline" | Y2 |
-| ork11e_enh_kaptins_hat | 16 | button_text "End Redeployment" | Y2 |
+| ork11e_det_war_horde | 15 | button_text "Decline" | Z5 |
+| ork11e_enh_kaptins_hat | 16 | button_text "End Redeployment" | Z5 |
 
 ### run-time (execute_script) — 5
 
 | id | step | needs | owner |
 |---|---|---|---|
-| ork11e_grab_it_last_shooter | 37 | phase._should_complete_phase() has no engine equivalent | Y2 |
+| ork11e_grab_it_last_shooter | 37 | phase._should_complete_phase() has no engine equivalent | Z5 |
 | cus11e_ab_mobile_hunter | 67 | RulesEngine.eligible_to_charge() (rules queries are checked by the engine's own tests) | Y2 |
 | ork11e_grab_it | 66 | RulesEngine.eligible_to_charge() (rules queries are checked by the engine's own tests) | Y2 |
-| ork11e_drive_by_bustin | 59 | RulesEngine.HitModifier | Y2 |
-| ork11e_long_uncontrolled_bursts | 44 | RulesEngine.HitModifier | Y2 |
+| ork11e_drive_by_bustin | 59 | RulesEngine.HitModifier | Z5 |
+| ork11e_long_uncontrolled_bursts | 44 | RulesEngine.HitModifier | Z5 |
 
 ### click_item_list — 2
 
