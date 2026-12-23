@@ -1,0 +1,6 @@
+{
+  "summary": "Board: a Deep Strike unit in Strategic Reserves chooses its placement rules when it arrives",
+  "changes": [
+    "Arriving from reserves: a unit with Deep Strike that was put in Strategic Reserves now offers two buttons, Deep Strike (anywhere more than 8\" from enemies) and Strategic Reserves (within 6\" of a board edge), as Godot's placement dialog does. Before, it could only arrive within 6\" of an edge"
+  ]
+}

@@ -47,6 +47,8 @@ const REPLAY_URLS = new URLSearchParams(location.search).has('legacy')
       ...(import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
       // the Astartes recordings (e.g. g28_wvc_disruption_vs_purge_the_foe_1_4028: &live=440&warm=1, a mid-Fight entry)
       ...(import.meta.glob('../../engine/test/fixtures/replay-astartes/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+      // R1's extra recordings (e.g. g70_ovc_take_and_hold_vs_purge_the_foe_1_4070: &live=403, a Deep Strike arrival from Strategic Reserves)
+      ...(import.meta.glob('../../engine/test/fixtures/replay-extra/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
     });
 const BUNDLE_NAME = new URLSearchParams(location.search).get('bundle') ?? 'cf_g01_cvo_disruption_vs_disruption_1_4001';
 const BUNDLE_URL = (() => {

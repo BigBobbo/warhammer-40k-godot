@@ -1,7 +1,0 @@
-{
-  "summary": "Web game: a unit can no longer fire twice by resolving its shot again mid-roll",
-  "changes": [
-    "While a unit's shooting is being rolled step by step (hit pause, wound pause, next weapon), the board no longer shows a \"Resolve shooting\" button. Pressing it re-rolled the whole attack and left the unit free to shoot again, so one Shokk Attack Gun could fire twice in a phase",
-    "The desktop game never offers that button to a player either; the resolution panel's own buttons (Roll to Wound, Continue to Saving Throws, Fast Roll, Complete Shooting) are the way through"
-  ]
-}
