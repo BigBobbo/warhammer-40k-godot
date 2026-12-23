@@ -61,6 +61,8 @@ import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShot
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
 import type { ObjectiveFlash } from './objective-markers.ts';
+import { auraRings, auraRingsSvg, boardRectPx, coverIcons, coverIconsSvg, gridSvg, losProbe, losProbeSvg, threatRings, threatSvg, threatViewer } from './toggles.ts';
+import type { AuraRing, ProbeSight } from './toggles.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -270,6 +272,20 @@ export class BoardUI {
   /** board parity #7: the charge arrows on show (ChargeArrowVisual: held 4 s, faded over 1 s) and what drew them. */
   #chargeFx: ChargeArrowEffect | null = null;
   #chargeKey = '';
+  // board parity #12 (toggles.ts): A aura rings (snapshot when shown, Main._refresh_aura_rings), G 1" grid,
+  // Tab-held threat view (Shooting: a tap < 0.2 s still cycles the shooter), X-held LoS probe, cover shields (setting)
+  auraOn = false;
+  #auraRings: AuraRing[] = [];
+  gridOn = false;
+  threatHeld = false;
+  #tabTap: { timer: ReturnType<typeof setTimeout> } | null = null;
+  probeHeld = false;
+  #probeTarget: { x: number; y: number } | null = null;
+  #probeSights: ProbeSight[] = [];
+  #probeScreen: { x: number; y: number } | null = null;
+  #lastPointer: { cx: number; cy: number; x: number; y: number } | null = null;
+  /** SettingsService.show_terrain_cover_labels (Settings > Visual > Terrain Cover Labels; off by default). */
+  coverLabels = false;
   #shotKey = '';
   #shotFx: ShotEffect | null = null;
   /** parity #8: objective control at the last render, and the control-change flashes running (started at, ms) */
@@ -330,6 +346,11 @@ export class BoardUI {
     opts.board.addEventListener('pointerleave', () => this.#hideForecast());
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
+    // ThreatOverlay._notification / Main: focus lost while a key is held -> the held views stand down
+    opts.board.ownerDocument?.defaultView?.addEventListener('blur', () => {
+      if (this.threatHeld || this.#tabTap) this.setThreat(false);
+      if (this.probeHeld) this.setProbe(false);
+    });
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (this.#toolKeyDown(e)) return;
       if (this.#shootKeyDown(e)) return;
@@ -2180,6 +2201,13 @@ export class BoardUI {
       this.#hfAnchor = { x: e.clientX, y: e.clientY };
       this.#showForecast();
     }
+    const lp = this.#point(e);
+    if (lp) this.#lastPointer = { cx: e.clientX, cy: e.clientY, x: lp.x, y: lp.y };
+    // LineOfSightManager._process: the held probe follows the cursor once it moved 10 screen px
+    if (this.probeHeld && lp && (!this.#probeScreen || Math.hypot(e.clientX - this.#probeScreen.x, e.clientY - this.#probeScreen.y) > 10)) {
+      this.#probeScreen = { x: e.clientX, y: e.clientY };
+      this.#probeAt(lp);
+    }
     // ShootingController._handle_board_hover: the LoS line follows the cursor over the enemy units (parity #5)
     if (hoverChanged && this.session.phase === F.Phase.SHOOTING && F.activeShooter(this.state)) this.#toolOverlays();
     const pd = this.#panDrag;
@@ -2588,6 +2616,7 @@ export class BoardUI {
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     const k = e.key.toLowerCase();
+    if (this.#toggleKeyDown(e, plain, k)) return true;
     // Main T39: I opens the datasheet of the selected (else hovered) unit, again closes it; ESC closes it
     if (plain && !e.repeat && k === 'i') {
       if (this.datasheetUnit !== '') this.datasheetUnit = '';
@@ -2669,27 +2698,140 @@ export class BoardUI {
     }
     if (k === 'e' && !e.shiftKey) return press('button[data-action-type="END_SHOOTING"]');
     if (k === 'Tab') {
-      const offered = new Set(this.available().actions.filter((a) => a.type === 'SELECT_SHOOTER').map(actionUnit));
-      const active = F.activeShooter(this.state);
-      const ring = Object.keys((this.state.units ?? {}) as Dict).filter((u) => offered.has(u) || (u === active && active !== ''));
-      if (ring.length === 0) return false;
+      // (a plain Tab is a tap-or-hold, #toggleKeyDown; Shift+Tab cycles back at once)
+      if (!this.#cycleShooter(e.shiftKey)) return false;
       e.preventDefault();
-      const cur = ring.indexOf(active !== '' ? active : this.selected);
-      const next = ring[e.shiftKey ? (cur > 0 ? cur - 1 : ring.length - 1) : (cur + 1) % ring.length];
-      if (next === active) return true; // "No other units to cycle to"
-      // _select_shooter_by_unit_id: the unit is selected and becomes the shooter (SELECT_SHOOTER)
-      this.select(next);
-      const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === next);
-      const act = sel ? F.asDispatchable(sel) : null;
-      if (act) this.run(act);
       return true;
     }
     return false;
   }
 
+  /** ShootingController._keyboard_cycle_units: the next / previous unit that can still shoot, made the shooter. */
+  #cycleShooter(back: boolean): boolean {
+    if (this.session.phase !== F.Phase.SHOOTING) return false;
+    const offered = new Set(this.available().actions.filter((a) => a.type === 'SELECT_SHOOTER').map(actionUnit));
+    const active = F.activeShooter(this.state);
+    const ring = Object.keys((this.state.units ?? {}) as Dict).filter((u) => offered.has(u) || (u === active && active !== ''));
+    if (ring.length === 0) return false;
+    const cur = ring.indexOf(active !== '' ? active : this.selected);
+    const next = ring[back ? (cur > 0 ? cur - 1 : ring.length - 1) : (cur + 1) % ring.length];
+    if (next === active) return true; // "No other units to cycle to"
+    // _select_shooter_by_unit_id: the unit is selected and becomes the shooter (SELECT_SHOOTER)
+    this.select(next);
+    const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === next);
+    const act = sel ? F.asDispatchable(sel) : null;
+    if (act) this.run(act);
+    return true;
+  }
+
   /** L released (any modifiers: the held overlay must not stick ON, Main T32). */
   #toolKeyUp(e: KeyboardEvent): void {
     if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
+    // ThreatOverlay.handle_key_event key-up: the bound keycode alone decides (a Shift pressed meanwhile must not strand it)
+    if (e.key === 'Tab') {
+      if (this.#tabTap) {
+        clearTimeout(this.#tabTap.timer);
+        this.#tabTap = null;
+        this.#cycleShooter(false); // a tap of the shared key: ShootingController's cycle, on the key-up
+      } else if (this.threatHeld) this.setThreat(false);
+    }
+    // LineOfSightManager.end_los_calculation
+    if (e.key.toLowerCase() === 'x' && this.probeHeld) this.setProbe(false);
+  }
+
+  /**
+   * board parity #12 keys (KeybindingManager defaults): A toggle_aura_rings, G toggle_grid_overlay (Main._input),
+   * Tab threat_overlay held (ThreatOverlay.handle_key_event; in the Shooting phase ShootingController hands the press
+   * to begin_tap_or_hold: a tap < 0.2 s cycles the shooter on the key-up, a hold shows the view), X los_check held.
+   */
+  #toggleKeyDown(e: KeyboardEvent, plain: boolean, k: string): boolean {
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); // repeats too: Tab must not walk the focus ring while held
+      if (e.repeat || this.threatHeld || this.#tabTap) return true;
+      if (this.session.phase === F.Phase.SHOOTING) {
+        this.#tabTap = {
+          timer: setTimeout(() => {
+            this.#tabTap = null;
+            this.setThreat(true);
+          }, 200),
+        };
+      } else this.setThreat(true);
+      return true;
+    }
+    if (!plain || e.repeat) return plain && (k === 'x' || k === 'a' || k === 'g');
+    if (k === 'a') {
+      this.setAuraRings(!this.auraOn);
+      return true;
+    }
+    if (k === 'g') {
+      this.setGrid(!this.gridOn);
+      return true;
+    }
+    if (k === 'x') {
+      this.setProbe(true);
+      return true;
+    }
+    return false;
+  }
+
+  /** Main._toggle_aura_rings (the rings are built when shown and not rebuilt while on). */
+  setAuraRings(on: boolean): void {
+    this.auraOn = on;
+    this.#auraRings = on ? auraRings(this.session.ctx, this.state) : [];
+    console.info(`[board] aura rings ${on ? `shown (A): ${this.#auraRings.length}` : 'hidden (A)'}`);
+    this.#toolOverlays();
+  }
+
+  /** Main._toggle_grid_overlay */
+  setGrid(on: boolean): void {
+    this.gridOn = on;
+    console.info(`[board] grid overlay ${on ? 'shown' : 'hidden'}`);
+    this.#toolOverlays();
+  }
+
+  /** ThreatOverlay.set_active */
+  setThreat(on: boolean): void {
+    if (this.#tabTap) {
+      clearTimeout(this.#tabTap.timer);
+      this.#tabTap = null;
+    }
+    if (on === this.threatHeld) return;
+    this.threatHeld = on;
+    console.info(`[board] threat overlay ${on ? 'on' : 'off'}`);
+    this.#toolOverlays();
+  }
+
+  /** LineOfSightManager.start_los_calculation (at the cursor) / end_los_calculation. */
+  setProbe(on: boolean, at: { x: number; y: number } | null = null): void {
+    this.probeHeld = on;
+    if (!on) {
+      this.#probeTarget = null;
+      this.#probeSights = [];
+      this.#probeScreen = null;
+      this.#toolOverlays();
+      return;
+    }
+    const lp = at ?? (this.#lastPointer ? { x: this.#lastPointer.x, y: this.#lastPointer.y } : null);
+    this.#probeScreen = this.#lastPointer ? { x: this.#lastPointer.cx, y: this.#lastPointer.cy } : null;
+    if (lp) this.#probeAt(lp);
+    else this.#toolOverlays();
+  }
+
+  /** SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay.visible */
+  setCoverLabels(on: boolean): void {
+    this.coverLabels = on;
+    this.#toolOverlays();
+  }
+
+  #probeAt(p: { x: number; y: number }): void {
+    this.#probeTarget = { x: p.x, y: p.y };
+    try {
+      this.#probeSights = losProbe(this.state, this.#probeTarget);
+    } catch (err) {
+      this.#probeSights = [];
+      console.warn('[board] LoS probe failed', err);
+    }
+    this.#toolOverlays();
   }
 
   /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */
@@ -2775,7 +2917,6 @@ export class BoardUI {
     if (fresh2.length > 0) this.opts.board.dataset.slid = String(fresh2.length);
   }
 
-  /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
   /**
    * The fight move in progress (FightController pile_in_active): a drafted / host-asked pile-in or consolidation,
    * else the selected unit while the engine offers it PILE_IN / CONSOLIDATE; `draft` = the models' current positions
@@ -2912,12 +3053,14 @@ export class BoardUI {
     if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
   }
 
+  /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
   #toolOverlays(rebuild = false): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
+    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction, g.tactical-grid, g.aura-rings, g.cover-shields, g.threat-overlay, g.los-probe')) g.remove();
     svg.querySelector('g.damage-feedback')?.remove();
     // DamageFeedbackVisual: a new state (a dispatch, a room result) is diffed against the last one for hits / kills
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -2933,7 +3076,6 @@ export class BoardUI {
         this.#toolOverlays();
       }, 500);
     }
-    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction')) g.remove();
     svg.querySelector('g.objective-flashes')?.remove();
     svg.querySelector('g.reserves-band')?.remove();
     // parity #11 (row 53): Main._show_strategic_reserves_zone while a Strategic Reserves arrival is set up (z -4: under the tokens)
@@ -2994,6 +3136,26 @@ export class BoardUI {
         else svg.appendChild(vh.firstElementChild);
       }
     }
+    // board parity #12: the G grid (z 1), A aura rings (z 1), cover shields (z 2) and the held threat view (z 4) under the tokens
+    {
+      const parts: string[] = [];
+      if (this.gridOn) parts.push(gridSvg());
+      if (this.auraOn && this.#auraRings.length) parts.push(auraRingsSvg(this.#auraRings));
+      if (this.coverLabels) parts.push(coverIconsSvg(coverIcons(this.state), this.#scale));
+      if (this.threatHeld) {
+        const viewer = threatViewer(this.state, this.session.seat || 0, this.session.ctx.seats?.isAi);
+        parts.push(threatSvg(threatRings(this.state, viewer), boardRectPx(this.state), this.#scale, viewer));
+      }
+      if (parts.length) {
+        const th = document.createElementNS(SVGNS, 'g');
+        th.innerHTML = parts.join('');
+        const first = svg.querySelector('g.unit');
+        while (th.firstElementChild) {
+          if (first?.parentNode) first.parentNode.insertBefore(th.firstElementChild, first);
+          else svg.appendChild(th.firstElementChild);
+        }
+      }
+    }
     // 03.03: ScoringController._spawn_coherency_markers while the removal choice is open (above the tokens)
     const coh = coherencyMarkers(this.state, this.session.seat || 0, (this.session.openDecisions?.() ?? []).find((d) => d.kind === 'coherency_removal') ?? null);
     const cohKey = coh.filter((k) => k.primary).map((k) => `${k.unitId}/${k.modelId}`).join(',');
@@ -3049,7 +3211,7 @@ export class BoardUI {
     const fxAge = this.#shotFx ? performance.now() - this.#shotFx.start : Infinity;
     if (this.#shotFx && fxAge >= SHOT_EFFECT_MS) this.#shotFx = null;
     const over = shootingAidsOverSvg(aids, this.#scale) + (this.#shotFx ? shotEffectSvg(this.#shotFx, fxAge) : '');
-    holder.innerHTML = over + ca.over + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + damageFeedbackSvg(this.fx, now) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    holder.innerHTML = over + ca.over + (this.probeHeld ? losProbeSvg(this.#probeTarget, this.#probeSights) : '') + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + damageFeedbackSvg(this.fx, now) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
