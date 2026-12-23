@@ -363,6 +363,21 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
   possible until Godot has it back. Blocks the board's Burn Objective e2e (Z2): no recorded game
   can carry a BURN_OBJECTIVE. Coordinator decision: no Godot fix during Phase 4 (Godot frozen;
   copy defects now, fix after Phase 4).
+- **R1-6** An AI defender never gets the "enemy targets your unit" SHOOTING reactive window when
+  the attacker is also the AI. `ShootingPhase` AI atomic SHOOT (ShootingPhase.gd:3018-3019) opens
+  `awaiting_reactive_stratagem` only `if ... _is_player_human(defending_player)`; for an AI
+  defender it resolves the shot straight away (`_resolve_ai_shoot`), so
+  `AIDecisionMaker.evaluate_reactive_stratagem` (AIDecisionMaker.gd:26815, reached from 3680 only
+  while `awaiting_reactive_stratagem`) is never asked. Evidence: 114 committed / round-4 bundles,
+  4800 AI SHOOT actions, 0 USE_REACTIVE_STRATAGEM / DECLINE_REACTIVE_STRATAGEM, and 0
+  `enemy_targets_unit_shooting` entries in `ai_window_decisions`. Consequence: in AI-vs-AI games
+  Smokescreen / Go to Ground and the shooting-only codex reactives are never offered: HULKING
+  BRUTES (Bully Boyz), SPEEDIEST FREEKS (Kult of Speed), GROT SHIELDS (Runt Swarm)
+  (OrkCodexShootingReactive.gd:91-101), and the shooting half of VIGIL UNENDING / IN AURAMITE CLAD
+  (CustodesCodexShooting.gd:12; their fight half is offered). So no Godot recording can make
+  those three Orks stratagems fire until an AI defender gets the window (Godot frozen: fix after
+  Phase 4; the fix changes every AI-vs-AI recording that has a shooting attack, so the replay
+  corpus is re-recorded then).
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
