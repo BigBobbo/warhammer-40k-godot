@@ -821,3 +821,42 @@ test("test_ork_codex_movement J: WHERE D'YA FINK forces a desperate escape and l
   assert.equal((activeMoves(b.st).U_ALLARUS_CUSTODIANS_A as Dict).fall_back_mode, 'ordered_retreat', 'declined: ordered retreat');
   assert.equal(wdyfEntries(b.st).length, 0, 'declined: no WDYF dice_log entry');
 });
+
+// ─────────── MovementPhase.allows_cross_turn_action (:5929): the non-decider branches ──
+// The Godot oracles (reactive normal move / READIED BRAWLERS / snap saves) pin the decider
+// override and its cross-turn answers; no oracle pauses on Rapid Ingress or on a pre-existing
+// reactive move (Krump and Run / Scatter!), so these two branches are checked here against
+// the GDScript conditions.
+test('movement allowsCrossTurnAction: RAPID INGRESS player and a pre-existing reactive move owner', () => {
+  const ctx = makeCtx();
+  const st = baseState({
+    U_A: { id: 'U_A', owner: 1, status: 2, flags: {}, meta: { name: 'A', keywords: ['INFANTRY'], stats: { move: 6 } }, models: [] },
+    U_B: { id: 'U_B', owner: 2, status: 2, flags: {}, meta: { name: 'B', keywords: ['INFANTRY'], stats: { move: 6 } }, models: [] },
+  });
+  st.phase_state = { base: {}, movement: { _awaiting_rapid_ingress: true, _rapid_ingress_player: 2, _rapid_ingress_unit_id: '', _reactive_move_owner: 0, active_moves: {} } } as never;
+  const x = (a: Dict): boolean => movementPhase.allowsCrossTurnAction(ctx, st, a as Action);
+  assert.equal(movementPhase.pendingStratagemWindowDecider(ctx, st), 0, 'Rapid Ingress is not a window decider');
+  for (const t of ['USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']) {
+    assert.equal(x({ type: t, player: 2 }), true, `${t} by the RI player`);
+    assert.equal(x({ type: t, player: 1 }), false, `${t} by the other player`);
+  }
+  assert.equal(x({ type: 'END_MOVEMENT', player: 2 }), false, 'only the RI actions');
+  (st.phase_state as Dict).movement._awaiting_rapid_ingress = false;
+  assert.equal(x({ type: 'USE_RAPID_INGRESS', player: 2 }), false, 'no RI pending');
+  (st.phase_state as Dict).movement._rapid_ingress_unit_id = 'U_B';
+  assert.equal(x({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: 2 }), true, 'set-up of the arriving unit');
+  (st.phase_state as Dict).movement._rapid_ingress_unit_id = '';
+  // A reactive move P2 already owns (Krump and Run / Scatter!): its owner moves THAT unit out of turn.
+  const ml0 = (st.phase_state as Dict).movement;
+  ml0._reactive_move_owner = 2;
+  ml0.active_moves = { U_B: { is_reactive_move: true, completed: false } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_B', player: 2 }), true, 'owner, reactive unit, move action');
+  assert.equal(x({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_B', player: 1 }), false, 'not the owner');
+  assert.equal(x({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_B', player: 2 }), false, 'not a _REACTIVE_MOVE_ACTIONS action');
+  ml0.active_moves = { U_B: { is_reactive_move: true, completed: true } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_B', player: 2 }), false, 'completed move');
+  ml0.active_moves = { U_B: { is_reactive_move: false, completed: false } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_B', player: 2 }), false, 'not a reactive move');
+  ml0.active_moves = { U_A: { is_reactive_move: true, completed: false } };
+  assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_A', player: 2 }), false, "a unit the claimed player doesn't own");
+});

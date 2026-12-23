@@ -31,6 +31,7 @@ import { processConfirmUnitMove, processResetUnitMove } from '../src/phases/move
 import { reactiveMoveGate } from '../src/phases/movement/reactive-normal.ts';
 import { distanceInches, toV } from '../src/phases/movement/geometry.ts';
 import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
+import { movementDeciderView } from './support/movement-decider.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { REPO_40K } from './support/save-roundtrip.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
@@ -104,6 +105,7 @@ test('reactive_normal_move follow-up matches Godot (Custodes / Orks / Space Mari
       same(w.run.syncDiffs, c.sync_diffs, `${label}: window answer diffs`);
       same(members(s), c.members, `${label}: phase members`);
       same(moveOf(s, uid), c.move, `${label}: active_moves record`);
+      same(movementDeciderView(w.ctx, s, uid), c.decider, `${label}: pending-window decider + cross-turn`);
       same(unitsView(s), c.units, `${label}: units after`);
       tally[c.kind] += 1;
       if (c.paused) tally.paused += 1;
@@ -121,6 +123,7 @@ test('reactive_normal_move follow-up matches Godot (Custodes / Orks / Space Mari
       same(reset.changes ?? [], h.reset_changes, `${label}: RESET_UNIT_MOVE changes`);
       same(moveOf(s, uid), h.move_after_reset, `${label}: active_moves after reset`);
       same(members(s), h.members_after_reset, `${label}: members after reset`);
+      same(movementDeciderView(w.ctx, s, uid), h.decider_after_reset, `${label}: decider after reset`);
       const md = getMove(s, uid);
       for (const st of h.staged as Obj[]) {
         const sm = { ...cloneValue(st), from: norm(st.from), dest: norm(st.dest) } as Obj;
@@ -133,6 +136,7 @@ test('reactive_normal_move follow-up matches Godot (Custodes / Orks / Space Mari
       same(conf.changes ?? [], h.confirm_changes, `${label}: CONFIRM_UNIT_MOVE changes`);
       same(moveOf(s, uid), h.move_after_confirm, `${label}: active_moves after confirm`);
       same(members(s), h.members_after_confirm, `${label}: members after confirm`);
+      same(movementDeciderView(w.ctx, s, uid), h.decider_after_confirm, `${label}: decider after confirm`);
       if ((h.staged as Obj[]).length > 0) tally.confirmed += 1;
     }
   }
