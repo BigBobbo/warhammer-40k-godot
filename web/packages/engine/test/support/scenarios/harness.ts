@@ -34,7 +34,7 @@ import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core
 import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
-import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
+import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -1893,6 +1893,8 @@ export class ScenarioRun {
           case 'eligible_to_fight': return eligibleToFight(env, seq(), String(a[0]), board);
           case 'peek_selection': return { ...peekSelection(env, seq(), board) };
           case 'mark_fought': L().sequencer_11e = markFought(seq(), String(a[0]), board); return null;
+          // FightSequencer.selectable_units(board, player, only_fights_first) (FightSequencer.gd:185).
+          case 'selectable_units': return selectableUnits(env, seq(), (a[0] ?? run.state) as Dict, Number(a[1]), !!a[2]);
         }
         throw new UnsupportedScript(`FightSequencer.${n}()`);
       },
@@ -1943,6 +1945,14 @@ export class ScenarioRun {
             throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
+          // MovementPhase.get_active_move_data(unit_id) (MovementPhase.gd:8075): active_moves[unit_id], else {}.
+          case 'get_active_move_data':
+            if (Number(run.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript('get_active_move_data outside the Movement phase');
+            return ((((run.state.phase_state ?? {}) as Dict).movement?.active_moves ?? {}) as Dict)[String(a[0])] ?? {};
+          // ShootingPhase.get_startable_11e_actions(unit_id) (ShootingPhase.gd:2718; engine actions-11e.ts startable11eActions).
+          case 'get_startable_11e_actions':
+            if (Number(run.state.meta.phase) !== Phase.SHOOTING) throw new UnsupportedScript('get_startable_11e_actions outside the Shooting phase');
+            return new ShootingPhase(run.ctx, run.state, null).startable11eActions(String(a[0]));
           case 'get_eligible_charge_units':
             if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
             return eligibleChargeUnits(run.ctx, run.state);
@@ -2289,6 +2299,12 @@ export class ScenarioRun {
         }
         if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
         if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
+        // StratagemManager.is_command_reroll_available(player, unit_id = "") (StratagemManager.gd:3653): can_use_stratagem
+        // for command_re_roll on that unit -> {available, reason}.
+        if (n === 'is_command_reroll_available') {
+          const v = canUseStratagem(run.ctx, run.state, Number(a[0]), 'command_re_roll', a.length > 1 ? String(a[1]) : '');
+          return v.can_use ? { available: true, reason: '' } : { available: false, reason: v.reason };
+        }
         // StratagemManager queries ported in src/stratagems (StratagemManager.gd:857, 1603, 1616, 1646, 1734, 3276).
         if (n === 'find_faction_stratagem_by_name') return findFactionStratagemByName(run.ctx, run.state, Number(a[0]), String(a[1]));
         if (n === 'get_player_cp') return Number((run.state.players as Dict)?.[String(a[0])]?.cp ?? 0);
