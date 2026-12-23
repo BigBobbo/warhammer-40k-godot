@@ -390,7 +390,7 @@ export function validateChargeDirectionConstraint(env: MoveEnv | null, unitId: s
     if (!closer) {
       const err = `Model ${modelId} must end its charge move closer to at least one charge target`;
       errors.push(err);
-      env?.ctx.logger.info(`RulesEngine: Direction constraint - ${err}`);
+      env?.ctx.logger.info(() => `RulesEngine: Direction constraint - ${err}`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -554,7 +554,7 @@ export function validateBaseToBasePossible(env: MoveEnv, unitId: string, paths: 
       }
       if (!allCovered) continue;
       errors.push(`Model ${modelId} could end within 1" of a charge target and must do so (11.04)`);
-      env.ctx.logger.info(`RulesEngine: charge close-distance enforcement - ${errors[errors.length - 1]}`);
+      env.ctx.logger.info(() => `RulesEngine: charge close-distance enforcement - ${errors[errors.length - 1]}`);
       break;
     }
   }
@@ -753,7 +753,7 @@ function phaseDirectionConstraint(env: MoveEnv, board: Dict, unitId: string, pat
     if (!closer) {
       const err = `Model ${key} must end its charge move closer to at least one charge target`;
       errors.push(err);
-      env.ctx.logger.info(`ChargePhase: Direction constraint - ${err}`);
+      env.ctx.logger.info(() => `ChargePhase: Direction constraint - ${err}`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -964,7 +964,7 @@ function phaseMustEndCloser(env: MoveEnv, board: Dict, unitId: string, paths: Di
     }
     if (!closer) {
       errors.push(`Model ${key} did not end closer to any declared charge target`);
-      env.ctx.logger.info(`ChargePhase: Must-end-closer violation - model ${key} is not closer to any target after move`);
+      env.ctx.logger.info(() => `ChargePhase: Must-end-closer violation - model ${key} is not closer to any target after move`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -1004,7 +1004,7 @@ export function validateChargeMovementConstraints(env: MoveEnv, unitId: string, 
     const pathDistance = polylineInchesGodot(path);
     const penalty = chargePathTerrainPenalty(env, path, hasFly, unitKeywords);
     const effective = pathDistance + penalty;
-    if (penalty > 0.0) env.ctx.logger.info(gdFormat('ChargePhase: Model %s terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [key, penalty, str(hasFly), effective]));
+    if (penalty > 0.0) env.ctx.logger.info(() => gdFormat('ChargePhase: Model %s terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [key, penalty, str(hasFly), effective]));
     if (effective > rolled + MOVEMENT_CAP_EPSILON) {
       const err =
         penalty > 0.0

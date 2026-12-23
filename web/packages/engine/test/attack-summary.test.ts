@@ -19,6 +19,7 @@ import type { AttackSummary } from '../src/attack/summary.ts';
 import { fromBundle } from '../src/replay/source.ts';
 import type { ReplayStep } from '../src/replay/source.ts';
 import { engineContextFor } from '../src/replay/engine-context.ts';
+import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { caseEnv } from './support/attack-goldens.ts';
 
 type O = { [k: string]: any };
@@ -124,7 +125,10 @@ const BUNDLES = REPLAY_DIRS.flatMap((d) => {
   const dir = new URL(`./fixtures/${d}/`, import.meta.url);
   return readdirSync(dir).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, dir));
 });
-const unitsJson = (st: O): string => JSON.stringify(st.units);
+// Key order is not state (Godot's recorded dicts and the engine's literals order keys differently; the engine's
+// state hash ignores it), so the units are compared with their keys sorted.
+const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v as O).sort().map((k) => [k, canon((v as O)[k])])) : v);
+const unitsJson = (st: O): string => JSON.stringify(canon(st.units));
 
 test('attackSummaryFor equals the modifiers the engine applied for every recorded SHOOT (codex armies, recorded states)', () => {
   const failures: string[] = [];
@@ -143,6 +147,8 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
         const ctx = engineContextFor(source, {}, { windowDecisionCursor: prev?.aiWindowDecisionsAt ?? 0 });
         const key = `${name}#${s.actionIndex}`;
         const pre = cloneValue(state) as O;
+        // Godot's UI-side loadout stamping before the action, as the replays apply it (godot-ui-effects.ts).
+        applyTokenLoadoutStamping(pre as never);
         let r: ReturnType<typeof dispatch>;
         try {
           r = dispatch(ctx, cloneValue(pre) as never, cloneValue(a) as never);

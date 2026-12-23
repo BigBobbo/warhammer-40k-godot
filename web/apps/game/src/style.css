@@ -1,0 +1,53 @@
+/* The game app shell. The board + HUD styles are @w40k/ui-kit's. Phone first breakpoints at 760px. */
+:root { --bg: #1b1d22; --fg: #e8e4d8; --muted: #9a968c; --gold: #c9a227; --red: #b33a3a; --p1: #4f8fd6; --p2: #d6704f; --panel: #262930; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+button { font: inherit; padding: 0.45em 0.9em; border-radius: 6px; border: 1px solid #555; background: #34373f; color: var(--fg); cursor: pointer; min-height: 40px; }
+button.primary { background: var(--gold); color: #1b1d22; border-color: var(--gold); font-weight: 600; }
+button.danger { background: var(--red); border-color: var(--red); }
+button.gold { color: var(--gold); }
+button.small { min-height: 28px; padding: 0.1em 0.5em; font-size: 0.85em; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+input, select { font: inherit; padding: 0.35em; border-radius: 4px; border: 1px solid #555; background: #15171b; color: var(--fg); max-width: 100%; }
+.warn { color: #f0a040; }
+.loading { padding: 2em; color: var(--muted); }
+.screen { max-width: 920px; margin: 0 auto; padding: 1.2em; }
+#menu h1 { font-size: 1.8em; margin: 0.3em 0; }
+#menu h1 small { display: block; font-size: 0.5em; color: var(--muted); font-weight: normal; }
+#version { color: var(--gold); margin-bottom: 1em; }
+.menu-buttons { display: flex; flex-wrap: wrap; gap: 0.6em; margin: 1em 0; }
+.menu-buttons button { min-width: 180px; }
+#resume .resume-row { margin: 0.3em 0; }
+#whats-new { background: var(--panel); border-radius: 8px; padding: 0.8em 1em; margin-top: 1em; }
+#whats-new.unseen { border: 1px solid var(--gold); }
+#whats-new ul { margin: 0.3em 0 0.6em 1.2em; padding: 0; }
+form label { display: block; margin: 0.5em 0; }
+fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
+.buttons { margin-top: 1em; display: flex; gap: 0.6em; flex-wrap: wrap; }
+#game { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+#topbar { display: flex; align-items: center; gap: 0.6em; padding: 0.3em 0.6em; background: #121317; flex-wrap: wrap; }
+#topbar #game-label { color: var(--muted); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#topbar #btn-surrender { margin-left: auto; color: #ff8080; }
+.seat1 { color: var(--p1); } .seat2 { color: var(--p2); }
+.your-turn { color: var(--gold); }
+.timer { padding: 0.15em 0.5em; border-radius: 4px; background: #2b2e35; font-variant-numeric: tabular-nums; }
+.timer.warn { background: #6b4a10; } .timer.danger { background: #7a1d1d; }
+#board-host { flex: 1; min-height: 0; overflow: hidden; }
+#net-strip { font: 12px monospace; color: var(--muted); padding: 0 0.6em; }
+#overlay[data-open="1"] .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
+#overlay .dialog.cover { box-shadow: 0 0 0 100vmax rgba(10, 10, 12, 0.97); text-align: center; }
+#overlay .dialog h2 { margin-top: 0; }
+#overlay .dialog h2.warn { color: orange; }
+#overlay .dialog button { margin: 0.25em 0.2em; }
+#overlay .countdown { color: #b0d0ff; }
+#overlay .panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0.8em; background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; padding: 0.6em 0.9em; z-index: 40; max-width: 96vw; }
+#lobby-code { font-size: 1.3em; color: var(--gold); letter-spacing: 0.08em; }
+#invite-link { width: 22em; }
+@media (max-width: 760px) {
+  body { font-size: 14px; }
+  .screen { padding: 0.7em; }
+  .menu-buttons button { min-width: 0; flex: 1 1 45%; }
+  #topbar #game-label { display: none; }
+  #invite-link { width: 100%; }
+  #overlay .panel { left: 0.5em; right: 0.5em; transform: none; }
+}

@@ -1,0 +1,127 @@
+// The shell's pure core: settings persistence, version / What's New, lobby records and
+// invites, the HUD models (turn timer, disconnect grace, hot-seat handoff, game over).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, normalizeSettings, relayUrlFor, saveSettings } from '../src/core/settings.ts';
+import { compareVersions, latestReleases, unseenReleases, versionBadge } from '../src/core/whats-new.ts';
+import type { VersionHistory } from '../src/core/whats-new.ts';
+import { CODE_CHARS, LOBBY_KEY, formatCode, forgetGame, inviteToHash, loadGames, normalizeCode, parseInvite, randomToken, resumable, saveGame } from '../src/core/lobby.ts';
+import type { OnlineGame } from '../src/core/lobby.ts';
+import { NO_DISCONNECT, RECONNECT_GRACE_S, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../src/core/hud.ts';
+
+class MapKv {
+  readonly m = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.m.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.m.set(k, String(v));
+  }
+  removeItem(k: string): void {
+    this.m.delete(k);
+  }
+}
+
+test('settings: defaults on first run, round trip, field-by-field repair of a damaged record', () => {
+  const kv = new MapKv();
+  assert.deepEqual(loadSettings(kv), DEFAULT_SETTINGS);
+  const s = { ...loadSettings(kv), playerName: 'Ana', turnTimerS: 120, newGame: { ...DEFAULT_SETTINGS.newGame, mode: 'vs_ai' as const, seed: 7 } };
+  saveSettings(kv, s);
+  assert.deepEqual(loadSettings(kv), s);
+  kv.setItem(SETTINGS_KEY, '{not json');
+  assert.deepEqual(loadSettings(kv), DEFAULT_SETTINGS, 'corrupt JSON -> defaults');
+  const fixed = normalizeSettings({ playerName: 42, turnTimerS: -5, relayUrl: 'http://evil', hotseatHandoff: 'yes', newGame: { mode: 'ranked', seed: 1.9, armies: { 1: 'orks' } } });
+  assert.equal(fixed.playerName, DEFAULT_SETTINGS.playerName);
+  assert.equal(fixed.turnTimerS, 0, 'clamped');
+  assert.equal(fixed.relayUrl, '', 'only ws(s) URLs');
+  assert.equal(fixed.hotseatHandoff, true);
+  assert.equal(fixed.newGame.mode, 'hotseat');
+  assert.equal(fixed.newGame.seed, 1);
+  assert.deepEqual(fixed.newGame.armies, { 1: 'orks', 2: DEFAULT_SETTINGS.newGame.armies[2] });
+  assert.equal(relayUrlFor(fixed, { protocol: 'https:', host: 'game.example:443' }), 'wss://game.example:443');
+  assert.equal(relayUrlFor({ ...fixed, relayUrl: 'ws://127.0.0.1:9080' }, { protocol: 'https:', host: 'x' }), 'ws://127.0.0.1:9080');
+});
+
+test("version + What's New from 40k/data/version_history.json", () => {
+  const h = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../40k/data/version_history.json', import.meta.url)), 'utf8')) as VersionHistory;
+  const rel = latestReleases(h, 8);
+  assert.equal(rel.length, 8);
+  assert.equal(rel[0].version, h.releases[0].version);
+  assert.match(versionBadge(rel), /^v\d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)$/);
+  assert.ok(rel.every((r, i) => i === 0 || compareVersions(rel[i - 1].version, r.version) >= 0), 'newest first');
+  assert.equal(compareVersions('1.30.0', '1.227.1'), -1);
+  assert.equal(compareVersions('2.0', '1.999.9'), 1);
+  assert.deepEqual(unseenReleases(rel, '').map((r) => r.version), [rel[0].version], 'first run: the newest');
+  assert.deepEqual(unseenReleases(rel, rel[3].version).map((r) => r.version), rel.slice(0, 3).map((r) => r.version));
+  assert.deepEqual(unseenReleases(rel, rel[0].version), [], 'up to date');
+});
+
+test('lobby: codes, invites, resume records', () => {
+  assert.equal(normalizeCode(' abc-def '), 'ABCDEF');
+  assert.equal(normalizeCode('ABCDE0'), null, 'no 0 in relay codes');
+  assert.equal(normalizeCode('ABC'), null);
+  assert.equal(formatCode('ABCDEF'), 'ABC-DEF');
+  const tok = randomToken();
+  assert.match(tok, /^[A-Za-z0-9_-]{22}$/);
+  assert.notEqual(randomToken(), tok);
+  const inv = { code: 'K7M2QX', roomId: 'g-abc_1', token: tok };
+  const hash = inviteToHash(inv);
+  assert.deepEqual(parseInvite(`https://host/game/${hash}`), inv);
+  assert.deepEqual(parseInvite(`k7m-2qx.g-abc_1.${tok}`), inv, 'pasted text, code as typed');
+  assert.equal(parseInvite('hello'), null);
+  for (const ch of 'O0I1L') assert.ok(!CODE_CHARS.includes(ch));
+
+  const kv = new MapKv();
+  const g = (roomId: string, role: OnlineGame['role'], t: number, ended?: OnlineGame['ended']): OnlineGame => ({ roomId, role, seat: role === 'host' ? 1 : 2, token: 't', code: 'ABCDEF', label: roomId, createdAt: t, updatedAt: t, lastSeq: 0, ...(ended ? { ended } : {}) });
+  const now = Date.now();
+  saveGame(kv, g('a', 'host', now - 10));
+  saveGame(kv, g('b', 'guest', now - 5));
+  saveGame(kv, { ...g('a', 'host', now), lastSeq: 40 });
+  assert.deepEqual(loadGames(kv).map((x) => `${x.roomId}/${x.role}/${x.lastSeq}`), ['a/host/40', 'b/guest/0'], 'updated in place, newest first');
+  saveGame(kv, g('old', 'guest', now - 30 * 24 * 3600e3, { winner: 1, reason: 'concede' }));
+  assert.equal(loadGames(kv).some((x) => x.roomId === 'old'), false, 'old finished games expire');
+  saveGame(kv, g('done', 'host', now, { winner: 2, reason: 'vp' }));
+  assert.deepEqual(resumable(kv).map((x) => x.roomId), ['a', 'b']);
+  forgetGame(kv, 'a', 'host');
+  assert.deepEqual(resumable(kv).map((x) => x.roomId), ['b']);
+  kv.setItem(LOBBY_KEY, '{"bad":1}');
+  assert.deepEqual(loadGames(kv), []);
+});
+
+test('HUD: turn timer view, disconnect grace (P2-41), hot-seat handoff, game over text', () => {
+  assert.equal(timerView(null, 1, 0).visible, false);
+  const t = { player: 1, deadline: 100_000 };
+  assert.deepEqual(timerView(t, 1, 100_000 - 65_000), { visible: true, who: 'Your turn', secondsLeft: 65, text: '1:05', level: 'ok', mine: true });
+  assert.equal(timerView(t, 2, 100_000 - 25_000).level, 'warn');
+  assert.equal(timerView(t, 2, 100_000 - 9_500).level, 'danger');
+  assert.equal(timerView(t, 2, 200_000).text, '0:00');
+  assert.equal(timerView(t, 2, 0).who, 'Player 1');
+
+  let d = onPresence(NO_DISCONNECT, 1, 2, false, 1000);
+  assert.deepEqual(disconnectView(d, 1000), { open: true, header: 'CONNECTION LOST', status: 'Player 2 has disconnected.', countdown: `Waiting for reconnection... ${RECONNECT_GRACE_S}s remaining`, secondsLeft: RECONNECT_GRACE_S, expired: false });
+  assert.equal(onPresence(d, 1, 2, false, 5000), d, 'a repeated "left" keeps the grace start');
+  assert.equal(onPresence(d, 1, 1, false, 5000), d, 'my own presence is not a disconnect');
+  assert.equal(graceExpired(d, 1000 + RECONNECT_GRACE_S * 1000 - 1), false);
+  assert.equal(graceExpired(d, 1000 + RECONNECT_GRACE_S * 1000), true);
+  assert.equal(disconnectView(d, 1000 + RECONNECT_GRACE_S * 1000).countdown, 'Reconnection window expired.');
+  d = onPresence(d, 1, 2, true, 9000);
+  assert.equal(d.resolved, 'reconnected');
+  assert.equal(disconnectView(d, 9000).open, false);
+
+  const human = (p: number): boolean => p === 1 || p === 2;
+  let h = { showing: 1, pending: 0 };
+  h = handoffAfter(h, 1, human, true);
+  assert.deepEqual(h, { showing: 1, pending: 0 }, 'same seat: nothing');
+  h = handoffAfter(h, 2, human, true);
+  assert.deepEqual(h, { showing: 1, pending: 2 }, 'cover for P2');
+  assert.deepEqual(handoffTaken(h), { showing: 2, pending: 0 });
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, (p) => p === 1, true), { showing: 1, pending: 0 }, 'an AI seat never gets the device');
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, human, false), { showing: 1, pending: 0 }, 'off in settings');
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 2 }, 1, human, true), { showing: 1, pending: 0 }, 'back to the shown seat (an out-of-turn answer): uncover');
+
+  assert.deepEqual(gameOverText(1, 'concede', 1), { title: 'Victory!', detail: 'Player 1 wins by surrender' });
+  assert.deepEqual(gameOverText(1, 'turn_timeout', 2), { title: 'Defeat', detail: 'Player 1 wins on turn timeouts' });
+  assert.equal(gameOverText(0, 'vp', 1).title, 'Draw');
+});

@@ -118,7 +118,8 @@ function reserveAttachedCharacters(state: State, unitId: string, player: number,
   return out;
 }
 
-function declaredReservesPoints(ctx: EngineContext, state: State, player: number): number {
+/** FormationsPhase._get_declared_reserves_points (FormationsPhase.gd:943): declared reserves + their riders, Skyborne Loons AIRCRAFT excluded. */
+export function declaredReservesPoints(ctx: EngineContext, state: State, player: number): number {
   let total = 0;
   for (const e of formationOf(state, player).reserves ?? []) {
     total += reservesPointsValue(ctx, state, getUnit(state, e.unit_id ?? ''));
@@ -127,7 +128,8 @@ function declaredReservesPoints(ctx: EngineContext, state: State, player: number
   return gdInt(total);
 }
 
-function declaredReservesCount(state: State, player: number): number {
+/** FormationsPhase._get_declared_reserves_count (FormationsPhase.gd:956): each declared unit plus its attached characters. */
+export function declaredReservesCount(state: State, player: number): number {
   return (formationOf(state, player).reserves ?? []).reduce((n, e) => n + 1 + reserveAttachedCharacters(state, e.unit_id ?? '', player, e).length, 0);
 }
 

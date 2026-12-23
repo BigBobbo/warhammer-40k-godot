@@ -35,16 +35,53 @@ switch tabs with `hud.tab(...)` rather than by clicking.
 
 - the open stratagem window;
 - the phase's offers, classified by `DIALOGS`, the 33 Godot dialogs;
-- pending secondary interactions.
+- pending secondary interactions (Marked for Death, A Tempting Target, Beacon);
+- last, the Command-phase mission prompts of `src/missions.ts`: Punishment's Condemn,
+  the Disruption relic markers, the Burden of Trust guards. Godot opens them once the
+  drawn-missions review is closed.
 
 Two more builders:
 
 - `requestFromResult(state, action, result)` covers result-driven prompts: re-roll,
-  epic challenge, weapon sequence, weapon order.
+  epic challenge, Counter-Offensive, weapon sequence, weapon order.
 - `src/forms.ts` covers the non-reactive Godot dialogs (`SCRIPT_DIALOGS`) and the
   fight steps.
 
 Show any of them with `mountPrompt` / `hud.prompt`.
+
+## Codex prompts
+
+Faction sessions add `src/codex/<faction>.ts` and list it in `CODEX_PROMPTS`
+(`src/codex/index.ts`, Z3's `CodexPrompts`: `offerOptions`, `consumes` +
+`phaseRequests`, `formationOption`). A module can also be registered at run time with
+`registerCodexPrompts({ id, requests?(ctx, state), fromResult?(ctx, state, action, result) })`,
+which can provide:
+
+- `requests`: its pending prompts, shown after the stratagem window and the
+  secondary interactions, before the phase's own prompts.
+- `fromResult`: tried before the core result prompts.
+
+Rules for modules:
+
+- Every option must be an action the engine accepts. Check with
+  `engineAccepts` or `engineValidate` from `forms.ts`.
+- A module that throws is skipped; its error is logged.
+
+## End Phase
+
+The HUD sends the phase bar's End through `endPhaseRequest`, which ports
+Godot's `_phase_action_needs_confirm`:
+
+| Phase | What is asked first |
+|---|---|
+| Command | battle-shock warning when tests are left |
+| Deployment | deployment summary |
+| Shooting | shooting summary |
+| Fight | end-of-fight confirm in the Fight step, once every eligible unit has fought |
+| Scoring, Movement, Charge | plain confirm |
+| Formations, roll-offs | none |
+
+Pass `confirmEndPhase: false` to `mountHud` to skip it.
 
 ## Board moves (agreed with @w40k/board)
 

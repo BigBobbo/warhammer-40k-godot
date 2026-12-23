@@ -10,6 +10,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { Phase, phaseName, UNIT_STATUS_NAMES } from '@w40k/engine/state';
 import { chargeAvailableActions } from '@w40k/engine/phases/charge';
+import { scoringAvailableActions } from '@w40k/engine/phases/scoring';
 import { commandAvailableActions } from '@w40k/engine/phases/command';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
 import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
@@ -38,6 +39,7 @@ export const PHASE_AVAILABLE_ACTIONS: { readonly [phase: number]: (ctx: EngineCo
   [Phase.FIRST_TURN_ROLLOFF]: (_c, s) => firstTurnAvailableActions(s),
   [Phase.COMMAND]: commandAvailableActions,
   [Phase.CHARGE]: chargeAvailableActions,
+  [Phase.SCORING]: scoringAvailableActions,
 };
 
 export function phaseActions(ctx: EngineContext, state: State, available?: (ctx: EngineContext, state: State) => Dict[]): Dict[] {

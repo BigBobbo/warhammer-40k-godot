@@ -25,8 +25,11 @@ import { consolidationContext } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
-import { cloneValue } from '@w40k/engine/core';
+import { cloneValue, dispatch } from '@w40k/engine/core';
+import { unitCapacityCost } from '@w40k/engine/rules/transports';
 import { phaseActions } from './phase-bar.ts';
+import { codexFormationOptions } from './codex/index.ts';
+import { gameOverView } from './game-over.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
 import { esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
@@ -240,42 +243,152 @@ export function weaponOrderRequest(state: State, action: Action, result: Dict | 
 
 // ── formations / game over ───────────────────────────────────────────────
 
-/** FormationsDeclarationDialog: the FORMATIONS phase's own offers for `player`, one group per action type. */
+/** The FORMATIONS offers the Declare Battle Formations form is built from (FormationsDeclarationDialog.gd:280-560). */
+const FORMATION_FORM_TYPES = new Set(['DECLARE_LEADER_ATTACHMENT', 'DECLARE_TRANSPORT_EMBARKATION', 'DECLARE_RESERVES', 'DESIGNATE_WARLORD', 'CONFIRM_FORMATIONS']);
+
+const RESERVE_LABEL: { [k: string]: string } = { deep_strike: 'Deep Strike', strategic_reserves: 'Strategic Reserves' };
+
+/**
+ * FormationsDeclarationDialog (FormationsDeclarationDialog.gd, Main.gd:10518-10805): "Player N — Declare Battle
+ * Formations", one form. The codex rows (UNIT SPLITS (SPACE WOLVES), CODEX: SPACE MARINES — BATTLE FORMATIONS
+ * ABILITIES; codex/) are buttons above it, applied at once (Godot rebuilds the form after each). The form's rows,
+ * built from the engine's FORMATIONS offers (Y2's formationsAvailableActions; never from copied rules):
+ *   LEADER ATTACHMENTS              "<character> →"  (Unattached) | "<bodyguard> (<n> models)"
+ *   WARLORD DESIGNATION             "Warlord:"        (Auto-select) | each CHARACTER offered (the lone one pre-selected)
+ *   TRANSPORT EMBARKATION           "<unit> (<n> models)" (capacity-weighted, as Godot) — not embarked — | each transport
+ *                                   whose DECLARE_TRANSPORT_EMBARKATION the engine accepts for that unit
+ *   STRATEGIC RESERVES / DEEP STRIKE "<unit> (<pts> pts)[ + <character> (<pts> pts)]"  Deploy on the battlefield | its type
+ * "Confirm Formations" sends Godot's sequence (Main._on_formations_dialog_confirmed): every leader attachment, one
+ * embarkation per transport, the reserves, the warlord, then CONFIRM_FORMATIONS; the whole sequence is first
+ * dispatched on a copy and the first refusal is shown instead (Godot reports it after the dialog has closed).
+ * "Skip (No Declarations)" sends CONFIRM_FORMATIONS alone.
+ */
 export function formationsRequest(ctx: EngineContext, state: State, player: number): DecisionRequest | null {
   if (Number(state.meta?.phase) !== Phase.FORMATIONS) return null;
   const offers = phaseActions(ctx, state).filter((a) => Number(a.player ?? player) === player);
   if (offers.length === 0) return null;
-  const end = offers.find((a) => String(a.type).startsWith('END_'));
-  const options: PromptOption[] = offers
-    .filter((a) => a !== end)
-    .map((a, i) => ({ id: `f${i}`, label: String(a.description ?? a.type), group: String(a.type).replace(/_/g, ' ').toLowerCase(), action: a as Action, tone: 'primary' as const }));
+  const confirm = offers.find((a) => a.type === 'CONFIRM_FORMATIONS') ?? offers.find((a) => String(a.type).startsWith('END_'));
+  const other = offers.filter((a) => !FORMATION_FORM_TYPES.has(String(a.type)) && a !== confirm);
+  const options: PromptOption[] = codexFormationOptions(
+    state,
+    other.map((a, i) => ({ id: `f${i}`, label: String(a.description ?? a.type), group: String(a.type).replace(/_/g, ' ').toLowerCase(), action: a as Action, tone: 'primary' as const })),
+  );
+  const name = (uid: string): string => unitLabel(state, uid);
+  const models = (uid: string): number => (((state.units?.[uid] as Dict | undefined)?.models ?? []) as unknown[]).length;
+  const rows: Array<{ id: string; label: string; section: string }> = [];
+  const rowTargets: { [row: string]: Array<{ id: string; label: string }> } = {};
+  const selected: { [row: string]: string } = {};
+  const of = (t: string): Dict[] => offers.filter((a) => a.type === t);
+  // LEADER ATTACHMENTS: one row per CHARACTER with an eligible bodyguard.
+  const leaders = new Map<string, string[]>();
+  for (const a of of('DECLARE_LEADER_ATTACHMENT')) leaders.set(String(a.character_id), [...(leaders.get(String(a.character_id)) ?? []), String(a.bodyguard_id)]);
+  for (const [c, bgs] of leaders) {
+    rows.push({ id: `leader:${c}`, label: `${name(c)} →`, section: 'LEADER ATTACHMENTS' });
+    rowTargets[`leader:${c}`] = [{ id: '', label: '(Unattached)' }, ...bgs.map((b) => ({ id: b, label: `${name(b)} (${models(b)} models)` }))];
+  }
+  // WARLORD DESIGNATION
+  const warlords = of('DESIGNATE_WARLORD').map((a) => String(a.unit_id));
+  if (warlords.length > 0) {
+    rows.push({ id: 'warlord', label: 'Warlord:', section: 'WARLORD DESIGNATION' });
+    rowTargets.warlord = [{ id: '', label: '(Auto-select)' }, ...warlords.map((w) => ({ id: w, label: name(w) }))];
+    if (warlords.length === 1) selected.warlord = warlords[0];
+  }
+  // TRANSPORT EMBARKATION: a unit row per unit some transport accepts on its own.
+  const transports = of('DECLARE_TRANSPORT_EMBARKATION').map((a) => String(a.transport_id));
+  const embarkAction = (tid: string, ids: string[]): Action => ({ type: 'DECLARE_TRANSPORT_EMBARKATION', transport_id: tid, unit_ids: ids, player }) as unknown as Action;
+  for (const uid of Object.keys(state.units ?? {})) {
+    if (Number((state.units[uid] as Dict).owner) !== player || transports.includes(uid)) continue;
+    const fits = transports.filter((t) => engineAccepts(ctx, state, embarkAction(t, [uid])));
+    if (fits.length === 0) continue;
+    const t0 = state.units[fits[0]] as Dict;
+    const weighted = unitCapacityCost({ ctx, state } as never, state.units[uid] as Dict, t0);
+    rows.push({ id: `embark:${uid}`, label: `${name(uid)} (${weighted} models)`, section: 'TRANSPORT EMBARKATION' });
+    rowTargets[`embark:${uid}`] = [{ id: '', label: '— not embarked —' }, ...fits.map((t) => {
+      const td = ((state.units[t] as Dict).transport_data ?? {}) as Dict;
+      const kws = (td.capacity_keywords ?? []) as unknown[];
+      return { id: t, label: `${name(t)} (Capacity: ${Number(td.capacity ?? 0)}${kws.length > 0 ? ` — ${kws.join('/')} only` : ''})` };
+    })];
+  }
+  // STRATEGIC RESERVES / DEEP STRIKE: a row per unit the engine offers, with its reserve type.
+  const reserveOffers = new Map<string, Dict>();
+  for (const a of of('DECLARE_RESERVES')) if (!reserveOffers.has(String(a.unit_id))) reserveOffers.set(String(a.unit_id), a);
+  const pts = (uid: string): number => Number(((state.units?.[uid] as Dict | undefined)?.meta ?? {}).points ?? 0);
+  for (const [uid, a] of reserveOffers) {
+    const chars = ((a.attached_character_ids ?? []) as unknown[]).map(String);
+    const rtype = String(a.reserve_type ?? 'strategic_reserves');
+    rows.push({ id: `reserve:${uid}`, label: `${name(uid)} (${pts(uid)} pts)${chars.map((c) => ` + ${name(c)} (${pts(c)} pts)`).join('')}`, section: 'STRATEGIC RESERVES / DEEP STRIKE' });
+    rowTargets[`reserve:${uid}`] = [{ id: '', label: 'Deploy on the battlefield' }, { id: rtype, label: RESERVE_LABEL[rtype] ?? rtype }];
+  }
+  const sequence = (map: { [row: string]: string }): Action[] => {
+    const out: Action[] = [];
+    for (const c of leaders.keys()) if (map[`leader:${c}`]) out.push({ type: 'DECLARE_LEADER_ATTACHMENT', character_id: c, bodyguard_id: map[`leader:${c}`], player } as unknown as Action);
+    // One embarkation per transport, in the engine's transport order, its units in row order (Godot's follow the clicks).
+    const byTransport = new Map<string, string[]>(transports.map((t) => [t, []]));
+    for (const r of rows) if (r.id.startsWith('embark:') && map[r.id]) byTransport.get(map[r.id])?.push(r.id.slice('embark:'.length));
+    for (const [t, ids] of byTransport) if (ids.length === 0) byTransport.delete(t);
+    for (const [t, ids] of byTransport) out.push(embarkAction(t, ids));
+    for (const [uid, a] of reserveOffers) {
+      if (!map[`reserve:${uid}`]) continue;
+      // The characters already attached, plus the ones this form attaches to the unit
+      // (FormationsDeclarationDialog._sync_reserves_after_attachment_change).
+      const chars = [...((a.attached_character_ids ?? []) as unknown[]).map(String), ...[...leaders.keys()].filter((c) => map[`leader:${c}`] === uid)];
+      out.push({ type: 'DECLARE_RESERVES', unit_id: uid, reserve_type: map[`reserve:${uid}`], player, ...(chars.length > 0 ? { attached_character_ids: chars } : {}) } as unknown as Action);
+    }
+    if (map.warlord) out.push({ type: 'DESIGNATE_WARLORD', unit_id: map.warlord, player } as unknown as Action);
+    out.push({ type: 'CONFIRM_FORMATIONS', player } as unknown as Action);
+    return out;
+  };
   return {
     key: `formations:${player}`,
     dialog: 'FormationsDeclarationDialog',
-    variant: 'choose',
+    variant: rows.length > 0 ? 'assign' : 'choose',
     player,
-    title: `Formations — Player ${player}`,
-    body: 'Leader attachments, embarked transports and reserves before deployment.',
+    title: `Player ${player} — Declare Battle Formations`,
+    // The codex rows keep their section headings (UNIT SPLITS (SPACE WOLVES), ...) even with one button each.
+    grouped: true,
+    body: 'Declare your battle formations before deployment begins.\nThese choices are locked in before either player deploys.',
     options,
-    decline: end ? { id: 'confirm', label: 'Confirm formations', tone: 'primary', action: end as Action } : undefined,
+    assign:
+      rows.length > 0
+        ? {
+            rows,
+            targets: [{ id: '', label: '—' }],
+            rowTargets,
+            selected,
+            submit: sequence,
+            submitLabel: 'Confirm Formations',
+            problem: (map) => {
+              const st = cloneValue(state) as State;
+              for (const a of sequence(map)) {
+                const r = dispatch(ctx, st, a);
+                if (!r.success) return `${String(a.type)}: ${r.error ?? (r.errors ?? []).join('; ')}`;
+              }
+              return null;
+            },
+          }
+        : undefined,
+    decline: confirm ? { id: 'skip', label: 'Skip (No Declarations)', tone: 'decline', action: { type: 'CONFIRM_FORMATIONS', player } as unknown as Action } : undefined,
   };
 }
 
-/** GameOverDialog: winner and reason from the state (meta.game_ended / winner); the host's onAction gets {type:'__UI_RETURN_TO_MENU__'}. */
+/**
+ * GameOverDialog: Godot's texts (GameOverDialog.gd via game-over.ts gameOverView): the banner (VICTORY! / DEFEAT for
+ * the viewer's seat, DRAW), the reason line, both final-score lines and the battle-round line, from the state
+ * (meta.game_ended / winner / game_over_reason); the host's onAction gets {type:'__UI_RETURN_TO_MENU__'}.
+ */
 export function gameOverRequest(state: State, viewer: number): DecisionRequest | null {
   const m = (state.meta ?? {}) as Dict;
   // GameManager sets meta.game_ended (and meta.winner: 0 = draw) when the battle ends.
   if (m.game_ended !== true) return null;
-  const winner = Number(m.winner ?? 0);
-  const vp = (p: number): number => Number(state.players?.[String(p)]?.vp ?? 0);
+  const v = gameOverView(state, { localPlayer: viewer, reason: String(m.game_over_reason ?? m.end_reason ?? '') });
   return {
     key: 'game-over',
     dialog: 'GameOverDialog',
     variant: 'confirm',
     player: viewer,
-    title: winner === 0 ? 'Draw' : winner === viewer ? 'Victory' : `Player ${winner} wins`,
-    body: `${String(m.game_over_reason ?? m.end_reason ?? 'Battle over')} — P1 ${vp(1)} VP · P2 ${vp(2)} VP`,
-    options: [{ id: 'menu', label: 'Return to menu', tone: 'primary', action: { type: '__UI_RETURN_TO_MENU__' } }],
+    title: v.banner,
+    body: [v.reason, ...v.finalScore, v.rounds].join(' · '),
+    options: [{ id: 'menu', label: 'Return to Menu', tone: 'primary', action: { type: '__UI_RETURN_TO_MENU__' } }],
   };
 }
 
