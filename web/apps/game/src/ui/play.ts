@@ -14,6 +14,9 @@ import type { ContextFor } from '../core/online.ts';
 import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
+import { rollOffStepForAi } from '../core/rolloff.ts';
+import type { RollOffStep } from '../core/rolloff.ts';
+import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
@@ -47,6 +50,7 @@ export interface PlayDeps {
 }
 
 const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
+const AI_SEATS = { hotseat: [], vs_ai: [2], host: [], join: [] } as const;
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
@@ -256,6 +260,22 @@ export class PlayScreen {
     document.body.dataset.screen = 'game';
   }
 
+  /** vs AI: the roll-off step the AI seat owes (the human drives both roll-offs, AIPlayer._ai_suppressed_for_roll_off). */
+  private aiRollOff(): RollOffStep | null {
+    if (this.cfg.mode !== 'vs_ai' || this.local === null) return null;
+    const st = this.local.room.state as Dict;
+    const phase = Number((st.meta as Dict | undefined)?.phase);
+    if (st.meta === undefined || (st.meta as Dict).game_ended === true) return null;
+    let offered: Dict[] = [];
+    try {
+      offered = availableActionsFor(this.local.room.ctx as never, st as never).actions as unknown as Dict[];
+    } catch (e) {
+      this.d.log(`roll-off offers: ${String(e)}`);
+      return null;
+    }
+    return rollOffStepForAi(phase, offered, AI_SEATS[this.cfg.mode]);
+  }
+
   private caption(): string {
     const st = this.client()?.state;
     return st ? `${this.cfg.label} · round ${st.meta?.battle_round ?? '?'}` : this.cfg.label;
@@ -326,6 +346,9 @@ export class PlayScreen {
         <button data-act="dc-save">Save game state</button>
         <button data-act="dc-ai" disabled title="Not ported yet: the room would need an AI seat for the opponent (NotPortedError: P2-41 continue in single-player)">Continue in single-player</button>
         ${this.hosted ? '<button data-act="dc-claim" class="gold">Claim victory (opponent forfeit)</button>' : ''} <button data-act="dc-wait">Keep waiting</button></div>`;
+    } else if (this.aiRollOff() !== null) {
+      const r = this.aiRollOff() as RollOffStep;
+      html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
       html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
     } else if (this.hosted && (c.presence.get(2) !== true)) {
@@ -363,6 +386,14 @@ export class PlayScreen {
     } else if (act === 'dc-wait') this.disc = { ...this.disc, since: Date.now() };
     else if (act === 'copy-invite') void navigator.clipboard?.writeText((this.d.root.querySelector('#invite-link') as HTMLInputElement).value).catch(() => undefined);
     else if (act === 'reopen') void this.openRelay();
+    else if (act === 'rolloff-ai') {
+      // Main.gd's roll-off dialog: the human's click sends the AI seat's step, as that seat
+      const r = this.aiRollOff();
+      if (r !== null && this.local) {
+        this.d.log(`roll-off for AI P${r.seat}: ${JSON.stringify(r.action)}`);
+        this.local.client(r.seat).submit(r.action);
+      }
+    }
     this.render();
   }
 

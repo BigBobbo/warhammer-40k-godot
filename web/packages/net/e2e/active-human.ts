@@ -1,0 +1,463 @@
+// The ACTIVE human of human-game.ts (--active): the human seat asks the AI
+// policy what it would do — the same AiDriver.evaluateAndAct the AI seat runs,
+// seeded, over a CLONE of the room's state (a shadow engine context: its dice
+// never touch the room's) — and the runner then performs that decision through
+// the real board UI with real pointer input (tap the unit, toggle charge
+// targets, drag the unit, place reserves on the board, pick fight targets).
+// Nothing is dispatched directly: a decision the board cannot express is a
+// board gap, reported (kind + repro) and played passively instead.
+import type { Page } from 'playwright';
+import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
+import { dispatch } from '@w40k/engine/core';
+import type { AiData } from '@w40k/ai';
+import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
+import type { AiMemory } from '@w40k/ai';
+import { AiDriver } from '@w40k/ai/driver/loop';
+import type { RngShare } from '../src/protocol.ts';
+import type { EngineTables, InActionAi } from './ai-game/seat.ts';
+import { lockstepContext } from './ai-game/seat.ts';
+
+/** The untyped JSON of actions and state, with the fields read here. */
+interface Dict {
+  [key: string]: unknown;
+  type?: unknown;
+  actor_unit_id?: unknown;
+  unit_id?: unknown;
+  payload?: Dict;
+  dest?: unknown;
+  model_id?: unknown;
+  model_positions?: unknown[];
+  positions?: unknown[];
+  target_unit_ids?: unknown[];
+  per_model_paths?: Dict;
+  movements?: { [k: string]: { x?: unknown; y?: unknown } };
+  target_id?: unknown;
+  target_unit_id?: unknown;
+  weapon_id?: unknown;
+  assignments?: Dict[];
+  x?: unknown;
+  y?: unknown;
+}
+interface ModelView {
+  id?: unknown;
+  alive?: boolean;
+  position?: { x: unknown; y: unknown };
+}
+interface StateView {
+  units?: { [id: string]: { models?: ModelView[] } | undefined };
+}
+
+/** What the policy would do now: the actions its evaluateAndAct (+ deferred work) submitted, in order. */
+export interface Decision {
+  actions: Dict[];
+  outcome: string;
+}
+
+export class ShadowPolicy {
+  readonly mem: AiMemory;
+  readonly #o: { tables: EngineTables; aiData: AiData; seat: number; humanSeats: readonly number[]; inAction: InActionAi; log?: (s: string) => void };
+
+  constructor(o: { tables: EngineTables; aiData: AiData; seed: number; seat: number; humanSeats: readonly number[]; inAction: InActionAi; log?: (s: string) => void }) {
+    this.#o = o;
+    // one memory for the whole game (plans, earmarks, per-phase counters), as the AI seat keeps
+    this.mem = createAiMemory();
+    loadConfigOverrides(this.mem, configLayers(o.aiData));
+    setAiSeed(this.mem, o.seed);
+  }
+
+  /** The policy's next step for its seat on a copy of `state` (the room's state at the human's turn). */
+  decide(state: State, rng: RngShare | null, max = 40): Decision {
+    return this.#run(state, rng, max, (drv) => {
+      const out = String(drv.evaluateAndAct());
+      drv.drainDeferred();
+      return out;
+    });
+  }
+
+  /**
+   * After the human pressed the AI's BEGIN_ADVANCE / BEGIN_FALL_BACK (the room rolled the Advance): the AI's
+   * own continuation — AIPlayer._on_unit_move_begun -> _execute_pending_advance_move re-plans for the real cap
+   * and stages the models (STAGE_MODEL_MOVE… CONFIRM_UNIT_MOVE), on a copy of the room's state.
+   */
+  continueMove(state: State, rng: RngShare | null, begin: Dict, max = 40): Decision {
+    const unitId = String(begin.actor_unit_id ?? '');
+    return this.#run(state, rng, max, (drv) => {
+      this.mem.driver.pendingAdvanceMoves.set(unitId, { decision: structuredClone(begin), player: this.#o.seat });
+      drv.observe({ success: true, events: [{ type: 'phase_signal', name: 'unit_move_begun', data: { unit_id: unitId, mode: String(begin.type) } }], changes: [] } as unknown as DispatchResult);
+      drv.drainDeferred();
+      this.mem.driver.pendingAdvanceMoves.delete(unitId);
+      return 'continued';
+    });
+  }
+
+  /**
+   * The AI's answer to an open room decision of its seat (a re-roll, a reactive stratagem, Fire Overwatch,
+   * Counter-Offensive, ...): the driver's reactive handler for the decision_required event the room opened it
+   * from (AIPlayer's signal handlers), on a copy of the room's state.
+   */
+  answer(state: State, rng: RngShare | null, d: { kind: string; player: number; data: unknown }, max = 10): Decision {
+    return this.#run(state, rng, max, (drv) => {
+      drv.observe({ success: true, events: [{ type: 'decision_required', kind: d.kind, player: d.player, data: d.data }], changes: [] } as unknown as DispatchResult);
+      drv.drainDeferred();
+      return `answered ${d.kind}`;
+    });
+  }
+
+  #run(state: State, rng: RngShare | null, max: number, body: (drv: AiDriver) => string): Decision {
+    const s = structuredClone(state);
+    const ctx: EngineContext = lockstepContext(this.#o.tables, s, rng, this.#o.inAction, this.#o.humanSeats);
+    const t = this.#o.tables as unknown as { abilityTables: { ABILITY_EFFECTS: ConstructorParameters<typeof AiDriver>[0]['abilityEffects'] }; loadout: ConstructorParameters<typeof AiDriver>[0]['loadout'] };
+    const actions: Dict[] = [];
+    const drv = new AiDriver({
+      engine: ctx,
+      state: s,
+      mem: this.mem,
+      data: this.#o.aiData,
+      abilityEffects: t.abilityTables.ABILITY_EFFECTS,
+      loadout: t.loadout,
+      isAi: (p) => p === this.#o.seat,
+      aiSeats: () => true,
+      dispatch: (a) => {
+        actions.push(structuredClone(a) as Dict);
+        return dispatch(ctx, s, a);
+      },
+      installDecider: false,
+      snapshotMode: 'clone',
+      log: (line: string) => this.#o.log?.(line),
+    });
+    let outcome = '';
+    try {
+      outcome = body(drv);
+    } catch (e) {
+      outcome = `threw: ${String((e as Error).message ?? e).slice(0, 200)}`;
+    }
+    return { actions: actions.slice(0, max), outcome };
+  }
+}
+
+// ------------------------------------------------------------------ the board, by pointer
+
+/** The human page's BoardUI, as read inside page.evaluate (public members only). */
+interface UiView {
+  selected: string;
+  placing: string;
+  session: { state: StateView };
+  select(id: string): void;
+}
+interface HumanWin {
+  __human: { seat: number; session: { state: StateView }; ui: UiView };
+}
+
+const unitOf = (a: Dict): string => String(a.actor_unit_id ?? a.unit_id ?? a.payload?.unit_id ?? a.payload?.actor_unit_id ?? '');
+
+/** Screen point of board px (x, y), with the board scrolled into view. */
+async function screenAt(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  return page.evaluate(([bx, by]: [number, number]) => {
+    const svg = document.querySelector('#board svg') as SVGSVGElement;
+    const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+    return { x: q.x, y: q.y };
+  }, [x, y] as [number, number]);
+}
+
+async function touch(page: Page): Promise<boolean> {
+  return page.evaluate(() => 'ontouchstart' in window);
+}
+
+/** A real click (a tap on touch devices) at screen (x, y). */
+async function press(page: Page, p: { x: number; y: number }): Promise<void> {
+  if (await touch(page)) await page.touchscreen.tap(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+}
+
+/** The unit's first alive on-board model, board px (null: not on the board). */
+async function modelAt(page: Page, unitId: string): Promise<{ x: number; y: number } | null> {
+  return page.evaluate((u: string) => {
+    const st = (window as unknown as HumanWin).__human.session.state;
+    const m = (st.units?.[u]?.models ?? []).find((q) => q.alive !== false && q.position);
+    return m?.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null;
+  }, unitId);
+}
+
+/** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
+export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
+  await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
+  const at = await modelAt(page, unitId);
+  if (at) await press(page, await screenAt(page, at.x, at.y));
+  const sel = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected);
+  if (sel === unitId) return true;
+  // off the board (reserves / embarked): the panel's select button for it
+  const b = page.locator(`button[data-ui="select"][data-unit="${unitId}"], button[data-ui="place"][data-unit="${unitId}"]`).first();
+  if (await b.count()) {
+    await b.click({ timeout: 2000 }).catch(() => undefined);
+    return (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected)) === unitId;
+  }
+  return false;
+}
+
+/** Click the first enabled visible element matching `sel` (false: none). */
+async function clickSel(page: Page, sel: string): Promise<boolean> {
+  const loc = page.locator(sel).filter({ visible: true });
+  const n = await loc.count();
+  for (let i = 0; i < n; i++) {
+    const b = loc.nth(i);
+    if (await b.isDisabled().catch(() => true)) continue;
+    const ok = await b.click({ timeout: 2000 }).then(() => true, () => false);
+    if (ok) return true;
+  }
+  return false;
+}
+
+/** Wait for the board's drag/placement ghost to be judged (data-valid "true" / "false"). */
+async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string> {
+  await page.waitForFunction((s: string) => { const v = document.querySelector(s)?.getAttribute('data-valid'); return v === 'true' || v === 'false'; }, sel, { timeout: ms }).catch(() => undefined);
+  return (await page.locator(sel).first().getAttribute('data-valid').catch(() => null)) ?? '';
+}
+
+/**
+ * Drag the unit by (dx, dy) board px — pointer down on its model, move, read the board's live ghost; an illegal
+ * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
+ * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
+ */
+async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null): Promise<number> {
+  await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
+  // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves)
+  const at = one ?? (await modelAt(page, unitId));
+  if (!at) return 0;
+  const p0 = await screenAt(page, at.x, at.y);
+  await page.mouse.move(p0.x, p0.y);
+  if (one) await page.keyboard.down('Shift');
+  await page.mouse.down();
+  if (one) await page.keyboard.up('Shift');
+  let used = 0;
+  for (const f of [1, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15]) {
+    const p = await screenAt(page, at.x + dx * f, at.y + dy * f);
+    await page.mouse.move(p.x, p.y, { steps: 6 });
+    if ((await ghostVerdict(page, ghostSel)) === 'true') {
+      used = f;
+      break;
+    }
+  }
+  if (used === 0) await page.mouse.move(p0.x, p0.y, { steps: 4 });
+  await page.mouse.up();
+  return used;
+}
+
+/** Board px centroid of positions [{x,y}] | [[x,y]]. */
+function centroid(ps: Array<unknown>): { x: number; y: number } | null {
+  const pts = ps.map((p) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number((p as Dict)?.x), y: Number((p as Dict)?.y) })).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length === 0) return null;
+  return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length };
+}
+
+/** Mean displacement of the unit's models in `state` to `dest` (model id -> board px). */
+function meanShift(state: StateView, unitId: string, dest: Map<string, { x: number; y: number }>): { dx: number; dy: number } | null {
+  let n = 0;
+  let dx = 0;
+  let dy = 0;
+  const models = state.units?.[unitId]?.models ?? [];
+  models.forEach((m, i) => {
+    const d = dest.get(String(m.id)) ?? dest.get(String(i));
+    if (!d || !m.position) return;
+    dx += d.x - Number(m.position.x);
+    dy += d.y - Number(m.position.y);
+    n += 1;
+  });
+  return n === 0 ? null : { dx: dx / n, dy: dy / n };
+}
+
+/** Set the unit up from reserves / deployment near board px `c`: the board's Place button, then pointer moves until the placement ghost is legal, then a click. */
+async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<boolean> {
+  if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return false;
+  const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
+  if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return false;
+  await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
+  const R = 40; // px per inch
+  const spots: Array<[number, number]> = [[0, 0]];
+  for (const r of [0.5, 1, 1.5, 2, 3, 4, 6]) for (let k = 0; k < 8; k++) spots.push([Math.cos((k * Math.PI) / 4) * r * R, Math.sin((k * Math.PI) / 4) * r * R]);
+  for (const [ox, oy] of spots) {
+    const p = await screenAt(page, c.x + ox, c.y + oy);
+    await page.mouse.move(p.x, p.y, { steps: 3 });
+    if ((await ghostVerdict(page, 'g.ghost.placement', 1200)) === 'true') {
+      await press(page, p);
+      return true;
+    }
+  }
+  await clickSel(page, 'button[data-ui="cancel-place"]');
+  return false;
+}
+
+export interface Performed {
+  /** the decision was expressed through the board (clicks / drags) */
+  done: boolean;
+  /** what was done, for the trace */
+  what: string;
+  /** a decision the board could not express: "<kind>: <detail>" (board gap) */
+  gap?: string;
+}
+
+const MOVE_BEGIN = new Set(['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK']);
+
+/**
+ * Perform the decision's first step through the board. Multi-action steps the board does in one gesture (a move:
+ * BEGIN + STAGE_MODEL_MOVE… + CONFIRM_UNIT_MOVE is one drag) are taken together; everything else is one button.
+ */
+export async function perform(page: Page, d: Decision, state: StateView): Promise<Performed> {
+  const a = d.actions[0];
+  if (!a) return { done: false, what: `no decision (${d.outcome})` };
+  const type = String(a.type);
+  const unit = unitOf(a);
+  const same = (b: Dict): boolean => unitOf(b) === unit;
+
+  // a unit's move: one drag (the board begins a normal move itself and confirms on the drop)
+  if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {
+    const dest = new Map<string, { x: number; y: number }>();
+    for (const b of d.actions) {
+      if (!same(b)) break;
+      if (b.type === 'STAGE_MODEL_MOVE') {
+        const p = b.payload ?? {};
+        const dd = p.dest as unknown[] | Dict | undefined;
+        const at = Array.isArray(dd) ? { x: Number(dd[0]), y: Number(dd[1]) } : { x: Number(dd?.x), y: Number(dd?.y) };
+        dest.set(String(p.model_id), at);
+      }
+      if (b.type === 'CONFIRM_UNIT_MOVE') break;
+    }
+    const sh = meanShift(state, unit, dest);
+    if (!(await tapUnit(page, unit))) return { done: false, what: `move ${unit}`, gap: `select-unit: ${unit} could not be selected by tapping its token` };
+    if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
+      // a move of no distance: the board's confirm / remain-stationary button
+      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
+      return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
+    }
+    const f = await dragUnit(page, unit, sh.dx, sh.dy);
+    if (f > 0) return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}` };
+    return { done: false, what: `drag ${unit}`, gap: `move-drag: no legal spot along the AI's ${(Math.hypot(sh.dx, sh.dy) / 40).toFixed(1)}" translation of ${unit} (per-model destinations are not a single drag)` };
+  }
+  if (MOVE_BEGIN.has(type)) {
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (await clickSel(page, `#actions button[data-action-type="${type}"], button[data-action-type="${type}"][data-unit="${unit}"]`)) return { done: true, what: `${type} ${unit}` };
+    return { done: false, what: type, gap: `button: no ${type} button for ${unit}` };
+  }
+
+  // set-up: deployment, reserves arrival, Rapid Ingress — the Place button, then a click on the board
+  if (type === 'DEPLOY_UNIT' || type === 'PLACE_REINFORCEMENT' || type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') {
+    const p = a.payload ?? {};
+    const c = centroid((a.model_positions ?? p.model_positions ?? p.positions ?? a.positions ?? []) as unknown[]);
+    if (!c) return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}` };
+    if (await placeNear(page, unit, c)) return { done: true, what: `place ${unit} at (${(c.x / 40).toFixed(1)}", ${(c.y / 40).toFixed(1)}")` };
+    return { done: false, what: `place ${unit}`, gap: `placement: no legal spot within 6" of the AI's centroid for ${unit}` };
+  }
+
+  // charge: toggle each target, declare
+  if (type === 'DECLARE_CHARGE') {
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    const targets = ((a.payload?.target_unit_ids ?? []) as unknown[]).map(String);
+    for (const t of targets) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`))) {
+      const on = await page.locator(`#charge-targets button[data-target="${t}"].on`).count();
+      if (!on) return { done: false, what: type, gap: `charge-target: ${t} is not offered as a charge target of ${unit}` };
+    }
+    if (await clickSel(page, '#declare-charge')) return { done: true, what: `charge ${unit} -> ${targets.join(',')}` };
+    return { done: false, what: type, gap: `declare-charge: the button stayed disabled for ${unit}` };
+  }
+  if (type === 'APPLY_CHARGE_MOVE' || type === 'APPLY_HEROIC_INTERVENTION_MOVE') {
+    // the Heroic Intervention panel's own select button, else a tap on the unit
+    if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (type === 'APPLY_CHARGE_MOVE' && (await clickSel(page, '#snap-to-contact'))) return { done: true, what: `snap-to-contact ${unit}` };
+    const paths = (a.payload?.per_model_paths ?? {}) as Dict;
+    const dest = new Map<string, { x: number; y: number }>();
+    for (const [k, path] of Object.entries(paths)) {
+      const last = (path as unknown[]).at(-1) as unknown;
+      const c = centroid([last]);
+      if (c) dest.set(k, c);
+    }
+    const sh = meanShift(state, unit, dest);
+    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge' : 'heroic-intervention'}-drag ${unit}` };
+    return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move` };
+  }
+  if (type === 'PILE_IN' || type === 'CONSOLIDATE') {
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    const mv = (a.movements ?? a.payload?.movements ?? {}) as Dict;
+    const dest = new Map<string, { x: number; y: number }>();
+    for (const [k, v] of Object.entries(mv)) if (!k.includes(':')) dest.set(k, { x: Number((v as Dict).x), y: Number((v as Dict).y) });
+    const sh = meanShift(state, unit, dest);
+    // the models the AI actually moves (> 2 px): exactly one of several -> the board's Shift-drag of that model
+    const models = state.units?.[unit]?.models ?? [];
+    const moving = [...dest].map(([k, d]) => ({ m: models[Number(k)], d })).filter((x) => x.m?.position !== undefined && x.m.alive !== false && Math.hypot(x.d.x - Number(x.m.position!.x), x.d.y - Number(x.m.position!.y)) > 2);
+    const alive = models.filter((m) => m.alive !== false && m.position).length;
+    if (moving.length === 1 && alive > 1 && !(await touch(page))) {
+      const { m, d } = moving[0];
+      const from = { x: Number(m.position!.x), y: Number(m.position!.y) };
+      if ((await dragUnit(page, unit, d.x - from.x, d.y - from.y, 'g.ghost', from)) > 0) return { done: true, what: `${type} shift-drag ${unit} model ${String(m.id)}` };
+    } else if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
+      if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
+    } else if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
+    return { done: false, what: type, gap: `${type.toLowerCase()}: could not express ${unit}'s ${type}` };
+  }
+
+  // fight: target, then weapon
+  if (type === 'ASSIGN_ATTACKS') {
+    const tgt = String(a.target_id ?? a.payload?.target_id ?? '');
+    const w = String(a.weapon_id ?? a.payload?.weapon_id ?? '');
+    if (!(await page.locator('#fight-targets').count())) await tapUnit(page, unit);
+    await clickSel(page, `#fight-targets button[data-ui="fight-target"][data-target="${tgt}"]:not(.on)`);
+    if (await clickSel(page, `#weapons button[data-ui="attack"][data-weapon="${w}"]`)) return { done: true, what: `attack ${unit} -> ${tgt} with ${w}` };
+    return { done: false, what: type, gap: `fight: no attack button for ${w} on ${tgt} (fighter ${unit})` };
+  }
+
+  // shooting (the AI's one SHOOT): select the shooter, each weapon then its target, confirm
+  if (type === 'SHOOT') {
+    const as = ((a.payload?.assignments ?? []) as Dict[]).map((x) => ({ w: String(x.weapon_id ?? ''), t: String(x.target_unit_id ?? x.target_id ?? '') }));
+    if (!(await page.locator(`#shoot-targets`).count()) || (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected)) !== unit) {
+      if (!(await clickSel(page, `button[data-action-type="SELECT_SHOOTER"][data-unit="${unit}"]`))) await tapUnit(page, unit);
+      if (!(await page.locator('#shoot-targets').count())) await clickSel(page, `#actions button[data-action-type="SELECT_SHOOTER"]`);
+    }
+    let n = 0;
+    const seen = new Set<string>();
+    for (const x of as) {
+      if (seen.has(`${x.w}>${x.t}`)) continue;
+      seen.add(`${x.w}>${x.t}`);
+      await clickSel(page, `button[data-ui="weapon"][data-weapon="${x.w}"]:not(.on)`);
+      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) n += 1;
+    }
+    if (n === 0) return { done: false, what: type, gap: `shooting: no weapon/target buttons for ${unit} (${JSON.stringify(as).slice(0, 160)})` };
+    if (await clickSel(page, 'button[data-action-type="CONFIRM_TARGETS"]')) return { done: true, what: `shoot ${unit}: ${[...seen].join(' ')}` };
+    return { done: false, what: type, gap: `shooting: ${n} assignment(s) made for ${unit} but no CONFIRM_TARGETS button` };
+  }
+  // shooting: weapon, then target
+  if (type === 'ASSIGN_TARGET') {
+    const p = a.payload ?? {};
+    const tgt = String(p.target_unit_id ?? a.target_unit_id ?? '');
+    const w = String(p.weapon_id ?? a.weapon_id ?? '');
+    if (!(await page.locator('#shoot-targets').count())) await tapUnit(page, unit);
+    await clickSel(page, `button[data-ui="weapon"][data-weapon="${w}"]:not(.on)`);
+    if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${tgt}"]`)) return { done: true, what: `shoot ${unit} ${w} -> ${tgt}` };
+    return { done: false, what: type, gap: `shooting: no target button ${tgt} for ${unit}'s ${w}` };
+  }
+
+  // a stratagem window (the board's window panel: Use <stratagem> [on a target] / Decline)
+  if (type === 'DECLINE_WINDOW_STRATAGEM') {
+    if (await clickSel(page, '#decline-window, button[data-ui="decline-window"]')) return { done: true, what: 'decline window' };
+    return { done: false, what: type, gap: 'window: no Decline button for the open stratagem window' };
+  }
+  if (type === 'USE_WINDOW_STRATAGEM') {
+    const sid = String(a.stratagem_id ?? a.payload?.stratagem_id ?? '');
+    const tgt = String(a.target_unit_id ?? a.payload?.target_unit_id ?? '');
+    const v = String((a.context as Dict | undefined)?.variant_id ?? '');
+    const base = `button[data-ui="use-window"][data-stratagem="${sid}"]`;
+    const sels = [`${base}[data-target="${tgt}"]${v ? `[data-variant="${v}"]` : ''}`, `${base}[data-target="${tgt}"]`, base];
+    for (const sel of sels) if (await clickSel(page, sel)) return { done: true, what: `use ${sid}${tgt ? ` on ${tgt}` : ''}${v ? ` (${v})` : ''}` };
+    return { done: false, what: type, gap: `window: no Use button for ${sid}${tgt ? ` on ${tgt}` : ''}` };
+  }
+
+  // anything else: the button carrying the action's type (for its unit: tap the unit first)
+  const btn = (u: string): string => [
+    `#decision button[data-action-type="${type}"]`,
+    `.decision.room button[data-action-type="${type}"]`,
+    `#phase-actions button[data-action-type="${type}"]`,
+    u ? `button[data-action-type="${type}"][data-unit="${u}"]` : '',
+    `#actions button[data-action-type="${type}"]`,
+    `button[data-action-type="${type}"]`,
+  ].filter(Boolean).join(', ');
+  if (await clickSel(page, btn(unit))) return { done: true, what: `${type}${unit ? ` ${unit}` : ''}` };
+  if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
+  return { done: false, what: type, gap: `button: no ${type} button${unit ? ` for ${unit}` : ''}` };
+}

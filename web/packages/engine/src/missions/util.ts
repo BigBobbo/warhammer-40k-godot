@@ -7,6 +7,7 @@ import { GodotPackedVector2Array } from '../state/schema.ts';
 import type { GeomModel } from '../geometry/bases.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { vec } from '../compat/f32.ts';
+import { isPipelineState, terrainVersion } from '../core/epoch.ts';
 import type { Point, V } from '../compat/f32.ts';
 
 export type Dict = { [key: string]: any };
@@ -141,7 +142,31 @@ export function terrainPiecesFromPx(features: unknown): TerrainPiece[] {
   return out;
 }
 
-/** The terrain features the mission core measures against: TerrainManager.terrain_features, mirrored in `state.board.terrain_features` (GameState.gd:1760). */
+/**
+ * The terrain features the mission core measures against: TerrainManager.terrain_features, mirrored in `state.board.terrain_features` (GameState.gd:1760).
+ * Perf (not in Godot): on a state the pipeline runs on (core/epoch.ts isPipelineState) the converted
+ * pieces are reused while the raw array object, its piece objects and the terrainVersion are the same
+ * (the rules/wall-overlap.ts terrainFeaturesMemo rule: the appliers bump terrainVersion on every write
+ * under `board`, and the terrain is never written directly). The result is shared and frozen: read-only.
+ */
 export function stateTerrainPieces(state: Dict): TerrainPiece[] {
-  return terrainPiecesFromPx(get(dictOf(get(state, 'board', {})), 'terrain_features', []));
+  const raw = get(dictOf(get(state, 'board', {})), 'terrain_features', []);
+  if (!isPipelineState(state)) return terrainPiecesFromPx(raw);
+  const version = terrainVersion(state);
+  const hit = terrainPiecesMemo.get(state);
+  if (hit !== undefined && hit.version === version && hit.raw === raw && samePieceObjects(raw, hit.pieces)) return hit.out;
+  const out = terrainPiecesFromPx(raw);
+  for (const piece of out) Object.freeze(Object.freeze(piece.polygon) && piece);
+  Object.freeze(out);
+  terrainPiecesMemo.set(state, { version, raw, pieces: Array.isArray(raw) ? raw.slice() : [], out });
+  return out;
+}
+
+const terrainPiecesMemo = new WeakMap<object, { version: number; raw: unknown; pieces: unknown[]; out: TerrainPiece[] }>();
+
+function samePieceObjects(raw: unknown, pieces: unknown[]): boolean {
+  if (!Array.isArray(raw)) return pieces.length === 0;
+  if (raw.length !== pieces.length) return false;
+  for (let i = 0; i < raw.length; i++) if (raw[i] !== pieces[i]) return false;
+  return true;
 }

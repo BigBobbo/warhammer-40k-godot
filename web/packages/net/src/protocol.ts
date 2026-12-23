@@ -21,6 +21,7 @@
 // Messages are plain JSON values (the transport stringifies them).
 
 import type { Change, StrictOp } from '@w40k/engine/core';
+import { GodotPackedVector2Array, GodotVector2, GodotVector3, sanitizeForJson } from '@w40k/engine/state';
 import type { Decision } from './decisions.ts';
 
 export const PROTOCOL_VERSION = 1;
@@ -130,7 +131,16 @@ export interface ResultMessage {
   waitingOn?: number;
 }
 
-/** JSON round trip (what a real transport does); used by the in-process transport and tests. */
+/**
+ * Godot's typed values (a new game's terrain polygons are PackedVector2Arrays, objective positions Vector2s) in the
+ * form the sync hashes read them (sanitizeForJson: {x, y} / an array of {x, y}). A plain JSON.stringify writes a
+ * PackedVector2Array as {"data": [...]}, so a client that received it hashed (and read) a different board than the
+ * room: every result after the first was a desync (game app online, formations). Every copy that leaves the room
+ * goes through this.
+ */
+export const wireReplacer = (_key: string, v: unknown): unknown => (v instanceof GodotPackedVector2Array || v instanceof GodotVector2 || v instanceof GodotVector3 ? sanitizeForJson(v) : v);
+
+/** JSON round trip (what a real transport does), Godot typed values as the hashes read them; used for every message, batch and snapshot. */
 export function wire<T>(msg: T): T {
-  return JSON.parse(JSON.stringify(msg)) as T;
+  return JSON.parse(JSON.stringify(msg, wireReplacer)) as T;
 }

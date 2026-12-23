@@ -308,13 +308,12 @@ export class WorkerAiSeat {
     this.o = o;
     this.worker = o.makeWorker?.() ?? new Worker(new URL('./ai-worker.ts', import.meta.url), { type: 'module', name: `ai-seat-${o.seat}` });
     this.worker.addEventListener('message', (ev: MessageEvent) => {
-      const m = ev.data as Dict;
+      const m = ev.data as { t?: string; msg?: { t?: string } & Dict; status?: AiSeatStatus; line?: string };
       if (this.stopped) return;
       if (m.t === 'send') {
-        const msg = m.msg as Dict;
-        const t = String(msg?.t ?? '');
+        const t = String(m.msg?.t ?? '');
         if (t === 'hello' || t === 'watch') return; // the page's client holds the seat's connection (as InProcessLink)
-        o.toRoom(msg);
+        o.toRoom(m.msg as Dict);
       } else if (m.t === 'status') {
         const s = m.status as AiSeatStatus;
         this.thinkingSince = s.status === 'thinking' ? (this.status.status === 'thinking' ? this.thinkingSince : Date.now()) : null;

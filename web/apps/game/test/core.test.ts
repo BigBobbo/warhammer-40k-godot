@@ -125,3 +125,24 @@ test('HUD: turn timer view, disconnect grace (P2-41), hot-seat handoff, game ove
   assert.deepEqual(gameOverText(1, 'turn_timeout', 2), { title: 'Defeat', detail: 'Player 1 wins on turn timeouts' });
   assert.equal(gameOverText(0, 'vp', 1).title, 'Draw');
 });
+
+test('rollOffStepForAi: the roll-off steps an AI seat owes become the human dialog (Main.gd roll-off dialog)', async () => {
+  const { rollOffStepForAi } = await import('../src/core/rolloff.ts');
+  const { rollOffAvailableActions, firstTurnAvailableActions } = await import('@w40k/engine/phases/setup');
+  const st = (phase: number, active: number, local: Record<string, unknown>, key: string): Record<string, unknown> => ({ meta: { phase, active_player: active }, phase_state: { [key]: local } });
+  // deployment roll-off: AI active and not rolled -> roll for it; human active -> the board's button (null)
+  assert.deepEqual(rollOffStepForAi(3, rollOffAvailableActions(st(3, 2, {}, 'roll_off') as never) as never, [2])?.action, { type: 'ROLL_OFF_DEPLOYMENT', player: 2 });
+  assert.equal(rollOffStepForAi(3, rollOffAvailableActions(st(3, 1, {}, 'roll_off') as never) as never, [2]), null);
+  // the AI won: acknowledge, it deploys second (Attacker), stamped with the winner
+  const won = rollOffStepForAi(3, rollOffAvailableActions(st(3, 1, { _roll_complete: true, _roll_off_winner: 2 }, 'roll_off') as never) as never, [2]);
+  assert.deepEqual(won && { seat: won.seat, action: won.action, button: won.button }, { seat: 2, action: { type: 'CHOOSE_DEPLOYMENT', choice: 'second', player: 2 }, button: 'Continue' });
+  assert.match(won!.text, /Player 2 won and will deploy second \(Attacker\)/);
+  // the human won: their choice is on the board
+  assert.equal(rollOffStepForAi(3, rollOffAvailableActions(st(3, 2, { _roll_complete: true, _roll_off_winner: 1 }, 'roll_off') as never) as never, [2]), null);
+  // first-turn roll-off: roll and confirm for the AI when it is the active player
+  assert.deepEqual(rollOffStepForAi(13, firstTurnAvailableActions(st(13, 2, {}, 'first_turn_roll_off') as never) as never, [2])?.action, { type: 'ROLL_OFF_FIRST_TURN', player: 2 });
+  assert.deepEqual(rollOffStepForAi(13, firstTurnAvailableActions(st(13, 2, { _roll_complete: true, _first_turn_player: 2 }, 'first_turn_roll_off') as never) as never, [2])?.action, { type: 'CONFIRM_FIRST_TURN', player: 2 });
+  // other phases, hot-seat (no AI seat): nothing
+  assert.equal(rollOffStepForAi(6, [{ type: 'END_COMMAND', player: 2 }], [2]), null);
+  assert.equal(rollOffStepForAi(3, rollOffAvailableActions(st(3, 2, {}, 'roll_off') as never) as never, []), null);
+});
