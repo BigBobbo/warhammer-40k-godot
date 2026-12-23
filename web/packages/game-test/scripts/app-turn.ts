@@ -622,7 +622,8 @@ async function play(vp: string): Promise<Dict> {
           err = await dragCharge(u, enemy);
         }
         await settle();
-        const charged = (await driver.path(`units.${u}.flags.has_charged`)) === true;
+        const fl = (await driver.path(`units.${u}.flags`)) as Dict | null; // (the engine sets charged_this_turn)
+        const charged = fl?.charged_this_turn === true || fl?.has_charged === true;
         if (charged) report.flows.charges_made++;
         else if (err !== '') {
           // a rolled charge the player cannot make: is there a control to give it up?
