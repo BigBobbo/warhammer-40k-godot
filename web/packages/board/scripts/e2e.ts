@@ -890,6 +890,93 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 5: Ork GRAB IT! (Wreckas) — the unit_has_shot card, then the same reactive-move panel (ORK11E_REACTIVE_MOVE_*):
+  // a normal move of up to 6" that must end within range of an objective. Godot save ork11e_orks_active; TEST SETUP: P1's
+  // list gains Wreckas (&detachments) — no recorded Ork army takes it. Setup (not under test): the Tankbustas shoot.
+  {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=7&auto=0&detachments=1:Wreckas`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const GU = 'U_TANKBUSTAS_A';
+    const shot = await page.evaluate((u: string) => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes('grab_it')) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: u });
+      decl();
+      const enemies = Object.keys(s.state.units).filter((id) => s.state.units[id].owner !== s.state.meta.active_player);
+      const t = enemies.find((id) => F.shootingAssignActions(s.ctx, s.state, u, id).length > 0);
+      ui.run({ type: 'SHOOT', actor_unit_id: u, payload: { assignments: F.shootingAssignActions(s.ctx, s.state, u, t).map((a: any) => a.payload) } });
+      decl();
+      for (let i = 0; i < 6 && !(F.pendingWindow(s.state) && JSON.stringify(F.pendingWindow(s.state)).includes('grab_it')); i++) {
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'APPLY_SAVES')) ui.run({ type: 'ALLOCATE_SAVES', payload: {} });
+        else { const c = av.find((a: any) => a.type === 'COMPLETE_SHOOTING_FOR_UNIT'); if (!c) break; ui.run(F.asDispatchable(c) ?? c); }
+        decl();
+      }
+      return { target: t, window: F.pendingWindow(s.state)?.windowId ?? '' };
+    }, GU);
+    check(shot.window === 'unit_has_shot', `setup: the Tankbustas shot ${shot.target}; the unit_has_shot window is open`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ork_wreckas_grab_it"]');
+    check((await card.count()) > 0, 'the unit_has_shot window offers GRAB IT!');
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await card.first().click();
+    const rmp = page.locator('#reactive-move');
+    check((await rmp.count()) === 1 && (await rmp.getAttribute('data-source')) === 'GRAB IT' && Number(await rmp.getAttribute('data-max')) === 6 && (await rmp.getAttribute('data-mine')) === 'true',
+      `GRAB IT! used (CP ${cp0} -> ${await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp))}): the reactive-move panel, a normal move of up to 6"`);
+    check(((await rmp.locator('.rm-rule').textContent()) ?? '').startsWith('Normal move of up to 6"'), `panel rule: "${((await rmp.locator('.rm-rule').textContent()) ?? '').slice(0, 90)}…"`);
+    await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_AUTO"]').click();
+    const placed = await page.evaluate(() => ({ last: (window as any).__board.session.history.at(-1).action.type, moved: Number(document.querySelector('#reactive-move')?.getAttribute('data-moved') ?? 0), valid: document.querySelector('#reactive-move')?.getAttribute('data-valid') }));
+    check(placed.last === 'ORK11E_REACTIVE_MOVE_AUTO' && placed.valid === 'true', `Auto-move: placed ${placed.moved}" ending within range of an objective (the phase's verdict: legal)`);
+    await page.screenshot({ path: join(out, `board-p5-ork-grab-it${SFX}.png`), fullPage: true });
+    await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').click();
+    const end = await page.evaluate((u: string) => { const s = (window as any).__board.session; return { fu: s.state.phase_state.shooting._ork11e_followup ?? {}, noCharge: s.state.units[u].flags?.ork11e_grab_it_no_charge, panel: !!document.querySelector('#reactive-move'), free: (window as any).__board.ui.available().actions.some((a: any) => a.type === 'SELECT_SHOOTER') }; }, GU);
+    check(!end.panel && Object.keys(end.fu).length === 0 && end.noCharge === true && end.free, 'Confirm move: the panel closes, the Tankbustas cannot charge (flag), the phase is free again');
+  }
+
+  // Phase 5: Ork GOADED INTO ACTION (Da Big Hunt) — the enemy_has_shot card for the BEAST SNAGGA unit the Custodians shot,
+  // then a SURGE move of up to D6" in the reactive-move panel. Godot save ork11e_orks_reactive (P1 Custodes, P2 Orks);
+  // TEST SETUP: P2 gains Da Big Hunt and the Beast Snagga Boyz start 10" north of Custodian Guard Gamma (&place).
+  {
+    await page.goto(`${url}?save=ork11e_orks_reactive&phase=8&seed=7&auto=0&detachments=2:Da Big Hunt&place=U_BEAST_SNAGGA_BOYZ_A:880,-1216`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const BU = 'U_BEAST_SNAGGA_BOYZ_A';
+    const shot = await page.evaluate((b: string) => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes('goaded')) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: 'U_CUSTODIAN_GUARD_C' });
+      decl();
+      ui.run({ type: 'SHOOT', actor_unit_id: 'U_CUSTODIAN_GUARD_C', payload: { assignments: F.shootingAssignActions(s.ctx, s.state, 'U_CUSTODIAN_GUARD_C', b).map((a: any) => a.payload) } });
+      decl();
+      for (let i = 0; i < 6 && !JSON.stringify(F.pendingWindow(s.state) ?? {}).includes('goaded'); i++) {
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'APPLY_SAVES')) ui.run({ type: 'ALLOCATE_SAVES', player: 2, payload: {} });
+        else { const c = av.find((a: any) => a.type === 'COMPLETE_SHOOTING_FOR_UNIT'); if (!c) break; ui.run(F.asDispatchable(c) ?? c); }
+        decl();
+      }
+      const w = F.pendingWindow(s.state);
+      return { window: w?.windowId ?? '', player: w?.player ?? 0 };
+    }, BU);
+    check(shot.window === 'enemy_has_shot' && shot.player === 2, `setup: the Custodians shot the Beast Snagga Boyz; P2's enemy_has_shot window is open`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ork_da_big_hunt_goaded_into_action"]');
+    check((await card.count()) > 0, 'the enemy_has_shot window offers GOADED INTO ACTION');
+    await card.first().click();
+    const rmp = page.locator('#reactive-move');
+    const max = Number(await rmp.getAttribute('data-max'));
+    check((await rmp.count()) === 1 && (await rmp.getAttribute('data-kind')) === 'surge' && (await rmp.getAttribute('data-source')) === 'GOADED INTO ACTION' && max >= 1 && max <= 6
+      && ((await rmp.locator('.rm-rule').textContent()) ?? '').startsWith(`Surge move of up to ${max}" (D6 = ${max})`) && (await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_REROLL"]').count()) === 1,
+      `GOADED INTO ACTION used: the surge panel (D6 = ${max}"), with its Re-roll D6 button (${(await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_REROLL"]').isDisabled()) ? 'disabled: not riled up' : 'enabled'})`);
+    await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_AUTO"]').click();
+    const placed = await page.evaluate(() => ({ last: (window as any).__board.session.history.at(-1).action.type, moved: Number(document.querySelector('#reactive-move')?.getAttribute('data-moved') ?? 0), valid: document.querySelector('#reactive-move')?.getAttribute('data-valid'), err: (window as any).__board.ui.error ?? '' }));
+    check(placed.last === 'ORK11E_REACTIVE_MOVE_AUTO' && placed.valid === 'true', `Auto-move: surged ${placed.moved}" toward the closest enemy (legal) ${placed.err}`);
+    await page.screenshot({ path: join(out, `board-p5-ork-goaded${SFX}.png`), fullPage: true });
+    await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').click();
+    const end = await page.evaluate(() => { const s = (window as any).__board.session; return { fu: s.state.phase_state.shooting._ork11e_followup ?? {}, panel: !!document.querySelector('#reactive-move'), free: (window as any).__board.ui.available().actions.some((a: any) => a.type === 'SELECT_SHOOTER') }; });
+    check(!end.panel && Object.keys(end.fu).length === 0 && end.free, 'Confirm move: the surge is done, the panel closes, P1 shoots on');
+  }
+
   // Phase 5: a window follow-up's reactive move (Ork11eReactiveMovePanel) — Custodes Mobile Hunter on the Godot fixture
   // cus11e_c7_shoot (as sp/cus11e_ab_mobile_hunter: the Pallas shoots the Boyz, the unit_has_shot card, drag, Confirm)
   {

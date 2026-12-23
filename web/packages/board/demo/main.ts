@@ -127,6 +127,14 @@ async function runSave(name: string): Promise<void> {
   const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: phase !== null ? ('start' as const) : ('reenter' as const) });
   // &detachments=P:Name|Name — TEST SETUP (an army-list edit): P's list gains these detachments and their stratagems
   // (flows.addDetachments), for a save whose recorded army lacks the card under test (e.g. 1:Dread Host)
+  // &place=UNIT:dx,dy — TEST SETUP (a constructed position): UNIT's models translated by (dx, dy) px before the game
+  // starts, for a card whose trigger the recorded boards never reach (e.g. GOADED INTO ACTION: a BEAST SNAGGA unit shot)
+  const place = params.get('place');
+  if (place) {
+    const [uid, d] = place.split(':');
+    const [dx, dy] = d.split(',').map(Number);
+    for (const m of entry.units?.[uid]?.models ?? []) if (m.position) { m.position.x += dx; m.position.y += dy; }
+  }
   const det = params.get('detachments');
   if (det) {
     const [p, names] = det.split(':');
@@ -134,7 +142,7 @@ async function runSave(name: string): Promise<void> {
     flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
   }
   const session = liveSessionFromRecipe(tables, recipe(entry));
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}`;
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
   $('label').textContent = label;
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
