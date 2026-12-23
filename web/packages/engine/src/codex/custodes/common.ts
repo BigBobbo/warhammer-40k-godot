@@ -23,6 +23,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.
 import { gdFormat, str as gdStr } from '../../compat/format.ts';
 import { attachedGroupIds, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, unit, unitDistanceInches, units } from '../common.ts';
 import type { Dict } from '../common.ts';
+import { gameLog as coreGameLog } from '../../core/game-log.ts';
 
 export const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -30,9 +31,18 @@ export const arrOr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 export const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 export const flagsOfUnit = (u: unknown): Dict => dictOr(dictOr(u).flags);
 
-/** CustodesCommon.log_info / game_log: both to the injected logger (Godot: DebugLogger / GameEventLog). */
+/** CustodesCommon.log_info: the injected logger (Godot: DebugLogger). */
 export function logInfo(env: HookEnv, msg: string): void {
   env.ctx.logger.info(msg);
+}
+
+/**
+ * CustodesCommon.game_log(player, msg): GameEventLog.add_player_entry — the player-facing Game Log (core gameLog: a
+ * game_log event for the run in progress). `line` is the debug logger line written with it, default `msg`: a port that
+ * logged the entry's text (or its module's _log line beside it) keeps that debug log byte-identical.
+ */
+export function gameLog(env: HookEnv, player: number, msg: string, line: string = msg): void {
+  coreGameLog(env.ctx, player, msg, line);
 }
 
 export function logError(env: HookEnv, msg: string): void {
