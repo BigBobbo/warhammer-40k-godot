@@ -1423,6 +1423,28 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     } else check(false, 'ka\'tah: no CONSERVAI card for U_CUSTODIAN_GUARD_B after End Command Phase');
   }
 
+  // Unit-state outlines carried by the board SVG itself (the game app had no CSS for them, only this demo page) and
+  // TokenVisual._draw_battle_shock_indicator: the demo page's own rules are switched off here, so what shows is the
+  // board's. Save audit_383_battleshock_shoot: the Contemptor-Achillus Dreadnought is battle-shocked.
+  {
+    await page.goto(`${url}?save=audit_383_battleshock_shoot&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // the host page's rules off (the game app has none): only the SVG's <style> may style the tokens
+    await page.evaluate(() => { for (const st of document.querySelectorAll('head style')) st.textContent = (st.textContent ?? '').replace(/#board svg g\.unit[^}]*\}/g, '').replace(/#board svg circle\.objective\.window-target[^}]*\}/g, ''); });
+    const shocked = await page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((u) => st.units[u].flags?.battle_shocked === true); });
+    const bs = await page.evaluate((ids: string[]) => ids.map((u) => { const ms = [...document.querySelectorAll(`#board svg g.unit[data-unit="${u}"] g.model:not(.dead)`)]; return { u, models: ms.length, marked: ms.filter((m) => m.querySelector('g.battle-shock circle') && m.querySelector('g.battle-shock text')?.textContent === '!').length }; }), shocked);
+    const stray = await page.evaluate(() => [...document.querySelectorAll('#board svg g.battle-shock')].map((g) => g.closest('g.unit')?.getAttribute('data-unit') ?? '').filter((u) => (window as any).__board.session.state.units[u]?.flags?.battle_shocked !== true).length);
+    check(shocked.includes('U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H') && bs.every((b) => b.models > 0 && b.marked === b.models) && stray === 0, `battle-shock: red ring + "!" on every model of ${bs.map((b) => `${b.u} ${b.marked}/${b.models}`).join(', ')}; none elsewhere (${stray})`);
+    // select a unit for real: the outline comes from the SVG's own style
+    const own = await page.evaluate(() => { const st = (window as any).__board.session.state; const me = Number(st.meta.active_player); return Object.keys(st.units).find((u) => Number(st.units[u].owner) === me && document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model:not(.dead)`)) ?? ''; });
+    await clickUnit(own);
+    const sel = await page.evaluate((u: string) => { const sh = document.querySelector(`#board svg g.unit.selected[data-unit="${u}"] .model > :first-child`); const cs = sh ? getComputedStyle(sh) : null; return { cls: !!sh, stroke: cs?.stroke ?? '', width: cs?.strokeWidth ?? '', style: !!document.querySelector('#board svg > style') }; }, own);
+    check(sel.cls && sel.style && sel.stroke === 'rgb(255, 212, 0)' && sel.width === '6px', `state outlines: the selected ${own} is outlined by the board's own style (${sel.stroke} ${sel.width})`);
+    const can = await page.evaluate(() => { const sh = document.querySelector('#board svg g.unit.can-act:not(.selected) .model > :first-child'); return sh ? `${getComputedStyle(sh).stroke} ${getComputedStyle(sh).strokeWidth}` : 'none'; });
+    check(can === 'rgb(255, 255, 255) 4px' || can === 'none', `state outlines: units that can act are outlined white (${can})`);
+    await page.screenshot({ path: join(out, `board-p7-battle-shock${SFX}.png`), fullPage: true });
+  }
+
   // Game over (Main._show_game_over_dialog / GameOverDialog; Z4's repro): the 5th round's last Scoring phase ends the
   // game, and the panel shows the winner, the reason and the final score instead of the raw actions the phase still
   // lists (END_SCORING / DISCARD_SECONDARY). TEST SETUP: the save put at battle round 5, Player 2's Scoring phase, Player 1 on 42 VP.

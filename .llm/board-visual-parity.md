@@ -30,10 +30,10 @@
 | 11 | Fought overlay: wash + green check (TokenDrawUtils.gd:194-225) | R | missing | |
 | 12 | Engaged crossed-swords badge, fights-first/last tint (TokenDrawUtils.gd:228-281) | R | missing | |
 | 13 | Secondary-action badge (TokenDrawUtils.gd:735-766) | S | missing | |
-| 14 | Selection ring, pulsing, player border colour (TokenVisual.gd:1560-1573) | R | app-missing | CSS `g.unit.selected` in demo only |
-| — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | app-missing | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89 |
+| 14 | Selection ring, pulsing, player border colour (TokenVisual.gd:1560-1573) | R | yes | the board SVG carries its state styles (pulsing yellow outline) |
+| — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | yes | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89 |
 | 15 | Unit name plate "Name [alive/total]" (TokenVisual.gd:1724-1790) | R | partial | name text at centroid, no count/pill |
-| 16 | Battle-shock marker: red glow ring + "!" badge (TokenVisual.gd:2301-2324) | S | app-missing | `g.unit.battle-shocked` class, no CSS anywhere |
+| 16 | Battle-shock marker: red glow ring + "!" badge (TokenVisual.gd:2301-2324) | S | yes | drawn per model from flags.battle_shocked |
 | 17 | Ka'tah "K" readied badge (TokenVisual.gd:2345-2362) | R | yes | d81c8f852 |
 | 18 | Special-weapon dashes (TokenVisual.gd:1526-1558) | R | missing | |
 | 19 | Colour-blind shape badge (TokenVisual.gd:2420-2462) | S | missing | opt-in setting |
@@ -95,7 +95,7 @@
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
 | 69 | Weapon range circles + RF / melta half-range (RangeCircle.gd:22-91) | R | missing | |
-| 70 | Target eligibility rings, green / grey (ShootingController.gd:1826-1872) | R | app-missing | `target` class only |
+| 70 | Target eligibility rings, green / grey (ShootingController.gd:1826-1872) | R | partial | `target` class only |
 | 71 | Per-target distance labels (ShootingController.gd:2351-2375) | R | missing | |
 | 72 | Hover LoS line, clear/obscured/blocked (LOSLineVisual.gd:52-80) | R | missing | |
 | 73 | Target letter chips A/B/C (ShootingController.gd:1990-2050) | R | missing | |
@@ -107,7 +107,7 @@
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
 | 76 | 12" declaration envelope (ChargeController.gd:5246-5410) | R | missing | |
-| 77 | Charge target squares (ChargeController.gd:2153-2177) | R | app-missing | target class |
+| 77 | Charge target squares (ChargeController.gd:2153-2177) | R | partial | target class |
 | 78-79 | Charge line + animated arrow with roll result (ChargeArrowVisual.gd:90-200) | R | missing | |
 | 80 | Trajectory preview + min-roll (ChargeTrajectoryPreview.gd:122-230) | R | missing | |
 | 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | partial | range-circle while dragging |
@@ -121,7 +121,7 @@
 |---|---|---|---|---|
 | 87 | Persistent engagement rings, any phase (PersistentEngagementOverlay.gd:49-82) | R | missing | |
 | 88 | Fighter ER circles (FightController.gd:1038-1069) | R | missing | |
-| 89 | Melee target highlights (FightController.gd:1071-1135) | R | app-missing | target class |
+| 89 | Melee target highlights (FightController.gd:1071-1135) | R | partial | target class |
 | 90 | Pile-in / consolidate 3" circles (FightController.gd:3273-3332) | R | partial | range-circle while dragging |
 | 91 | Base-to-base lock "B2B" marker (FightController.gd:3334-3363) | R | missing | |
 | 92 | Pile-in arrows to the closest enemy (PileInMovementVisual.gd:56-185) | R | missing | |
