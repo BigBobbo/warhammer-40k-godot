@@ -510,6 +510,7 @@ function modelPosition(model: Dict): { x: number; y: number } {
  * also stops at the first shooter model that reaches, so min_distance is the
  * minimum over the models visited, not over the whole unit.
  */
+// GODOT DEFECT Y4-12 (copied; fix plan .llm/defect-fix-plan.md): range-indicator preview is range-only (no LoS, bonuses, Lone Operative).
 export function rangeBands(ctx: EngineContext, state: Dict, shooterId: string, opts: PreviewEnvOptions = {}): RangeBands {
   const empty: RangeBands = { reference: null, weapons: [], enemies: [] };
   if (shooterId === '') return empty;
