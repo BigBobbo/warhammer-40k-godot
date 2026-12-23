@@ -295,9 +295,8 @@ func _next_actions(phase, c: Dictionary) -> Array:
 					var use := {"type": "USE_WINDOW_STRATAGEM", "player": player, "window_id": wid, "stratagem_id": str(o.stratagem_id), "target_unit_id": tgt}
 					var sec = t0.get("secondary", null)
 					if sec is Dictionary and not sec.get("options", []).is_empty():
-						var with_choice := use.duplicate(true)
-						with_choice["context"] = {"secondary_id": str(sec.options[0].get("id", ""))}
-						return [use, with_choice]
+						# The secondary choice (unit / objective) the dialog asks for: the first option.
+						use["context"] = {"secondary_id": str(sec.options[0].get("id", ""))}
 					return [use]
 		return [{"type": "DECLINE_WINDOW_STRATAGEM", "player": player, "window_id": wid}]
 	if phase.awaiting_sweeping_advance and not phase.sweeping_advance_pending_units.is_empty():

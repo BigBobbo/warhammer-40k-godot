@@ -294,8 +294,7 @@ export function validateWindowAction(state: Dict, action: Action): Validation {
   if (gdStr(action.type) === 'DECLINE_WINDOW_STRATAGEM') return { valid: true, errors: [] };
   const sid = gdStr(action.stratagem_id ?? '');
   const tid = gdStr(action.target_unit_id ?? '');
-  // Godot: action.get("context", {}) — a missing context is an empty dict (the secondary checks apply).
-  const actx = Object.prototype.hasOwnProperty.call(action, 'context') ? action.context : {};
+  const actx = action.context;
   const variant = isDict(actx) ? gdStr(actx.variant_id ?? '') : '';
   for (const offer of (pend.offers ?? []) as Dict[]) {
     if (gdStr(offer.stratagem_id ?? '') !== sid) continue;
