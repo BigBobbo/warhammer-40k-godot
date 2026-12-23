@@ -1,0 +1,6 @@
+{
+  "summary": "Board: Perform for units that cannot shoot",
+  "changes": [
+    "A unit that cannot be selected to shoot (for example a Blade Champion with no ranged weapon) but can perform a secondary-mission action now shows the usual \"Instead of shooting\" Perform button when it is selected"
+  ]
+}
