@@ -62,7 +62,7 @@ export function custodesStepRoute(ctx: EngineContext, state: State, step: Custod
 }
 
 /** SweepingAdvanceDialog.gd setup / _build_ui for one SWEEPING_ADVANCE offer (FightPhase.get_available_actions). */
-export function sweepingAdvanceRequest(state: State, offer: Dict, decline: Dict | undefined): DecisionRequest {
+export function sweepingAdvanceRequest(state: State, offer: Dict, _decline: Dict | undefined): DecisionRequest {
   const uid = String(offer.unit_id ?? '');
   const u = state.units?.[uid] as Dict | undefined;
   const name = String(u?.meta?.display_name ?? u?.meta?.name ?? uid);

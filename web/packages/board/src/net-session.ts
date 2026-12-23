@@ -113,7 +113,10 @@ export class NetBoardSession implements BoardSession {
 
   trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
-    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+    // A local preview: an action that ends the phase enters the next one, whose onEnter may draw a
+    // seed (FIRST_TURN_ROLLOFF after the last DEPLOY_UNIT). The room rolls for real; the preview takes
+    // a fixed seed (an unseeded SeedSource throws "no seed available").
+    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource({ freshSeed: () => 1 }) });
     let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);

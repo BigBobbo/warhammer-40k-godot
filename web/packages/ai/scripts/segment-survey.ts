@@ -24,7 +24,9 @@ import { dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import * as replayApi from '@w40k/engine/replay';
-import type { ReplaySource, SegmentEntry } from '@w40k/engine/replay';
+import type { ReplayOptions, ReplaySource, ReplayStep, SegmentEntry, SegmentOptions, TokenStamper } from '@w40k/engine/replay';
+import type { LoadoutContext } from '@w40k/engine/data';
+import type { State } from '@w40k/engine/core';
 import { installAi } from '../src/driver/install.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -131,11 +133,13 @@ const flag = (name: string): boolean => process.argv.includes(name);
  * At a Godot hash point every unit with a token is stamped, so an on-board multi-model unit without
  * _loadout_version has no token yet: it starts token-less. (R1 added this as TokenStamper.seed, 1fb244c0d.)
  */
-function seedTokenless(stamper: { tokenless: ReadonlySet<string> }, state: any): void {
-  for (const [id, u] of Object.entries<any>(state.units ?? {})) {
+interface SurveyUnit { embarked_in?: unknown; _loadout_version?: unknown; models?: Array<{ position?: unknown }> }
+
+function seedTokenless(stamper: { tokenless: ReadonlySet<string> }, state: State): void {
+  for (const [id, u] of Object.entries((state.units ?? {}) as Record<string, SurveyUnit>)) {
     if (u.embarked_in !== null && u.embarked_in !== undefined) continue;
     if ((u.models ?? []).length < 2 || u._loadout_version !== undefined) continue;
-    if (!(u.models ?? []).some((m: any) => m.position)) continue;
+    if (!(u.models ?? []).some((m) => m.position)) continue;
     (stamper.tokenless as Set<string>).add(id);
   }
 }
@@ -146,10 +150,12 @@ function runGame(rel: string): GameResult {
   const source = replayApi.fromBundle(bundle, basename(f));
   const data = loadAiData();
   const aiSeedMode = flag('--ai-seed');
-  const makeStamper = (replayApi as any).nodeTokenStamper as (() => any) | undefined;
-  let stamper: any = makeStamper ? makeStamper() : null;
+  // Optional: an engine without R1's nodeTokenStamper falls back to applyTokenLoadoutStamping (below).
+  type Stamper = Omit<TokenStamper, 'seed'> & { seed?: TokenStamper['seed'] };
+  const makeStamper = (replayApi as { nodeTokenStamper?: () => Stamper }).nodeTokenStamper;
+  let stamper: Stamper | null = makeStamper ? makeStamper() : null;
   let seeded = false;
-  const ensureSeed = (s: any): void => {
+  const ensureSeed = (s: State): void => {
     if (seeded || stamper === null) return;
     seeded = true;
     // R1's TokenStamper.seed (1fb244c0d) where the engine has it; the same rule here otherwise.
@@ -165,13 +171,14 @@ function runGame(rel: string): GameResult {
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(data));
     if (aiSeedMode) setAiSeed(mem, Number(bundle.seed?.ai_seed ?? 0));
-    const loadout = aiSeedMode ? replayApi.nodeLoadoutContext() : (ctx as any).data.loadout;
+    const loadout = aiSeedMode ? replayApi.nodeLoadoutContext() : (ctx.data.loadout as LoadoutContext);
     installAi(ctx, { mem, data, abilityEffects: ABILITY_EFFECTS, loadout, windowDecider: false, ...(aiSeedMode ? {} : { isAi: () => true }) });
     return ctx;
   };
-  const opts: any = makeStamper
-    ? { ctxFor, beforeAction: (s: any) => { ensureSeed(s); stamper.beforeAction(s); }, uiEffectsAtHashPoint: (s: any, st: any) => { ensureSeed(s); stamper.atHashPoint(s, st); } }
-    : { ctxFor, beforeAction: (s: any) => void replayApi.applyTokenLoadoutStamping(s) };
+  // uiEffectsAtHashPoint is a ReplayOptions hook the segment drive forwards (the options object is passed through).
+  const opts: SegmentOptions & Pick<ReplayOptions, 'uiEffectsAtHashPoint'> = makeStamper
+    ? { ctxFor, beforeAction: (s: State) => { ensureSeed(s); stamper!.beforeAction(s); }, uiEffectsAtHashPoint: (s: State, st: ReplayStep) => { ensureSeed(s); stamper!.atHashPoint(s, st); } }
+    : { ctxFor, beforeAction: (s: State) => void replayApi.applyTokenLoadoutStamping(s) };
   const by = replayApi.replayPhaseSegments(source, replayApi.SEGMENT_PHASE_ORDER, opts);
   const counts: Counts = {};
   const stops: string[] = [];
