@@ -18,7 +18,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR } from '@w40k/engine/testing/scenarios';
+import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR, UI_EMULATION_ACTS } from '@w40k/engine/testing/scenarios';
 import type { ConvertedScenario, FixtureInfo, Scenario as HarnessScenario } from '@w40k/engine/testing/scenarios';
 import { UnportedRuleError } from '@w40k/engine/phases/setup';
 import { installGameTestApi } from '../src/api.ts';
@@ -165,7 +165,7 @@ async function runOne(f: string): Promise<Row> {
   base.played = rep.steps.filter((s) => s.status === 'pass').length;
   // A script step that reached a Godot member / call with no engine binding at run time, after an
   // assertion passed, ends the converted prefix like a static cut (as the engine harness's runConverted).
-  if (bad && bad.status === 'unsupported' && (bad.act === 'execute_script' || bad.act === 'wait_for_script') && !String(bad.detail).includes('engine:')) {
+  if (bad && bad.status === 'unsupported' && (bad.act === 'execute_script' || bad.act === 'wait_for_script' || UI_EMULATION_ACTS.has(String(bad.act))) && !String(bad.detail).includes('engine:')) {
     const before = rep.steps.slice(0, rep.steps.indexOf(bad));
     const asserted = before.some((s, i) => {
       const st = conv.steps[i] as Record<string, unknown>;

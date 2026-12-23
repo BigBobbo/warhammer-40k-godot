@@ -32,6 +32,7 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
+  Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
@@ -68,6 +69,16 @@ export function windowDialogClick(node: string): string | null {
   if (node === `${FIGHT}ConsolidationStepPanel/EndConsolidationButton`) return 'end_consolidation';
   // CommandRerollDialog Keep Roll (command_reroll_declined): the decline the waiting phase expects.
   if (node === '/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton') return 'keep_roll';
+  // CommandRerollDialog Re-roll (command_reroll_used): USE_COMMAND_REROLL / USE_ABILITY_REROLL for the waiting phase.
+  if (node === '/root/CommandRerollDialog/Content/ButtonRow/UseRerollButton') return 'use_reroll';
+  // Main.phase_action_button (Main._on_phase_action_pressed) and the phase-end dialogs it raises.
+  if (node === '/root/Main/PhaseActionButton') return 'phase_action';
+  if (node === '/root/EndFightConfirmationDialog/Content/Actions/ConfirmEndFight') return 'confirm_end_fight';
+  if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
+  // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
+  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
+  // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
+  if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
   if (node.startsWith(`${FIGHT}FightSelectionPanel/UnitList/Fight_`)) return 'select_fighter';
   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
@@ -90,6 +101,51 @@ const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
   'var n := 0\nfor c in tree.root.get_children():\n\tif c.get_script() != null and str(c.get_script().resource_path).ends_with("EpicChallengeDialog.gd") and c.visible:\n\t\tc._on_decline_pressed()\n\t\tn += 1\nreturn true': 'true',
 };
 
+/**
+ * UI scripts that only redraw or rebuild a panel (read in the Godot source: none writes the game state):
+ *   AIPlayer.clear_action_log (the AI's _action_log), Main.refresh_ai_suggestion_button (button visibility),
+ *   Main._sync_all_token_positions / update_unit_visuals (token tweens from the state), Main.fit_view_to_board (camera),
+ *   Main.refresh_unit_list, MovementController._refresh_unit_list, ShootingController._refresh_unit_list(false)
+ *   (no auto-select), ChargeController._refresh_ui (the unit selector), the toast cleanup.
+ */
+const REDRAW_ONLY = new Set([
+  'AIPlayer.clear_action_log()',
+  'main.refresh_ai_suggestion_button()',
+  'main._sync_all_token_positions()',
+  'main.fit_view_to_board()',
+  "get_node('/root/Main').refresh_unit_list()",
+  'main.movement_controller._refresh_unit_list()',
+  'tree.current_scene.movement_controller._refresh_unit_list()\nreturn true',
+  'main.get_node("ShootingController")._refresh_unit_list(false)',
+  'main.charge_controller._refresh_ui()',
+  'for t in ToastManager.active_toasts:\n\tif is_instance_valid(t):\n\t\tt.queue_free()\nToastManager.active_toasts.clear()\nreturn true',
+]);
+
+/**
+ * Main's phase-end prompts (Y2): the "End X Phase?" confirm (Main._phase_end_confirm, PhaseEndConfirmDialog),
+ * EndFightConfirmationDialog (the p.74 pass) and ShootingPhaseSummaryDialog, as the scenarios press and read them.
+ * `ok`: press the confirm's OK (guarded: only while visible); `read`: the dialog's visibility.
+ */
+const HELPER_PREAMBLE = /^var main = tree\.current_scene\nvar H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\n/;
+const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: string]: unknown } } } = {
+  'var d = tree.current_scene._phase_end_confirm\nif d != null and d.visible:\n\td.get_ok_button().pressed.emit()\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
+  'var d = tree.current_scene.get_node_or_null("PhaseEndConfirmDialog")\nif d and d.visible:\n\td.get_ok_button().emit_signal("pressed")\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
+  'var mn = tree.root.get_node("Main")\nif mn._phase_end_confirm != null and mn._phase_end_confirm.visible:\n\tmn._phase_end_confirm.get_ok_button().pressed.emit()\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
+  'main._phase_end_confirm.get_ok_button().pressed.emit()': { map: 'phase_end_ok', args: { guarded: false } },
+  'main._phase_end_confirm != null and main._phase_end_confirm.visible': { map: 'phase_end_read', args: { dialog: 'confirm', form: 'open' } },
+  'main._phase_end_confirm.visible': { map: 'phase_end_read', args: { dialog: 'confirm', form: 'open_strict' } },
+  'var dlg = tree.current_scene._phase_end_confirm\nreturn dlg == null or not dlg.visible': { map: 'phase_end_read', args: { dialog: 'confirm', form: 'closed' } },
+  'var c = tree.current_scene._phase_end_confirm\nreturn c == null or not is_instance_valid(c) or not c.visible': { map: 'phase_end_read', args: { dialog: 'confirm', form: 'closed' } },
+  'var d = tree.current_scene.get_node_or_null("PhaseEndConfirmDialog")\nreturn d != null and d.visible': { map: 'phase_end_read', args: { dialog: 'confirm', form: 'open' } },
+  'var b = tree.root.get_node_or_null("/root/Main/PhaseActionButton")\nif b != null and b.is_visible_in_tree() and not b.disabled:\n\tb.pressed.emit()\nreturn true': { map: 'phase_action', args: { returns: true } },
+  'var b = tree.root.get_node_or_null("/root/EndFightConfirmationDialog/Content/Actions/ConfirmEndFight")\nif b != null and b.is_visible_in_tree():\n\tb.pressed.emit()\nreturn true': { map: 'confirm_end_fight', args: { optional: true, returns: true } },
+  'main.get_tree().root.has_node("EndFightConfirmationDialog")': { map: 'phase_end_read', args: { dialog: 'end_fight', form: 'open' } },
+  'main.get_tree().root.get_node_or_null("EndFightConfirmationDialog") == null': { map: 'phase_end_read', args: { dialog: 'end_fight', form: 'closed' } },
+  'tree.root.get_node("ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting").pressed.emit()': { map: 'confirm_end_shooting', args: {} },
+  'var b = tree.root.get_node_or_null("/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting")\nif b != null and b.is_visible_in_tree():\n\tb.pressed.emit()\n\treturn true\nreturn false': { map: 'confirm_end_shooting', args: { optional: true, returns: 'pressed' } },
+  'tree.root.get_node_or_null("ShootingPhaseSummaryDialog") != null': { map: 'phase_end_read', args: { dialog: 'shooting_summary', form: 'open' } },
+};
+
 export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
   const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
   // StratagemDialog Decline while the phase's decider is N (Main._on_window_stratagem_declined / the reactive decline).
@@ -107,6 +163,13 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (sp) return { what: 'AIPlayer speed preset', map: 'ai_speed_preset', args: { preset: Number(sp[1]) } };
   // Hides every popup Window (setup privilege before a screenshot): no game effect.
   if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
+  const pe = PHASE_END_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];
+  if (pe) return { what: `phase-end prompt (${pe.map})`, map: pe.map, args: pe.args };
+  // CommandController._refresh_ui (a panel rebuild): Main creates the controller only for the Command phase.
+  if (src === 'var cc = tree.current_scene.get_node_or_null("CommandController")\nif cc == null:\n\treturn "NO_CONTROLLER"\ncc._refresh_ui()\nreturn true') return { what: 'CommandController._refresh_ui', map: 'command_controller_refresh' };
+  // CommandRerollDialog Keep Roll found by name (the dialog must be open: [0] of nothing errors).
+  if (src === 'get_tree().root.find_children("KeepRollButton", "", true, false)[0].emit_signal("pressed")') return { what: 'CommandRerollDialog Keep Roll', map: 'keep_roll' };
+  if (REDRAW_ONLY.has(src) || /^main\.update_unit_visuals\("[A-Za-z0-9_]+"\)$/.test(src)) return { what: 'redraw only', map: 'noop' };
   // EpicChallengeDialog._on_decline_pressed -> FightController._on_epic_challenge_declined: DECLINE_EPIC_CHALLENGE.
   const e = EPIC_DECLINES[src];
   if (e) return { what: 'EpicChallengeDialog Decline', map: 'decline_epic_challenge', args: { returns: e } };
@@ -114,7 +177,7 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
 }
 
 /** Method names that change something when a UI script calls them (a UI script with an expectation is only dropped when it calls none). */
-const MUTATOR = /^(_?(select|click|confirm|press|emit|apply|set_|start|begin|end_|toggle|open|close|do_|execute|dispatch|place|move|drag|on_|show|hide|clear|reset|refresh|configure|load|queue|add|remove|use|decline|accept|cancel|commit|undo|_on_|_handle|handle|request|trigger|submit|finish|grab|warp|simulate|call|transition|enter|exit|advance|skip|roll|resolve|assign|perform|choose|pick|route|send|submit|spend|deal|kill|destroy|heal|damage|play|act|take|make|give|grant|spawn|deploy|redeploy|embark|disembark|attach|detach|charge|fight|shoot|fire))/;
+const MUTATOR = /^(_?(select|click|confirm|press|emit|apply|set_|start|begin|end_|toggle|open|close|do_|execute|dispatch|place|move|drag|on_|show|hide|clear|reset|refresh|configure|load|queue|add|remove|use|decline|accept|cancel|commit|undo|_on_|_handle|handle|request|trigger|submit|finish|grab|warp|simulate|call|transition|enter|exit|advance|skip|roll|resolve|assign|perform|choose|pick|route|send|submit|spend|deal|kill|destroy|heal|damage|play|act|take|make|give|grant|spawn|deploy|redeploy|embark|disembark|attach|detach|charge|fight|shoot|fire|merge|erase|append|push_back|push_front|pop_back|pop_front|insert|resize|fill|sort|shuffle|reverse))/;
 
 export type StepClass = 'engine' | 'neutral' | 'ui_read' | 'mapped' | 'cut';
 
@@ -131,7 +194,7 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     if (s.act === 'click_node') return r('cut', s.act);
     return r('cut', `click_if_visible ${s.node}`);
   }
-  if (s.act === 'execute_script') {
+  if (s.act === 'execute_script' || s.act === 'wait_for_script') {
     const known = knownScript(String(s.script ?? ''));
     if (known) return r('mapped', `known UI script: ${known.what}`, known.map, known.args);
   }

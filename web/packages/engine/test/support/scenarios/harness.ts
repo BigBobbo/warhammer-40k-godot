@@ -48,6 +48,13 @@ import { applyStateChanges } from '../../../src/core/index.ts';
 import { scoutReserveUnitsForPlayer, scoutUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
+import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/phases/command/battle-shock.ts';
+import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
+import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
+import { isGameComplete } from '../../../src/core/queries.ts';
+import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
+import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
+import { geomModel } from '../../../src/rules/targeting-geometry.ts';
 import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
 import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
@@ -327,6 +334,215 @@ export class ScenarioRun {
     if (on('awaiting_reroll_decision')) return this.windowDispatch({ type: 'DECLINE_COMMAND_REROLL', player: active }, 'Keep Roll');
     if (on('awaiting_ability_reroll')) return this.windowDispatch({ type: 'DECLINE_ABILITY_REROLL', player: active }, 'Keep Roll');
     return optional ? { status: 'pass' } : { status: 'fail', error: 'CommandRerollDialog not shown (no re-roll decision waits)' };
+  }
+
+  /**
+   * CommandRerollDialog Re-roll (command_reroll_used), as the controllers wire it:
+   *   CommandController._on_command_reroll_used -> USE_COMMAND_REROLL {unit_id}
+   *   MovementController._on_command_reroll_used -> USE_COMMAND_REROLL {actor_unit_id}
+   *   ChargeController._on_command_reroll_used / _on_ability_reroll_used -> USE_COMMAND_REROLL / USE_ABILITY_REROLL {actor_unit_id}
+   */
+  private useReroll(optional: boolean): StepOutcome {
+    const prop = (n: string): unknown => {
+      try {
+        return this.phaseProperty(n);
+      } catch (e) {
+        if (e instanceof UnsupportedScript) return undefined;
+        throw e;
+      }
+    };
+    const phase = Number(this.state.meta.phase);
+    if (prop('_awaiting_reroll_decision') === true) {
+      const uid = String(prop('_reroll_pending_unit_id') ?? '');
+      const key = phase === Phase.COMMAND ? 'unit_id' : 'actor_unit_id';
+      return this.windowDispatch({ type: 'USE_COMMAND_REROLL', [key]: uid }, 'Re-roll');
+    }
+    if (prop('awaiting_reroll_decision') === true) return this.windowDispatch({ type: 'USE_COMMAND_REROLL', actor_unit_id: String(prop('reroll_pending_unit_id') ?? '') }, 'Re-roll');
+    if (prop('awaiting_ability_reroll') === true) return this.windowDispatch({ type: 'USE_ABILITY_REROLL', actor_unit_id: String(prop('ability_reroll_unit_id') ?? '') }, 'Re-roll');
+    return optional ? { status: 'pass' } : { status: 'fail', error: 'CommandRerollDialog not shown (no re-roll decision waits)' };
+  }
+
+  /**
+   * Main's phase-end prompts (Y2): which are open. `confirmMade`: Main._phase_end_confirm was created (it is kept,
+   * hidden, after an answer); the EndFight / ShootingSummary dialogs are freed when answered.
+   */
+  private phaseEnd: { confirm: boolean; confirmMade: boolean; endFight: { player: number } | null; shootingSummary: { action: Dict } | null } = {
+    confirm: false,
+    confirmMade: false,
+    endFight: null,
+    shootingSummary: null,
+  };
+
+  /** Main._phase_action_needs_confirm. */
+  private phaseActionNeedsConfirm(): boolean {
+    const ph = Number(this.state.meta.phase);
+    switch (ph) {
+      case Phase.FORMATIONS:
+      case Phase.ROLL_OFF:
+      case Phase.FIRST_TURN_ROLLOFF:
+      case Phase.DEPLOYMENT:
+      case Phase.SHOOTING:
+        return false;
+      case Phase.COMMAND:
+        return getUntestedBattleShockUnits(this.state).length === 0;
+      case Phase.FIGHT:
+        if (fightStep(this.state) !== 'FIGHT') return false;
+        return (fightEndStatus(this.ctx, this.state) as Dict).step_over === true;
+      case Phase.SCORING: {
+        if (isGameComplete(this.state)) return false;
+        const ap = Number(this.state.meta.active_player);
+        if (isSecondaryInitialized(this.state, ap)) return getActiveMissions(this.state, ap).length === 0;
+        return true;
+      }
+    }
+    return true;
+  }
+
+  /** NetworkIntegration.route_action of an END_* and Main's refusal handling (_end_phase_refusal_stands / the local-advance fallback). */
+  private routePhaseEnd(action: Dict, what: string): StepOutcome {
+    const r = dispatch(this.ctx, this.state, action as Action);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (r.success) {
+      this.shootingControllerFrame(r.events);
+      return { status: 'pass' };
+    }
+    if (r.failure === 'unported_action' || r.failure === 'no_handler') throw new UnsupportedScript(`engine: ${r.error}`);
+    // _end_phase_refusal_stands: END_FIGHT, or any END_* while a stratagem window holds the phase -> a toast, no advance.
+    if (String(action.type) === 'END_FIGHT' || this.phaseDecider() > 0) return { status: 'pass' };
+    throw new UnsupportedScript(`${what} refused (${r.error}): Main falls back to PhaseManager.advance_to_next_phase (no engine binding)`);
+  }
+
+  /** Main._on_phase_action_pressed (single-player, no tutorial; `answered`: the replay from the confirm's OK). */
+  private phaseActionPress(answered: boolean): StepOutcome {
+    const ph = Number(this.state.meta.phase);
+    const ap = Number(this.state.meta.active_player);
+    const aiActive = this.ctx.seats.isAi(ap);
+    // A staged-but-unconfirmed charge move (ChargeController.is_charge_move_in_progress) outranks the prompt:
+    // the harness stages no charge move from the UI, so it never is.
+    if (!answered && this.phaseActionNeedsConfirm() && !aiActive) {
+      if (this.phaseEnd.confirm) return { status: 'pass' };
+      this.phaseEnd.confirm = true;
+      this.phaseEnd.confirmMade = true;
+      return { status: 'pass' };
+    }
+    switch (ph) {
+      case Phase.REDEPLOYMENT:
+        return this.routePhaseEnd({ type: 'END_REDEPLOYMENT_PHASE', player: ap }, 'END_REDEPLOYMENT_PHASE');
+      case Phase.SCOUT_MOVES:
+        return this.routePhaseEnd({ type: 'END_SCOUT_MOVES', player: ap }, 'END_SCOUT_MOVES');
+      case Phase.COMMAND:
+        if (getUntestedBattleShockUnits(this.state).length > 0) throw new UnsupportedScript('PhaseActionButton: BattleShockConfirmationDialog (untested battle-shock units) is not emulated');
+        return this.routePhaseEnd({ type: 'END_COMMAND', player: ap }, 'END_COMMAND');
+      case Phase.MOVEMENT: {
+        // MovementController._auto_confirm_all_pending_moves: only nothing staged is emulated.
+        const moves = (((this.state.phase_state ?? {}) as Dict).movement?.active_moves ?? {}) as Dict;
+        if (Object.values(moves).some((m) => (m as Dict)?.completed !== true)) throw new UnsupportedScript('PhaseActionButton: MovementController._auto_confirm_all_pending_moves with a staged move is not emulated');
+        return this.routePhaseEnd({ type: 'END_MOVEMENT', player: ap }, 'END_MOVEMENT');
+      }
+      case Phase.SHOOTING:
+        // T5-UX9: the summary dialog stands in as the confirmation (skipped for an AI seat).
+        if (!aiActive) {
+          this.phaseEnd.shootingSummary = { action: { type: 'END_SHOOTING', player: ap } };
+          return { status: 'pass' };
+        }
+        return this.routePhaseEnd({ type: 'END_SHOOTING', player: ap }, 'END_SHOOTING');
+      case Phase.CHARGE:
+        return this.routePhaseEnd({ type: 'END_CHARGE', player: ap }, 'END_CHARGE');
+      case Phase.FIGHT: {
+        if (fightStep(this.state) === 'FIGHT') {
+          const st = fightEndStatus(this.ctx, this.state) as Dict;
+          if (st.pre_pile_in === true) return { status: 'pass' }; // a toast
+          if (st.step_over !== true) {
+            if (st.can_pass === true) {
+              const sel = Number(st.selecting_player);
+              // _show_end_fight_confirmation_dialog: an AI seat passes at once.
+              if (this.ctx.seats.isAi(sel)) return this.routePhaseEnd({ type: 'END_FIGHT', player: sel }, 'END_FIGHT');
+              this.phaseEnd.endFight = { player: sel };
+              return { status: 'pass' };
+            }
+            return { status: 'pass' }; // 12.04: "Every eligible unit must fight" toast
+          }
+        }
+        return this.routePhaseEnd({ type: 'END_FIGHT', player: ap }, 'END_FIGHT');
+      }
+      case Phase.SCORING: {
+        if (isGameComplete(this.state)) return { status: 'pass' };
+        if (isSecondaryInitialized(this.state, ap) && getActiveMissions(this.state, ap).length > 0) throw new UnsupportedScript('PhaseActionButton: MissionDiscardDialog (active secondary missions) is not emulated');
+        return this.routePhaseEnd({ type: 'END_SCORING', player: ap }, 'END_SCORING');
+      }
+      case Phase.MORALE:
+        return this.routePhaseEnd({ type: 'END_MORALE', player: ap }, 'END_MORALE');
+    }
+    throw new UnsupportedScript(`PhaseActionButton in phase ${ph} (its own dialog / controller) is not emulated`);
+  }
+
+  /** The phase-end prompt steps (classify.ts PHASE_END_SCRIPTS, the PhaseActionButton / ConfirmEnd* clicks). */
+  private phaseEndStep(s: ScenarioStep): StepOutcome {
+    const optional = !!s.optional;
+    switch (s.act) {
+      case 'phase_action':
+        return this.mappedOutcome(s, this.phaseActionPress(false), s.returns ?? null);
+      case 'phase_end_ok': {
+        // Main._on_phase_end_confirmed: the OK hides the dialog and replays the press past the gate.
+        if (!this.phaseEnd.confirm) {
+          if (s.guarded) return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+          if (!this.phaseEnd.confirmMade) return { status: 'fail', error: 'Main._phase_end_confirm is null (never shown)' };
+        }
+        this.phaseEnd.confirm = false;
+        return this.mappedOutcome(s, this.phaseActionPress(true), s.returns ?? null);
+      }
+      case 'phase_end_read': {
+        const open = s.dialog === 'confirm' ? this.phaseEnd.confirm : s.dialog === 'end_fight' ? this.phaseEnd.endFight !== null : this.phaseEnd.shootingSummary !== null;
+        if (s.form === 'open_strict' && !this.phaseEnd.confirmMade) return { status: 'fail', error: 'Main._phase_end_confirm is null (never shown)' };
+        return this.mappedOutcome(s, { status: 'pass' }, s.form === 'closed' ? !open : open);
+      }
+      case 'confirm_end_fight': {
+        const d = this.phaseEnd.endFight;
+        if (d === null) return optional ? this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null) : { status: 'fail', error: 'EndFightConfirmationDialog not shown' };
+        this.phaseEnd.endFight = null;
+        return this.mappedOutcome(s, this.routePhaseEnd({ type: 'END_FIGHT', player: d.player }, 'END_FIGHT'), s.returns ?? null);
+      }
+      case 'confirm_end_shooting': {
+        const d = this.phaseEnd.shootingSummary;
+        const pressed = (v: boolean): unknown => (s.returns === 'pressed' ? v : (s.returns ?? null));
+        if (d === null) return optional ? this.mappedOutcome(s, { status: 'pass' }, pressed(false)) : { status: 'fail', error: 'ShootingPhaseSummaryDialog not shown' };
+        this.phaseEnd.shootingSummary = null;
+        // Main._on_shooting_summary_confirmed: the END_SHOOTING with _summary_confirmed (no local-advance fallback refusal check).
+        return this.mappedOutcome(s, this.routePhaseEnd({ ...d.action, _summary_confirmed: true }, 'END_SHOOTING'), pressed(true));
+      }
+    }
+    throw new Error(`phaseEndStep: ${String(s.act)}`);
+  }
+
+  /**
+   * HeroicInterventionDialog Decline: ChargeController shows the dialog to a human defender while the Charge phase
+   * awaits the decision (an AI seat answers through AIPlayer instead); Decline sends DECLINE_HEROIC_INTERVENTION {player}.
+   */
+  private declineHeroicIntervention(optional: boolean): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).charge as Dict | undefined;
+    const player = Number(L?.heroic_intervention_player ?? 0);
+    const shown = Number(this.state.meta.phase) === Phase.CHARGE && L?.awaiting_heroic_intervention === true && !this.ctx.seats.isAi(player);
+    if (!shown) return optional ? { status: 'pass' } : { status: 'fail', error: 'HeroicInterventionDialog not shown (no Heroic Intervention decision waits)' };
+    return this.windowDispatch({ type: 'DECLINE_HEROIC_INTERVENTION', player }, 'Heroic Intervention Decline');
+  }
+
+  /**
+   * CommandPanel BattleShockRollCallButton -> CommandController.start_battle_shock_sequence("", false): nothing with
+   * no queue or an AI active seat; BEGIN_BATTLE_SHOCK_STEP while the step's window has not opened; while a window
+   * waits the roll call reopens after it (deferred); otherwise BattleShockSequenceDialog opens (not emulated).
+   */
+  private battleShockRollCall(): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.COMMAND) return { status: 'fail', error: 'BattleShockRollCallButton outside the Command phase' };
+    if (getBattleShockQueue(this.ctx, this.state).length === 0) return { status: 'pass' };
+    if (this.ctx.seats.isAi(Number(this.state.meta.active_player))) return { status: 'pass' };
+    if (!battleShockStepWindowOpened(this.state)) {
+      const o = this.windowDispatch({ type: 'BEGIN_BATTLE_SHOCK_STEP' }, 'Battle-shock roll call');
+      if (o.status !== 'pass') return o;
+      if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
+    }
+    if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
+    throw new UnsupportedScript('BattleShockRollCallButton: CommandController BattleShockSequenceDialog (the roll call) is not emulated');
   }
 
   /** EpicChallengeDialog Decline (FightController._on_epic_challenge_declined): DECLINE_EPIC_CHALLENGE for the open offer. */
@@ -871,10 +1087,27 @@ export class ScenarioRun {
         throw new UnsupportedScript(`CharacterAttachmentManager.${n}()`);
       },
     };
+    // Measurement (src/geometry, state px models as geometry inches models): the pure model / unit conversions scenarios position models with (classify.ts PARTLY_BOUND).
+    const measurement: HostObject = {
+      __host: 'Measurement',
+      getMember: (n) => { throw new UnsupportedScript(`Measurement.${n}`); },
+      callMethod: (n, a) => {
+        switch (n) {
+          case 'inches_to_px': return inchesToPx(Number(a[0]));
+          case 'px_to_inches': return pxToInches(Number(a[0]));
+          case 'base_radius_px': return baseRadiusPx(Number(a[0]));
+          case 'base_extent_px': return baseExtentPx(baseShape(geomModel(a[0] as Dict)));
+          case 'model_to_model_distance_px': return modelDistancePx(geomModel(a[0] as Dict), geomModel(a[1] as Dict));
+          case 'model_to_model_distance_inches': return modelDistance(geomModel(a[0] as Dict), geomModel(a[1] as Dict));
+          case 'models_overlap': return modelsOverlap(geomModel(a[0] as Dict), geomModel(a[1] as Dict));
+        }
+        throw new UnsupportedScript(`Measurement.${n}()`);
+      },
+    };
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement };
   }
 
   /** Run one step. */
@@ -911,6 +1144,21 @@ export class ScenarioRun {
           return this.endFightStep('consolidation', !!s.optional);
         case 'keep_roll':
           return this.keepRoll(!!s.optional);
+        case 'use_reroll':
+          return this.useReroll(!!s.optional);
+        case 'battle_shock_roll_call':
+          return this.battleShockRollCall();
+        case 'command_controller_refresh':
+          // Main sets up CommandController in the Command phase only (_setup_phase_controllers); _refresh_ui only redraws.
+          return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');
+        case 'decline_heroic_intervention':
+          return this.declineHeroicIntervention(!!s.optional);
+        case 'phase_action':
+        case 'phase_end_ok':
+        case 'phase_end_read':
+        case 'confirm_end_fight':
+        case 'confirm_end_shooting':
+          return this.phaseEndStep(s);
         case 'decline_epic_challenge':
           return this.declineEpicChallenge(s);
         case 'select_fighter': {
