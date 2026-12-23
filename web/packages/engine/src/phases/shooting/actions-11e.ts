@@ -5,13 +5,15 @@
 // options the AI / UI list. Statement for statement, Godot line in each doc
 // comment; every function takes the dispatch's ShootingPhase first.
 //
-// Managers reached here that are not ported (and are not this item's):
-//   * ActionsManager (scripts/rules/ActionsManager.gd, checklist 2.10, session
-//     Y1): get_startable_actions / can_start_action / start_action /
-//     get_action. Injected as `ctx.services.ActionsManager`; with nothing
-//     injected each throws UnportedRuleError naming the owner.
-//   * MissionManager.on_mission_action_started_11e (MissionManager.gd:2055,
-//     11e mission actions, 2.10 Y1): `ctx.services.MissionManager`, same rule.
+// Managers reached here (2.10 missions, session Y1):
+//   * ActionsManager (scripts/rules/ActionsManager.gd): get_startable_actions /
+//     can_start_action / start_action / get_action — missions/primary/actions.ts
+//     MISSIONS_ACTIONS_MANAGER by default; `ctx.services.ActionsManager`
+//     entries override.
+//   * MissionManager.on_mission_action_started_11e (MissionManager.gd:2055):
+//     missions/primary missionActionStartedHook by default;
+//     `ctx.services.MissionManager` overrides.
+// Not ported (and not this item's):
 //   * MissionManager.get_burnable_objectives_for_unit / register_burn_action /
 //     get_ritual_objectives_for_unit / register_ritual_action /
 //     get_terraformable_objectives_for_unit / register_terraform_action:
@@ -30,12 +32,12 @@ import { battleRound } from '../../core/queries.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
 import { gdCapitalize } from '../../rules/modifier-ledger.ts';
 import { getActionMissionsForPlayer } from '../../missions/secondary/queries.ts';
+import { MISSIONS_ACTIONS_MANAGER, missionActionStartedHook } from '../../missions/primary/actions.ts';
 import { unported } from '../unported.ts';
 import { createResult } from './phase.ts';
 import type { ShootingPhase } from './phase.ts';
 import { secondaryMissions } from './ports.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
-import { canStartAction, getAction, getStartableActions, onMissionActionStarted11e, startAction } from '../../missions/primary/actions.ts';
 
 type Dict = { [key: string]: any };
 
@@ -49,7 +51,6 @@ const isEmpty = (d: Dict): boolean => Object.keys(d).length === 0;
 const inchesToPx = (inches: number): number => inches * 40.0;
 
 const ACTIONS_OWNER = '2.10 missions (ActionsManager, session Y1)';
-const MM_11E_OWNER = '2.10 missions (MissionManager 11e mission actions, session Y1)';
 const MM_10E_DEFECT = '2.10 missions (10e mission actions; GODOT DEFECT actions-11e #1: no Godot implementation exists)';
 
 // ── injected managers ────────────────────────────────────────────────────
@@ -62,8 +63,8 @@ export interface ActionsManagerPort {
   can_start_action(ctx: EngineContext, unitId: string, board: State): { eligible: boolean; reasons: string[] };
   /** start_action(unit_id, action_id, board, player, turn) -> {success, errors, changes}. */
   start_action(ctx: EngineContext, unitId: string, actionId: string, board: State, player: number, turn: number): { success: boolean; errors: string[]; changes: Change[] };
-  /** get_action(id) -> the definition ({} when unknown); `state`: the board its mission definitions derive from. */
-  get_action(ctx: EngineContext, actionId: string, state?: State): Dict;
+  /** get_action(id) -> the definition ({} when unknown). `board`: the definitions are derived from the state (missions/primary/actions.ts). */
+  get_action(ctx: EngineContext, actionId: string, board: State): Dict;
 }
 
 export const UNPORTED_ACTIONS_MANAGER: ActionsManagerPort = Object.freeze({
@@ -73,22 +74,10 @@ export const UNPORTED_ACTIONS_MANAGER: ActionsManagerPort = Object.freeze({
   get_action: (): Dict => unported(ACTIONS_OWNER, 'ActionsManager.get_action'),
 });
 
-/**
- * The engine's ActionsManager (Y1's port, missions/primary/actions.ts) with the registry a game uses
- * (EMPTY_ACTION_REGISTRY: every definition derived from the state, hold_position when none). The
- * default port; a host or test can still inject its own through ctx.services.ActionsManager.
- */
-export const ENGINE_ACTIONS_MANAGER: ActionsManagerPort = Object.freeze({
-  get_startable_actions: (ctx: EngineContext, unitId: string, board: State, player: number, turn: number): Dict[] => getStartableActions(ctx, unitId, board, player, turn) as unknown as Dict[],
-  can_start_action: (ctx: EngineContext, unitId: string, board: State): { eligible: boolean; reasons: string[] } => canStartAction(ctx, unitId, board),
-  start_action: (ctx: EngineContext, unitId: string, actionId: string, board: State, player: number, turn: number) => startAction(ctx, unitId, actionId, board, player, turn),
-  get_action: (_ctx: EngineContext, actionId: string, state?: State): Dict => (state === undefined ? {} : (getAction(state, actionId) as Dict)),
-});
-
-/** ctx.services.ActionsManager over the unported defaults. */
+/** ctx.services.ActionsManager over the ported ActionsManager (missions/primary/actions.ts). */
 export function actionsManager(ctx: EngineContext): ActionsManagerPort {
   const s = (ctx.services as Dict).ActionsManager as Partial<ActionsManagerPort> | undefined;
-  return { ...ENGINE_ACTIONS_MANAGER, ...(s ?? {}) };
+  return { ...MISSIONS_ACTIONS_MANAGER, ...(s ?? {}) };
 }
 
 /** The MissionManager calls this file makes (live state first; writes through the phase's Tx). */
@@ -121,8 +110,7 @@ export const DEFAULT_MISSION_ACTIONS: MissionActionsPort = Object.freeze({
   is_ritual_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'the_ritual' || (currentMission(state).scoring_type ?? '') === 'ritual',
   is_terraform_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'terraform' || (currentMission(state).scoring_type ?? '') === 'terraform',
   has_on_mission_action_started_11e: (): boolean => true,
-  // MissionManager.on_mission_action_started_11e: Y1's port (missions/primary/actions.ts), writes through the phase's Tx.
-  on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void => onMissionActionStarted11e(ctx, sp.state, sp.tx, actionId, unitId, player),
+  on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void => missionActionStartedHook(ctx, sp, actionId, unitId, player),
   get_burnable_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_burnable_objectives_for_unit'),
   register_burn_action: (): boolean => unported(MM_10E_DEFECT, 'MissionManager.register_burn_action'),
   get_ritual_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_ritual_objectives_for_unit'),

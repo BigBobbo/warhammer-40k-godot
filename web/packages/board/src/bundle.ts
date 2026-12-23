@@ -66,13 +66,35 @@ export function findAction(b: BundleLike, pred: (a: Dict, entry: BundleLike['act
   return -1;
 }
 
-/** The first action (1-based) of the phase run that contains action `k`. */
+/**
+ * The phase an action ran in: exporter 2.1.0 records a phase-completing action after the next phase's entry, with that
+ * phase in `phase` and the one it ran in as `processed_in_phase` (engine replay actionPhase, R1's g28 finding).
+ */
+export function bundleActionPhase(e: { phase?: unknown; phase_completing?: unknown; processed_in_phase?: unknown } | undefined): number {
+  if (!e) return NaN;
+  return e.phase_completing === true && e.processed_in_phase !== undefined ? Number(e.processed_in_phase) : Number(e.phase);
+}
+
+/**
+ * The first action (1-based) of the RECORDED phase run that contains action `k` (by `phase`: the anchors the demo and
+ * the e2e use are defined on it; a 2.1.0 phase-completing action recorded after the next phase's entry belongs to
+ * that run — see phaseBoundary for the phase it ran in).
+ */
 export function segmentStart(b: BundleLike, k: number): number {
   if (k < 1) return -1;
   let i = k - 1;
   const ph = Number(b.actions[i].phase);
   while (i > 0 && Number(b.actions[i - 1].phase) === ph) i--;
   return i + 1;
+}
+
+/**
+ * A phase boundary between two consecutive actions: the recorded phase or the phase they ran in changes. Both count:
+ * a 2.1.0 phase-completing action (g28 #260, g03 #427) is recorded after the next phase's entry — its recorded phase
+ * starts the new phase's state, the action after it starts the new phase's play.
+ */
+export function phaseBoundary(prev: Parameters<typeof bundleActionPhase>[0], next: Parameters<typeof bundleActionPhase>[0]): boolean {
+  return Number(prev?.phase) !== Number(next?.phase) || bundleActionPhase(prev) !== bundleActionPhase(next);
 }
 
 /**

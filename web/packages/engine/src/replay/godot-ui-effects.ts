@@ -12,13 +12,17 @@
 //    refresh is deferred past the action that deployed it). Single-model
 //    units return before the stamp. Observed in the diff goldens of
 //    asym-1001 (residual writes on the step after each multi-model deploy).
+//    A unit off a transport has no token until a later full token rebuild:
+//    stamped lazily where the recording shows it (createTokenStamper,
+//    token-stamping.ts §3; replayer option uiEffectsAtHashPoint).
 //
 // Fix on the Godot side (plan §10.2 / N17): normalise loadouts at load in
 // both engines, then regenerate the bundles; this module goes away then.
 
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { nodeEngineData } from './node-data.ts';
-import { stampShootingPanel, stampTokenLoadouts } from './token-stamping.ts';
+import { createTokenStamper, stampShootingPanel, stampTokenLoadouts } from './token-stamping.ts';
+import type { TokenStamper } from './token-stamping.ts';
 import type { State } from '../core/registry.ts';
 
 /** The loadout resolver over src/data/generated (Node only): ctx.data.loadout of nodeEngineData(). */
@@ -38,4 +42,15 @@ export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = no
 /** The Select-Shooter list refresh over the Node loadout tables (stampShootingPanel, browser-safe in token-stamping.ts). */
 export function applyShootingPanelStamping(state: State): string[] {
   return stampShootingPanel(state, nodeLoadoutContext());
+}
+
+/**
+ * The token stamping of one replay, with Godot's lazy stamping of units off a
+ * transport (token-stamping.ts §3): pass `beforeAction` and `atHashPoint` as the
+ * replayer's beforeAction and uiEffectsAtHashPoint. One per replay (it tracks
+ * which units were embarked). A replay that starts from Godot's state mid-game (a segment)
+ * calls `seed(state)` on that state first; a full replay does not.
+ */
+export function nodeTokenStamper(ctx: LoadoutContext = nodeLoadoutContext()): TokenStamper {
+  return createTokenStamper(ctx);
 }

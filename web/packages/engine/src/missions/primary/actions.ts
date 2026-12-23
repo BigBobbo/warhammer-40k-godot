@@ -525,3 +525,23 @@ export function completeActions11e(ctx: EngineContext, state: State, tx: Tx, _pl
   }
   return result.completed;
 }
+
+/**
+ * The ActionsManager the Shooting phase calls (phases/shooting/actions-11e.ts
+ * ActionsManagerPort, its default; ctx.services.ActionsManager entries still
+ * override): ActionsManager.gd's static API over the derived definitions.
+ * `board` is the state the phase passes (GameState.create_snapshot() in Godot;
+ * read only). get_action takes the state too: the mission definitions are
+ * derived from it (Godot's static registry, see the header).
+ */
+export const MISSIONS_ACTIONS_MANAGER = Object.freeze({
+  get_startable_actions: (ctx: EngineContext, unitId: string, board: State, player: number, turn: number): Dict[] => getStartableActions(ctx, unitId, board, player, turn) as unknown as Dict[],
+  can_start_action: (ctx: EngineContext, unitId: string, board: State): { eligible: boolean; reasons: string[] } => canStartAction(ctx, unitId, board),
+  start_action: (ctx: EngineContext, unitId: string, actionId: string, board: State, player: number, turn: number): StartActionResult => startAction(ctx, unitId, actionId, board, player, turn),
+  get_action: (_ctx: EngineContext, actionId: string, board: State): Dict => getAction(board, actionId),
+});
+
+/** MissionManager.on_mission_action_started_11e as the Shooting phase calls it (its live state and Tx). */
+export function missionActionStartedHook(ctx: EngineContext, sp: { state: State; tx: Tx }, actionId: string, unitId: string, player: number): void {
+  onMissionActionStarted11e(ctx, sp.state, sp.tx, actionId, unitId, player);
+}

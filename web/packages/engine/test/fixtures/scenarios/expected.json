@@ -5,11 +5,6 @@
    "at": 1,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.board_style)"
   },
-  "cus11e_psy_chaff_volley": {
-   "outcome": "fail",
-   "at": 12,
-   "cause": "engine (Custodes abilities): the scenario does not opt in to ability cards, but the engine still offers cus11e_ab_purity_of_execution in unit_selected_to_shoot — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts:666 ignores ctx.settings.offersSuppressed"
-  },
   "infantry_enters_ruin_wall": {
    "outcome": "fail",
    "at": 14,
