@@ -406,11 +406,17 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
  * others "Remove <model>", their gap as the tooltip) — sending REMOVE_MODEL_FOR_COHERENCY {unit_id, model_id} with
  * no player (the host stamps the seat). The phase's own pending list (re-computed after each removal) drives it:
  * ScoringController._recheck_coherency_removal re-opens the dialog until every unit is coherent, then re-sends END_TURN
- * (board interact.ts). The seat that answers is the room's: the decision's player, the active player.
+ * (board interact.ts).
+ * Who answers: Godot networked shows each seat only its OWN entries (ScoringController._on_coherency_removal_required
+ * filters by entry.player); hot-seat Godot shows them all on the one screen. `owners` limits the rows to those players'
+ * units and `player` is the seat asked (default: the single owner, else the active player) — requestFromEvent passes
+ * the room decision's own (its player and the owners of its data.pending), so the prompt is the decision's whether the
+ * room asks the active player for every entry or each owner for its own.
  */
-export function coherencyRemovalRequest(state: State): DecisionRequest | null {
+export function coherencyRemovalRequest(state: State, player?: number, owners?: readonly number[]): DecisionRequest | null {
   const sc = (state.phase_state?.scoring ?? {}) as Dict;
-  const pending = (sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? sc._coherency_removal_pending : []) as Dict[];
+  const all = (sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? sc._coherency_removal_pending : []) as Dict[];
+  const pending = owners === undefined || owners.length === 0 ? all : all.filter((e) => owners.includes(Number(e.player ?? 0)));
   const options: PromptOption[] = [];
   for (const entry of pending) {
     const uid = String(entry.unit_id ?? '');
@@ -432,12 +438,13 @@ export function coherencyRemovalRequest(state: State): DecisionRequest | null {
     });
   }
   if (options.length === 0) return null;
-  const player = Number(state.meta?.active_player ?? 0);
+  const ownersLeft = [...new Set(pending.map((e) => Number(e.player ?? 0)))];
+  const seat = player ?? (ownersLeft.length === 1 ? ownersLeft[0] : Number(state.meta?.active_player ?? 0));
   return {
-    key: `phase:CoherencyRemovalDialog:${player}`,
+    key: `phase:CoherencyRemovalDialog:${seat}`,
     dialog: 'CoherencyRemovalDialog',
     variant: 'choose',
-    player,
+    player: seat,
     title: 'Out of Coherency — Remove Models (03.03)',
     body: 'REGAINING COHERENCY\nThese units end the turn out of unit coherency. The offending models are flashing red on the board, ringed by their 2" coherency reach. Choose a model to remove (destroyed, no on-death rules) until each unit is coherent.',
     options,
@@ -445,13 +452,20 @@ export function coherencyRemovalRequest(state: State): DecisionRequest | null {
   };
 }
 
+/** CoherencyRemovalDialog per owner of a pending unit (Godot networked: each seat decides for its own units), P1 first. */
+export function coherencyRemovalRequests(state: State): DecisionRequest[] {
+  const sc = (state.phase_state?.scoring ?? {}) as Dict;
+  const pending = (sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? sc._coherency_removal_pending : []) as Dict[];
+  const owners = [...new Set(pending.map((e) => Number(e.player ?? 0)))].sort((x, y) => x - y);
+  return owners.map((p) => coherencyRemovalRequest(state, p, [p])).filter((r): r is DecisionRequest => r !== null);
+}
+
 /** Every decision the state waits on, the open window first. */
 export function pendingRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   const w = windowRequest(state);
   // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
-  const coherency = coherencyRemovalRequest(state);
-  return [...(w ? [w] : []), ...(coherency ? [coherency] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  return [...(w ? [w] : []), ...coherencyRemovalRequests(state), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -561,6 +575,12 @@ export function confirmRequest(dialogId: string, player: number, action: Action,
 /** A decision_required event (core pipeline EngineEvent) as a request: its kind names the dialog. */
 export function requestFromEvent(ctx: EngineContext, state: State, ev: Dict, available?: AvailableFn): DecisionRequest | null {
   const kind = String(ev.kind ?? '');
+  if (kind === 'coherency_removal') {
+    // the decision's own seat and units (the room asks the active player for all, or each owner for its own)
+    const owners = [...new Set((((ev.data ?? {}) as Dict).pending ?? []).map((e: Dict) => Number(e?.player ?? 0)).filter((p: number) => p > 0))] as number[];
+    const r = coherencyRemovalRequest(state, Number(ev.player ?? 0) || undefined, owners);
+    if (r !== null) return r;
+  }
   const reqs = pendingRequests(ctx, state, available);
   const want: { [k: string]: string } = { command_reroll: 'CommandRerollDialog', ability_reroll: 'CommandRerollDialog', heroic_intervention: 'HeroicInterventionDialog', tank_shock: 'TankShockDialog', rapid_ingress: 'RapidIngressDialog', acrobatic_escape: 'AcrobaticEscapeDialog', coherency_removal: 'CoherencyRemovalDialog', marked_for_death: 'MarkedForDeathDialog', tempting_target: 'TemptingTargetDialog', stratagem_window: 'StratagemDialog' };
   const id = want[kind];

@@ -571,6 +571,8 @@ export class BoardUI {
         return false;
       }
       this.#record(action, (r.result ?? {}) as Dict);
+      // this seat's END_* raised the 03.03 choice: the turn it asked for ends once the removals restore coherency
+      if ((r.result as Dict | undefined)?.trigger_coherency_removal === true) this.#coherencyEndTurn = true;
       // the 03.03 prompt stays open while units remain incoherent (ScoringController._recheck_coherency_removal re-opens it)
       const stillIncoherent = this.state.phase_state?.scoring?._awaiting_coherency_removal === true;
       this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action) || (d.kind === 'coherency_removal' && stillIncoherent));
@@ -748,12 +750,13 @@ export class BoardUI {
     try {
       // ScoringController._recheck_coherency_removal (ScoringController.gd:949-971): after the removals, while units remain
       // incoherent the dialog stays; once the phase clears the gate, the ACTIVE player re-sends END_TURN (the turn they asked for)
+      // (the flag waits for the active seat: an owner's removals made from the other seat, hot-seat or online)
       if (this.#coherencyEndTurn) {
         if (s.phase !== F.Phase.SCORING) this.#coherencyEndTurn = false;
-        else if (this.state.phase_state?.scoring?._awaiting_coherency_removal !== true) {
+        else if (this.state.phase_state?.scoring?._awaiting_coherency_removal !== true && (!s.seat || s.seat === Number(this.state.meta?.active_player ?? 0))) {
           this.#coherencyEndTurn = false;
           const end = { type: 'END_TURN' };
-          if ((!s.seat || s.seat === Number(this.state.meta?.active_player ?? 0)) && s.validate(end).valid) {
+          if (s.validate(end).valid) {
             const r = s.dispatch(end);
             if (r.success) {
               this.#record(end, (r.result ?? {}) as Dict);

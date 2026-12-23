@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
-import { coherencyRemovalRequest } from '@w40k/ui-kit';
+import { coherencyRemovalRequest, coherencyRemovalRequests, requestFromEvent } from '@w40k/ui-kit';
 import * as F from '../src/flows.ts';
 import type { Dict } from '../src/flows.ts';
 import { liveSessionFromRecipe } from '../src/setup.ts';
@@ -53,18 +53,36 @@ test('03.03 end-of-turn coherency removal: the prompt lists the pending offender
   assert.ok(req);
   assert.equal(req.dialog, 'CoherencyRemovalDialog');
   assert.equal(req.title, 'Out of Coherency — Remove Models (03.03)');
-  assert.equal(req.player, Number(s.state.meta.active_player));
+  const ownerSet = [...new Set(pending.map((e) => Number(e.player)))];
+  assert.equal(req.player, ownerSet.length === 1 ? ownerSet[0] : Number(s.state.meta.active_player), 'state only: the single owner asked, else the active player');
   assert.equal(req.grouped, true);
   assert.deepEqual(req.options.map((o) => `${(o.action as Dict).unit_id}/${(o.action as Dict).model_id}`), offenders);
   assert.equal(req.options[0].label, `Remove ${first.offenders[0]} — ${gap.toFixed(1)}" from nearest`);
   assert.equal(new Set(req.options.map((o) => o.group)).size, pending.length, 'one row per pending unit (Boyz Alpha / Beta / Gamma apart)');
 
+  // whose prompt: the room's decision decides — today the active player for every entry; with the per-owner split
+  // (Godot networked: ScoringController filters by entry.player) each owner for its own units
+  const owners = [...new Set(pending.map((e) => Number(e.player)))].sort();
+  assert.deepEqual(coherencyRemovalRequests(s.state as never).map((r) => r.player), owners, 'one request per owner (state only)');
+  const active = Number(s.state.meta.active_player);
+  const asActive = requestFromEvent(s.ctx as never, s.state as never, { type: 'decision_required', kind: 'coherency_removal', player: active, data: { pending } })!;
+  assert.equal(asActive.player, active, "the active player's decision: the active player's prompt, every entry");
+  assert.equal(asActive.options.length, offenders.length);
+  for (const o of owners) {
+    const mine = pending.filter((e) => Number(e.player) === o);
+    const ownerDecision = { kind: 'coherency_removal', player: o, actingPlayer: o, data: { pending: mine } };
+    const r = requestFromEvent(s.ctx as never, s.state as never, { type: 'decision_required', ...ownerDecision })!;
+    assert.equal(r.player, o, `P${o}'s own decision: P${o}'s prompt`);
+    assert.deepEqual(r.options.map((x) => `${(x.action as Dict).unit_id}/${(x.action as Dict).model_id}`), mine.flatMap((e) => (e.offenders as string[]).map((m) => `${e.unit_id}/${m}`)));
+    assert.deepEqual(F.decisionAnswers((a) => s.validate(a), [], ownerDecision, s.state).map((a) => String(a.unit_id)).filter((u, i, arr) => arr.indexOf(u) === i), mine.map((e) => String(e.unit_id)), `P${o}'s answers: its own units only`);
+  }
+
   // END_TURN is refused until every unit is coherent; each removal re-computes the choice
   assert.equal(s.validate({ type: 'END_TURN' }).valid, false, 'END_TURN waits for the 03.03 removals');
   let removed = 0;
   for (let i = 0; i < 200 && sc()._awaiting_coherency_removal === true; i++) {
-    const a = F.coherencyRemovalAnswers(s.state, d)[0];
-    const { description: _d, ...clean } = a;
+    const a: Dict = F.coherencyRemovalAnswers(s.state, d)[0];
+    const { description: _d, ...clean }: Dict = a;
     assert.ok(s.dispatch(clean).success, `remove ${a.unit_id}/${a.model_id}`);
     removed++;
     const now = F.coherencyRemovalAnswers(s.state, d);

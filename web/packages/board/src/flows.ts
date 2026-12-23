@@ -1158,7 +1158,9 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
 export function coherencyRemovalAnswers(state: Dict, d?: Decision): Dict[] {
   const sc = (state?.phase_state?.scoring ?? {}) as Dict;
   const live = sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? (sc._coherency_removal_pending as Dict[]) : null;
-  const pending = live ?? (state?.phase_state?.scoring ? [] : ((d?.data?.pending ?? []) as Dict[]));
+  // the decision's units only: the room asks the active player for every entry, or each owner for its own (Godot networked)
+  const owners = new Set(((d?.data?.pending ?? []) as Dict[]).map((e) => Number(e?.player ?? 0)).filter((p) => p > 0));
+  const pending = (live ?? (state?.phase_state?.scoring ? [] : ((d?.data?.pending ?? []) as Dict[]))).filter((e) => owners.size === 0 || owners.has(Number(e.player ?? 0)));
   const out: Dict[] = [];
   for (const entry of pending) {
     const uid = String(entry.unit_id ?? '');
