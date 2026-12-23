@@ -21,7 +21,7 @@ export const TURN_EXEMPT_ACTIONS: ReadonlySet<string> = new Set([
   'DECLARE_LEADER_ATTACHMENT', 'DECLARE_TRANSPORT_EMBARKATION', 'DECLARE_RESERVES',
   'UNDECLARE_LEADER_ATTACHMENT', 'UNDECLARE_TRANSPORT_EMBARKATION', 'UNDECLARE_RESERVES',
   'SW11E_SPLIT_UNIT', 'CONFIRM_FORMATIONS', 'END_FORMATIONS',
-  'SELECT_FIGHTER', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS',
+  'SELECT_FIGHTER', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'BATCH_FIGHT_ACTIONS',
   'ROLL_DICE', 'CONSOLIDATE', 'END_CONSOLIDATION', 'END_PILE_IN', 'SKIP_UNIT', 'HEROIC_INTERVENTION',
   'USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION', 'HEROIC_INTERVENTION_CHARGE_ROLL',
   'APPLY_HEROIC_INTERVENTION_MOVE', 'ABORT_HEROIC_INTERVENTION_MOVE', 'END_FIGHT',
@@ -45,7 +45,9 @@ export const FIGHT_STAGED_ACTIONS: ReadonlySet<string> = new Set(['CONTINUE_TO_W
 /** Fight steps of one fighter's activation: only its owner sends them (checked in FIGHT, before the turn rule). */
 /** ... and those naming a unit (unit_id / actor_unit_id): only that unit's owner sends them. */
 export const UNIT_OWNED_FIGHT_ACTIONS: ReadonlySet<string> = new Set(['ASSIGN_ATTACKS', 'SELECT_FIGHTER', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'CONSOLIDATE', 'SKIP_UNIT']);
-export const FIGHTER_OWNED_ACTIONS: ReadonlySet<string> = new Set(['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', ...FIGHT_STAGED_ACTIONS, ...UNIT_OWNED_FIGHT_ACTIONS]);
+// BATCH_FIGHT_ACTIONS: the AttackAssignmentDialog's confirm (FightController sends ASSIGN_ATTACKS × n,
+// CONFIRM_AND_RESOLVE_ATTACKS, ROLL_DICE as one batch): the active fighter's owner's, as its sub-actions are.
+export const FIGHTER_OWNED_ACTIONS: ReadonlySet<string> = new Set(['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'BATCH_FIGHT_ACTIONS', ...FIGHT_STAGED_ACTIONS, ...UNIT_OWNED_FIGHT_ACTIONS]);
 
 function unitOwner(state: State, unitId: string): number {
   return unitId === '' ? -1 : Math.trunc(Number((state.units as Dict | undefined)?.[unitId]?.owner ?? -1));

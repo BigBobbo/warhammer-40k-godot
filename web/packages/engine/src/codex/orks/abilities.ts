@@ -10,6 +10,7 @@
 // a copy (common.inPlaceDiffs) and returns the net writes.
 
 import { cloneValue } from '../../core/diff.ts';
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { unported } from '../../phases/unported.ts';
 import {
@@ -23,6 +24,7 @@ import {
   isAlive,
   isEmbarked,
   isOnBattlefield,
+  unitName,
   isRiledUp,
   turnKey,
   phaseKey,
@@ -364,7 +366,7 @@ const END_OF_TURN = [F_FOUND_EM, F_NO_OVERWATCH, F_BUSTED, F_BEASTSCENT];
  * Command phase), in place on `work`. The heal applies through GameState
  * mid-transition in Godot; here it is part of the transition's diffs.
  */
-function onCommandPhaseExitInPlace(work: Dict, player: number): void {
+function onCommandPhaseExitInPlace(work: Dict, player: number, env?: HookEnv): void {
   for (const uid of Object.keys(units(work))) {
     const u = unit(work, uid);
     if (gint(u.owner, 0) !== player || !has(work, u, 'crude_surgery') || !isOnBattlefield(u)) continue;
@@ -374,6 +376,7 @@ function onCommandPhaseExitInPlace(work: Dict, player: number): void {
       applyInPlace(work, hd.diffs);
       applyInPlace(work, [useDiff(work, uid, 'crude_surgery')]);
     }
+    if (env) gameLog(env.ctx, player, `Crude Surgery: ${unitName(work, uid)} heals ${hd.healed + hd.revived} wound(s)`); // _event_log (GameEventLog)
   }
 }
 
@@ -460,7 +463,7 @@ export function onPhaseTransitionInPlace(work: Dict, oldPhase: number, newPhase:
   const all = units(work);
   const active = activePlayer(work);
   const tk = turnKey(work);
-  if (oldPhase === PH.COMMAND && newPhase !== PH.COMMAND) onCommandPhaseExitInPlace(work, active);
+  if (oldPhase === PH.COMMAND && newPhase !== PH.COMMAND) onCommandPhaseExitInPlace(work, active, env);
   for (const uid of Object.keys(all)) {
     const u = dictOr(all[uid]);
     const flags = dictOr(u.flags);

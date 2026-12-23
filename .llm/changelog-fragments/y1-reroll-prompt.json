@@ -1,0 +1,8 @@
+{
+  "summary": "Web game: the Command Re-roll prompt appears again (and after a reload)",
+  "changes": [
+    "Fixed: after an Advance (or another roll you may re-roll), the web game never showed the Command Re-roll prompt, so the game could not go on. The prompt now shows the roll (\"Advance roll: 5 (M 6\" + 5\" = 11\" total)\") with Use Command Re-roll / Keep the roll",
+    "The prompt also comes back when you reload the page or resume the game before answering it",
+    "A free re-roll from an ability (Waaagh!) is labelled \"<ability> — Free Re-roll\""
+  ]
+}
