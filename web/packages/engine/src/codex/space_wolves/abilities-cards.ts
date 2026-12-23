@@ -12,6 +12,7 @@
 // RulesEngine.make_rng() per call (ctx.seeds.make()); _mortal_wounds one for
 // its first component, lazily.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { getAllWindowOffers } from '../../stratagems/offers.ts';
@@ -491,7 +492,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   const logText = gstr(res.log ?? '');
   if (logText !== '') {
     logInfo(env, `SWAbilities11e: ${logText}`);
-    logInfo(env, logText);
+    gameLog(env.ctx, player, logText, logText); // _event_log: the logger line as before
   }
   const out: Dict = { success: true, diffs, stratagem_name: display(slug), cp_cost: 0 };
   let followup = dictOr(res.followup);

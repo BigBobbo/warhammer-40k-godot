@@ -13,8 +13,9 @@
 // (on_phase_transition, record_cp_discount) mutate a working copy / return
 // diffs; the call sites apply them. GameConstants.edition is 11 in the JS
 // engine, so the _edition_11() guards are gone. Godot's debug prints are
-// logger lines (Common.log_info / game_log -> ctx.logger.info).
+// logger lines (Common.log_info -> ctx.logger.info; game_log -> core gameLog).
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { WS, abilityName, foldSm } from '../../data/army/godot.ts';
 import { stripEdges } from '../../data/godot-string.ts';
@@ -724,7 +725,7 @@ export function recordCpDiscount(env: HookEnv, player: number, targetUnitId: str
   const diffs = [armyUseDiff(env.state, player, 'ancient_tactician')];
   const msg = `Ancient Tactician: ${stratName} on ${unitName(env.state, targetUnitId)} is -1 CP (once per turn)`;
   logInfo(env, 'SWAbilities11e: ' + msg);
-  logInfo(env, msg);
+  gameLog(env.ctx, player, msg, msg); // _event_log: the logger line as before
   return diffs;
 }
 

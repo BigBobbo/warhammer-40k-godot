@@ -15,7 +15,7 @@
 //     (one RNG per Godot make_rng call);
 //   * GameConstants.edition is always 11 (the `_edition_11()` guards are gone);
 //   * NetworkManager is not part of the engine (never networked here);
-//   * GameEventLog lines (UI) and prints become env.ctx.logger calls.
+//   * prints become env.ctx.logger calls; GameEventLog lines are core gameLog.
 //
 // GODOT DEFECTs copied (.llm/godot-defects-copied.md, section Z5-C):
 //   Z5-C1 _aquilon_project writes the attacker's flags (and the LIVE unit's)
@@ -25,6 +25,7 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { gameLog } from '../../core/game-log.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
@@ -385,9 +386,9 @@ function log(env: HookEnv, msg: string): void {
   env.ctx.logger.info(`SMAbilitiesC: ${msg}`);
 }
 
-/** SMAbilitiesC._event_log: GameEventLog.add_player_entry (UI, Phase 5): kept as a logger line. */
+/** SMAbilitiesC._event_log: GameEventLog.add_player_entry (core gameLog: the logger line + a game_log event). */
 function eventLog(env: HookEnv, player: number, text: string): void {
-  env.ctx.logger.info(`[GameEventLog P${player}] ${text}`);
+  gameLog(env.ctx, player, text);
 }
 
 /** RulesEngine.make_rng() (the shared test-seed counter). */

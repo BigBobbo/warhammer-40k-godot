@@ -21,8 +21,9 @@
 //   - Dice: SWCommon.roll_dice (one RulesEngine.make_rng() per call) is
 //     codexRollDice(ctx.seeds.make(), n, sides).
 //   - Godot prints / DebugLogger become ctx.logger calls; GameEventLog lines
-//     (player-facing) are UI (Phase 5) and are logged instead.
+//     (player-facing) are core gameLog (logger line + game_log event).
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { baseExtentPx, makeShape } from '../../geometry/bases.ts';
@@ -400,9 +401,9 @@ export function log(env: HookEnv | null | undefined, msg: string): void {
   env?.ctx.logger.info(`SMAbilitiesA: ${msg}`);
 }
 
-/** SMAbilitiesA._event_log (:397): GameEventLog.add_player_entry (UI, Phase 5): logged here. */
+/** SMAbilitiesA._event_log (:397): GameEventLog.add_player_entry (core gameLog: the logger line + a game_log event). */
 export function eventLog(env: HookEnv | null | undefined, player: number, text: string): void {
-  env?.ctx.logger.info(`[GameEventLog P${player}] ${text}`);
+  if (env) gameLog(env.ctx, player, text);
 }
 
 /** SMAbilitiesA._live (:404): a phase-stamped flag value is live in the current phase. */

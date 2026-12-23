@@ -14,7 +14,7 @@
 // (env.state is the live state). Godot's in-place writes are returned as
 // diffs. GameConstants.edition is always 11 (plan §10.1): `_edition_11()`
 // guards are gone. Godot's prints / DebugLogger lines are logger calls;
-// Common.game_log (the player Game Log, UI) is Phase 5.
+// Common.game_log (the player Game Log) is core gameLog (logger line + game_log event).
 
 import type { Change } from '../../core/diff.ts';
 import type { Tx } from '../../core/tx.ts';

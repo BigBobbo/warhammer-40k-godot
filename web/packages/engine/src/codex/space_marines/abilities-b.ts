@@ -16,6 +16,7 @@ import { secureObjective } from '../../missions/secured.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
+import { gameLog } from '../../core/game-log.ts';
 import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, unitNumberMemo, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
@@ -417,7 +418,7 @@ export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
       const d = secureObjective(work, oid, player, '');
       applyChanges(work, d);
       out.push(...d);
-      // GameEventLog: "Raise the Banner: <unit> secures objective <label>" (UI, Phase 5)
+      gameLog(env.ctx, player, `Raise the Banner: ${unitName(work, uid)} secures objective ${objectiveLabel(work, oid)}`);
       log(env, `Raise the Banner — ${uid} secured ${oid} for P${player} (${unitName(work, uid)} secures objective ${objectiveLabel(work, oid)})`);
     }
   }
@@ -607,7 +608,7 @@ function checkHomerRemovalInPlace(env: HookEnv, work: Dict): void {
       }
       if (hit) {
         delete u.flags[F_HOMER];
-        // GameEventLog: "Teleport Homer: <unit>'s token was removed — <enemy> is within 1\" of it" (UI, Phase 5)
+        gameLog(env.ctx, owner, `Teleport Homer: ${unitName(work, uid)}'s token was removed — ${unitName(work, eid)} is within 1" of it`);
         log(env, `Teleport Homer token of ${uid} removed (enemy ${eid} within 1")`);
         break;
       }
@@ -653,7 +654,7 @@ export function onRapidIngressSetup(env: HookEnv, unitId: string, positions: unk
   const cp = playerCp(env.state, owner);
   const diffs: Change[] = [...markBattleUseDiffs(env, unitId, 'teleport_homer')];
   diffs.push({ op: 'remove', path: `units.${unitId}.flags.${F_HOMER}` } as Change, { op: 'set', path: `players.${owner}.cp`, value: cp + 1 } as Change);
-  // GameEventLog: "Teleport Homer: <unit> arrives within 3\" of its token — RAPID INGRESS is -1 CP ..." (UI, Phase 5)
+  gameLog(env.ctx, owner, `Teleport Homer: ${unitName(env.state, unitId)} arrives within 3" of its token — RAPID INGRESS is -1 CP (1 CP refunded); the token is removed`);
   log(env, `Teleport Homer used by ${unitId} (Rapid Ingress -1 CP refunded)`);
   return diffs;
 }

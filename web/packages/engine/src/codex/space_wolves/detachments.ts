@@ -19,9 +19,10 @@
 // diffs; the call sites apply them (stratagems/use.ts, CommandPhase entry's
 // concatApplied, codexResult's mid_action apply). GameConstants.edition is 11
 // in the JS engine, so the enabled() guards are gone. Godot's debug prints are
-// logger calls; Common.game_log / ToastManager lines (UI) are the same logger
-// line (Phase 5 owns the player Game Log).
+// logger calls; ToastManager lines (UI) are the same logger
+// line; Common.game_log is core gameLog (the logger line as before + a game_log event).
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { enhKey, enhancementNames } from '../../data/army/godot.ts';
 import { ENHANCEMENTS } from '../../data/army/listbuild/sw-enhancements.ts';
@@ -217,7 +218,8 @@ export function recordCpDiscount(env: HookEnv, disc: Dict): Change[] {
   const hid = gstr(disc.head_id);
   const diffs: Change[] = [{ op: 'set', path: `units.${hid}.flags.${F_COUNTERCHARGE_ROUND}`, value: battleRound(state) } as Change];
   logDet(env, `Countercharge: HEROIC INTERVENTION on ${unitName(state, hid)} is -1CP (once this battle round)`);
-  logDet(env, `Countercharge (The Great Wolf Watches): Heroic Intervention on ${groupLabel(state, hid)} costs 1CP less`);
+  const glText = `Countercharge (The Great Wolf Watches): Heroic Intervention on ${groupLabel(state, hid)} costs 1CP less`;
+  gameLog(env.ctx, gint(unit(state, hid).owner, 0), glText, `[SWDetachments11e] ${glText}`); // Common.game_log: the logger line as before
   return diffs;
 }
 
@@ -249,7 +251,8 @@ export function recordStratagemOverride(env: HookEnv, ov: Dict): Change[] {
   const value = own(ov, 'value') ? ov.value : battleRound(state);
   const diffs: Change[] = [{ op: 'set', path: `units.${bid}.flags.${gstr(ov.flag)}`, value } as Change];
   logEnh(env, `${gstr(ov.source)}: stratagem use at -1CP that does not prevent other uses this phase`);
-  logEnh(env, `Grimnar's Mark (${unitName(state, bid)}): stratagem -1CP, regardless of other uses this phase`);
+  const glText = `Grimnar's Mark (${unitName(state, bid)}): stratagem -1CP, regardless of other uses this phase`;
+  gameLog(env.ctx, gint(unit(state, bid).owner, 0), glText, `[SWEnhancements11e] ${glText}`); // Common.game_log: the logger line as before
   return diffs;
 }
 
@@ -509,6 +512,7 @@ function useHowlmaw(env: HookEnv, player: number, bearerId: string, ctx: Dict): 
     }
   });
   logEnh(env, line);
+  gameLog(env.ctx, player, line);
   return { success: true, diffs, stratagem_name: 'Howlmaw', message: line, passed };
 }
 

@@ -8,6 +8,7 @@
 // computes its re-offer on a working copy with them applied (as Godot read the
 // applied state).
 
+import { gameLog } from '../../core/game-log.ts';
 import { applyChanges, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
@@ -470,7 +471,10 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   if (diffs.length > 0) applyChanges(work, diffs);
   const we: HookEnv = { ctx: env.ctx, state: work };
   const logText = gstr(res.log ?? '');
-  if (logText !== '') log(env, logText); // + GameEventLog (UI, Phase 5)
+  if (logText !== '') {
+    log(env, logText);
+    gameLog(env.ctx, player, logText);
+  }
   const out: Dict = { success: true, diffs, stratagem_name: display(slug), cp_cost: 0 };
   let followup: Dict = dictOr(res.followup);
   if (Object.keys(followup).length === 0 && (REOFFER_WINDOWS.includes(windowId) || REOFFER_IF_ABILITY_LEFT.includes(windowId))) {
