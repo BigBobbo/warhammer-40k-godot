@@ -58,10 +58,15 @@ function segments(src: ReplaySource, assistUnportedEntry: boolean): SegmentRepor
   return [...replayPhaseSegments(src, SEGMENT_PHASE_ORDER, { beforeAction, assistUnportedEntry }).values()].flat();
 }
 
-/** Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference. */
+/**
+ * Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference. Was
+ * SCORING#2-#6 in both modes until Y3 f58beeef (Z3's rebuild-by-completion in
+ * rebuildLeavingPhaseState): the 2.0.0 SCORING entries now rebuild the FIGHT members by completing
+ * CHARGE from Godot's state before FIGHT's entry, and get 2.1.0's per-segment results.
+ */
 const EXPECTED_2_1_BETTER: { [mode: string]: string[] } = {
-  plain: ['SCORING#2', 'SCORING#3', 'SCORING#4', 'SCORING#5', 'SCORING#6'],
-  assisted: ['SCORING#2', 'SCORING#3', 'SCORING#4', 'SCORING#5', 'SCORING#6'],
+  plain: [],
+  assisted: [],
 };
 
 for (const assist of [false, true]) {
@@ -84,10 +89,9 @@ for (const assist of [false, true]) {
       better.push(`${nr.phaseName}#${nr.segment}`);
     });
     t.diagnostic(`segments where the 2.0.0 inference was wrong and 2.1.0 gets further: ${better.join(', ') || 'none'}`);
-    // Exact, named: the segments where the two exporters' replays differ. Today each SCORING
-    // segment from #2 on is entered by completing FIGHT with Godot's CONSOLIDATE: 2.0.0 infers
-    // END_FIGHT there and stops on it in FIGHT; 2.1.0 dispatches the recorded CONSOLIDATE and
-    // enters SCORING. When a phase port changes which segments differ, update this list (and say
+    // Exact, named: the segments where the two exporters' replays differ (none since f58beeef; before,
+    // each SCORING segment from #2 on: 2.0.0 inferred END_FIGHT where Godot's CONSOLIDATE completed FIGHT
+    // and stopped on it). When a phase port changes which segments differ, update this list (and say
     // why in the commit): a segment that newly differs must still pass the two checks above.
     assert.deepEqual(better, EXPECTED_2_1_BETTER[assist ? 'assisted' : 'plain'], 'segments where 2.1.0 differs from 2.0.0 (both modes pinned)');
   });
