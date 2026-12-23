@@ -25,6 +25,7 @@ export function isUnitDestroyed(unit: { models?: Array<{ alive?: unknown }> } | 
 export function forceCount(state: State): ForceCount {
   const out: ForceCount = { units: [0, 0], models: [0, 0], points: [0, 0], alive: [] };
   const units = (state.units ?? {}) as Record<string, { owner?: unknown; models?: Array<{ alive?: unknown }>; meta?: { points?: unknown } }>;
+  // GODOT DEFECT SIM-1 (.llm/godot-defects-copied.md), worked around here, metrics only.
   // A unit split by UNLEASH THE LIONS (Custodes, as Godot: every one-model unit "<id>_L<n>" is a copy
   // of the source, meta.points included, flagged with the source's id) still is the one unit it was:
   // its points are shared equally by the source and its split units, and it counts as one unit,

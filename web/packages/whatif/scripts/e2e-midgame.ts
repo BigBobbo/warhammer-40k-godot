@@ -160,7 +160,15 @@ try {
   await page.locator('#whatif-n').press('Tab');
   await page.locator('#whatif-seed').fill(SEED);
   await page.locator('#whatif-seed').press('Tab');
-  if (HORIZON !== null) await page.locator('#whatif-horizon').selectOption(HORIZON);
+  if (HORIZON !== null) {
+    // The page offers the rounds from the start's round on (an R2 start: Round 2 … full game).
+    const offered = await page.evaluate<Array<{ v: string; t: string }>>(`[...document.querySelectorAll('#whatif-horizon option')].map((o) => ({ v: o.value, t: o.textContent }))`);
+    if (!offered.some((o) => o.v === HORIZON)) {
+      check(false, `--horizon ${HARG} is not offered from ${POINT}; the choices are ${JSON.stringify(offered.map((o) => (o.v === '' ? 'full' : o.v)))}`);
+      throw new Error('horizon not offered');
+    }
+    await page.locator('#whatif-horizon').selectOption(HORIZON);
+  }
   const horizonUsed = await page.locator('#whatif-horizon').inputValue();
   const horizonLabel = await page.evaluate<string>(`document.querySelector('#whatif-horizon').selectedOptions[0].textContent`);
 
