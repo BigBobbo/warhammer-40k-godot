@@ -97,13 +97,21 @@ export function baseShape(b: BaseView, attrs: string): string {
  * (_draw_selection_ring: alpha 0.6..1.0); the others are steady. Scoped to this board's root.
  */
 export const BOARD_STATE_CSS = [
+  // order matters (equal specificity, the later rule wins): the web aids first, the selection last
+  // web-only aids (no Godot token equivalent): the units that can act now; a stratagem window's eligible units /
+  // objectives; units a host asked to highlight
   '.w40k-board g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }',
-  '.w40k-board g.unit.selected .model > :first-child { stroke: #ffd400; stroke-width: 6; animation: w40k-sel-pulse 1.6s ease-in-out infinite; }',
-  '.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }',
   '.w40k-board g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }',
   '.w40k-board circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }',
-  '.w40k-board g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }',
-  '.w40k-board g.unit.chosen .model > :first-child { stroke: #ff2d2d; stroke-width: 8; stroke-dasharray: none; }',
+  '.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }',
+  // eligible targets (shooting / charge / melee): HIGHLIGHT_COLOR_ELIGIBLE = Color.GREEN (ShootingController.gd:229,
+  // ChargeController.gd:149, FightController.gd:177; the ring drawn at alpha 0.6, ShootingController.gd:1845-1846)
+  '.w40k-board g.unit.target .model > :first-child { stroke: rgb(0,255,0); stroke-opacity: 0.85; stroke-width: 6; }',
+  // the picked target: HIGHLIGHT_COLOR_SELECTED = Color.YELLOW (ShootingController.gd:231, ChargeController.gd:150, FightController.gd:179)
+  '.w40k-board g.unit.chosen .model > :first-child { stroke: rgb(255,255,0); stroke-opacity: 1; stroke-width: 8; }',
+  // TokenVisual._draw_selection_ring (TokenVisual.gd:1560-1573): the owner's border colour lightened 0.3 (per unit:
+  // --w40k-sel, view.ts selectionColor), alpha pulsing 0.6..1.0 at sin(t * 4) (a 1.57 s period)
+  '.w40k-board g.unit.selected .model > :first-child { stroke: var(--w40k-sel, rgb(255,212,0)); stroke-width: 6; animation: w40k-sel-pulse 1.57s ease-in-out infinite; }',
   '.w40k-board g.unit { cursor: pointer; }',
   '@keyframes w40k-sel-pulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.6; } }',
 ].join('\n');
@@ -200,7 +208,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {
-    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
+    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}" style="--w40k-sel:${u.selectColor}">`);
     for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied, u.battleShocked));
     out.push('</g>');
   }

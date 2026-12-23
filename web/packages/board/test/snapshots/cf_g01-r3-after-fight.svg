@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 2400" class="w40k-board" data-round="3" data-phase="10" data-active-player="1">
 <style>.w40k-board g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
-.w40k-board g.unit.selected .model > :first-child { stroke: #ffd400; stroke-width: 6; animation: w40k-sel-pulse 1.6s ease-in-out infinite; }
-.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }
 .w40k-board g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }
 .w40k-board circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }
-.w40k-board g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }
-.w40k-board g.unit.chosen .model > :first-child { stroke: #ff2d2d; stroke-width: 8; stroke-dasharray: none; }
+.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }
+.w40k-board g.unit.target .model > :first-child { stroke: rgb(0,255,0); stroke-opacity: 0.85; stroke-width: 6; }
+.w40k-board g.unit.chosen .model > :first-child { stroke: rgb(255,255,0); stroke-opacity: 1; stroke-width: 8; }
+.w40k-board g.unit.selected .model > :first-child { stroke: var(--w40k-sel, rgb(255,212,0)); stroke-width: 6; animation: w40k-sel-pulse 1.57s ease-in-out infinite; }
 .w40k-board g.unit { cursor: pointer; }
 @keyframes w40k-sel-pulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.6; } }</style>
 <rect class="battlefield" x="0" y="0" width="1760" height="2400" fill="#c9c2a6"/>
@@ -90,58 +90,58 @@
 <circle class="objective" data-objective="obj_center" data-controller="1" cx="880" cy="1200" r="31.5" fill="#3d7bd9" stroke="#2b2b2b" stroke-width="3"/>
 </g>
 <g class="units">
-<g class="unit" data-unit="U_ALLARUS_CUSTODIANS_A" data-owner="1">
+<g class="unit" data-unit="U_ALLARUS_CUSTODIANS_A" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m1" transform="translate(698.07 660.1)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m2" transform="translate(833.23 695.22)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m3" transform="translate(908.91 721.68)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m4" transform="translate(1014.2 752.35)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m5" transform="translate(1087.2 752.35)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_BLADE_CHAMPION_A" data-owner="1">
+<g class="unit" data-unit="U_BLADE_CHAMPION_A" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_BLADE_CHAMPION_A" data-model="m1" transform="translate(327.42 430)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_BLADE_CHAMPION_B" data-owner="1">
+<g class="unit" data-unit="U_BLADE_CHAMPION_B" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_BLADE_CHAMPION_B" data-model="m1" transform="translate(1111.39 625.41)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_BLADE_CHAMPION_C" data-owner="1">
+<g class="unit" data-unit="U_BLADE_CHAMPION_C" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_BLADE_CHAMPION_C" data-model="m1" transform="translate(1234.19 453.44)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_CUSTODIAN_GUARD_A" data-owner="1">
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_A" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m1" transform="translate(519.86 1289.67)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m2" transform="translate(494.38 1449.91)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m3" transform="translate(610.24 1544.35)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m4" transform="translate(497.8 1354.32)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m5" transform="translate(576.21 1483.7)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_CUSTODIAN_GUARD_C" data-owner="1">
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_C" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m1" transform="translate(912.53 1340.86)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m4" transform="translate(849.13 1367.3)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_CUSTODIAN_GUARD_D" data-owner="1">
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_D" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m1" transform="translate(549.25 1403.99)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m2" transform="translate(701.8 1404.93)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m3" transform="translate(573.9 1339.94)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m4" transform="translate(636.74 1384.57)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m5" transform="translate(706.43 1470.15)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_CUSTODIAN_GUARD_E" data-owner="1">
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_E" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m1" transform="translate(1261.36 1072.16)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m2" transform="translate(1303.54 992.12)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m3" transform="translate(1337.61 1105.33)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m4" transform="translate(1404.64 1098.19)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m5" transform="translate(1361.62 1043.8)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_CUSTODIAN_GUARD_F" data-owner="1">
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_F" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m1" transform="translate(266.47 660.81)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m2" transform="translate(217.92 602.79)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m3" transform="translate(324.97 611.72)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m4" transform="translate(397.96 682.71)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m5" transform="translate(470.96 682.71)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_DEFFKILLA_WARTRIKE_A" data-owner="2">
+<g class="unit" data-unit="U_DEFFKILLA_WARTRIKE_A" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_DEFFKILLA_WARTRIKE_A" data-model="m1" transform="translate(617.39 2015.15)"><ellipse rx="74.8" ry="118.11" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="74.8" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_DEFFKOPTAS_A" data-owner="2">
+<g class="unit" data-unit="U_DEFFKOPTAS_A" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m1" transform="translate(1396.92 2098.25)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m2" transform="translate(1525.03 2098.25)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m3" transform="translate(1653.14 2098.25)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
@@ -149,14 +149,14 @@
 <g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m5" transform="translate(1594.57 1996.88)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m6" transform="translate(1396.92 2226.36)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_DEFFKOPTAS_B" data-owner="2">
+<g class="unit" data-unit="U_DEFFKOPTAS_B" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_DEFFKOPTAS_B" data-model="m1" transform="translate(94.06 1725.94)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_B" data-model="m2" transform="translate(237.42 1725.94)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_B" data-model="m3" transform="translate(333.37 1725.94)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_B" data-model="m4" transform="translate(419.49 1827.32)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_DEFFKOPTAS_B" data-model="m6" transform="translate(94.06 1854.06)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_GRETCHIN_B" data-owner="2">
+<g class="unit" data-unit="U_GRETCHIN_B" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_GRETCHIN_B" data-model="m1" transform="translate(1032.81 1553.89)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_GRETCHIN_B" data-model="m2" transform="translate(1093.2 1612.28)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_GRETCHIN_B" data-model="m3" transform="translate(1194.89 1595.18)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
@@ -169,33 +169,33 @@
 <g class="model" data-unit="U_GRETCHIN_B" data-model="m10" transform="translate(1332.78 1614.28)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_GRETCHIN_B" data-model="m11" transform="translate(1007.72 1676.94)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_PROSECUTORS_A" data-owner="1">
+<g class="unit" data-unit="U_PROSECUTORS_A" data-owner="1" style="--w40k-sel:rgb(228,201,112)">
 <g class="model" data-unit="U_PROSECUTORS_A" data-model="m1" transform="translate(724.74 733.62)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_PROSECUTORS_A" data-model="m2" transform="translate(785.14 733.62)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_PROSECUTORS_A" data-model="m3" transform="translate(890.22 783.12)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 <g class="model" data-unit="U_PROSECUTORS_A" data-model="m4" transform="translate(950.62 783.12)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_STOMPA_A" data-owner="2">
+<g class="unit" data-unit="U_STOMPA_A" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_STOMPA_A" data-model="m1" transform="translate(931.46 2234.03)"><circle r="141.73" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_STORMBOYZ_D" data-owner="2">
+<g class="unit" data-unit="U_STORMBOYZ_D" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_STORMBOYZ_D" data-model="m1" transform="translate(1071.4 1491.02)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_STORMBOYZ_D" data-model="m2" transform="translate(1097.69 1546.03)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_STORMBOYZ_D" data-model="m3" transform="translate(1185.97 1505.82)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_STORMBOYZ_D" data-model="m4" transform="translate(1130.02 1642.99)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_STORMBOYZ_D" data-model="m5" transform="translate(1243.52 1667.51)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_WARBIKERS_A" data-owner="2">
+<g class="unit" data-unit="U_WARBIKERS_A" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_WARBIKERS_A" data-model="m1" transform="translate(1555.77 2257.74)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_WARBIKERS_A" data-model="m2" transform="translate(1481.13 2327.32)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_WARBIKERS_A" data-model="m3" transform="translate(1687.32 2319.89)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_WARBIKERS_B" data-owner="2">
+<g class="unit" data-unit="U_WARBIKERS_B" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model" data-unit="U_WARBIKERS_B" data-model="m1" transform="translate(1498.45 1754.26)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_WARBIKERS_B" data-model="m2" transform="translate(1579.76 1557.49)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 <g class="model" data-unit="U_WARBIKERS_B" data-model="m3" transform="translate(1493.39 1630.28)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
 </g>
-<g class="unit" data-unit="U_WAZDAKKA_GUTSMEK_A" data-owner="2">
+<g class="unit" data-unit="U_WAZDAKKA_GUTSMEK_A" data-owner="2" style="--w40k-sel:rgb(112,166,103)">
 <g class="model wounded" data-unit="U_WAZDAKKA_GUTSMEK_A" data-model="m1" transform="translate(933.93 1484.02)"><ellipse rx="72.44" ry="94.49" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="72.44" y2="0" stroke="#5f1a16" stroke-width="2"/><circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/></g>
 </g>
 </g>

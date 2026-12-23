@@ -1439,7 +1439,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const own = await page.evaluate(() => { const st = (window as any).__board.session.state; const me = Number(st.meta.active_player); return Object.keys(st.units).find((u) => Number(st.units[u].owner) === me && document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model:not(.dead)`)) ?? ''; });
     await clickUnit(own);
     const sel = await page.evaluate((u: string) => { const sh = document.querySelector(`#board svg g.unit.selected[data-unit="${u}"] .model > :first-child`); const cs = sh ? getComputedStyle(sh) : null; return { cls: !!sh, stroke: cs?.stroke ?? '', width: cs?.strokeWidth ?? '', style: !!document.querySelector('#board svg > style') }; }, own);
-    check(sel.cls && sel.style && sel.stroke === 'rgb(255, 212, 0)' && sel.width === '6px', `state outlines: the selected ${own} is outlined by the board's own style (${sel.stroke} ${sel.width})`);
+    const want = await page.evaluate((u: string) => (document.querySelector(`#board svg g.unit[data-unit="${u}"]`) as SVGElement | null)?.style.getPropertyValue('--w40k-sel').replace(/,/g, ', ') ?? '', own);
+    check(sel.cls && sel.style && sel.stroke === want && want.startsWith('rgb(') && sel.width === '6px', `state outlines: the selected ${own} is outlined in its army's selection colour by the board's own style (${sel.stroke} ${sel.width})`);
     const can = await page.evaluate(() => { const sh = document.querySelector('#board svg g.unit.can-act:not(.selected) .model > :first-child'); return sh ? `${getComputedStyle(sh).stroke} ${getComputedStyle(sh).strokeWidth}` : 'none'; });
     check(can === 'rgb(255, 255, 255) 4px' || can === 'none', `state outlines: units that can act are outlined white (${can})`);
     await page.screenshot({ path: join(out, `board-p7-battle-shock${SFX}.png`), fullPage: true });

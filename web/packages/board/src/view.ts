@@ -26,6 +26,26 @@ type Dict = { [key: string]: any };
 
 export const PX_PER_INCH = 40;
 
+/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
+function borderColor(state: Dict, player: number): [number, number, number] {
+  const name = String((isDict(state.factions) && isDict(state.factions[String(player)]) ? state.factions[String(player)].name : '') ?? '').toLowerCase();
+  if (name.includes('custode')) return [0.85, 0.7, 0.2];
+  if (name.includes('space marine') || name.includes('astartes')) return [0.15, 0.25, 0.55];
+  if (name.includes('ork')) return [0.2, 0.5, 0.15];
+  if (name.includes('aeldari') || name.includes('eldar') || name.includes('craftworld')) return [0.85, 0.85, 0.85];
+  if (name.includes('tyranid') || name.includes('nid')) return [0.5, 0.15, 0.4];
+  if (name.includes('chaos') || name.includes('heretic') || name.includes('daemon')) return [0.55, 0.1, 0.1];
+  if (name.includes('necron')) return [0.15, 0.5, 0.15];
+  if (name.includes('tau') || name.includes("t'au")) return [0.8, 0.65, 0.4];
+  return player === 1 ? [0.83, 0.59, 0.38] : [0.85, 0.8, 0.65];
+}
+
+/** The selection ring colour: the border colour .lightened(0.3) (Godot Color.lightened: c + (1 - c) * 0.3). */
+export function selectionColor(state: Dict, player: number): string {
+  const [r, g, b] = borderColor(state, player).map((c) => Math.round((c + (1 - c) * 0.3) * 255));
+  return `rgb(${r},${g},${b})`;
+}
+
 export type BaseView =
   | { type: 'circular'; r: number }
   | { type: 'oval'; rx: number; ry: number }
@@ -54,6 +74,11 @@ export interface UnitView {
   cx: number;
   cy: number;
   battleShocked: boolean;
+  /**
+   * TokenVisual._draw_selection_ring's colour (TokenVisual.gd:1566-1568): the owner's
+   * FactionPalettes.get_player_border_color (FactionPalettes.gd:205-228) lightened 0.3, as rgb().
+   */
+  selectColor: string;
   /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
   katahReadied: boolean;
   models: ModelView[];
@@ -211,7 +236,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};
