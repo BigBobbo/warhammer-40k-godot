@@ -1,0 +1,112 @@
+{
+  "id": "charge_declare_roll",
+  "covers": [
+    "charge.modifier_primitive",
+    "autoloads.EffectPrimitives.PLUS_CHARGE"
+  ],
+  "fixture": "audit_372_charge_modifier",
+  "rng_seed": 42,
+  "transition_to_phase": 9,
+  "disable_ai": true,
+  "description": "Issue #372: Charge-roll modifier primitive. Boyz E has effect_plus_charge=2 (from 'ERE WE GO stratagem). Shield Captain is within charge range. Verify the flag is present and DECLARE_CHARGE succeeds, proving the charge phase accepts the unit with the modifier flag.",
+  "ported_from": "40k/tests/scenarios/sp/372_ere_we_go_charge_modifier.json",
+  "port_note": "Godot steps verbatim; extended with the offered 2D6 roll and the Command Re-roll decision (declined).",
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 9
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.active_player",
+      "equals": 2
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_BOYZ_E.flags.effect_plus_charge",
+      "equals": 2
+    },
+    {
+      "act": "screenshot",
+      "label": "01_charge_phase_with_plus_charge_flag"
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "DECLARE_CHARGE",
+        "actor_unit_id": "U_BOYZ_E",
+        "payload": {
+          "target_unit_ids": [
+            "U_SHIELD_CAPTAIN_A"
+          ]
+        }
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "screenshot",
+      "label": "02_charge_declared_with_modifier"
+    },
+    {
+      "act": "dispatch_offered",
+      "match": {
+        "type": "CHARGE_ROLL",
+        "actor_unit_id": "U_BOYZ_E"
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "expect_state",
+      "path": "phase_state.charge.pending_charges.U_BOYZ_E.dice_rolls",
+      "length": 2
+    },
+    {
+      "act": "expect_offered",
+      "match": {
+        "type": "DECLINE_COMMAND_REROLL",
+        "actor_unit_id": "U_BOYZ_E"
+      }
+    },
+    {
+      "act": "screenshot",
+      "label": "03_charge_rolled_reroll_offered"
+    },
+    {
+      "act": "dispatch_offered",
+      "match": {
+        "type": "DECLINE_COMMAND_REROLL",
+        "actor_unit_id": "U_BOYZ_E"
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": true
+    },
+    {
+      "act": "select_unit",
+      "unit_id": "U_BOYZ_E"
+    },
+    {
+      "act": "screenshot",
+      "label": "04_reroll_declined"
+    },
+    {
+      "act": "verify_delivery",
+      "expected_phase": 9
+    }
+  ]
+}

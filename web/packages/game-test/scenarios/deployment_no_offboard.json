@@ -1,0 +1,89 @@
+{
+  "id": "deployment_no_offboard",
+  "covers": [
+    "deployment.no_offboard_placement",
+    "autoloads.Measurement.model_outside_board"
+  ],
+  "fixture": "audit_377_defender_first",
+  "transition_to_phase": 1,
+  "disable_ai": true,
+  "description": "Issue #87: a DEPLOY_UNIT action that places any model with its base extending off the battlefield must be rejected. Drives the engine path with an x=-100 position (clearly off the left edge for a 180mm-base model) and asserts the action fails with the off-board error.",
+  "ported_from": "40k/tests/scenarios/sp/87_no_offboard_deploy.json",
+  "port_note": "Godot steps verbatim; then the unit card and the offer list (DeploymentPhase.get_available_actions) are checked and the gate runs.",
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "seconds": 0.5
+    },
+    {
+      "act": "expect_state",
+      "path": "meta.phase",
+      "equals": 1
+    },
+    {
+      "act": "screenshot",
+      "label": "01_deployment_phase_loaded"
+    },
+    {
+      "act": "dispatch_action",
+      "action": {
+        "type": "DEPLOY_UNIT",
+        "unit_id": "U_BATTLEWAGON_G",
+        "model_positions": [
+          {
+            "x": -100,
+            "y": 1200
+          }
+        ],
+        "model_rotations": [
+          0
+        ]
+      }
+    },
+    {
+      "act": "expect_action_result",
+      "path": "success",
+      "equals": false
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_BATTLEWAGON_G.status",
+      "equals": 0
+    },
+    {
+      "act": "screenshot",
+      "label": "02_offboard_rejected_unit_still_undeployed"
+    },
+    {
+      "act": "expect_offered",
+      "match": {
+        "type": "DEPLOY_UNIT",
+        "unit_id": "U_BATTLEWAGON_G"
+      },
+      "_note": "the refused unit is still offered (a DEPLOY_UNIT template: the board adds model_positions)"
+    },
+    {
+      "act": "select_unit",
+      "unit_id": "U_BATTLEWAGON_G"
+    },
+    {
+      "act": "expect_state",
+      "path": "units.U_BATTLEWAGON_G.status",
+      "equals": 0
+    },
+    {
+      "act": "screenshot",
+      "label": "03_battlewagon_selected_still_undeployed"
+    },
+    {
+      "act": "verify_delivery",
+      "expected_phase": 1,
+      "assertions": [
+        {
+          "path": "units.U_BATTLEWAGON_G.status",
+          "equals": 0
+        }
+      ]
+    }
+  ]
+}

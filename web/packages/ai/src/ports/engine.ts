@@ -7,6 +7,7 @@
 // context carries no loadout table yet, and src/ does no file IO (Node callers
 // build it with @w40k/engine/replay nodeLoadoutContext()).
 
+import { cloneStructured } from '@w40k/engine/core';
 import type { EngineContext, State } from '@w40k/engine/core';
 import type { LoadoutContext } from '@w40k/engine/data';
 import type { RulesPort, SecondaryPort } from '../context.ts';
@@ -31,7 +32,7 @@ export function stateSecondaries(state: State): SecondaryPort {
     return v !== null && typeof v === 'object' ? (v as Dict) : null;
   };
   return {
-    getActiveMissions: (player) => structuredClone((ps(player)?.active ?? []) as unknown[]),
+    getActiveMissions: (player) => cloneStructured((ps(player)?.active ?? []) as unknown[]),
     getDeckSize: (player) => ((ps(player)?.deck ?? []) as unknown[]).length,
     isInitialized: (player = 1) => Boolean(ps(player)?.initialized ?? false),
     isFixedMode: (player) => String(ps(player)?.mode ?? 'tactical') === 'fixed',
