@@ -12,7 +12,9 @@ import { canUseStratagem } from '../../stratagems/validate.ts';
 import { profileOf } from '../../attack/env.ts';
 import { getUnitMeleeWeapons } from '../../weapons/catalog.ts';
 import { stagedDieAlreadyRerolled } from '../../attack/reroll.ts';
-import { checkUnitCoherency, geomModel, modelOverlapsAnyWall, coercePos } from '../setup/placement.ts';
+import { checkUnitCoherency, geomModel, coercePos } from '../setup/placement.ts';
+// Perf (not in Godot): the state's converted terrain reused while it cannot have changed.
+import { modelOverlapsAnyWallMemo } from '../../rules/wall-overlap.ts';
 import { unitSkipsCollision } from '../setup/queries.ts';
 import { modelsOverlap } from '../../geometry/measure.ts';
 import { dist, toIn, vec } from '../../compat/f32.ts';
@@ -197,7 +199,7 @@ function validateNoOverlaps(rt: FightRt, unitId: string, movements: Dict): strin
         if (modelsOverlap(check, geomModel(cms[i], op))) errors.push(`Model ${key} would overlap with ${cid}/${i}`);
       }
     }
-    if (modelOverlapsAnyWall(rt.ctx, rt.state, models[mi], np, Number(get(models[mi], 'rotation', 0)), kws)) errors.push(`Model ${key} would overlap with walls`);
+    if (modelOverlapsAnyWallMemo(rt.ctx, rt.state, models[mi], np, Number(get(models[mi], 'rotation', 0)), kws)) errors.push(`Model ${key} would overlap with walls`);
   }
   return errors;
 }
