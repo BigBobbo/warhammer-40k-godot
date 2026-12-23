@@ -1,8 +1,54 @@
-# Feasibility map, tree 8.5: can full games reach < 60 s (3×200, W = 4) with Godot-exact play?
+# Feasibility map, tree 8.5 (final numbers on 8.6): can full games reach < 60 s (3×200, W = 4) with Godot-exact play?
 
 Author: AI3. Basis: SIM tree 8.5 (claude/w40k-sim b1f1c5ddf, tree 36ba00b9), built with `perf-tree-8.5.sh`.
 
-## Bottom line (conservative)
+## FINAL conclusion (all owner estimates in, tree 8.6, 2026-12-23)
+
+**Full games at W = 4 under 60 s are not reachable with Godot-exact play, on either root.** Orks gets there only if every lever reaches SIM's stretch ceiling, and no owner's own estimate supports that.
+
+| | orks-vs-custodes | ironhands-vs-wolves |
+|---|---|---|
+| tree 8.6, full game, 3×200 W = 4 (SIM session) | ≈ 120 s (needed ×2.00) | ≈ 277 s (needed ×4.61) |
+| same, in 8.5-session machine terms | 104.3 s (needed ×1.74) | 209.9 s (needed ×3.50) |
+| **owners' bottom-up**: L16, L4a, L4b, L1, L4c from the owners' own estimates | −7.5 to −12.5 pt → ×1.08–1.14 → **≈ 91–96 s** | −8.5 to −14.5 pt → ×1.09–1.17 → **≈ 179–192 s** |
+| owners' bottom-up + the un-owned levers (L10, L5, L3, L6, L7) at SIM's realistic ceilings | −19 to −24 pt → ×1.24–1.32 → **≈ 79–84 s** | −19 to −25 pt → ×1.23–1.33 → **≈ 158–171 s** |
+| SIM's ceilings, realistic, top-down (8.6) | ×1.59 → ≈ 66 s | ×1.70 → ≈ 123 s |
+| SIM's ceilings, stretch, top-down (8.6) | ×2.39 → **≈ 44 s ✓** | ×2.73 → ≈ 77 s |
+| **hard bound**: all five biggest levers deleted outright | ≈ 39 s | **≈ 70 s ✗** |
+
+Seconds in rows 3–7 are 8.5-session machine terms (104.3 / 209.9 s divided by the speed-up). Divide the 8.6-session times (≈ 120 / 277 s) by the same factors for that machine.
+
+- **Two methods, and the gap between them.** SIM's numbers are top-down ceilings (tree-6 ceilings per lever applied to the measured shares). The owners' numbers are bottom-up: what each owner can name as a concrete exact technique.
+  - The owners' sum is 2–4× smaller than SIM's realistic ceiling: ×1.08–1.17 vs ×1.59–1.70.
+  - Every owner calls their remaining share diffuse (L16: ~500 functions, top 0.38%; L4b: 0.5–1 pt; L1: 15–30% net after a +2 pt exactness cost).
+- **Ironhands** cannot reach 60 s at W = 4 even in theory. Deleting L1 + L4a + L4b + L4c + L16 completely leaves ≈ 70 s, before any realism discount.
+- **Orks** reaches 60 s only at SIM's stretch ceilings (×2.39), which assume 50–95% cuts per lever. That is 3–5× more than the owners can name.
+- **Reachable instead** (SIM tree 8.6 horizons): after 1 round, orks 33.1 s ✓ and ironhands 39.4 s ✓; after 2 rounds, orks 65.2 s (near), ironhands 139.9 s. More workers (W = 8 / 16) scale the full-game times roughly linearly.
+- **Correctness note from AI1:** the 8.5 / 8.6 LoS piece prefilter can drop a piece that a near-collinear line touches. The exact fix (claude/w40k-ai1-shooting 522b5dbaa / 0ef783732) costs about +1.1 / +1.3 pp; that is the 8.6 L1 step above noise.
+
+### SIM's estimates (received 04:29 UTC, verbatim excerpt)
+
+> L16 engine tail, 18.3 / 10.7%: It is a flat tail: ~500 engine functions, the top self is 0.38%, and no file is above 1.2%. [...] Best exact technique: per-site work. Epoch/content memos, fewer intermediate copies and lazy snapshots. There is no single kernel. Max exact saving: 15–25% of the share (≈3–4.5 pt orks, 1.5–2.5 pt ih). Confidence medium-low: every site is under 1.2%, so it takes many small patches.
+>
+> L4c driver staging, 5.8 / 9.4%: [...] Best exact technique: staging without the full clone (copy-on-write staged positions); overlap checks on a per-unit spatial grid or prepared bases; for ironhands, tryFormationMove's self loop. Max exact saving: 30–45% of the share (≈2–2.5 pt orks, 3–4 pt ih). Confidence medium.
+>
+> Ceilings: the ×1.56/×1.64 realistic and ×2.37/×2.64 stretch figures on 8.5 do NOT assume queued work. They are tree-6 ceilings applied to the measured 8.5 shares. Realistic: L1 65%, L4a 35, L4b 25, L4c 30, L16 15, L10 40, L5/L3 50, L6 90, L7 40. Stretch: 85 / 60 / 50 / 60 / 30 / 70 / 80 / 95 / 60. Queued work (AI1, AI2, you) is progress toward those ceilings, not extra on top. On 8.6: ×1.59 / ×1.70 realistic and ×2.39 / ×2.73 stretch. Needed: ×1.74 / ×3.50, in 8.5-session machine terms.
+
+**Tree 8.6 shares** (SIM, 8-game profiles; orks / ironhands): L16 18.3 / 10.7, L4a 15.1 / 17.4, L4b 13.6 / 12.0, L1 9.5 / 16.5, L4c 5.8 / 9.4.
+- 8.6 ≈ 8.5 at full games (noise ±5–8%).
+- Per step, only AI1's L1 exactness cost (+1.1 / +1.3 pp) is above noise. AI3's 592eee983 shows −0.8 pp on orks L4c, which is borderline.
+
+**Bottom-up inputs used:**
+
+| lever | orks | ironhands | source |
+|---|---|---|---|
+| L16 | 3–4.5 pt | 1.5–2.5 pt | SIM; AI2's measured 1.5–2 / 1–1.5 pt lies inside it |
+| L4a | 1–2 pt | 1.5–3 pt | AI3; landed 4d38d224a + 17c38ef6d measured ≈ 0.8–1.2 / 2.7 pt |
+| L4b | 0.5–1 pt | 0.5–1 pt | AI2 (charge / fight); shooting AI (AI1) and the driver (AI4) name no lever > 0.3% |
+| L1 | 1–2.5 pt | 2–4 pt | AI1, net of the +2 pt exactness fix |
+| L4c | 2–2.5 pt | 3–4 pt | SIM |
+
+## Bottom line as first written (tree 8.5, before the owner estimates)
 
 | root | 8.5 measured (SIM, 3×200 W=4) | needed | realistic exact | stretch exact | < 60 s? |
 |---|---|---|---|---|---|
@@ -181,7 +227,7 @@ Total: ≈ −1 to −2 pt of ~15–18%, i.e. 10–15% of L4a realistic, ≈ 25�
   > (c) My share of L4b (charge+fight) ≈4.5% orks / 3.4% ih of total run time after 0e93ada4a; max further exact saving ≈0.5–1% of total per root = ~5–8% of the L4b share. Shooting (AI1, ~2.3%), the driver (AI4, 1.3–2%) and the driver's advance recompute (AI3/AI4, 1.0–1.9%) are outside my estimate.
   > (d) Confidence: medium (measured on 3-game bench profiles, not 3×200).
   - **Effect on this map:** L4b's realistic exact saving is ≈ 5–8% of the lever, i.e. 0.5–1 pt per root. That is below the uniform −25% used for the realistic high end above, so the realistic numbers are, if anything, optimistic for L4b. The driver's advance recompute (1.0 / 1.9%) is a genuinely different computation (AI3's repeat-memo check: 0 of 444 calls repeat their inputs) and has no exact memo lever.
-- **SIM (L16 engine tail, L4c driver staging):** requested 2026-12-23 02:50 UTC; pending.
+- **SIM (L16 engine tail, L4c driver staging):** received 04:29 UTC; quoted in the FINAL conclusion section above.
 - **AI2 on L16 engine tail (unrequested, received 04:18 UTC), verbatim:**
   > Measured on tree 8.5 + my levers, 3-game bench:
   > (a) Landed: a7ce2e6f3, terrain converted once (≈−1.0% orks / −0.5% ih; Y5, Y6 and Y1 have taken their parts). d14d2d8d6, SMM snapshot strings (−0.2% orks).
