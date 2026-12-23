@@ -1,0 +1,487 @@
+diff --git a/web/packages/engine/src/codex/common.ts b/web/packages/engine/src/codex/common.ts
+index d5f73f609..8370197c8 100644
+--- a/web/packages/engine/src/codex/common.ts
++++ b/web/packages/engine/src/codex/common.ts
+@@ -27,7 +27,7 @@
+ 
+ import type { HookEnv, HookName, HookSpec } from './hooks.ts';
+ import { HOOK_SPECS } from './hooks.ts';
+-import { cloneValue } from '../core/diff.ts';
++import { cloneValue, owned } from '../core/diff.ts';
+ import { jsonTextEqual } from '../core/json-text-equal.ts';
+ import type { Change } from '../core/diff.ts';
+ import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
+@@ -340,12 +340,12 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
+   if (isDict(before) && isDict(after)) {
+     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
+     for (const k of Object.keys(after)) {
+-      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
++      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: owned(cloneValue(after[k])) } as Change);
+       else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
+     }
+     return;
+   }
+-  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
++  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: owned(cloneValue(after)) } as Change);
+ }
+ 
+ /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
+@@ -404,7 +404,7 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
+   const out: Change[] = [];
+   for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+   for (const uid of Object.keys(wu)) {
+-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
++    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(wu[uid])) } as Change);
+     else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
+   }
+   return out;
+diff --git a/web/packages/engine/src/codex/orks/abilities-activated.ts b/web/packages/engine/src/codex/orks/abilities-activated.ts
+index a1589cce8..cd46eb315 100644
+--- a/web/packages/engine/src/codex/orks/abilities-activated.ts
++++ b/web/packages/engine/src/codex/orks/abilities-activated.ts
+@@ -16,7 +16,7 @@
+ // on_movement_phase_end between objectives), the read is made on a copy with
+ // those diffs applied, so the result is the same.
+ 
+-import { applyChanges, cloneValue } from '../../core/diff.ts';
++import { appliedView, cloneValue } from '../../core/diff.ts';
+ import type { Change } from '../../core/diff.ts';
+ import type { DiceRng } from '../../rules/dice.ts';
+ import { hazardRolls } from '../../damage/hazardous.ts';
+@@ -172,9 +172,8 @@ export function sidOf(slug: string): string {
+ /** The state after `diffs` (Godot's GameState once apply_state_changes ran), as a new env. */
+ function withApplied(env: HookEnv, diffs: readonly Change[]): HookEnv {
+   if (diffs.length === 0) return env;
+-  const st = cloneValue(env.state);
+-  applyChanges(st, diffs);
+-  return { ctx: env.ctx, state: st };
++  // Read-only (every caller reads it, or diffs it): shares the unwritten parts with env.state.
++  return { ctx: env.ctx, state: appliedView(env.state, diffs) as typeof env.state };
+ }
+ 
+ // --- offers (:1461-1500) ------------------------------------------------------------
+diff --git a/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts b/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts
+index 31e343e33..75b50e0dc 100644
+--- a/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts
++++ b/web/packages/engine/src/codex/space_marines/abilities-a-cards.ts
+@@ -9,6 +9,7 @@
+ // (the caller applies them), with the re-offer check made on that copy.
+ 
+ import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
++import { scratchState } from '../../core/diff.ts';
+ import { applyStateChanges } from '../../core/index.ts';
+ import type { Change } from '../../core/diff.ts';
+ import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
+@@ -767,7 +768,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
+     let pool = 0;
+     for (const m of arrOr(u.models) as Dict[]) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1);
+     // gs.create_snapshot(): a deep copy of the live state.
+-    const res = applyMortalWounds(env, gid, remaining, snapshotSharingStatic(state), first ? env.ctx.seeds.make() : null);
++    const res = applyMortalWounds(env, gid, remaining, scratchState(state), first ? env.ctx.seeds.make() : null);
+     first = false;
+     out.diffs.push(...res.diffs);
+     out.casualties += gint(res.casualties);
+diff --git a/web/packages/engine/src/codex/space_marines/abilities-c.ts b/web/packages/engine/src/codex/space_marines/abilities-c.ts
+index 7007eae41..5aa9fd793 100644
+--- a/web/packages/engine/src/codex/space_marines/abilities-c.ts
++++ b/web/packages/engine/src/codex/space_marines/abilities-c.ts
+@@ -25,7 +25,6 @@
+ //         and NO host areas (open-ground distance even for a terrain-hosted
+ //         objective), unlike every other objective-range test.
+ 
+-import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
+ import { selfApplied } from './group-api.ts';
+ import type { Change } from '../../core/diff.ts';
+ import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
+@@ -37,7 +36,7 @@ import type { DiceRng } from '../../rules/dice.ts';
+ import { canEmbark } from '../../rules/transports.ts';
+ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.ts';
+ import type { CodexHooks, HookEnv } from '../hooks.ts';
+-import { applyStateChanges } from '../../core/diff.ts';
++import { applyStateChanges, scratchState } from '../../core/diff.ts';
+ import { getAllWindowOffers } from '../../stratagems/offers.ts';
+ import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffsOn, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+ import type { Dict } from '../common.ts';
+@@ -1586,7 +1585,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
+   // GameState.apply_state_changes(diffs): the rest of use() reads the state after them.
+   let after: HookEnv = env;
+   if (diffs.length > 0) {
+-    const copy = snapshotSharingStatic(env.state); // history / board shared: never written here
++    const copy = scratchState(env.state); // copy on write: written only through applyStateChanges
+     applyStateChanges(copy, diffs);
+     after = { ctx: env.ctx, state: copy };
+   }
+@@ -1621,7 +1620,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
+     let pool = 0;
+     for (const m of u.models ?? []) if (truthy(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
+     // GameState.create_snapshot(): a deep copy of the live state.
+-    const board = snapshotSharingStatic(env.state);
++    const board = scratchState(env.state);
+     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? makeRng(env) : null);
+     first = false;
+     out.diffs.push(...res.diffs);
+diff --git a/web/packages/engine/src/codex/space_marines/codex-a-command.ts b/web/packages/engine/src/codex/space_marines/codex-a-command.ts
+index bab20a007..f50cda3e1 100644
+--- a/web/packages/engine/src/codex/space_marines/codex-a-command.ts
++++ b/web/packages/engine/src/codex/space_marines/codex-a-command.ts
+@@ -20,8 +20,8 @@
+ // in-place writes (clear, MissionManager.secure_objective, the snare's
+ // mortal wounds) are returned as diffs. GameEventLog lines are UI (Phase 5).
+ 
+-import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
+ import type { Change } from '../../core/diff.ts';
++import { scratchState } from '../../core/diff.ts';
+ import { applyStateChanges } from '../../core/index.ts';
+ import { createAttackEnv } from '../../attack/env.ts';
+ import { terrainDeps } from '../../attack/ranged.ts';
+@@ -424,7 +424,7 @@ export function snareDetect(env: HookEnv, phaseName: string): Change[] {
+   const moved = movedUnits(settled, now);
+   const out: Change[] = snareBaselineDiffs(s, now, actionType);
+   if (moved.length === 0) return out;
+-  const work: Dict = snapshotSharingStatic(s); // history / board shared: never written here
++  const work: Dict = scratchState(s); // copy on write: written only through applyStateChanges
+   const wenv: HookEnv = { ctx: env.ctx, state: work };
+   const applied: Change[] = [];
+   const apply = (d: Change[]): void => {
+diff --git a/web/packages/engine/src/codex/space_marines/codex-b-action.ts b/web/packages/engine/src/codex/space_marines/codex-b-action.ts
+index fc8b2b8e4..fea9656bb 100644
+--- a/web/packages/engine/src/codex/space_marines/codex-b-action.ts
++++ b/web/packages/engine/src/codex/space_marines/codex-b-action.ts
+@@ -19,8 +19,8 @@
+ // here; dice come from env.ctx.seeds (RulesEngine.make_rng()); the Game Log
+ // line (Common.game_log, UI) is kept only as the logger line.
+ 
+-import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
+ import type { Change } from '../../core/diff.ts';
++import { scratchState } from '../../core/diff.ts';
+ import { toInt } from '../../compat/strings.ts';
+ import { vec } from '../../compat/f32.ts';
+ import type { V } from '../../compat/f32.ts';
+@@ -241,7 +241,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
+     if (Object.keys(u).length === 0 || !isAlive(u)) continue;
+     let pool = 0;
+     for (const m of u.models ?? []) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
+-    const board = snapshotSharingStatic(env.state);
++    const board = scratchState(env.state);
+     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? env.ctx.seeds.make() : null);
+     first = false;
+     out.diffs.push(...res.diffs);
+diff --git a/web/packages/engine/src/core/diff.ts b/web/packages/engine/src/core/diff.ts
+index 96021c6e3..7cd3abe39 100644
+--- a/web/packages/engine/src/core/diff.ts
++++ b/web/packages/engine/src/core/diff.ts
+@@ -153,6 +153,12 @@ export function ownedFreezeEnabled(): boolean {
+ 
+ /** The value an applier stores: the owned value itself (once), else cloneValue(value). */
+ function storedValue(value: unknown): unknown {
++  if (VIEW_STORE) {
++    // An applied view: a copy (as before), the owned mark left for the live store.
++    const c = cloneValue(value);
++    if (VIEW !== null && c !== null && typeof c === 'object') VIEW.add(c);
++    return c;
++  }
+   if (value !== null && typeof value === 'object' && OWNED.delete(value)) {
+     if (FREEZE) freezeOwned(value, '');
+     SHARED.add(value);
+@@ -197,6 +203,7 @@ function unshare(v: Dict | unknown[]): Dict | unknown[] {
+ /** container[key] for a write below it: a shared dict / array is replaced by its one-level copy first. */
+ function writableChild(container: Dict | unknown[], key: string | number): unknown {
+   const v = (container as Dict)[key as string];
++  if (VIEW !== null) return viewChild(container, key, v);
+   if (v === null || typeof v !== 'object' || !SHARED.has(v) || !(Array.isArray(v) || isDict(v))) return v;
+   const c = unshare(v as Dict | unknown[]);
+   if (Array.isArray(container)) container[key as number] = c;
+@@ -204,8 +211,157 @@ function writableChild(container: Dict | unknown[], key: string | number): unkno
+   return c;
+ }
+ 
++// ------------------------------------------------------------------ applied views (perf)
++//
++// appliedView(state, changes): the state after `changes` as a NEW object, equal (values and key
++// order) to applyChanges(cloneValue(state), changes), for code that needs "the state once these
++// diffs were applied" only to read it (Godot ran on its live GameState after
++// apply_state_changes). Instead of a deep copy of the whole state, the walks copy on write: the
++// root and every container a change writes below are copied one level, every other container is
++// shared with `state`. Neither `state` nor the changes are modified; stored values are copied as
++// applyChanges copies them (an owned() mark is left for the live store).
++//
++// The view must only be read (it may be passed to appliedView again): a write into a shared
++// container would reach `state`. Under W40K_OWNED_FREEZE=1 the view is the full copy,
++// deep-frozen, so such a writer throws at the write (the gate: full suites + bench roots).
++
++let VIEW: WeakSet<object> | null = null; // containers of the view being built (written in place)
++let VIEW_STORE = false; // storedValue: copy, never consume an owned mark
++
++/** container[key] for a write below it while building a view: a container not of the view is copied one level. */
++function viewChild(container: Dict | unknown[], key: string | number, v: unknown): unknown {
++  if (v === null || typeof v !== 'object' || VIEW === null || VIEW.has(v) || !(Array.isArray(v) || isDict(v))) return v;
++  let c: Dict | unknown[];
++  if (Array.isArray(v)) c = v.slice();
++  else {
++    const d: Dict = {};
++    for (const k of Object.keys(v)) setOwn(d, k, v[k]);
++    c = d;
++  }
++  VIEW.add(c);
++  if (Array.isArray(container)) container[key as number] = c;
++  else setOwn(container, key as string, c);
++  return c;
++}
++
++/** Deep-freeze what cloneValue copied (dicts, arrays, packed arrays); values it shares (Vector2, …) are left alone. */
++function freezeView(v: unknown): void {
++  if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
++  if (v instanceof GodotPackedVector2Array) Object.freeze(v.data);
++  else if (Array.isArray(v)) v.forEach(freezeView);
++  else if (isDict(v)) for (const k of Object.keys(v)) freezeView(v[k]);
++  else return;
++  Object.freeze(v);
++}
++
++/** The state after `changes`, as a new read-only object sharing every unwritten container with `state` (see above). */
++export function appliedView(state: Dict, changes: ReadonlyArray<unknown>): Dict {
++  const prevView = VIEW;
++  const prevStore = VIEW_STORE;
++  VIEW_STORE = true;
++  try {
++    if (FREEZE) {
++      VIEW = null;
++      const full = cloneValue(state);
++      applyChangesNow(full, changes);
++      freezeView(full);
++      return full;
++    }
++    const root: Dict = {};
++    for (const k of Object.keys(state)) setOwn(root, k, state[k]);
++    VIEW = new WeakSet([root]);
++    applyChangesNow(root, changes);
++    return root;
++  } finally {
++    VIEW = prevView;
++    VIEW_STORE = prevStore;
++  }
++}
++
++// ------------------------------------------------------------------ scratch states (perf)
++//
++// scratchState(state): a working copy of the state for code that applies diffs to it and reads
++// them back (Godot ran such cascades on its live GameState, or on a create_snapshot copy) while
++// the live state must stay as it is. It reads exactly like a deep copy, but nothing is copied up
++// front: every applier write on it (applyChanges / applyReverse / applyStrictOps) copies on
++// write the containers it goes through, as appliedView does, so the live state is never reached.
++// A direct write (`obj.k = v`) into it is not allowed: it could reach the live state. Under
++// W40K_OWNED_FREEZE=1 the scratch is a full copy whose containers are deep-frozen and shared
++// (the owned-value copy on write), so a direct writer throws at the write (the gate).
++
++const SCRATCH = new WeakMap<object, { own: WeakSet<object> | null }>();
++
++/** A copy-on-write working copy of `state` for applier writes and reads (see above). */
++export function scratchState(state: Dict): Dict {
++  const root: Dict = {};
++  if (FREEZE) {
++    for (const k of Object.keys(state)) {
++      const c = cloneValue(state[k]);
++      if (c !== null && typeof c === 'object') {
++        freezeView(c);
++        SHARED.add(c);
++      }
++      setOwn(root, k, c);
++    }
++    SCRATCH.set(root, { own: null });
++    return root;
++  }
++  for (const k of Object.keys(state)) setOwn(root, k, state[k]);
++  SCRATCH.set(root, { own: new WeakSet([root]) });
++  return root;
++}
++
++/** Enter the scratch mode for an applier on a scratchState; returns the modes to restore. */
++function enterScratch(sc: { own: WeakSet<object> | null }): [WeakSet<object> | null, boolean] {
++  const prev: [WeakSet<object> | null, boolean] = [VIEW, VIEW_STORE];
++  VIEW = sc.own;
++  VIEW_STORE = true;
++  return prev;
++}
++
++function leaveScratch(prev: [WeakSet<object> | null, boolean]): void {
++  VIEW = prev[0];
++  VIEW_STORE = prev[1];
++}
++
+ /** Apply a batch in order, mutating `state` (GameState.apply_state_changes). */
+ export function applyChanges(state: Dict, changes: ReadonlyArray<unknown>): ApplyResult {
++  const sc = SCRATCH.get(state);
++  if (sc === undefined) return applyChangesNow(state, changes);
++  const prev = enterScratch(sc);
++  try {
++    return applyChangesNow(state, changes);
++  } finally {
++    leaveScratch(prev);
++  }
++}
++
++/** Undo: apply reverse ops back to front (the last applied change is undone first). */
++export function applyReverse(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
++  const sc = SCRATCH.get(state);
++  if (sc === undefined) return applyReverseNow(state, reverse);
++  const prev = enterScratch(sc);
++  try {
++    applyReverseNow(state, reverse);
++  } finally {
++    leaveScratch(prev);
++  }
++}
++
++/** Apply strict ops in order (values deep-copied); returns their reverse ops. Throws if a parent is missing. */
++export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
++  const sc = SCRATCH.get(state);
++  if (sc === undefined) return applyStrictOpsNow(state, ops);
++  const prev = enterScratch(sc);
++  try {
++    return applyStrictOpsNow(state, ops);
++  } finally {
++    leaveScratch(prev);
++  }
++}
++
++/** applyChanges without the scratch check. */
++function applyChangesNow(state: Dict, changes: ReadonlyArray<unknown>): ApplyResult {
+   if (changes.length > 0) bumpStateEpoch(state);
+   const res: ApplyResult = { reverse: [], issues: [], applied: 0 };
+   for (let i = 0; i < changes.length; i++) {
+@@ -371,8 +527,8 @@ function typeName(v: unknown): string {
+ 
+ // ------------------------------------------------------------------ undo
+ 
+-/** Undo: apply reverse ops back to front (the last applied change is undone first). */
+-export function applyReverse(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
++/** applyReverse without the scratch check. */
++function applyReverseNow(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
+   if (reverse.length > 0) bumpStateEpoch(state);
+   for (const op of reverse) noteStateWrite(state, op.segs[0]);
+   for (let i = reverse.length - 1; i >= 0; i--) applyReverseOp(state, reverse[i]);
+@@ -441,8 +597,8 @@ function applyReverseOp(state: Dict, op: ReverseOp): void {
+  */
+ export type StrictOp = { op: 'put'; segs: Segment[]; value: unknown } | { op: 'unset'; segs: Segment[] };
+ 
+-/** Apply strict ops in order (values deep-copied); returns their reverse ops. Throws if a parent is missing. */
+-export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
++/** applyStrictOps without the scratch check. */
++function applyStrictOpsNow(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
+   if (ops.length > 0) bumpStateEpoch(state);
+   for (const op of ops) noteStateWrite(state, op.segs[0]);
+   const out: ReverseOp[] = [];
+diff --git a/web/packages/engine/src/core/index.ts b/web/packages/engine/src/core/index.ts
+index cf15247bf..86292c68d 100644
+--- a/web/packages/engine/src/core/index.ts
++++ b/web/packages/engine/src/core/index.ts
+@@ -1,5 +1,5 @@
+ export { applyChanges, applyReverse, applyStateChanges, applyStrictOps, cloneValue } from './diff.ts';
+-export { owned, ownedFreezeEnabled } from './diff.ts';
++export { appliedView, owned, ownedFreezeEnabled, scratchState } from './diff.ts';
+ export { cloneForState, cloneStructured } from './structured-clone.ts';
+ export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
+ export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
+diff --git a/web/packages/engine/src/phases/base.ts b/web/packages/engine/src/phases/base.ts
+index 8a66df1f7..1d3f47571 100644
+--- a/web/packages/engine/src/phases/base.ts
++++ b/web/packages/engine/src/phases/base.ts
+@@ -14,6 +14,7 @@
+ // window and the T09 "has acted" signal.
+ 
+ import type { Change } from '../core/diff.ts';
++import { owned } from '../core/diff.ts';
+ import type { Action, EngineContext, PhaseHandler, PhaseStepResult, ProcessResult, State, Validation } from '../core/registry.ts';
+ import type { Tx } from '../core/tx.ts';
+ import { GodotRng, DEFAULT_INC } from '../rng/pcg32.ts';
+@@ -213,7 +214,7 @@ export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
+     phase: spec.phase,
+     actionTypes: new Set(spec.actionTypes),
+     enter(ctx, state, tx) {
+-      if (spec.section !== null) tx.apply('phase_enter', [{ op: 'set', path: localPath(spec.section), value: spec.defaults ? spec.defaults() : {} }]);
++      if (spec.section !== null) tx.apply('phase_enter', [{ op: 'set', path: localPath(spec.section), value: owned(spec.defaults ? spec.defaults() : {}) }]);
+       baseEnter(ctx, state, tx, spec.basePhaseType ?? spec.phase);
+       return spec.onEnter?.(ctx, state, tx);
+     },
+diff --git a/web/packages/engine/src/phases/charge/phase.ts b/web/packages/engine/src/phases/charge/phase.ts
+index dba9ded4d..dbf2454f4 100644
+--- a/web/packages/engine/src/phases/charge/phase.ts
++++ b/web/packages/engine/src/phases/charge/phase.ts
+@@ -34,6 +34,7 @@
+ // stratagem layer); SELFLESS SERVICE's follow-up throws UnportedRuleError (Z3/Z4).
+ 
+ import type { Change } from '../../core/diff.ts';
++import { owned } from '../../core/diff.ts';
+ import { completePhase } from '../../core/phase-machine.ts';
+ import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
+ import type { Tx } from '../../core/tx.ts';
+@@ -156,7 +157,7 @@ function commit(r: Run): void {
+     const j = JSON.stringify((r.l as Dict)[k]);
+     if (j === undefined) continue;
+     if (r.committed[k] !== j) {
+-      changes.push(setLocal(S, k, JSON.parse(j)));
++      changes.push(setLocal(S, k, owned(JSON.parse(j))));
+       r.committed[k] = j;
+     }
+   }
+diff --git a/web/packages/engine/src/phases/command/local.ts b/web/packages/engine/src/phases/command/local.ts
+index 66f306980..ab5bd9d5e 100644
+--- a/web/packages/engine/src/phases/command/local.ts
++++ b/web/packages/engine/src/phases/command/local.ts
+@@ -2,6 +2,8 @@
+ // same field names, written through diffs (phase_state is outside both hashes).
+ 
+ import type { Change } from '../../core/diff.ts';
++import { owned } from '../../core/diff.ts';
++import { cloneForState } from '../../core/structured-clone.ts';
+ import type { Action, State } from '../../core/registry.ts';
+ import type { Tx } from '../../core/tx.ts';
+ import type { EngineContext } from '../../engine/context.ts';
+@@ -19,7 +21,8 @@ export function L(state: State): CommandLocal {
+ 
+ /** Write one member now (Godot assigned the member in place). */
+ export function setL<K extends keyof CommandLocal>(tx: Tx, field: K, value: CommandLocal[K]): void {
+-  tx.apply('phase_local', [setLocal(SECTION, field, structuredClone(value))]);
++  // Stored as built (owned, perf): the value structuredClone + the applier's copy stored before.
++  tx.apply('phase_local', [setLocal(SECTION, field, owned(cloneForState(value)))]);
+ }
+ 
+ /** The section a fresh CommandPhase node starts with: `_init` builds `_rng = RulesEngine.make_rng()`. */
+diff --git a/web/packages/engine/src/phases/shooting/phase.ts b/web/packages/engine/src/phases/shooting/phase.ts
+index 7ad949a81..4efe0eacf 100644
+--- a/web/packages/engine/src/phases/shooting/phase.ts
++++ b/web/packages/engine/src/phases/shooting/phase.ts
+@@ -26,6 +26,7 @@
+ //     counter in phase_state (transport concern, §5.1).
+ 
+ import type { Change } from '../../core/diff.ts';
++import { owned, scratchState } from '../../core/diff.ts';
+ import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
+ import type { Tx } from '../../core/tx.ts';
+ import { completePhase } from '../../core/phase-machine.ts';
+@@ -76,7 +77,6 @@ import { hazardGameLogLine } from '../../damage/hazardous.ts';
+ import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
+ import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
+ import { unported } from '../unported.ts';
+-import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
+ import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
+ import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
+ import type { Locals } from './locals.ts';
+@@ -261,7 +261,7 @@ export class ShootingPhase {
+     // var _rng = RulesEngine.make_rng() (ShootingPhase.gd:62): drawn when the Node is created.
+     l._rng = saveRng(this.ctx.seeds.make());
+     resetLocals(this.tx, l);
+-    this.tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: dup(l) }]);
++    this.tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(dup(l)) }]);
+     baseEnter(this.ctx, this.state, this.tx, PHASE);
+     this.onPhaseEnter();
+     this.flush();
+@@ -703,7 +703,7 @@ export class ShootingPhase {
+     // The cascade applies its writes to the state it is given and reads them
+     // back (Godot: PhaseManager.apply_state_changes mid-scan): run it on a
+     // scratch copy, then apply the same writes, in order, through the tx.
+-    const scratch = snapshotSharingStatic(this.state); // history / board shared: the cascade never writes them (core/shared-snapshot.ts, AI2)
++    const scratch = scratchState(this.state); // copy on write: the cascade writes only through applyChanges (core/diff.ts scratchState)
+     const res = checkKillDiffs({ ctx: this.ctx, state: scratch }, changes, {
+       reported: this.L._kill_reported_units as { [id: string]: boolean },
+       forgetRevived: true,
