@@ -1,5 +1,7 @@
 # Y6: fight-dialog scenario cuts (for Y2's harness, claude/w40k-y2-command c48072ce)
 
+One-commit `git am` form for Y2 843086b7: `y6-fight-dialog-cuts-on-y2-843086b7.patch` (both parts below in one commit; `git am -3` verified; run-all on 843086b7 + it: ork 62 complete, cus 49).
+
 Apply in this order (both apply cleanly on c48072ce):
 1. `y6-fight-preview-caps-on-y2-c48072ce.patch` — engine (Y6's files; the same change is on claude/w40k-y6-fight e5378175):
    `fightConsolidationDistance` (FightPhase._get_consolidation_distance, FightPhase.gd:2853) and `fightEffectiveMoveCap`
