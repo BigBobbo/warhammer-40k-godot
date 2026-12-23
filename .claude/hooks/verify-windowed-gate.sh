@@ -59,7 +59,15 @@ added="$( {
 [ -n "$added" ] || exit 0
 
 # Did this commit mark anything COMPLETE?
-marks_done="$(printf '%s\n' "$added" | grep -iE '\*\*Status:\*\* *DONE|\| *DONE *\||\[x\]' || true)"
+# A `[x]` checkbox only counts in the todo lists (.llm/*todo*.md): notes,
+# reports and design docs under .llm/ use `[x]` for other things.
+added_todo="$( {
+  [ -e .llm ] && git diff --cached -U0 -- '.llm/*todo*.md' '.llm/**/*todo*.md' 2>/dev/null
+} | grep -E '^\+' | grep -vE '^[+][+][+]' || true )"
+marks_done="$( {
+  printf '%s\n' "$added" | grep -iE '\*\*Status:\*\* *DONE|\| *DONE *\|' || true
+  printf '%s\n' "$added_todo" | grep -iE '\[x\]' || true
+} )"
 [ -n "$marks_done" ] || exit 0
 
 # Evidence (a): a windowed scenario JSON staged this commit.
