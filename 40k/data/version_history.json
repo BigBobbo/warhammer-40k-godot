@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.228.0",
+      "date": "2026-12-23",
+      "summary": "Web game: shooting rolls pause after the hits and wounds, with Command Re-roll dice",
+      "changes": [
+        "In a local web game a shot now stops after the hit roll and after the wound roll, as in the desktop game: \"Roll to Wound\" and \"Continue to Saving Throws\" move it on, and \"Fast Roll\" finishes the shot",
+        "At each pause you can spend a Command Re-roll (1 CP) on a single die by clicking it; a die that was already re-rolled is shown locked",
+        "Buttons that would restart or abandon the shot are hidden until the shot is resolved",
+        "The pause names the weapon by its datasheet name"
+      ]
+    },
+    {
       "version": "1.227.6",
       "date": "2026-12-22",
       "summary": "Army Builder and Combat Calc: the rules data loads as separate files",
