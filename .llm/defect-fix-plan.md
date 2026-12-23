@@ -80,58 +80,58 @@ https://wahapedia.ru/wh40k11ed/the-rules/core-rules/. Codex rules: `.llm/codex_1
   - D-STRAT-2's owner is Y5, because it lives at the charge site.
   - R1-6's re-record follows §2: the Godot corpus stays frozen and faithful, and the fixed behaviour is pinned by a web-recorded fixed corpus. The entry's "Godot drops the human-only check at the freeze" applies only if the user un-freezes Godot.
 
-## 1. The defect switch (wave 0, C1): fix without losing the Godot oracle
+## 1. The defect switch (wave 0, C1, landed): fix without losing the Godot oracle
 
 Godot stays **frozen** as the oracle. Every exactness gate keeps comparing against it, in **Godot-faithful mode**:
 - goldens;
-- replay corpus and replay segments;
+- the replay corpus and replay segments;
 - the oracle tests;
 - `bench-game --check` hashes;
 - the segment survey;
 - the SIM mid-game 600/600.
 
-The product runs with the defects fixed.
+Games that opt in play the defects fixed.
 
-- `EngineSettings.godotDefects: ReadonlySet<GodotDefectId>`
-  - `GodotDefectId` is a string-literal union of every ID in this plan, so a typo is a tsc error.
-  - `DEFAULT_SETTINGS.godotDefects` = `GODOT_FAITHFUL`, which is every copied ID.
-  - So every existing caller, which is every test and every parity tool, stays faithful **without being touched**.
-- Helper `godotDefect(ctx, id): boolean`, in `engine/src/engine/defects.ts`, exported additively.
-  - A fix keeps the Godot path under `if (godotDefect(ctx, 'Y6-8'))` and adds the corrected path in the else branch.
-  - The `GODOT DEFECT <ID>` comment stays at the site.
-- The AI side reads the same set through the engine context the AI already holds: `installAi(engine, …)`, `base.engine`.
-  - So there is one switch for engine and AI defects.
-- The fixed rules need opting in:
-  - `RULES_FIXED` = the empty set, or the faithful set minus the IDs fixed so far.
-  - It is opted into where contexts are made for real games:
-    - apps/game, including the online relay games;
-    - `sim/src/game.ts createGameScenario` through a scenario option `rules: 'fixed' | 'godot'`, default `'fixed'` once wave 1 lands;
-    - whatif's `exit/scenario.ts`;
-    - the Combat Calc preview.
-  - The parity tools pass `rules: 'godot'`: `bench-game`, the segment survey, `midgame-node`, `e2e-midgame` and the replay runners.
-- **The set is game state, not a local preference.** It goes in `meta.rules_profile`, as a list of the faithful IDs, in:
-  - every new save;
-  - every replay bundle;
-  - every online room's setup.
-  - Loading a save or replay uses its recorded profile, so old Godot saves and recordings replay faithfully.
-  - Online peers must agree, or the sync hash diverges.
-  - The room setup carries it, and a mismatched join is refused.
-- Each fix lands with two things:
-  1. the unchanged faithful-mode tests;
-  2. a new **fixed-mode** test, named `<area>-fixed-<id>.test.ts` or a `describe('fixed: <ID>')` block, that pins the corrected behaviour and cites the rule.
-  - A goldens test that would flip is **not** re-exported from Godot, because Godot is frozen.
-  - It stays faithful. The fixed behaviour gets its own hand-built expectations from the rules text.
-- Hash baselines (`bench-game --save`, `whatif-midgame-session`, SIM perf trees):
-  - each wave that changes play-outs records a **second** baseline file next to the faithful one, e.g. `perf13-orks.fixed.json`;
-  - the perf gates run `--check` against both.
-- Retiring Godot later means deleting the faithful branches per ID.
-  - `GODOT_FAITHFUL` shrinks to the empty set.
-  - The faithful baselines are dropped.
-- Checks for the wave-0 PR:
-  - tsc;
-  - every suite unchanged;
-  - one test proving that a context from `createContext({})` is faithful and that the game/sim scenario defaults to fixed;
-  - a lint-style test that every `godotDefect(ctx, '<ID>')` ID has a `GODOT DEFECT <ID>` comment and an entry in this file.
+What wave 0 built (`web/packages/engine/src/engine/defects.ts`, exported from `@w40k/engine/engine`):
+
+- **`GODOT_DEFECT_IDS`**: every switchable ID in this plan. `GodotDefectId` is their union type, so a typo is a tsc error.
+  - Not in the set: port notes, already-fixed entries, Godot-intended entries (except D-STRAT-1 / D-VS-1, which wait on §4), and fixes that change data only (AI2-D1 / D2).
+  - Also not in the set: AI4-2 (alias of AI2-1), Y1b-T3 (a net option), Y6-11 (display only) and Z3-3 (data layer, nothing to gate).
+- **`godotDefect(ctx, id)`**: true means reproduce Godot at this site.
+  - The source is `ctx.settings.godotDefects`. Absent means `GODOT_FAITHFUL` (every ID). `DEFAULT_SETTINGS` carries `GODOT_FAITHFUL`.
+  - So every existing caller stays faithful **without being touched**.
+  - The AI reads the same set through the engine context it holds.
+- **`meta.rules_profile = { fixed: [ids] }`**: the defects **this game plays fixed**.
+  - It is game state, so saves, replay bundles (`initial_snapshot`) and room snapshots carry it with no new code.
+  - Absent or empty means Godot-faithful, which covers every Godot save and recording.
+  - Storing the *fixed* list rather than the faithful one means a game keeps the rules it was created with. A defect copied or fixed by a later build stays faithful for that game, so its replays never drift.
+- **`FIXED_DEFECT_IDS`**: the fixes this build implements. Empty at wave 0; each fix PR appends its ID.
+  - `rulesProfileChange(FIXED_DEFECT_IDS)` is the diff a **new game** applies to opt into them.
+  - With no fixes it is `[]`, so wave 0 changes no state, save or hash.
+  - The game app (apps/game, its owner) applies it when it creates a game.
+- **Contexts follow the game.** `createEngineContext` (replay/context.ts) takes `godotDefects` from the state's profile, unless the caller passes `settings.godotDefects`. So:
+  - replays, the sim and what-if play-outs play the rules of the game they come from;
+  - the parity fixtures (Godot recordings, no profile) stay faithful automatically.
+  - There is no separate sim / whatif `rules:` option: the profile is the single source.
+  - A tool that must force faithful rules passes `settings.godotDefects: GODOT_FAITHFUL`.
+- **Rooms** (`@w40k/net`):
+  - The `Room` constructor refuses a context whose set differs from the state's profile.
+  - `hello` / `watch` may carry `fixes` (the client build's `FIXED_DEFECT_IDS`; sent only when non-empty).
+  - A client lacking a fix the game plays is refused, with a message naming the missing IDs (`canPlayRulesProfile`).
+  - A faithful room joins exactly as before.
+- **Markers.** Every switch ID has a `GODOT DEFECT <id>` comment at its site.
+  - `test/godot-defects-lint.test.ts` checks:
+    - each ID has a plan entry and a marker;
+    - each `godotDefect(ctx, id)` call sits within 6 lines of its marker.
+  - IDs whose site is still on the owner's unmerged branch are listed in the test with that branch (`MARKER_ON_OWNER_BRANCH`). They leave the list when the branch merges; the test fails if a marked ID stays listed.
+  - The numbered items of sessions I / B got canonical IDs: #1 → `I-1`, #2 → `I-2`, #6 → `I-6`, #8 → `B-8`, #3/#18 → `D-KW-1`, #5/#9 → `D-DICE-1`.
+
+How a fix lands (waves 1–3):
+- Keep the Godot branch under `if (godotDefect(ctx, ID))`, add the corrected path, and append the ID to `FIXED_DEFECT_IDS`.
+- Add a **fixed-mode** test, `describe('fixed: <ID>')`, that builds its context with `settings.godotDefects` minus the ID and cites the rule.
+- Goldens that would flip are **not** re-exported, because Godot is frozen. They stay faithful.
+- Hash baselines (`bench-game --save`, `whatif-midgame-session`, SIM perf trees): each wave that changes play-outs on a profiled root records a second baseline next to the faithful one, e.g. `perf13-orks.fixed.json`.
+- Retiring Godot later means deleting the faithful branches per ID; `GODOT_FAITHFUL` shrinks to the empty set.
 
 ## 2. Re-recording (wave 3 only)
 
@@ -160,16 +160,97 @@ Within a wave the order is: crash > a rule a player meets every game > codex-spe
 
 Each wave adds a changelog fragment (`.llm/changelog-fragments/`), because the fixes are player-facing.
 
-## 4. Rules decisions needed before fixing (coordinator / user)
+## 4. Decisions for the user (rules calls before fixing)
 
-| ID | question | default if no ruling |
-|---|---|---|
-| D-STRAT-1 | Godot blocks the 11e-id stratagem on a battle-shocked unit; its exemption code is dead. Read literally, 01.07 (txt:218-219) and 15.04 support the block | keep Godot (no change) |
-| D-VS-1 | 24.07 keeps per-model weapon exclusivity (txt:3659); the real gap is that [CLOSE-QUARTERS] should count as the pistol category (24.27) | keep the gate; add CLOSE-QUARTERS |
-| Y4-7 | firing deck: 24.14 says "up to X models"; the auto plan charges MEGA ARMOUR / JUMP PACK 2 slots | count models |
-| PM1 | does a generic HOLD POSITION action exist in 11e? No 11e source was found | remove it everywhere if it does not exist |
-| Z1-P1 | Big Booms is not in the 11e Orks codex data (only Godot's quoted text) | check the datasheet before fixing |
-| Y2-4 | Razgit's Magik Map comes from RULINGS.md, not Enhancements.csv | follow RULINGS.md |
+Six entries need a rules decision before anyone changes behaviour. Until a decision is made, each keeps
+Godot's behaviour (faithful) in every mode.
+
+### D-STRAT-1: may INSANE BRAVERY be used on a battle-shocked unit?
+
+Godot refuses it. Godot's exemption code exists but is dead: it compares `insane_bravery` with the
+resolved id `insane_bravery_11e`.
+
+> **01.07** "While a unit is battle-shocked: … Its controlling player cannot target that unit with
+> stratagems (15)." (txt:212-219)
+>
+> **15.04 INSANE BRAVERY** "WHEN: Battle-shock step of your Command phase, just before you make a
+> battle-shock roll for a friendly unit. TARGET: That unit. EFFECT: That battle-shock roll is
+> automatically successful." (txt:2694-2708)
+
+**Recommendation: keep Godot's behaviour, and delete the dead exemption** (no behaviour change).
+- 15.04 has no exemption clause.
+- Its WHEN only bites before the roll for a unit that is not yet shocked.
+- A unit that is still shocked from an earlier turn is barred by 01.07.
+
+### D-VS-1: per-model [PISTOL] exclusivity at 11e
+
+Godot enforces "pistols or other guns" per model, but counts only [PISTOL] weapons as pistols.
+
+> **24.07** "When using another shooting type, for each model in that unit (excluding MONSTER/VEHICLE
+> models), you can only select one of the following to make attacks with: ▪ One or more of its
+> [CLOSE-QUARTERS] weapons. ▪ One or more of its other …" (txt:3659-3665)
+>
+> **24.27** "[PISTOL] and [CLOSE-QUARTERS] are identical for all rules purposes." (txt:3836-3838)
+
+**Recommendation: keep the exclusivity, and fix the category** (switch off):
+- count a [CLOSE-QUARTERS] weapon as a pistol, including one granted by a codex;
+- skip the rule in close-quarters shooting, which 24.07 excludes.
+
+### Y4-7: firing deck, models or slots?
+
+The dialog lets a player pick X models. The AI's auto plan charges a MEGA ARMOUR / JUMP PACK model 2 slots.
+
+> **24.14 Firing Deck X** "1. Select up to X models embarked within this TRANSPORT (excluding models whose
+> units have already been selected to shoot this phase)." (txt:3713-3717)
+
+**Recommendation: count models** (fixed mode: every model costs 1 slot).
+- Transport capacity is 18.01 (txt:2967), an embarking rule, not a firing-deck rule.
+
+### PM1: does a generic HOLD POSITION action exist in 11e?
+
+Godot registers a home-made default action, `hold_position` (ActionsManager.gd:35-50).
+- Its comment says it was added "so the system is usable in live play even before a mission pack is provided" (ISS-057).
+- It disappears whenever a mission card registers its own actions.
+
+> **16.01** "The actions players can use can be found in other publications such as mission packs."
+> (txt:2792-2796)
+
+No 11e source defines HOLD POSITION: not the core rules, and not the 11e missions document
+(`docs/rules/11th_edition_missions_gdm2026.md`).
+
+**Recommendation: remove HOLD POSITION in fixed mode**, so only the mission pack's actions are offered.
+- That is the opposite of the plan entry's first idea ("always register it"), which would make a house rule permanent.
+
+### Z1-P1: Big Booms (Kannonwagon) never rolls
+
+The text exists only as Godot's quotation of Wahapedia (UnitAbilityManager.gd:2918-2925):
+
+> "In your Shooting phase, just after selecting a target for this model's supa-kannon, roll one D6 for
+> the target unit and every other unit within 3 inches of that unit: on a 5+, the unit being rolled for is
+> struck by a concussive wave. After this model has finished making its attacks against that target unit
+> this phase, each unit struck by a concussive wave this phase suffers D3 mortal wounds."
+
+The 40kdc dataset has a `big-booms` ability for the Kannonwagon:
+- edition 11th, `pre-launch-provisional`;
+- structured effect: D3 mortal wounds, aura 6";
+- no prose.
+
+The codex CSVs in `.llm/codex_11e_wahapedia/orks/` do not have it.
+
+**Recommendation: fix it in fixed mode with the quoted text, after one check.** Someone checks the current
+Wahapedia Kannonwagon datasheet, because the 40kdc structure (aura 6") disagrees with the quote (3"). No
+shipped roster fields a Kannonwagon, so the risk is low either way.
+
+### Y2-4: Razgit's Magik Map units offered BEGIN_REDEPLOY, then refused
+
+The enhancement's text is not in the repo's 11e Orks CSVs. `RULINGS.md` (:83) treats it as the model for
+Castellan's Mark and Kaptin's Hat: "up to three … units, redeployed or placed into Strategic Reserves …
+(Razgit's Magik Map excludes its bearer by its own text)".
+
+**Recommendation: make the offer work rather than hide it.** In fixed mode, accept BEGIN_REDEPLOY for the units
+Razgit's Magik Map marked, up to three and excluding the bearer, as RULINGS.md reads it. Check the wording
+on Wahapedia first. The Redeployment step also has no player controls yet (WP-O5); that is a UI task for
+Y2 / Y5 and outside this defect.
 
 ## 5. Summary table (all entries, by wave; "no action" rows last within a wave)
 
@@ -193,7 +274,7 @@ Each wave adds a changelog fragment (`.llm/changelog-fragments/`), because the f
 | 1 | Y3-4 | rules bug | Y3 | L | refuse BEGIN_* / REMAIN_STATIONARY / END_MOVEMENT during the Advance re-roll pause | §C |
 | 1 | Y3-5 | crash / stall | Y3 | L | let DECLINE/cancel clear an unplaced Rapid Ingress unit and refund CP | §C |
 | 1 | #3 / D-KW-1 (#18) | rules bug (latent) | Y4 | L | whole-token keyword match on special_rules | §A |
-| 1 | #6 | rules bug (latent) | Y4 | L | Conversion crit threshold per attacking model | §A |
+| 1 | I-6 (#6) | rules bug (latent) | Y4 | L | Conversion crit threshold per attacking model | §A |
 | 1 | D-STRAT-4 | rules bug (latent) | Y4 | L | EXPLOSIVES cost from its own entry | §A |
 | 1 | X1 (#28) | rules bug (latent) | Y4 | L | XENOS HUNTER in the auto ranged path | §A |
 | 1 | Y4-13 | rules bug | Y4 | L | refuse RESOLVE_SHOOTING at the sequential pause | §A |
@@ -235,10 +316,10 @@ Each wave adds a changelog fragment (`.llm/changelog-fragments/`), because the f
 | 3 | Y1-7 | rules bug | Y1 | M | on-battlefield status + base-overlap DZ test (Beacon 3 VP) | §C |
 | 3 | Y1-8 | rules bug | Y1 | M | base-aware territory test (Beacon 5 VP) | §C |
 | 3 | Z1-M1 | rules bug | Y3 | L | do not re-apply sync window diffs after the movement phase exit | §C |
-| 3 | #1 | rules bug | Y4 | M | judge "failed" on the modified wound roll in applyWoundModifiers | §A |
-| 3 | #2 | rules bug | Y4 | M | drop the 9e Blast minimum (ranged.ts:200) | §A |
+| 3 | I-1 (#1) | rules bug | Y4 | M | judge "failed" on the modified wound roll in applyWoundModifiers | §A |
+| 3 | I-2 (#2) | rules bug | Y4 | M | drop the 9e Blast minimum (ranged.ts:200) | §A |
 | 3 | #5 / D-DICE-1 (#9) | rules bug | Y4 | H | roll NdN+M / ND3 in rollVariableCharacteristic | §A |
-| 3 | #8 | rules bug | Y4 | M | consume reroll_saves / plus_damage / ranged crit_hit_on effects | §A |
+| 3 | B-8 (#8) | rules bug | Y4 | M | consume reroll_saves / plus_damage / ranged crit_hit_on effects | §A |
 | 3 | D-DMG-1 (#20) | rules bug | Y4 | M | 06.02 order for pool mortal wounds | §A |
 | 3 | D-TGT-3 (#26) | rules bug | Y4 | M | drop the 10e friendly-engagement gate | §A |
 | 3 | X2 (#29) | rules bug | Y4 | M | apply the overwatch wound modifier | §A |
@@ -381,14 +462,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 
 ---
 
-#### #1 — REROLL_FAILED wound re-roll judges "failed" on the raw roll
+#### I-1 (#1) — REROLL_FAILED wound re-roll judges "failed" on the raw roll
 - **Rule**: 05.02 a wound is a roll "Equal to or greater than the required result" after modifiers (txt:755-777); the re-roll definition itself is only a pointer ("► Re-rolls", txt:181) — not in the txt.
 - **Class**: rules bug
 - **Fix (web)**: `src/rules/modifiers.ts` `applyWoundModifiers` (:82, defect at :87): when `!godotDefect(ctx,'#1')`, compare the roll after the ±1 wound modifier with `woundThreshold` (as the hit side does since r5:F6/F9).
 - **Re-baseline**: faithful: `test/effects-modifiers-goldens.test.ts` (godot-effects-modifiers-goldens.json.gz), `test/attack-gut-ports.test.ts`, `test/modifier-stack-provenance.test.ts` unchanged. Add fixed-mode `modifiers-reroll-failed-fixed` cases (+1/-1 vs 3+). Replays where a "re-roll failed wounds" source meets a wound modifier need a fixed-mode re-record (not counted).
 - **Owner**: Y4. **Risk**: M — common source of wound re-rolls; RNG stream shifts. **Wave**: 3
 
-#### #2 — 9e Blast minimum (3 attacks vs 6+ models) applied at 11e
+#### I-2 (#2) — 9e Blast minimum (3 attacks vs 6+ models) applied at 11e
 - **Rule**: 24.05 "add one additional attack dice for every five models that were in the target unit" — no minimum (txt:3595-3608).
 - **Class**: rules bug
 - **Fix (web)**: `src/attack/ranged.ts:200` (call of `calculateBlastMinimum`, `src/weapons/keywords.ts:429`; duplicate in `src/rules/attack-keywords.ts:58`): skip the minimum when the switch is off; keep `calculateBlastBonus`.
@@ -423,7 +504,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: none (no shipped value; rules-kernels pins Godot's 1 in faithful mode).
 - **Owner**: Y4. **Risk**: L. **Wave**: 4
 
-#### #6 — Conversion X+ crit threshold taken once from the closest model
+#### I-6 (#6) — Conversion X+ crit threshold taken once from the closest model
 - **Rule**: Conversion is a weapon ability (40k/data/40kdc/abilities.json id `conversion`); its codex text is not in .llm/codex_11e_wahapedia (not found). Per attack judgement as the list states.
 - **Class**: rules bug (latent: no Conversion weapon in 40k/armies/*.json)
 - **Fix (web)**: `src/rules/thresholds.ts` `getCriticalHitThreshold` (:271-282): return per-model thresholds (distance per attacking model) and let `src/attack/ranged.ts` apply per die, when the switch is off.
@@ -437,7 +518,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: none.
 - **Owner**: Y4. **Risk**: L. **Wave**: 4
 
-#### #8 — 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on
+#### B-8 (#8) — 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on
 - **Rule**: 05.03 save rolls / 05.04 damage are what those effects modify (txt:783-841); the sources are stratagem texts parsed in `src/data/stratagems/parse.ts:428/436` (which shipped stratagems produce them: not checked).
 - **Class**: rules bug
 - **Fix (web)**: read `FLAG_REROLL_SAVES` in `src/damage/allocation-11e.ts` save rolls, `FLAG_PLUS_DAMAGE` (pass `plus_damage`, already an option at :58/:143) and `getEffectCritHitOn` in `src/attack/ranged.ts` as `src/attack/melee.ts:350` does; gated by the switch.
