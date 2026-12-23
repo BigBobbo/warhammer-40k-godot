@@ -1413,8 +1413,25 @@
     "priority_assets"
    ],
    "milestone": "purgation_sweep"
+  },
+  {
+   "id": "g83_cvo_priority_assets_vs_priority_assets_2_4083",
+   "pairing": "custodes_vs_orks_bw",
+   "fixture": "custodes_orks_bw_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4083,
+   "layout": "priority_assets_vs_priority_assets_2",
+   "matchup": "priority-assets-vs-priority-assets",
+   "variant": 2,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "priority_assets",
+    "priority_assets"
+   ],
+   "milestone": "y1_lions_allarus_on_table"
   }
  ],
  "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py",
- "rerun_for_determinism_y5": "every g70-g77, g79, g80 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
+ "rerun_for_determinism_y5": "every g70-g77, g79, g80, g83 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
 }
