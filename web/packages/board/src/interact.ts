@@ -44,6 +44,7 @@ import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measurin
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
+import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
 import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
@@ -622,6 +623,15 @@ export class BoardUI {
   #placementTypeFor(): string | undefined {
     if (!this.placementType || F.rapidIngressPending(this.state)?.unitId === this.placing) return undefined;
     return this.#unitActions(this.placing).some((a) => a.type === 'PLACE_REINFORCEMENT') ? this.placementType : undefined;
+  }
+
+  /** GameState.unit_has_infiltrators (false when the query cannot read the unit). */
+  #hasInfiltrators(unitId: string): boolean {
+    try {
+      return setupQueries.unitHasInfiltrators(this.session.ctx as never, this.state as never, unitId);
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -2629,6 +2639,14 @@ export class BoardUI {
       rb.innerHTML = reservesBandSvg(reservesBand(this.state, this.placing, Number(this.state.units?.[this.placing]?.owner ?? 0)));
       const units = svg.querySelector('g.units');
       if (rb.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rb.firstElementChild, units);
+    }
+    svg.querySelector('g.infiltrator-line')?.remove();
+    // parity #11 (row 51): DeploymentController._show_infiltrator_exclusion while a unit with Infiltrators is deployed
+    if (this.placing && !this.placingReinforcement() && this.#hasInfiltrators(this.placing)) {
+      const il = document.createElementNS(SVGNS, 'g');
+      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)));
+      const units = svg.querySelector('g.units');
+      if (il.firstElementChild && units?.parentNode) units.parentNode.insertBefore(il.firstElementChild, units);
     }
     svg.querySelector('g.ai-highlight')?.remove();
     svg.querySelector('g.ai-shots')?.remove();

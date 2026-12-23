@@ -32,7 +32,7 @@ export function isStrategicReservesPlacement(state: Dict, unitId: string, placem
 }
 
 /** Sutherland–Hodgman: `subject` (any simple polygon) clipped to the axis-aligned rectangle. */
-function clipToRect(subject: readonly P[], x0: number, y0: number, x1: number, y1: number): P[] {
+export function clipToRect(subject: readonly P[], x0: number, y0: number, x1: number, y1: number): P[] {
   const edges: Array<[(p: P) => boolean, (a: P, b: P) => P]> = [
     [(p) => p.x >= x0, (a, b) => ({ x: x0, y: a.y + ((b.y - a.y) * (x0 - a.x)) / (b.x - a.x) })],
     [(p) => p.x <= x1, (a, b) => ({ x: x1, y: a.y + ((b.y - a.y) * (x1 - a.x)) / (b.x - a.x) })],

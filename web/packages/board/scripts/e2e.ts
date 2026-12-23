@@ -3691,6 +3691,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `Split: ORK11E_SPLIT_UNIT — ${after.na} (5) + ${after.nb} (5); back to the unit list`);
     await page.locator(`#offboard-units button[data-unit="${K}"]`).click();
     check((await page.locator('#split-unit').count()) === 0 && (await page.locator('#place').count()) === 1, 'a split half deploys normally (no second offer)');
+    // parity #11 (row 51): the Kommandos have Infiltrators — placing them shows the line they may not cross (Godot
+    // DeploymentController._show_infiltrator_exclusion :3394-3407, InfiltratorExclusionVisual.gd): P1's deployment zone
+    // grown by 8" (11e), square joins, the table-edge sides left out, labelled "9\" exclusion" (GODOT DEFECT Z3-5).
+    await page.locator('#place').click();
+    const il = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent, stroke: g?.querySelector('line.dash')?.getAttribute('stroke'), underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 }; });
+    check(il.on && il.edges > 0 && il.label === '9" exclusion' && il.stroke === 'rgb(230,51,51)' && il.underUnits, `parity #11: placing Infiltrators draws the enemy-zone exclusion line (${il.edges} edges, "${il.label}")`);
+    await page.screenshot({ path: join(out, `board-parity-11-infiltrator-line${SFX}.png`), fullPage: true });
+    await page.locator('#deploy button[data-ui="cancel-place"]').click();
   }
 
   // ================= Phase 5.4: game setup + save / load =================
