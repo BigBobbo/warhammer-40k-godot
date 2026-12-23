@@ -1695,9 +1695,9 @@ function chargeEndOfFrame(ctx: EngineContext, state: State, tx: Tx): void {
 export const CHARGE_PHASE_HANDLER: PhaseHandler & { unrecordedCompletion: typeof chargeUnrecordedCompletion; availableActions: typeof chargeAvailableActions } = {
   ...withStratagemWindows(BASE_HANDLER, CHARGE_WINDOW_SPEC),
   unrecordedCompletion: chargeUnrecordedCompletion,
-  endOfFrame: chargeEndOfFrame,
   // ChargePhase.get_available_actions (the AI driver's duck-typed source of legal actions).
   availableActions: chargeAvailableActions,
+  endOfFrame: chargeEndOfFrame,
 };
 
 // Re-exported for tests and the preview layer.

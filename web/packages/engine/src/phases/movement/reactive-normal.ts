@@ -54,6 +54,7 @@ import {
 import { processConfirmUnitMove } from './moves.ts';
 import { appendDiceLog, eraseMove, getMove, ml, putMove, setMl } from './local.ts';
 import type { Dict } from './local.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 /** Movement actions a reactive normal move is made with (MovementPhase._REACTIVE_MOVE_ACTIONS). */
 export const REACTIVE_MOVE_ACTIONS: readonly string[] = [
@@ -97,7 +98,7 @@ export function beginReactiveNormalMove(m: MCtx, player: number, followup: Dict)
   const source = gdStr(followup.source ?? 'reactive move');
   const unit = getUnit(m.state, unitId);
   if (isEmptyDict(unit) || isUnitDestroyedCheck(unit) || cap <= 0.0) {
-    logPhase(m, `${source}: no reactive move for ${unitId} (unit gone or 0")`);
+    logPhase(m, () => `${source}: no reactive move for ${unitId} (unit gone or 0")`);
     return false;
   }
   const unitName = gdStr(unit.meta?.name ?? unitId);
@@ -117,7 +118,7 @@ export function beginReactiveNormalMove(m: MCtx, player: number, followup: Dict)
   setMl(m.tx, '_ork11e_reactive_move', { player, unit_id: unitId, max_inches: cap, source });
   setMl(m.tx, '_reactive_move_owner', player);
   setupReactiveActiveMove(m, unitId, cap, source);
-  logPhase(m, `${source}: Player ${player}'s ${unitId} makes a normal move of up to ${fmt(cap, 1)}" — waiting for the move`);
+  logPhase(m, () => `${source}: Player ${player}'s ${unitId} makes a normal move of up to ${fmt(cap, 1)}" — waiting for the move`);
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_begun', data: { unit_id: unitId, mode: 'NORMAL' } });
   return true;
 }
@@ -163,7 +164,7 @@ export function autoReactiveMove(m: MCtx, player: number, unitId: string, cap: n
   const target = autoMoveTarget(m.state, player, centroid, followup, objectiveControl, unitCenter, isUnitDestroyedCheck);
   const chosen = autoReactiveTranslation(entries, player, cap, followup, target, (v) => translationLegal(m, unitId, md, entries, groupIds, v, cap));
   if (chosen === null) {
-    logPhase(m, `${source}: AI found no legal normal move for ${unitId} — it stays where it is`);
+    logPhase(m, () => `${source}: AI found no legal normal move for ${unitId} — it stays where it is`);
     eraseMove(m.state, m.tx, unitId);
     setMl(m.tx, '_reactive_move_owner', 0);
     return [];
@@ -191,8 +192,8 @@ export function autoReactiveMove(m: MCtx, player: number, unitId: string, cap: n
   const diffs = ((res.changes ?? []) as Change[]).slice();
   if (diffs.length > 0) m.tx.apply('window_followup', diffs);
   const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
-  logPhase(m, `[GameEventLog P${player}] ${source}: ${name} made a normal move of ${fmt(movedIn, 1)}"`);
-  logPhase(m, `${source}: AI moved ${unitId} ${fmt(movedIn, 1)}" (cap ${fmt(cap, 1)}")`);
+  logPhase(m, () => `[GameEventLog P${player}] ${source}: ${name} made a normal move of ${fmt(movedIn, 1)}"`);
+  logPhase(m, () => `${source}: AI moved ${unitId} ${fmt(movedIn, 1)}" (cap ${fmt(cap, 1)}")`);
   return diffs;
 }
 
@@ -217,7 +218,7 @@ export function translationLegal(m: MCtx, unitId: string, md: Dict, entries: rea
     if (!fly && pathCrossesMonsterVehicleBases(m.ctx, m.state, from, dest, unitId, model)) return false;
     if (positionIntersectsTerrain(m.state, dest, model)) return false;
     if (positionOutsideBoardBounds(m.state, dest, model)) return false;
-    const atDest = { ...structuredClone(model), position: posDict(dest) };
+    const atDest = { ...cloneStructured(model), position: posDict(dest) };
     if (overlapsWallAt(m.ctx, m.state, atDest, dest, kws)) return false;
     for (const oid of Object.keys(allUnits)) {
       if (groupIds.has(oid)) continue;
@@ -245,11 +246,11 @@ export function confirmOrk11eReactiveMove(m: MCtx, unitId: string, md: Dict, cha
   putMove(m.tx, unitId, md);
   let rmMax = 0.0;
   for (const d of Object.values((md.model_distances ?? {}) as Dict)) rmMax = Math.max(rmMax, Number(d));
-  logPhase(m, `${rmSource}: reactive normal move completed for ${unitId} (${fmt(rmMax, 1)}" of ${fmt(Number(md.move_cap_inches), 1)}")`);
+  logPhase(m, () => `${rmSource}: reactive normal move completed for ${unitId} (${fmt(rmMax, 1)}" of ${fmt(Number(md.move_cap_inches), 1)}")`);
   const autoMoving = !!ml(m.state)._ork11e_auto_moving;
   if (!autoMoving) {
     const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
-    logPhase(m, `[GameEventLog P${rmPlayer}] ${rmSource}: ${name} made a normal move of ${fmt(rmMax, 1)}"`);
+    logPhase(m, () => `[GameEventLog P${rmPlayer}] ${rmSource}: ${name} made a normal move of ${fmt(rmMax, 1)}"`);
   }
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_confirmed', data: { unit_id: unitId, mode: 'NORMAL', models_moved: (md.model_moves ?? []).length } });
   if (autoMoving) return result(true, changes);

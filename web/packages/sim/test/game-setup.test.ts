@@ -51,7 +51,7 @@ test('real game state: setup AI deploys both armies and rolls for the first turn
 
 test('real game state: different play-out seeds give different deployments (AI noise and first-turn dice)', async () => {
   const rep = await playOut(root, { scenario, n: 6, seeds: { base: 2 }, startPhase: true, hash: true });
-  if (!AI4) assert.equal(rep.summary.stops.error, 6);
+  assert.equal(rep.summary.stops.error, 6);
   assert.equal(rep.summary.valid, 0);
   assert.ok(new Set(rep.results!.map((r) => r.hash)).size > 1);
   for (const r of rep.results!) assert.ok(r.actions >= 25, `${r.actions} setup actions`);

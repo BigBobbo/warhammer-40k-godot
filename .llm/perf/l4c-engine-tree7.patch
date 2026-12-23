@@ -1,0 +1,375 @@
+diff --git a/web/packages/engine/src/core/epoch.ts b/web/packages/engine/src/core/epoch.ts
+index a57e056e5..b3ee36799 100644
+--- a/web/packages/engine/src/core/epoch.ts
++++ b/web/packages/engine/src/core/epoch.ts
+@@ -77,6 +77,16 @@ export function withEpochCaches<T>(state: object, fn: () => T): T {
+   }
+ }
+ 
++/**
++ * Whether the pipeline has run on this state (trackState), whatever runs on it now. For caches
++ * keyed on terrainVersion, not on the epoch: terrainVersion moves with every applier write under
++ * `board` (or the root), inside the pipeline too, and the board's terrain is never written
++ * directly (rules/visibility.ts shared LoS table, rules/wall-overlap.ts).
++ */
++export function isPipelineState(state: unknown): state is object {
++  return state !== null && typeof state === 'object' && tracked.has(state);
++}
++
+ /** Whether derived-answer caches may key on this state's epoch: tracked, and no pipeline running on it. */
+ export function isTrackedState(state: unknown): state is object {
+   if (state === null || typeof state !== 'object' || !tracked.has(state) || pipelineDepth.has(state)) return false;
+diff --git a/web/packages/engine/src/geometry/terrain.ts b/web/packages/engine/src/geometry/terrain.ts
+index 11cdf6f63..b4f327d28 100644
+--- a/web/packages/engine/src/geometry/terrain.ts
++++ b/web/packages/engine/src/geometry/terrain.ts
+@@ -92,6 +92,11 @@ export function registerStableTerrain(features: readonly TerrainPiece[], px: PxP
+   stablePieces.add(px);
+ }
+ 
++/** Whether `features` is registered stable terrain (frozen, never written; see registerStableTerrain). */
++export function isStableTerrain(features: readonly TerrainPiece[]): boolean {
++  return stablePx.has(features);
++}
++
+ interface PieceFlags {
+   /** isPointInPolygonPx(centre, poly) per piece (false for fewer than 3 vertices). */
+   centerIn: boolean[];
+diff --git a/web/packages/engine/src/phases/movement/geometry.ts b/web/packages/engine/src/phases/movement/geometry.ts
+index 6ab3bcbb8..7dcce3cc8 100644
+--- a/web/packages/engine/src/phases/movement/geometry.ts
++++ b/web/packages/engine/src/phases/movement/geometry.ts
+@@ -15,7 +15,7 @@ import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
+ import type { V } from '../../compat/f32.ts';
+ import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
+ import type { GeomModel } from '../../geometry/bases.ts';
+-import { canMoveThrough11e, movementTerrainPenalty } from '../../geometry/terrain.ts';
++import { canMoveThrough11e, isStableTerrain, movementTerrainPenalty } from '../../geometry/terrain.ts';
+ import type { TerrainPiece } from '../../geometry/terrain.ts';
+ import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
+ import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
+@@ -247,9 +247,43 @@ function canUnitMoveThroughTerrain(keywords: readonly unknown[], piece: TerrainP
+   return keywords.some((k) => Object.prototype.hasOwnProperty.call(cm, String(k)) && truthy(cm[String(k)]));
+ }
+ 
++/**
++ * Per stable terrain array (geometry isStableTerrain: frozen, never written; the pipeline state's
++ * terrainFeaturesMemo registers it): answers of the pure terrain functions below, keyed by their
++ * remaining inputs (px end points, keywords). A STAGE_MODEL_MOVE validates and then processes the
++ * same model path, so most process-side calls are hits. Other arrays are computed per call.
++ */
++const PURE_MEMO = new WeakMap<readonly TerrainPiece[], Map<string, number>>();
++const PURE_MEMO_CAP = 100000;
++function pureMemo(features: readonly TerrainPiece[]): Map<string, number> | undefined {
++  if (!isStableTerrain(features)) return undefined;
++  let t = PURE_MEMO.get(features);
++  if (t === undefined || t.size >= PURE_MEMO_CAP) {
++    t = new Map();
++    PURE_MEMO.set(features, t);
++  }
++  return t;
++}
++const kwKey = (kw: readonly unknown[]): string => JSON.stringify(kw.map(String));
++/** A number as a key: String() round-trips every double except -0, kept apart. */
++const nk = (x: number): string => (Object.is(x, -0) ? '-0' : String(x));
++const ptsKey = (tag: string, from: V, to: V): string => `${tag}\u0002${nk(from.x)}\u0002${nk(from.y)}\u0002${nk(to.x)}\u0002${nk(to.y)}`;
++
+ /** MovementPhase._get_vertical_climb_cost (T-103). */
+ export function verticalClimbCost(state: State, from: V, to: V, unitId = ''): number {
+   const features = terrainFeaturesMemo(state);
++  const memo = pureMemo(features);
++  if (memo === undefined) return verticalClimbCostOn(features, state, from, to, unitId);
++  // The unit enters only through its keywords (canUnitMoveThroughTerrain), and only with an id.
++  const key = `${ptsKey('v', from, to)}\u0002${unitId === '' ? '-' : kwKey(keywordsOf(getUnit(state, unitId)))}`;
++  const hit = memo.get(key);
++  if (hit !== undefined) return hit;
++  const v = verticalClimbCostOn(features, state, from, to, unitId);
++  memo.set(key, v);
++  return v;
++}
++
++function verticalClimbCostOn(features: readonly TerrainPiece[], state: State, from: V, to: V, unitId: string): number {
+   const fromT = terrainAt(from, features);
+   const toT = terrainAt(to, features);
+   if (unitId !== '' && toT !== null) {
+@@ -261,13 +295,25 @@ export function verticalClimbCost(state: State, from: V, to: V, unitId = ''): nu
+   return toH - fromH;
+ }
+ 
++/** movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, features), kept per stable terrain (pureMemo). */
++function groundPenalty(from: V, to: V, kw: readonly string[], features: readonly TerrainPiece[]): number {
++  const memo = pureMemo(features);
++  if (memo === undefined) return movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, features);
++  const key = `${ptsKey('g', from, to)}\u0002${kwKey(kw)}`;
++  const hit = memo.get(key);
++  if (hit !== undefined) return hit;
++  const v = movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, features);
++  memo.set(key, v);
++  return v;
++}
++
+ /** MovementPhase._get_movement_terrain_penalty(from, to, unit_id). */
+ export function movementTerrainPenaltyMp(ctx: EngineContext, state: State, from: V, to: V, unitId: string, logIt = true): number {
+   if (unitHasFly(state, unitId)) return 0.0;
+   if (unitHasKustomShokkBox(state, unitId)) return 0.0;
+   let penalty = 0.0;
+   const kw = unitId !== '' ? keywordsOf(getUnit(state, unitId)).map(String) : [];
+-  penalty += movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, terrainFeaturesMemo(state));
++  penalty += groundPenalty(from, to, kw, terrainFeaturesMemo(state));
+   if (!ctx.codex.any('ignores_vertical_distance', { ctx, state }, unitId)) penalty += verticalClimbCost(state, from, to, unitId);
+   if (logIt && penalty > 0.0) ctx.logger.info(`[7][INFO]   Terrain penalty: ${penalty.toFixed(1)}" (incl vertical, FLY=false)`);
+   return penalty;
+diff --git a/web/packages/engine/src/phases/movement/local.ts b/web/packages/engine/src/phases/movement/local.ts
+index 83abb75cf..94e4c6115 100644
+--- a/web/packages/engine/src/phases/movement/local.ts
++++ b/web/packages/engine/src/phases/movement/local.ts
+@@ -14,7 +14,9 @@
+ // phase is left (index.ts flushDeferred). _deferred_disembark_init likewise
+ // holds call_deferred("_initialize_movement_for_disembarked_unit").
+ 
++import { owned } from '../../core/diff.ts';
+ import type { Change } from '../../core/diff.ts';
++import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
+ import type { State } from '../../core/registry.ts';
+ import type { Tx } from '../../core/tx.ts';
+ import { MOVEMENT_DEFAULT } from '../state.generated.ts';
+@@ -31,7 +33,7 @@ export interface MovementSection extends MovementLocal {
+ }
+ 
+ export function movementDefaults(): MovementSection {
+-  return { ...(structuredClone(MOVEMENT_DEFAULT) as MovementLocal), _deferred_objective_check: false, _deferred_disembark_init: [] };
++  return { ...(cloneStructured(MOVEMENT_DEFAULT) as MovementLocal), _deferred_objective_check: false, _deferred_disembark_init: [] };
+ }
+ 
+ /** The live section (read-only view). */
+@@ -42,12 +44,12 @@ export function ml(state: State): MovementSection {
+ /** A deep copy of one member (mutate freely, then setMl). */
+ export function mlGet<K extends keyof MovementSection>(state: State, field: K): MovementSection[K] {
+   const v = ml(state)[field];
+-  return (v === undefined ? structuredClone(movementDefaults()[field]) : structuredClone(v)) as MovementSection[K];
++  return (v === undefined ? cloneStructured(movementDefaults()[field]) : cloneStructured(v)) as MovementSection[K];
+ }
+ 
+ /** Write one member (applied now, batch "phase_local"). */
+ export function setMl<K extends keyof MovementSection>(tx: Tx, field: K, value: MovementSection[K]): void {
+-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: structuredClone(value) } as Change]);
++  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: owned(cloneForState(value)) } as Change]);
+ }
+ 
+ // ── active_moves ───────────────────────────────────────────────────────
+@@ -63,12 +65,12 @@ export function hasMove(state: State, unitId: string): boolean {
+ /** active_moves[unit_id] as a deep copy ({} when absent). */
+ export function getMove(state: State, unitId: string): Dict {
+   const m = activeMoves(state)[unitId];
+-  return m === undefined ? {} : (structuredClone(m) as Dict);
++  return m === undefined ? {} : (cloneStructured(m) as Dict);
+ }
+ 
+ /** active_moves[unit_id] = move_data. */
+ export function putMove(tx: Tx, unitId: string, moveData: Dict): void {
+-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.active_moves.${unitId}`, value: structuredClone(moveData) }]);
++  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.active_moves.${unitId}`, value: owned(cloneForState(moveData)) }]);
+ }
+ 
+ /** active_moves.erase(unit_id). */
+diff --git a/web/packages/engine/src/rules/wall-overlap.ts b/web/packages/engine/src/rules/wall-overlap.ts
+index 6cffe9145..3068115ac 100644
+--- a/web/packages/engine/src/rules/wall-overlap.ts
++++ b/web/packages/engine/src/rules/wall-overlap.ts
+@@ -5,32 +5,51 @@
+ // (keywordsSkipCollision gate, then geometry overlapsAnyWall at 11e) over the
+ // identical TerrainPiece[] value.
+ //
+-// Reuse rule (core/epoch.ts): only for a TRACKED state, at the same epoch, with
+-// the same board.terrain_features (or board.terrain) array object. Any other
+-// state converts afresh on every call, exactly as placement.modelOverlapsAnyWall.
++// Reuse rule (core/epoch.ts): only for a state the pipeline runs on (trackState;
++// inside the pipeline too, isPipelineState), with the same
++// board.terrain_features (or board.terrain) array object holding the same piece
++// objects, and the same terrainVersion. The appliers bump terrainVersion on every
++// write under `board` (or the root), inside the pipeline too, so a write that may
++// change the terrain converts afresh, while writes elsewhere (models moving, flags,
++// phase state, every STAGE_MODEL_MOVE) keep the per-game-static conversion. The
++// terrain is never written directly (new-game / load build a new array; the
++// shared LoS table in rules/visibility.ts relies on the same). Any other state
++// (an AI clone, a fixture) converts afresh on every call, exactly as
++// placement.modelOverlapsAnyWall. The returned pieces are shared: read-only.
+ 
+-import { isTrackedState, stateEpoch } from '../core/epoch.ts';
++import { isPipelineState, terrainVersion } from '../core/epoch.ts';
+ import type { EngineContext, State } from '../core/registry.ts';
+ import type { V } from '../compat/f32.ts';
+-import { overlapsAnyWall } from '../geometry/terrain.ts';
++import { buildAreaGroupMap, overlapsAnyWall, prepPieces, registerStableTerrain } from '../geometry/terrain.ts';
+ import type { TerrainPiece } from '../geometry/terrain.ts';
+ import { geomModel, terrainFeatures } from '../phases/setup/placement.ts';
+ import { keywordsSkipCollision } from '../phases/setup/queries.ts';
+ 
+ import type { Dict } from '../phases/base.ts';
+ 
+-interface Entry { epoch: number; raw: unknown; features: TerrainPiece[] }
++interface Entry { version: number; raw: unknown; pieces: unknown[]; features: TerrainPiece[] }
+ const memo = new WeakMap<object, Entry>();
+ 
+-/** placement.terrainFeatures(state), reused per (tracked state, epoch, raw terrain array). */
++function samePieces(raw: unknown, pieces: unknown[]): boolean {
++  if (!Array.isArray(raw)) return pieces.length === 0;
++  if (raw.length !== pieces.length) return false;
++  for (let i = 0; i < raw.length; i++) if (raw[i] !== pieces[i]) return false;
++  return true;
++}
++
++/** placement.terrainFeatures(state), reused per (pipeline state, raw terrain array and its pieces, terrainVersion). */
+ export function terrainFeaturesMemo(state: State): TerrainPiece[] {
+-  if (!isTrackedState(state)) return terrainFeatures(state);
++  if (!isPipelineState(state)) return terrainFeatures(state);
+   const raw = (state.board?.terrain_features ?? state.board?.terrain) as unknown;
+-  const epoch = stateEpoch(state);
++  const version = terrainVersion(state);
+   const hit = memo.get(state);
+-  if (hit !== undefined && hit.epoch === epoch && hit.raw === raw) return hit.features;
++  if (hit !== undefined && hit.version === version && hit.raw === raw && samePieces(raw, hit.pieces)) return hit.features;
+   const features = terrainFeatures(state);
+-  memo.set(state, { epoch, raw, features });
++  // Kept and never written: stable terrain for geometry (geometry/terrain.ts), so prepPieces /
++  // buildAreaGroupMap / the per-model piece flags reuse one px conversion and its prepared
++  // polygons (as rules/visibility.ts registers its prepared terrain). Freezes the array.
++  registerStableTerrain(features, prepPieces(features), buildAreaGroupMap(features));
++  memo.set(state, { version, raw, pieces: Array.isArray(raw) ? raw.slice() : [], features });
+   return features;
+ }
+ 
+diff --git a/web/packages/engine/test/movement-terrain-memo.test.ts b/web/packages/engine/test/movement-terrain-memo.test.ts
+new file mode 100644
+index 000000000..1f6f135be
+--- /dev/null
++++ b/web/packages/engine/test/movement-terrain-memo.test.ts
+@@ -0,0 +1,71 @@
++// phases/movement/geometry.ts pure-terrain memo (L4c): on a pipeline state the terrain
++// conversion is stable (rules/wall-overlap.ts registers it), and the ground penalty / vertical
++// climb cost are kept per (stable terrain, px end points, keywords). Checked: the same answers
++// as an untracked copy (computed per call) over a grid of paths, units with and without
++// keywords that move through a piece, -0 kept apart from 0, and a terrain write seen.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { applyChanges, trackState } from '../src/core/index.ts';
++import { PhaseRegistry } from '../src/core/registry.ts';
++import { createContext } from '../src/engine/index.ts';
++import { vec } from '../src/compat/f32.ts';
++import { movementTerrainPenaltyMp, verticalClimbCost } from '../src/phases/movement/geometry.ts';
++
++type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
++
++const ctx = createContext({ registry: new PhaseRegistry() });
++const rect = (id: string, x: number, y: number, w: number, h: number, extra: Dict): Dict => ({
++  id, type: 'ruins', polygon: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }], walls: [], ...extra,
++});
++const game = (): Dict => ({
++  meta: { phase: 4 },
++  board: {
++    terrain_features: [
++      rect('t1', 400, 400, 240, 160, { height_category: 'tall', traits: ['difficult_ground'], can_move_through: { INFANTRY: true } }),
++      rect('t2', 900, 300, 200, 200, { height_category: 'medium', traits: [] }),
++      rect('t3', 300, 900, 300, 120, { height_category: 'low', traits: ['difficult_ground'] }),
++    ],
++  },
++  units: {
++    INF: { owner: 1, meta: { keywords: ['INFANTRY'] }, models: [] },
++    VEH: { owner: 1, meta: { keywords: ['VEHICLE'] }, models: [] },
++  },
++});
++
++test('movement terrain memo: same penalty / climb as per-call over a grid (pipeline state vs untracked copy)', () => {
++  const live = game();
++  trackState(live);
++  const plain = game();
++  let nonzero = 0;
++  for (const unit of ['INF', 'VEH', '']) {
++    for (let x = 200; x <= 1200; x += 83) {
++      for (let y = 250; y <= 1100; y += 97) {
++        const from = vec(x, y);
++        for (const to of [vec(520, 480), vec(1000, 400), vec(450, 960), vec(x + 40, y - 30), vec(-0, 300)]) {
++          for (let pass = 0; pass < 2; pass++) {
++            const want = verticalClimbCost(plain, from, to, unit);
++            assert.equal(verticalClimbCost(live, from, to, unit), want, `climb ${unit} ${x},${y}`);
++            if (unit !== '') {
++              const p = movementTerrainPenaltyMp(ctx, plain, from, to, unit, false);
++              assert.equal(movementTerrainPenaltyMp(ctx, live, from, to, unit, false), p, `penalty ${unit} ${x},${y}`);
++              if (p > 0) nonzero++;
++            }
++          }
++        }
++      }
++    }
++  }
++  assert.ok(nonzero > 0, 'some paths pay a penalty');
++});
++
++test('movement terrain memo: a terrain write is seen; -0 and 0 are separate keys', () => {
++  const live = game();
++  trackState(live);
++  const into = vec(1000, 400);
++  assert.equal(verticalClimbCost(live, vec(800, 800), into, 'VEH'), 3.5);
++  applyChanges(live, [{ op: 'set', path: 'board.terrain_features.1.height_category', value: 'low' }]);
++  assert.equal(verticalClimbCost(live, vec(800, 800), into, 'VEH'), 1.5, 'the write under board is seen');
++  const a = verticalClimbCost(live, vec(-0, 300), into, 'VEH');
++  const b = verticalClimbCost(live, vec(0, 300), into, 'VEH');
++  assert.equal(a, b);
++});
+diff --git a/web/packages/engine/test/wall-overlap-memo.test.ts b/web/packages/engine/test/wall-overlap-memo.test.ts
+index caba3ebc5..ab539804a 100644
+--- a/web/packages/engine/test/wall-overlap-memo.test.ts
++++ b/web/packages/engine/test/wall-overlap-memo.test.ts
+@@ -1,7 +1,8 @@
+ // rules/wall-overlap.ts: placement.modelOverlapsAnyWall with the terrain conversion reused per
+-// (tracked state, epoch, raw terrain array). Checked here: the same answer as the unmemoised
+-// function over a grid of positions and bases; an untracked state always reconverts (direct
+-// writes seen); on a tracked state an applied batch or a new terrain array invalidates.
++// (tracked state, raw terrain array, terrainVersion). Checked here: the same answer as the
++// unmemoised function over a grid of positions and bases; an untracked state always reconverts
++// (direct writes seen); on a tracked state an applied write under `board` (or the root) or a new
++// terrain array invalidates, and writes elsewhere (units, phase state) keep the conversion.
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { applyChanges, trackState } from '../src/core/index.ts';
+@@ -68,3 +69,40 @@ test('wall-overlap memo: untracked states reconvert; tracked ones until a batch
+   assert.notEqual(terrainFeaturesMemo(s), second, 'a new terrain array invalidates');
+   assert.equal(modelOverlapsAnyWallMemo(ctx, s, m, at, 0, ['INFANTRY']), true);
+ });
++
++test('wall-overlap memo: writes outside board keep the conversion; board / root writes drop it', () => {
++  const s = board();
++  s.units = { U1: { models: [{ id: 'm1', position: { x: 10, y: 10 } }] } };
++  trackState(s);
++  const first = terrainFeaturesMemo(s);
++  applyChanges(s, [{ op: 'set', path: 'units.U1.models.0.position', value: { x: 20, y: 20 } }, { op: 'set', path: 'meta.phase', value: 3 }]);
++  assert.equal(terrainFeaturesMemo(s), first, 'a batch outside board keeps it');
++  applyChanges(s, [{ op: 'set', path: 'board.objectives', value: [] }]);
++  const second = terrainFeaturesMemo(s);
++  assert.notEqual(second, first, 'a write under board drops it');
++  assert.deepEqual(second, first, 'the same conversion');
++  applyChanges(s, [{ op: 'set', path: 'board.terrain_features.0.walls', value: [] }]);
++  assert.equal(terrainFeaturesMemo(s)[0].walls.length, 0, 'a terrain write is seen');
++});
++
++test('wall-overlap memo: inside the pipeline the conversion is kept across writes outside board', async () => {
++  const { enterPipeline, exitPipeline } = await import('../src/core/epoch.ts');
++  const s = board();
++  s.units = { U1: { models: [{ id: 'm1', position: { x: 10, y: 10 } }] } };
++  trackState(s);
++  enterPipeline(s);
++  try {
++    const first = terrainFeaturesMemo(s);
++    assert.equal(terrainFeaturesMemo(s), first, 'reused inside the pipeline');
++    applyChanges(s, [{ op: 'set', path: 'units.U1.models.0.position', value: { x: 30, y: 30 } }]);
++    assert.equal(terrainFeaturesMemo(s), first, 'a write outside board keeps it');
++    s.board.terrain_features[0] = wall(420); // a replaced piece (same array)
++    const second = terrainFeaturesMemo(s);
++    assert.notEqual(second, first, 'a replaced piece drops it');
++    assert.deepEqual(second[0].polygon[0], terrainFeaturesMemo({ board: { terrain_features: [wall(420)] } } as never)[0].polygon[0]);
++    applyChanges(s, [{ op: 'set', path: 'board.terrain_features.0.walls', value: [] }]);
++    assert.equal(terrainFeaturesMemo(s)[0].walls.length, 0, 'an applied terrain write is seen inside the pipeline');
++  } finally {
++    exitPipeline(s);
++  }
++});

@@ -92,6 +92,11 @@ export function registerStableTerrain(features: readonly TerrainPiece[], px: PxP
   stablePieces.add(px);
 }
 
+/** Whether `features` is registered stable terrain (frozen, never written; see registerStableTerrain). */
+export function isStableTerrain(features: readonly TerrainPiece[]): boolean {
+  return stablePx.has(features);
+}
+
 interface PieceFlags {
   /** isPointInPolygonPx(centre, poly) per piece (false for fewer than 3 vertices). */
   centerIn: boolean[];
