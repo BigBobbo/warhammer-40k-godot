@@ -9,7 +9,7 @@ import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { registerCodexPrompts, unregisterCodexPrompts } from '../src/codex/index.ts';
 import { engineAccepts } from '../src/forms.ts';
-import { pendingRequests, requestFromResult } from '../src/prompt.ts';
+import { pendingRequests, phaseRequests, requestFromResult } from '../src/prompt.ts';
 import type { State } from '../src/model.ts';
 import { loadSource } from './fixture.ts';
 
@@ -35,7 +35,12 @@ test('a registered module raises its prompt from the engine state and its answer
     assert.ok(s, 'a Command state where the module answers');
     const reqs = pendingRequests(human, s);
     const i = reqs.findIndex((r) => r.dialog === 'CodexStandIn');
-    assert.ok(i < reqs.findIndex((r) => r.dialog === 'SecondaryMissionReviewDialog'), 'codex prompts come before the phase\'s own');
+    // The drawn-missions review opens first (CommandController.set_phase shows it at set-up); codex prompts come
+    // next, before every one of the phase's own requests.
+    const rv = reqs.findIndex((r) => r.dialog === 'SecondaryMissionReviewDialog');
+    assert.ok(rv >= 0 && rv < i, 'the review first');
+    const own = new Set(phaseRequests(human, s).map((r) => r.key));
+    for (const [j, r] of reqs.entries()) if (own.has(r.key)) assert.ok(i < j, `codex prompts come before the phase's own (${r.dialog})`);
     const after = cloneValue(s) as State;
     assert.equal(dispatch(human, after, reqs[i].options[0].action).success, true);
   } finally {

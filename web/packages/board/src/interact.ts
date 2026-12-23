@@ -40,6 +40,8 @@ import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
+import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { specialWeaponModels } from './token-markers.ts';
@@ -884,6 +886,8 @@ export class BoardUI {
 
   /** The plan awaiting the player's confirmation (the "Shoot All Remaining" dialog), or null. */
   #shootAllPlan: F.AutoShootEntry[] | null = null;
+  /** The open melee AttackAssignmentDialog (one per activation: the fighter at the state it opened on). */
+  #aad: { key: string; model: AttackAssignmentModel; player: number; breakdown: boolean } | null = null;
   /** SHOOT actions still to dispatch (_auto_shoot_queue). */
   #shootQueue: Dict[] = [];
   #pumping = false;
@@ -2350,6 +2354,16 @@ export class BoardUI {
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
+    else if (ui !== undefined && ui.startsWith('aad-') && this.#aad) {
+      if (ui === 'aad-breakdown') {
+        this.#aad.breakdown = !this.#aad.breakdown;
+        this.render();
+        return;
+      }
+      const r = attackDialogClick(this.#aad.model, ui, t as never, this.#aad.player);
+      if (r) this.run(r.action);
+      else this.render();
+    }
     else if (ui === 'attack' && this.activeFight()) this.run({ type: 'ASSIGN_ATTACKS', unit_id: this.activeFight()!.fighter, target_id: this.activeFight()!.target, weapon_id: String(t.dataset.weapon) });
     else if (ui === 'use-window' || ui === 'decline-window') {
       const w = F.pendingWindow(st);
@@ -3190,6 +3204,37 @@ export class BoardUI {
     return out.join('');
   }
 
+  /**
+   * The melee attack assignment dialog while the active fighter's attacks are being assigned: the fighter
+   * offers ASSIGN_ATTACKS_UI (activeFight) and may still back out (CANCEL_FIGHTER_SELECTION validates: nothing
+   * assigned or resolving yet). One model per activation (Godot builds the dialog once, on the phase's
+   * attack_assignment_required); a new fighter or a changed state opens a fresh one.
+   */
+  #attackDialog(): { model: AttackAssignmentModel; player: number; breakdown: boolean } | null {
+    const fight = this.activeFight();
+    if (!fight) {
+      this.#aad = null;
+      return null;
+    }
+    const st = this.state;
+    const player = Number(st.units?.[fight.fighter]?.owner ?? st.meta?.active_player ?? 0);
+    if (!this.session.validate({ type: 'CANCEL_FIGHTER_SELECTION', unit_id: fight.fighter, player }).valid) {
+      this.#aad = null;
+      return null;
+    }
+    const key = `${fight.fighter}@${this.session.hash}`;
+    if (this.#aad?.key !== key) {
+      try {
+        const targets = fightEligibleMeleeTargets(this.session.ctx, st as never, fight.fighter);
+        this.#aad = { key, model: new AttackAssignmentModel(this.session.ctx, st, fight.fighter, targets), player, breakdown: this.#aad?.breakdown ?? false };
+      } catch (err) {
+        console.warn('[board] attack assignment dialog failed', err);
+        this.#aad = null;
+      }
+    }
+    return this.#aad;
+  }
+
   /** The staged pause now (flows.shootingStagePause), null when none or when the engine query fails. */
   #stagePause(): F.ShootingStagePause | null {
     try {
@@ -3404,6 +3449,9 @@ export class BoardUI {
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
     if (manual) out.push(manual);
     if (stagePause && prompts) out.push(this.#shootStageHtml(stagePause));
+    // FIGHT: the melee attack assignment dialog (Godot AttackAssignmentDialog, FightController._on_attack_assignment_required)
+    const aad = w ? null : this.#attackDialog();
+    if (aad) out.push(attackDialogHtml(aad.model, { mine: !s.seat || s.seat === aad.player, breakdownOpen: aad.breakdown }));
 
     // selected unit
     if (this.selected && st.units?.[this.selected]) {
@@ -3436,7 +3484,9 @@ export class BoardUI {
       }
       // FIGHT: attack target + weapon
       const fight = this.activeFight();
-      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected) {
+      // (not once the activation's attacks are confirmed: the engine still lists ASSIGN_ATTACKS_UI while they resolve,
+      // but Godot's FightController offers no assignment then — Z4-10)
+      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected && !aad && !fightResolving(st)) {
         out.push(`<div id="fight-targets"><b>Attack</b>: ${fight.targets.map((t) => `<button data-ui="fight-target" data-target="${esc(t)}" class="${fight.target === t ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ')}`);
         if (fight.target) {
           const ws = F.meleeWeaponIds(s.ctx, st, this.selected).filter((x) => s.validate({ type: 'ASSIGN_ATTACKS', unit_id: this.selected, target_id: fight.target, weapon_id: x.id }).valid);
@@ -3618,4 +3668,11 @@ function groupKind(phase: number, kind: DragKind | null | undefined): boolean {
   if (phase === F.Phase.MOVEMENT) return kind === 'move';
   if (phase === F.Phase.FIGHT) return kind === 'PILE_IN' || kind === 'CONSOLIDATE';
   return false;
+}
+
+/** The active fighter's attacks are confirmed and resolving (dice, staged reveal, melee saves): no assignment UI. */
+export function fightResolving(state: Dict): boolean {
+  const f = (state.phase_state?.fight ?? {}) as Dict;
+  const staged = f.staged_fight_state;
+  return (Array.isArray(f.confirmed_attacks) && f.confirmed_attacks.length > 0) || (staged !== null && typeof staged === 'object' && Object.keys(staged).length > 0) || f.awaiting_melee_saves === true;
 }

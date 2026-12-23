@@ -1,0 +1,11 @@
+{
+  "id": "fight_dialog",
+  "flow": "fight",
+  "passes": 1,
+  "description": "Player-side e2e: the melee AttackAssignmentDialog in the game app (hot-seat): pile-ins ended, a fighter picked, All to Target, Fight!, the dice and saves.",
+  "fixture": "ork11e_o34_hunt",
+  "rng_seed": 1,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "steps": []
+}

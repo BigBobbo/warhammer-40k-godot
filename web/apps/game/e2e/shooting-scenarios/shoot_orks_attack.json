@@ -1,0 +1,49 @@
+{
+  "id": "shoot_orks_attack",
+  "description": "Player-side shooting e2e (e2e/shooting.ts): Orks (P1) shoot Custodes (P2) in hot-seat. TEST SETUP: every Orks / Custodes detachment added (their stratagems loaded) and 20 CP each, so every shooting card's own conditions decide what is offered.",
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachments": {
+      "1": [
+        "War Horde",
+        "Madcap Meks",
+        "Runt Swarm",
+        "Wreckas",
+        "Bully Boyz",
+        "Da Big Hunt",
+        "Dread Mob",
+        "Shoota Boyz",
+        "Flyboyz",
+        "Kult of Speed",
+        "Blitz Brigade",
+        "Green Tide",
+        "Taktikal Brigade"
+      ],
+      "2": [
+        "Null Maiden Vigil",
+        "Auric Champions",
+        "Lions of the Emperor",
+        "Might of the Moritoi",
+        "Shadowkeepers",
+        "Guardians of the Throne",
+        "Honoured Companions",
+        "Solar Watch",
+        "Emperor’s Chosen",
+        "Emissaries Imperatus",
+        "Aquilan Shield",
+        "Grav-Assault Force",
+        "Dread Host"
+      ]
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    }
+  },
+  "steps": [],
+  "passes": 4
+}
