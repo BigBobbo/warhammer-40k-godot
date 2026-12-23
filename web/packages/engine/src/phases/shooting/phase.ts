@@ -38,7 +38,7 @@ import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { attachedUnitComponentIds, getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
-import { getEligibleTargets } from '../../rules/targeting.ts';
+import { getEligibleTargets, hasEligibleTarget } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
 import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
@@ -523,7 +523,9 @@ export class ShootingPhase {
   hasEligibleTargets(unitId: string): boolean {
     // Not memoised (rules/targeting-memo-cache.ts memoHasEligibleTargets): every get_available_actions
     // of a played game follows a write (a fresh epoch), so the memo never hit (perf tree 6: 0 of 1959).
-    if (Object.keys(this.eligibleTargets(unitId, true)).length > 0) return true;
+    // = Object.keys(this.eligibleTargets(unitId, true)).length > 0, as an existence check with the
+    // same logs (rules/targeting.ts hasEligibleTarget; W40K_ASSERT_HET=1 checks it on every call).
+    if (hasEligibleTarget(unitId, this.state, this.targeting)) return true;
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) return true;
     return false;
   }
