@@ -252,8 +252,7 @@ NotPortedError sites in @w40k/ai are fallbacks behind those ported maps.
 
 ## Godot test files with no TS port (evidence follow-ups, no known gap)
 - test_custodes_codex_movement.gd / _other.gd / _shooting.gd: their registry / per-card sections are what the stratagem goldens
-  export; the live-flow sections: golden_light (ported above), superhuman_focus (Z3's g68 tests on z3c), vbd (unit_destroyed
-  window in Shooting — generic window tests only), unleash (ui-kit z3c g28 test), selfless / no_escape / rapid_reactions
-  (phase follow-up goldens). Next: port `_section_vbd`.
+  export; the live-flow sections: golden_light (ported above), superhuman_focus (Z3's g68 tests on z3c), vbd (ported: custodes-codex-other-godot-ports), unleash (ui-kit z3c g28 test), selfless / no_escape / rapid_reactions
+  (phase follow-up goldens). 
 - test_custodes_lions_silent_hunters.gd: 10e Lions / Silent Hunters data rows (superseded by the 11e codex rows).
 - test_t014_custodes_invuln.gd: datasheet invulnerable save loading (army data path, covered by the army-data goldens).
