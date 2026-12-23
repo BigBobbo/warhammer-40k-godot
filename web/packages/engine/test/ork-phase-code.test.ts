@@ -20,7 +20,7 @@ import { vec } from '../src/compat/f32.ts';
 
 type Dict = { [k: string]: any };
 const ctx = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules() });
-const fixedRng = (...rolls: number[]) => () => ({ rollD6: (n: number) => rolls.splice(0, n) });
+const fixedRng = (...rolls: number[]) => (() => ({ rollD6: (n: number) => rolls.splice(0, n) })) as never;
 
 function board(): Dict {
   const model = (id: string, x: number) => ({ id, alive: true, wounds: 2, current_wounds: 2, base_mm: 32, position: { x, y: 100 } });

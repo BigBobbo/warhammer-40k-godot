@@ -59,6 +59,8 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "replay": "node src/replay/cli.ts",
     "replay:coverage": "node src/replay/coverage.ts",
-    "build:data": "node src/data/build.ts"
+    "build:data": "node src/data/build.ts",
+    "test:browser": "node scripts/browser-context-check.ts",
+    "typecheck": "tsc -p tsconfig.json"
   }
 }

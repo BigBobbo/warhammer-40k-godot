@@ -25,7 +25,7 @@ function coldPause(): { ctx: EngineContext; state: State; action: Obj } {
   const state = cloneValue(src.initialState) as State;
   for (let i = 0; i < step.step; i++) for (const b of src.steps[i].batches ?? []) applyChanges(state, b.changes);
   assert.equal(state.phase_state?.shooting, undefined, 'a recorded state carries no Shooting members');
-  const base = engineContextFor(src, { seeds: new SeedSource({ testModeSeed: src.rng.testModeSeed, counter: src.steps[step.step - 1].rngCounterAfter ?? 0 }) });
+  const base = engineContextFor(src, { seeds: new SeedSource({ testModeSeed: src.rng!.testModeSeed, counter: src.steps[step.step - 1].rngCounterAfter ?? 0 }) });
   const ctx: EngineContext = { ...base, seats: { ...base.seats, isAi: (p: number) => p !== 2 } };
   return { ctx, state, action: cloneValue(step.action) as Obj };
 }

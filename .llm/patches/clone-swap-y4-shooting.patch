@@ -1,0 +1,69 @@
+diff --git a/web/packages/engine/src/phases/shooting/locals.ts b/web/packages/engine/src/phases/shooting/locals.ts
+index 92d47caa8..40a1f8bf6 100644
+--- a/web/packages/engine/src/phases/shooting/locals.ts
++++ b/web/packages/engine/src/phases/shooting/locals.ts
+@@ -12,6 +12,7 @@ import type { Tx } from '../../core/tx.ts';
+ import type { State } from '../../core/registry.ts';
+ import { SHOOTING_DEFAULT } from '../state.generated.ts';
+ import type { ShootingLocal } from '../state.generated.ts';
++import { cloneStructured } from '../../core/structured-clone.ts';
+ 
+ export const SECTION = 'shooting';
+ 
+@@ -22,7 +23,7 @@ const working = new WeakMap<Tx, Locals>();
+ 
+ /** A fresh Node's members (field initializers; _rng is set by the caller). */
+ export function defaultLocals(): Locals {
+-  return structuredClone(SHOOTING_DEFAULT) as Locals;
++  return cloneStructured(SHOOTING_DEFAULT) as Locals;
+ }
+ 
+ /** The working copy for this dispatch (created from state on first use). */
+@@ -48,7 +49,7 @@ export function flushLocals(state: State, tx: Tx): void {
+   if (l === undefined) return;
+   const cur = state.phase_state?.[SECTION];
+   if (cur !== undefined && JSON.stringify(cur) === JSON.stringify(l)) return;
+-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: structuredClone(l) }]);
++  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: cloneStructured(l) }]);
+ }
+ 
+ /** Forget the working copy (phase exit: the Node is freed). */
+diff --git a/web/packages/engine/src/phases/shooting/phase.ts b/web/packages/engine/src/phases/shooting/phase.ts
+index 2ca39eb21..72ad0eefd 100644
+--- a/web/packages/engine/src/phases/shooting/phase.ts
++++ b/web/packages/engine/src/phases/shooting/phase.ts
+@@ -84,6 +84,7 @@ import * as A11e from './actions-11e.ts';
+ import * as FD from './firing-deck.ts';
+ import { processUseStratagem as pUS, validateUseStratagem as vUS } from './stratagem.ts';
+ import { loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
++import { cloneStructured } from '../../core/structured-clone.ts';
+ 
+ export type Dict = { [key: string]: any };
+ 
+@@ -93,7 +94,7 @@ const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' &&
+ const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
+ const arrOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+ const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
+-const dup = <T>(v: T): T => structuredClone(v);
++const dup = <T>(v: T): T => cloneStructured(v);
+ const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
+ const gdInt = (v: unknown): number => {
+   const n = Number(v);
+@@ -1952,7 +1953,7 @@ export class ShootingPhase {
+     const unitName = this.unitDisplayName(unitId);
+     const targetName = this.unitDisplayName(targetId);
+     // GameState.create_snapshot(): a deep copy (lazy loadout stamping stays off the live state).
+-    const board = structuredClone(this.state) as Dict;
++    const board = cloneStructured(this.state) as Dict;
+     const loadout = loadoutOf(this.ctx);
+     const host: ForcedShootHost = {
+       weaponsInRange: (uid, tid, b) => (dictOf(dictOf(getEligibleTargets(uid, b, this.targeting))[tid]).weapons_in_range ?? []) as string[],
+@@ -2280,7 +2281,7 @@ export class ShootingPhase {
+  * of the cost.
+  */
+ export function unitsWorkBoard(state: Dict): Dict {
+-  return { ...state, units: structuredClone(state.units ?? {}) };
++  return { ...state, units: cloneStructured(state.units ?? {}) };
+ }
+ 
+ export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): void {
