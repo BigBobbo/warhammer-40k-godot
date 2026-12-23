@@ -522,6 +522,11 @@ export class Room {
       afterEffect = cloneValue(this.state);
       res = run();
     } catch (e) {
+      // an engine exception is a defect (the action is refused and the state rolled back): its stack goes to the
+      // context's logger and the console, the refusal carries only the message
+      const stack = e instanceof Error ? e.stack ?? e.message : String(e);
+      this.ctx.logger.error(`Room ${this.id}: ${type} by P${by} threw — refused, state rolled back: ${stack}`);
+      console.error(`[net] Room ${this.id}: ${type} by P${by} threw: ${stack}`);
       this.restoreState(before, seedsBefore);
       return this.reject(by, type, errText(e), ref);
     }

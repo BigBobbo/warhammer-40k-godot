@@ -209,7 +209,11 @@ export class PlayScreen {
     }
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
-    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
+    if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
+    // the hand-over runs once this delivery is over (a microtask): the room is still inside its step here, so a seat
+    // shown now would dispatch its board's automatic actions into the room's inbox, and a refusal of one would come
+    // back outside the board's guard and be re-sent for ever (G3: P1's screen after P2's saves spun the page)
+    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) queueMicrotask(() => this.rehandoffAndShow());
     if (m.t === 'result' && this.record && seat === this.seat) {
       this.record = { ...this.record, lastSeq: m.seq, updatedAt: Date.now() };
     }
@@ -376,6 +380,17 @@ export class PlayScreen {
     ov.dataset.open = html ? '1' : '';
   }
 
+  /** rehandoff after a result: the seat shown, and the cover, drawn at once. */
+  private rehandoffAndShow(): void {
+    if (this.mounted === null) return;
+    const before = { ...this.handoff };
+    this.rehandoff();
+    if (before.showing !== this.handoff.showing || before.pending !== this.handoff.pending) {
+      this.mounted.refresh();
+      this.render();
+    }
+  }
+
   /** Hot-seat: the seat the game waits on gets the screen (covered first, or at once with the cover off). */
   private rehandoff(): void {
     if (!this.local) return;
@@ -386,6 +401,7 @@ export class PlayScreen {
     const reactive = reactiveSeatChange(Number(meta.phase), active, this.handoffActive);
     this.handoffActive = active;
     this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff, reactive);
+    if (this.handoff.showing !== before || this.handoff.pending !== 0) this.d.log(`hot-seat: waiting on P${this.local.waitingOn()} (${reactive ? 'reactive, no cover' : 'cover'}): showing P${before} -> P${this.handoff.showing}${this.handoff.pending ? `, covered for P${this.handoff.pending}` : ''}`);
     if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
   }
 
