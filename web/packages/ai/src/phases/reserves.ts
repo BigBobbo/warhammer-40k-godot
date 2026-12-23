@@ -29,6 +29,7 @@ import {
   dn,
   generateFormationPositions,
   getAllDeployedModelPositions,
+  obstacleGrid,
   getEnemyUnits,
   getObjectives,
   getUnitsForPlayer,
@@ -67,7 +68,7 @@ export function decideReservesArrival(c: AiContext, snapshot: Dict, reinforcemen
   const objectives = getObjectives(snapshot);
   const enemies = getEnemyUnits(snapshot, player);
   const outer = objEvalMemo;
-  objEvalMemo = { snapshot, objectives, enemies, player, battleRound, evals: null, effects: [], vpLine: '' };
+  objEvalMemo = { snapshot, objectives, enemies, player, battleRound, evals: null, effects: [], vpLine: '', omni: new Map() };
   try {
     return decideReservesArrivalIn(c, snapshot, reinforcementActions, player, battleRound, objectives, enemies);
   } finally {
@@ -93,6 +94,8 @@ interface ObjEvalMemo {
   evals: ObjectiveEvaluation[] | null;
   effects: Array<['log' | 'debug' | 'step', string]>;
   vpLine: string;
+  /** getOmniScramblerPositionsFromSnapshot per deploying player, over (snapshot, the live state). */
+  omni: Map<number, { live: unknown; out: EnemyModelPos[] }>;
 }
 let objEvalMemo: ObjEvalMemo | null = null;
 
@@ -201,7 +204,9 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
       const placementBounds = getReinforcementZoneBounds(c, tryType, player, snapshot, battleRound);
       let modelPositions = generateFormationPositions(positions[0], aliveCount, baseMm, placementBounds);
       const deployedModels = getAllDeployedModelPositions(snapshot);
-      modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions);
+      // One collision grid for every formation tried against this (unchanged) list (perf, exact).
+      const deployedGrid = obstacleGrid(deployedModels);
+      modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions, deployedGrid);
 
       let allValid = true;
       for (const pos of modelPositions) {
@@ -223,7 +228,7 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
         let foundValid = false;
         for (let pi = 1; pi < positions.length; pi++) {
           modelPositions = generateFormationPositions(positions[pi], aliveCount, baseMm, placementBounds);
-          modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions);
+          modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions, deployedGrid);
           let valid = true;
           for (const pos of modelPositions) {
             if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, tryType, placementBounds, snapshot, player, battleRound)) {
@@ -566,8 +571,24 @@ export function getEnemyModelPositionsFromSnapshot(_c: AiContext, snapshot: Dict
   return out;
 }
 
-/** _get_omni_scrambler_positions_from_snapshot: models of enemy units with a 12" ingress denial ring. */
+/**
+ * _get_omni_scrambler_positions_from_snapshot: models of enemy units with a 12" ingress denial ring.
+ * Not in Godot (perf, exact): inside one _decide_reserves_arrival it is asked once per candidate
+ * model position (_is_valid_reinforcement_position) on the same snapshot and live state; it logs
+ * nothing and its callers only read the list, so it is computed once per deploying player there.
+ */
 export function getOmniScramblerPositionsFromSnapshot(c: AiContext, snapshot: Dict, deployingPlayer: number): EnemyModelPos[] {
+  const mm = objEvalMemo;
+  if (mm === null || mm.snapshot !== snapshot) return omniScramblerPositions(c, snapshot, deployingPlayer);
+  const live: unknown = c.gameState.state;
+  const hit = mm.omni.get(deployingPlayer);
+  if (hit !== undefined && hit.live === live) return hit.out;
+  const out = omniScramblerPositions(c, snapshot, deployingPlayer);
+  mm.omni.set(deployingPlayer, { live, out });
+  return out;
+}
+
+function omniScramblerPositions(c: AiContext, snapshot: Dict, deployingPlayer: number): EnemyModelPos[] {
   const out: EnemyModelPos[] = [];
   const units = get(snapshot, 'units', {}) as Dict;
   for (const uid of Object.keys(units)) {
