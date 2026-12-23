@@ -9,22 +9,15 @@
 // did, and the TS engine must offer the same ids (getAllWindowOffers). See
 // test/support/stratagem-coverage-goldens.ts. The Shooting phase has its own fixture
 // (shooting-window-goldens.test.ts). A second fixture (--mode=synth) asks the windows the recorded
-// games never opened with an offer, ctx built per unit as the phases build it.
+// games never opened with an offer, ctx built per unit as the phases build it; more fixtures cover
+// fight_phase_start / phase_start, R1's coverage games and really destroyed / battle-shocked units
+// (STRATAGEM_COVERAGE_FIXTURES).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_GOLDENS, STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS, STRATAGEM_COVERAGE_SYNTH_GOLDENS } from './support/stratagem-coverage-goldens.ts';
+import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_FIXTURES } from './support/stratagem-coverage-goldens.ts';
 
-const fixtures = [
-  { name: 'recorded windows + proactive', golden: loadGz(STRATAGEM_COVERAGE_GOLDENS), min: 100 },
-  // --mode=synth: movement_phase_start, enemy_ended_move, enemy_selected_to_fall_back, unit_ended_*_move,
-  // ingress, charge windows, fight pile-in / consolidate / enemy_targets_unit_fight / enemy_has_fought,
-  // battle_shock_step_start and the unit_destroyed / enemy_unit_has_attacked / unit_battle_shocked events.
-  { name: 'synthesized windows', golden: loadGz(STRATAGEM_COVERAGE_SYNTH_GOLDENS), min: 100 },
-  // fight_phase_start / phase_start: decided while the phase is entered, before its phase event, so the
-  // state's meta.phase is poked to the window's phase (every 3rd record).
-  { name: 'phase-entry windows', golden: loadGz(STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS), min: 1 },
-];
-test('AI stratagem coverage goldens fixtures are present', () => assert.ok(fixtures.every((f) => f.golden !== null)));
+const fixtures = STRATAGEM_COVERAGE_FIXTURES.map((f) => ({ ...f, golden: loadGz(f.file) }));
+test('AI stratagem coverage goldens fixtures are present', () => assert.deepEqual(fixtures.filter((f) => f.golden === null).map((f) => f.file), []));
 
 for (const { name, golden, min } of fixtures) for (const bundle of golden === null ? [] : coverageBundles(golden)) {
   test(`Ork / Custodes stratagem answers (every detachment, ${name}) == Godot: ${bundle}`, () => {

@@ -37,6 +37,23 @@ export const STRATAGEM_COVERAGE_GOLDENS = join(here, '..', 'fixtures', 'godot-ai
 export const STRATAGEM_COVERAGE_SYNTH_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-synth.json.gz');
 /** --windows=fight_phase_start,phase_start: the windows decided while their phase is entered (meta.phase poked to it). */
 export const STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS = join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-phase-entry.json.gz');
+
+/** Every stratagem-coverage fixture (export_ai_stratagem_coverage_goldens.gd runs), with the fewest calls a bundle must have. */
+export const STRATAGEM_COVERAGE_FIXTURES: ReadonlyArray<{ name: string; file: string; min: number }> = [
+  { name: 'recorded windows + proactive', file: STRATAGEM_COVERAGE_GOLDENS, min: 100 },
+  // movement_phase_start, enemy_ended_move, enemy_selected_to_fall_back, unit_ended_*_move, ingress, charge
+  // windows, fight pile-in / consolidate / enemy_targets_unit_fight / enemy_has_fought,
+  // battle_shock_step_start and the event windows (ctx only).
+  { name: 'synthesized windows', file: STRATAGEM_COVERAGE_SYNTH_GOLDENS, min: 100 },
+  // fight_phase_start / phase_start: decided while the phase is entered, meta.phase poked to it.
+  { name: 'phase-entry windows', file: STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS, min: 1 },
+  // R1's rule-coverage games (replay-coverage/: every never-played detachment played), base / kw / kw2.
+  { name: 'coverage games, recorded windows + proactive', file: join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-r1.json.gz'), min: 100 },
+  { name: 'coverage games, synthesized windows', file: join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-r1-synth.json.gz'), min: 100 },
+  // --mode=events: a really destroyed / battle-shocked unit (FLYIN' HEADBUTT, INFESTED WAR ZONE, BREAKIN' HEADS,
+  // VICTORY BEFORE DEATH), every bundle.
+  { name: 'event windows', file: join(here, '..', 'fixtures', 'godot-ai-stratagem-coverage-events.json.gz'), min: 1 },
+];
 const FIXTURES = join(here, '..', '..', '..', 'engine', 'test', 'fixtures');
 
 export function loadGz(file: string): Obj | null {

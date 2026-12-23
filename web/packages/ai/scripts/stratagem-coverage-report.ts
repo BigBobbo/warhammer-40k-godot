@@ -8,7 +8,7 @@
 import { applyStateChanges, cloneValue, type State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle } from '@w40k/engine/replay';
 import { loadFactionStratagems } from '@w40k/engine/stratagems';
-import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_GOLDENS, STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS, STRATAGEM_COVERAGE_SYNTH_GOLDENS } from '../test/support/stratagem-coverage-goldens.ts';
+import { coverageBundles, loadGz, runCoverageGoldens, STRATAGEM_COVERAGE_FIXTURES } from '../test/support/stratagem-coverage-goldens.ts';
 import { loadShootingWindowGoldens, runShootingWindowGoldens } from '../test/support/shooting-window-goldens.ts';
 import { engineDataTables } from '../test/support/engine-data.ts';
 
@@ -49,22 +49,20 @@ function countGodot(samples: Obj[], reactiveWindow: string): void {
   }
 }
 
-const cov = loadGz(STRATAGEM_COVERAGE_GOLDENS);
-if (cov === null) throw new Error(`no ${STRATAGEM_COVERAGE_GOLDENS}`);
-const synth = loadGz(STRATAGEM_COVERAGE_SYNTH_GOLDENS);
-if (synth === null) throw new Error(`no ${STRATAGEM_COVERAGE_SYNTH_GOLDENS}`);
-const entry = loadGz(STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS);
-if (entry === null) throw new Error(`no ${STRATAGEM_COVERAGE_PHASE_ENTRY_GOLDENS}`);
+const goldens: Obj[] = STRATAGEM_COVERAGE_FIXTURES.map((f) => {
+  const g = loadGz(f.file);
+  if (g === null) throw new Error(`no ${f.file}`);
+  return g;
+});
+const cov = goldens[0];
 const shoot = loadShootingWindowGoldens();
 if (shoot === null) throw new Error('no shooting-window goldens');
-countGodot(cov.samples, '');
-countGodot(synth.samples, '');
-countGodot(entry.samples, '');
+for (const g of goldens) countGodot(g.samples, '');
 countGodot(shoot.samples, 'enemy_targets_unit_shooting');
 
 let tsCalls = 0;
 if (withTs) {
-  for (const g of [cov, synth, entry]) for (const b of coverageBundles(g)) {
+  for (const g of goldens) for (const b of coverageBundles(g)) {
     for (const c of runCoverageGoldens(g, b)) {
       tsCalls++;
       if (!c.ok || c.offersDetail !== '') for (const id of new Set([...c.offered, c.godotUsed].filter((x) => x !== ''))) tally(id).tsMismatch++;
