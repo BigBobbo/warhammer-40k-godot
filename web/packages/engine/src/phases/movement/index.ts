@@ -352,9 +352,12 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       const sid = gdStr(action.stratagem_id ?? '');
       // Godot's S panel (Main._on_stratagem_panel_use_requested) calls StratagemManager.use_stratagem(player, sid, unit,
       // context) itself with the choice it prompted for (the enemy target, the ability, push it); the web panel sends it
-      // as USE_STRATAGEM.context, so it is forwarded here. Without one this is _process_use_stratagem exactly ({}).
+      // as USE_STRATAGEM.context, so a HUMAN seat's is forwarded here (as the Fight phase does). An AI seat's use, or one
+      // without a context, is _process_use_stratagem exactly ({}).
       const uctx = (action as Dict).context;
-      const r = useStratagem(ctx, state, tx, currentPlayer(state), sid, gdStr(action.target_unit_id ?? ''), uctx !== null && typeof uctx === 'object' && !Array.isArray(uctx) ? (uctx as Dict) : {});
+      const player = currentPlayer(state);
+      const panelCtx = !(ctx.seats?.isAi?.(player) ?? false) && uctx !== null && typeof uctx === 'object' && !Array.isArray(uctx) ? (uctx as Dict) : {};
+      const r = useStratagem(ctx, state, tx, player, sid, gdStr(action.target_unit_id ?? ''), panelCtx);
       if (!r.success) return result(false, [], gdStr(r.error ?? 'Stratagem use failed'));
       ctx.logger.info(() => `MovementPhase: Stratagem ${gdStr(r.stratagem_name ?? sid)} used (target=${gdStr(action.target_unit_id ?? '')})`);
       // StratagemManager.use_stratagem applied its diffs; Godot's result re-applies them (idempotent).
