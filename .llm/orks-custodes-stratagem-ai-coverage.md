@@ -54,9 +54,19 @@ such states. The parity claim (TS == Godot on the same call) holds regardless.
 No port gap: on every call (191,936) the web AI answers as Godot's AI does, and the engine offers the same ids.
 
 - Godot AI never uses it (offered, always declined); TS matches: 11
-- Godot AI uses it; TS matches: 66
-- never offered on these states: 4
+- Godot AI uses it; TS matches: 67 (66 here + INDOMITABLE GUARDIANS in a live Fight phase, below)
+- never offered on these states: 3 (+ INDOMITABLE GUARDIANS, offered only in a live Fight phase: see below)
 - TS calls re-run: 191936
+
+### INDOMITABLE GUARDIANS: live Fight phase only
+
+It is offered only inside a running Fight phase ("eligible to fight" comes from the live FightPhase sequencer:
+Godot `_eligible_to_fight`, the engine's injected `group_eligible_to_fight`), so the static goldens above never
+offer it (both sides agree). Session Y6's live G-FIGHT-CUS oracle (claude/w40k-y6-fight 4bafb218,
+`godot-fight-custodes-goldens.json.gz`, cases `indomitable_guardians` / `_declined`) records at P1's pending
+`enemy_has_fought` window the phase's offers + ctx, Godot's AI answer and GS.state; Y6's engine test proves the
+engine reaches the same window (offers + ctx). `web/packages/ai/test/indomitable-guardians-window.test.ts`: the TS
+AI uses it on Custodian Guard A exactly as Godot's AI does (score 2.5 >= 2.0).
 
 ### Offered, never used by Godot's AI (11)
 
@@ -67,14 +77,13 @@ No port gap: on every call (191,936) the web AI answers as Godot's AI does, and 
 - Offered only on the one hand-built state, declined there; their scores are situational, so Godot's AI may use them
   elsewhere: MOW 'EM DOWN (melee offence score), KEEP IT RUNNIN' (repositioning utility score).
 
-### Never offered (4): why
+### Never offered on these states (3): why
 
 | stratagem | why |
 |---|---|
 | GILDED CHAMPION (Auric Champions) | Proactive; no state can make Godot's AI use it: its codex `ai_score` is the constant 0 (AI1-7). Pinned at the named heuristic's best case (case `gilded_champion_max`: score 0 on every unit, Godot holds, TS == Godot). |
 | HONOURED INTERRED (Might of the Moritoi) | Proactive; no state can make Godot's AI use it: the score is 1.5 or 0, the threshold 2.0 / 3.0 (AI1-8). Pinned at the maximum (case `honoured_interred_max`: 1.5 on eight units, Godot holds, TS == Godot on the decision and every unit's score). |
 | UNLEASH THE LIONS (Lions) | Its own action (USE_UNLEASH_THE_LIONS), not a window / proactive stratagem; it fires in the recordings and the replay parity tests cover it. |
-| INDOMITABLE GUARDIANS (Shadowkeepers) | Offered only inside a running Fight phase: "eligible to fight" comes from the live FightPhase sequencer (Godot `_eligible_to_fight`, the engine's injected `group_eligible_to_fight`), false in a static state on both sides (their offers agree on every enemy_has_fought call). An AI probe in Y6's live fight oracle would cover it. |
 
 Caveat: synthesized ctx is plausible, not recorded (the ctx-only event windows name a unit that is still
 alive; the events fixture has a really destroyed / shocked one; the cases are hand-built). The parity claim
