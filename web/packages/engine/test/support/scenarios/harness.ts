@@ -22,6 +22,7 @@ import { beginConsolidationStep, pileInEligibleUnits } from '../../../src/phases
 import { SCORING_DEFAULT } from '../../../src/phases/state.generated.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
+import { planBulkAssign, shootingAssignValidator } from '../../../src/preview/shooting.ts';
 import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
 import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
@@ -882,6 +883,24 @@ export class ScenarioRun {
       }
     }
     throw new Error(`attackDialogStep: ${op}`);
+  }
+
+  /**
+   * ShootingPanel QuickAssign_<target> (ShootingController._on_quick_assign_all_to_target, "All → target"): every usable
+   * weapon row aimed at the target, as ASSIGN_TARGET actions routed through Main (the engine's planBulkAssign
+   * quick_assign over the phase validator, as the board's shootingAssignActions). The button exists while the active
+   * shooter's targets are listed and the target is eligible.
+   */
+  private quickAssign(node: string, optional: boolean): StepOutcome {
+    const tid = node.split('/').pop()!.replace(/^QuickAssign_/, '');
+    const missing = (): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${node}` });
+    if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return missing();
+    const shooter = String((((this.state.phase_state ?? {}) as Dict).shooting ?? {}).active_shooter_id ?? '');
+    if (shooter === '' || this.ctx.seats.isAi(Number(this.state.meta.active_player))) return missing();
+    const plan = planBulkAssign(this.ctx, this.state as Dict, shooter, tid, { mode: 'quick_assign', validate: shootingAssignValidator(this.ctx, this.state as Dict) });
+    if (plan === null) return missing(); // the target is not eligible: no such button
+    for (const p of plan.payloads ?? []) this.controllerDispatch({ type: 'ASSIGN_TARGET', payload: p }, 0, false);
+    return { status: 'pass' };
   }
 
   /** EpicChallengeDialog Decline (FightController._on_epic_challenge_declined): DECLINE_EPIC_CHALLENGE for the open offer. */
@@ -1909,6 +1928,16 @@ export class ScenarioRun {
         case 'aad_back':
         case 'aad_confirm':
           return this.attackDialogStep(String(s.act), String(s.node ?? ''));
+        case 'quick_assign':
+          return this.quickAssign(String(s.node ?? ''), !!s.optional);
+        case 'fight_dock_button':
+          // DockPrimaryButton: the dock's primary press (a disabled / hidden button does nothing).
+          if (Number(this.state.meta.phase) !== Phase.FIGHT) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
+          return this.fightDockStep({ ...s, op: 'press' });
+        case 'shooting_dock_button':
+          if (Number(this.state.meta.phase) !== Phase.SHOOTING) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
+          if (this.dock.state === 'idle' && s.optional) return { status: 'pass' };
+          return this.dockStep({ ...s, op: 'press' });
         case 'shooting_dock':
           return this.dockStep(s);
         case 'battle_shock_roll_call':

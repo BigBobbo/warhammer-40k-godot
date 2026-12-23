@@ -91,6 +91,10 @@ export function windowDialogClick(node: string): string | null {
     const m: { [k: string]: string } = { [`${AAD}AllToTargetButton`]: 'aad_all', [`${AAD}ConfirmButton`]: 'aad_confirm', [`${AAD}BestKrumpButton`]: 'aad_best', [`${AAD}BackToSelectionButton`]: 'aad_back' };
     if (m[node]) return m[node];
   }
+  // ShootingPanel "All → <target>" quick-assign (ShootingController._on_quick_assign_all_to_target) and the docks' primary buttons.
+  if (/^\/root\/Main\/HUD_Right\/VBoxContainer\/ShootingScrollContainer\/ShootingPanel\/DeclarationBox\/QuickAssignContainer\/QuickAssign_[^/]+$/.test(node)) return 'quick_assign';
+  if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton') return 'fight_dock_button';
+  if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton') return 'shooting_dock_button';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.

@@ -8218,8 +8218,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 3,
+  "keptSteps": 51,
+  "asserts": 6,
   "dropped": [
    {
     "index": 11,
@@ -8238,6 +8238,41 @@
    },
    {
     "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 39,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 41,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 55,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 58,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 62,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -8361,10 +8396,163 @@
     "act": "wait_frames",
     "frames": 4,
     "_i": 26
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 27,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 28
+   },
+   {
+    "act": "select_fighter",
+    "_i": 30,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 32,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 33,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 34
+   },
+   {
+    "act": "fight_dock",
+    "_i": 35,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 36
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 38
+   },
+   {
+    "act": "select_fighter",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_TELEMON_HEAVY_DREADNOUGHT_I"
+   },
+   {
+    "act": "aad_all",
+    "_i": 42,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 43,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 44
+   },
+   {
+    "act": "fight_dock",
+    "_i": 45,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 46
+   },
+   {
+    "act": "fight_dock",
+    "_i": 47,
+    "op": "read",
+    "read": "state",
+    "equals": "complete"
+   },
+   {
+    "act": "fight_dock",
+    "_i": 48,
+    "op": "read",
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidation_step_11e",
+    "equals": 0,
+    "_i": 50
+   },
+   {
+    "act": "phase_action",
+    "_i": 51,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 52,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 53
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 54
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidation_step_11e",
+    "equals": 1,
+    "_i": 56
+   },
+   {
+    "act": "fight_dock",
+    "_i": 57,
+    "op": "read",
+    "read": "active",
+    "equals": false
+   },
+   {
+    "act": "end_consolidation",
+    "_i": 60,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/EndConsolidationButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 61
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "consolidating_player_11e",
+    "equals": 1,
+    "_i": 63
    }
   ],
   "cut": {
-   "index": 27,
+   "index": 64,
    "act": "click_node",
    "why": "click_node"
   }
@@ -8697,8 +8885,8 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 19,
-  "asserts": 3,
+  "keptSteps": 22,
+  "asserts": 5,
   "dropped": [
    {
     "index": 9,
@@ -8724,6 +8912,26 @@
     "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -8827,12 +9035,29 @@
     "act": "wait_frames",
     "frames": 4,
     "_i": 23
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 24,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "awaiting_counter_offensive",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "counter_offensive_player",
+    "equals": 1,
+    "_i": 27
    }
   ],
   "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 31,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -27366,9 +27591,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 42,
+  "asserts": 10,
   "dropped": [
    {
     "index": 12,
@@ -27417,6 +27642,36 @@
    },
    {
     "index": 32,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 41,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 44,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 45,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 48,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 57,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 59,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -27571,13 +27826,84 @@
     "op": "read",
     "read": "state",
     "equals": "complete"
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 39,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().current_selecting_player",
+    "equals": 1,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._subphase_string_11e()",
+    "equals": "REMAINING_COMBATS",
+    "_i": 43
+   },
+   {
+    "act": "select_fighter",
+    "_i": 47,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "aad_all",
+    "_i": 49,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 50,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 51
+   },
+   {
+    "act": "fight_dock",
+    "_i": 52,
+    "op": "click_through",
+    "max": 40
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 53
+   },
+   {
+    "act": "fight_dock",
+    "_i": 54,
+    "op": "read",
+    "read": "state",
+    "equals": "complete"
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 55,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 56
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().current_selecting_player",
+    "equals": 1,
+    "_i": 58
    }
-  ],
-  "cut": {
-   "index": 39,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "fight_leader_out_of_er_explained_11e",
@@ -29494,9 +29820,20 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 18,
+  "keptSteps": 26,
   "asserts": 7,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -29615,10 +29952,54 @@
     "op": "read",
     "read": "active",
     "equals": true
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 18,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 19
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 20,
+    "op": "read",
+    "read": "state",
+    "equals": "staged_hits"
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 22
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 23,
+    "op": "read",
+    "read": "state",
+    "equals": "staged_wounds"
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 26,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 27
    }
   ],
   "cut": {
-   "index": 18,
+   "index": 29,
    "act": "click_node",
    "why": "click_node"
   }
@@ -29637,9 +30018,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 16,
+  "keptSteps": 23,
   "asserts": 6,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -29745,10 +30132,47 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 15
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 17
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 18,
+    "op": "read",
+    "read": "state",
+    "equals": "staged_hits"
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 19,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 20
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 22
    }
   ],
   "cut": {
-   "index": 16,
+   "index": 24,
    "act": "click_node",
    "why": "click_node"
   }
@@ -29800,9 +30224,15 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 17,
+  "keptSteps": 24,
   "asserts": 7,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -29916,10 +30346,47 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 16
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 17,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 18
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 19,
+    "op": "read",
+    "read": "state",
+    "equals": "staged_hits"
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 21
+   },
+   {
+    "act": "shooting_dock_button",
+    "_i": 22,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 17,
+   "index": 25,
    "act": "click_node",
    "why": "click_node"
   }
@@ -43145,9 +43612,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 28,
+  "asserts": 6,
   "dropped": [
    {
     "index": 5,
@@ -43312,13 +43779,27 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 29
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 30,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar rows := []\nvar ok := true\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\tvar w := str(d.get(\"weapon\", \"\"))\n\t\tvar n := int(d.get(\"total_attacks\", d.get(\"rolls_raw\", []).size()))\n\t\tvar base := int(str(RulesEngine.get_weapon_profile(w, GameState.state).get(\"attacks\", \"0\")))\n\t\trows.append([w, n, base])\n\t\tif n != base + 3:\n\t\t\tok = false\nprint(\"[wp-o6] Warboss melee rows [weapon, attacks rolled, profile A]: \", rows)\nreturn ok and not rows.is_empty()",
+    "multiline": true,
+    "equals": true,
+    "comment": "the Warboss (one model) rolled the weapon's profile attacks + 3",
+    "_i": 32
    }
-  ],
-  "cut": {
-   "index": 30,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_mobbed",
@@ -44063,9 +44544,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 31,
-  "asserts": 11,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 12,
   "dropped": [
    {
     "index": 6,
@@ -44287,13 +44768,25 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 40
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_STORMBOYZ_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 43
    }
-  ],
-  "cut": {
-   "index": 41,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_shokk_attack_engine",
@@ -45303,9 +45796,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 31,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 10,
   "dropped": [
    {
     "index": 5,
@@ -45525,13 +46018,25 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 40
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 41,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_WEIRDBOY_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 43
    }
-  ],
-  "cut": {
-   "index": 41,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ai_attacker_reactive_dialog_shown",
@@ -45839,9 +46344,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 28,
+  "asserts": 8,
   "dropped": [
    {
     "index": 8,
@@ -46004,13 +46509,33 @@
     "act": "wait_frames",
     "frames": 4,
     "_i": 30
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_NOBZ_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar n = 0\nvar ok = true\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"hit_roll_melee\":\n\t\tn += 1\n\t\tif not str(d.get(\"modifier_ledger\", [])).contains(\"reroll_ones\"):\n\t\t\tok = false\nreturn n > 0 and ok",
+    "equals": true,
+    "comment": "every Nobz melee hit roll was made with 're-roll 1s'",
+    "_i": 34
    }
-  ],
-  "cut": {
-   "index": 31,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_auto_shoot_grab_it",
@@ -46084,8 +46609,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 7,
+  "keptSteps": 19,
+  "asserts": 8,
   "dropped": [
    {
     "index": 13,
@@ -46193,12 +46718,31 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 17
+   },
+   {
+    "act": "quick_assign",
+    "_i": 18,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nif p.has_pending_stratagem_window():\n\treturn true\nreturn p.pending_assignments.size() >= 1",
+    "equals": true,
+    "comment": "the controller's single-target auto-assign reached the phase WITHOUT opening the window (it is not a player action) — or Quick-Assign opened it",
+    "_i": 20
    }
   ],
   "cut": {
-   "index": 18,
+   "index": 22,
    "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
   }
  },
  {
@@ -46363,8 +46907,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 12,
+  "keptSteps": 27,
+  "asserts": 13,
   "dropped": [
    {
     "index": 15,
@@ -46557,10 +47101,26 @@
     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
     "equals": "U_TRUKK_A",
     "_i": 29
+   },
+   {
+    "act": "quick_assign",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 39
    }
   ],
   "cut": {
-   "index": 37,
+   "index": 40,
    "act": "click_node",
    "why": "click_node"
   }
@@ -47847,8 +48407,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 12,
+  "keptSteps": 27,
+  "asserts": 13,
   "dropped": [
    {
     "index": 14,
@@ -48033,12 +48593,29 @@
     "path": "units.U_DEFFKOPTAS_A.flags.ork11e_dakkastorm",
     "equals": true,
     "_i": 30
+   },
+   {
+    "act": "quick_assign",
+    "_i": 34,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 36
    }
   ],
   "cut": {
-   "index": 34,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 37,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -48191,8 +48768,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 3,
+  "keptSteps": 13,
+  "asserts": 6,
   "dropped": [
    {
     "index": 4,
@@ -48201,6 +48778,11 @@
    },
    {
     "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 9,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -48234,12 +48816,60 @@
     "equals": 0,
     "comment": "LV-2: no window for the automatic selection",
     "_i": 5
+   },
+   {
+    "act": "quick_assign",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_BLADE_CHAMPION_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 8
+   },
+   {
+    "act": "window_header",
+    "_i": 10,
+    "lower": false,
+    "equals": "Battlewagon has been selected to shoot"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "equals": 0,
+    "comment": "the Quick-Assign is held until the decision",
+    "_i": 11
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 13,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 14
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "declined: no CP",
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p.pending_assignments.size() == 1 and str(p.pending_assignments[0].get(\"target_unit_id\", \"\")) == \"U_BLADE_CHAMPION_B\" and not p.has_pending_stratagem_window()",
+    "equals": true,
+    "comment": "the engine applied the held assignment when the window closed",
+    "_i": 16
    }
   ],
   "cut": {
-   "index": 7,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 17,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -48728,9 +49358,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 25,
+  "asserts": 7,
   "dropped": [
    {
     "index": 6,
@@ -48866,13 +49496,33 @@
     "act": "wait_frames",
     "frames": 4,
     "_i": 23
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 24,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_NOBZ_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and int(d.get(\"sustained_hits_value\", 0)) == 1):\n\t\treturn true\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "Displays of Savagery: [SUSTAINED HITS 1]",
+    "_i": 27
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_det_da_big_hunt",
@@ -49061,9 +49711,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 27,
+  "asserts": 7,
   "dropped": [
    {
     "index": 3,
@@ -49099,6 +49749,11 @@
     "index": 23,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -49226,13 +49881,32 @@
     "act": "wait_frames",
     "frames": 4,
     "_i": 30
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 31,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_DEFF_DREAD_A\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_DEFF_DREAD_A\").flags.has(\"ork11e_tdb\")",
+    "equals": false,
+    "comment": "the effect ends when the unit has attacked",
+    "_i": 34
    }
-  ],
-  "cut": {
-   "index": 31,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_det_flyboyz",
@@ -49486,8 +50160,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 3,
+  "keptSteps": 12,
+  "asserts": 4,
   "dropped": [],
   "steps": [
    {
@@ -49541,12 +50215,31 @@
     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
     "equals": "U_MEK_GUNZ_A",
     "_i": 8
+   },
+   {
+    "act": "quick_assign",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "var pa = PhaseManager.get_current_phase_instance().pending_assignments\nif pa.is_empty():\n\treturn \"none\"\nfor a in pa:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_CUSTODIAN_GUARD_C\":\n\t\treturn str(a.get(\"target_unit_id\", \"\"))\nreturn \"U_CUSTODIAN_GUARD_C\"",
+    "multiline": true,
+    "equals": "U_CUSTODIAN_GUARD_C",
+    "comment": "every declared weapon targets U_CUSTODIAN_GUARD_C",
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 12,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -50047,8 +50740,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 4,
+  "keptSteps": 12,
+  "asserts": 5,
   "dropped": [],
   "steps": [
    {
@@ -50104,12 +50797,31 @@
     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
     "equals": "U_FLASH_GITZ_A",
     "_i": 8
+   },
+   {
+    "act": "quick_assign",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "var pa = PhaseManager.get_current_phase_instance().pending_assignments\nif pa.is_empty():\n\treturn \"none\"\nfor a in pa:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_CUSTODIAN_GUARD_C\":\n\t\treturn str(a.get(\"target_unit_id\", \"\"))\nreturn \"U_CUSTODIAN_GUARD_C\"",
+    "multiline": true,
+    "equals": "U_CUSTODIAN_GUARD_C",
+    "comment": "every declared weapon targets U_CUSTODIAN_GUARD_C",
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 9,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 12,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -50126,8 +50838,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 6,
+  "keptSteps": 24,
+  "asserts": 7,
   "dropped": [],
   "steps": [
    {
@@ -50253,12 +50965,31 @@
     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
     "equals": "U_WEIRDBOY_A",
     "_i": 20
+   },
+   {
+    "act": "quick_assign",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_PROSECUTORS_A",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "var pa = PhaseManager.get_current_phase_instance().pending_assignments\nif pa.is_empty():\n\treturn \"none\"\nfor a in pa:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_PROSECUTORS_A\":\n\t\treturn str(a.get(\"target_unit_id\", \"\"))\nreturn \"U_PROSECUTORS_A\"",
+    "multiline": true,
+    "equals": "U_PROSECUTORS_A",
+    "comment": "every declared weapon targets U_PROSECUTORS_A",
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 21,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_PROSECUTORS_A"
+   "index": 24,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -50324,8 +51055,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 26,
-  "asserts": 14,
+  "keptSteps": 29,
+  "asserts": 15,
   "dropped": [
    {
     "index": 15,
@@ -50526,12 +51257,29 @@
     "expect_min": 1,
     "comment": "the selection resumed into the Firing Deck step: Tankbustas' guns are loaned to the Trukk",
     "_i": 32
+   },
+   {
+    "act": "quick_assign",
+    "_i": 36,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 38
    }
   ],
   "cut": {
-   "index": 36,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 39,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -52278,7 +53026,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 24,
+  "keptSteps": 28,
   "asserts": 4,
   "dropped": [
    {
@@ -52429,12 +53177,34 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 27
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 28,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 29
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 30,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 31
    }
   ],
   "cut": {
-   "index": 28,
+   "index": 32,
    "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
+   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
   }
  },
  {
@@ -53152,7 +53922,7 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 9,
+  "keptSteps": 11,
   "asserts": 5,
   "dropped": [
    {
@@ -53219,10 +53989,20 @@
     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
     "equals": "U_CUSTODIAN_GUARD_F",
     "_i": 9
+   },
+   {
+    "act": "quick_assign",
+    "_i": 11,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_DAKKAJET_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
    }
   ],
   "cut": {
-   "index": 11,
+   "index": 13,
    "act": "click_node",
    "why": "click_node"
   }
@@ -53414,8 +54194,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 26,
-  "asserts": 13,
+  "keptSteps": 29,
+  "asserts": 14,
   "dropped": [
    {
     "index": 14,
@@ -53618,12 +54398,29 @@
     "equals": 1,
     "comment": "the target is within 9\" of the Gretchin",
     "_i": 33
+   },
+   {
+    "act": "quick_assign",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_PROSECUTORS_A",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 39
    }
   ],
   "cut": {
-   "index": 37,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_PROSECUTORS_A"
+   "index": 40,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -55424,7 +56221,7 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 10,
+  "keptSteps": 12,
   "asserts": 6,
   "dropped": [
    {
@@ -55492,10 +56289,20 @@
     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
     "equals": "U_CUSTODIAN_GUARD_F",
     "_i": 9
+   },
+   {
+    "act": "quick_assign",
+    "_i": 11,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
    }
   ],
   "cut": {
-   "index": 11,
+   "index": 13,
    "act": "click_node",
    "why": "click_node"
   }
@@ -56181,8 +56988,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 12,
+  "keptSteps": 27,
+  "asserts": 13,
   "dropped": [
    {
     "index": 14,
@@ -56367,12 +57174,29 @@
     "path": "units.U_GRETCHIN_D.flags.ork11e_kustom_dakka",
     "equals": true,
     "_i": 30
+   },
+   {
+    "act": "quick_assign",
+    "_i": 34,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 36
    }
   ],
   "cut": {
-   "index": 34,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 37,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -56389,8 +57213,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 25,
-  "asserts": 13,
+  "keptSteps": 28,
+  "asserts": 14,
   "dropped": [
    {
     "index": 15,
@@ -56583,12 +57407,29 @@
     "path": "units.U_DAKKAJET_A.flags.ork11e_long_uncontrolled_bursts",
     "equals": true,
     "_i": 31
+   },
+   {
+    "act": "quick_assign",
+    "_i": 35,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 37
    }
   ],
   "cut": {
-   "index": 35,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 38,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -57073,8 +57914,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 24,
-  "asserts": 12,
+  "keptSteps": 27,
+  "asserts": 13,
   "dropped": [
    {
     "index": 14,
@@ -57259,12 +58100,29 @@
     "path": "units.U_GRETCHIN_D.flags.ork11e_never_enough_dakka",
     "equals": true,
     "_i": 30
+   },
+   {
+    "act": "quick_assign",
+    "_i": 34,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_assignments.size()",
+    "expect_min": 1,
+    "_i": 36
    }
   ],
   "cut": {
-   "index": 34,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CUSTODIAN_GUARD_C"
+   "index": 37,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -58905,9 +59763,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 31,
-  "asserts": 9,
+  "status": "converted",
+  "keptSteps": 34,
+  "asserts": 10,
   "dropped": [
    {
     "index": 13,
@@ -59113,13 +59971,25 @@
     "act": "wait_frames",
     "frames": 4,
     "_i": 37
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 38,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_BOYZ_B\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 40
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton"
-  }
+  ]
  },
  {
   "id": "ork11e_unstable_energies_budget",
