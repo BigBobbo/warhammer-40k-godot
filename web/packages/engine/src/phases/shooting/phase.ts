@@ -152,6 +152,23 @@ export function shootingFor(ctx: EngineContext, state: State, tx: Tx | null): Sh
   return sp;
 }
 
+/**
+ * get_pending_stratagem_window_decider (ShootingPhase.gd:5492) over a given _ork11e_followup: BasePhase's decider
+ * (the pending window's owner), else — 0 there and a human reactive move in progress — that move's player.
+ */
+export function pendingDeciderWith(state: State, followup: unknown): number {
+  const decider = getPendingStratagemWindowDecider(state);
+  const fu = dictOf(followup);
+  if (decider === 0 && Object.keys(fu).length > 0) return gdInt(fu.player ?? 0);
+  return decider;
+}
+
+/** The same from the state between dispatches (phase_state.shooting, the members written back): no working copy. */
+export function shootingPendingDecider(state: State): number {
+  const sec = state.phase_state?.[SECTION];
+  return pendingDeciderWith(state, isDict(sec) ? sec._ork11e_followup : undefined);
+}
+
 export function dropShooting(tx: Tx): void {
   instances.delete(tx);
   dropLocals(tx);
@@ -1870,10 +1887,7 @@ export class ShootingPhase {
 
   /** get_pending_stratagem_window_decider (ShootingPhase.gd:5492): a human's reactive move keeps the AI attacker idle. */
   pendingStratagemWindowDecider(): number {
-    const decider = getPendingStratagemWindowDecider(this.state);
-    const fu = dictOf(this.L._ork11e_followup);
-    if (decider === 0 && Object.keys(fu).length > 0) return gdInt(fu.player ?? 0);
-    return decider;
+    return pendingDeciderWith(this.state, this.L._ork11e_followup);
   }
 
   /** _ork11e_process_reactive_move_action (ShootingPhase.gd:5617). */
