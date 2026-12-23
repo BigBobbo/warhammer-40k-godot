@@ -16,7 +16,7 @@ import type { EngineContext } from '@w40k/engine/engine';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
-import { engineVerdict } from './session.ts';
+import { engineVerdict, phaseSignals } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -92,7 +92,8 @@ export class NetBoardSession implements BoardSession {
     this.#ctx = null; // the state may have changed in place
     if (msg.t === 'result') {
       const r = msg as Extract<NetMessage, { t: 'result' }>;
-      this.history.push({ action: r.action, recorded: r.action, hash: this.hash });
+      const signals = phaseSignals(r.events);
+      this.history.push({ action: r.action, recorded: r.action, hash: this.hash, by: r.by, ...(signals ? { signals } : {}) });
       this.lastEvents = (r.events ?? []) as Dict[];
       if (r.by === this.player && this.#inFlight > 0) this.#inFlight--;
     } else if (msg.t === 'rejected') {

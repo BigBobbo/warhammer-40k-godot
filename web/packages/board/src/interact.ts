@@ -43,6 +43,8 @@ import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { specialWeaponModels } from './token-markers.ts';
+import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
+import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
 import type { ObjectiveFlash } from './objective-markers.ts';
 import type { LosLine } from './hotkeys.ts';
@@ -243,6 +245,19 @@ export class BoardUI {
   #objControl: Map<string, number> | null = null;
   #objFlashes: Array<ObjectiveFlash & { at: number }> = [];
   /** parity #9: the special-weapon models of the state last drawn (resolved on a copy; keyed by the state hash) */
+  /**
+   * parity #10: the seats an AI plays (the game app sets it for vs AI): their actions get Main's T7-52 highlight.
+   * The AI targeting line follows the engine's ai_shooting_visual signal, whoever plays; the token slide every move
+   * but the local player's own drag.
+   */
+  aiSeats: readonly number[] = [];
+  #seenHistory = -1;
+  #aiHighlight: AiHighlight | null = null;
+  #aiShots: Array<AiShot & { at: number }> = [];
+  #prevPositions: Map<string, { x: number; y: number }> | null = null;
+  #slideDrag: unknown = null;
+  /** the slides still running (started at, ms): re-applied on every render until they end */
+  #slides: Array<TokenSlide & { at: number }> = [];
   #specialKey = '';
   #special: ReadonlySet<string> = new Set();
   #layers: readonly BoardLayer[] = [];
@@ -2369,6 +2384,7 @@ export class BoardUI {
     }
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special });
     this.#objectiveFlashes();
+    this.#aiTurn();
     this.#applyPan();
     this.#queueFit();
     board.dataset.hash = String(this.session.hash);
@@ -2540,6 +2556,63 @@ export class BoardUI {
     }, FLASH_TOTAL_MS + 20);
   }
 
+  /**
+   * parity #10, per render: Main._on_ai_action_taken's highlight for each new action an AI seat sent, the AI shooting
+   * lines of the last dispatch's events, and the slide of every model the state moved without this board's drag.
+   */
+  #aiTurn(): void {
+    const hist = this.session.history;
+    if (this.#seenHistory < 0 || this.#seenHistory > hist.length) this.#seenHistory = hist.length; // first render / undo
+    const fresh = hist.slice(this.#seenHistory);
+    this.#seenHistory = hist.length;
+    for (const e of fresh) {
+      const by = Number(e.by ?? e.recorded?.player ?? e.action?.player ?? 0);
+      // _on_ai_turn_ended: an action of another seat means the AI's turn (or reaction) is over
+      if (!this.aiSeats.includes(by)) this.#aiHighlight = null;
+      else this.#aiHighlight = aiHighlightAfter(this.#aiHighlight, e.recorded ?? e.action, this.session.phase);
+    }
+    this.opts.board.dataset.aiHighlight = this.#aiHighlight ? `${this.#aiHighlight.unitId}:${this.#aiHighlight.color}` : '';
+    if (fresh.length > 0) {
+      const shots = aiShotsFrom(this.state, fresh.flatMap((e) => e.signals ?? []));
+      if (shots.length > 0) {
+        const at = Date.now();
+        this.#aiShots = [...this.#aiShots, ...shots.map((x) => ({ ...x, at }))];
+        this.opts.board.dataset.aiShots = shots.map((x) => `${x.shooterId}>${x.targetId}`).join(',');
+        setTimeout(() => {
+          this.#aiShots = this.#aiShots.filter((x) => Date.now() - x.at < AI_SHOT_TOTAL_MS);
+          this.#toolOverlays();
+        }, AI_SHOT_TOTAL_MS + 20);
+      }
+    }
+    // Main._tween_token_to: the tokens slide to where the state put them (not the unit this board just dropped)
+    const cur = modelPositions(this.state);
+    const dragged = new Set<string>();
+    // only the drop that led to this render (this.last outlives it)
+    if (this.last && this.last !== this.#slideDrag && this.last.dispatched && fresh.length > 0) dragged.add(this.last.unitId);
+    this.#slideDrag = this.last;
+    // only what actions moved (a host editing the state and re-rendering is no move: Godot tweens on action results)
+    const fresh2 = fresh.length > 0 ? tokenSlides(this.#prevPositions, cur, dragged) : [];
+    this.#prevPositions = cur;
+    const now = Date.now();
+    const moved = new Set(fresh2.map((x) => `${x.unitId}/${x.modelId}`));
+    // a model moved again restarts from where it is drawn now (Godot's new tween replaces the old one)
+    this.#slides = [...this.#slides.filter((x) => !moved.has(`${x.unitId}/${x.modelId}`) && now - x.at < x.durS * 1000), ...fresh2.map((x) => ({ ...x, at: now }))];
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    const t0 = typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0;
+    for (const sl of this.#slides) {
+      const g = svg.querySelector(`g.model[data-unit="${CSS.escape(sl.unitId)}"][data-model="${CSS.escape(sl.modelId)}"]`);
+      if (!g?.parentNode) continue;
+      const wrap = document.createElementNS(SVGNS, 'g');
+      wrap.setAttribute('class', 'token-slide');
+      wrap.innerHTML = slideAnimation(sl, t0 - (now - sl.at) / 1000);
+      g.parentNode.insertBefore(wrap, g);
+      wrap.appendChild(g);
+    }
+    this.opts.board.dataset.slides = String(this.#slides.length);
+    if (fresh2.length > 0) this.opts.board.dataset.slid = String(fresh2.length);
+  }
+
   /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
   #toolOverlays(rebuild = false): void {
     const svg = this.opts.board.querySelector('svg');
@@ -2548,6 +2621,21 @@ export class BoardUI {
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
     svg.querySelector('g.objective-flashes')?.remove();
+    svg.querySelector('g.ai-highlight')?.remove();
+    svg.querySelector('g.ai-shots')?.remove();
+    {
+      // parity #10: the AI unit's rings just under the tokens (z 9), the targeting lines above them
+      const units = svg.querySelector('g.units');
+      const hl = document.createElementNS(SVGNS, 'g');
+      hl.innerHTML = aiHighlightSvg(this.state, this.#aiHighlight);
+      if (hl.firstElementChild && units?.parentNode) units.parentNode.insertBefore(hl.firstElementChild, units);
+      if (this.#aiShots.length > 0) {
+        const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (Date.now() - Math.min(...this.#aiShots.map((a) => a.at))) / 1000;
+        const sh = document.createElementNS(SVGNS, 'g');
+        sh.innerHTML = aiShotsSvg(this.#aiShots, begin);
+        if (sh.firstElementChild) svg.appendChild(sh.firstElementChild);
+      }
+    }
     if (this.#objFlashes.length > 0) {
       // ObjectiveVisual's flash ring (z 3 in the marker): over the objectives, under the tokens
       const now = Date.now();
