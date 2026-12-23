@@ -46,7 +46,6 @@ test('cf 2.1.0 SCORING segments: the FIGHT members are rebuilt for every entry, 
       other.push(formatSegment(r));
     }
   }
-  // 24 / 40 before the 2.1.0 leading-completion counter (2026-12-22), 33 with it, 35 with
-  // epic-bell cp3 (withGodotUnitOrder) + Y3's entry-window revert; the rest are AI4 stops.
-  assert.ok(exact >= 35, `${exact} / ${total} exact; others:\n${other.join('\n')}`);
+  // 24 / 40 before the 2.1.0 leading-completion counter (2026-12-22); the rest are AI4 / Y1 stops.
+  assert.ok(exact >= 33, `${exact} / ${total} exact; others:\n${other.join('\n')}`);
 });

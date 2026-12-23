@@ -1,15 +1,23 @@
 // Godot's board-token loadout stamping (MA-LOADOUT, port-inventory §6 N17), the
 // UI write into hashed state that godot-ui-effects.ts documents: browser-safe
-// (the caller passes the LoadoutContext, e.g. ctx.data.loadout).
+// (the caller passes the engine data, e.g. ctx.data, or only its LoadoutContext, ctx.data.loadout: see StampingData).
 
 import { ensureLoadoutResolved } from '../data/loadout/index.ts';
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { Phase, UnitStatus } from '../state/schema.ts';
 import { createContext, PhaseRegistry } from '../core/registry.ts';
 import type { EngineContext, State } from '../core/registry.ts';
-import type { EngineDataTables } from '../engine/context.ts';
+import type { EngineData, EngineDataTables } from '../engine/context.ts';
 import { registerCodexModules } from '../codex/register.ts';
 import { shootingFor } from '../phases/shooting/phase.ts';
+
+/**
+ * What the stamping reads: the engine data (ctx.data: the loadout tables AND the stratagem tables the Select-Shooter
+ * refresh's _can_unit_shoot consults, e.g. Custodes ADVANCED STABILISERS for an Advanced GRAV-ASSAULT unit), or only
+ * its LoadoutContext (older callers: a _can_unit_shoot that reaches a stratagem table then throws, as before).
+ */
+export type StampingData = LoadoutContext | (EngineDataTables & { readonly loadout: LoadoutContext });
+const loadoutOf = (d: StampingData): LoadoutContext => ('resolver' in d ? d : d.loadout);
 
 /** Units whose board tokens exist: set up on the battlefield (not undeployed/in reserves, not embarked). */
 function hasTokens(u: { [k: string]: any }): boolean {
@@ -24,9 +32,10 @@ function hasTokens(u: { [k: string]: any }): boolean {
  * drawn multi-model unit (idempotent: _ensure_loadout_resolved returns at
  * once for a stamped unit). Returns the ids it stamped for the first time.
  */
-export function stampTokenLoadouts(state: State, ctx: LoadoutContext, tokenless: ReadonlySet<string> = NONE, data?: EngineDataTables): string[] {
+export function stampTokenLoadouts(state: State, data: StampingData, tokenless: ReadonlySet<string> = NONE): string[] {
   const out: string[] = [];
-  if (Number(state.meta?.phase) === Phase.SHOOTING) out.push(...stampShootingPanel(state, ctx, data));
+  if (Number(state.meta?.phase) === Phase.SHOOTING) out.push(...stampShootingPanel(state, data));
+  const ctx = loadoutOf(data);
   const units = state.units ?? {};
   for (const id of Object.keys(units)) {
     const u = units[id];
@@ -80,7 +89,7 @@ export interface TokenStamper {
 
 const NET_SRCS = new Set(['unrecorded_diffs', 'state_diffs', 'final_state_diffs']);
 
-export function createTokenStamper(ctx: LoadoutContext, data?: EngineDataTables): TokenStamper {
+export function createTokenStamper(ctx: StampingData): TokenStamper {
   const embarked = new Set<string>();
   const tokenless = new Set<string>();
   const track = (state: State): void => {
@@ -114,7 +123,7 @@ export function createTokenStamper(ctx: LoadoutContext, data?: EngineDataTables)
     },
     beforeAction(state) {
       track(state);
-      return stampTokenLoadouts(state, ctx, tokenless, data);
+      return stampTokenLoadouts(state, ctx, tokenless);
     },
     atHashPoint(state, step) {
       track(state);
@@ -126,7 +135,7 @@ export function createTokenStamper(ctx: LoadoutContext, data?: EngineDataTables)
           const m = /^units\.([^.]+)\._loadout_version$/.exec(c.path);
           if (m === null || !tokenless.has(m[1]!)) continue;
           const u = (state.units ?? {})[m[1]!];
-          ensureLoadoutResolved(u, ctx);
+          ensureLoadoutResolved(u, loadoutOf(ctx));
           tokenless.delete(m[1]!);
           out.push(m[1]!);
         }
@@ -150,15 +159,11 @@ const panelCtxs = new WeakMap<object, EngineContext>();
  *    player's single-model units appear stamped at the first hash point of
  *    their Shooting phase (cf_g06 action 163, cf_g02 action 204).
  */
-export function stampShootingPanel(state: State, loadout: LoadoutContext, data?: EngineDataTables): string[] {
-  // The panel's checks reach codex hooks that read other tables (a Custodes `can shoot after
-  // advancing` hook lists the player's faction stratagems: ctx.data.stratagems), so a caller with
-  // the engine's data passes it; the loadout alone is enough for armies without such hooks.
-  const key: object = data ?? loadout;
-  let panelCtx = panelCtxs.get(key);
+export function stampShootingPanel(state: State, data: StampingData): string[] {
+  let panelCtx = panelCtxs.get(data);
   if (panelCtx === undefined) {
-    panelCtx = createContext({ registry: new PhaseRegistry(), data: data ? { ...data, loadout } : { loadout }, codex: registerCodexModules() });
-    panelCtxs.set(key, panelCtx);
+    panelCtx = createContext({ registry: new PhaseRegistry(), data: 'resolver' in data ? { loadout: data } : (data as EngineData), codex: registerCodexModules() });
+    panelCtxs.set(data, panelCtx);
   }
   const out: string[] = [];
   const sp = shootingFor(panelCtx, state, null);

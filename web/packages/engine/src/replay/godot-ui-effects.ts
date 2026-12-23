@@ -22,7 +22,7 @@
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { nodeEngineData } from './node-data.ts';
 import { createTokenStamper, stampShootingPanel, stampTokenLoadouts } from './token-stamping.ts';
-import type { TokenStamper } from './token-stamping.ts';
+import type { StampingData, TokenStamper } from './token-stamping.ts';
 import type { State } from '../core/registry.ts';
 
 /** The loadout resolver over src/data/generated (Node only): ctx.data.loadout of nodeEngineData(). */
@@ -32,16 +32,16 @@ export function nodeLoadoutContext(): LoadoutContext {
 
 /**
  * Run the token refresh Godot does before the next action (stampTokenLoadouts,
- * browser-safe in token-stamping.ts), over the Node loadout tables by default.
+ * browser-safe in token-stamping.ts), over the Node engine data by default (loadout + stratagem tables).
  * Returns the ids it stamped for the first time.
  */
-export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = nodeLoadoutContext()): string[] {
-  return stampTokenLoadouts(state, ctx, undefined, ctx === nodeLoadoutContext() ? nodeEngineData() : undefined);
+export function applyTokenLoadoutStamping(state: State, ctx: StampingData = nodeEngineData()): string[] {
+  return stampTokenLoadouts(state, ctx);
 }
 
-/** The Select-Shooter list refresh over the Node loadout tables (stampShootingPanel, browser-safe in token-stamping.ts). */
+/** The Select-Shooter list refresh over the Node engine data (stampShootingPanel, browser-safe in token-stamping.ts). */
 export function applyShootingPanelStamping(state: State): string[] {
-  return stampShootingPanel(state, nodeLoadoutContext(), nodeEngineData());
+  return stampShootingPanel(state, nodeEngineData());
 }
 
 /**
@@ -51,6 +51,6 @@ export function applyShootingPanelStamping(state: State): string[] {
  * which units were embarked). A replay that starts from Godot's state mid-game (a segment)
  * calls `seed(state)` on that state first; a full replay does not.
  */
-export function nodeTokenStamper(ctx: LoadoutContext = nodeLoadoutContext()): TokenStamper {
-  return createTokenStamper(ctx, ctx === nodeLoadoutContext() ? nodeEngineData() : undefined);
+export function nodeTokenStamper(ctx: StampingData = nodeEngineData()): TokenStamper {
+  return createTokenStamper(ctx);
 }
