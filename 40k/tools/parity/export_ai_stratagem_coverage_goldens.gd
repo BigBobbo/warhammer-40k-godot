@@ -27,6 +27,12 @@ extends SceneTree
 # and the event windows unit_destroyed, enemy_unit_has_attacked, unit_battle_shocked (ctx only:
 # the unit is not destroyed / shocked in the state). Same samples, variants and pokes.
 #
+# --mode=events: at every --stride-th Fight phase entry, per player and per own alive unit U (V = the
+# next one), the state with U destroyed (every model alive = false) and V battle-shocked
+# (flags.battle_shocked), then unit_destroyed {unit_id: U}, enemy_unit_has_attacked {destroyed: [U]}
+# and unit_battle_shocked {unit_id: V} (FLYIN' HEADBUTT, INFESTED WAR ZONE, BREAKIN' HEADS, VICTORY
+# BEFORE DEATH need a really destroyed / shocked unit). --dets=a,b restricts the detachment swaps.
+#
 # A recorded window whose phase (phase_type) is not the state's yet (fight_phase_start and phase_start
 # are decided while the phase is entered, before its phase event is recorded) gets a meta.phase poke
 # to that phase. --windows=a,b restricts recorded mode to those window ids (no proactive passes).
@@ -73,6 +79,7 @@ var _bundles: PackedStringArray = []
 var _stride := 6
 var _mode := "recorded"
 var _only_windows: PackedStringArray = []
+var _only_dets: PackedStringArray = []
 var _allow_dirty := false
 var _frames := 0
 var _done := false
@@ -92,6 +99,8 @@ func _initialize() -> void:
 			_bundles = s.split("=", true, 1)[1].split(",", false)
 		elif s.begins_with("--stride="):
 			_stride = max(1, int(s.split("=", true, 1)[1]))
+		elif s.begins_with("--dets="):
+			_only_dets = s.split("=", true, 1)[1].split(",", false)
 		elif s.begins_with("--windows="):
 			_only_windows = s.split("=", true, 1)[1].split(",", false)
 		elif s.begins_with("--variants="):
@@ -198,7 +207,7 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 	var ei := 0
 	var n := 0
 	var synth_seen := {}
-	if _mode == "synth":
+	if _mode == "synth" or _mode == "events":
 		windows.clear()
 	while true:
 		var key := "%d:%d" % [ai, ei]
@@ -216,6 +225,22 @@ func _bundle(b: Dictionary, file: String, samples: Array) -> int:
 			_gs.state = _apply(_gs.state, events[ei].get("state_diffs", []))
 			ei += 1
 			var ph := int(_gs.state.meta.phase)
+			if _mode == "events":
+				if ph == FIGHT:
+					synth_seen[ph] = int(synth_seen.get(ph, 0)) + 1
+					if (int(synth_seen[ph]) - 1) % _stride == 0:
+						var saved4: Dictionary = _gs.state.duplicate(true)
+						var at4 := {"file": file, "actions": ai, "events": ei}
+						for p in [1, 2]:
+							var own: Array = _owned_alive(saved4, p)
+							for k in range(own.size()):
+								var u: String = own[k]
+								var v: String = own[(k + 1) % own.size()]
+								var extra := _kill_pokes(saved4, u)
+								extra.append({"op": "set", "path": "units.%s.flags.battle_shocked" % v, "value": true})
+								n += _samples_at(at4, saved4, p, samples, func(s): _events(s.calls, p, u, v), extra)
+						_gs.state = saved4
+				continue
 			if _mode == "synth":
 				if SYNTH_PHASES.has(ph):
 					synth_seen[ph] = int(synth_seen.get(ph, 0)) + 1
@@ -250,6 +275,8 @@ func _samples_at(at: Dictionary, saved: Dictionary, p: int, samples: Array, ask:
 		return 0
 	var n := 0
 	for det in _dets[f]:
+		if not _only_dets.is_empty() and not det in _only_dets:
+			continue
 		for variant in VARIANTS:
 			var pokes := extra + _pokes(saved, p, det, variant)
 			_load(saved, pokes)
@@ -383,6 +410,37 @@ func _units(p: int, mine: bool) -> Array:
 			ids.append(str(uid))
 	ids.sort()
 	return ids
+
+## --mode=events helpers.
+func _owned_alive(st: Dictionary, p: int) -> Array:
+	var ids: Array = []
+	for uid in st.get("units", {}):
+		var u: Dictionary = st.units[uid]
+		if int(u.get("owner", 0)) == p and u.get("embarked_in", null) == null and _alive_in(u):
+			ids.append(str(uid))
+	ids.sort()
+	return ids
+
+func _alive_in(u: Dictionary) -> bool:
+	for m in u.get("models", []):
+		if m.get("alive", true):
+			return true
+	return false
+
+func _kill_pokes(st: Dictionary, uid: String) -> Array:
+	var out: Array = []
+	var models: Array = st.units[uid].get("models", [])
+	for i in range(models.size()):
+		out.append({"op": "set", "path": "units.%s.models.%d.alive" % [uid, i], "value": false})
+	return out
+
+func _events(calls: Array, p: int, u: String, v: String) -> void:
+	var enemies: Array = _units(p, false)
+	var att := str(enemies[0]) if not enemies.is_empty() else ""
+	_window(calls, p, "unit_destroyed", {"unit_id": u, "attacker_unit_id": att})
+	if att != "":
+		_window(calls, p, "enemy_unit_has_attacked", {"attacker_unit_id": att, "destroyed_unit_ids": [u]})
+	_window(calls, p, "unit_battle_shocked", {"unit_id": v})
 
 ## JSON round trip (Callables / objects dropped the way the writer would refuse them).
 func _json_safe(v):
