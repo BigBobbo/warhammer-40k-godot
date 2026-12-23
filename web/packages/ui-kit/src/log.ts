@@ -62,7 +62,9 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
   // The step's own Game Log lines (GameEventLog.add_player_entry in Godot; the engine's game_log events): a free
   // ability's use ("Vengeful Surge (once per battle): … makes a surge move …"), a codex rule's outcome, …
   const lines = gameLogLines(result.events);
-  const text = [usedText, ...lines].filter((t) => t !== '').join(' · ') || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
+  // The engine's use_stratagem writes the same "Used …" line as a game_log event (Z1 f26426d93): one copy of each part.
+  const parts = [...usedText.split(' · '), ...lines].filter((t, i, all) => t !== '' && all.indexOf(t) === i);
+  const text = parts.join(' · ') || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
   const dice = Array.isArray(r.dice) ? (r.dice as Dict[]) : undefined;
   return {
     seq,
