@@ -31,7 +31,7 @@
 | 12 | Engaged crossed-swords badge, fights-first/last tint (TokenDrawUtils.gd:228-281) | R | yes | parity #3 (Z2) |
 | 13 | Secondary-action badge (TokenDrawUtils.gd:735-766) | S | missing | |
 | 14 | Selection ring, pulsing, player border colour (TokenVisual.gd:1560-1573) | R | yes | the board SVG carries its state styles (pulsing yellow outline) |
-| — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | yes | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89 |
+| — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | yes | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89; the app's picked (chosen) charge target is yellow, real clicks: `game-test/scripts/charge-snap-app.ts`, evidence `1-picked-target-yellow-{desktop,phone}.png`. Godot paints a shooting target yellow only in the remote player's view (ShootingController.show_remote_target_assignment); locally it uses the chips and the line (#5) |
 | 15 | Unit name plate "Name [alive/total]" (TokenVisual.gd:1724-1790) | R | partial | name text at centroid, no count/pill |
 | 16 | Battle-shock marker: red glow ring + "!" badge (TokenVisual.gd:2301-2324) | S | yes | drawn per model from flags.battle_shocked |
 | 17 | Ka'tah "K" readied badge (TokenVisual.gd:2345-2362) | R | yes | d81c8f852 |

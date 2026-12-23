@@ -25,6 +25,8 @@ const OUT = join(WEB, 'test-results', 'game');
 const EVIDENCE = resolve(WEB, '..', '.llm', 'evidence', 'charge-snap');
 mkdirSync(OUT, { recursive: true });
 mkdirSync(EVIDENCE, { recursive: true });
+const PARITY = resolve(WEB, '..', '.llm', 'evidence', 'board-parity');
+mkdirSync(PARITY, { recursive: true });
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
@@ -52,33 +54,64 @@ try {
     await page.goto(`${server.url}?scenario=charge_declare_roll`);
     await page.waitForFunction(() => document.getElementById('app')?.dataset.ready === 'true' || document.querySelector('[data-ready="true"]') !== null, null, { timeout: 90000 });
     await page.waitForSelector('#board-host svg g.unit g.model', { timeout: 60000 });
-    // the scenario's own steps: DECLARE_CHARGE, CHARGE_ROLL, decline the Command Re-roll
+    // hot-seat: the charging player (P2) takes the device (the handoff cover's button)
+    const handoff = async (): Promise<void> => {
+      for (let i = 0; i < 3 && (await page.locator('#handoff button').count()); i++) {
+        if (!(await page.locator('#handoff button').first().isVisible().catch(() => false))) break;
+        await page.locator('#handoff button').first().click();
+        await page.waitForTimeout(400);
+      }
+    };
+    await handoff();
+    const tokenAt = (u: string): Promise<{ x: number; y: number } | null> =>
+      page.evaluate((id: string) => {
+        const m = document.querySelector(`#board-host svg g.unit[data-unit="${id}"] g.model:not(.dead)`);
+        if (!m) return null;
+        m.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = m.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, u);
+    const clickToken = async (u: string): Promise<void> => {
+      const p = await tokenAt(u);
+      if (p) await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+    };
+    // parity #1: the charger, then its charge target, picked with real clicks: the picked target is outlined yellow (chosen)
+    await clickToken(UNIT);
+    const strokeOf = (sel: string): Promise<string> => page.evaluate((q: string) => { const e = document.querySelector(q); if (!e) return 'none'; const c = getComputedStyle(e); return `${c.stroke} ${c.strokeWidth}`; }, sel);
+    const pickedBefore = await strokeOf(`#board-host svg g.unit[data-unit="${TARGET}"] .model > :first-child`);
+    await clickToken(TARGET);
+    const picked = await strokeOf(`#board-host svg g.unit.chosen[data-unit="${TARGET}"] .model > :first-child`);
+    check(picked.startsWith('rgb(255, 255, 0)') && picked !== pickedBefore, `${dev}: #1 the picked charge target is outlined yellow (${pickedBefore} -> ${picked})`);
+    await page.screenshot({ path: join(OUT, `charge-picked-target-${dev}.png`) });
+    copyFileSync(join(OUT, `charge-picked-target-${dev}.png`), join(PARITY, `1-picked-target-yellow-${dev}.png`));
+    // declare with the panel's button (a real click), then the roll and the Command Re-roll decision through the test API
+    const declare = page.locator('button[data-ui="declare-charge"]').first();
+    if (!(await declare.isVisible().catch(() => false))) {
+      const tab = page.locator('button', { hasText: /^Controls$/ }).first();
+      if ((await tab.count()) && (await tab.isVisible().catch(() => false))) await tab.click();
+      await page.waitForTimeout(200);
+    }
+    const declareShown = await declare.isVisible().catch(() => false);
+    if (declareShown) await declare.click();
+    await page.waitForTimeout(400);
     const rolled = await page.evaluate(([u, t]) => {
       const g = (window as unknown as { __game: GameApi }).__game;
-      const d = g.dispatch({ type: 'DECLARE_CHARGE', actor_unit_id: u, payload: { target_unit_ids: [t] } });
+      const pend = (): boolean => Object.keys((g.getState() as { phase_state?: { charge?: { pending_charges?: Dict } } }).phase_state?.charge?.pending_charges ?? {}).includes(u);
+      const byClick = pend();
+      const d = byClick ? { success: true } : g.dispatch({ type: 'DECLARE_CHARGE', actor_unit_id: u, payload: { target_unit_ids: [t] } });
       for (let i = 0; i < 4; i++) { const w = g.pendingWindow(); if (!w) break; g.dispatch({ type: 'DECLINE_WINDOW', player: w.player, window_id: w.window_id }); }
       const r = g.dispatch({ type: 'CHARGE_ROLL', actor_unit_id: u });
       const dec = g.availableActions().find((a) => a.type === 'DECLINE_COMMAND_REROLL');
       if (dec) g.dispatch(dec as Dict);
       const st = g.getState() as { phase_state?: { charge?: { pending_charges?: { [k: string]: { distance?: number } } } }; units: { [k: string]: { models: Array<{ alive?: boolean }> } } };
-      return { declared: d.success, rolled: r.success, distance: Number(st.phase_state?.charge?.pending_charges?.[u]?.distance ?? 0), models: st.units[u].models.filter((m) => m.alive !== false).length };
+      return { byClick, declared: d.success, rolled: r.success, distance: Number(st.phase_state?.charge?.pending_charges?.[u]?.distance ?? 0), models: st.units[u].models.filter((m) => m.alive !== false).length };
     }, [UNIT, TARGET]);
+    check(declareShown && rolled.byClick, `${dev}: the panel's Declare Charge button declared ${UNIT} on the picked ${TARGET}`);
     check(rolled.declared && rolled.rolled && rolled.distance > 0 && rolled.models > 1, `${dev}: ${UNIT} (${rolled.models} models) declared on ${TARGET} and rolled ${rolled.distance}"`);
-    // hot-seat: the charging player takes the device (the handoff cover's button)
-    for (let i = 0; i < 3 && (await page.locator('#handoff button').count()); i++) {
-      await page.locator('#handoff button').first().click();
-      await page.waitForTimeout(400);
-    }
+    await handoff();
     // select the charger on the board (a real click on its token) so the panel offers Snap to Contact
-    const at = await page.evaluate((u: string) => {
-      const m = document.querySelector(`#board-host svg g.unit[data-unit="${u}"] g.model:not(.dead)`);
-      if (!m) return null;
-      m.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = m.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }, UNIT);
-    if (at) await page.mouse.click(at.x, at.y);
-    await page.waitForTimeout(300);
+    await clickToken(UNIT);
     // phone: the board's control panel may sit behind a tab
     if (!(await page.locator('button[data-ui="snap-contact"]').isVisible().catch(() => false))) {
       const tab = page.locator('button', { hasText: /^Controls$/ }).first();
