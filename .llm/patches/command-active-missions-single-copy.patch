@@ -1,0 +1,14 @@
+diff --git a/web/packages/engine/src/phases/command/missions-port.ts b/web/packages/engine/src/phases/command/missions-port.ts
+index f55f74954..c1327da8d 100644
+--- a/web/packages/engine/src/phases/command/missions-port.ts
++++ b/web/packages/engine/src/phases/command/missions-port.ts
+@@ -169,7 +169,8 @@ export const SECONDARY_COMMAND_MISSIONS: Partial<CommandMissionsPort> = Object.f
+   is_fixed_mode: (_ctx: EngineContext, state: State, player: number) => isFixedMode(state, player),
+   on_turn_start: (ctx: EngineContext, state: State, tx: Tx, player: number) => onTurnStartTx(ctx, state, tx, player),
+   draw_missions_to_hand: (ctx: EngineContext, state: State, tx: Tx, player: number) => drawMissionsToHandTx(ctx, state, tx, player) as unknown as Dict[],
+-  get_active_missions: (_ctx: EngineContext, state: State, player: number) => structuredClone(getActiveMissions(state, player)) as unknown as Dict[],
++  // getActiveMissions already returns a fresh deep copy (Godot's duplicate(true)): no second copy.
++  get_active_missions: (_ctx: EngineContext, state: State, player: number) => getActiveMissions(state, player) as unknown as Dict[],
+   get_deck_size: (_ctx: EngineContext, state: State, player: number) => getDeckSize(state, player),
+   replace_drawn_mission: (ctx: EngineContext, state: State, tx: Tx, player: number, i: number) => replaceDrawnMissionTx(ctx, state, tx, player, i) as Dict,
+   use_new_orders: (ctx: EngineContext, state: State, tx: Tx, player: number, i: number) => useNewOrdersTx(ctx, state, tx, player, i) as Dict,

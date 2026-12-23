@@ -86,7 +86,7 @@ function check(state: Obj, entry: Obj): { bad: string[]; rows: number } {
     const name = hookFor(script, func);
     const { ctx, codex } = mods.get(script);
     assert.ok(codex.sources(name).some((src) => src.startsWith(`${script}.`)), `${key} is registered on hook ${name}`);
-    const r = codex.results(name, { ctx, state }, ...(args as never[]));
+    const r = codex.results(name, { ctx, state }, ...(args as []));
     assert.equal(r.length, 1, `${key}: one implementation`);
     return r[0].value;
   };
