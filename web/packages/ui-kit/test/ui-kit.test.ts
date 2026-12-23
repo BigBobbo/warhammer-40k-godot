@@ -394,7 +394,7 @@ test('hud: desktop vs phone layout, tabs, update() and destroy()', () => {
 
 // ── End-Phase gate (Godot Main.gd _phase_action_needs_confirm) ──────────
 
-test('End Phase: the phase bar asks Godot\'s question first; Keep playing closes it, End sends the END action the engine accepts', () => {
+test('End Phase: the phase bar asks Godot\'s question first; Go Back / Back closes it, End sends the END action the engine accepts', () => {
   for (const [id, dialog] of [['command', 'BattleShockConfirmationDialog'], ['secondaries', null], ['shooting', 'ShootingPhaseSummaryDialog']] as const) {
     const { sc, hud, actions } = mounted(id);
     const end = hud.panels.phaseBar.el.querySelector('.uk-end') as unknown as HTMLElement | null;
@@ -405,7 +405,7 @@ test('End Phase: the phase bar asks Godot\'s question first; Keep playing closes
     if (dialog) assert.equal(req.dialog, dialog);
     else assert.ok(['PhaseEndConfirm', 'BattleShockConfirmationDialog'].includes(req.dialog), req.dialog);
     assert.equal(actions.length, 0, 'nothing sent yet');
-    // Keep playing: the prompt closes (the HUD handles __UI_CANCEL__), nothing is sent.
+    // Go Back: the prompt closes (the HUD handles __UI_CANCEL__), nothing is sent.
     click(hud.panels.prompt.el.querySelector('.uk-prompt-foot [data-uk-action]'));
     assert.equal(actions.length, 0);
     assert.notEqual(hud.panels.prompt.request()?.dialog, req.dialog);

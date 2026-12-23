@@ -155,7 +155,7 @@ function gallery(): void {
     { name: 'multi — FixedMissionSelectionDialog (new-game setup, cf_g01 armies)', sc: deploy, req: fixedMissionsRequest(dctx, 1, deploy.state) },
     { name: 'assign — AttackAssignmentDialog (cf_g01 fight)', ...real2(fight, attackAssignmentRequest(fctx, fight.state, fight.selectedUnitId!), 'attacks') },
     { name: 'board — PileInDialog (cf_g01 fight)', ...real2(fight, pileInRequest(fight.state, fight.selectedUnitId!), 'pile in') },
-    { name: 'confirm — EndFightConfirmationDialog', sc: fight, req: confirmRequest('EndFightConfirmationDialog', 1, { type: 'END_FIGHT', player: 1 }, 'Units can still fight. End the Fight phase?') },
+    { name: 'confirm — EndFightConfirmationDialog (p.74 pass)', sc: fight, req: confirmRequest('EndFightConfirmationDialog', 1, { type: 'END_FIGHT', player: 1, pass: true }, 'UNABLE TO FIGHT: pass the selection to your opponent?') },
     {
       // Marked for Death is retired from the 11e deck: no state reaches it; the request is hand-built.
       name: 'multi — MarkedForDeathDialog (hand-built: card retired in 11e)',

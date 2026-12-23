@@ -7,6 +7,7 @@
 // prompt docks at the bottom over the sheet. One update(model) re-renders all.
 
 import { mountDiceLog, mountGameLog } from './log.ts';
+import type { Action } from '@w40k/engine/core';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
 import { mountPrompt, pendingRequests } from './prompt.ts';
@@ -47,7 +48,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[] } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -78,7 +79,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   const barEvents: UiEvents = {
     ...events,
     onAction(a) {
-      const ask = opts.confirmEndPhase !== false && /^END_/.test(String(a.type)) ? endPhaseRequest(current.ctx, current.state, a) : null;
+      const ask = opts.confirmEndPhase !== false && /^END_/.test(String(a.type)) ? endPhaseRequest(current.ctx, current.state, a, { stagedChargeMove: opts.stagedChargeMove?.() ?? null }) : null;
       if (ask !== null) hud.prompt(ask);
       else events.onAction?.(a);
     },

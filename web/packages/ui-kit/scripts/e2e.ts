@@ -301,14 +301,16 @@ try {
     check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} heroic intervention used (${st.text})`);
     await shot('charge_hi-answered');
 
-    // End Phase: Godot's question first (command: untested battle-shock units); Keep playing closes it.
+    // End Phase: Godot's question first (command: untested battle-shock units); Back closes it.
     await page.goto(`${url}#command`);
     await page.waitForFunction('window.__ukReady === true');
     await page.locator('.uk-phase-bar .uk-end').click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 1, `${vp.name} End Phase asks about untested battle-shock units`);
+    const bsButtons = (await page.locator('.uk-hud-prompt [data-uk-action]').allTextContents()).map((t) => t.trim());
+    check(bsButtons.includes('Auto-resolve & end') && bsButtons.includes('Back'), `${vp.name} Godot's battle-shock buttons (${bsButtons.join(' / ')})`);
     await shot('end-phase-confirm');
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
-    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0, `${vp.name} Keep playing closes the question`);
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0, `${vp.name} Back closes the question`);
 
     // shooting: weapon order -> the resolution dock (staged dice, Command Re-roll), through the live engine.
     await page.goto(`${url}#shooting`);
