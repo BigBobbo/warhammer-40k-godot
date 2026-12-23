@@ -209,7 +209,7 @@ type StepBody =
   | { dump: string }
   | { diff: string } // explore: print what changed in the room state since the last diff / entry
   | { rejoin: true; label?: string } // online: P2's browser is closed, then reopens the invite (resumes its seat)
-  | { restartHost: true; label?: string } // online: P1's browser closes (its storage kept), reopens, resumes the room from the menu; P2 opens the new invite
+  | { restartHost: true; emptyStorage?: boolean; label?: string } // online: P1's browser closes (its storage kept, or lost with emptyStorage), reopens, resumes the room from the menu; P2 opens the new invite
   | { wait: number; label?: string }; // seconds of nobody acting (the turn timer)
 /** `mode`: the runner the step belongs to (both when absent). In the online runner a `handoff` switches the acting device. */
 /** `desyncGap` (online): the step is known to give the joiner a result-order gap (it resyncs); the label names the gap. */
@@ -375,6 +375,15 @@ kase('online_turn_timer_war_cry', { fixture: 'cus11e_c5_active', prep: { detachm
   { expect: "!i.window && i.log.some((l) => / DECLINE_WINDOW_STRATAGEM$/.test(l)) && st.faction_ability_manager.waaagh_active['2'] !== true && i.decisions.includes('command_reroll:P1')", what: "turn timer expiry: P2's War Cry window declined for its decider (NetworkManager _on_turn_timeout), the game goes on (P1's re-roll)" },
 ], { onlineOnly: true });
 
+// A host restart WITHOUT its browser storage (another browser / cleared data): the room cannot be resumed — the
+// menu offers no Resume entry for it and the joiner keeps waiting for a new code (nothing hangs, no error).
+kase('online_host_restart_no_storage', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Shield Host' }, kill: { U_CUSTODIAN_GUARD_A: 2, U_PROSECUTORS_A: 3, U_WITCHSEEKERS_A: 3 } }, martial_katah: true, rng_seed: 4242 }, [
+  { click: 'Battle-shock test for Custodian Guard', in: 'prompt', label: 'P1 tests Custodian Guard' },
+  { click: 'No stratagem', in: 'prompt', label: 'P1 declines' },
+  { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2", what: 'War Cry waits for Player 2' },
+  { restartHost: true, emptyStorage: true, label: "HOST restart with an empty browser storage" },
+], { onlineOnly: true });
+
 // ════ MOVEMENT ════
 // A known UI gap is pinned by its broken behaviour (a `gap` expect): it passes while the gap is there and fails
 // as "GAP FIXED" once it is gone, so the step can then be played for real (routed: the owner in the label).
@@ -442,7 +451,9 @@ kase('ork_impending_krunch', { fixture: 'ork11e_orks_active', prep: { detachment
   { click: 'Battlewagon', group: 'IMPENDING KRUNCH', label: 'IMPENDING KRUNCH' },
   { expect: "i.cp[0] === 6 && st.units.U_CUSTODIAN_GUARD_F.flags.battle_shocked === true && st.units.U_BATTLEWAGON_A.flags.ork11e_impending_krunch[0].unit_id === 'U_CUSTODIAN_GUARD_F' && st.units.U_BATTLEWAGON_A.flags.ork11e_impending_krunch[0].passed === false", what: 'IMPENDING KRUNCH: 1 CP, Custodian Guard F fail the battle-shock roll at -1 (4+2) and are battle-shocked' },
   { expect: "i.prompt.dialog === 'TankShockDialog'", what: 'then Tank Shock is asked (the charge not completed yet)' },
-  { click: 'Decline Tank Shock', in: 'prompt', label: 'decline Tank Shock', desyncGap: 'GAP (Y1/Z2, room re-entrancy): the host board sends COMPLETE_UNIT_CHARGE inside result #9\'s broadcast, the relay guest gets #10 first (gap desync, resync)' },
+  // was GAP (Y1/Z2, room re-entrancy, online): the host board's follow-up COMPLETE_UNIT_CHARGE overtook #9 on the relay
+  // seat (gap desync) — fixed in Y1 31f80fafe (Room queues re-entrant receives) / Z2 3ffd997d (microtask); strict 0 desyncs again
+  { click: 'Decline Tank Shock', in: 'prompt', label: 'decline Tank Shock' },
   { expect: "i.log.slice(-4).map((l) => l.split(' ').pop()).join(' > ') === 'APPLY_CHARGE_MOVE > USE_WINDOW_STRATAGEM > DECLINE_TANK_SHOCK > COMPLETE_UNIT_CHARGE'", what: "Godot's order: APPLY_CHARGE_MOVE > window > DECLINE_TANK_SHOCK > COMPLETE_UNIT_CHARGE" },
 ]);
 

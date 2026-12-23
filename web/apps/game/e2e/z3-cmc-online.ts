@@ -11,7 +11,9 @@
 // restart keeps it), reopens, resumes the room from the menu's Resume list and opens a new relay code; P2 opens
 // the new invite; both at the same pending decision and hash. online_turn_timer_war_cry (online only) sets the
 // host's turn timer to 6 s and lets P2's War Cry window run out (NetworkManager _on_turn_timeout: declined).
-// A step's `desyncGap` pins a known result-order gap on the joiner (it resyncs to the same hash).
+// online_host_restart_no_storage: the host reopens in a fresh browser (no saved room): the menu offers no Resume
+// entry and the joiner keeps waiting for a new code, cleanly. A step's `desyncGap` pins a known result-order gap
+// on the joiner (it resyncs to the same hash); none is pinned now.
 //   node apps/game/e2e/z3-cmc-online.ts [--only <case,...>]   (from web/; npm run test:e2e:z3-cmc-online -w apps/game)
 // Screenshots + steps.md: web/test-results/game-z3-cmc-online/. SKIP_BUILD=1 reuses the last build; RELAY_URL=ws://…
 // uses a real relay instead of the in-process legacy relay.
@@ -174,6 +176,23 @@ async function runCase(c: Case): Promise<void> {
       await o.guest.page.waitForFunction(() => /host left/.test(document.getElementById('presence')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined);
       check(/host left/.test(String(await o.guest.page.locator('#presence').textContent())), `[online] ${c.id}: P1's browser closed -> the phone shows "host left — waiting for a new code"`);
       await shot(o.guest.page, `${c.id}-${String(n++).padStart(2, '0')}-P2-host_left`);
+      if (st.emptyStorage) {
+        // the cannot-resume path: a fresh browser has no saved room — the menu must come up with no Resume entry
+        // for it (not hang on "Resuming…"), and the joiner keeps waiting for a new code
+        o.host = await newPage(DESKTOP, 'host-fresh');
+        await o.host.page.goto(`${base}/`);
+        const up = await o.host.page.waitForSelector('#btn-new', { timeout: 30000 }).then(() => true, () => false);
+        const entries = await o.host.page.locator('[data-resume]').count();
+        check(up && entries === 0, `[online] ${c.id}: the fresh host browser shows the menu with no Resume entry (${entries} entr${entries === 1 ? 'y' : 'ies'})`);
+        await shot(o.host.page, `${c.id}-${String(n++).padStart(2, '0')}-P1-fresh_menu_no_resume`);
+        await o.guest.page.waitForTimeout(3000);
+        const waiting = /host left/.test(String(await o.guest.page.locator('#presence').textContent()));
+        const errs = await o.guest.page.evaluate(() => (window as any).__game?.errors?.() ?? []);
+        check(waiting && errs.length === 0, `[online] ${c.id}: the phone still waits for a new code, no error (${String(await o.guest.page.locator('#presence').textContent())})`);
+        await shot(o.guest.page, `${c.id}-${String(n++).padStart(2, '0')}-P2-still_waiting`);
+        table.push({ kase: c.id, step: label, seat, ok: up && entries === 0 && waiting, seq: -1, hash: '', shot: '' });
+        break;
+      }
       o.host = await newPage({ ...DESKTOP, storageState: storage }, 'host-restarted');
       say(`     host restart: ${base}/ · ${storage.origins?.length ?? 0} origin(s) stored`);
       await o.host.page.goto(`${base}/`);
