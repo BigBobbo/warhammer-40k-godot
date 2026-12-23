@@ -13,7 +13,8 @@
   "codexfree_*": "40k/tools/parity/fixtures/ (built by make_codex_free_fixture.py): the same armies with every codex hook off (rows marked codex_free: true; codex_twin = the codex game with the same seed, map and dispositions)",
   "sm_sw_2000_predeploy etc.": "40k/tools/parity/fixtures/ (built by build_sm_sw_fixtures.sh from 40k/armies/sw11e_gw_import_2000, recon_stomps, custodes_lions and fixtures/armies/sm11e_gladius_2000 = make_sm_army_list.py)",
   "custodes_gott_*_2000_predeploy": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): 40k/armies/adeptus_custodes.json vs recon_stomps / sw11e_gw_import_2000",
-  "*_bw_*_2000_pre{deploy,formations}": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): 40k/armies/battlewagons.json (3 Battlewagons, Firing Deck 11) vs custodes_lions; *_preformations = make_formations_fixture.py (starts at FORMATIONS, no roll-off)"
+  "*_bw_*_2000_pre{deploy,formations}": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): 40k/armies/battlewagons.json (3 Battlewagons, Firing Deck 11) vs custodes_lions; *_preformations = make_formations_fixture.py (starts at FORMATIONS, no roll-off)",
+  "custodes_nmv_*_2000_predeploy": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): fixtures/armies/custodes_nmv_2000 (make_custodes_nmv_army_list.py: adeptus_custodes.json as Null Maiden Vigil, two Witchseeker Squads) vs recon_stomps"
  },
  "rerun_for_determinism": [
   "g01_cvo_disruption_vs_disruption_1_4001",
@@ -1378,8 +1379,42 @@
     "reconnaissance"
    ],
    "milestone": "ovc_whatif"
+  },
+  {
+   "id": "g79_cvo_take_and_hold_vs_reconnaissance_3_4079",
+   "pairing": "custodes_nmv_vs_orks",
+   "fixture": "custodes_nmv_orks_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4079,
+   "layout": "take_and_hold_vs_reconnaissance_3",
+   "matchup": "take-and-hold-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "take_and_hold",
+    "reconnaissance"
+   ],
+   "milestone": "purgation_sweep"
+  },
+  {
+   "id": "g80_ovc_disruption_vs_priority_assets_2_4080",
+   "pairing": "orks_vs_custodes_nmv",
+   "fixture": "orks_custodes_nmv_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4080,
+   "layout": "disruption_vs_priority_assets_2",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "disruption",
+    "priority_assets"
+   ],
+   "milestone": "purgation_sweep"
   }
  ],
  "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py",
- "rerun_for_determinism_y5": "every g70-g77 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
+ "rerun_for_determinism_y5": "every g70-g77, g79, g80 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
 }
