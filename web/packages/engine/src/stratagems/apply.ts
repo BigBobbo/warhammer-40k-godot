@@ -12,9 +12,10 @@
 // BASH … DED SNEAKY) and the 10e Ork detachment sweep. At 11e every Ork /
 // Custodes row is a codex row, so they are unreachable for the shipped armies
 // (port-inventory stratagems §1); a non-codex row with one of those names
-// throws UnportedRuleError. One exception is ported: the core CRUSHING
-// IMPACT (11e) used without an enemy falls through Godot's 11e branch into the
-// sweep's "CRUSHING IMPACT" case, which returns no diffs.
+// throws UnportedRuleError. One exception is ported: the sweep's "CRUSHING IMPACT"
+// case, which the core CRUSHING IMPACT (11e) reaches by falling through Godot's 11e
+// branch — used without an enemy (no diffs), or whose T dice did no damage (the
+// Bully Boyz second roll, GODOT DEFECT D-STRAT-3).
 
 import type { Change } from '../core/diff.ts';
 import type { EngineContext } from '../engine/context.ts';
@@ -28,6 +29,8 @@ import { env, get, getUnit, gdInt, isDict, registry } from './registry.ts';
 import type { Dict, State } from './registry.ts';
 import { codexHandles } from './validate.ts';
 import { splitCodexApply } from '../codex/dispatcher.ts';
+import { isWaaaghActiveForUnit } from '../attack/faction.ts';
+import { cloneStructured } from '../core/structured-clone.ts';
 
 /** The 10e name-keyed apply handlers (StratagemManager.gd:1960-2205), upper-cased with ’ -> '. */
 export const LEGACY_APPLY_NAMES: readonly string[] = [
@@ -107,7 +110,7 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
           const enemy = enemyFromContext(context);
           if (enemy !== '') {
             const rules = stratagemRules(ctx);
-            const re = rules.resolve_explosives_11e(enemy, state, rules.make_rng());
+            const re = rules.resolve_explosives_11e(enemy, cloneStructured(state) as Dict, rules.make_rng()); // GameState.create_snapshot(): the allocation writes the copy, never `state`
             diffs11.push(...(get<Change[]>(re, 'diffs', [])));
           }
           break;
@@ -128,12 +131,11 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
           const enemy = enemyFromContext(context);
           if (enemy !== '' && targetUnitId !== '') {
             const rules = stratagemRules(ctx);
-            const rc = rules.resolve_crushing_impact_11e(targetUnitId, enemy, state, rules.make_rng());
+            const rc = rules.resolve_crushing_impact_11e(targetUnitId, enemy, cloneStructured(state) as Dict, rules.make_rng()); // GameState.create_snapshot()
             diffs11.push(...(get<Change[]>(rc, 'diffs', [])));
             // GODOT DEFECT (copied, D-STRAT-3): an 11e CRUSHING IMPACT whose T dice did no
             // damage (empty diffs) falls through to the 10e Bully Boyz sweep case
             // below and rolls AGAIN (RulesEngine.resolve_krunchin_descent).
-            if (diffs11.length === 0) unported('2.4 allocation/damage', 'StratagemManager._apply_ork_sweep_effects CRUSHING IMPACT (resolve_krunchin_descent second roll)');
           }
           break;
         }
@@ -145,8 +147,23 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
   const key = nameKey(strat);
   if (LEGACY_APPLY_NAMES.includes(key)) unported('2.8 10e name-keyed stratagems (11e only)', `StratagemManager._apply_stratagem_effects ${key}`);
   if (SWEEP_APPLY_NAMES.includes(key)) {
-    // CRUSHING IMPACT without context.enemy_unit_id: the sweep logs and returns [].
-    if (key === 'CRUSHING IMPACT' && (enemyFromContext(context) === '' || targetUnitId === '')) return { diffs: [], followup };
+    if (key === 'CRUSHING IMPACT') {
+      // CRUSHING IMPACT without context.enemy_unit_id: the sweep logs and returns [].
+      const ciEnemy = enemyFromContext(context);
+      if (ciEnemy === '' || targetUnitId === '') {
+        ctx.logger.info('StratagemManager: CRUSHING IMPACT (Bully Boyz) used without context.enemy_unit_id — no dice rolled');
+        return { diffs: [], followup };
+      }
+      // StratagemManager._apply_ork_sweep_effects "CRUSHING IMPACT" (Bully Boyz): D6 per model in ER of the
+      // enemy, 5+ (4+ while a Waaagh! is active) = 1 MW, max 6. At 11e it is reached only by the core
+      // CRUSHING IMPACT whose T dice did no damage (GODOT DEFECT D-STRAT-3, above): the second roll.
+      // Godot rolls on GameState.create_snapshot(): a deep copy, so the allocation never touches `state`.
+      const ciThreshold = isWaaaghActiveForUnit(getUnit(state, targetUnitId)) ? 4 : 5;
+      const rules = stratagemRules(ctx);
+      const ci = rules.resolve_krunchin_descent(targetUnitId, ciEnemy, cloneStructured(state) as Dict, rules.make_rng(), ciThreshold);
+      ctx.logger.info(`StratagemManager: CRUSHING IMPACT (Bully Boyz) — ${gdInt(get(ci, 'mortal_wounds', 0))} mortal wounds to ${ciEnemy} (threshold ${ciThreshold}+)`);
+      return { diffs: get<Change[]>(ci, 'diffs', []), followup };
+    }
     unported('2.8 10e Ork detachment sweep (11e only)', `StratagemManager._apply_ork_sweep_effects ${key}`);
   }
 
