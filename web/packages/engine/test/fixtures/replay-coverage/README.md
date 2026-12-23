@@ -1,5 +1,16 @@
 # replay-coverage
 
+## g153-g188: round 4 (exporter 2.1.0, from 97f465b45)
+
+Nine pairs aimed at the AI-usable stratagems no earlier round fired (`make_detachment_lists.py --round4`):
+Kult of Speed and Blitz Brigade on the Orks base, Green Tide / War Horde / Blitz Brigade on
+`40k/armies/orks.json` (20-model Boyz, Warbosses, a Battlewagon), against the Custodes detachments with
+unfired stratagems; both seat orders, two seeds each. The 3 committed fire a stratagem for the first time:
+g159 DELICIOUS EATING SQUIGS (Kult of Speed), g166 VICTORY BEFORE DEATH (Grav-Assault Force), g175 ANATHEMA
+BLADEMASTERY (Null Maiden Vigil); each re-exported IDENTICAL, recorded mode hash-exact, and COMPLETE with the
+AI installed. The other 33 are manifest-only. HULKING BRUTES / SPEEDIEST FREEKS / GROT SHIELDS cannot fire in
+an AI-vs-AI game (Godot defect R1-6, `.llm/godot-defects-copied.md`).
+
 ## g127-g152: round 3 (exporter 2.1.0, from 21692b2bb)
 
 The 13 pairs with seats swapped (`make_detachment_lists.py --swapped`), two seeds each. The 7 committed
@@ -8,7 +19,8 @@ DIE (Bully Boyz), SLAYERS OF NIGHTMARES (Emissaries Imperatus), CRAZED RAMPAGE (
 WHIRLIGIG EVASION (Flyboyz), HIT 'EM HARDER (War Horde), WHILE THEIR BACKS ARE TURNED (Taktikal Brigade), NO
 ESCAPE's flag (Shadowkeepers); each re-exported IDENTICAL. With the AI installed g131 / g136 / g144 stop at a
 Movement-end stratagem flag (IMPENETRABLE BASTION / DUBIOUS RESTRAINT), the same gap as g110 / g118: all five
-are COMPLETE with Z1's b179e9dc7 (R1 checked on R1 315b43f35 + Z1 6e5eaddb5).
+are COMPLETE with Z1's b179e9dc7 (R1 checked on R1 315b43f35 + Z1 6e5eaddb5), and on cp14 (Z4's form of the
+fix): every committed game is COMPLETE with the AI installed.
 
 
 ## g101-g126 (exporter 2.1.0, from 9f0cd34c1)

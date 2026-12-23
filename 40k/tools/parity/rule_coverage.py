@@ -158,11 +158,13 @@ def main():
       "stratagem in AI-vs-AI recordings)." % (games, ", " + ", ".join(sys.argv[1:]) if sys.argv[1:] else ""))
     w("")
     w("Per-stratagem AI behaviour beyond these recordings: AI1's `.llm/orks-custodes-stratagem-ai-coverage.md` "
-      "(claude/w40k-ai1-shooting 8f1d8d56c), from detachment-swapped recorded and synthesized windows: 51 of the 81 are "
-      "used by Godot's AI on some legal state, 12 offered but always declined, 18 never offered; no web-vs-Godot gap. "
-      "So a stratagem with fires 0 here but used there (e.g. HIT 'EM HARDER, VIGIL UNENDING, BEARERS OF HIS LIGHT, "
-      "SLAYERS OF NIGHTMARES, ADVANCED STABILISERS, ANATHEMA BLADEMASTERY, UNCEASING ONSLAUGHT) is a game "
-      "situation these recordings did not reach, not a gap.")
+      "(claude/w40k-ai1-shooting 2e11dfcac), from detachment-swapped, keyword-granted and synthesized windows: 67 of "
+      "the 81 are used by Godot's AI on some legal state, 11 offered but always declined, 3 never used (GILDED "
+      "CHAMPION and HONOURED INTERRED score below the threshold on every state; UNLEASH THE LIONS is its own action); "
+      "no web-vs-Godot gap. Of the 67, HULKING BRUTES, SPEEDIEST FREEKS and GROT SHIELDS cannot fire in an AI-vs-AI "
+      "recording: Godot offers the shooting reactive window to a human defender only (Godot defect R1-6, "
+      "`.llm/godot-defects-copied.md`). A stratagem with fires 0 here that AI1 shows used is a game situation these "
+      "recordings did not reach (often a keyword or board state the lists lack), not a gap.")
     w("")
     w("## Army rules")
     w("")

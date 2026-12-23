@@ -119,16 +119,16 @@ test('coverage bundle g83: Lions of the Emperor Allarus (2+ models) on the table
   assert.match(JSON.stringify(B.initial_snapshot.factions ?? B.initial_snapshot.players ?? {}), /Lions of the Emperor/);
 });
 
-// test/fixtures/replay-coverage/ (rows g101-g152, rule coverage; README.md there): 21 committed, 31
+// test/fixtures/replay-coverage/ (rows g101-g188, rule coverage; README.md there): 24 committed, 64
 // manifest-only, each committed one hash-exact in recorded mode.
 const COV_DIR = new URL('./fixtures/replay-coverage/', import.meta.url);
 const COV_MANIFEST = JSON.parse(readFileSync(new URL('MANIFEST.json', COV_DIR), 'utf8')) as Obj;
 const covFiles = readdirSync(COV_DIR).filter((f) => f.endsWith('.json.gz'));
 
-test('replay-coverage: 52 rows in its MANIFEST, 21 committed, 31 manifest-only', () => {
-  assert.equal(COV_MANIFEST.bundles.length, 52);
+test('replay-coverage: 88 rows in its MANIFEST, 24 committed, 64 manifest-only', () => {
+  assert.equal(COV_MANIFEST.bundles.length, 88);
   for (const b of COV_MANIFEST.bundles) assert.equal(covFiles.includes(b.file), b.committed === true, b.file);
-  assert.equal(covFiles.length, 21);
+  assert.equal(covFiles.length, 24);
 });
 
 for (const e of COV_MANIFEST.bundles.filter((b: Obj) => b.committed)) {
