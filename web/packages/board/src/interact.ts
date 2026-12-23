@@ -3124,7 +3124,7 @@ export class BoardUI {
     // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
     const over = gameOverView(st, s.seat || 0, s.gameOver?.() ?? null);
     if (over) out.push(gameOverHtml(over));
-    out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
+    out.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);

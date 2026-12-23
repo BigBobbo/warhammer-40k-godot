@@ -92,7 +92,8 @@ export interface BoardView {
   units: UnitView[];
   /** Units with no drawable model (reserves, embarked, destroyed, not deployed). */
   offBoard: Array<{ id: string; name: string; owner: number; why: string }>;
-  meta: { round: number; activePlayer: number; phase: number };
+  /** gameOver: GameState.is_game_complete (meta.game_ended or past the 5th round) */
+  meta: { round: number; activePlayer: number; phase: number; gameOver?: boolean };
 }
 
 export interface ViewOptions {
@@ -214,5 +215,5 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
   }
 
   const m = isDict(state.meta) ? state.meta : {};
-  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1) } };
+  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1), gameOver: m.game_ended === true || num(m.battle_round, 0) > 5 } };
 }

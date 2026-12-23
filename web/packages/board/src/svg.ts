@@ -185,7 +185,8 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('over-labels');
   if (opts.hud !== false) {
     const phase = PHASES[v.meta.phase] ?? `phase ${v.meta.phase}`;
-    const text = `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
+    // the game is over: the strip says so instead of a turn that will never be played (Main's game-over top bar)
+    const text = v.meta.gameOver ? `Game over · Round ${Math.min(v.meta.round, 5)}${opts.caption ? ` · ${opts.caption}` : ''}` : `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
     out.push(`<text class="hud" x="16" y="40" font-family="sans-serif" font-size="30" fill="#111" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(text)}</text>`);
   }
   out.push('</svg>');

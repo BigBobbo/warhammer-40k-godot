@@ -1442,6 +1442,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(g.ended && g.shown && g.winner === 1 && g.dataWinner === 1 && g.title === 'Adeptus Custodes Wins!', `game over: the game ended (winner ${g.winner}) and the game-over block shows "${g.title}"`);
     check(g.vp[0] === 'Adeptus Custodes: 42 VP  (Primary 30 + Secondary 12)' && g.reason === 'All 5 battle rounds completed' && g.vp.length === 2 && g.rounds === 'Battle Rounds: 5 / 5', `game over: GameOverDialog's lines (${g.reason}; ${g.vp.join(' | ')}; ${g.rounds})`);
     check(g.buttons.length === 0 && !g.phaseActions, `game over: no raw actions left in the panel (${g.buttons.join(',') || 'none'})`);
+    const strips = await page.evaluate(() => ({ where: document.querySelector('#where')?.textContent ?? '', hud: document.querySelector('#board svg text.hud')?.textContent ?? '' }));
+    check(strips.where.startsWith('Game over · R5') && strips.hud.startsWith('Game over · Round 5'), `game over: the board's strips say so ("${strips.where.slice(0, 20)}" / "${strips.hud.slice(0, 22)}")`);
     await page.screenshot({ path: join(out, `board-p7-game-over${SFX}.png`), fullPage: true });
   }
 
@@ -3313,6 +3315,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const over = await page.evaluate(() => ({ title: document.querySelector('#game-over .game-over-title')?.textContent ?? '', reason: document.querySelector('#game-over .game-over-reason')?.textContent ?? '', acts: [...document.querySelectorAll('#panel button[data-ui="act"], #panel button[data-ui="use-window"]')].map((b) => b.getAttribute('data-action-type') ?? b.getAttribute('data-stratagem')), phaseActions: !!document.querySelector('#phase-actions'), offered: (window as any).__board.ui.available().actions.length }));
     check(over.title === 'DEFEAT' && over.reason === 'Player 1 ran out of time', `networked game over: seat 1 sees "${over.title}" — ${over.reason}`);
     check(over.acts.length === 0 && !over.phaseActions && over.offered === 0, `networked game over: every action surface is inert (${over.acts.join(',') || 'none'})`);
+    const nwhere = (await page.locator('#where').textContent()) ?? '';
+    check(nwhere.startsWith('Game over'), `networked game over: the panel strip says so ("${nwhere.slice(0, 20)}")`);
     await page.screenshot({ path: join(out, `board-net-game-over${SFX}.png`), fullPage: true });
   }
 
