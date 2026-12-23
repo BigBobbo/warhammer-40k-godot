@@ -18,10 +18,10 @@ import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
 import { loadConfigOverrides } from '../src/params.ts';
 import { enginePorts } from '../src/ports/engine.ts';
+import { godotDefectsWithout } from '@w40k/engine/engine';
 import { evaluateRapidIngress } from '../src/phases/movement-reactive.ts';
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
 import { engineDataTables } from './support/engine-data.ts';
-import { withDefectFixed } from './support/defects.ts';
 
 type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- recorded bundle JSON
 
@@ -41,11 +41,11 @@ function decide(fixed: boolean): { eng: EngineContext; state: State; use: Obj } 
   for (const m of u.models) { m.position = null; m.alive = true; }
   s.units.U_TEST_RESERVE = u;
   s.meta.active_player = 2;
-  let eng: EngineContext = engineContextFor(fromBundle(BUNDLE, FILE), {
+  const eng: EngineContext = engineContextFor(fromBundle(BUNDLE, FILE), {
     data: engineDataTables() as never,
     stratagemRules: { is_unit_engaged: (id: string, board: Obj) => isUnitEngaged(id, board) },
+    ...(fixed ? { settings: { godotDefects: godotDefectsWithout('AI3-1') } } : {}),
   });
-  if (fixed) eng = withDefectFixed(eng, 'AI3-1');
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(DATA));
   const c = createAiContext({ mem, data: DATA, abilityEffects: ABILITY_EFFECTS, engine: eng, state, log: () => {}, ports: enginePorts(eng, state, nodeLoadoutContext()) });

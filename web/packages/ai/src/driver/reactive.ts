@@ -18,6 +18,7 @@
 // state at that point) and submits through call_deferred (driver.submitReactive).
 
 import { Phase } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { CURRENT_DM, type DmCall } from './decision-maker.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
@@ -108,7 +109,8 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
     // placement first checked against the phase's own validation, as if the unit were selected,
     // and the AI declines when it would be refused. AI-vs-AI play is Godot's, unchanged.
     const activePlayer = gdInt(get(get(drv.snapshot(), 'meta', {}) as Dict, 'active_player', 0));
-    if (drv.validateOnCopy !== undefined && activePlayer !== dp && !drv.isAi(activePlayer)) {
+    // GODOT DEFECT AI3-RI1 (switch): faithful = Godot's sequence for every seat (a refused set-up stalls a human).
+    if (!godotDefect(drv.c.engine, 'AI3-RI1') && drv.validateOnCopy !== undefined && activePlayer !== dp && !drv.isAi(activePlayer)) {
       const unitId = String(get(placement, 'unit_id', ''));
       const v = drv.validateOnCopy({ ...placement, player: dp }, (s) => {
         const ps = (s.phase_state ??= {}) as Dict;

@@ -1,3 +1,5 @@
+// GODOT DEFECT AI3-RI1 (.llm/defect-fix-plan.md, wave 1): the human-active guard below is the FIXED rules
+// (godotDefectsWithout('AI3-RI1'), as real games run); faithful (the default) keeps Godot's sequence and its stall.
 // Z4-5 (Custodes web play-test): the Orks AI's Rapid Ingress placement failed coherency and the
 // game waited on that player forever. Godot does the same (AIPlayer._execute_rapid_ingress_sequence
 // only logs a failed PLACE_RAPID_INGRESS_REINFORCEMENT; after USE_RAPID_INGRESS the phase refuses
@@ -10,12 +12,13 @@
 //   - human active, a placement the engine accepts: USE then PLACE (Godot's order);
 //   - human active, one model pulled 10" away (incoherent): DECLINE only, no CP spent;
 //   - AI active, the same incoherent placement: USE then PLACE, exactly Godot's (no pre-check).
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneValue, type Action, type EngineContext, type State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
 import { isUnitEngaged } from '@w40k/engine/targeting';
 import { Phase, UnitStatus } from '@w40k/engine/state';
+import { godotDefectsWithout } from '@w40k/engine/engine';
 import { createAiContext, type AiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -32,7 +35,7 @@ const BUNDLE = readBundle(FILE);
 const DATA = loadAiData();
 
 /** reactive-evaluators.test.ts's rig: an AiContext over the bundle's final snapshot, plus a deep-striking reserve for P1. */
-function rig(): { c: AiContext; eng: EngineContext; state: State; logs: string[] } {
+function rig(fixed = true): { c: AiContext; eng: EngineContext; state: State; logs: string[] } {
   const state: State = cloneValue(BUNDLE.final_snapshot);
   const s = state as Obj;
   const u = cloneValue(s.units.U_CUSTODIAN_GUARD_F) as Obj;
@@ -44,6 +47,7 @@ function rig(): { c: AiContext; eng: EngineContext; state: State; logs: string[]
   const eng: EngineContext = engineContextFor(fromBundle(BUNDLE, FILE), {
     data: engineDataTables() as never,
     stratagemRules: { is_unit_engaged: (id: string, board: Obj) => isUnitEngaged(id, board) },
+    ...(fixed ? { settings: { godotDefects: godotDefectsWithout('AI3-RI1') } } : {}),
   });
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(DATA));
@@ -83,8 +87,8 @@ function driver(r: ReturnType<typeof rig>, mangle: (a: Obj) => void, aiActive: b
   return { drv, submitted };
 }
 
-const run = (mangle: (a: Obj) => void, aiActive = false) => {
-  const r = rig();
+const run = (mangle: (a: Obj) => void, aiActive = false, fixed = true) => {
+  const r = rig(fixed);
   (r.state as Obj).meta.active_player = 2; // P1 (the AI) answers the opponent's end-of-Movement prompt
   const { drv, submitted } = driver(r, mangle, aiActive);
   const before = JSON.stringify(r.state);
@@ -98,23 +102,32 @@ const incoherent = (a: Obj): void => {
   p[0] = { x: p[0].x, y: p[0].y - 400 }; // 10" from the rest of the unit
 };
 
-test('Rapid Ingress (human active): a placement the phase accepts is used and placed (USE, then PLACE)', () => {
-  const { submitted } = run(() => {});
-  assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
-  assert.equal(submitted[0].unit_id, 'U_TEST_RESERVE');
-  assert.equal(submitted[1].player, 1);
+// 15.07 RAPID INGRESS / 20.04 INGRESS MOVE: the unit is set up as an ingress move; 03.03 coherency applies to the set-up.
+describe('fixed: AI3-RI1 (the human active player is never held waiting on a set-up the phase refuses)', () => {
+  test('Rapid Ingress (human active): a placement the phase accepts is used and placed (USE, then PLACE)', () => {
+    const { submitted } = run(() => {});
+    assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+    assert.equal(submitted[0].unit_id, 'U_TEST_RESERVE');
+    assert.equal(submitted[1].player, 1);
+  });
+
+  test('Rapid Ingress (human active): a placement the phase would refuse (coherency) is declined, not used (no stall)', () => {
+    const { r, submitted } = run(incoherent);
+    assert.deepEqual(submitted.map((a) => a.type), ['DECLINE_RAPID_INGRESS']);
+    assert.equal(submitted[0].player, 1);
+    assert.match(String(submitted[0]._ai_description), /^AI declines Rapid Ingress \(placement invalid: .*oherency/i);
+    assert.ok(r.logs.some((l) => l.includes('would be refused') && l.includes('declining instead of stalling')));
+  });
+
+  test('Rapid Ingress (AI active): no pre-check, the Godot sequence even for a placement the phase will refuse', () => {
+    const { r, submitted } = run(incoherent, true);
+    assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+    assert.ok(!r.logs.some((l) => l.includes('would be refused')));
+  });
 });
 
-test('Rapid Ingress (human active): a placement the phase would refuse (coherency) is declined, not used (no stall)', () => {
-  const { r, submitted } = run(incoherent);
-  assert.deepEqual(submitted.map((a) => a.type), ['DECLINE_RAPID_INGRESS']);
-  assert.equal(submitted[0].player, 1);
-  assert.match(String(submitted[0]._ai_description), /^AI declines Rapid Ingress \(placement invalid: .*oherency/i);
-  assert.ok(r.logs.some((l) => l.includes('would be refused') && l.includes('declining instead of stalling')));
-});
-
-test('Rapid Ingress (AI active): no pre-check, the Godot sequence even for a placement the phase will refuse', () => {
-  const { r, submitted } = run(incoherent, true);
+test('faithful: AI3-RI1 (Godot) — human active, a placement the phase will refuse is still used then placed (the stall)', () => {
+  const { r, submitted } = run(incoherent, false, false);
   assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
   assert.ok(!r.logs.some((l) => l.includes('would be refused')));
 });
