@@ -69,5 +69,5 @@ step, so the memo must give the same answer every time:
   objectives);
 - check it the self-check way: every memo hit is also recomputed and compared.
 
-reserves.ts reads no AI RNG, so a hit does not shift any random stream. This note does not apply the
+reserves.ts makes no RNG call itself. Its callees were not checked: the AI owner must confirm that a hit leaves every random stream as it was. This note does not apply the
 lever; under the exactness rule, it belongs to the AI owner.
