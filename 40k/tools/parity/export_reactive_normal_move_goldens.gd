@@ -136,6 +136,18 @@ func _members(phase) -> Dictionary:
 		"_ork11e_auto_moving": phase._ork11e_auto_moving, "_window_followup_pending": phase._window_followup_pending,
 		"_normal_moves_this_phase": phase._normal_moves_this_phase.duplicate(true)}
 
+## MovementPhase.get_pending_stratagem_window_decider (:5910) and allows_cross_turn_action (:5929) for
+## each seat over a fixed probe set (the follow-up's own actions, an unrelated move, Rapid Ingress,
+## END_MOVEMENT) on `uid`: the seat the room / AI wait on and who may act out of turn (Z4-3).
+const DECIDER_PROBES := ["CONFIRM_UNIT_MOVE", "STAGE_MODEL_MOVE", "BEGIN_NORMAL_MOVE", "CONFIRM_DISEMBARK", "SKIP_ASSAULT_DISEMBARK",
+	"APPLY_SAVES", "USE_RAPID_INGRESS", "END_MOVEMENT"]
+func _decider(phase, uid: String) -> Dictionary:
+	var cross := {}
+	for t in DECIDER_PROBES:
+		for p in [1, 2]:
+			cross["%s:%d" % [t, p]] = bool(phase.allows_cross_turn_action({"type": t, "actor_unit_id": uid, "player": p}))
+	return {"decider": int(phase.get_pending_stratagem_window_decider()), "cross_turn": cross}
+
 func _move_of(phase, uid: String):
 	return phase.active_moves[uid].duplicate(true) if phase.active_moves.has(uid) else null
 
@@ -161,6 +173,7 @@ func _case(kind: String, base: Dictionary, reactor: int, followup: Dictionary) -
 	rec["sync_diffs"] = phase._window_sync_diffs.duplicate(true)
 	rec["members"] = _members(phase)
 	rec["move"] = _move_of(phase, uid)
+	rec["decider"] = _decider(phase, uid)
 	rec["units"] = _units_view()
 	if kind == "human" and rec.paused:
 		rec["human"] = _human_steps(phase, base, reactor, uid, followup)
@@ -195,6 +208,7 @@ func _human_steps(phase, base: Dictionary, reactor: int, uid: String, followup: 
 	out["reset_changes"] = reset.get("changes", []).duplicate(true)
 	out["move_after_reset"] = _move_of(phase, uid)
 	out["members_after_reset"] = _members(phase)
+	out["decider_after_reset"] = _decider(phase, uid)
 	# The AI decider's staged moves for the same follow-up (a second phase on the same board).
 	var staged: Array = []
 	var saved_state: Dictionary = _gs.state.duplicate(true)
@@ -222,4 +236,5 @@ func _human_steps(phase, base: Dictionary, reactor: int, uid: String, followup: 
 	out["confirm_changes"] = conf.get("changes", []).duplicate(true)
 	out["move_after_confirm"] = _move_of(phase, uid)
 	out["members_after_confirm"] = _members(phase)
+	out["decider_after_confirm"] = _decider(phase, uid)
 	return out

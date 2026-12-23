@@ -27,7 +27,7 @@ import { Phase, UnitStatus } from '../../state/schema.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
 import { openStratagemWindowBothPlayers } from '../../engine/windows/queue.ts';
 import { getPendingStratagemWindowDecider } from '../../engine/windows/state.ts';
-import { reactiveMoveGate } from './reactive-normal.ts';
+import { REACTIVE_MOVE_ACTIONS, reactiveMoveGate } from './reactive-normal.ts';
 import { checkAllObjectives } from '../../missions/control.ts';
 import { clearScatterTurnTracking, onMovementPhaseEnd, onMovementPhaseStart } from '../../abilities/unit.ts';
 import { onPhaseEnd as strategemPhaseEnd } from '../../stratagems/effects.ts';
@@ -418,14 +418,62 @@ function afterDeferredDisembark(ctx: EngineContext, state: State): State {
 }
 
 /**
+ * MovementPhase.get_pending_stratagem_window_decider (MovementPhase.gd:5910): BasePhase's decider (the
+ * pending window's owner), else the owner of a human-driven follow-up that holds the phase like a window —
+ * the reactive normal move (_ork11e_reactive_move.player), the READIED BRAWLERS assault disembark
+ * (_ork11e_assault_disembark.player), the snap-shooting saves (_snap_saves.defender). Optional
+ * PhaseHandler hook (Y4's name, the Shooting phase's twin): the room / AI read the seat the game waits on.
+ * Reads phase_state.movement between dispatches.
+ */
+export function movementPendingWindowDecider(_ctx: EngineContext, state: State): number {
+  const decider = getPendingStratagemWindowDecider(state);
+  if (decider > 0) return decider;
+  const l = ml(state);
+  const rm = (l._ork11e_reactive_move ?? {}) as Dict;
+  if (Object.keys(rm).length > 0) return Math.trunc(Number(rm.player ?? 0));
+  const ad = (l._ork11e_assault_disembark ?? {}) as Dict;
+  if (Object.keys(ad).length > 0) return Math.trunc(Number(ad.player ?? 0));
+  const snap = (l._snap_saves ?? {}) as Dict;
+  if (Object.keys(snap).length > 0) return Math.trunc(Number(snap.defender ?? 0));
+  return 0;
+}
+
+const RI_CROSS_TURN_ACTIONS: readonly string[] = ['USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT'];
+
+/**
+ * MovementPhase.allows_cross_turn_action (MovementPhase.gd:5929): BasePhase's (the claimed player is the
+ * decider above), else the non-active player answering / setting up its end-of-Movement RAPID INGRESS, else
+ * the owner of a pre-existing reactive move (Krump and Run / Scatter! …) moving THAT unit with a
+ * _REACTIVE_MOVE_ACTIONS action.
+ */
+export function movementAllowsCrossTurnAction(ctx: EngineContext, state0: State, action: Action): boolean {
+  const state = afterDeferredDisembark(ctx, state0);
+  const claimed = Math.trunc(Number((action as Dict).player ?? -1));
+  if (claimed > 0 && movementPendingWindowDecider(ctx, state) === claimed) return true;
+  const l = ml(state);
+  const t = gdStr((action as Dict).type ?? '');
+  if (claimed > 0 && claimed === Math.trunc(Number(l._rapid_ingress_player ?? 0)) && (!!l._awaiting_rapid_ingress || gdStr(l._rapid_ingress_unit_id ?? '') !== '') && RI_CROSS_TURN_ACTIONS.includes(t)) return true;
+  const uid = gdStr((action as Dict).actor_unit_id ?? '');
+  const md = ((l.active_moves ?? {}) as Dict)[uid] as Dict | undefined;
+  const owner = Math.trunc(Number((state.units?.[uid] as Dict | undefined)?.owner ?? 0));
+  return claimed > 0 && Math.trunc(Number(l._reactive_move_owner ?? 0)) === claimed && REACTIVE_MOVE_ACTIONS.includes(t) && !!md?.is_reactive_move && !md?.completed && owner === claimed;
+}
+
+/**
  * The Movement phase handler: the window framework around the phase, with the
  * call_deferred work (objective recompute, tactical-disembark move set-up)
  * run at the end of the frame (endOfFrame) or, at the latest, before the next
  * action, and the action Godot completed the phase with but never recorded
  * (replay).
  */
-export const movementPhase: PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] } = {
+export const movementPhase: PhaseHandler & {
+  availableActions(ctx: EngineContext, state: State): Dict[];
+  pendingStratagemWindowDecider: typeof movementPendingWindowDecider;
+  allowsCrossTurnAction: typeof movementAllowsCrossTurnAction;
+} = {
   ...windowed,
+  pendingStratagemWindowDecider: movementPendingWindowDecider,
+  allowsCrossTurnAction: movementAllowsCrossTurnAction,
   /** MovementPhase.get_available_actions (the duck-typed PhaseHandler field the AI driver reads). */
   availableActions: (ctx: EngineContext, state: State): Dict[] => movementAvailableActions(ctx, afterDeferredDisembark(ctx, state)),
   validate: (ctx: EngineContext, state: State, action: Action): Validation => windowed.validate(ctx, afterDeferredDisembark(ctx, state), action),

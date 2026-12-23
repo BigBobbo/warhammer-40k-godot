@@ -100,6 +100,16 @@ node tools/e2e/killswitch.mjs                # PWA_KILLSWITCH=<app> clears an in
 | `packages/engine/src/stratagems/`, `src/engine/windows/`, `src/abilities/` | Checklist 2.8: stratagem framework (registry, validate, use, apply, effects, offers, core stratagems), stratagem / event window framework (queue, follow-ups, events, `ctx.windowDecider`, scripted decider from bundle `ai_window_decisions`), UnitAbilityManager / FactionAbilityManager generic parts. Not-yet-ported resolution throws `UnportedRuleError` (named continuations, `src/stratagems/README.md`) | `test/stratagem-offer-goldens.test.ts` vs `export_stratagem_offer_goldens.gd` (19 bundles incl. codex-free cf_g01 + generated cases, exact), `test/ability-goldens.test.ts` vs `export_ability_goldens.gd`, `test/windows.test.ts`, Godot test ports |
 | `spikes/pixi-board/` | PixiJS vs SVG board performance (`npm run bench`, results in `bench-results.md`) | Spike (a): **SVG chosen** (60 fps on all emulated profiles); PixiJS unmeasured on a real GPU |
 
+## Static data in the engine: `ctx.data` (one convention)
+
+Modules read static data (datasheets / leader pairings, terrain layouts, deployment zones, mission cards, stratagems, ability tables, loadouts) **only** through `ctx.data.<table>`:
+
+- Every table is a typed, optional key of `EngineDataTables` (`packages/engine/src/engine/context.ts`): camelCase, named after the table, the value the `src/data` class that loads it (or its raw generated JSON where noted), with its Godot source and readers in the doc comment. New table = add the key there first.
+- Modules never import `src/data/generated/*.json`, never read files, never keep a module-level table. A function that takes a table as an argument (weapons `WeaponTables`, `createAttackEnv(ctx, state, loadout)`) is fed from `ctx.data` by its caller.
+- Absent table: the reader behaves as Godot does without the file (documented at the reader), or throws naming `ctx.data.<table>`; it never guesses.
+- Hosts build `ctx.data` once: Node (replay CLI, coverage, segments, tests) via `nodeEngineData()` (`src/replay/node-data.ts`, the one run-time reader of `src/data/generated`; `engineContextFor` passes it); a browser host builds the same object from imported JSON. Game state never lives in `ctx.data`.
+- Read today: `leaderPairings` (rules/attachments), `terrainLayouts` / `deploymentZones` (missions), `stratagems` (stratagems), `abilityTables` (abilities), `missionCards` (missions: secondary / primary cards), `loadout` (replay token stamping). Browser hosts: `createEngineContext(engineDataFromJson(files), source)` from `@w40k/engine/engine-context` (no Node built-ins; `npm run test:browser -w @w40k/engine`). Constants Godot hard-codes (e.g. `MAX_PRIMARY_VP_11E`) stay constants, checked against the data by tests. `test/ctx-data-convention.test.ts` fails on any module that reads the generated files itself (`KNOWN_STRAGGLERS` lists owned exceptions; empty).
+
 ## Regenerating the Godot reference values
 
 ```bash
