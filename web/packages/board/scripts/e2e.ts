@@ -1382,6 +1382,47 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!c3.awaiting && c3.drawn === 0, 'coherency: once coherent the markers are gone');
   }
 
+  // Codex: Adeptus Custodes MARTIAL KA'TAH readied badge (TokenVisual._draw_katah_readied_indicator; Godot scenario
+  // cus11e_katah_readied_marker): loading the Command-phase save readies the 9 Martial Ka'tah units, and every live
+  // model of each carries the gold K diamond, no Ork model does; CONSERVAI (a real click on the command_phase_main card)
+  // spends the Custodian Guard's readied state, so its badges go while the Shield-Captain keeps its own.
+  {
+    await page.goto(`${url}?save=cus11e_c3_custodes_active&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const kb = (): Promise<any> => page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const byUnit: { [u: string]: { tokens: number; badges: number } } = {};
+      for (const g of document.querySelectorAll('#board svg g.unit g.model:not(.dead)')) {
+        const u = g.getAttribute('data-unit') ?? '';
+        byUnit[u] ??= { tokens: 0, badges: 0 };
+        byUnit[u].tokens++;
+        if (g.getAttribute('data-katah-readied') === 'true' && g.querySelector('g.katah-readied polygon') && g.querySelector('g.katah-readied text')?.textContent === 'K') byUnit[u].badges++;
+      }
+      const readied = Object.keys(st.units).filter((u) => st.units[u].flags?.cus11e_readied === true);
+      const orkBadges = Object.entries(byUnit).filter(([u]) => Number(st.units[u].owner) === 2).reduce((n, [, v]) => n + v.badges, 0);
+      const full = readied.filter((u) => byUnit[u] && byUnit[u].badges === byUnit[u].tokens && byUnit[u].tokens > 0);
+      const stray = Object.entries(byUnit).filter(([u, v]) => v.badges > 0 && !readied.includes(u)).map(([u]) => u);
+      return { readied, full, orkBadges, stray, cg: byUnit.U_CUSTODIAN_GUARD_B ?? null, sc: byUnit.U_SHIELD_CAPTAIN_A ?? null };
+    });
+    const k0 = await kb();
+    check(k0.readied.length === 9 && k0.full.length === 9 && k0.orkBadges === 0 && k0.stray.length === 0, `ka'tah: a gold K badge on every model of the ${k0.full.length}/${k0.readied.length} readied units, none on Orks (${k0.orkBadges}) or elsewhere (${k0.stray.join(',')})`);
+    await page.screenshot({ path: join(out, `board-p7-katah-readied${SFX}.png`), fullPage: true });
+    // End Command Phase -> the command_phase_main window -> CONSERVAI on the Custodian Guard
+    for (let i = 0; i < 6 && !(await has('#window button[data-ui="use-window"][data-stratagem*="conservai"]')); i++) {
+      if (await has('#panel button[data-action-type="END_COMMAND"]')) await page.locator('#panel button[data-action-type="END_COMMAND"]').first().click();
+      else break;
+    }
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem*="conservai"][data-target="U_CUSTODIAN_GUARD_B"]');
+    if ((await card.count()) > 0) {
+      await card.first().click();
+      const k1 = await kb();
+      const flag = await page.evaluate(() => (window as any).__board.session.state.units.U_CUSTODIAN_GUARD_B.flags);
+      check(flag.cus11e_katah_conservai === true && flag.cus11e_readied !== true, 'ka\'tah: CONSERVAI spent the Custodian Guard\'s readied state');
+      check(k1.cg && k1.cg.tokens === 3 && k1.cg.badges === 0 && k1.sc && k1.sc.badges === 1, `ka'tah: the Custodian Guard's badges are gone (${JSON.stringify(k1.cg)}), the Shield-Captain keeps its own (${JSON.stringify(k1.sc)})`);
+      await page.screenshot({ path: join(out, `board-p7-katah-conservai${SFX}.png`), fullPage: true });
+    } else check(false, 'ka\'tah: no CONSERVAI card for U_CUSTODIAN_GUARD_B after End Command Phase');
+  }
+
   // Phase 7: the on-demand AI suggestion (desktop; Godot ai_suggestion_on_demand / _board_overlay / _accept). "Suggest (K)"
   // opens the card with what the AI would do and draws it on the board (SUGGESTED ring, a dashed path + ghost per planned
   // model) without dispatching anything; Esc closes card and overlay; the K key opens it again; Accept carries the move

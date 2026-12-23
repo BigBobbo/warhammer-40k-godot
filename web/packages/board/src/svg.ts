@@ -89,7 +89,20 @@ export function baseShape(b: BaseView, attrs: string): string {
   }
 }
 
-function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
+/**
+ * TokenVisual._draw_katah_readied_indicator (Codex: Adeptus Custodes MARTIAL KA'TAH, WP-C3): a gold diamond with a
+ * "K" up and left of the base, in the token's own (rotated) frame, on every live model of a readied unit.
+ */
+function katahReadiedBadge(b: BaseView): string {
+  const r = b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
+  const cx = -r - 14;
+  const cy = -r + 4;
+  const s = 18;
+  const pts = [[cx, cy - s], [cx + s, cy], [cx, cy + s], [cx - s, cy]].map(([x, y]) => `${n(x)},${n(y)}`).join(' ');
+  return `<g class="katah-readied" pointer-events="none"><polygon points="${pts}" fill="rgb(219,173,56)" stroke="rgb(26,18,5)" stroke-width="3" stroke-linejoin="round"/><text x="${n(cx)}" y="${n(cy + 8.5)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="rgb(26,18,5)">K</text></g>`;
+}
+
+function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false): string {
   const rot = m.rotationDeg !== 0 ? ` rotate(${n(m.rotationDeg)})` : '';
   const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
   const fill = m.alive ? col.fill : '#cccccc';
@@ -98,7 +111,8 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
   const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
   const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"/>`;
   const wound = m.wounded ? `<circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/>` : '';
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}" transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}</g>`;
+  const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''} transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}${badge}</g>`;
 }
 
 /** SVG markup of an engine State (or a BoardView already built). */
@@ -155,7 +169,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   out.push('<g class="units">');
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
-    for (const m of u.models) out.push(modelSvg(m, col(u.owner)));
+    for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied));
     out.push('</g>');
   }
   out.push('</g>');
