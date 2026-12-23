@@ -691,12 +691,7 @@ export const handlesId = (sid: string): boolean => gstr(sid).startsWith(SID_PREF
 export const slugOf = (sid: string): string => gstr(sid).slice(SID_PREFIX.length);
 export const sidOf = (slug: string): string => SID_PREFIX + slug;
 
-/**
- * Offers for `player` in `windowId` (StratagemManager.get_all_window_offers; CustodesAbilities.window_offers :867).
- * `offers_suppressed` (:865): ScenarioRunner's custodes_abilities policy — scenarios that do not opt in get no
- * ability CARDS (passive abilities still apply) = ctx.settings.offersSuppressed, as SMAbilitiesC. Every offer
- * path (the phase_start entries, the re-offer after a use) goes through here.
- */
+/** Offers for `player` in `windowId` (StratagemManager.get_all_window_offers). Godot's static offers_suppressed (:865) = ctx.settings.offersSuppressed. */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
   if (env.ctx.settings.offersSuppressed) return offers;
