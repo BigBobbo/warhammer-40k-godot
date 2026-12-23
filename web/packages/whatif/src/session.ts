@@ -5,11 +5,18 @@
 import type { BranchReport, Choice } from '@w40k/sim';
 import { parseReport } from '@w40k/sim';
 
+/**
+ * The default horizon (user decision): each play-out stops at the end of battle round 1, which
+ * effectiveHorizon clamps to the start's round for a later start (so: the end of the current round).
+ * Longer runs (round N, the whole game) are a setting of the Run row / MountOptions.defaultHorizon.
+ */
+export const DEFAULT_HORIZON = 1;
+
 export interface RunSettings {
   n: number;
   /** Seed base; null = derived from the root's state hash (same root -> same seeds). */
   seedBase: number | null;
-  /** Stop after this battle round (null = to the end of the game). */
+  /** Stop after this battle round (null = to the end of the game). Default DEFAULT_HORIZON. */
   untilRound: number | null;
   /** Id of a policy preset of the mount. */
   policy: string;

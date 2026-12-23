@@ -6,7 +6,7 @@ import type { BranchReport, Choice, PairedMetric, PlayoutResult } from '@w40k/si
 import { createMiniScenario, miniState } from '@w40k/sim/testing/mini';
 import { adaptReport, margins, pairedVerdict } from '../src/adapt.ts';
 import { BASELINE, defaultLabel, describeAction, legalIn, nextOptionId, stateAfter, whereOf } from '../src/options.ts';
-import { loadSession, saveSession, STORAGE_KEY } from '../src/session.ts';
+import { DEFAULT_HORIZON, loadSession, saveSession, STORAGE_KEY } from '../src/session.ts';
 import type { WhatIfSession } from '../src/session.ts';
 import { effectiveHorizon, esc, histogramHtml, optionsHtml, runHtml, statsHtml } from '../src/render.ts';
 import { recordGame, recordedSource, stateSource } from '../src/sources.ts';
@@ -191,4 +191,15 @@ test('run row: horizon from the start\'s round (fastest first) to the full game,
   assert.match(same, /id="whatif-rate" data-rate="2.180">last run 2.2 play-outs\/s \(full game\) · this run ≈ 275 s</);
   const other = runHtml({ ...st, untilRound: 1 }, 7, [], null, 5, 1, { perSecond: 2.18, untilRound: null, options: 3 });
   assert.match(other, /last run 2.2 play-outs\/s \(full game\)<\/span>/, 'no estimate for another horizon');
+});
+
+test('default horizon (user decision): the end of battle round 1, i.e. the end of the start\'s round; round N / full game stay on offer', () => {
+  assert.equal(DEFAULT_HORIZON, 1);
+  const st = { n: 200, seedBase: null, untilRound: DEFAULT_HORIZON, policy: 'ai' };
+  for (const from of [1, 2, 3]) {
+    const h = runHtml(st, 7, [], null, 5, from);
+    assert.match(h, new RegExp(`<option value="${from}" selected>Round ${from} \\(fastest\\)`), `from round ${from}`);
+    assert.match(h, /<option value="">Full game \(slowest\)/);
+    assert.equal(effectiveHorizon(DEFAULT_HORIZON, from), from);
+  }
 });

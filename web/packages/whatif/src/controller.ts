@@ -14,7 +14,7 @@ import type { CalcTableDeps } from './calc-table.ts';
 import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
 import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
-import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
+import { DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
 import { stateSource } from './sources.ts';
 import { boardHtml, moveActions, movedInches, ownPlacedUnits, placedModels, svgPoint } from './board.ts';
@@ -38,6 +38,8 @@ export interface MountOptions {
   /** "Play this branch": the state after the option. Default: download it as JSON. */
   onPlayBranch?: (state: State, option: Choice) => void;
   defaultN?: number;
+  /** Default horizon of a new session: stop after this battle round (clamped to the start's round), null = the whole game. Default DEFAULT_HORIZON (1: the end of the start's round). */
+  defaultHorizon?: number | null;
   /** Loading a Combat Calc live table: the deployment-zone / terrain-layout tables (engine data). */
   calcDeps?: () => Promise<CalcTableDeps>;
   /** Display-only clock for the run time (data-ms); never reaches the sim. */
@@ -71,7 +73,7 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     point: null,
     options: [structuredClone(BASELINE) as Choice],
     baseline: BASELINE.id,
-    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: null, policy: policies[0].id },
+    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: o.defaultHorizon === undefined ? DEFAULT_HORIZON : o.defaultHorizon, policy: policies[0].id },
   });
   const FILE_ID = 'file';
   let fileSource: RootSource | null = null;

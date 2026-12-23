@@ -34,7 +34,8 @@ const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts
 const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${rootId}.json.gz`))))) as CalcLiveTable;
 
 const scenario = await createScenario({ policy });
-const root = exitRoot(rootId, table, deps, scenario);
+// The options as the exit harness builds them: on the legal-actions scenario (see exit-harness.ts).
+const root = exitRoot(rootId, table, deps, policy === 'legal' ? scenario : await createScenario({ policy: 'legal' }));
 const choice = root.options.find((o) => o.id === optionId);
 if (choice === undefined) throw new Error(`--option must be one of ${root.options.map((o) => o.id).join(', ')}`);
 

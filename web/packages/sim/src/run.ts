@@ -224,6 +224,8 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     const driverStarts = opts.startPhase === true && scenario.drive !== undefined && choice === null;
     seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
     if (choice?.diceCounter) seeds.useGodotScheme(choice.diceCounter.testModeSeed, choice.diceCounter.counter);
+    // The option's actions (and the phase entry before them) under the seats the builder checked them with.
+    if (choice) scenario.holdAi?.(ctx, true);
     if (opts.startPhase && !driverStarts) {
       if (scenario.start) scenario.start(ctx, state, opts.observer);
       else startPhase(ctx, state, opts.observer ? { observer: opts.observer } : {});
@@ -240,6 +242,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         }
       }
       seeds.setBase(seed);
+      scenario.holdAi?.(ctx, false);
     }
     seeds.useKeyed();
 

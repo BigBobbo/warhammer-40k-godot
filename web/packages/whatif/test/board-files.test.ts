@@ -126,3 +126,17 @@ test('file loader: replay bundle (.json.gz), calc live table, engine state, Godo
   const bad = await loadStartFile(new TextEncoder().encode('{"hello":1}'), 'x.json', { gunzip: nodeGunzip });
   assert.ok(!bad.ok);
 });
+
+test('board: an attached character is not pickable (it moves with its bodyguard unit); its bodyguard is', () => {
+  const s = calcRoot('ironhands-vs-wolves');
+  const attached = Object.entries(s.units).filter(([, u]) => typeof (u as { attached_to?: unknown }).attached_to === 'string' && (u as { attached_to: string }).attached_to !== '');
+  assert.ok(attached.length > 0, 'the Iron Hands vs Space Wolves table has attached leaders');
+  for (const p of [1, 2]) {
+    const mine = ownPlacedUnits(s, p);
+    for (const [uid, u] of attached) {
+      if (Number((u as { owner?: unknown }).owner) !== p) continue;
+      assert.ok(!mine.has(uid), `${uid} (attached to ${(u as { attached_to: string }).attached_to}) is not pickable`);
+      assert.ok(mine.has((u as { attached_to: string }).attached_to) || placedModels(s, (u as { attached_to: string }).attached_to).length === 0, `its bodyguard ${(u as { attached_to: string }).attached_to} is`);
+    }
+  }
+});

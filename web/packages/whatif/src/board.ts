@@ -203,10 +203,19 @@ export function mentionsUnit(a: Action, uid: string): boolean {
   return Object.entries(a).some(([k, v]) => k !== 'description' && seen(v));
 }
 
-/** The actor's units that are placed (the units a board click may select). */
+/**
+ * The actor's units that are placed (the units a board click may select). An attached character
+ * (attached_to its bodyguard) is not one: it moves with its bodyguard unit, and the engine refuses
+ * a move of its own ("Attached character moves with its bodyguard unit").
+ */
 export function ownPlacedUnits(state: State, player: number): Set<string> {
   const out = new Set<string>();
   const units = isDict(state.units) ? state.units : {};
-  for (const uid of Object.keys(units)) if (num((units[uid] as Dict).owner) === player && placedModels(state, uid).length > 0) out.add(uid);
+  for (const uid of Object.keys(units)) {
+    const u = units[uid] as Dict;
+    const bodyguard = typeof u.attached_to === 'string' ? u.attached_to : '';
+    if (bodyguard !== '' && isDict(units[bodyguard])) continue;
+    if (num(u.owner) === player && placedModels(state, uid).length > 0) out.add(uid);
+  }
   return out;
 }
