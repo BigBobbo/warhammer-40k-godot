@@ -23,7 +23,7 @@
 | 2 | Two-ring token: army/unit-colour band + player-slot ring (TokenVisual.gd:387-417) | R | partial | single player-colour fill |
 | 4 | Model art: sprite / tank hull / silhouette glyph / letter (TokenVisual.gd:1182-1204) | R | missing | plain shapes; oval/rect facing tick only |
 | 5 | Letter-counter label under base (TokenVisual.gd:85-87, 608-678) | R | missing | |
-| 6 | Model-type ring for mixed profiles (TokenVisual.gd:1684-1693) | S | missing | Boss Nob in Boyz |
+| 6 | Model-type ring for mixed profiles (TokenVisual.gd:1684-1693) | S | yes | `token-markers.ts` (Z3 #9); evidence `.llm/evidence/board-parity/9-*.png` |
 | 8 | Wound pips (TokenDrawUtils.gd:80-109) | R | yes | parity #2 (Z2) |
 | 9 | Health bar above base (TokenDrawUtils.gd:112-160; TokenVisual.gd:1383-1400) | R | yes | parity #2 (Z2) |
 | 10 | Action status tick bar: moved / shot / charged / action / fought (TokenDrawUtils.gd:163-191) | R | yes | parity #3 (Z2) |
@@ -32,13 +32,13 @@
 | 13 | Secondary-action badge (TokenDrawUtils.gd:735-766) | S | missing | |
 | 14 | Selection ring, pulsing, player border colour (TokenVisual.gd:1560-1573) | R | yes | the board SVG carries its state styles (pulsing yellow outline) |
 | — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | yes | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89; the app's picked (chosen) charge target is yellow, real clicks: `game-test/scripts/charge-snap-app.ts`, evidence `1-picked-target-yellow-{desktop,phone}.png`. Godot paints a shooting target yellow only in the remote player's view (ShootingController.show_remote_target_assignment); locally it uses the chips and the line (#5) |
-| 15 | Unit name plate "Name [alive/total]" (TokenVisual.gd:1724-1790) | R | partial | name text at centroid, no count/pill |
+| 15 | Unit name plate "Name [alive/total]" (TokenVisual.gd:1724-1790) | R | yes | `token-markers.ts` (Z3 #9); evidence `.llm/evidence/board-parity/9-*.png` |
 | 16 | Battle-shock marker: red glow ring + "!" badge (TokenVisual.gd:2301-2324) | S | yes | drawn per model from flags.battle_shocked |
 | 17 | Ka'tah "K" readied badge (TokenVisual.gd:2345-2362) | R | yes | d81c8f852 |
-| 18 | Special-weapon dashes (TokenVisual.gd:1526-1558) | R | missing | |
+| 18 | Special-weapon dashes (TokenVisual.gd:1526-1558) | R | yes | `token-markers.ts` (Z3 #9); evidence `.llm/evidence/board-parity/9-*.png` |
 | 19 | Colour-blind shape badge (TokenVisual.gd:2420-2462) | S | missing | opt-in setting |
 | 20 | Exhaustion dim of acted units (TokenVisual.gd:137-142, 305-310) | R | yes | parity #3 (Z2) |
-| 21 | Token slide animation (Main.gd:15108-15120) | R | missing | tokens jump |
+| 21 | Token slide animation (Main.gd:15108-15120) | R | yes | `ai-turn.ts` (Z3 #10); evidence `.llm/evidence/board-parity/10-*.png` |
 | 3, 7, 22-28 | Slot pulse, select-only number, MfD/Beacon/cracks/preview glow (non-letter styles), style art, debug, wound chip | — | n/a | not shown in Godot's default style, or Dead |
 
 ## B. Board surface, terrain, objectives, zones
@@ -55,9 +55,9 @@
 | 37 | Objective control area, controller colour (ObjectiveVisual.gd:135-175, 269-310) | R | yes | objective + objective-range, data-controller fill |
 | 38 | Terrain-hosted objective areas (ObjectiveVisual.gd:105-130) | R* | missing | layout-dependent |
 | 39 | Objective marker disc (ObjectiveVisual.gd:216-260) | R | partial | plain disc |
-| 40 | Objective labels: id + control text (ObjectiveVisual.gd:180-211) | R | missing | |
-| 41 | Control-change flash (ObjectiveVisual.gd:323-383) | R | missing | |
-| 42 | Tempting Target / Loot / card-action badges (ObjectiveVisual.gd:385-461) | S | missing | Ork LOOT |
+| 40 | Objective labels: id + control text (ObjectiveVisual.gd:180-211) | R | yes | `objective-markers.ts` (Z3 #8); evidence `.llm/evidence/board-parity/8-*.png` |
+| 41 | Control-change flash (ObjectiveVisual.gd:323-383) | R | yes | `objective-markers.ts` (Z3 #8); evidence `.llm/evidence/board-parity/8-*.png` |
+| 42 | Tempting Target / Loot / card-action badges (ObjectiveVisual.gd:385-461) | S | yes | `objective-markers.ts` (Z3 #8); evidence `.llm/evidence/board-parity/8-*.png` |
 | 43 | Terrain card-action overlay (CardActionOverlay.gd:40-110) | S | missing | |
 | 44 | Deployment zones: tint, marching border, hatching (DeploymentZoneVisual.gd:79-360) | R (deploy) | partial | tinted polygons |
 
@@ -70,9 +70,9 @@
 | 47 | Exclusion clamp tether (GhostVisual.gd:134-168) | S | missing | |
 | 49 | Coherency distance label (DeploymentController.gd:1516-1545) | R | missing | |
 | 50 | 2" coherency circles round placed models (CoherencyCircleVisual.gd:47-77) | R | missing | |
-| 51 | Infiltrator exclusion line (InfiltratorExclusionVisual.gd:124-252) | S | missing | |
+| 51 | Infiltrator exclusion line (InfiltratorExclusionVisual.gd:124-252) | S | yes | `infiltrator-line.ts`; GODOT DEFECT Z3-5 copied (the label reads 9" at 8") (Z3 #11); evidence `.llm/evidence/board-parity/11-*.png` |
 | 52 | Deep Strike / reserves exclusion bubbles (DeepStrikeExclusionVisual.gd:246-376) | S | yes | ca95dbd3 / e23b4447 |
-| 53 | Strategic Reserves 6" band (StrategicReservesZoneVisual.gd:199-330) | S | partial | discs only, no edge band |
+| 53 | Strategic Reserves 6" band (StrategicReservesZoneVisual.gd:199-330) | S | yes | `reserves-band.ts` (Z3 #11); evidence `.llm/evidence/board-parity/11-*.png` |
 
 ## D. Movement
 
@@ -100,7 +100,7 @@
 | 72 | Hover LoS line, clear/obscured/blocked (LOSLineVisual.gd:52-80) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
 | 73 | Target letter chips A/B/C (ShootingController.gd:1990-2050) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
 | 74 | Shooting line + tracer (ShootingLineVisual.gd:91-180) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
-| 75 | AI targeting line + result float (ShootingController.gd:2855-2899) | R (v AI) | missing | |
+| 75 | AI targeting line + result float (ShootingController.gd:2855-2899) | R (v AI) | yes | `ai-turn.ts` (Z3 #10); evidence `.llm/evidence/board-parity/10-*.png` |
 
 ## F. Charge
 
@@ -158,7 +158,7 @@ Only a formation the phase accepts is ever run.
 
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
-| 106 | AI active-unit highlight (AIUnitHighlight.gd:30-50) | R (v AI) | missing | |
+| 106 | AI active-unit highlight (AIUnitHighlight.gd:30-50) | R (v AI) | yes | `ai-turn.ts`; the app sets BoardUI.aiSeats in web/apps/game play.ts (pending, outside Z2) (Z3 #10); evidence `.llm/evidence/board-parity/10-*.png` |
 | 107 | AI movement trails (AIMovementPathVisual.gd:54-108) | R (v AI) | partial | move-trails |
 | 108 | AI suggestion overlay (K) (AISuggestionBoardOverlay.gd:314-460) | S | yes | ai-suggestion-overlay |
 | 109 | AI thought links (AIThoughtLinkVisual.gd:45-109) | S | missing | |
