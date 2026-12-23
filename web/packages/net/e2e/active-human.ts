@@ -218,10 +218,10 @@ async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string>
  * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
  * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
  */
-async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null): Promise<number> {
+async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
-  // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves)
-  const at = one ?? (await modelAt(page, unitId));
+  // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
+  const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await screenAt(page, at.x, at.y);
   await page.mouse.move(p0.x, p0.y);
@@ -387,13 +387,35 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const models = state.units?.[unit]?.models ?? [];
     const moving = [...dest].map(([k, d]) => ({ m: models[Number(k)], d })).filter((x) => x.m?.position !== undefined && x.m.alive !== false && Math.hypot(x.d.x - Number(x.m.position!.x), x.d.y - Number(x.m.position!.y)) > 2);
     const alive = models.filter((m) => m.alive !== false && m.position).length;
-    if (moving.length === 1 && alive > 1 && !(await touch(page))) {
+    const vec = (x: (typeof moving)[number]): { dx: number; dy: number } => ({ dx: x.d.x - Number(x.m.position!.x), dy: x.d.y - Number(x.m.position!.y) });
+    const uniform = moving.length === alive && moving.every((x) => Math.hypot(vec(x).dx - vec(moving[0]).dx, vec(x).dy - vec(moving[0]).dy) <= 2);
+    const onTouch = await touch(page);
+    if (moving.length === 0) {
+      if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
+    } else if (uniform && sh) {
+      if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
+    } else if (await page.locator('#fight-draft-start').count()) {
+      // the board's per-model fight draft (Z2 3022349c): each moving model to its own end point, then ONE PILE_IN / CONSOLIDATE
+      await clickSel(page, '#fight-draft-start');
+      let placed = 0;
+      for (const x of moving) {
+        const from = { x: Number(x.m.position!.x), y: Number(x.m.position!.y) };
+        const v = vec(x);
+        if (onTouch) {
+          // touch: Pick models, tap the model, Pick models again (disarm), then drag it (only the picked models move)
+          await clickSel(page, '#pick-models');
+          await press(page, await screenAt(page, from.x, from.y));
+          await clickSel(page, '#pick-models');
+          if ((await dragUnit(page, unit, v.dx, v.dy, 'g.ghost', null, from)) > 0) placed += 1;
+        } else if ((await dragUnit(page, unit, v.dx, v.dy, 'g.ghost', from)) > 0) placed += 1;
+      }
+      if (placed > 0 && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} draft ${unit}: ${placed}/${moving.length} model(s)` };
+      await clickSel(page, '#fight-draft-cancel');
+    } else if (moving.length === 1 && !onTouch) {
       const { m, d } = moving[0];
       const from = { x: Number(m.position!.x), y: Number(m.position!.y) };
       if ((await dragUnit(page, unit, d.x - from.x, d.y - from.y, 'g.ghost', from)) > 0) return { done: true, what: `${type} shift-drag ${unit} model ${String(m.id)}` };
-    } else if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
-      if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
-    } else if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
+    } else if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit} (mean)` };
     return { done: false, what: type, gap: `${type.toLowerCase()}: could not express ${unit}'s ${type}` };
   }
 
