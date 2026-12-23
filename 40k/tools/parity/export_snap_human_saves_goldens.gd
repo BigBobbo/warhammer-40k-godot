@@ -161,6 +161,18 @@ func _members(phase) -> Dictionary:
 		"_snap_after_shooting_units": phase._snap_after_shooting_units.duplicate(true),
 		"_window_followup_pending": phase._window_followup_pending}
 
+## MovementPhase.get_pending_stratagem_window_decider (:5910) and allows_cross_turn_action (:5929) for
+## each seat over a fixed probe set (the follow-up's own actions, an unrelated move, Rapid Ingress,
+## END_MOVEMENT) on `uid`: the seat the room / AI wait on and who may act out of turn (Z4-3).
+const DECIDER_PROBES := ["CONFIRM_UNIT_MOVE", "STAGE_MODEL_MOVE", "BEGIN_NORMAL_MOVE", "CONFIRM_DISEMBARK", "SKIP_ASSAULT_DISEMBARK",
+	"APPLY_SAVES", "USE_RAPID_INGRESS", "END_MOVEMENT"]
+func _decider(phase, uid: String) -> Dictionary:
+	var cross := {}
+	for t in DECIDER_PROBES:
+		for p in [1, 2]:
+			cross["%s:%d" % [t, p]] = bool(phase.allows_cross_turn_action({"type": t, "actor_unit_id": uid, "player": p}))
+	return {"decider": int(phase.get_pending_stratagem_window_decider()), "cross_turn": cross}
+
 func _case(base: Dictionary, reactor: int, defender: int, pair: Dictionary, with_reroll: bool) -> Dictionary:
 	_load(base)
 	var phase = load("res://phases/MovementPhase.gd").new()
@@ -172,7 +184,8 @@ func _case(base: Dictionary, reactor: int, defender: int, pair: Dictionary, with
 	var rec := {"player": reactor, "defender": defender, "followup": fu, "paused": paused,
 		"rng_counter": int(RulesEngineScript.RNGService._test_seed_counter),
 		"sync_diffs": phase._window_sync_diffs.duplicate(true), "members": _members(phase),
-		"result_extra": phase._window_result_extra.duplicate(true), "units": _units_view(), "steps": []}
+		"result_extra": phase._window_result_extra.duplicate(true), "units": _units_view(), "steps": [],
+		"decider": _decider(phase, str(pair.target_unit_id))}
 	var guard := 0
 	while paused and not phase._snap_saves.is_empty() and guard < 12:
 		guard += 1
@@ -190,6 +203,7 @@ func _case(base: Dictionary, reactor: int, defender: int, pair: Dictionary, with
 		step["dice"] = res.get("dice", [])
 		step["draws"] = int(RulesEngineScript.RNGService._test_seed_counter) - before
 		step["members"] = _members(phase)
+		step["decider"] = _decider(phase, str(pair.target_unit_id))
 		step["units"] = _units_view()
 		step["players"] = {"1": _gs.state.players["1"].duplicate(true), "2": _gs.state.players["2"].duplicate(true)}
 		rec.steps.append(step)

@@ -14,6 +14,7 @@ import { ensureLoadoutResolved } from '../src/data/loadout/stamping.ts';
 import { loadoutOf } from '../src/stratagems/live-rules.ts';
 import { applySetDiffsToBoard, detachWorkBoard, unitsWorkBoard } from '../src/phases/shooting/phase.ts';
 import { Phase } from '../src/state/schema.ts';
+import { boardSource } from '../src/core/board-share.ts';
 
 type Obj = { [key: string]: any };
 const DIR = new URL('./fixtures/replay/', import.meta.url);
@@ -52,7 +53,7 @@ test('stampSafeView / unitsWorkBoard: stamping every unit and writing every mode
 test('detachWorkBoard: after it, live changes do not reach the work board', () => {
   const live: Obj = { units: { A: { _loadout_version: 99, models: [{ alive: true, current_wounds: 2 }], attachment_data: { attached_characters: ['C'] } } } };
   const work = unitsWorkBoard(live);
-  assert.equal(work.units.A, live.units.A, 'a stamped unit is shared until written');
+  assert.equal(boardSource(work.units.A), live.units.A, 'a stamped unit is shared until written');
   detachWorkBoard(work);
   live.units.A.attachment_data.attached_characters.push('D');
   live.units.A.models[0].alive = false;
@@ -67,7 +68,7 @@ test('unitsWorkBoard: the PRIME TARGET single re-roll spent in place on a board 
   const live: Obj = { units: { L: { _loadout_version: 99, models: [{ alive: true }], flags: { has_shot: false, cus11e_prime_target: grant } }, X: { _loadout_version: 99, models: [{ alive: true }], flags: {} } } };
   const work = unitsWorkBoard(live);
   assert.notEqual(work.units.L.flags, live.units.L.flags, 'a unit carrying the grant gets its own flags dict');
-  assert.equal(work.units.X, live.units.X, 'other stamped units stay shared until written');
+  assert.equal(boardSource(work.units.X), live.units.X, 'other stamped units stay shared until written');
   work.units.L.flags.cus11e_prime_target = { ...grant, damage: false };
   assert.equal(live.units.L.flags.cus11e_prime_target.damage, true);
   assert.equal(work.units.L.flags.has_shot, false, 'the rest of the flags read as before');
