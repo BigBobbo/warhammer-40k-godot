@@ -548,3 +548,35 @@ test('a window decision closes when the next queued window of the same id goes t
   assert.deepEqual(open(), []);
   assert.equal(room.state.meta?.declined_by, 2);
 });
+
+test("an open stratagem window holds the turn over an earlier human decision of the other seat (Z4-13: Beacon vs phase_start)", () => {
+  // P2 draws a Beacon (secondary_interaction, P2 picks a unit) and then P1's phase_start window opens; the engine refuses
+  // P2's pick while the window is pending, so the room must wait on P1 first, then on P2.
+  const beacon: PhaseHandler = {
+    phase: Phase.COMMAND,
+    actionTypes: new Set(['DRAW_BEACON', 'DECLINE_WINDOW_STRATAGEM', 'RESOLVE_BEACON_UNIT']),
+    validate: (_c, state, a: Action) => (a.type === 'RESOLVE_BEACON_UNIT' && Object.keys(state.phase_state?.base?._window_pending ?? {}).length > 0 ? { valid: false, errors: ['Waiting for Player 1 to decide on a stratagem'] } : { valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      if (a.type === 'DRAW_BEACON') {
+        tx.emit({ type: 'decision_required', kind: 'secondary_interaction', player: 2, data: { mission_id: 'beacon', interaction_type: 'drawer_selects_unit', details: {} } });
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 1, data: { window_id: 'phase_start', offers: [{ stratagem_id: 'sword' }] } });
+        return { success: true, changes: [
+          { op: 'set', path: 'secondary_missions', value: { player_state: { '2': { active: [{ id: 'beacon', pending_interaction: true }] } } } },
+          { op: 'set', path: 'phase_state.base._window_pending', value: { player: 1, window_id: 'phase_start' } },
+        ] };
+      }
+      if (a.type === 'DECLINE_WINDOW_STRATAGEM') return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: {} }] };
+      return { success: true, changes: [{ op: 'set', path: 'secondary_missions.player_state.2.active.0.pending_interaction', value: false }, { op: 'set', path: 'meta.beacon', value: a.unit_id }] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([beacon]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.COMMAND, active_player: 2, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  const room = Room.create({ room: 'beacon', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  assert.equal(room.submit(2, { type: 'DRAW_BEACON', player: 2 }).ok, true);
+  assert.deepEqual(room.openDecisions().map((d) => `${d.kind}/P${d.player}`).sort(), ['secondary_interaction/P2', 'stratagem_window/P1']);
+  assert.equal(room.waitingOn(), 1, "P1's pending window first (the engine refuses P2's pick meanwhile)");
+  assert.equal(room.submit(1, { type: 'DECLINE_WINDOW_STRATAGEM', player: 1, window_id: 'phase_start' }).ok, true);
+  assert.equal(room.waitingOn(), 2, "then P2's Beacon pick");
+  assert.equal(room.submit(2, { type: 'RESOLVE_BEACON_UNIT', player: 2, unit_id: 'U_BOYZ_A' }).ok, true);
+  assert.equal(room.state.meta?.beacon, 'U_BOYZ_A');
+});

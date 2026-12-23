@@ -212,7 +212,12 @@ export class Room {
     // A HUMAN seat's open decision goes first: its dialog is modal (Godot) and the AI's flow waits on it (g70 R5 #818:
     // P2's fight_phase_end window after its END_CONSOLIDATION, while the AI's attack_assignment from its SELECT_FIGHTER
     // in the Consolidate step (Y6-7) was still open — the AI waited for the window, the room for the AI).
-    const holding = this.decisions.find((d) => !this.ctx.seats.isAi(d.player)) ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
+    // ... and among the human ones, an open stratagem window first: while it is pending the engine refuses the other
+    // seats' answers ("Waiting for Player N to decide on a stratagem"), so it is the one that can move the game (Z4-13:
+    // P2's Beacon pick opened first, P1's phase_start window after it; the room waited on P2, whose every pick the engine
+    // refused). An open stratagem_window decision is always the pending window (its open predicate checks the decider).
+    const human = this.decisions.filter((d) => !this.ctx.seats.isAi(d.player));
+    const holding = human.find((d) => d.kind === 'stratagem_window') ?? human[0] ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
     if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];
