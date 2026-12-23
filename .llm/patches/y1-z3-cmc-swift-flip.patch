@@ -1,25 +1,28 @@
---- a/web/apps/game/e2e/z3-cmc.ts
-+++ b/web/apps/game/e2e/z3-cmc.ts
-@@ -7,7 +7,6 @@
- // prompts of the non-active seat are answered after the hot-seat handoff cover.
- // A known UI gap is pinned by its broken behaviour (an expect whose label starts "GAP (<owner>"): it passes while
- // the gap is there and fails as "GAP FIXED?" once it is gone, so that step can then be played for real:
--//   Y1 room.waitingOn: after SWIFT AS THE EAGLE the hot-seat cover passes to P1 while P2 owes the reactive move;
- //   Y5 ui-kit: no RapidIngressDialog request for an open rapid_ingress decision (P2 cannot answer);
- //   Z2 board: a charge drop / Snap to Contact sends APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE as one batch, refused
- //      when APPLY opens a unit_ended_charge_move window (IMPENDING KRUNCH).
-@@ -436,9 +435,11 @@
+--- a/web/apps/game/e2e/z3-cmc-lib.ts
++++ b/web/apps/game/e2e/z3-cmc-lib.ts
+@@ -377,15 +377,19 @@
    { expect: offered('faction_ac_guardians_of_the_throne_swift_as_the_eagle') + " && i.prompt.buttons.includes('Custodian Guard Sodality Beta')", what: 'P2 sees SWIFT AS THE EAGLE' },
    { click: 'Custodian Guard Sodality Beta', group: 'SWIFT AS THE EAGLE', label: 'P2: SWIFT AS THE EAGLE' },
    { expect: "i.cp[1] === 7 && !!document.getElementById('reactive-move')", what: 'SWIFT AS THE EAGLE: 1 CP, a 5" reactive move for Custodian Guard B' },
--  { expect: "/Player 1/.test(document.querySelector('#handoff')?.textContent ?? '') && st.phase_state.movement._reactive_move_owner === 2", what: 'GAP (Y1, room.waitingOn): the hot-seat cover passes to P1 while P2 owes the Swift move' },
--  { handoff: true, label: 'P1 takes the device (the cover offers no other seat)' },
--  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'false' && /Waiting for Player 2/.test(document.getElementById('reactive-move').textContent)", what: 'GAP (Y1): P1 sees "Waiting for Player 2 to finish the move" — the hot-seat game cannot go on' },
-+  // was GAP (Y1, room.waitingOn): the cover passed to P1 while P2 owed the Swift move — fixed in Y1 9e5cb6611
-+  { expect: "!i.handoff && st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true'", what: 'P2 keeps the device for the Swift move (room waits on the reactive-move owner)' },
-+  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move)' },
-+  { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('CONFIRM_UNIT_MOVE'))", what: 'the Swift move is confirmed on the drop' },
-+  { expect: "i.handoff && /Player 1/.test(document.querySelector('#handoff')?.textContent ?? '')", what: 'the cover returns to P1 (the phase is P1\'s again)' },
+-  { expect: "/Player 1/.test(document.querySelector('#handoff')?.textContent ?? '') && st.phase_state.movement._reactive_move_owner === 2", what: 'GAP (Y1, room.waitingOn): the hot-seat cover passes to P1 while P2 owes the Swift move', mode: 'hotseat' },
+-  { handoff: true, label: 'P1 takes the device (the cover offers no other seat)', mode: 'hotseat' },
+-  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'false' && /Waiting for Player 2/.test(document.getElementById('reactive-move').textContent)", what: 'GAP (Y1): P1 sees "Waiting for Player 2 to finish the move" — the hot-seat game cannot go on', mode: 'hotseat' },
++  // was GAP (Y1, room.waitingOn), hot seat and online: the room waited on the active player while P2 owed the Swift
++  // move (the cover passed to P1; online P2's valid drop was not applied) — fixed in Y1 9e5cb6611 (+ Y3's movement
++  // allowsCrossTurnAction for P2's out-of-turn move actions)
++  { expect: "!i.handoff && st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true'", what: 'P2 keeps the device for the Swift move (room waits on the reactive-move owner)', mode: 'hotseat' },
++  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move)', mode: 'hotseat' },
++  { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('CONFIRM_UNIT_MOVE'))", what: 'the Swift move is confirmed on the drop', mode: 'hotseat' },
++  { expect: "i.handoff && /Player 1/.test(document.querySelector('#handoff')?.textContent ?? '')", what: "the cover returns to P1 (the phase is P1's again)", mode: 'hotseat' },
+   // online P2 has its own device: the reactive move is played for real there
+-  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && st.phase_state.movement._reactive_move_owner === 2", what: "P2's screen: the Swift move is P2's to make", mode: 'online' },
++  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && st.phase_state.movement._reactive_move_owner === 2 && window.__game.play.client().waitingOn === 2", what: "P2's screen: the Swift move is P2's to make (the room waits on P2)", mode: 'online' },
+   { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 1.5, label: 'P2 drags Custodian Guard B 1.5" (the Swift move)', mode: 'online' },
+-  { expect: "st.phase_state.movement._reactive_move_owner === 2 && window.__game.play.client().waitingOn === 1 && window.__game.play.mounted.ui.last?.verdict?.valid === true && !i.log.some((l) => / P2 (STAGE_MODEL_MOVE|CONFIRM_UNIT_MOVE)$/.test(l))", what: "GAP (Y1, room.waitingOn): online too — P2's valid Swift drop is not applied, the room waits on P1 (waitingOn 1)", mode: 'online' },
++  { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => / P2 CONFIRM_UNIT_MOVE$/.test(l)) && window.__game.play.client().waitingOn === 1", what: "P2's Swift drop is applied and confirmed; the room waits on P1 again", mode: 'online' },
+   { handoff: true, label: "P1's device", mode: 'online' },
+-  { expect: "document.getElementById('reactive-move')?.getAttribute('data-mine') === 'false' && /Waiting for Player 2/.test(document.getElementById('reactive-move').textContent)", what: 'GAP (Y1): P1 sees "Waiting for Player 2 to finish the move" — the online game cannot go on either', mode: 'online' },
++  { expect: "!document.getElementById('reactive-move') && st.phase_state.movement._reactive_move_owner === 0 && /your move/.test(i.turn)", what: 'P1 goes on with its Movement phase', mode: 'online' },
  ]);
  kase('cus_golden_light', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Dread Host' }, status: { U_CUSTODIAN_WARDENS_A: 7 }, model_fields: { U_CUSTODIAN_WARDENS_A: { position: null } } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
    { click: '(reserves)', label: 'reserves tray: Custodian Wardens' },
