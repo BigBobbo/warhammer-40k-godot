@@ -1,0 +1,7 @@
+{
+  "summary": "Web game: the Game Log names the free abilities and codex rules a step used, as the desktop game's log does",
+  "changes": [
+    "The Game Log now shows the line the desktop game writes when a free ability or codex rule fires (e.g. \"Vengeful Surge (once per battle): Shield-Captain Alpha makes a surge move of up to D6+2\"\", \"Tankbustas — Rokkit Barrage: … battle-shock roll … — passed\") instead of the bare action name",
+    "In hot-seat and online games the Game Log names the stratagem used (\"Used IN AURAMITE CLAD (1 CP) on …\"), and the fight's attack form no longer appears on top of the board's own Assign Attacks dialog (it could cover the Fight! button on phones)"
+  ]
+}

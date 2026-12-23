@@ -23,6 +23,7 @@ import { assaultDisembarkGate, isAssaultDisembarkPending, ork11eGreedyDisembarkP
 import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
+import { movementDeciderView } from './support/movement-decider.ts';
 
 const GOLDEN = new URL('./fixtures/godot-readied-brawlers.json.gz', import.meta.url);
 const golden: Obj | null = existsSync(GOLDEN) ? readFixture(GOLDEN) : null;
@@ -76,6 +77,7 @@ test('READIED BRAWLERS assault_disembark follow-up matches Godot (human: pause, 
     assert.equal(paused, c.paused, `${label}: paused`);
     same(w.run.syncDiffs, c.sync_diffs, `${label}: window answer diffs`);
     same(members(s), c.members, `${label}: phase members`);
+    same(movementDeciderView(ctx, s, (c.embark as string[])[0] ?? ''), c.decider, `${label}: pending-window decider + cross-turn`);
     same(unitsView(s), c.units, `${label}: units after`);
     tally[c.kind] += 1;
     if (c.kind === 'ai' && (c.embark as string[]).some((u) => (c.units as Obj)[u].embarked_in === null)) tally.ai_placed += 1;
@@ -93,6 +95,7 @@ test('READIED BRAWLERS assault_disembark follow-up matches Godot (human: pause, 
     same(cr.changes ?? [], h.confirm_changes, `${label}: CONFIRM_DISEMBARK changes`);
     if ((cr.changes ?? []).length > 0) tx.apply('test', cr.changes as Change[]);
     same(members(s), h.members_after_confirm, `${label}: members after confirm`);
+    same(movementDeciderView(ctx, s, 'U_TANKBUSTAS_A'), h.decider_after_confirm, `${label}: decider after confirm`);
     same(unitsView(s), h.units_after_confirm, `${label}: units after confirm`);
     const skip = { type: 'SKIP_ASSAULT_DISEMBARK', actor_unit_id: 'U_TANKBUSTAS_A', payload: { unit_id: 'U_TANKBUSTAS_A' } };
     same(validateSkipAssaultDisembark(s, skip), h.skip_validate, `${label}: SKIP validate`);
@@ -101,6 +104,7 @@ test('READIED BRAWLERS assault_disembark follow-up matches Godot (human: pause, 
     same(sr.changes ?? [], h.skip_changes, `${label}: SKIP changes`);
     if ((sr.changes ?? []).length > 0) tx.apply('test', sr.changes as Change[]);
     same(members(s), h.members_after_skip, `${label}: members after skip`);
+    same(movementDeciderView(ctx, s, 'U_TANKBUSTAS_A'), h.decider_after_skip, `${label}: decider after skip`);
     same(unitsView(s), h.units_after_skip, `${label}: units after skip`);
   }
   console.log(`READIED BRAWLERS: ${JSON.stringify(tally)}`);

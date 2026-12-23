@@ -1,0 +1,17 @@
+{
+  "id": "overwatch_orks",
+  "flow": "overwatch",
+  "passes": 1,
+  "description": "Player-side e2e: FIRE OVERWATCH (15.08) — the Custodes (P1) end their Movement phase, the Orks (P2, hot-seat) take the movement_phase_end window's FIRE OVERWATCH, its snap shots and the Custodes' saves. (No extra detachments: with a P1 movement_phase_end window queued first the room keeps P1's decision and the hot-seat deadlocks — routed to Y1.)",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 7,
+  "transition_to_phase": 7,
+  "disable_ai": true,
+  "test_setup": {
+    "cp": {
+      "1": 20,
+      "2": 20
+    }
+  },
+  "steps": []
+}

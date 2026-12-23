@@ -1,3 +1,6 @@
+<div class="uk-examine-bar" role="status">
+<span>Examining the board — your Heroic Intervention decision is on hold</span> <button type="button" class="uk-btn uk-primary" data-uk-examine-back="">◀  Back to the Heroic Intervention decision</button>
+</div>
 <div class="uk-prompt uk-v-choose" role="dialog" aria-label="Heroic Intervention" data-uk-dialog="HeroicInterventionDialog" data-uk-variant="choose">
 <header class="uk-prompt-head">
 <h3>Heroic Intervention</h3>
@@ -30,6 +33,12 @@
 <legend>Stormboyz Delta</legend>
 <button type="button" class="uk-btn uk-primary" data-uk-action="7" data-uk-highlight="HeroicInterventionDialog:U_STORMBOYZ_D:leap_to_defend">Leap to Defend (1 CP)</button>
 </fieldset>
+<div class="uk-examine">
+<label class="uk-check uk-examine-toggle" title="Hide this window and look at the battlefield — pan and zoom freely. Nothing is decided while you look; toggle it back off (or press Escape) to return to this decision.">
+<input type="checkbox" data-uk-examine=""> 🔍  Examine Board</label>
+<div class="uk-tiny uk-muted">Look around the board before you choose — this window comes straight back.</div>
+<div class="uk-tiny uk-window-hint">This window waits for you — nothing is declined automatically.</div>
+</div>
 <div class="uk-prompt-foot">
 <button type="button" class="uk-btn uk-ghost" data-uk-action="8">Decline Heroic Intervention</button>
 </div>
