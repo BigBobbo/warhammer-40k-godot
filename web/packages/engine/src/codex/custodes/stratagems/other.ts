@@ -40,6 +40,7 @@ import {
   isOnBattlefield,
   logError,
   logInfo,
+  logPlayerEntry,
   nearestEnemyInches,
   objectiveController,
   objectiveLabel,
@@ -127,6 +128,11 @@ function log(env: HookEnv, msg: string): void {
   logInfo(env, '[CustodesCodexOther] ' + msg);
 }
 
+/** CustodesCodexOther._log(player, msg): the module's log_info line + the player's Game Log entry. */
+function logPlayer(env: HookEnv, player: number, msg: string): void {
+  logPlayerEntry(env, player, '[CustodesCodexOther] ' + msg, msg);
+}
+
 // ===========================================================================
 // Handler API
 // ===========================================================================
@@ -173,10 +179,10 @@ export function apply(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict
   const label = groupLabel(s, head);
   switch (csv) {
     case 'fury-of-the-emperor-lions-of-the-emperor':
-      log(env, `FURY OF THE EMPEROR: ${label} has +2 to charge rolls`);
+      logPlayer(env, player, `FURY OF THE EMPEROR: ${label} has +2 to charge rolls`);
       return setFlagDiffs(group, FLAG_FURY, FURY_BONUS);
     case 'unleash-the-lions-lions-of-the-emperor':
-      return unleashApply(env, head);
+      return unleashApply(env, head, player);
     case 'gravimetric-grenade-solar-watch': {
       const opts = gravEnemyOptions(env, head);
       let enemy = gstr(ctx.secondary_id ?? '');
@@ -187,23 +193,23 @@ export function apply(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict
       }
       const d = setFlagDiffs(attachedGroupIds(s, enemy), FLAG_GRAV_ON_ENEMY, player);
       d.push(...setFlagDiffs(group, FLAG_GRAV_TARGET, enemy));
-      log(env, `GRAVIMETRIC GRENADE: when ${groupLabel(s, enemy)} declares a charge this phase it has -1 to its charge roll`);
+      logPlayer(env, player, `GRAVIMETRIC GRENADE: when ${groupLabel(s, enemy)} declares a charge this phase it has -1 to its charge roll`);
       return d;
     }
     case 'selfless-service-emissaries-imperatus':
-      log(env, `SELFLESS SERVICE: ${label} declares a charge (charge roll capped at 6; targets: enemy units within 6")`);
+      logPlayer(env, player, `SELFLESS SERVICE: ${label} declares a charge (charge roll capped at 6; targets: enemy units within 6")`);
       return { diffs: [], followup: { type: 'cus11e_selfless_service', unit_id: head, source: 'SELFLESS SERVICE' } };
     case 'superhuman-focus-guardians-of-the-throne':
     case 'superhuman-focus-emperors-chosen': {
       const sd = katahReadyDiffs(s, head);
       sd.push(...setFlagDiffs(group, FLAG_SF_ROUND, battleRound(s)));
-      log(env, `SUPERHUMAN FOCUS: ${label} is readied`);
+      logPlayer(env, player, `SUPERHUMAN FOCUS: ${label} is readied`);
       return sd;
     }
     case 'victory-before-death-grav-assault-force':
       return vbdApply(env, head, player, ctx);
     case 'gilded-champion-auric-champions':
-      return gildedApply(env, head);
+      return gildedApply(env, head, player);
   }
   logError(env, `CustodesCodexOther: apply() called for unimplemented ${csv}`);
   return [];
@@ -450,7 +456,7 @@ function vbdApply(env: HookEnv, unitId: string, player: number, ctx: Dict): Chan
     return [];
   }
   const d = secureObjectiveDiffs(s, objId, player, '');
-  log(env, `VICTORY BEFORE DEATH: ${unitName(s, unitId)} secures ${objectiveLabel(s, objId)}`);
+  logPlayer(env, player, `VICTORY BEFORE DEATH: ${unitName(s, unitId)} secures ${objectiveLabel(s, objId)}`);
   d.push(...setFlagDiffs([unitId], FLAG_VBD, objId));
   return d;
 }
@@ -469,11 +475,11 @@ export function spentAbility(s: Dict, unitId: string): string {
 /** A Tx stand-in that only collects: restore_once_per_battle_use's writes are returned with the effect's diffs. */
 const COLLECT_ONLY = { apply: () => {} } as unknown as Tx;
 
-function gildedApply(env: HookEnv, unitId: string): Change[] {
+function gildedApply(env: HookEnv, unitId: string, player: number): Change[] {
   const s = env.state;
   const ability = spentAbility(s, unitId);
   if (Object.hasOwn(FLAG_TRACKED_ONCE_PER_BATTLE, ability)) {
-    log(env, `GILDED CHAMPION: ${unitName(s, unitId)} can use ${ability} one additional time (not in this phase)`);
+    logPlayer(env, player, `GILDED CHAMPION: ${unitName(s, unitId)} can use ${ability} one additional time (not in this phase)`);
     const fd: Change[] = [{ op: 'remove', path: `units.${unitId}.flags.${FLAG_TRACKED_ONCE_PER_BATTLE[ability]}` } as Change];
     fd.push(...setFlagDiffs([unitId], FLAG_GILDED, ability));
     return fd;
@@ -486,7 +492,7 @@ function gildedApply(env: HookEnv, unitId: string): Change[] {
   if (getUsedOncePerBattleAbilities(s, unitId).length === 0) ownerId = headId(s, unitId);
   // Godot restores the UnitAbilityManager ledger in place before returning the flag diff.
   const d = restoreOncePerBattleUse(s, COLLECT_ONLY, ownerId, ability);
-  log(env, `GILDED CHAMPION: ${unitName(s, unitId)} can use ${ability} one additional time (not in this phase)`);
+  logPlayer(env, player, `GILDED CHAMPION: ${unitName(s, unitId)} can use ${ability} one additional time (not in this phase)`);
   return [...d, ...setFlagDiffs([unitId], FLAG_GILDED, ability)];
 }
 
@@ -494,7 +500,7 @@ function gildedApply(env: HookEnv, unitId: string): Change[] {
 
 /** Split the unit into one-model units "<id>_L<n>" (n from 2, skipping taken ids), as Godot. */
 // GODOT DEFECT SIM-1 (copied; fix plan .llm/defect-fix-plan.md): each split unit keeps the whole unit's meta.points (src.duplicate(true)).
-export function unleashApply(env: HookEnv, unitId: string): Change[] {
+export function unleashApply(env: HookEnv, unitId: string, player: number): Change[] {
   const s = env.state;
   const all = units(s);
   const src = dictOr(all[unitId]);
@@ -534,7 +540,7 @@ export function unleashApply(env: HookEnv, unitId: string): Change[] {
   const chars = arrOr(dictOr(src.attachment_data).attached_characters);
   for (const cid of chars) diffs.push({ op: 'set', path: `units.${gstr(cid)}.attached_to`, value: null } as Change);
   if (chars.length > 0) diffs.push({ op: 'set', path: `units.${unitId}.attachment_data`, value: { attached_characters: [] } } as Change);
-  log(env, `UNLEASH THE LIONS: ${baseName} splits into ${newIds.length + 1} one-model units (${[unitId, ...newIds].join(', ')})`);
+  logPlayer(env, player, `UNLEASH THE LIONS: ${baseName} splits into ${newIds.length + 1} one-model units (${[unitId, ...newIds].join(', ')})`);
   return diffs;
 }
 

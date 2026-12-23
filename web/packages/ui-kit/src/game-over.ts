@@ -45,7 +45,7 @@ export interface GameOverView {
 }
 
 /** GameState.get_faction_name. */
-function factionName(state: State, player: number): string {
+export function factionName(state: State, player: number): string {
   const f = (state.factions ?? {})[String(player)] as Dict | undefined;
   return f !== undefined ? String(f.name ?? `Player ${player}`) : `Player ${player}`;
 }

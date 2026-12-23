@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: \"Fast roll (all at once)\" now rolls every weapon of the unit in one go, as in the desktop game",
+  "changes": [
+    "Fixed: after choosing \"Fast roll (all at once)\" for a unit with several weapon types, the web game stopped after the first weapon's saves and waited for a Next Weapon click; it now goes straight on to the next weapon"
+  ]
+}

@@ -39,6 +39,7 @@ import {
   isOnBattlefield,
   logError,
   logInfo,
+  logPlayerEntry,
   modelWithinInchesOfObj,
   nearestEnemyInches,
   objectiveController,
@@ -122,8 +123,9 @@ const csvOf = (strat: Dict): string => gstr(strat?.csv_id ?? '');
 const no = (reason: string): CodexValidation => ({ ok: false, reason });
 const OK = (): CodexValidation => ({ ok: true, reason: '' });
 
-function log(env: HookEnv, _player: number, msg: string): void {
-  logInfo(env, '[CustodesCodexFight] ' + msg);
+/** CustodesCodexFight._log(player, msg): the module's log_info line + the player's Game Log entry. */
+function log(env: HookEnv, player: number, msg: string): void {
+  logPlayerEntry(env, player, '[CustodesCodexFight] ' + msg, msg);
 }
 
 // ===========================================================================

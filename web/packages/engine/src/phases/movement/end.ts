@@ -16,7 +16,7 @@ import { completePhase } from '../../core/phase-machine.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
-import { openStratagemWindowBothPlayers, finishWindowFollowup, consumeWindowResultExtra } from '../../engine/windows/queue.ts';
+import { openStratagemWindowBothPlayers, finishWindowFollowup, consumeWindowResultExtra, consumeWindowDiffs } from '../../engine/windows/queue.ts';
 import { base as windowBase, setBase, getPendingStratagemWindowDecider } from '../../engine/windows/state.ts';
 import type { WindowEntry } from '../../engine/windows/state.ts';
 import { canUseStratagem, fireOverwatchShooterReason11e } from '../../stratagems/validate.ts';
@@ -192,10 +192,17 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
     const wctx = { phase: 'movement', engaged_at_phase_start: Object.keys(ml(m.state)._engagement_at_phase_start ?? {}) };
     if (openStratagemWindowBothPlayers(m.w, 'movement_phase_end', wctx, '_resume_after_movement_phase_end')) {
       logPhase(m, () => `Movement phase end waits for Player ${getPendingStratagemWindowDecider(m.state)}'s movement_phase_end stratagem decision`);
+      out.push(...consumeWindowDiffs(m.w));
       const paused = result(true, out);
       mergeMissing(paused, consumeWindowResultExtra(m.w));
       return paused;
     }
+    // out.append_array(consume_window_diffs()) (MovementPhase.gd:5847 / :5851): what the synchronous (AI) uses applied
+    // goes into the result. GODOT DEFECT (Z1-M1): phase_completed is emitted inside the action, so the phase exit
+    // (StratagemManager.on_phase_end -> the codex clear) erases the effect flag before the result is applied again
+    // after the transition; the flag a synchronous movement_phase_end use set (DUBIOUS RESTRAINT, IMPENETRABLE
+    // BASTION) therefore stays. The pipeline re-applies the result the same way, so carrying the diffs is enough.
+    out.push(...consumeWindowDiffs(m.w));
     const extra = consumeWindowResultExtra(m.w);
     out.push(...snapEndOfPhaseCleanup(m));
     applyObjectiveCheck(m.ctx, m.state, m.tx, 'mid_action');
@@ -597,6 +604,8 @@ export function validateUseRapidIngress(m: MCtx, action: Action): Dict {
 
 /** MovementPhase._validate_decline_rapid_ingress. */
 export function validateDeclineRapidIngress(m: MCtx): Dict {
+  // GODOT DEFECT Y3-5: after USE (_awaiting_rapid_ingress false, the unit selected) DECLINE is refused and only a
+  // valid placement clears the selection: a refused human set-up has no exit (test/movement-rapid-ingress-stuck.test.ts).
   if (!ml(m.state)._awaiting_rapid_ingress) return { valid: false, errors: ['Not awaiting Rapid Ingress decision'] };
   return { valid: true, errors: [] };
 }

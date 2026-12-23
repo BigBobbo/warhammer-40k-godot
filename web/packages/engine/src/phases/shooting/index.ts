@@ -10,7 +10,7 @@ import { Tx } from '../../core/tx.ts';
 import { Phase } from '../../state/schema.ts';
 import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
 import { baseValidate } from '../base.ts';
-import { ORK11E_REACTIVE_MOVE_ACTIONS, SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
+import { ORK11E_REACTIVE_MOVE_ACTIONS, SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor, shootingPendingDecider } from './phase.ts';
 import { availableActions as queryAvailableActions } from './queries.ts';
 type Dict = { [key: string]: any };
 
@@ -150,9 +150,33 @@ export function shootingAvailableActions(ctx: EngineContext, state: State): Dict
   return queryAvailableActions(shootingFor(ctx, state, null));
 }
 
-export const shootingPhase: PhaseHandler & { availableActions: typeof shootingAvailableActions } = {
+/**
+ * ShootingPhase.get_pending_stratagem_window_decider (:5492): BasePhase's (the pending window's owner), else the
+ * player of a human reactive move in progress (_ork11e_followup) — the seat the game waits on. Optional
+ * PhaseHandler hook (duck-typed, as allowsCrossTurnAction): the room / AI read it instead of the base decider.
+ */
+export function shootingPendingWindowDecider(_ctx: EngineContext, state: State): number {
+  return shootingPendingDecider(state);
+}
+
+/**
+ * BasePhase.allows_cross_turn_action (:498) with the Shooting phase's decider (Godot's virtual call reaches the
+ * override): the reactive move's player may send its moves out of turn.
+ */
+export function shootingAllowsCrossTurnAction(ctx: EngineContext, state: State, action: Action): boolean {
+  const claimed = Math.trunc(Number((action as { player?: unknown }).player ?? -1));
+  return claimed > 0 && shootingPendingWindowDecider(ctx, state) === claimed;
+}
+
+export const shootingPhase: PhaseHandler & {
+  availableActions: typeof shootingAvailableActions;
+  pendingStratagemWindowDecider: typeof shootingPendingWindowDecider;
+  allowsCrossTurnAction: typeof shootingAllowsCrossTurnAction;
+} = {
   ...windowed,
   availableActions: shootingAvailableActions,
+  pendingStratagemWindowDecider: shootingPendingWindowDecider,
+  allowsCrossTurnAction: shootingAllowsCrossTurnAction,
   process: executeAction,
   afterAction,
   afterRecordedAction,
