@@ -7,8 +7,7 @@ import type { LiveSession } from '../src/index.ts';
 import * as S from '../src/setup.ts';
 import { armyText, setupTables } from './support/tables.ts';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [k: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 function newGame(seed = 4242) {
   const T = setupTables();
