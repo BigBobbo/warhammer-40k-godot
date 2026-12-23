@@ -19,7 +19,7 @@
 // Oracles: test/damage-goldens.test.ts (40k/tools/parity/export_ai_damage_goldens.gd)
 // and test/damage-property.test.ts (tests/test_ai_combat_math_property.gd).
 
-import { f, vec, sub, add, divS, dist, truthy as vTruthy, type V } from '@w40k/engine/compat';
+import { f, vec, sub, divS, dist, truthy as vTruthy, type V } from '@w40k/engine/compat';
 import { isValidFloat, isValidInt, toFloat, toInt } from '@w40k/engine/compat';
 import { hitProbability, woundProbability, saveProbability } from '@w40k/engine/attack';
 import { getEffectInvuln, hasEffectCover, hasEffectIgnoresCover, type EffectEnv } from '@w40k/engine/effects';
@@ -72,16 +72,32 @@ export function getAliveModels(unit: Unit): Dict[] {
   return (get(unit, 'models', []) as Dict[]).filter((m) => truthy(get(m, 'alive', true)));
 }
 
-/** _get_unit_centroid: float32 mean of alive positioned models, null when none. */
+/**
+ * _get_unit_centroid: float32 mean of alive positioned models, null when none. One pass with no
+ * array or Vector2 allocated per model (speed only): the same models in the same order, the same
+ * float32 adds as add(s, getModelPosition(m)), and an own `position: undefined` (getModelPosition
+ * null) still adds Infinity.
+ */
 export function getUnitCentroid(unit: Unit): V | null {
-  const alive = (get(unit, 'models', []) as Dict[]).filter((m) => truthy(get(m, 'alive', true)) && get(m, 'position', null) !== null);
-  if (alive.length === 0) return null;
-  let s: V = { x: 0, y: 0 };
-  for (const m of alive) {
-    const p = getModelPosition(m);
-    s = p === null ? { x: f(s.x + Infinity), y: f(s.y + Infinity) } : add(s, p);
+  const models = get(unit, 'models', []) as Dict[];
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (const m of models) {
+    if (!truthy(get(m, 'alive', true))) continue;
+    const pos = get(m, 'position', null);
+    if (pos === null) continue;
+    n += 1;
+    if (pos === undefined) {
+      sx = f(sx + Infinity);
+      sy = f(sy + Infinity);
+    } else {
+      sx = f(sx + f(gdFloat(get(pos, 'x', 0))));
+      sy = f(sy + f(gdFloat(get(pos, 'y', 0))));
+    }
   }
-  return divS(s, alive.length);
+  if (n === 0) return null;
+  return divS({ x: sx, y: sy }, n);
 }
 
 /** _model_radius_toward_px: centre-to-edge distance along `direction` (circle / ellipse / box). */
@@ -115,22 +131,33 @@ export interface ClosestPair { distance_inches: number; pos_a: V | null; pos_b: 
 export function getClosestModelPairInfo(unitA: Unit, unitB: Unit): ClosestPair {
   let minDistPx = Infinity;
   let bestA: V | null = null, bestB: V | null = null;
-  const bs = (get(unitB, 'models', []) as Dict[]).filter((m) => truthy(get(m, 'alive', true)));
+  // Perf (not in Godot): unitB's per-model inputs read once (not per unitA model), and a pair whose
+  // lower bound -- centre distance minus both models' largest radius toward ANY direction (maxRadiusPx)
+  // -- is already past the running minimum by more than 0.01 px is not measured: its edge distance
+  // cannot be < minDistPx, so neither the minimum nor the recorded pair changes (strict <, first wins).
+  const bs: Array<{ pb: V; base: number; type: unknown; dims: unknown; rot: number; rmax: number }> = [];
+  for (const mb of get(unitB, 'models', []) as Dict[]) {
+    if (!truthy(get(mb, 'alive', true))) continue;
+    const pb = getModelPosition(mb);
+    if (pb === null) continue;
+    const base = gdInt(get(mb, 'base_mm', 32)), type = get(mb, 'base_type', 'circular'), dims = get(mb, 'base_dimensions', {});
+    bs.push({ pb, base, type, dims, rot: gdFloat(get(mb, 'rotation', 0.0)), rmax: maxRadiusPx(base, type, dims) });
+  }
   for (const ma of get(unitA, 'models', []) as Dict[]) {
     if (!truthy(get(ma, 'alive', true))) continue;
     const pa = getModelPosition(ma);
     if (pa === null) continue;
     const baseA = gdInt(get(ma, 'base_mm', 32)), typeA = get(ma, 'base_type', 'circular'), dimsA = get(ma, 'base_dimensions', {});
     const rotA = gdFloat(get(ma, 'rotation', 0.0));
-    for (const mb of bs) {
-      const pb = getModelPosition(mb);
-      if (pb === null) continue;
-      const baseB = gdInt(get(mb, 'base_mm', 32)), typeB = get(mb, 'base_type', 'circular'), dimsB = get(mb, 'base_dimensions', {});
-      const rotB = gdFloat(get(mb, 'rotation', 0.0));
+    const rmaxA = maxRadiusPx(baseA, typeA, dimsA);
+    for (const b of bs) {
+      const pb = b.pb;
+      const d = dist(pa, pb);
+      if (d - rmaxA - b.rmax > minDistPx + 0.01) continue;
       const direction = sub(pb, pa);
       const ra = modelRadiusTowardPx(baseA, typeA, dimsA, direction, rotA);
-      const rb = modelRadiusTowardPx(baseB, typeB, dimsB, { x: -direction.x, y: -direction.y }, rotB);
-      const edge = dist(pa, pb) - ra - rb;
+      const rb = modelRadiusTowardPx(b.base, b.type, b.dims, { x: -direction.x, y: -direction.y }, b.rot);
+      const edge = d - ra - rb;
       if (edge < minDistPx) {
         minDistPx = edge;
         bestA = pa;
@@ -140,6 +167,26 @@ export function getClosestModelPairInfo(unitA: Unit, unitB: Unit): ClosestPair {
   }
   if (minDistPx === Infinity) return { distance_inches: Infinity, pos_a: null, pos_b: null };
   return { distance_inches: Math.max(0.0, minDistPx) / PIXELS_PER_INCH, pos_a: bestA, pos_b: bestB };
+}
+
+/**
+ * An upper bound on modelRadiusTowardPx(baseMm, baseType, dims, any direction, any rotation): the
+ * circle's radius; an oval's longer semi-axis (ab / sqrt(a^2 sin^2 + b^2 cos^2) <= max(a, b) for
+ * a, b > 0); a box's half-diagonal (a ray from the centre leaves the box within it). Infinity
+ * (no pruning) when the sizes are not finite and positive.
+ */
+function maxRadiusPx(baseMm: number, baseType: unknown, dims: unknown): number {
+  const mmToPx = PIXELS_PER_INCH / 25.4;
+  if (baseType === 'oval' || baseType === 'rectangular') {
+    const lengthMm = gdFloat(get(dims, 'length', baseMm));
+    const widthMm = gdFloat(get(dims, 'width', baseMm * 0.6));
+    const hl = (lengthMm / 2.0) * mmToPx;
+    const hw = (widthMm / 2.0) * mmToPx;
+    if (!(Number.isFinite(hl) && Number.isFinite(hw) && hl > 0 && hw > 0)) return Infinity;
+    return baseType === 'oval' ? Math.max(hl, hw) : Math.hypot(hl, hw);
+  }
+  const r = (baseMm / 2.0) * mmToPx;
+  return Number.isFinite(r) ? r : Infinity;
 }
 
 /** _get_closest_model_distance_inches */

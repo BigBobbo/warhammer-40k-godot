@@ -10,7 +10,7 @@ import { pmHitsPolygonEdgesPx, pmOverlapsPolygonPx } from './polygon.ts';
 import type { GeomLog } from './polygon.ts';
 import { BARRICADE_ENGAGEMENT_RANGE_INCHES, engagementRangeInches } from './measure.ts';
 import type { Edition, Wall } from './measure.ts';
-import { add, dist, gdInt, lerp, maxf, minf, mulS, polyToPx, sub, TAU, toPx, truthy, vec, vmax, vmin } from './f32.ts';
+import { add, dist, f, gdInt, maxf, minf, mulS, polyToPx, TAU, toPx, truthy, vec } from './f32.ts';
 import type { Point, V } from './f32.ts';
 
 export interface TerrainPiece {
@@ -595,22 +595,37 @@ function sweptBaseHitsPiece(m: GeomModel, from: V, to: V, piece: PxPiece): boole
   if (pmOverlapsPiecePx(pm, piece)) return false;
   const b = shapeBounds(pm.shape);
   const margin = maxf(b[2], b[3]) * 0.5;
-  let pmin = poly[0];
-  let pmax = poly[0];
+  // The bounding-box reject and the samples on scalars, with the float32 steps of
+  // vmin / vmax / vec / sub / add / lerp (no Vector2 per vertex or per sample).
+  let pminX = poly[0].x;
+  let pminY = poly[0].y;
+  let pmaxX = poly[0].x;
+  let pmaxY = poly[0].y;
   for (const v of poly) {
-    pmin = vmin(pmin, v);
-    pmax = vmax(pmax, v);
+    pminX = pminX < v.x ? pminX : v.x;
+    pminY = pminY < v.y ? pminY : v.y;
+    pmaxX = pmaxX > v.x ? pmaxX : v.x;
+    pmaxY = pmaxY > v.y ? pmaxY : v.y;
   }
-  const mv = vec(margin, margin);
-  const smin = sub(vmin(from, to), mv);
-  const smax = add(vmax(from, to), mv);
-  if (smax.x < pmin.x || smin.x > pmax.x || smax.y < pmin.y || smin.y > pmax.y) return false;
+  const mvf = f(margin); // vec(margin, margin)
+  const sminX = f((from.x < to.x ? from.x : to.x) - mvf);
+  const sminY = f((from.y < to.y ? from.y : to.y) - mvf);
+  const smaxX = f((from.x > to.x ? from.x : to.x) + mvf);
+  const smaxY = f((from.y > to.y ? from.y : to.y) + mvf);
+  if (smaxX < pminX || sminX > pmaxX || smaxY < pminY || sminY > pmaxY) return false;
   const step = maxf(minf(b[2], b[3]) * 0.25, 8.0);
   // maxi(1, int(ceil(d / step))): an INF / NaN distance (float32 overflow) is int() ->
   // INT64_MIN -> ONE sample in Godot; Math.trunc would loop forever.
   const samples = Math.max(1, gdInt(Math.ceil(dist(from, to) / step)));
+  const dx = f(to.x - from.x);
+  const dy = f(to.y - from.y);
+  const at: V = { x: 0, y: 0 }; // one sample position, rewritten per sample (pm is this call's own)
+  pm.pos = at;
   for (let i = 1; i <= samples; i++) {
-    pm.pos = lerp(from, to, i / samples);
+    // lerp(from, to, i / samples)
+    const w = f(i / samples);
+    at.x = f(from.x + f(dx * w));
+    at.y = f(from.y + f(dy * w));
     if (pmOverlapsPiecePx(pm, piece)) return true;
   }
   return false;
