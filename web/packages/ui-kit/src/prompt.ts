@@ -403,7 +403,57 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const w = windowRequest(state);
   // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
-  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const mr = movementRerollRequest(state);
+  return [...(w ? [w] : []), ...(mr ? [mr] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+}
+
+/**
+ * CommandRerollDialog for `uid`'s roll. With `freeName` it is the FREE-ABILITY MODE (CommandRerollDialog.gd:13-55,
+ * :78-178): a free unit-ability re-roll (Waaagh! advance, SM Swift Onslaught) that costs no CP; else the paid
+ * Command Re-roll. Both answer USE / DECLINE_COMMAND_REROLL {actor_unit_id}.
+ */
+function rerollRequest(state: State, player: number, uid: string, freeName: string, dice: DiceBlockView[] | undefined): DecisionRequest {
+  if (freeName !== '') {
+    return {
+      key: `result:reroll:${uid}`,
+      dialog: 'CommandRerollDialog',
+      variant: 'dice',
+      player,
+      title: `${freeName} — Free Re-roll - Player ${player}`,
+      body: `${freeName.toUpperCase()} — FREE RE-ROLL\nUnit Ability — Free Re-roll\n${unitLabel(state, uid)}: FREE — costs no CP`,
+      options: [{ id: 'use', label: 'Re-roll (Free)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
+      decline: { id: 'decline', label: 'Keep Roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
+      dice,
+    };
+  }
+  return {
+    key: `result:reroll:${uid}`,
+    dialog: 'CommandRerollDialog',
+    variant: 'dice',
+    player,
+    title: 'Command Re-roll',
+    body: `Re-roll ${unitLabel(state, uid)}'s dice for 1 CP?`,
+    options: [{ id: 'use', label: 'Use Command Re-roll (1 CP)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
+    decline: { id: 'decline', label: 'Keep the roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
+    dice,
+  };
+}
+
+/**
+ * The advance re-roll pause from the STATE alone (a reload, a spectator joining): MovementPhase keeps it in
+ * phase_state.movement (_awaiting_reroll_decision, _reroll_pending_unit_id, _reroll_pending_data {advance_roll,
+ * free_ability}) and does not list it in its available actions, so only the BEGIN_ADVANCE result raised it.
+ * The same request requestFromResult builds from that result.
+ */
+export function movementRerollRequest(state: State): DecisionRequest | null {
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (mv._awaiting_reroll_decision !== true) return null;
+  const uid = String(mv._reroll_pending_unit_id ?? '');
+  if (uid === '') return null;
+  const pend = (isDict(mv._reroll_pending_data) ? mv._reroll_pending_data : {}) as Dict;
+  const player = Number((state.units?.[uid] as Dict | undefined)?.owner ?? state.meta?.active_player ?? 0);
+  const dice = pend.advance_roll !== undefined ? [diceBlockView(state, { context: 'advance', n: 1, rolls: [Number(pend.advance_roll)] })] : undefined;
+  return rerollRequest(state, player, uid, String(pend.free_ability ?? ''), dice);
 }
 
 /**
@@ -435,34 +485,9 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
   const unitOf = (): string => String(action.actor_unit_id ?? action.unit_id ?? (Array.isArray(result.dice) ? (result.dice[0] as Dict)?.unit_id : '') ?? '');
   if (result.awaiting_reroll === true) {
     const uid = unitOf();
-    // CommandRerollDialog's FREE-ABILITY MODE (CommandRerollDialog.gd:13-55, :78-178): a free unit-ability re-roll
-    // (Waaagh! advance, SM Swift Onslaught) — MovementPhase keeps its name in _reroll_pending_data.free_ability.
     const pend = (state.phase_state?.movement?._reroll_pending_data ?? {}) as Dict;
     const freeName = String(result.free_ability_name ?? (String(pend.unit_id ?? '') === uid ? (pend.free_ability ?? '') : ''));
-    if (freeName !== '') {
-      return {
-        key: `result:reroll:${uid}`,
-        dialog: 'CommandRerollDialog',
-        variant: 'dice',
-        player,
-        title: `${freeName} — Free Re-roll - Player ${player}`,
-        body: `${freeName.toUpperCase()} — FREE RE-ROLL\nUnit Ability — Free Re-roll\n${unitLabel(state, uid)}: FREE — costs no CP`,
-        options: [{ id: 'use', label: 'Re-roll (Free)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
-        decline: { id: 'decline', label: 'Keep Roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
-        dice,
-      };
-    }
-    return {
-      key: `result:reroll:${uid}`,
-      dialog: 'CommandRerollDialog',
-      variant: 'dice',
-      player,
-      title: 'Command Re-roll',
-      body: `Re-roll ${unitLabel(state, uid)}'s dice for 1 CP?`,
-      options: [{ id: 'use', label: 'Use Command Re-roll (1 CP)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
-      decline: { id: 'decline', label: 'Keep the roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
-      dice,
-    };
+    return rerollRequest(state, player, uid, freeName, dice);
   }
   if (result.trigger_counter_offensive === true) {
     const p = Number(result.counter_offensive_player ?? 0);

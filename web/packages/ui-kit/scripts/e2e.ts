@@ -55,10 +55,11 @@ interface Loc {
   screenshot(o: { path: string }): Promise<unknown>;
   evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
-  locator(s: string): Loc;
+  locator(s: string, o?: { hasText?: string }): Loc;
 }
 interface Page {
   goto(u: string): Promise<unknown>;
+  reload(): Promise<unknown>;
   locator(s: string, o?: { hasText?: string; has?: Loc }): Loc;
   on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
@@ -93,6 +94,7 @@ const EXPECT: { [id: string]: string | null } = {
   scoring: 'MissionDiscardDialog',
   guards: 'GuardDialog',
   formations: 'FormationsDeclarationDialog',
+  advance_reroll: 'CommandRerollDialog',
 };
 
 try {
@@ -157,6 +159,21 @@ try {
     await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
     st = await status();
     check(st.ok === 'true' && /RESOLVE_GUARDS: ok/.test(st.text), `${vp.name} guards confirmed (${st.text})`);
+
+    // advance_reroll: a reload while the Waaagh! free advance re-roll is pending (g03). The prompt is rebuilt from
+    // the state on load (movementRerollRequest), survives a second real page reload, and Re-roll (Free) is accepted.
+    await page.goto(`${url}#advance_reroll`);
+    await page.waitForFunction('window.__ukReady === true');
+    const frr = page.locator('.uk-hud-prompt [data-uk-dialog="CommandRerollDialog"]');
+    check((await frr.count()) === 1 && /^Waaagh! — Free Re-roll - Player \d$/.test((await frr.locator('h3').textContent()) ?? ''), `${vp.name} advance re-roll: the free re-roll prompt from the state on load`);
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    check((await frr.count()) === 1, `${vp.name} advance re-roll: still there after a page reload`);
+    await shot('advance-reroll-reload');
+    await frr.locator('[data-uk-action]', { hasText: 'Re-roll (Free)' }).click();
+    st = await status();
+    check(st.ok === 'true' && /USE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} advance re-roll: Re-roll (Free) accepted (${st.text})`);
+    check((await frr.count()) === 0, `${vp.name} advance re-roll: answered, the prompt closes`);
 
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);
