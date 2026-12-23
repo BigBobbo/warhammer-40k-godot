@@ -2261,6 +2261,8 @@ export class ShootingPhase {
   ritualActionOptions(id: string): Dict[] { return A11e.ritualActionOptions(this, id) as Dict[]; }
   terraformActionOptions(id: string): Dict[] { return A11e.terraformActionOptions(this, id) as Dict[]; }
   startable11eActions(id: string): Dict[] { return A11e.startable11eActions(this, id) as Dict[]; }
+  /** The staged hit / wound pause (interactive.ts stagedPauseInfo), null when not paused. */
+  stagedPauseInfo(): Dict | null { return I.stagedPauseInfo(this); }
   unitHasShootingPhaseActivity(id: string): boolean { return A11e.unitHasShootingPhaseActivity(this, id); }
 
   // ── not yet ported here (other modules of this folder) ───────────────

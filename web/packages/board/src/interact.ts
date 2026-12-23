@@ -1958,6 +1958,43 @@ export class BoardUI {
     return out.join('');
   }
 
+  /** The staged pause now (flows.shootingStagePause), null when none or when the engine query fails. */
+  #stagePause(): F.ShootingStagePause | null {
+    try {
+      return F.shootingStagePause(this.session.ctx, this.state);
+    } catch (err) {
+      console.warn('[board] staged pause query failed', err);
+      return null;
+    }
+  }
+
+  /**
+   * Godot's ShootingResolutionDock at a staged pause (ResolutionDockBase._on_stage_paused): the status line,
+   * "Roll to Wound ▶" / "Continue to Saving Throws ▶", "Fast Roll ⏩", and a Command Re-roll chip per die
+   * (a die already re-rolled shows its new face, locked). The shooter's seat answers; the other sees it.
+   */
+  #shootStageHtml(p: F.ShootingStagePause): string {
+    const s = this.session;
+    const mine = !s.seat || s.seat === p.player;
+    const ok = (a: Dict): boolean => mine && s.validate(a).valid;
+    const btn = (a: Dict, label: string, id: string, extra = ''): string => `<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}" id="${id}"${extra}${ok(a) ? '' : ' disabled'}>${esc(label)}</button>`;
+    const out: string[] = [`<div id="shoot-stage" data-stage="${p.stage}" data-player="${p.player}" data-shooter="${esc(p.shooterId)}" data-mine="${mine}" data-reroll="${p.chips.length > 0}"><b>Resolution — ${esc(this.#name(p.shooterId))}</b> <small>${esc(p.progress)}</small>`];
+    out.push(`<div id="shoot-stage-status">${esc(p.status)}</div>`);
+    if (p.chips.length) {
+      out.push(`<div id="shoot-stage-reroll"><span class="hint" id="shoot-stage-reroll-label">${esc(p.rerollLabel)}</span> `);
+      for (const c of p.chips) {
+        const cls = `die${c.pass === true ? ' pass' : c.pass === false ? ' fail' : ''}${c.rerolled ? ' rerolled' : ''}`;
+        if (c.action === null) out.push(`<button class="${cls}" data-die="${c.index}" data-rerolled="true" title="${esc(c.title)}" disabled>${c.value}↻</button>`);
+        else out.push(`<button data-ui="act" data-idx="${this.#buttons.push(c.action) - 1}" data-action-type="USE_SHOOTING_REROLL" data-die="${c.index}" class="${cls}" title="${esc(c.title)}"${ok(c.action) ? '' : ' disabled'}>${c.value}</button>`);
+      }
+      out.push('</div>');
+    }
+    out.push(`<div id="shoot-stage-buttons">${btn(p.primary.action, p.primary.label, 'shoot-stage-continue')} ${btn(p.fast.action, p.fast.label, 'shoot-stage-fast', ' title="Resolve the rest of this shot with no more pauses"')}</div>`);
+    if (!mine) out.push(`<div class="hint">Waiting for Player ${p.player} to continue.</div>`);
+    out.push('</div>');
+    return out.join('');
+  }
+
   /** The active shooter gives up shooting for an action: Perform Action (secondary mission), Start Action (11e, 16.01), Burn Objective. */
   #shootingActionsHtml(shooter: string): string {
     let b: F.ShootingActionButtons;
@@ -2022,6 +2059,8 @@ export class BoardUI {
     const prompts = this.opts.prompts !== false;
     const w = F.pendingWindow(st);
     const wo = w ? this.windowOptions() : null;
+    // SHOOTING staged hit / wound pause (non-networked sequential_staged): the resolution dock owns the shot
+    const stagePause = !w && av.phase === F.Phase.SHOOTING ? this.#stagePause() : null;
     if (w && prompts && wo) {
       out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
       if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
@@ -2112,6 +2151,7 @@ export class BoardUI {
     // the defender's saves, allocated by hand (AllocationGroupOverlay) — the seat that owes them
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
     if (manual) out.push(manual);
+    if (stagePause && prompts) out.push(this.#shootStageHtml(stagePause));
 
     // selected unit
     if (this.selected && st.units?.[this.selected]) {
@@ -2126,7 +2166,7 @@ export class BoardUI {
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
-        out.push(this.#shootingActionsHtml(this.selected));
+        if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       }
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
       if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
@@ -2180,7 +2220,7 @@ export class BoardUI {
         out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : ''}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`}</div>`);
       }
       // the unit's own actions
-      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)));
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !(stagePause && F.STAGED_PAUSE_HIDES.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
@@ -2217,7 +2257,7 @@ export class BoardUI {
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
     if (shootAll) out.push(shootAll);
-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH'));
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !(stagePause && F.STAGED_PAUSE_HIDES.has(String(a.type))));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
     // dice / results
