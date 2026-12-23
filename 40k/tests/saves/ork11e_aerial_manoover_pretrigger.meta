@@ -1,0 +1,88 @@
+{
+	"created_at": 1797993248.47315,
+	"game_state": {
+		"active_player": 2,
+		"battle_round": 2,
+		"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+		"is_multiplayer": false,
+		"phase": 9,
+		"player1_type": "HUMAN",
+		"player2_type": "HUMAN",
+		"turn": 2,
+		"turn_number": 1
+	},
+	"preview": {
+		"battle_round": 2,
+		"players": {
+			"1": {
+				"alive_models": 97,
+				"alive_units": 22,
+				"cp": 6.0,
+				"detachment": "War Horde",
+				"faction": "Orks",
+				"points": 3000.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 97,
+				"total_units": 22,
+				"unit_names": [
+					"Battlewagon",
+					"Beast Snagga Boyz",
+					"Boyz",
+					"Breaka Boyz",
+					"Dakkajet",
+					"Deffkoptas",
+					"Deff Dread",
+					"Flash Gitz",
+					"Gretchin",
+					"Gretchin",
+					"Killa Kans",
+					"Kommandos",
+					"Meganobz",
+					"Mek Gunz",
+					"Nobz",
+					"Rukkatrukk Squigbuggies",
+					"Runtherd",
+					"Stormboyz",
+					"Tankbustas",
+					"Trukk",
+					"Warbikers",
+					"Warboss"
+				],
+				"vp": 0.0
+			},
+			"2": {
+				"alive_models": 42,
+				"alive_units": 11,
+				"cp": 6.0,
+				"detachment": "Lions of the Emperor",
+				"faction": "Adeptus Custodes",
+				"points": 2000.0,
+				"primary_vp": 0.0,
+				"secondary_vp": 0.0,
+				"total_models": 42,
+				"total_units": 11,
+				"unit_names": [
+					"Allarus Custodians",
+					"Blade Champion",
+					"Blade Champion",
+					"Blade Champion",
+					"Custodian Guard",
+					"Custodian Guard",
+					"Custodian Guard",
+					"Custodian Guard",
+					"Custodian Guard",
+					"Custodian Guard",
+					"Prosecutors"
+				],
+				"vp": 0.0
+			}
+		}
+	},
+	"save_info": {
+		"description": "",
+		"save_type": "manual",
+		"tags": []
+	},
+	"version": "1.3.0"
+}
