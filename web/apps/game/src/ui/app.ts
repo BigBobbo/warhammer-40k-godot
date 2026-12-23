@@ -122,7 +122,17 @@ export class App {
     const inv = parseInvite(location.hash);
     if (inv === null) return false;
     history.replaceState(null, '', location.pathname + location.search);
-    if (this.play !== null) return true; // already in a game: ignore
+    if (this.play !== null) {
+      // the host left and this guest waits for its new code: the new invite is that code (as "Join again" > Join),
+      // whichever game it names; in a running game an invite is ignored
+      if (!this.play.awaitingNewCode()) {
+        this.log(`invite ${formatCode(inv.code)} ignored: already in a game`);
+        return true;
+      }
+      this.log(`invite ${formatCode(inv.code)} while the host is gone: joining it`);
+      this.play.close();
+      this.play = null;
+    }
     await this.joinWith(inv.code, inv.roomId, inv.token);
     return true;
   }

@@ -35,6 +35,25 @@ assumptions:
     - SWEEPING ADVANCE and ACROBATIC ESCAPE, each used and declined
     - E-1
 
+- **G-FIGHT-ORKS** (new): `40k/tools/parity/export_fight_orks_goldens.gd` → `test/fight-orks-godot-goldens.test.ts`
+  (golden exported from the clean commit 2de1eb07). 63 cases through Godot's live FightPhase, all exact:
+  - the 9 Orks fight stratagems + BREAKIN' HEADS (battle-shock in the fight phase), used / refused-without-choice / declined / not offered;
+  - windowed abilities (Rokkit Charge, Warpath, Kunnin' Infiltrator, Aerial Manoover, Burna / Boom Bomb), passive and defensive abilities, One Last Kill;
+  - detachment rules (Get Stuck In, Displays of Savagery, Mob-handed Brutality, Da Hunt is On, Try Dat Button!, 'Ard as Nails, Visions of Violence);
+  - Waaagh! at 11e (riled-up 5+ invuln), enhancements (Ferocious Show-off, Brutal But Kunnin', Proper Killy, Throat-slittas, Warphead, Headwoppa's);
+  - Epic Challenge, Counter-Offensive, Deadly Demise of Ork units.
+  - Not in the Fight phase (file:line in the report): Krump and Run (MovementPhase.gd:5159-5186), the 10e Throat Slittas
+    (ShootingPhase.gd:587-590), MOB MENTALITY / IMPENDING KRUNCH / Krushin' Impetus (other phases' windows), Drive-by Krumpin' (10e).
+- **G-FIGHT-CUS** (new): `40k/tools/parity/export_fight_custodes_goldens.gd` → `test/fight-custodes-godot-goldens.test.ts`
+  (golden exported from the clean commit 0fb7eaad). 83 cases, all exact: the 11 Custodes fight stratagems, VIGIL UNENDING /
+  IN AURAMITE CLAD / SUPERHUMAN FOCUS / GILDED CHAMPION in the fight phase, every Ka'tah stance + Master of Ka'tahs + favoured
+  stances, detachment rules, datasheet abilities, enhancements (incl. Unstoppable Destroyer, Superior Creation at the Fight
+  exit), Counter-Offensive, Epic Challenge, exit expiry.
+- Engine fixes these two oracles found: **E-4** (7b66cacb) the kill scan (Deadly Demise, kill credits, secondary reports)
+  after USE / DECLINE_WINDOW_STRATAGEM, as FightPhase.execute_action does (FightPhase.gd:377-381); **E-5** (Z1 9323921be,
+  cherry-picked as c2675106) Ork enhancement attack bonuses were never applied (OrkAbilities11e.gd:821-822). Godot gap
+  copied: **Y6-8** VIGIL UNENDING / IN AURAMITE CLAD outlive the attack in the fight phase (Z4).
+
 Evidence that covers many rows at once:
 - **R-CF**: `replay-fight-segments.test.ts`: the 4 codex-free games, all 40 FIGHT segments exact
   to the exit (chained from CHARGE, extended hash).
@@ -131,7 +150,7 @@ devastating 19, twin 26, lance 14, anti 11).
 
 | kind | count | ids | status |
 |---|---|---|---|
-| Engine | 3 | E-1, E-2, E-3 | all fixed, each with a Godot oracle (E-2 landed with the board / ui-kit fixes) |
+| Engine | 5 | E-1 … E-5 | all fixed, each with a Godot oracle (E-2 landed with the board / ui-kit fixes; E-5 is Z1's) |
 | UI → Z2 | 1 | UI-1 | the engine entry point added; Z2 told |
 | AI → AI2 | 2 | AI-1, AI-2 | AI-1 kept as GODOT DEFECT AI2-F3; AI-2 ported (AI2) |
 | Test-only | 0 | T-1, T-2 | closed by G-FIGHT |
