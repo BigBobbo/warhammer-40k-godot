@@ -1,4 +1,6 @@
 export { applyChanges, applyReverse, applyStateChanges, applyStrictOps, cloneValue } from './diff.ts';
+export { appliedView, owned, ownedFreezeEnabled } from './diff.ts';
+export { cloneForState, cloneStructured } from './structured-clone.ts';
 export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
 export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
 export type { CoreEvent, DecisionKind, EngineEvent, EngineEventType, RulesEvent } from './events.ts';
