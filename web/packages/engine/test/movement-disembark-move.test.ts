@@ -1,7 +1,6 @@
-// 18.04 tactical disembark, then the unit's move (R1's g71 / g72, exporter 2.1.0,
-// byte-identical copies of claude/w40k-r1-recordings ebd89b2f replay-extra/ g71, g72, kept in
-// test/fixtures/replay-movement/ (out of the setup-offer corpus scan of replay-extra/, which
-// flags a FORMATIONS DECLARE_RESERVES offer over the 50% limit in both: Y2's, reported).
+// 18.04 tactical disembark, then the unit's move (R1's g71 / g72, exporter 2.1.0, in
+// test/fixtures/replay-extra/; the setup-offer corpus scan there allows the FORMATIONS
+// DECLARE_RESERVES offers over the 50% limit, as Godot lists them: setup-available-actions BUDGETED).
 // MovementPhase._process_confirm_disembark ends with call_deferred(
 // "_initialize_movement_for_disembarked_unit"): Godot runs it in the idle frame after
 // CONFIRM_DISEMBARK, so the AI's next action (CONFIRM_UNIT_MOVE of the disembarked unit:
@@ -27,7 +26,7 @@ import type { State } from '../src/core/registry.ts';
 import { movementPhase } from '../src/phases/movement/index.ts';
 import { Phase } from '../src/state/schema.ts';
 
-const DIR = new URL('./fixtures/replay-movement/', import.meta.url);
+const DIR = new URL('./fixtures/replay-extra/', import.meta.url);
 const load = (f: string): ReplaySource => toReplaySource(parseGodotJson(gunzipSync(readFileSync(new URL(f, DIR))).toString('utf8')) as never, f);
 const G71 = 'g71_cvo_disruption_vs_reconnaissance_2_4071.json.gz';
 const G72 = 'g72_ovc_priority_assets_vs_priority_assets_1_4072.json.gz';
