@@ -763,6 +763,37 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const used = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), flag: s.state.units[u].flags?.cus11e_impenetrable_bastion, secured: JSON.stringify(s.state).includes('"obj_nml_2"') }; }, BU);
     check(used.last.type === 'USE_WINDOW_STRATAGEM' && /impenetrable_bastion/.test(String(used.last.stratagem_id)) && used.last.target_unit_id === BU && used.cp === cp0 - 1 && used.flag === 'obj_nml_2',
       `a tap on Custodian Guard Beta uses IMPENETRABLE BASTION (CP ${cp0} -> ${used.cp}): its objective NML 2 is secured (flag ${JSON.stringify(used.flag)})`);
+
+    // the objective choice (ui-kit now sends the card's objective secondary for faction_ac_* cards — Y5 ad243fc4 /
+    // Z3 a00e03718): the two options secure NML 2 (Guard Beta) or HOME 2 (the Shield-Captain); a tap on HOME 2 picks it
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0&detachments=1:${encodeURIComponent("Emperor's Chosen")}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      for (let i = 0; i < 12; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes('impenetrable_bastion')) return;
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const e = ui.available().actions.find((a: any) => a.type === 'END_MOVEMENT');
+        if (!e) return;
+        ui.run(e);
+      }
+    });
+    const secs = await page.locator('#window button[data-ui="use-window"][data-stratagem*="impenetrable_bastion"]').evaluateAll((els: Element[]) => els.map((e) => `${e.getAttribute('data-target')}>${e.getAttribute('data-secondary')}`));
+    check(secs.includes('U_CUSTODIAN_GUARD_B>obj_nml_2') && secs.includes('U_SHIELD_CAPTAIN_A>obj_home_2'), `IMPENETRABLE BASTION offers one option per objective (${secs.join(', ')})`);
+    check((await page.locator('#board svg circle.objective.window-target').count()) === 2, 'the two objectives are ringed as tappable');
+    const hp = await page.evaluate(() => {
+      const c = document.querySelector('#board svg circle.objective[data-objective="obj_home_2"]') as SVGCircleElement;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    });
+    await page.mouse.move(hp.x, hp.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    const home = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, flag: s.state.units.U_SHIELD_CAPTAIN_A.flags?.cus11e_impenetrable_bastion, other: s.state.units.U_CUSTODIAN_GUARD_B.flags?.cus11e_impenetrable_bastion ?? null }; });
+    check(home.last.target_unit_id === 'U_SHIELD_CAPTAIN_A' && home.last.context?.secondary_id === 'obj_home_2' && home.flag === 'obj_home_2' && home.other === null, 'a tap on HOME 2 uses it for the Shield-Captain: HOME 2 secured (not NML 2)');
   }
 
   // Phase 5: VICTORY BEFORE DEATH (Grav-Assault Force) — the unit_destroyed card for a Custodes unit killed while it held an
@@ -2171,7 +2202,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await page.locator('#window button[data-ui="use-window"]').first().click();
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
-  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+  // the card carries its enemy-unit pick (ui-kit Y5 ad243fc4, Main.gd:16420-16446): the overwatch shoots that unit, whose
+  // owner rolls the saves before the phase ends
+  const ow = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+  check(ow.stratagem_id === 'fire_overwatch_11e' && typeof ow.context?.secondary_id === 'string' && ow.context.secondary_id !== '', `FIRE OVERWATCH sent with its target (${ow.context?.secondary_id})`);
+  for (let i = 0; i < 3 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
+  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the overwatch saves rolled: the phase moved on to SHOOTING');
 
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {
