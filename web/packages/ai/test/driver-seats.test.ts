@@ -16,7 +16,7 @@ import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.
 
 const ROLL_OFFS = new Set<number>([Phase.ROLL_OFF, Phase.FIRST_TURN_ROLLOFF]);
 
-test('aiSeats: a per-seat driver acts at a roll-off when every seat of the game is AI', () => {
+test('aiSeats: a per-seat driver acts at a roll-off when every seat of the game is AI; with a human seat only the dialog step stamped with its seat', () => {
   const bundle = readBundle('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz');
   const source = fromBundle(bundle, 'cf_g01');
   const data = loadAiData();
@@ -37,8 +37,16 @@ test('aiSeats: a per-seat driver acts at a roll-off when every seat of the game 
   assert.ok(ROLL_OFFS.has(Number(state.meta?.phase)), `no roll-off reached (phase ${state.meta?.phase})`);
   const active = Number(state.meta?.active_player ?? 1);
   const own = (p: number): boolean => p === active;
-  // Own seat only, game seats unknown: the gate treats the other seat as human -> idle.
-  assert.equal(mk(cloneValue(state) as State, { isAi: own }).evaluateAndAct(), 'idle');
+  // Own seat only, game seats unknown: the gate treats the other seat as human, so the AI stays out
+  // of the roll-off (AIPlayer._ai_suppressed_for_roll_off) and only sends the step Godot's human
+  // dialog sends for it: the roll, when its seat is the active one (stamped with that seat).
+  const solo = cloneValue(state) as State;
+  const soloDriver = mk(solo, { isAi: own });
+  assert.ok(soloDriver.available().some((a) => String(a.type).startsWith('ROLL_OFF_')), 'the roll is pending');
+  assert.equal(soloDriver.evaluateAndAct(), 'acted');
+  assert.ok(!soloDriver.available().some((a) => String(a.type).startsWith('ROLL_OFF_')), 'the AI seat rolled');
+  // The human seat active: the roll is theirs -> idle.
+  assert.equal(mk(cloneValue(state) as State, { isAi: (p) => p !== active }).evaluateAndAct(), 'idle');
   // Own seat + aiSeats = every seat: the driver presses its roll-off.
   assert.notEqual(mk(cloneValue(state) as State, { isAi: own, aiSeats: () => true }).evaluateAndAct(), 'idle');
 });

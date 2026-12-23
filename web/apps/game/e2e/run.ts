@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LegacyRelay } from '../../../packages/net/test/support/legacy-relay.ts';
+import { Phase } from '@w40k/engine/state';
 
 type Page = any;
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -168,7 +169,7 @@ try {
   });
   const st0 = await aiStatus();
   check(/^AI (thinking|waiting|paused|: game over)/.test(st0.text), `vs AI: the topbar shows the AI's status (${st0.text})`);
-  check(await d.evaluate(() => (window as any).__game?.['play']?.['ai']?.worker instanceof Worker), 'vs AI: the AI seat runs in a Web Worker');
+  check(await d.evaluate(() => (window as any).__game?.['play']?.['ai']?.worker instanceof Worker), 'vs AI: the AI seat runs in a Web Worker'); // eslint-disable-line @typescript-eslint/no-explicit-any -- the page's debug global
   await d.click('#btn-ai-pause');
   let paused = false;
   for (let i = 0; i < 40 && !paused; i++) {
@@ -185,6 +186,36 @@ try {
   }
   check(resumed && (await d.locator('#btn-ai-pause').textContent()) === 'Pause AI', `vs AI: Resume AI resumes it (${(await aiStatus()).text})`);
   await shot(d, 'desktop-6-vs-ai');
+  await d.click('#btn-menu');
+
+  // vs AI, the AI seat wins the deployment roll-off (tutorial_orks, seed 1): Godot's human dialog
+  // dispatches the AI winner's "deploy second" choice; here the AI seat sends it (was a deadlock).
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'vs_ai');
+  await d.selectOption('#p1-army', 'adeptus_custodes');
+  await d.selectOption('#p2-army', 'tutorial_orks');
+  await d.fill('#seed', '1');
+  await d.click('#btn-start');
+  await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  const rollMeta = (): Promise<{ phase: number; winner: number; choice: string }> => d.evaluate(() => {
+    const st = (window as any).__game?.play?.local?.room?.state; // eslint-disable-line @typescript-eslint/no-explicit-any -- the page's debug global
+    return { phase: Number(st?.meta?.phase ?? -1), winner: Number(st?.meta?.roll_off_winner ?? 0), choice: String(st?.meta?.roll_off_choice ?? '') };
+  });
+  let rm = await rollMeta();
+  for (let i = 0; i < 150 && (rm.choice === '' || rm.phase === Phase.ROLL_OFF || rm.phase === Phase.FORMATIONS); i++) {
+    for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type="ROLL_OFF_DEPLOYMENT"]']) {
+      const b = d.locator(sel).first();
+      if (await b.count()) {
+        await b.click({ timeout: 2000 }).catch(() => undefined);
+        break;
+      }
+    }
+    await d.waitForTimeout(200);
+    rm = await rollMeta();
+  }
+  check(rm.winner === 2 && rm.choice === 'second' && rm.phase === Phase.DEPLOYMENT, `vs AI: the AI seat wins the roll-off and deploys second; deployment starts (winner P${rm.winner}, choice ${rm.choice || '-'}, phase ${rm.phase})`);
+  await shot(d, 'desktop-6b-vs-ai-rolloff');
   await d.click('#btn-menu');
 
   // ── online: desktop hosts, a phone joins ───────────────────────────────
