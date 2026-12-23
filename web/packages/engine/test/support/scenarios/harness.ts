@@ -55,7 +55,7 @@ import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/p
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
-import { initializeMission } from '../../../src/missions/init.ts';
+import { initializeMission, smmInitializeForGame } from '../../../src/missions/init.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
@@ -798,6 +798,7 @@ export class ScenarioRun {
    * the controller's own active_shooter_id (read as the phase's), networked play.
    */
   private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
+    this.dockTrack(events);
     if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
     const player = Number(this.state.meta.active_player);
     if (this.ctx.seats.isAi(player)) return;
@@ -824,6 +825,91 @@ export class ScenarioRun {
       return;
     }
     if (events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.SHOOTING)) this.shootingAutoSelect(depth);
+  }
+
+  /**
+   * ShootingController.resolution_dock (ShootingResolutionDock.gd / ResolutionDockBase.gd), driven by the phase's
+   * signals as the controller relays them (human seat, single player): weapon_order_required -> activate ("queued");
+   * shooting_stage_paused that the pause policy stops at -> "staged_hits" / "staged_wounds"; saves_required ->
+   * on_saves_pending ("awaiting_saves"); next_weapon_confirmation_required -> on_next_weapon ("between" /
+   * "complete_ready"); shooting_resolved or leaving the phase -> deactivate ("idle").
+   */
+  private dock: { state: string; shooter: string; assignments: Dict[] } = { state: 'idle', shooter: '', assignments: [] };
+
+  private dockTrack(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>): void {
+    if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) {
+      this.dock = { state: 'idle', shooter: '', assignments: [] };
+      return;
+    }
+    const human = !this.ctx.seats.isAi(Number(this.state.meta.active_player));
+    for (const e of events) {
+      if (e.type !== 'phase_signal') continue;
+      const d = (e.data ?? {}) as Dict;
+      switch (e.name) {
+        case 'weapon_order_required':
+          if (human) this.dock = { state: 'queued', shooter: String(((this.state.phase_state ?? {}) as Dict).shooting?.active_shooter_id ?? ''), assignments: structuredClone((d.assignments ?? []) as Dict[]) };
+          break;
+        case 'shooting_stage_paused': {
+          if (this.dock.state === 'idle') break;
+          const stage = String(d.stage ?? '');
+          if (stage !== 'hits' && stage !== 'wounds') { this.dock.state = `unmodelled:${stage}`; break; }
+          if (this.pauseShouldStop(d)) this.dock.state = stage === 'hits' ? 'staged_hits' : 'staged_wounds';
+          break;
+        }
+        case 'saves_required':
+          if (this.dock.state !== 'idle') this.dock.state = 'awaiting_saves';
+          break;
+        case 'next_weapon_confirmation_required':
+          if (human && this.dock.state !== 'idle') this.dock.state = ((d.remaining_weapons ?? []) as unknown[]).length === 0 ? 'complete_ready' : 'between';
+          break;
+        case 'shooting_resolved':
+          this.dock = { state: 'idle', shooter: '', assignments: [] };
+          break;
+      }
+    }
+  }
+
+  /** ResolutionDockBase._on_primary_pressed (+ ShootingResolutionDock._primary_pressed_other), routed as Main routes the dock's actions. */
+  private dockPress(): void {
+    const st = this.dock.state;
+    if (st.startsWith('unmodelled:')) throw new UnsupportedScript(`ShootingResolutionDock in a state the harness does not model (${st})`);
+    const action: Dict | null =
+      st === 'staged_hits' ? { type: 'CONTINUE_TO_WOUNDS' }
+      : st === 'staged_wounds' ? { type: 'CONTINUE_TO_SAVES' }
+      : st === 'queued' ? { type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(this.dock.assignments), fast_roll: false } }
+      : st === 'between' ? { type: 'CONTINUE_SEQUENCE' }
+      : st === 'complete_ready' ? { type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: this.dock.shooter }
+      : null; // idle / awaiting_saves: _primary_pressed_other does nothing
+    if (action !== null) this.controllerDispatch(action, 0, true);
+  }
+
+  private dockStep(s: ScenarioStep): StepOutcome {
+    const st = this.dock.state;
+    switch (s.op) {
+      case 'press': {
+        if (s.unless_dialog && (hasPendingStratagemWindow(this.state) || ((this.state.phase_state ?? {}) as Dict).shooting?.awaiting_reactive_stratagem === true)) return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+        if (s.guarded && st === 'idle') return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+        if (Number(this.state.meta.phase) !== Phase.SHOOTING) return { status: 'fail', error: 'main.get_node("ShootingController") is null outside the Shooting phase' };
+        this.dockPress();
+        return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+      }
+      case 'click_through': {
+        // ResolutionDockBase.debug_click_through(max): press while enabled, up to the terminal state.
+        for (let i = 0; i < Number(s.max ?? 12) && this.dock.state !== 'idle' && this.dock.state !== 'complete_ready' && this.dock.state !== 'awaiting_saves'; i++) this.dockPress();
+        return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+      }
+      case 'read': {
+        if (Number(this.state.meta.phase) !== Phase.SHOOTING) return { status: 'fail', error: 'main.get_node("ShootingController") is null outside the Shooting phase' };
+        if (st.startsWith('unmodelled:')) throw new UnsupportedScript(`ShootingResolutionDock in a state the harness does not model (${st})`);
+        if (s.read === 'active') return this.mappedOutcome(s, { status: 'pass' }, st !== 'idle');
+        if (s.read === 'state') return this.mappedOutcome(s, { status: 'pass' }, st);
+        if (s.read === 'staged') return this.mappedOutcome(s, { status: 'pass' }, st === 'staged_hits' || st === 'staged_wounds');
+        const text: { [k: string]: string } = { queued: 'Roll to Hit ▶', staged_hits: 'Roll to Wound ▶', staged_wounds: 'Continue to Saving Throws ▶', between: 'Next Weapon ▶', complete_ready: 'Complete Shooting' };
+        if (!(st in text)) throw new UnsupportedScript(`ShootingResolutionDock primary_button.text in state ${st}`);
+        return this.mappedOutcome(s, { status: 'pass' }, text[st]);
+      }
+    }
+    throw new Error(`dockStep: ${String(s.op)}`);
   }
 
   /** ResolutionDockBase._pause_should_stop (no fast-finish in a scenario). */
@@ -1265,10 +1351,23 @@ export class ScenarioRun {
         throw new UnsupportedScript(`MissionManager.${n}()`);
       },
     };
+    // SecondaryMissionManager.initialize_for_game() (SMM.gd:89-99; Y1, src/missions/init.ts smmInitializeForGame): the
+    // per-game reset alone, no fixed set-up, the deck RNG untouched.
+    const secondaryMissionManager: HostObject = {
+      __host: 'SecondaryMissionManager',
+      getMember: (n) => { throw new UnsupportedScript(`SecondaryMissionManager.${n}`); },
+      callMethod: (n) => {
+        if (n === 'initialize_for_game') {
+          smmInitializeForGame(run.ctx, run.state);
+          return null;
+        }
+        throw new UnsupportedScript(`SecondaryMissionManager.${n}()`);
+      },
+    };
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager };
   }
 
   /** Run one step. */
@@ -1322,6 +1421,8 @@ export class ScenarioRun {
         }
         case 'click_unit_board':
           return this.clickUnit(s);
+        case 'shooting_dock':
+          return this.dockStep(s);
         case 'battle_shock_roll_call':
           return this.battleShockRollCall();
         case 'command_controller_refresh':

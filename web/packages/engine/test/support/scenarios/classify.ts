@@ -33,6 +33,7 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
   MissionManager: new Set(['initialize_mission']),
+  SecondaryMissionManager: new Set(['initialize_for_game']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
@@ -128,6 +129,26 @@ const REDRAW_ONLY = new Set([
  * `ok`: press the confirm's OK (guarded: only while visible); `read`: the dialog's visibility.
  */
 const HELPER_PREAMBLE = /^var main = tree\.current_scene\nvar H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\n/;
+/**
+ * ShootingController.resolution_dock (ShootingResolutionDock / ResolutionDockBase), as the scenarios press and read it
+ * (Y2; harness.ts dockStep). `press`: _on_primary_pressed; `guarded`: only while is_active(); `unless_dialog`: a visible
+ * StratagemDialog answers first (the script returns before pressing).
+ */
+const SC = 'var sc = tree.current_scene.get_node_or_null("ShootingController")\nif sc and sc.resolution_dock and sc.resolution_dock.is_active():\n\tsc.resolution_dock.primary_button.emit_signal("pressed")\nreturn true';
+const DOCK_SCRIPTS: { readonly [src: string]: { [k: string]: unknown } } = {
+  [SC]: { op: 'press', guarded: true, returns: true },
+  ['var d = tree.root.get_node_or_null("StratagemDialog")\nif d and d.visible:\n\treturn true\n' + SC]: { op: 'press', guarded: true, unless_dialog: true, returns: true },
+  'main.get_node("ShootingController").resolution_dock.primary_button.emit_signal("pressed")': { op: 'press' },
+  'main.get_node("ShootingController").resolution_dock.primary_button.emit_signal("pressed")\nreturn true': { op: 'press', returns: true },
+  'main.get_node("ShootingController").resolution_dock.is_active()': { op: 'read', read: 'active' },
+  'return main.get_node("ShootingController").resolution_dock.is_active()': { op: 'read', read: 'active' },
+  'main.get_node("ShootingController").resolution_dock.state': { op: 'read', read: 'state' },
+  'main.get_node("ShootingController").resolution_dock.state in ["staged_hits", "staged_wounds"]': { op: 'read', read: 'staged' },
+  'main.get_node("ShootingController").resolution_dock.primary_button.text': { op: 'read', read: 'primary_text' },
+  'return main.get_node("ShootingController").resolution_dock.primary_button.text': { op: 'read', read: 'primary_text' },
+  'main.get_node("ShootingController").resolution_dock.debug_click_through(14)\nreturn true': { op: 'click_through', max: 14, returns: true },
+};
+
 const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: string]: unknown } } } = {
   'var d = tree.current_scene._phase_end_confirm\nif d != null and d.visible:\n\td.get_ok_button().pressed.emit()\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
   'var d = tree.current_scene.get_node_or_null("PhaseEndConfirmDialog")\nif d and d.visible:\n\td.get_ok_button().emit_signal("pressed")\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
@@ -173,6 +194,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (sp) return { what: 'AIPlayer speed preset', map: 'ai_speed_preset', args: { preset: Number(sp[1]) } };
   // Hides every popup Window (setup privilege before a screenshot): no game effect.
   if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
+  const dk = DOCK_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];
+  if (dk) return { what: `ShootingResolutionDock ${String(dk.op)}`, map: 'shooting_dock', args: dk };
   const pe = PHASE_END_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];
   if (pe) return { what: `phase-end prompt (${pe.map})`, map: pe.map, args: pe.args };
   // CommandController._refresh_ui (a panel rebuild): Main creates the controller only for the Command phase.
