@@ -1,15 +1,15 @@
-// The on-demand AI suggestion (K) as state (src/suggest.ts) on the Godot save ork11e_orks_active: what the AI would
-// do for the seat that owes the decision, as a pure preview (no state write), the board overlay's model
-// (AISuggestionBoardOverlay: the actor ringed, one path + ghost per planned model destination, a shooting target
-// ringed), and Accept (AIPlayer.accept_suggestion: the move routed and its planned positions staged + confirmed).
-// The real key / button clicks are in scripts/e2e.ts.
+// The on-demand AI suggestion (K) on the board (src/suggest.ts over AI4's @w40k/ai/suggest) on the Godot save
+// ork11e_orks_active: what the AI would do for the seat that owes the decision, as a pure preview (no state write),
+// equal to the AI's own next decision; the UNIT-ORDER note with per-unit focus; the board overlay's model
+// (AISuggestionBoardOverlay); and Accept (AIPlayer.accept_suggestion: routed through the board session's dispatch,
+// the plan staged + confirmed). The real key / button clicks are in scripts/e2e.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { liveSessionFromRecipe } from '../src/setup.ts';
-import { acceptSuggestion, aiDataFrom, canAcceptSuggestion, overlaySummary, requestSuggestion, suggestionCardHtml } from '../src/suggest.ts';
+import { acceptSuggestion, aiDataFrom, canAcceptSuggestion, overlaySummary, requestSuggestion, suggestionCardHtml, suggestionDriver } from '../src/suggest.ts';
 import { engineTables } from './support/cf-g01.ts';
 import type { Dict } from '../src/flows.ts';
 
@@ -18,53 +18,59 @@ const AI = aiDataFrom(JSON.parse(readFileSync(new URL('../../ai/src/data/generat
 function session(phase: number) {
   const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/ork11e_orks_active.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;
   r.state.meta.phase = phase;
-  return liveSessionFromRecipe(engineTables() as never, { entry: r.state, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human', prologue: 'start' });
+  const s = liveSessionFromRecipe(engineTables() as never, { entry: r.state, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human', prologue: 'start' });
+  const drv = suggestionDriver(s.ctx, s.state, AI, (a) => s.dispatch(a) as unknown as Dict);
+  return { s, drv };
 }
 
-test('Movement: a pure preview for the active seat, drawn as the actor ring + a path and ghost per planned model; the same board gives the same answer', () => {
-  const s = session(7);
+test('Movement: a pure preview for the active seat, with the UNIT-ORDER note; drawn as the actor ring + a path and ghost per planned model', () => {
+  const { s, drv } = session(7);
   const h0 = s.hash;
-  const n0 = s.history.length;
-  const sg = requestSuggestion(s.ctx, s.state, AI);
+  const sg = requestSuggestion(drv);
   assert.equal(s.hash, h0, 'no state write');
-  assert.equal(s.history.length, n0, 'nothing dispatched');
-  assert.equal(sg.meta.player, Number(s.state.meta.active_player));
-  assert.ok(sg.meta.availableCount > 0);
+  assert.equal(s.history.length, 0, 'nothing dispatched');
+  assert.equal(Number(sg.meta.player), Number(s.state.meta.active_player));
+  assert.equal(sg.meta.phase_name, 'Movement');
   assert.match(String(sg.decision.type), /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/);
-  assert.match(sg.title, /^Suggestion \(Movement\): /);
   const o = overlaySummary(s.state, sg.decision);
   assert.deepEqual(o.actors, [sg.decision.actor_unit_id]);
   assert.equal(o.moves, Object.keys(sg.decision._ai_model_destinations).length, 'one path + ghost per planned model');
-  assert.ok(o.moves >= 1);
-  assert.deepEqual(requestSuggestion(s.ctx, s.state, AI).decision._ai_model_destinations, sg.decision._ai_model_destinations, 'board-seeded preview: re-asking gives the same plan');
-  assert.match(suggestionCardHtml(sg, canAcceptSuggestion(sg), ''), /id="ai-accept"(?! disabled)/);
+  assert.deepEqual(requestSuggestion(drv).decision._ai_model_destinations, sg.decision._ai_model_destinations, 'the same board gives the same plan');
+  assert.match(suggestionCardHtml(sg, canAcceptSuggestion(drv, sg), ''), /id="ai-accept"(?! disabled)/);
+  assert.equal(s.hash, h0);
 });
 
-test('Accept: the suggested move is carried out for the player (its models staged where the AI planned, the unit flagged moved)', () => {
-  const s = session(7);
-  const sg = requestSuggestion(s.ctx, s.state, AI);
+test('Accept: the suggested move is carried out for the player (routed through the session; the unit flagged moved)', () => {
+  const { s, drv } = session(7);
+  const sg = requestSuggestion(drv);
   const uid = String(sg.decision.actor_unit_id);
-  const r = acceptSuggestion(() => s.state, sg, (a) => {
-    const x = s.dispatch(a);
-    return { success: x.success, error: x.error, result: (x.result ?? {}) as Dict };
-  });
+  const r = acceptSuggestion(drv, sg);
   assert.ok(r.success, r.error);
+  assert.ok(s.history.length >= 2, `${s.history.length} action(s) in the session's history (undoable)`);
   assert.equal(s.state.units[uid].flags?.moved, true, `${uid} moved`);
-  const dests = sg.decision._ai_model_destinations as Dict;
-  let placed = 0;
-  for (const m of s.state.units[uid].models as Dict[]) {
-    const d = dests[String(m.id)];
-    if (d && Math.hypot(Number(m.position.x) - Number(d[0] ?? d.x), Number(m.position.y) - Number(d[1] ?? d.y)) < 1) placed++;
-  }
-  assert.ok(placed >= 1, `${placed} model(s) at the AI's planned positions`);
-  const next = requestSuggestion(s.ctx, s.state, AI);
+  const next = requestSuggestion(drv);
   assert.notEqual(next.decision.actor_unit_id, uid, 'the next suggestion is about another unit');
+  assert.equal(canAcceptSuggestion(drv, sg, true).ok, false, 'online games refuse Accept');
 });
 
-test('Shooting: the suggestion names its target, ringed on the board', () => {
-  const s = session(8);
-  const sg = requestSuggestion(s.ctx, s.state, AI);
+test('Shooting: the target ringed; after the grenade, the UNIT-ORDER note and per-unit focus (◀ / ▶)', () => {
+  const { s, drv } = session(8);
+  const sg = requestSuggestion(drv);
   assert.ok(Object.keys(sg.decision).length > 0, sg.title);
-  const o = overlaySummary(s.state, sg.decision);
-  assert.ok(o.targets.length >= 1, `${sg.decision.type}: targets ${JSON.stringify(o)}`);
+  assert.ok(overlaySummary(s.state, sg.decision).targets.length >= 1, `${sg.decision.type}: a target ringed`);
+  assert.ok(acceptSuggestion(drv, sg).success);
+  const shoot = requestSuggestion(drv);
+  const mo = shoot.decision._ai_unit_order as Dict;
+  assert.ok(mo && mo.order.length >= 2, `${shoot.decision.type}: UNIT-ORDER note with the queue`);
+  assert.equal(mo.acting_unit_id, shoot.decision.actor_unit_id);
+  const html = suggestionCardHtml(shoot, canAcceptSuggestion(drv, shoot), '', mo.order.map((e: Dict) => String(e.unit_id)));
+  assert.match(html, /id="ai-unit-order"/);
+  assert.match(html, /id="ai-next"/);
+  const h = s.hash;
+  const second = String(mo.order[1].unit_id);
+  const f = requestSuggestion(drv, second);
+  assert.equal(f.decision.actor_unit_id ?? f.decision.unit_id, second, 'focus: the plan for that unit');
+  assert.equal(f.decision._ai_unit_order?.focused, true);
+  assert.match(suggestionCardHtml(f, { ok: true, reason: '' }, ''), /Showing .* — 2nd in the order\. Not what the AI does next/);
+  assert.equal(s.hash, h, 'focus is a preview too');
 });

@@ -1,177 +1,88 @@
-// The on-demand AI suggestion (Godot K / "Suggest (K)"): AIPlayer.request_suggestion +
-// AIDecisionMaker.suggest_action over @w40k/ai, and the board half of the card,
-// AISuggestionBoardOverlay (cyan SUGGESTED rings, red TARGET rings linked to the actor, a dashed
-// path + ghost base per planned model destination, the GOAL the move heads for).
-//
-// Pure preview: the AI decides over its own fresh memory (suggest_action snapshots and restores
-// the planning caches; a fresh memory leaves no live cache to disturb) with the preview RNG
-// (withSuggestRng: the board-seeded generator), and nothing is dispatched. acceptSuggestion is
-// AIPlayer.accept_suggestion / _run_accepted_suggestion: the decision routed for the human seat
-// that owes it, then the AI's own movement staging (stageAndConfirm).
-//
-// Not ported from Godot here (AIDecisionMaker, not in @w40k/ai yet): suggest_pending_window (a
-// pending stratagem window's suggestion: reported as unavailable), _suggest_in_progress_move,
-// the per-unit focus and the UNIT-ORDER note.
+// The on-demand AI suggestion (Godot K / "Suggest (K)") on the board: AI4's port of
+// AIPlayer.request_suggestion / accept_suggestion (@w40k/ai/suggest: suggest_action with the planning
+// caches saved and restored, suggest_pending_window, _suggest_in_progress_move, the UNIT-ORDER note,
+// the rule-based record), run over an AiDriver whose dispatch is the board session's, and the board
+// half of the card, AISuggestionBoardOverlay (cyan SUGGESTED rings, red TARGET rings linked to the
+// actor, a dashed path + ghost base per planned model destination, the GOAL the move heads for).
+// Pure preview: the suggestion dispatches nothing; Accept carries it out through the AI's own
+// execution path (route the action, stage + confirm the plan; a paused Advance stages once the move
+// begins, on the driver's unit_move_begun listener: observeHumanAction).
 import type { EngineContext } from '@w40k/engine/core';
-import { aiDataFrom, configLayers, createAiContext, createAiMemory, decide, enginePorts, loadConfigOverrides, registerAll, withSuggestRng } from '@w40k/ai';
-import type { AiContext, AiData } from '@w40k/ai';
-import { availableActions } from '@w40k/ai/driver/available';
+import { aiDataFrom, aiRng, configLayers, createAiMemory, loadConfigOverrides } from '@w40k/ai';
+import type { AiData } from '@w40k/ai';
+import { AiDriver } from '@w40k/ai/driver/loop';
+import { acceptDriverFor, acceptSuggestion as aiAccept, canAcceptSuggestion as aiCanAccept, requestDriverSuggestion } from '@w40k/ai/suggest';
 import type { Dict } from './flows.ts';
-import { pendingWindow } from './flows.ts';
 import { baseShape, esc } from './svg.ts';
 import { baseView } from './view.ts';
 
 export { aiDataFrom };
 export type { AiData };
 
-const PHASE_NAMES: { [p: number]: string } = { 1: 'Deployment', 4: 'Scout', 6: 'Command', 7: 'Movement', 8: 'Shooting', 9: 'Charge', 10: 'Fight', 11: 'Scoring' };
-
-export interface SuggestionMeta {
-  player: number;
-  phaseName: string;
-  round: number;
-  availableCount: number;
-  availableTypes: string[];
-  window?: boolean;
-  emptyReason?: string;
-}
-
 export interface Suggestion {
   /** The AI's decision dict (with its _ai_* reasoning fields), {} when none. */
   decision: Dict;
-  meta: SuggestionMeta;
-  /** "Suggestion (<phase>): <description>" — the thinking card's title (AIPlayer._log_ai_thinking_block). */
+  /** AIPlayer.last_suggestion_meta: player, phase_name, round, available_count, available_types, focus_unit_id, window?, empty_reason? */
+  meta: Dict;
+  /** "Suggestion (<phase>): <description>" — the thinking card's title (AIPlayer._log_ai_thinking_block), or the empty reason. */
   title: string;
 }
 
-function aiContext(ctx: EngineContext, state: Dict, data: AiData): AiContext {
+/** What the suggestion driver dispatches through: the board session's dispatch. */
+export type SessionDispatch = (action: Dict) => Dict;
+
+/**
+ * The AI driver a board session's suggestions run on: the session's engine context and live state (both
+ * read, never written by a suggestion), a fresh AI memory with the config layers, nobody an AI seat (the
+ * board's seats are human; Accept refuses an AI seat's decision), the in-action decider left alone.
+ */
+export function suggestionDriver(ctx: EngineContext, state: Dict, data: AiData, dispatch: SessionDispatch): AiDriver {
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
-  registerAll();
+  // the live AI generator as Godot's randomize() leaves it (unseeded): a preview then seeds from the board (withSuggestRng)
+  aiRng(mem, () => BigInt(Date.now()));
   const t = ctx.data as Dict;
-  return createAiContext({ mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, engine: ctx, state: state as never, loadout: t.loadout, ports: { ...enginePorts(ctx, state as never, t.loadout) } } as never);
+  return new AiDriver({ engine: ctx, state: state as never, mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, loadout: t.loadout, isAi: () => false, installDecider: false, dispatch: (a) => dispatch(a as Dict) as never });
 }
 
-/** AIPlayer._get_fight_phase_selecting_player (driver/gates fightSelectingPlayer without the 12.08 sequencer peek). */
-function fightSelector(state: Dict): number {
-  const fp = state.phase_state?.fight;
-  if (Number(state.meta?.phase) !== 10 || !fp) return -1;
-  if (Number(fp.consolidation_step_11e ?? 0) === 1 && Number(fp.consolidating_player_11e ?? 0) > 0) return Number(fp.consolidating_player_11e);
-  if (Number(fp.pile_in_step_11e ?? 0) === 1 && Number(fp.piling_in_player_11e ?? 0) > 0) return Number(fp.piling_in_player_11e);
-  if (fp.current_selecting_player !== undefined) return Number(fp.current_selecting_player);
-  return -1;
-}
-
-/** request_suggestion's charge-phase defender windows (Fire Overwatch, Heroic Intervention): their owner. */
-function chargeWindowOwner(state: Dict): number {
-  const cp = Number(state.meta?.phase) === 9 ? state.phase_state?.charge : null;
-  if (!cp) return 0;
-  if (cp.awaiting_fire_overwatch === true) return Number(cp.fire_overwatch_player ?? 0);
-  if (cp.awaiting_heroic_intervention === true) return Number(cp.heroic_intervention_player ?? 0);
-  const hi = cp.heroic_intervention_pending_charge;
-  if (String(cp.heroic_intervention_unit_id ?? '') !== '' && hi && typeof hi === 'object' && Object.keys(hi).length > 0) return Number(cp.heroic_intervention_player ?? 0);
-  return 0;
-}
-
-/** AIPlayer.request_suggestion: what the AI would do for whoever owes the decision now (no dispatch, no state write). */
-export function requestSuggestion(ctx: EngineContext, state: Dict, data: AiData): Suggestion {
-  const phase = Number(state.meta?.phase ?? -1);
-  let player = Number(state.meta?.active_player ?? 1);
-  const sel = fightSelector(state);
-  if (sel > 0) player = sel;
-  const w = pendingWindow(state);
-  const windowOwner = w ? w.player : 0;
-  const chargeOwner = windowOwner > 0 ? 0 : chargeWindowOwner(state);
-  if (windowOwner > 0) player = windowOwner;
-  else if (chargeOwner > 0) player = chargeOwner;
-  const meta: SuggestionMeta = { player, phaseName: PHASE_NAMES[phase] ?? 'Unknown', round: Number(state.meta?.battle_round ?? 0), availableCount: 0, availableTypes: [] };
-  const none = (reason: string): Suggestion => ({ decision: {}, meta: { ...meta, emptyReason: reason }, title: reason });
-  if (windowOwner > 0) {
-    meta.window = true;
-    meta.availableCount = -1;
-    // AIDecisionMaker.suggest_pending_window is not ported to @w40k/ai
-    return none('Suggestion unavailable — the AI cannot advise on a stratagem window here yet.');
-  }
-  let available: Dict[];
+/** AIPlayer.request_suggestion(focus_unit_id) over the driver. */
+export function requestSuggestion(drv: AiDriver, focus = ''): Suggestion {
+  let r: { decision: Dict; meta: Dict };
   try {
-    available = availableActions(ctx, state as never);
+    r = requestDriverSuggestion(drv, focus) as { decision: Dict; meta: Dict };
   } catch (e) {
-    return none(`Suggestion unavailable — ${String((e as Error).message ?? e)}`);
+    const reason = `Suggestion unavailable — ${String((e as Error).message ?? e)}`;
+    return { decision: {}, meta: { empty_reason: reason }, title: reason };
   }
-  meta.availableCount = available.length;
-  meta.availableTypes = [...new Set(available.map((a) => String(a.type ?? '')))];
-  if (available.length === 0) return none('No actions available to suggest right now.');
-  const c = aiContext(ctx, state, data);
-  let decision: Dict;
-  try {
-    decision = withSuggestRng(c.mem, phase, player, () => JSON.stringify(state.units ?? {}), () => decide(c, phase, state as never, available, player), () => 0n) as Dict;
-  } catch (e) {
-    return none(`The AI could not find a recommended action here (${String((e as Error).message ?? e)}).`);
-  }
-  if (!decision || Object.keys(decision).length === 0) return none('The AI could not find a recommended action here.');
-  const description = String(decision._ai_description ?? decision.type ?? 'unknown');
-  return { decision, meta, title: `Suggestion (${meta.phaseName}): ${description}` };
+  const empty = !r.decision || Object.keys(r.decision).length === 0;
+  const title = empty ? String(r.meta.empty_reason ?? 'No suggestion') : `Suggestion (${String(r.meta.phase_name ?? '')}): ${String(r.decision._ai_description ?? r.decision.type ?? 'unknown')}`;
+  return { decision: empty ? {} : r.decision, meta: r.meta ?? {}, title };
 }
 
-/** AIPlayer.can_accept_suggestion (the board has no AI seat: any decision a seat owes may be accepted). */
-export function canAcceptSuggestion(s: Suggestion, isAi: (p: number) => boolean = () => false): { ok: boolean; reason: string } {
-  if (Object.keys(s.decision).length === 0) return { ok: false, reason: 'There is no suggestion to accept.' };
-  const p = s.decision._ai_player_override !== undefined ? Number(s.decision._ai_player_override) : s.meta.player;
-  if (p <= 0) return { ok: false, reason: 'Nobody owes this decision.' };
-  if (isAi(p)) return { ok: false, reason: 'This decision belongs to the AI — it will make it itself.' };
-  if (String(s.decision.type ?? '') === '') return { ok: false, reason: 'The suggestion has no action.' };
-  return { ok: true, reason: '' };
+/** AIPlayer.can_accept_suggestion. */
+export function canAcceptSuggestion(drv: AiDriver, s: Suggestion, networked = false): { ok: boolean; reason: string } {
+  const g = aiCanAccept(acceptDriverFor(drv, { isAi: () => false, networked }), s.decision, s.meta);
+  return { ok: g.ok, reason: g.reason };
 }
 
-/** What acceptSuggestion dispatches through: the board session's dispatch. */
-export type Submit = (action: Dict) => { success: boolean; error?: string; result?: Dict };
+/** AIPlayer.accept_suggestion: {success, error?, deferred?, description}. */
+export function acceptSuggestion(drv: AiDriver, s: Suggestion, networked = false): { success: boolean; error?: string; deferred?: boolean; description: string } {
+  const r = aiAccept(acceptDriverFor(drv, { isAi: () => false, networked }), s.decision, s.meta) as Dict;
+  return { success: r.success === true, error: r.error === undefined ? undefined : String(r.error), deferred: r.deferred === true, description: String(r.description ?? s.decision._ai_description ?? s.decision.type ?? '') };
+}
 
-/**
- * AIPlayer.accept_suggestion -> _run_accepted_suggestion: route the decision for its player, then
- * (a move) stage + confirm the planned positions model by model as the AI does on its own turn.
- */
-export function acceptSuggestion(state: () => Dict, s: Suggestion, submit: Submit): { success: boolean; error?: string; description: string } {
-  const gate = canAcceptSuggestion(s);
-  const description = String(s.decision._ai_description ?? s.decision.type ?? '');
-  if (!gate.ok) return { success: false, error: gate.reason, description };
-  const action: Dict = structuredClone(s.decision);
-  action.player = s.decision._ai_player_override !== undefined ? Number(s.decision._ai_player_override) : s.meta.player;
-  action._ai_accept_suggestion = true;
-  delete action._ai_thinking_steps;
-  delete action._ai_decision_records;
-  delete action._ai_thinking_context;
-  const r = submit(action);
-  if (!r.success) return { success: false, error: r.error ?? 'refused', description };
-  const t = String(action.type ?? '');
-  const dests = action._ai_model_destinations;
-  if (['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(t) && dests && typeof dests === 'object') {
-    // a paused begin (Command Re-roll / an opponent's window): Godot stages once the move exists; here the player moves by hand
-    if (r.result?.awaiting_reroll || r.result?.stratagem_window_opened !== undefined) return { success: true, description };
-    const out = stageAndConfirm(Number(action.player), String(action.actor_unit_id ?? ''), dests, action._ai_model_waypoints ?? {}, submit);
-    if (out !== 'success') return { success: false, error: `The AI's planned positions could not be placed — move ${String(state().units?.[String(action.actor_unit_id)]?.meta?.name ?? action.actor_unit_id)} by hand.`, description };
-  }
-  return { success: true, description };
+/** A paused accepted Advance (AIPlayer._pending_advance_moves) waits for its move to begin. */
+export function hasDeferredMove(drv: AiDriver): boolean {
+  return drv.mem.driver.pendingAdvanceMoves.size > 0;
 }
 
 /**
- * AIPlayer._try_stage_and_confirm (driver/movement tryStageAndConfirm): each planned model staged (its TWO-LEG
- * waypoint first), then CONFIRM_UNIT_MOVE; nothing staged or a refused confirm resets the move. The AI's
- * re-plan for a rolled Advance cap (_execute_ai_movement's scaling) is not applied: a model beyond the
- * cap fails its stage and the rest confirm.
+ * The player's own action (e.g. the Command Re-roll answer) heard by the driver: its unit_move_begun
+ * listener stages the deferred plan (AIPlayer._on_unit_move_begun), run now (call_deferred).
  */
-function stageAndConfirm(player: number, unitId: string, dests: Dict, waypoints: Dict, submit: Submit): string {
-  let staged = 0;
-  for (const mid of Object.keys(dests)) {
-    if (waypoints && Object.prototype.hasOwnProperty.call(waypoints, mid)) submit({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, player, payload: { model_id: mid, dest: waypoints[mid], rotation: 0.0 } });
-    if (submit({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, player, payload: { model_id: mid, dest: dests[mid], rotation: 0.0 } }).success) staged += 1;
-  }
-  if (staged === 0) {
-    submit({ type: 'RESET_UNIT_MOVE', actor_unit_id: unitId, player });
-    return 'staging_failed';
-  }
-  if (submit({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId, player }).success) return 'success';
-  submit({ type: 'RESET_UNIT_MOVE', actor_unit_id: unitId, player });
-  return 'confirm_failed';
+export function observeHumanAction(drv: AiDriver, result: Dict): void {
+  drv.observe(result as never);
+  drv.drainDeferred();
 }
 
 // ------------------------------------------------------------------ board overlay
@@ -325,15 +236,73 @@ export function suggestionOverlaySvg(state: Dict, d: Dict): string {
   return out.join('');
 }
 
-/** The card's text (the breakdown panel's main sections: "The AI would …", per decision the pick and its options, the AI's notes). */
-export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string): string {
-  const out = [`<div id="ai-suggestion" data-type="${esc(String(s.decision.type ?? ''))}" data-player="${s.meta.player}">`];
-  out.push(`<b>AI Suggestion</b> <small>P${s.meta.player} · ${esc(s.meta.phaseName)} · Round ${s.meta.round}</small> <button data-ui="ai-close" id="ai-close" title="Close (Esc)">✕</button>`);
+function ordinal(n: number): string {
+  let suf = 'th';
+  if (n % 100 < 11 || n % 100 > 13) suf = ({ 1: 'st', 2: 'nd', 3: 'rd' } as { [k: number]: string })[n % 10] ?? 'th';
+  return `${n}${suf}`;
+}
+
+/** AISuggestionBreakdownPanel._render_move_order: which unit acts, why it goes first, and the queue (links to each unit's plan). */
+function unitOrderHtml(mo: Dict): string {
+  const order = (Array.isArray(mo?.order) ? mo.order : []) as Dict[];
+  if (order.length === 0) return '';
+  const acting = String(mo.acting_unit_id ?? '');
+  const first = order[0];
+  const more = order.length - 1;
+  const out = ['<div id="ai-unit-order">'];
+  if (acting === String(first.unit_id ?? '')) {
+    let t = `${String(mo.first_label ?? 'Moving first')}: ${String(first.name ?? '')} — ${String(mo.first_reason ?? '')}.`;
+    if (more > 0) t += ` ${more} more queued — click a unit below (or ◀ / ▶) to see its plan.`;
+    out.push(`<div class="warn">${esc(t)}</div>`);
+  } else {
+    let pos = 0;
+    let name = acting;
+    order.forEach((e, i) => {
+      if (String(e.unit_id ?? '') === acting) {
+        pos = i + 1;
+        name = String(e.name ?? acting);
+      }
+    });
+    const t = `Showing ${name} — ${ordinal(pos)} in the order. Not what the AI does next: it would ${String(mo.verb ?? 'move')} ${String(first.name ?? '')} first (${String(mo.first_reason ?? '')}). This is what ${name} does once its turn comes.`;
+    out.push(`<div class="warn">${esc(t)} <button data-ui="ai-unit" data-unit="${esc(String(first.unit_id ?? ''))}" class="link">Back to the AI's next move</button></div>`);
+  }
+  out.push('<ol>');
+  for (const e of order) {
+    let what = String(e.action ?? 'move');
+    if (String(e.target ?? '') !== '') what += ` ${String(e.target)}`;
+    let tag = String(e.tag ?? '');
+    if (e.tag !== undefined) {
+      /* the entry's own tag */
+    } else if (e.engaged === true) tag = 'engaged';
+    else if (Number(e.tier ?? 1) === 0) tag = 'just disembarked';
+    else if (Number(e.tier ?? 1) === 2) tag = 'transport — moves last';
+    else if (Number(e.behind_front_in ?? -1) > 0.05) tag = `${Number(e.behind_front_in).toFixed(1)}" behind the front`;
+    else if (Number(e.behind_front_in ?? -1) >= 0) tag = 'front';
+    const uid = String(e.unit_id ?? '');
+    const nm = String(e.name ?? '');
+    const isActing = uid === acting;
+    const tail = ` — ${what}${tag !== '' ? ` · ${tag}` : ''}`;
+    out.push(`<li data-unit="${esc(uid)}"${isActing ? ' class="acting"' : ''}>${isActing ? '▶ <b>' + esc(nm) + '</b>' : `<button data-ui="ai-unit" data-unit="${esc(uid)}" class="link">${esc(nm)}</button>`}<span class="dim">${esc(tail)}</span></li>`);
+  }
+  out.push('</ol></div>');
+  return out.join('');
+}
+
+/**
+ * The card (the breakdown panel's main sections): the header with ◀ / ▶ unit cycling, "The AI would …",
+ * the UNIT-ORDER note, per decision the pick and its options, the AI's notes, Accept.
+ */
+export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = []): string {
+  const m = s.meta;
+  const out = [`<div id="ai-suggestion" data-type="${esc(String(s.decision.type ?? ''))}" data-player="${Number(m.player ?? 0)}" data-actor="${esc(String(s.decision.actor_unit_id ?? s.decision.unit_id ?? ''))}">`];
+  const nav = cycle.length >= 2 ? ` <button data-ui="ai-cycle" data-step="-1" id="ai-prev" title="Previous unit">◀</button><button data-ui="ai-cycle" data-step="1" id="ai-next" title="Next unit">▶</button>` : '';
+  out.push(`<b>AI Suggestion</b> <small>P${Number(m.player ?? 0)} · ${esc(String(m.phase_name ?? ''))} · Round ${esc(String(m.round ?? ''))}</small>${nav} <button data-ui="ai-close" id="ai-close" title="Close (Esc)">✕</button>`);
   if (Object.keys(s.decision).length === 0) {
-    out.push(`<div class="hint" id="ai-empty">${esc(s.meta.emptyReason ?? s.title)}</div></div>`);
+    out.push(`<div class="hint" id="ai-empty">${esc(String(m.empty_reason ?? s.title))}</div></div>`);
     return out.join('');
   }
   out.push(`<div id="ai-would"><b>The AI would:</b> ${esc(String(s.decision._ai_description ?? s.decision.type ?? ''))}</div>`);
+  if (s.decision._ai_unit_order) out.push(unitOrderHtml(s.decision._ai_unit_order));
   const records = Array.isArray(s.decision._ai_decision_records) ? (s.decision._ai_decision_records as Dict[]) : [];
   for (const [ri, rec] of records.entries()) {
     const cands = Array.isArray(rec.candidates) ? (rec.candidates as Dict[]) : [];

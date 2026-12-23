@@ -41,7 +41,8 @@ import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import type { LosLine } from './hotkeys.ts';
-import { acceptSuggestion, canAcceptSuggestion, overlaySummary, requestSuggestion, suggestionCardHtml, suggestionOverlaySvg } from './suggest.ts';
+import { acceptSuggestion, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
 
@@ -233,6 +234,10 @@ export class BoardUI {
   suggestionStatus = '';
   #suggestionHash = -1;
   #aiData: AiData | null = null;
+  /** The AI driver suggestions run on (over the session's context and live state; rebuilt when either is replaced). */
+  #aiDriver: AiDriver | null = null;
+  /** The card's ◀ / ▶ order (AISuggestionBreakdownPanel._cycle_order). */
+  #cycle: string[] = [];
   /** The vision map panel (VisionMapPanel, Shift+L) is open; its map (VisionMapOverlay) for the picked unit, if any. */
   visionPanel = false;
   visionMap: VisionMap | null = null;
@@ -508,6 +513,8 @@ export class BoardUI {
       }
       this.#record(action, (r.result ?? {}) as Dict);
       this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action));
+      // an accepted Advance waits for its move (the player answers the Command Re-roll): the driver stages it on unit_move_begun
+      if (this.#aiDriver && hasDeferredMove(this.#aiDriver)) observeHumanAction(this.#aiDriver, r as unknown as Dict);
       return true;
     });
   }
@@ -1868,6 +1875,8 @@ export class BoardUI {
     else if (ui === 'vision-unit') this.showVisionFor(String(t.dataset.unit ?? ''));
     else if (ui === 'vision-close') this.toggleVisionPanel(false);
     else if (ui === 'ai-suggest') void this.suggest();
+    else if (ui === 'ai-unit') void this.suggest(String(t.dataset.unit ?? ''));
+    else if (ui === 'ai-cycle') void this.cycleSuggestion(Number(t.dataset.step ?? 1));
     else if (ui === 'ai-close') this.closeSuggestion();
     else if (ui === 'ai-accept') void this.acceptSuggestion();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
@@ -2109,13 +2118,47 @@ export class BoardUI {
    * Main._on_ai_suggestion_pressed -> AIPlayer.request_suggestion: open (or refresh) the card with what the AI would
    * do for whoever owes the decision now. Pure preview: nothing is dispatched.
    */
-  async suggest(): Promise<Suggestion | null> {
+  async suggest(focus = ''): Promise<Suggestion | null> {
     if (!this.opts.aiData) return null;
     this.#aiData ??= await this.opts.aiData();
-    this.suggestion = requestSuggestion(this.session.ctx, this.state, this.#aiData);
+    const drv = this.#driver();
+    if (!drv) return null;
+    this.suggestion = requestSuggestion(drv, focus);
+    // AISuggestionBreakdownPanel._update_cycle_order: keep the AI's own order while cycling through it
+    const mo = (this.suggestion.decision._ai_unit_order ?? {}) as Dict;
+    const ids = ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
+    const acting = String(mo.acting_unit_id ?? '');
+    if (mo.focused !== true || !this.#cycle.includes(acting) || ids.length !== this.#cycle.length) this.#cycle = ids;
     this.#suggestionHash = this.session.hash;
     this.render();
     return this.suggestion;
+  }
+
+  /** The card's ◀ (-1) / ▶ (+1): the plan for the previous / next unit in the AI's order. */
+  cycleSuggestion(step: number): Promise<Suggestion | null> {
+    if (this.#cycle.length === 0) return Promise.resolve(this.suggestion);
+    const acting = String(this.suggestion?.decision._ai_unit_order?.acting_unit_id ?? '');
+    const i = this.#cycle.indexOf(acting);
+    const n = this.#cycle.length;
+    return this.suggest(this.#cycle[((((i >= 0 ? i : 0) + step) % n) + n) % n]);
+  }
+
+  /** The suggestion driver over the current session (its context and live state; the board's dispatch). */
+  #driver(): AiDriver | null {
+    if (!this.#aiData || !this.session.ctx) return null;
+    const d = this.#aiDriver;
+    if (d && d.state === (this.session.state as unknown) && d.engine === this.session.ctx) return d;
+    this.#aiDriver = suggestionDriver(this.session.ctx, this.session.state, this.#aiData, (a) => {
+      const x = this.session.dispatch(stripUi(a)) as unknown as Dict;
+      if (x.success) this.#record(a, (x.result ?? {}) as Dict);
+      return x;
+    });
+    return this.#aiDriver;
+  }
+
+  /** Online games refuse Accept (AIPlayer.can_accept_suggestion: NetworkManager.is_networked()). */
+  get #networked(): boolean {
+    return this.session.canUndo === false;
   }
 
   /** Main._toggle_vision_map_panel / _close_vision_map_panel (closing clears the shading). */
@@ -2142,15 +2185,12 @@ export class BoardUI {
   /** The card's "✔ Accept" (AIPlayer.accept_suggestion): carry the suggestion out, then refresh to the next one. */
   async acceptSuggestion(): Promise<boolean> {
     const sg = this.suggestion;
-    if (!sg) return false;
-    const r = acceptSuggestion(() => this.state, sg, (a) => {
-      const x = this.session.dispatch(stripUi(a));
-      if (x.success) this.#record(a, (x.result ?? {}) as Dict);
-      return { success: x.success, error: x.error, result: (x.result ?? {}) as Dict };
-    });
+    const drv = this.#driver();
+    if (!sg || !drv) return false;
+    const r = acceptSuggestion(drv, sg, this.#networked);
     this.error = r.success ? '' : (r.error ?? '');
     await this.suggest();
-    this.suggestionStatus = r.success ? `✔ Done: ${r.description}` : `✘ ${r.error ?? 'refused'}`;
+    this.suggestionStatus = r.success ? `✔ Done: ${r.description}${r.deferred ? ' (answer the re-roll: the planned positions are placed once the move begins)' : ''}` : `✘ ${r.error ?? 'refused'}`;
     this.render();
     this.opts.onChange?.();
     return r.success;
@@ -2587,7 +2627,7 @@ export class BoardUI {
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
     if (this.visionPanel) out.push(this.#visionPanelHtml());
-    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, canAcceptSuggestion(this.suggestion), this.suggestionStatus));
+    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, this.#aiDriver ? canAcceptSuggestion(this.#aiDriver, this.suggestion, this.#networked) : { ok: false, reason: '' }, this.suggestionStatus, this.#cycle));
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;

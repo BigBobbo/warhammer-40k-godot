@@ -1080,6 +1080,19 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const k3 = await sug();
     check(k3.open && k3.targets !== '', `Shooting: K suggests ${k3.type} — its target ${k3.targets} ringed and linked`);
     await page.screenshot({ path: join(out, `board-p7-ai-suggestion-shooting${SFX}.png`), fullPage: true });
+    // Accept the grenade; the next card is a SHOOT with the UNIT-ORDER note (who shoots first and why) and ◀ / ▶
+    await page.locator('#ai-accept').click();
+    await page.waitForFunction(() => /Done/.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), undefined, { timeout: 30000 });
+    const uo = await page.evaluate(() => ({ note: document.querySelector('#ai-unit-order .warn')?.textContent ?? '', rows: document.querySelectorAll('#ai-unit-order li').length, next: !!document.querySelector('#ai-next'), actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '' }));
+    check(uo.rows >= 2 && uo.next && uo.note !== '', `the next card shows the UNIT-ORDER note: "${uo.note.slice(0, 80)}" (${uo.rows} units queued, ◀ / ▶)`);
+    if (uo.next) {
+      const h = await page.evaluate(() => (window as any).__board.session.hash);
+      await page.locator('#ai-next').click();
+      await page.waitForFunction((a: string) => (document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? a) !== a, uo.actor, { timeout: 30000 });
+      const f = await page.evaluate(() => ({ note: document.querySelector('#ai-unit-order .warn')?.textContent ?? '', actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '', hash: (window as any).__board.session.hash }));
+      check(f.actor !== uo.actor && /^Showing .* — 2nd in the order/.test(f.note) && f.hash === h, `▶ shows the next unit's plan (${f.actor}): "${f.note.slice(0, 70)}" — still a preview`);
+      await page.screenshot({ path: join(out, `board-p7-ai-suggestion-unit-order${SFX}.png`), fullPage: true });
+    }
   }
 
   // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
