@@ -2,11 +2,14 @@
 // game waited on that player forever. Godot does the same (AIPlayer._execute_rapid_ingress_sequence
 // only logs a failed PLACE_RAPID_INGRESS_REINFORCEMENT; after USE_RAPID_INGRESS the phase refuses
 // DECLINE_RAPID_INGRESS, so the window never closes; evaluate_rapid_ingress never checks coherency).
-// The TS driver now checks the placement against the Movement phase's own validation first, as if
-// the unit were selected, and declines when it would be refused. These tests drive the real
-// rapid_ingress handler with the real engine validation:
-//   - a placement the engine accepts: USE then PLACE, exactly as before (Godot's order);
-//   - the same placement with one model pulled 10" away (incoherent): DECLINE only, no CP spent.
+// An AI active player then ends its phase regardless (Godot's recorded AI-vs-AI games: the unit
+// stays in reserves), but a HUMAN active player is held waiting on the AI. With a human active
+// player the TS driver now checks the placement against the Movement phase's own validation
+// first, as if the unit were selected, and declines when it would be refused. These tests drive
+// the real rapid_ingress handler with the real engine validation:
+//   - human active, a placement the engine accepts: USE then PLACE (Godot's order);
+//   - human active, one model pulled 10" away (incoherent): DECLINE only, no CP spent;
+//   - AI active, the same incoherent placement: USE then PLACE, exactly Godot's (no pre-check).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneValue, type Action, type EngineContext, type State } from '@w40k/engine/core';
@@ -50,18 +53,19 @@ function rig(): { c: AiContext; eng: EngineContext; state: State; logs: string[]
 }
 
 /** A ReactiveDriver over the rig: defer runs at once, submit records, validateOnCopy is the engine's (as AiDriver.validateOnCopy). */
-function driver(r: ReturnType<typeof rig>, mangle: (a: Obj) => void): { drv: ReactiveDriver; submitted: Obj[] } {
+function driver(r: ReturnType<typeof rig>, mangle: (a: Obj) => void, aiActive: boolean): { drv: ReactiveDriver; submitted: Obj[] } {
   const submitted: Obj[] = [];
   const handler = r.eng.registry.get(Phase.MOVEMENT)!;
   const drv: ReactiveDriver = {
     c: r.c,
-    isAi: () => true,
+    isAi: (p) => p === 1 || aiActive,
     snapshot: () => cloneValue(r.state) as Obj,
     unitName: (id) => String((r.state as Obj).units[id]?.meta?.name ?? id),
     submitReactive: (_p, d) => void submitted.push(d),
     defer: (fn) => fn(),
     submit: (a) => {
       submitted.push(a);
+      if (a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') mangle(a); // what the phase receives
       return { success: true };
     },
     bumpActions: () => {},
@@ -79,29 +83,38 @@ function driver(r: ReturnType<typeof rig>, mangle: (a: Obj) => void): { drv: Rea
   return { drv, submitted };
 }
 
-const run = (mangle: (a: Obj) => void) => {
+const run = (mangle: (a: Obj) => void, aiActive = false) => {
   const r = rig();
-  const { drv, submitted } = driver(r, mangle);
+  (r.state as Obj).meta.active_player = 2; // P1 (the AI) answers the opponent's end-of-Movement prompt
+  const { drv, submitted } = driver(r, mangle, aiActive);
   const before = JSON.stringify(r.state);
   reactiveHandlerFor('rapid_ingress', Phase.MOVEMENT)!(drv, 1, { defending_player: 1, eligible_units: [{ unit_id: 'U_TEST_RESERVE', unit_name: 'Reserve' }] });
   assert.equal(JSON.stringify(r.state), before, 'the check writes nothing to the live state');
   return { r, submitted };
 };
 
-test('Rapid Ingress: a placement the phase accepts is used and placed (USE, then PLACE)', () => {
+const incoherent = (a: Obj): void => {
+  const p = a.model_positions as Obj[];
+  p[0] = { x: p[0].x, y: p[0].y - 400 }; // 10" from the rest of the unit
+};
+
+test('Rapid Ingress (human active): a placement the phase accepts is used and placed (USE, then PLACE)', () => {
   const { submitted } = run(() => {});
   assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
   assert.equal(submitted[0].unit_id, 'U_TEST_RESERVE');
   assert.equal(submitted[1].player, 1);
 });
 
-test('Rapid Ingress: a placement the phase would refuse (coherency) is declined, not used (no stall)', () => {
-  const { r, submitted } = run((a) => {
-    const p = a.model_positions as Obj[];
-    p[0] = { x: p[0].x, y: p[0].y - 400 }; // 10" from the rest of the unit
-  });
+test('Rapid Ingress (human active): a placement the phase would refuse (coherency) is declined, not used (no stall)', () => {
+  const { r, submitted } = run(incoherent);
   assert.deepEqual(submitted.map((a) => a.type), ['DECLINE_RAPID_INGRESS']);
   assert.equal(submitted[0].player, 1);
   assert.match(String(submitted[0]._ai_description), /^AI declines Rapid Ingress \(placement invalid: .*oherency/i);
   assert.ok(r.logs.some((l) => l.includes('would be refused') && l.includes('declining instead of stalling')));
+});
+
+test('Rapid Ingress (AI active): no pre-check, the Godot sequence even for a placement the phase will refuse', () => {
+  const { r, submitted } = run(incoherent, true);
+  assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+  assert.ok(!r.logs.some((l) => l.includes('would be refused')));
 });

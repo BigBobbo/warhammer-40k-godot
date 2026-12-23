@@ -94,13 +94,16 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   // _execute_rapid_ingress_sequence (call_deferred)
   drv.defer(() => {
     if (drv.gameOver()) return;
-    // Not in Godot (Z4-5): once USE_RAPID_INGRESS has selected the unit, DECLINE_RAPID_INGRESS
-    // is refused (not awaiting), so a placement the phase then rejects (e.g. the formation
-    // breaks coherency: evaluate_rapid_ingress never checks it) leaves the window open and the
-    // game waits forever, in Godot too (.llm/godot-defects-copied.md). The placement is checked
-    // first against the phase's own validation, as if the unit were selected; if it would be
-    // refused the AI declines instead. A placement Godot accepts is unaffected.
-    if (drv.validateOnCopy !== undefined) {
+    // Not in Godot (Z4-5, AI3-RI1): once USE_RAPID_INGRESS has selected the unit,
+    // DECLINE_RAPID_INGRESS is refused (not awaiting), so a placement the phase then rejects
+    // (e.g. the formation breaks coherency: evaluate_rapid_ingress never checks it) leaves the
+    // prompt pending (has_pending_end_of_phase_prompt). An AI active player ends its Movement
+    // phase anyway (Godot's recorded games do exactly that: the unit stays in reserves, the CP
+    // is spent), but a HUMAN active player is held waiting on this AI forever. Only then is the
+    // placement first checked against the phase's own validation, as if the unit were selected,
+    // and the AI declines when it would be refused. AI-vs-AI play is Godot's, unchanged.
+    const activePlayer = gdInt(get(get(drv.snapshot(), 'meta', {}) as Dict, 'active_player', 0));
+    if (drv.validateOnCopy !== undefined && activePlayer !== dp && !drv.isAi(activePlayer)) {
       const unitId = String(get(placement, 'unit_id', ''));
       const v = drv.validateOnCopy({ ...placement, player: dp }, (s) => {
         const ps = (s.phase_state ??= {}) as Dict;
