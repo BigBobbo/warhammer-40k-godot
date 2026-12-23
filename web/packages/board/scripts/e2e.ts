@@ -525,6 +525,66 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(piled.slice(n1).includes('PILE_IN'), `then the pile-in drag goes through (${piled.slice(n1).join(', ')})`);
   }
 
+  // Phase 5: Custodes U1, consolidation half — choosing a unit to consolidate routes CUS11E_SELECT_CONSOLIDATION_UNIT, so
+  // EMPEROR'S DOMAIN (Honoured Companions) opens. Godot save cus11e_c5_active, its fight driven to the 11e Consolidate step
+  // (setup, not under test); TEST SETUP: P1 gains Honoured Companions. Custodian Guard Alpha (TRUSTED SENTINEL) is 1.3"
+  // from an objective there.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=10&seed=1&auto=0&detachments=1:Honoured Companions`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const order = ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'END_FIGHT'];
+      for (let i = 0; i < 150; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'CONSOLIDATE')) return { ok: true, cons: av.filter((a: any) => a.type === 'CONSOLIDATE').map((a: any) => a.unit_id) };
+        const a = order.map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) return { ok: false, av: av.map((x: any) => x.type) };
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          if (f.targets.length === 0) { ui.run({ type: 'PILE_IN', unit_id: f.fighter, actor_unit_id: f.fighter, movements: {} }); continue; }
+          const ws = F.meleeWeaponIds(s.ctx, s.state, f.fighter);
+          f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })));
+          continue;
+        }
+        if (a.type === 'APPLY_MELEE_SAVES') { const pv = F.savesPreview(s.ctx, s.state, 1); ui.run(F.manualSavesAction(pv, pv.batches.map(() => null))); continue; }
+        ui.run(a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a));
+      }
+      return { ok: false };
+    });
+    check(setup.ok === true && (setup.cons ?? []).includes('U_CUSTODIAN_GUARD_A'), `setup: the fight played to the Consolidate step (${JSON.stringify(setup)})`);
+    const CU = 'U_CUSTODIAN_GUARD_A';
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await clickUnit(CU);
+    const routed = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    const ed = page.locator('#panel button[data-ui="use-window"][data-stratagem="faction_ac_honoured_companions_emperors_domain"]');
+    check(routed.type === 'CUS11E_SELECT_CONSOLIDATION_UNIT' && routed.unit_id === CU && (await ed.count()) > 0,
+      "a click on Custodian Guard Alpha (to consolidate) sends CUS11E_SELECT_CONSOLIDATION_UNIT first; the Unit Selected To Consolidate window offers EMPEROR'S DOMAIN");
+    await page.screenshot({ path: join(out, `board-p5-cus-emperors-domain${SFX}.png`), fullPage: true });
+    await ed.first().click();
+    const used = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), flag: s.state.units[u].flags?.cus11e_emperors_domain, win: !!(window as any).__board.F.pendingWindow(s.state) }; }, CU);
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /emperors_domain/.test(String(used.last.stratagem_id)) && used.cp < cp0 && used.flag === true && !used.win, `EMPEROR'S DOMAIN used (CP ${cp0} -> ${used.cp}); the unit may use the objective consolidation mode`);
+    const n1 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await clickUnit(CU);
+    check((await page.evaluate(() => (window as any).__board.session.history.length)) === n1, 'asked once: selecting the unit again routes nothing');
+    const pd = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [20, 40, 60, 80]) for (let a = 0; a < 16; a++) {
+        const dx = Math.round(r * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+        if (session.trial([F.fightMoveAction(session.state, 'CONSOLIDATE', u, dx, dy, null)]).valid) return [dx, dy];
+      }
+      return null;
+    }, CU);
+    check(pd !== null, `a legal consolidation for Custodian Guard Alpha (${JSON.stringify(pd)})`);
+    if (pd) await drag(CU, pd[0], pd[1]);
+    const last = await page.evaluate(() => (window as any).__board.session.history.map((h: any) => h.action.type).slice(-3));
+    check(last.includes('CONSOLIDATE'), `then the consolidation drag goes through (${last.join(', ')})`);
+  }
+
   // Phase 5: Custodes U2 — SWEEPING ADVANCE (SweepingAdvanceDialog): at the end of the Fight phase the Shield-Captain on
   // Dawneagle Jetbike that fought may move; the board drafts the drag, then Confirm sends SWEEPING_ADVANCE {movements}.
   // Godot save cus11e_c7_fight; setup (not under test): the fight played to its end by the driver below.
