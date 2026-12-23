@@ -14,6 +14,8 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import { acceptDriverFor, acceptSuggestion as aiAccept, canAcceptSuggestion as aiCanAccept, requestDriverSuggestion } from '@w40k/ai/suggest';
 import type { Dict } from './flows.ts';
 import { baseShape, esc } from './svg.ts';
+import { buildBreakdown, candidateOf } from './ai-breakdown.ts';
+export { buildBreakdown };
 import { baseView } from './view.ts';
 
 export { aiDataFrom };
@@ -183,11 +185,45 @@ export function overlaySummary(state: Dict, d: Dict): OverlaySummary {
   return { actors: m.actors, targets: m.targets, moves: m.moves.length, goal: m.goal?.label ?? '' };
 }
 
-/** AISuggestionBoardOverlay._draw: the suggestion on the board (board px). */
-export function suggestionOverlaySvg(state: Dict, d: Dict): string {
+/** AISuggestionBoardOverlay.preview_candidate: the hovered option (record ri, candidate ci): its target unit, or its board point. */
+export function previewOf(state: Dict, d: Dict, ri: number, ci: number): { label: string; unitId: string; point: Pt; from: Pt | null } | null {
+  const rc = candidateOf(d, ri, ci);
+  if (!rc) return null;
+  const cent = (uid: string): Pt | null => {
+    const ps = ((state.units?.[uid]?.models ?? []) as Dict[]).filter((x) => x.alive !== false).map((x) => toPt(x.position)).filter((x): x is Pt => x !== null);
+    return ps.length ? { x: ps.reduce((a, p) => a + p.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.y, 0) / ps.length } : null;
+  };
+  let from = cent(String(rc.record.unit_id ?? ''));
+  if (!from) from = toPt(rc.record.context?.unit_pos);
+  const label = String(rc.cand.description ?? '');
+  const tid = String(rc.cand.target_unit_id ?? '');
+  const tc = tid !== '' ? cent(tid) : null;
+  if (tc) return { label, unitId: tid, point: tc, from };
+  const p = toPt(rc.cand.pos);
+  return p ? { label, unitId: '', point: p, from } : null;
+}
+
+const PREVIEW = 'rgba(255,191,77,0.95)';
+
+/** AISuggestionBoardOverlay._draw: the suggestion on the board (board px); a hovered option (amber) takes focus. */
+export function suggestionOverlaySvg(state: Dict, d: Dict, hover: { ri: number; ci: number } | null = null): string {
   const m = overlayModel(state, d);
-  if (m.actors.length + m.targets.length + m.moves.length === 0) return '';
-  const out = [`<g class="ai-suggestion-overlay" data-actors="${esc(m.actors.join(','))}" data-targets="${esc(m.targets.join(','))}" data-moves="${m.moves.length}" data-goal="${esc(m.goal?.label ?? '')}" pointer-events="none">`];
+  const pv = hover ? previewOf(state, d, hover.ri, hover.ci) : null;
+  if (m.actors.length + m.targets.length + m.moves.length === 0 && !pv) return '';
+  const out = [`<g class="ai-suggestion-overlay" data-actors="${esc(m.actors.join(','))}" data-targets="${esc(m.targets.join(','))}" data-moves="${m.moves.length}" data-goal="${esc(m.goal?.label ?? '')}" data-preview="${esc(pv?.label ?? '')}" data-preview-unit="${esc(pv?.unitId ?? '')}" pointer-events="none">`];
+  if (pv) {
+    out.push(`<g class="preview">`);
+    if (pv.from) out.push(`<line x1="${pv.from.x}" y1="${pv.from.y}" x2="${pv.point.x}" y2="${pv.point.y}" stroke="${PREVIEW}" stroke-width="5" stroke-dasharray="20 14"/>`);
+    if (pv.unitId) {
+      for (const md of (state.units?.[pv.unitId]?.models ?? []) as Dict[]) {
+        const q = toPt(md.position);
+        if (md.alive === false || !q) continue;
+        out.push(`<g transform="translate(${q.x} ${q.y}) rotate(${(Number(md.rotation ?? 0) * 180) / Math.PI})">${baseShape(baseView(md), `fill="none" stroke="${PREVIEW}" stroke-width="6" transform="scale(1.18)"`)}</g>`);
+      }
+    } else out.push(`<circle cx="${pv.point.x}" cy="${pv.point.y}" r="30" fill="none" stroke="${PREVIEW}" stroke-width="6"/>`);
+    out.push(`<text x="${pv.point.x}" y="${pv.point.y - 50}" fill="${PREVIEW}" font-size="24" font-weight="700" font-family="sans-serif" text-anchor="middle" paint-order="stroke" stroke="rgba(0,0,0,0.85)" stroke-width="7">${esc(pv.label)}</text></g>`);
+    out.push('<g opacity="0.35">');
+  }
   const centroid = (uid: string): Pt => {
     const ps = ((state.units?.[uid]?.models ?? []) as Dict[]).filter((x) => x.alive !== false).map((x) => toPt(x.position)).filter((x): x is Pt => x !== null);
     return { x: ps.reduce((a, p) => a + p.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.y, 0) / ps.length };
@@ -232,93 +268,23 @@ export function suggestionOverlaySvg(state: Dict, d: Dict): string {
     const g = m.goal.point;
     out.push(`<g class="goal"><circle cx="${g.x}" cy="${g.y}" r="34" fill="none" stroke="${ACTOR}" stroke-width="6"/><line x1="${g.x - 20}" y1="${g.y}" x2="${g.x + 20}" y2="${g.y}" stroke="${ACTOR}" stroke-width="4"/><line x1="${g.x}" y1="${g.y - 20}" x2="${g.x}" y2="${g.y + 20}" stroke="${ACTOR}" stroke-width="4"/><text x="${g.x}" y="${g.y - 46}" fill="${ACTOR}" font-size="26" font-weight="700" font-family="sans-serif" text-anchor="middle" paint-order="stroke" stroke="rgba(0,0,0,0.85)" stroke-width="7">GOAL</text></g>`);
   }
+  if (pv) out.push('</g>');
   out.push('</g>');
   return out.join('');
 }
 
-function ordinal(n: number): string {
-  let suf = 'th';
-  if (n % 100 < 11 || n % 100 > 13) suf = ({ 1: 'st', 2: 'nd', 3: 'rd' } as { [k: number]: string })[n % 10] ?? 'th';
-  return `${n}${suf}`;
-}
-
-/** AISuggestionBreakdownPanel._render_move_order: which unit acts, why it goes first, and the queue (links to each unit's plan). */
-function unitOrderHtml(mo: Dict): string {
-  const order = (Array.isArray(mo?.order) ? mo.order : []) as Dict[];
-  if (order.length === 0) return '';
-  const acting = String(mo.acting_unit_id ?? '');
-  const first = order[0];
-  const more = order.length - 1;
-  const out = ['<div id="ai-unit-order">'];
-  if (acting === String(first.unit_id ?? '')) {
-    let t = `${String(mo.first_label ?? 'Moving first')}: ${String(first.name ?? '')} — ${String(mo.first_reason ?? '')}.`;
-    if (more > 0) t += ` ${more} more queued — click a unit below (or ◀ / ▶) to see its plan.`;
-    out.push(`<div class="warn">${esc(t)}</div>`);
-  } else {
-    let pos = 0;
-    let name = acting;
-    order.forEach((e, i) => {
-      if (String(e.unit_id ?? '') === acting) {
-        pos = i + 1;
-        name = String(e.name ?? acting);
-      }
-    });
-    const t = `Showing ${name} — ${ordinal(pos)} in the order. Not what the AI does next: it would ${String(mo.verb ?? 'move')} ${String(first.name ?? '')} first (${String(mo.first_reason ?? '')}). This is what ${name} does once its turn comes.`;
-    out.push(`<div class="warn">${esc(t)} <button data-ui="ai-unit" data-unit="${esc(String(first.unit_id ?? ''))}" class="link">Back to the AI's next move</button></div>`);
-  }
-  out.push('<ol>');
-  for (const e of order) {
-    let what = String(e.action ?? 'move');
-    if (String(e.target ?? '') !== '') what += ` ${String(e.target)}`;
-    let tag = String(e.tag ?? '');
-    if (e.tag !== undefined) {
-      /* the entry's own tag */
-    } else if (e.engaged === true) tag = 'engaged';
-    else if (Number(e.tier ?? 1) === 0) tag = 'just disembarked';
-    else if (Number(e.tier ?? 1) === 2) tag = 'transport — moves last';
-    else if (Number(e.behind_front_in ?? -1) > 0.05) tag = `${Number(e.behind_front_in).toFixed(1)}" behind the front`;
-    else if (Number(e.behind_front_in ?? -1) >= 0) tag = 'front';
-    const uid = String(e.unit_id ?? '');
-    const nm = String(e.name ?? '');
-    const isActing = uid === acting;
-    const tail = ` — ${what}${tag !== '' ? ` · ${tag}` : ''}`;
-    out.push(`<li data-unit="${esc(uid)}"${isActing ? ' class="acting"' : ''}>${isActing ? '▶ <b>' + esc(nm) + '</b>' : `<button data-ui="ai-unit" data-unit="${esc(uid)}" class="link">${esc(nm)}</button>`}<span class="dim">${esc(tail)}</span></li>`);
-  }
-  out.push('</ol></div>');
-  return out.join('');
-}
-
 /**
- * The card (the breakdown panel's main sections): the header with ◀ / ▶ unit cycling, "The AI would …",
- * the UNIT-ORDER note, per decision the pick and its options, the AI's notes, Accept.
+ * The card (AISuggestionBreakdownPanel): the header (title, subtitle, ◀ / ▶ when the AI's unit order has 2+ units, ✕),
+ * the breakdown (buildBreakdown: what the AI would do and why) and the footer (Accept + its status).
  */
-export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = []): string {
+export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = [], expanded: ReadonlySet<string> = new Set()): string {
   const m = s.meta;
-  const out = [`<div id="ai-suggestion" data-type="${esc(String(s.decision.type ?? ''))}" data-player="${Number(m.player ?? 0)}" data-actor="${esc(String(s.decision.actor_unit_id ?? s.decision.unit_id ?? ''))}">`];
+  const b = buildBreakdown(s.decision, m, expanded);
+  const out = [`<div id="ai-suggestion" data-type="${esc(String(s.decision.type ?? ''))}" data-player="${Number(m.player ?? 0)}" data-actor="${esc(String(s.decision.actor_unit_id ?? s.decision.unit_id ?? ''))}" data-records="${b.records}" data-candidates="${b.candidates}">`];
   const nav = cycle.length >= 2 ? ` <button data-ui="ai-cycle" data-step="-1" id="ai-prev" title="Previous unit">◀</button><button data-ui="ai-cycle" data-step="1" id="ai-next" title="Next unit">▶</button>` : '';
-  out.push(`<b>AI Suggestion</b> <small>P${Number(m.player ?? 0)} · ${esc(String(m.phase_name ?? ''))} · Round ${esc(String(m.round ?? ''))}</small>${nav} <button data-ui="ai-close" id="ai-close" title="Close (Esc)">✕</button>`);
-  if (Object.keys(s.decision).length === 0) {
-    out.push(`<div class="hint" id="ai-empty">${esc(String(m.empty_reason ?? s.title))}</div></div>`);
-    return out.join('');
-  }
-  out.push(`<div id="ai-would"><b>The AI would:</b> ${esc(String(s.decision._ai_description ?? s.decision.type ?? ''))}</div>`);
-  if (s.decision._ai_unit_order) out.push(unitOrderHtml(s.decision._ai_unit_order));
-  const records = Array.isArray(s.decision._ai_decision_records) ? (s.decision._ai_decision_records as Dict[]) : [];
-  for (const [ri, rec] of records.entries()) {
-    const cands = Array.isArray(rec.candidates) ? (rec.candidates as Dict[]) : [];
-    const ci = Number(rec.chosen_index ?? -1);
-    const best = Math.max(...cands.map((c) => Number(c.score ?? 0)), 0);
-    out.push(`<div class="ai-record" data-record="${ri}"><b>${esc(String(rec.decision_type ?? 'decision'))}</b>${rec.unit_name ? ` — ${esc(String(rec.unit_name))}` : ''}<ol>`);
-    for (const [i, c] of cands.slice(0, 8).entries()) {
-      const sc = Number(c.score ?? 0);
-      const below = best > 0 && i !== ci ? ` · ${Math.round((1 - sc / best) * 100)}% below the pick` : '';
-      out.push(`<li${i === ci ? ' class="chosen"' : ''}>${i === ci ? '✔ ' : ''}${esc(String(c.description ?? c.target_unit_id ?? `option ${i + 1}`))} <small>(score ${sc.toFixed(1)}${below})</small></li>`);
-    }
-    out.push('</ol></div>');
-  }
-  const steps = Array.isArray(s.decision._ai_thinking_steps) ? (s.decision._ai_thinking_steps as unknown[]) : [];
-  if (steps.length) out.push(`<details id="ai-notes" open><summary>AI's notes</summary><ul>${steps.map((x) => `<li>${esc(String(x))}</li>`).join('')}</ul></details>`);
-  out.push(`<div id="ai-accept-row"><button data-ui="ai-accept" id="ai-accept"${accept.ok ? '' : ` disabled title="${esc(accept.reason)}"`}>✔ Accept</button> <span id="ai-accept-status">${esc(status)}</span></div>`);
+  out.push(`<div class="ai-head"><b>AI Suggestion</b>${nav} <button data-ui="ai-close" id="ai-close" title="Close (Esc)">✕</button><div class="hint" id="ai-subtitle">${esc(b.subtitle)}</div></div>`);
+  out.push(`<div id="ai-breakdown">${b.html}</div>`);
+  if (Object.keys(s.decision).length > 0) out.push(`<div id="ai-accept-row"><button data-ui="ai-accept" id="ai-accept"${accept.ok ? ` title="Do this for me: the game carries out the suggested action exactly as the AI would"` : ` disabled title="${esc(accept.reason)}"`}>✔ Accept</button> <span id="ai-accept-status">${esc(status)}</span></div>`);
   out.push('</div>');
   return out.join('');
 }

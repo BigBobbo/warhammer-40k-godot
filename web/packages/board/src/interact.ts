@@ -26,7 +26,7 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
-import { custodesStepRoute, windowRequest } from '@w40k/ui-kit';
+import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
@@ -41,7 +41,7 @@ import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import type { LosLine } from './hotkeys.ts';
-import { acceptSuggestion, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
@@ -238,6 +238,14 @@ export class BoardUI {
   #aiDriver: AiDriver | null = null;
   /** The card's ◀ / ▶ order (AISuggestionBreakdownPanel._cycle_order). */
   #cycle: string[] = [];
+  /** The card's open sections (AISuggestionBreakdownPanel._expanded: "dev", "notes_closed", "opt:R:I"); reset per suggestion. */
+  #aiExpanded = new Set<string>();
+  /** The option under the pointer (hover_option -> AISuggestionBoardOverlay.preview_candidate), or null. */
+  #aiHover: { ri: number; ci: number } | null = null;
+  /** The datasheet modal's unit (Main: datasheet_modal, I — the selected unit, else the hovered one); '' when closed. */
+  datasheetUnit = '';
+  /** The unit under the pointer (Main._hovered_unit_id_or_empty). */
+  #hoverUnit = '';
   /** The vision map panel (VisionMapPanel, Shift+L) is open; its map (VisionMapOverlay) for the picked unit, if any. */
   visionPanel = false;
   visionMap: VisionMap | null = null;
@@ -272,6 +280,13 @@ export class BoardUI {
       }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
+    // the K card: the pointer over an option previews it on the board (AISuggestionBreakdownPanel meta_hover_started / _ended)
+    opts.panel.addEventListener('mouseover', (e) => {
+      const o = (e.target as Element).closest?.('[data-ai-opt]');
+      const key = o?.getAttribute('data-ai-opt') ?? null;
+      const cur = this.#aiHover ? `${this.#aiHover.ri}:${this.#aiHover.ci}` : null;
+      if (key !== cur && (key !== null || cur !== null)) this.hoverSuggestionOption(key);
+    });
     this.render();
   }
 
@@ -1702,6 +1717,7 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    this.#hoverUnit = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     if (this.tape.isMeasuring) {
       const p = this.#point(e);
       if (p && this.tape.move(p)) this.#toolOverlays();
@@ -1883,10 +1899,13 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
-    else if (ui === 'vision-unit') this.showVisionFor(String(t.dataset.unit ?? ''));
+    else if (ui === 'datasheet-close') {
+      this.datasheetUnit = '';
+      this.render();
+    } else if (ui === 'vision-unit') this.showVisionFor(String(t.dataset.unit ?? ''));
     else if (ui === 'vision-close') this.toggleVisionPanel(false);
     else if (ui === 'ai-suggest') void this.suggest();
-    else if (ui === 'ai-unit') void this.suggest(String(t.dataset.unit ?? ''));
+    else if (ui === 'ai-link') this.suggestionLink(String(t.dataset.key ?? ''));
     else if (ui === 'ai-cycle') void this.cycleSuggestion(Number(t.dataset.step ?? 1));
     else if (ui === 'ai-close') this.closeSuggestion();
     else if (ui === 'ai-accept') void this.acceptSuggestion();
@@ -2047,6 +2066,18 @@ export class BoardUI {
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     const k = e.key.toLowerCase();
+    // Main T39: I opens the datasheet of the selected (else hovered) unit, again closes it; ESC closes it
+    if (plain && !e.repeat && k === 'i') {
+      if (this.datasheetUnit !== '') this.datasheetUnit = '';
+      else this.datasheetUnit = (this.selected && this.state.units?.[this.selected] ? this.selected : '') || this.#hoverUnit;
+      this.render();
+      return true;
+    }
+    if (e.key === 'Escape' && this.datasheetUnit !== '' && !this.tape.measureModeActive) {
+      this.datasheetUnit = '';
+      this.render();
+      return true;
+    }
     if (e.key === 'Escape' && this.tape.measureModeActive) {
       this.tape.cancelOrExit();
       this.render();
@@ -2119,7 +2150,7 @@ export class BoardUI {
         else svg.appendChild(vh.firstElementChild);
       }
     }
-    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
@@ -2135,6 +2166,8 @@ export class BoardUI {
     const drv = this.#driver();
     if (!drv) return null;
     this.suggestion = requestSuggestion(drv, focus);
+    this.#aiExpanded = new Set();
+    this.#aiHover = null;
     // AISuggestionBreakdownPanel._update_cycle_order: keep the AI's own order while cycling through it
     const mo = (this.suggestion.decision._ai_unit_order ?? {}) as Dict;
     const ids = ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
@@ -2207,9 +2240,39 @@ export class BoardUI {
     return r.success;
   }
 
-  /** AISuggestionBoardOverlay.summary(): what the overlay draws (actors, targets, moves, goal). */
-  suggestionOverlay(): ReturnType<typeof overlaySummary> {
-    return overlaySummary(this.state, this.suggestion?.decision ?? {});
+  /** AISuggestionBoardOverlay.summary(): what the overlay draws (actors, targets, moves, goal, the hovered option's preview). */
+  suggestionOverlay(): ReturnType<typeof overlaySummary> & { preview: string; preview_unit: string } {
+    const d = this.suggestion?.decision ?? {};
+    const pv = this.#aiHover ? previewOf(this.state, d, this.#aiHover.ri, this.#aiHover.ci) : null;
+    return { ...overlaySummary(this.state, d), preview: pv?.label ?? '', preview_unit: pv?.unitId ?? '' };
+  }
+
+  /** The card's breakdown (build_breakdown): `text` = Godot's breakdown_text; everything = true gives full_text (Copy). */
+  suggestionBreakdown(everything = false): ReturnType<typeof buildBreakdown> | null {
+    return this.suggestion ? buildBreakdown(this.suggestion.decision, this.suggestion.meta, this.#aiExpanded, everything) : null;
+  }
+
+  /** AISuggestionBreakdownPanel._cycle_order (the ◀ / ▶ unit order). */
+  get suggestionCycle(): readonly string[] {
+    return this.#cycle;
+  }
+
+  /** toggle_section(key) — the card's links: "dev", "notes_closed", "opt:R:I"; "unit:<id>" asks for that unit's plan. */
+  suggestionLink(key: string): void {
+    if (key.startsWith('unit:')) {
+      void this.suggest(key.slice(5));
+      return;
+    }
+    if (this.#aiExpanded.has(key)) this.#aiExpanded.delete(key);
+    else this.#aiExpanded.add(key);
+    this.render();
+  }
+
+  /** hover_option("opt:R:I") / the pointer leaving it: preview that option on the board (amber), or clear the preview. */
+  hoverSuggestionOption(key: string | null): void {
+    const m = key ? /^(?:opt:)?(\d+):(\d+)$/.exec(key) : null;
+    this.#aiHover = m ? { ri: Number(m[1]), ci: Number(m[2]) } : null;
+    this.#toolOverlays();
   }
 
   /** VisionMapPanel: the unit list (Off + every unit on the board), the legend and the status line. */
@@ -2638,7 +2701,11 @@ export class BoardUI {
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
     if (this.visionPanel) out.push(this.#visionPanelHtml());
-    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, this.#aiDriver ? canAcceptSuggestion(this.#aiDriver, this.suggestion, this.#networked) : { ok: false, reason: '' }, this.suggestionStatus, this.#cycle));
+    if (this.datasheetUnit !== '') {
+      const view = unitCardView({ ctx: s.ctx, state: st as never, viewer: Number(st.meta?.active_player ?? 1), selectedUnitId: this.datasheetUnit }, this.datasheetUnit);
+      out.push(`<div id="datasheet-modal" class="uk-card uk-open" data-unit="${esc(this.datasheetUnit)}" role="dialog" aria-label="Datasheet" style="position:fixed;top:4vh;left:50%;transform:translateX(-50%);width:min(720px,94vw);max-height:90vh;overflow:auto;z-index:40;background:#1d1a15;color:#eee;padding:10px;border:1px solid #d49761;border-radius:6px"><button data-ui="datasheet-close" id="datasheet-close" style="float:right" title="Close (Esc)">✕</button>${unitCardHtml(view, { datasheet: true })}</div>`);
+    }
+    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, this.#aiDriver ? canAcceptSuggestion(this.#aiDriver, this.suggestion, this.#networked) : { ok: false, reason: '' }, this.suggestionStatus, this.#cycle, this.#aiExpanded));
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;

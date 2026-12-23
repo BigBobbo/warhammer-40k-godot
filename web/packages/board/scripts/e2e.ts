@@ -997,6 +997,24 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.keyboard.press('y');
     t = await tape();
     check(t.n === 0 && t.svg === 0, 'Y clears every measurement');
+    // I (datasheet_modal, Main T39): the selected unit's datasheet; I again closes; with nothing selected, the hovered
+    // unit's (the only way to read an ENEMY datasheet); ESC closes
+    const ds = (): Promise<any> => page.evaluate(() => { const m = document.querySelector('#datasheet-modal'); return { unit: m?.getAttribute('data-unit') ?? '', name: m?.querySelector('.uk-name')?.textContent ?? '', ranged: !!m?.querySelector('[data-uk-weapons="ranged"]'), kw: !!m?.querySelector('.uk-keywords') }; });
+    await clickUnit('U_BATTLEWAGON_A');
+    await page.keyboard.press('i');
+    let dv = await ds();
+    check(dv.unit === 'U_BATTLEWAGON_A' && dv.ranged && dv.kw, `I opens the selected unit's datasheet (${dv.name}: weapons, keywords)`);
+    await page.screenshot({ path: join(out, `board-p7-datasheet${SFX}.png`), fullPage: true });
+    await page.keyboard.press('i');
+    check((await ds()).unit === '', 'I again closes it');
+    await page.evaluate(() => (window as any).__board.ui.select(''));
+    const en = await screenOf('U_PROSECUTORS_A');
+    await page.mouse.move(en.x, en.y);
+    await page.keyboard.press('i');
+    dv = await ds();
+    check(dv.unit === 'U_PROSECUTORS_A', `with nothing selected, I opens the hovered (enemy) unit's datasheet (${dv.name})`);
+    await page.keyboard.press('Escape');
+    check((await ds()).unit === '', 'ESC closes the datasheet');
     for (const [phase, label] of [[7, 'Movement'], [8, 'Shooting']] as const) {
       // a Godot save with terrain (44 features): blocked lines too
       await page.goto(`${url}?save=ork11e_ab_fight_end&phase=${phase}&seed=1&auto=0`);
@@ -1049,7 +1067,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const g = document.querySelector('#board svg g.ai-suggestion-overlay');
       const d = b.ui.suggestion?.decision ?? {};
       return { open: !!document.querySelector('#ai-suggestion'), type: d.type ?? '', actor: d.actor_unit_id ?? d.unit_id ?? '', dests: Object.keys(d._ai_model_destinations ?? {}).length,
-        would: document.querySelector('#ai-would')?.textContent ?? '', status: document.querySelector('#ai-accept-status')?.textContent ?? '',
+        would: document.querySelector('#ai-breakdown .would')?.textContent ?? '', status: document.querySelector('#ai-accept-status')?.textContent ?? '',
         accept: !!document.querySelector('#ai-accept:not([disabled])'), actors: g?.getAttribute('data-actors') ?? '', targets: g?.getAttribute('data-targets') ?? '', moves: Number(g?.getAttribute('data-moves') ?? 0),
         ghosts: g ? g.querySelectorAll('g.ghost-dest').length : 0, n: b.session.history.length, hash: b.session.hash };
     });
@@ -1083,15 +1101,43 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     // Accept the grenade; the next card is a SHOOT with the UNIT-ORDER note (who shoots first and why) and ◀ / ▶
     await page.locator('#ai-accept').click();
     await page.waitForFunction(() => /Done/.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), undefined, { timeout: 30000 });
-    const uo = await page.evaluate(() => ({ note: document.querySelector('#ai-unit-order .warn')?.textContent ?? '', rows: document.querySelectorAll('#ai-unit-order li').length, next: !!document.querySelector('#ai-next'), actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '' }));
+    const uo = await page.evaluate(() => ({ note: document.querySelector('#ai-breakdown .warn')?.textContent ?? '', rows: document.querySelectorAll('#ai-breakdown .order-row').length, next: !!document.querySelector('#ai-next'), actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '' }));
     check(uo.rows >= 2 && uo.next && uo.note !== '', `the next card shows the UNIT-ORDER note: "${uo.note.slice(0, 80)}" (${uo.rows} units queued, ◀ / ▶)`);
     if (uo.next) {
       const h = await page.evaluate(() => (window as any).__board.session.hash);
       await page.locator('#ai-next').click();
       await page.waitForFunction((a: string) => (document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? a) !== a, uo.actor, { timeout: 30000 });
-      const f = await page.evaluate(() => ({ note: document.querySelector('#ai-unit-order .warn')?.textContent ?? '', actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '', hash: (window as any).__board.session.hash }));
+      const f = await page.evaluate(() => ({ note: document.querySelector('#ai-breakdown .warn')?.textContent ?? '', actor: document.querySelector('#ai-suggestion')?.getAttribute('data-actor') ?? '', hash: (window as any).__board.session.hash }));
       check(f.actor !== uo.actor && /^Showing .* — 2nd in the order/.test(f.note) && f.hash === h, `▶ shows the next unit's plan (${f.actor}): "${f.note.slice(0, 70)}" — still a preview`);
       await page.screenshot({ path: join(out, `board-p7-ai-suggestion-unit-order${SFX}.png`), fullPage: true });
+    }
+    // the breakdown (build_breakdown): Godot's breakdown_text sections; an option's "▸ details" opens its values; the
+    // pointer over an option previews it on the board (amber), leaving it clears the preview
+    // ◀ back to the AI's own next shooter (its card has the scored SHOOTING record)
+    if (uo.next) {
+      await page.locator('#ai-prev').click();
+      await page.waitForFunction((a: string) => document.querySelector('#ai-suggestion')?.getAttribute('data-actor') === a, uo.actor, { timeout: 30000 });
+      check(true, `◀ goes back to ${uo.actor}`);
+    }
+    const bt = await page.evaluate(() => (window as any).__board.ui.suggestionBreakdown().text as string);
+    check(/^== THE AI WOULD ==\n/.test(bt) && /\n== SHOOTING · /.test(bt) && /\nAll options/.test(bt) && /\n== DEVELOPER DETAILS ==/.test(bt), `the card's breakdown text has Godot's sections (${bt.split('\n').filter((l: string) => l.startsWith('== ')).join(' ')})`);
+    const det = page.locator('#ai-breakdown button[data-ui="ai-link"][data-key^="opt:"]').nth(1);
+    if ((await det.count()) === 1) {
+      const n0 = bt.split('\n').length;
+      await det.click();
+      const n1 = await page.evaluate(() => ((window as any).__board.ui.suggestionBreakdown().text as string).split('\n').length);
+      check(n1 > n0, `"▸ details" opens an option's values (${n1 - n0} more line(s))`);
+      const centre = (sel: string): Promise<{ x: number; y: number }> => page.evaluate((q: string) => { const el = document.querySelectorAll(q)[1] ?? document.querySelector(q)!; const r = el.querySelector('.ai-opt')?.getClientRects()[0] ?? el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, sel);
+      await page.evaluate(() => document.querySelectorAll('#ai-breakdown [data-ai-opt]')[1]?.scrollIntoView({ block: 'center' }));
+      const oc = await centre('#ai-breakdown [data-ai-opt]');
+      await page.mouse.move(oc.x, oc.y, { steps: 4 });
+      await page.waitForFunction(() => (window as any).__board.ui.suggestionOverlay().preview !== '', undefined, { timeout: 5000 }).catch(() => undefined);
+      const pv = await page.evaluate(() => (window as any).__board.ui.suggestionOverlay());
+      check(pv.preview !== '' && (await page.locator('#board svg g.ai-suggestion-overlay g.preview').count()) === 1, `hovering an option previews it on the board (${pv.preview}${pv.preview_unit ? ` -> ${pv.preview_unit}` : ''})`);
+      await page.screenshot({ path: join(out, `board-p7-ai-suggestion-preview${SFX}.png`), fullPage: true });
+      const cc = await page.evaluate(() => { const r = document.querySelector('#ai-subtitle')!.getBoundingClientRect(); return { x: r.x + 5, y: r.y + r.height / 2 }; });
+      await page.mouse.move(cc.x, cc.y, { steps: 4 });
+      check((await page.evaluate(() => (window as any).__board.ui.suggestionOverlay().preview)) === '', 'leaving the option clears the preview');
     }
   }
 
