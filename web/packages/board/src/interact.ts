@@ -2061,6 +2061,7 @@ export class BoardUI {
     const wo = w ? this.windowOptions() : null;
     // SHOOTING staged hit / wound pause (non-networked sequential_staged): the resolution dock owns the shot
     const stagePause = !w && av.phase === F.Phase.SHOOTING ? this.#stagePause() : null;
+    const shootHidden = F.shootingHiddenActions(st, stagePause !== null);
     if (w && prompts && wo) {
       out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
       if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
@@ -2220,7 +2221,7 @@ export class BoardUI {
         out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : ''}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`}</div>`);
       }
       // the unit's own actions
-      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !(stagePause && F.STAGED_PAUSE_HIDES.has(String(a.type))));
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
@@ -2257,7 +2258,7 @@ export class BoardUI {
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
     if (shootAll) out.push(shootAll);
-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !(stagePause && F.STAGED_PAUSE_HIDES.has(String(a.type))));
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
     // dice / results

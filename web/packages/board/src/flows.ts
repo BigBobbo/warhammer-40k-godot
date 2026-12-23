@@ -382,6 +382,22 @@ export function shootingStagePause(ctx: EngineContext, state: Dict): ShootingSta
  * controller's shooting buttons until the shot is resolved). The engine still offers them
  * (ShootingPhase.get_available_actions, copied), but a click mid-shot would re-resolve or abandon it.
  */
+/**
+ * The shooting actions the board must not offer now (Godot's human UI never sends them there):
+ *   * at a staged hit / wound pause, STAGED_PAUSE_HIDES (the resolution dock owns the shot);
+ *   * while a weapon sequence is under way (resolution_state.mode sequential / sequential_staged: the
+ *     pauses and the next-weapon step), RESOLVE_SHOOTING. ShootingController never sends it (only the AI
+ *     does), and the engine accepts it mid-sequence as Godot does (GODOT DEFECT Y4-16, copied): it
+ *     re-resolves the whole attack, leaves the unit out of units_that_shot, and the unit can then SHOOT
+ *     again (Z1's web game: the Shokk Attack Gun fired twice).
+ */
+export function shootingHiddenActions(state: Dict, paused: boolean): Set<string> {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return new Set();
+  if (paused) return STAGED_PAUSE_HIDES;
+  const mode = String(state.phase_state?.shooting?.resolution_state?.mode ?? '');
+  return mode === 'sequential' || mode === 'sequential_staged' ? new Set(['RESOLVE_SHOOTING']) : new Set();
+}
+
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
