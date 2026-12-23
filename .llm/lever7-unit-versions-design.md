@@ -87,3 +87,19 @@ component changes on many actions (phase_state writes, CP and VP), which could c
 - **AI2's attachVersion** (64d98c182 / 4d3277378) is the same applier-hook pattern. Lever 7's B phase
   should share its path parsing (one `noteWrite` that bumps the epoch, terrain, attach and unit
   versions in a single pass).
+
+## Phase A result (2026-12-23): NO-GO, lever dropped
+
+Measured in a scratch build on epic-bell 9a21f2a1d. ShootingPhase.hasEligibleTargets is the only caller,
+and today it is not memoised. The memo was cross-action and cross-play-out, and every hit was
+recomputed against a fresh answer.
+
+| key | bench orks (224 calls) | bench ironhands (1188) | mid-game g20 R2, 50 play-outs (5876) |
+|---|---|---|---|
+| complete: whole state minus history/phase_log + unit | 0 hits | 0 hits | 0 hits |
+| UNSAFE upper bound: units + terrain only | 0 hits | 0 hits | 601 (10%), 0 mismatches |
+| hasEligibleTarget share of wall | 2.4% | 7.1% | 2.7% |
+| projected saving | 0 | 0 | 0.33% (upper bound, key not proven complete) |
+
+Every action changes some unit or phase_state, so a correct key never repeats; even the unsafe one
+barely does. Well under the ~1% bar, so phases B–D are not built.
