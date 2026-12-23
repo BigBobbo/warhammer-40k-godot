@@ -1,5 +1,15 @@
 # replay-coverage
 
+## g127-g152: round 3 (exporter 2.1.0, from 21692b2bb)
+
+The 13 pairs with seats swapped (`make_detachment_lists.py --swapped`), two seeds each. The 7 committed
+(g128, g131, g135, g136, g137, g143, g144) fire the rules round 3 adds: ARMED TO DA TEEF, TOO ARROGANT TO
+DIE (Bully Boyz), SLAYERS OF NIGHTMARES (Emissaries Imperatus), CRAZED RAMPAGE (Dread Mob), FLYIN' HEADBUTT,
+WHIRLIGIG EVASION (Flyboyz), HIT 'EM HARDER (War Horde), WHILE THEIR BACKS ARE TURNED (Taktikal Brigade), NO
+ESCAPE's flag (Shadowkeepers); each re-exported IDENTICAL. With the AI installed g131 / g136 / g144 stop at a
+Movement-end stratagem flag (IMPENETRABLE BASTION / DUBIOUS RESTRAINT), the same gap as g110 / g118: all five
+are COMPLETE with Z1's b179e9dc7 (R1 checked on R1 315b43f35 + Z1 6e5eaddb5).
+
 
 ## g101-g126 (exporter 2.1.0, from 9f0cd34c1)
 
