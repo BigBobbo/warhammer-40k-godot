@@ -25,3 +25,11 @@ human P2, active human runner (owner: AI4, the driver).
 - Godot: _staged_continue_to_saves -> _finish_weapon_resolution emits saves_required. AIPlayer acts for an AI defender
   in a human's turn (AIPlayer.gd:2082; APPLY_SAVES is the "saves" category, :3830), and its stall recovery re-emits
   saves_required (:3348).
+
+`y1-g68-staged-continue-sequence-seq108.json.gz`: the "no CONTINUE_SEQUENCE button" board gap (g68 R3 seq 108, human
+P1, for Y4 / Z2). This is not a board defect.
+- `before.state` is the room's state at seq 108, hash-checked. `openDecisions` is [] and `waitingOn` is 1 (active).
+- `phase_state.shooting.resolution_state` has mode `sequential_staged`, stage `hits_pending`, current_index 0, and a
+  weapon_order of length 1. `pending_save_data` is [] and `_window_pending` is {}.
+- The AI policy's step there is CONTINUE_SEQUENCE (the engine runs resolveNextWeapon). A human's screen offers only
+  the dock's "Roll to Wound ▶" there (Godot, Y4-16), which the runner now takes.
