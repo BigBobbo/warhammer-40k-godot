@@ -734,6 +734,37 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(tp.type === 'USE_WINDOW_STRATAGEM' && tp.stratagem_id === SID && tp.target_unit_id === ta.caster && tp.context?.secondary_id === victim, `a tap on ${victim} uses OMNI-SCRAMBLERS on it (context.secondary_id)`);
   }
 
+  // Phase 5: IMPENETRABLE BASTION (Emperor's Chosen) — the Movement phase-end card on a unit that controls an objective,
+  // answered by a tap on the unit. Godot save cus11e_c5_active; TEST SETUP: P1 gains Emperor's Chosen. Each candidate
+  // controls one objective here; the objective is the card's secondary (engine targets[].secondary), which ui-kit's
+  // Custodes prompts expand only for cus11e_* cards — with none sent the engine secures that one objective (reported).
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0&detachments=1:${encodeURIComponent("Emperor's Chosen")}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      for (let i = 0; i < 12; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes('impenetrable_bastion')) return { ok: true, window: w.windowId };
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const e = ui.available().actions.find((a: any) => a.type === 'END_MOVEMENT');
+        if (!e) break;
+        ui.run(e);
+      }
+      return { ok: false };
+    });
+    check(setup.ok === true, `setup: END_MOVEMENT; the Movement Phase End window offers IMPENETRABLE BASTION (${JSON.stringify(setup)})`);
+    const BU = 'U_CUSTODIAN_GUARD_B';
+    check(await page.evaluate((u: string) => (window as any).__board.ui.windowTapTargets().includes(u), BU), 'Custodian Guard Beta is ringed as a card target');
+    await page.screenshot({ path: join(out, `board-p5-cus-impenetrable-bastion${SFX}.png`), fullPage: true });
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await clickUnit(BU);
+    const used = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), flag: s.state.units[u].flags?.cus11e_impenetrable_bastion, secured: JSON.stringify(s.state).includes('"obj_nml_2"') }; }, BU);
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /impenetrable_bastion/.test(String(used.last.stratagem_id)) && used.last.target_unit_id === BU && used.cp === cp0 - 1 && used.flag === 'obj_nml_2',
+      `a tap on Custodian Guard Beta uses IMPENETRABLE BASTION (CP ${cp0} -> ${used.cp}): its objective NML 2 is secured (flag ${JSON.stringify(used.flag)})`);
+  }
+
   // Phase 5: Z4 U3 — a card whose secondary is an OBJECTIVE is answered by a tap on the marker (the board rings the
   // markers it can answer). The codex hooks spell the objective three ways; one SM save each:
   for (const [save, sid, obj, sec] of [
