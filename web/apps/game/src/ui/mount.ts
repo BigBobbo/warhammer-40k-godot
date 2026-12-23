@@ -71,7 +71,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
         hud.prompt(null);
         return;
       }
-      ui.run(a as Dict);
+      // (debug) what a prompt press does: the seat shown, the session's in-flight state, its open room decisions
+      const sd = s as unknown as { pending?: boolean; openDecisions?(): Array<{ kind: string; responses: string[] }> };
+      console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} (player ${String((a as Dict).player ?? '-')}); pending ${String(sd.pending ?? false)}; decisions ${JSON.stringify((sd.openDecisions?.() ?? []).map((d) => `${d.kind}:${d.responses.join('|')}`))}`);
+      const ok = ui.run(a as Dict);
+      if (!ok) console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} not sent (${String(ui.error ?? '')})`);
     },
     onSelectUnit: (u) => ui.select(u ?? ''),
     onHighlight: (ids) => ui.setHighlights(ids),

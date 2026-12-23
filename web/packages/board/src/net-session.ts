@@ -67,7 +67,10 @@ export class NetBoardSession implements BoardSession {
   get ctx(): EngineContext {
     const st = this.state;
     if (this.#ctx === null || this.#ctxFor !== st) {
-      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+      // The client's context only validates and dry-runs (the room rolls the real dice): a fixed seed, as trialState's,
+      // so a dry run that rolls (the HI dialog's USE_HEROIC_INTERVENTION probe, ui-kit prompt.ts) does not throw
+      // "SeedSource: no seed available" (G7: a page error at every End Charge Phase with an intervention pending).
+      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource({ freshSeed: () => 1 }) });
       this.#ctxFor = st;
     }
     return this.#ctx;
