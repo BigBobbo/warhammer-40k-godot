@@ -655,24 +655,52 @@ export interface LosTable {
 const newLosTable = (): LosTable => ({ size: 0, rows: new Map() });
 
 /**
- * The model-pair LoS table of a state the pipeline runs on (core/epoch.ts isContentTracked, inside
- * the pipeline too), shared by every caller instead of
- * one per TargetingMemo: a pair's answer is enhancedHasLos, a function of the terrain and the two
- * models' geometry that the key halves hold (modelKeyPart: id, px position, base, rotation, elevation; no other model,
- * flag or codex hook enters it), so it outlives every write except one that may change the
- * terrain: a new terrain array, or a write under `board` / `terrain_features` / the root
- * (terrainVersion). Models that moved or turned are new keys.
+ * Model-pair LoS tables, one per terrain CONTENT, shared by every state in the worker (perf, not in
+ * Godot). A pair's answer is enhancedHasLos, a function of the terrain and the two models' geometry
+ * that the key halves hold (modelKeyPart: id, px position, base, rotation, elevation; no other
+ * model, flag or codex hook enters it). The what-if play-outs of a worker are clones of one root:
+ * their terrain arrays are distinct objects with the same content, so a table keyed on the array or
+ * on the state starts cold in each play-out (the lever-5 spike: 21% / 68% of the misses of a fresh
+ * play-out are pairs an earlier play-out already answered, orks / ironhands). Keyed on the terrain's
+ * content (its JSON text: every number round-trips exactly) the table is shared:
+ * - a state the pipeline runs on (core/epoch.ts isContentTracked, inside the pipeline too): its
+ *   table is re-resolved when its terrain array or terrainVersion changes (a write that may change
+ *   the terrain: under `board` / `terrain_features` / the root);
+ * - any other board (AI clones, fixtures): resolved once per terrain array, which the per-memo
+ *   table keyed on the array already assumed is never written in place.
+ * Models that moved or turned are new keys. Generational cap: when the current generation holds
+ * LOS_GEN_CAP pairs it becomes the previous one (still read) and a new one starts; the one before
+ * is dropped. W40K_LOS_CHECK=1 recomputes enhancedHasLos on every table hit and throws on a
+ * difference (the exactness proof; never on in normal runs).
  */
-const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; table: LosTable }>();
+interface ContentLos { cur: LosTable; prev: LosTable | null }
+const LOS_GEN_CAP = 200000;
+const LOS_CHECK = typeof process !== 'undefined' && process.env?.W40K_LOS_CHECK === '1';
+const losByContent = new Map<string, ContentLos>();
+const losByRaw = new WeakMap<object, ContentLos>();
+const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; cl: ContentLos }>();
 
-function sharedLosTable(board: Dict, raw: unknown[]): LosTable {
-  const version = terrainVersion(board);
-  let e = sharedLos.get(board);
-  if (e === undefined || e.raw !== raw || e.version !== version) {
-    e = { raw, version, table: newLosTable() };
-    sharedLos.set(board, e);
+/** The worker-wide table of this terrain content. */
+function contentLosOf(raw: unknown[]): ContentLos {
+  const fp = JSON.stringify(raw);
+  let cl = losByContent.get(fp);
+  if (cl === undefined) losByContent.set(fp, (cl = { cur: newLosTable(), prev: null }));
+  return cl;
+}
+
+/** The table of `board`'s terrain: per terrain array + terrainVersion on a pipeline state, per array otherwise. */
+function losTableOf(board: Dict, raw: unknown[]): ContentLos {
+  if (isContentTracked(board)) {
+    const version = terrainVersion(board);
+    const e = sharedLos.get(board);
+    if (e !== undefined && e.raw === raw && e.version === version) return e.cl;
+    const cl = contentLosOf(raw);
+    sharedLos.set(board, { raw, version, cl });
+    return cl;
   }
-  return e.table;
+  let cl = losByRaw.get(raw);
+  if (cl === undefined) losByRaw.set(raw, (cl = contentLosOf(raw)));
+  return cl;
 }
 
 /**
@@ -688,34 +716,27 @@ export function checkLineOfSight(shooterModel: Dict, targetModel: Dict, board: D
 /** checkLineOfSight; `stable`: the models are the board's own dicts, read in the epoch of a PairScan (keyPartOf). */
 function losLookup(shooterModel: Dict, targetModel: Dict, board: Dict, deps: VisibilityDeps, stable: boolean): boolean {
   const raw = rawTerrain(board);
-  const sp = modelPosPx(shooterModel);
-  const tp = modelPosPx(targetModel);
-  let table: LosTable | undefined;
-  let row: Map<string, boolean> | undefined;
-  let tKey = '';
-  if (raw !== null) {
-    // Content-keyed (terrain + both models' geometry in the key): shared inside the pipeline too.
-    table = isContentTracked(board) ? sharedLosTable(board, raw) : deps.memo.los.get(raw);
-    if (table === undefined) {
-      table = newLosTable();
-      deps.memo.los.set(raw, table);
-    }
-    const sKey = keyPartOf(board, shooterModel, sp, stable);
-    tKey = keyPartOf(board, targetModel, tp, stable);
-    row = table.rows.get(sKey);
-    if (row === undefined) {
-      row = new Map();
-      table.rows.set(sKey, row);
-    } else {
-      const hit = row.get(tKey);
-      if (hit !== undefined) return hit;
-    }
+  if (raw === null) return enhancedHasLos(shooterModel, targetModel, prepared(board, deps.memo));
+  // Content-keyed (terrain content + both models' geometry in the key): shared by every state.
+  const cl = losTableOf(board, raw);
+  const sKey = keyPartOf(board, shooterModel, modelPosPx(shooterModel), stable);
+  const tKey = keyPartOf(board, targetModel, modelPosPx(targetModel), stable);
+  let row = cl.cur.rows.get(sKey);
+  let hit = row?.get(tKey);
+  if (hit === undefined && cl.prev !== null) hit = cl.prev.rows.get(sKey)?.get(tKey);
+  if (hit !== undefined) {
+    if (LOS_CHECK && enhancedHasLos(shooterModel, targetModel, prepared(board, deps.memo)) !== hit) throw new Error(`W40K_LOS_CHECK: cached LoS differs for ${sKey} -> ${tKey}`);
+    return hit;
   }
   const v = enhancedHasLos(shooterModel, targetModel, prepared(board, deps.memo));
-  if (table !== undefined && row !== undefined && table.size < 200000) {
-    row.set(tKey, v);
-    table.size++;
+  if (cl.cur.size >= LOS_GEN_CAP) {
+    cl.prev = cl.cur;
+    cl.cur = newLosTable();
+    row = undefined;
   }
+  if (row === undefined) cl.cur.rows.set(sKey, (row = new Map()));
+  row.set(tKey, v);
+  cl.cur.size++;
   return v;
 }
 
