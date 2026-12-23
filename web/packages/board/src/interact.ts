@@ -332,6 +332,137 @@ export class BoardUI {
     this.render();
   }
 
+  // ------------------------------------------------------------------ view pan (a panel over the board: the phone's prompt)
+
+  /** The view's vertical pan in board px (the SVG viewBox's y): 0 = the whole board from its top edge. */
+  #pan = 0;
+  /** How far the view can pan: the board height hidden under a covering panel at pan 0 (0: nothing covers it). */
+  #maxPan = 0;
+  /** Screen px per board px (the SVG's "meet" scale) at the last fit. */
+  #scale = 1;
+  #fitQueued = false;
+  #panDrag: { y0: number; p0: number; moved: boolean } | null = null;
+  /** The reveal key a manual pan was made under: the auto-reveal leaves the view alone until the key changes. */
+  #userPan = '';
+  /** Units a host asked to reveal (reveal()); [] = automatic. */
+  #revealIds: string[] = [];
+
+  /** Host -> board: bring these units into view above any panel covering the board (null / [] = automatic). */
+  reveal(unitIds: readonly string[] | null): void {
+    this.#revealIds = [...(unitIds ?? [])];
+    this.#userPan = '';
+    this.#queueFit();
+  }
+
+  /** The current view pan in board px (0 = none), for tests. */
+  get viewPan(): number {
+    return this.#pan;
+  }
+
+  #applyPan(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (!svg || !vb || vb.length !== 4) return;
+    svg.setAttribute('viewBox', `${vb[0]} ${this.#pan} ${vb[2]} ${vb[3]}`);
+    this.opts.board.dataset.pan = String(Math.round(this.#pan));
+  }
+
+  #queueFit(): void {
+    if (this.#fitQueued || typeof requestAnimationFrame !== 'function') return;
+    this.#fitQueued = true;
+    requestAnimationFrame(() => {
+      this.#fitQueued = false;
+      this.#fitView();
+    });
+  }
+
+  /** What the automatic reveal is for: changes when the requested move / highlights / selection / phase change. */
+  #fitKey(): string {
+    return [this.session.phase, this.#move?.spec.unitId ?? '', this.highlights.join(','), this.#revealIds.join(','), this.selected].join('|');
+  }
+
+  /** The units the view should show: the host's reveal() list, else a requested move's unit, else the highlights, else the selection, else the units the engine offers actions to now. */
+  #revealTargets(): string[] {
+    if (this.#revealIds.length) return this.#revealIds;
+    if (this.#move) return [this.#move.spec.unitId];
+    if (this.highlights.length) return this.highlights;
+    if (this.selected) return [this.selected];
+    const seat = this.session.seat;
+    const out = new Set<string>();
+    for (const a of this.available().actions) {
+      const u = actionUnit(a);
+      if (u && this.state.units?.[u] && (!seat || Number(this.state.units[u].owner) === seat)) out.add(F.actingUnit(this.state, u));
+    }
+    return [...out];
+  }
+
+  /**
+   * Fit the view to what covers the board (Y6's phone fight e2e: the prompt panel sat over the lower board, and the
+   * unit to tap / drag was under it, with no way to pan). The covered height is found with elementFromPoint (any host
+   * element over the SVG); the view then pans (the viewBox's y) so the reveal targets sit above it. A drag on empty
+   * board pans by hand within the same range.
+   */
+  #fitView(): void {
+    // never under a drag (the dragged unit / the view would jump); the drop's render fits again
+    if (this.#drag || this.#panDrag || this.#rdrag || this.#box) return;
+    const svg = this.opts.board.querySelector('svg');
+    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (!svg || !vb || vb.length !== 4 || typeof document === 'undefined' || !document.elementFromPoint) return;
+    const [, , W, H] = vb;
+    const r = svg.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const scale = Math.min(r.width / W, r.height / H);
+    const offX = (r.width - W * scale) / 2;
+    const boardTop = r.top + (r.height - H * scale) / 2;
+    const boardBottom = Math.min(boardTop + H * scale, typeof window !== 'undefined' ? window.innerHeight : Infinity);
+    // the lowest screen y that is still the board in the column at screen x (anything else above the SVG covers it)
+    const tops = new Map<number, number>();
+    const visibleAt = (x: number): number => {
+      const key = Math.round(x / 16);
+      const hit0 = tops.get(key);
+      if (hit0 !== undefined) return hit0;
+      let y = boardBottom - 1;
+      while (y > boardTop) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || svg.contains(hit) || hit === this.opts.board) break;
+        y -= 6;
+      }
+      tops.set(key, y + 1);
+      return y + 1;
+    };
+    this.#scale = scale;
+    this.#maxPan = Math.max(0, ...[0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => (boardBottom - visibleAt(r.left + r.width * fx)) / scale));
+    if (this.#maxPan < 1) {
+      this.#maxPan = 0;
+      if (this.#pan !== 0) {
+        this.#pan = 0;
+        this.#applyPan();
+      }
+      return;
+    }
+    const key = this.#fitKey();
+    if (this.#userPan !== '' && this.#userPan === key) return;
+    this.#userPan = '';
+    // the pan that lifts every target model above what covers its own column (the lowest one decides)
+    let pan = 0;
+    const margin = 12 / scale;
+    for (const u of this.#revealTargets()) {
+      for (const id of [u, ...F.attachedCharacters(this.state, u)]) for (const m of (this.state.units?.[id]?.models ?? []) as Dict[]) {
+        if (!m || m.alive === false || !m.position) continue;
+        const rad = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+        const x = r.left + offX + Number(m.position.x) * scale;
+        if (x < r.left || x > r.right) continue;
+        const need = Number(m.position.y) + rad + margin - (visibleAt(x) - boardTop) / scale;
+        pan = Math.max(pan, need);
+      }
+    }
+    pan = Math.min(pan, this.#maxPan);
+    if (Math.abs(pan - this.#pan) > 0.5) {
+      this.#pan = pan;
+      this.#applyPan();
+    }
+  }
+
   /** Host -> board: extra highlights (null / [] clears). */
   setHighlights(unitIds: readonly string[] | null): void {
     this.highlights = [...(unitIds ?? [])];
@@ -1831,7 +1962,10 @@ export class BoardUI {
         this.#box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
         this.opts.board.setPointerCapture?.(e.pointerId);
         e.preventDefault();
+        return;
       }
+      // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
+      if (this.#maxPan > 0 && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -1871,6 +2005,16 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     this.#hoverUnit = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
+    const pd = this.#panDrag;
+    if (pd) {
+      const dy = e.clientY - pd.y0;
+      if (!pd.moved && Math.abs(dy) < 6) return;
+      pd.moved = true;
+      this.#userPan = this.#fitKey();
+      this.#pan = Math.max(0, Math.min(this.#maxPan, pd.p0 - dy / Math.max(1e-6, this.#scale)));
+      this.#applyPan();
+      return;
+    }
     if (this.tape.isMeasuring) {
       const p = this.#point(e);
       if (p && this.tape.move(p)) this.#toolOverlays();
@@ -1966,6 +2110,12 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    const pd = this.#panDrag;
+    this.#panDrag = null;
+    if (pd?.moved) {
+      this.#down = null;
+      return;
+    }
     const d = this.#drag;
     const down = this.#down;
     this.#drag = null;
@@ -2198,6 +2348,8 @@ export class BoardUI {
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+    this.#applyPan();
+    this.#queueFit();
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
     board.dataset.history = String(this.session.history.length);
