@@ -226,6 +226,12 @@ export interface ScenarioUiHooks {
    * the tightest member's remaining move — the board's move-preview groupDragPreview. `members` are `${source unit}/${model}`.
    */
   groupDragClamp?: (state: State, unitId: string, members: readonly string[], dx: number, dy: number) => { dx: number; dy: number };
+  /**
+   * MovementController._commit_model_drag_at for a single model (drag_clamp_to_max_range on by default): the release
+   * point clamped to the model's budget (_clamp_move_to_budget) and the controller's rejection (_compute_move_rejection,
+   * '' = legal) — the board's move-preview movePreview. `from` = _drag_leg_start, `cursor` = the release point.
+   */
+  modelDragDrop?: (ctx: EngineContext, state: State, unitId: string, sourceUnitId: string, modelId: string, from: { x: number; y: number }, cursor: { x: number; y: number }) => { dest: { x: number; y: number }; rejection: string };
 }
 
 /**
@@ -1159,7 +1165,7 @@ export class ScenarioRun {
     if (hit && !group.includes(hit.unit) && Number(units[hit.unit]?.owner) === Number(this.state.meta.active_player)) throw new UnsupportedScript(`drag_board: a press on another friendly unit (${hit.unit}: the click-to-select switch)`);
     const sel = this.moveCtl.selected;
     const onSelected = hit !== null && sel.some((k) => k.unit === hit.unit && k.model === hit.model);
-    if (!onSelected) throw new UnsupportedScript('drag_board: a single-model drag (MovementController._start_model_drag)');
+    if (!onSelected) return this.dragSingleModel(uid, group, hit, tx, ty);
     if (!this.ui.groupDragClamp) throw new UnsupportedScript('drag_board: no group-drag clamp injected (run-all injects @w40k/board/move-preview groupDragPreview)');
     const keys = sel.map((k) => `${k.unit}/${k.model}`);
     const v = this.ui.groupDragClamp(this.state, uid, keys, tx - fx, ty - fy);
@@ -1187,6 +1193,33 @@ export class ScenarioRun {
     missing = order.filter((k) => !staged().has(`${k.unit}/${k.model}`));
     if (missing.length > 0 && missing.length < order.length) this.moveCtl.selected = missing;
     return { status: 'pass' };
+  }
+
+  /**
+   * drag_board on one model of the active unit's group that is not in the group selection: MovementController.
+   * _start_model_drag (needs the unit's move begun: active_mode) -> _end_model_drag at the release point (no Ctrl: no grid
+   * snap; no waypoints) -> _commit_model_drag_at: the point clamped to the budget, the controller's rejection (a toast,
+   * nothing staged) or _stage_drag_path's single STAGE_MODEL_MOVE {model_id, dest, rotation, model_source_unit_id for an
+   * attached character}. Not modelled: a press on no model, a model of the move already staged (its token stands at the
+   * staged spot), a move not begun.
+   */
+  private dragSingleModel(uid: string, group: readonly string[], hit: { unit: string; model: string; m: Dict } | null, tx: number, ty: number): StepOutcome {
+    if (hit === null) throw new UnsupportedScript('drag_board: a press on no model');
+    if (uid === '' || !group.includes(hit.unit)) throw new UnsupportedScript(`drag_board: a press on a model outside the active unit (${hit.unit})`);
+    if (this.moveCtl.mode === '') throw new UnsupportedScript('drag_board: a single-model drag before the move began (active_mode "")');
+    const mv = ((((this.state.phase_state ?? {}) as Dict).movement ?? {}) as Dict).active_moves?.[uid] as Dict | undefined;
+    if (mv === undefined || mv.completed === true) throw new UnsupportedScript('drag_board: a single-model drag with no open move');
+    if (((mv.staged_moves ?? []) as unknown[]).length > 0) throw new UnsupportedScript('drag_board: a single-model drag after staging (the tokens stand at the staged spots)');
+    if (!this.ui.modelDragDrop) throw new UnsupportedScript('drag_board: no single-model drop injected (run-all injects @w40k/board/move-preview movePreview)');
+    const from = { x: Number(hit.m.position.x), y: Number(hit.m.position.y) };
+    const r = this.ui.modelDragDrop(this.ctx, this.state, uid, hit.unit, hit.model, from, { x: tx, y: ty });
+    if (r.rejection !== '') {
+      this.ctx.logger.info(`[scenario harness] drag_board ${hit.unit}/${hit.model}: rejected by the controller (${r.rejection}) — a toast in Godot`);
+      return { status: 'pass' };
+    }
+    const payload: Dict = { model_id: hit.model, dest: [r.dest.x, r.dest.y], rotation: hit.m.rotation ?? 0.0 };
+    if (hit.unit !== uid) payload.model_source_unit_id = hit.unit;
+    return this.clickDispatch({ type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, payload }, uid);
   }
 
   /**
