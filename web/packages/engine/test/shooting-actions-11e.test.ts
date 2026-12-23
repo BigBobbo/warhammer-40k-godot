@@ -349,7 +349,9 @@ test('get_startable_11e_actions: [] once the unit has shot; otherwise ActionsMan
   assert.deepEqual(A.startable11eActions(sp, 'SH'), []);
   assert.deepEqual(A.startable11eActions(sp, 'U1').map((a) => a.id), ['hold_position', 'mission_sabotage']);
   assert.deepEqual(calls, [{ fn: 'startable', uid: 'U1', player: 1, turn: 2 }]);
-  throwsUnported(() => A.startable11eActions(rig(mkState(twoUnits())).sp, 'U1'), 'ActionsManager.get_startable_actions');
+  // Nothing injected: the ported ActionsManager (missions/primary/actions.ts). No primary card registers
+  // a mission action here, so only the generic Hold Position (16.01) is startable.
+  assert.deepEqual(A.startable11eActions(rig(mkState(twoUnits())).sp, 'U1'), [{ id: 'hold_position', name: 'Hold Position', description: 'Dig in on this position. The unit gives up shooting and cannot charge this turn; the action completes at the end of your turn.' }]);
 });
 
 test('_validate_start_action: refusals, startable, ineligible reasons, not available', () => {
@@ -397,12 +399,24 @@ test('_process_start_action: gives up shooting (16.01), mission_ actions notify 
   // A generic action does not notify MissionManager (the default port would throw if it did).
   const g = rig(mkState(twoUnits()), { ActionsManager: amStub().am });
   assert.equal(A.processStartAction(g.sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'hold_position' } }).success, true);
-  // Without an injected MissionManager a mission_ action reaches the unported 11e hook.
-  throwsUnported(() => A.processStartAction(rig(mkState(twoUnits()), { ActionsManager: amStub().am }).sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'mission_sabotage' } }), 'MissionManager.on_mission_action_started_11e');
+  // Without an injected MissionManager a mission_ action reaches the ported 11e hook
+  // (MissionManager.on_mission_action_started_11e): no primary_state_11e for P1 here, so it returns.
+  const h = rig(mkState(twoUnits()), { ActionsManager: amStub().am });
+  assert.equal(A.processStartAction(h.sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'mission_sabotage' } }).success, true);
+  assert.equal(h.tx.allChanges().filter((c) => c.path.startsWith('mission_manager')).length, 0);
 
   const f = A.processStartAction(rig(mkState(twoUnits()), { ActionsManager: am }).sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'dig' } });
   assert.deepEqual({ success: f.success, error: f.error }, { success: false, error: "Cannot start action: unknown action 'dig', second" });
-  throwsUnported(() => A.processStartAction(rig(mkState(twoUnits())).sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'hold_position' } }), 'ActionsManager.start_action');
+  // Nothing injected: the ported ActionsManager.start_action (16.01 flags), then the phase gives up shooting.
+  const d = A.processStartAction(rig(mkState(twoUnits())).sp, { type: 'START_ACTION', actor_unit_id: 'U1', payload: { action_id: 'hold_position' } });
+  assert.equal(d.success, true);
+  assert.deepEqual(d.changes, [
+    { op: 'set', path: 'units.U1.flags.performing_action', value: 'hold_position' },
+    { op: 'set', path: 'units.U1.flags.action_started_turn', value: 2 },
+    { op: 'set', path: 'units.U1.flags.cannot_charge', value: true },
+    { op: 'set', path: 'units.U1.flags.cannot_shoot', value: true },
+    { op: 'set', path: 'units.U1.flags.has_shot', value: true },
+  ]);
 });
 
 test('_process_start_action: CONSERVAI (CustodesKatah) keeps the unit eligible to shoot', () => {

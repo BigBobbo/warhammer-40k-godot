@@ -31,6 +31,7 @@ const url = server.resolvedUrls.local[0];
 interface Loc {
   first(): Loc;
   last(): Loc;
+  nth(i: number): Loc;
   isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
   evaluateAll<T>(fn: (els: Element[]) => T): Promise<T>;
@@ -476,6 +477,627 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(last.type === 'SET_TAKE_TO_SKIES' && last.payload?.take_to_skies === false && (await page.locator('#move-info').getAttribute('data-skies')) === 'false' && Number(await page.locator('#move-info').getAttribute('data-cap')) === 12, `unticked during the move: SET_TAKE_TO_SKIES false, cap back to ${await page.locator('#move-info').getAttribute('data-cap')}"`);
   }
 
+  // Phase 5: Custodes U1 — choosing a unit to pile in routes CUS11E_SELECT_PILE_IN_UNIT first (FightController.
+  // _cus11e_route_step_unit), so LIGHTNING WRATH (Dread Host) opens. Godot save cus11e_c7_fight; TEST SETUP: P1's list
+  // gains Dread Host (&detachments, flows.addDetachments) — the recorded army has no unit_selected_to_pile_in card.
+  {
+    const declineStart = async (): Promise<void> => {
+      await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start window
+    };
+    const histTypes = (): Promise<string[]> => page.evaluate(() => (window as any).__board.session.history.map((h: any) => h.action.type));
+    // the recorded army: a click on Trajann routes nothing
+    await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await declineStart();
+    const n0 = (await histTypes()).length;
+    await clickUnit('U_TRAJANN_A');
+    check((await histTypes()).length === n0 && !(await has('#panel button[data-ui="use-window"]')), 'no unit_selected_to_pile_in card: selecting the unit sends nothing, the pile-in drag is free');
+    // with Dread Host
+    await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0&detachments=1:Dread Host`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await declineStart();
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await clickUnit('U_TRAJANN_A');
+    const routed = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    const lw = page.locator('#panel button[data-ui="use-window"][data-stratagem*="lightning_wrath"]');
+    check(routed.type === 'CUS11E_SELECT_PILE_IN_UNIT' && routed.unit_id === 'U_TRAJANN_A' && (await lw.count()) > 0,
+      `a click on Trajann (to pile in) sends CUS11E_SELECT_PILE_IN_UNIT first; the Unit Selected To Pile In window offers LIGHTNING WRATH`);
+    await page.screenshot({ path: join(out, `board-p5-cus-lightning-wrath${SFX}.png`), fullPage: true });
+    await lw.first().click();
+    const used = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), win: !!(window as any).__board.F.pendingWindow(s.state) }; });
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /lightning_wrath/.test(String(used.last.stratagem_id)) && used.cp < cp0 && !used.win, `LIGHTNING WRATH used (CP ${cp0} -> ${used.cp}); the window closed`);
+    const n1 = (await histTypes()).length;
+    await clickUnit('U_TRAJANN_A');
+    check((await histTypes()).length === n1, 'asked once: selecting Trajann again routes nothing');
+    // a legal pile-in (the engine's own verdict, as the drag's ghost): the first direction that validates
+    const pd = await page.evaluate(() => {
+      const { session, F } = (window as any).__board;
+      for (const r of [20, 30, 40, 60, 80]) for (let a = 0; a < 16; a++) {
+        const dx = Math.round(r * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+        if (session.trial([F.fightMoveAction(session.state, 'PILE_IN', 'U_TRAJANN_A', dx, dy, null)]).valid) return [dx, dy];
+      }
+      return null;
+    });
+    check(pd !== null, `a legal pile-in for Trajann (${JSON.stringify(pd)})`);
+    if (pd) await drag('U_TRAJANN_A', pd[0], pd[1]);
+    const piled = await histTypes();
+    check(piled.slice(n1).includes('PILE_IN'), `then the pile-in drag goes through (${piled.slice(n1).join(', ')})`);
+  }
+
+  // Phase 5: Custodes U1, consolidation half — choosing a unit to consolidate routes CUS11E_SELECT_CONSOLIDATION_UNIT, so
+  // EMPEROR'S DOMAIN (Honoured Companions) opens. Godot save cus11e_c5_active, its fight driven to the 11e Consolidate step
+  // (setup, not under test); TEST SETUP: P1 gains Honoured Companions. Custodian Guard Alpha (TRUSTED SENTINEL) is 1.3"
+  // from an objective there.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=10&seed=1&auto=0&detachments=1:Honoured Companions`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const order = ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'END_FIGHT'];
+      for (let i = 0; i < 150; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'CONSOLIDATE')) return { ok: true, cons: av.filter((a: any) => a.type === 'CONSOLIDATE').map((a: any) => a.unit_id) };
+        const a = order.map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) return { ok: false, av: av.map((x: any) => x.type) };
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          if (f.targets.length === 0) { ui.run({ type: 'PILE_IN', unit_id: f.fighter, actor_unit_id: f.fighter, movements: {} }); continue; }
+          const ws = F.meleeWeaponIds(s.ctx, s.state, f.fighter);
+          f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })));
+          continue;
+        }
+        if (a.type === 'APPLY_MELEE_SAVES') { const pv = F.savesPreview(s.ctx, s.state, 1); ui.run(F.manualSavesAction(pv, pv.batches.map(() => null))); continue; }
+        ui.run(a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a));
+      }
+      return { ok: false };
+    });
+    check(setup.ok === true && (setup.cons ?? []).includes('U_CUSTODIAN_GUARD_A'), `setup: the fight played to the Consolidate step (${JSON.stringify(setup)})`);
+    const CU = 'U_CUSTODIAN_GUARD_A';
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await clickUnit(CU);
+    const routed = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    const ed = page.locator('#panel button[data-ui="use-window"][data-stratagem="faction_ac_honoured_companions_emperors_domain"]');
+    check(routed.type === 'CUS11E_SELECT_CONSOLIDATION_UNIT' && routed.unit_id === CU && (await ed.count()) > 0,
+      "a click on Custodian Guard Alpha (to consolidate) sends CUS11E_SELECT_CONSOLIDATION_UNIT first; the Unit Selected To Consolidate window offers EMPEROR'S DOMAIN");
+    await page.screenshot({ path: join(out, `board-p5-cus-emperors-domain${SFX}.png`), fullPage: true });
+    await ed.first().click();
+    const used = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), flag: s.state.units[u].flags?.cus11e_emperors_domain, win: !!(window as any).__board.F.pendingWindow(s.state) }; }, CU);
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /emperors_domain/.test(String(used.last.stratagem_id)) && used.cp < cp0 && used.flag === true && !used.win, `EMPEROR'S DOMAIN used (CP ${cp0} -> ${used.cp}); the unit may use the objective consolidation mode`);
+    const n1 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await clickUnit(CU);
+    check((await page.evaluate(() => (window as any).__board.session.history.length)) === n1, 'asked once: selecting the unit again routes nothing');
+    const pd = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [20, 40, 60, 80]) for (let a = 0; a < 16; a++) {
+        const dx = Math.round(r * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+        if (session.trial([F.fightMoveAction(session.state, 'CONSOLIDATE', u, dx, dy, null)]).valid) return [dx, dy];
+      }
+      return null;
+    }, CU);
+    check(pd !== null, `a legal consolidation for Custodian Guard Alpha (${JSON.stringify(pd)})`);
+    if (pd) await drag(CU, pd[0], pd[1]);
+    const last = await page.evaluate(() => (window as any).__board.session.history.map((h: any) => h.action.type).slice(-3));
+    check(last.includes('CONSOLIDATE'), `then the consolidation drag goes through (${last.join(', ')})`);
+  }
+
+  // Phase 5: Custodes U2 — SWEEPING ADVANCE (SweepingAdvanceDialog): at the end of the Fight phase the Shield-Captain on
+  // Dawneagle Jetbike that fought may move; the board drafts the drag, then Confirm sends SWEEPING_ADVANCE {movements}.
+  // Godot save cus11e_c7_fight; setup (not under test): the fight played to its end by the driver below.
+  {
+    await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const answered = new WeakSet<object>();
+      const order = ['DECLINE_EPIC_CHALLENGE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'END_CONSOLIDATION', 'END_FIGHT'];
+      for (let i = 0; i < 120; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        // the Counter-Offensive prompt the fights raise: P2 declines (its DECLINE always validates, so an unanswered prompt would linger)
+        const co = ui.decisions.find((d: any) => d.kind === 'counter_offensive' && !answered.has(d));
+        if (co) { answered.add(co); ui.run({ type: 'DECLINE_COUNTER_OFFENSIVE', player: co.player }); continue; }
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'SWEEPING_ADVANCE')) return { ok: true, steps: i, prompts: ui.decisions.map((d: any) => d.kind), banner: !!document.querySelector('#panel #decision') };
+        const jet = av.find((a: any) => a.type === 'SELECT_FIGHTER' && /JETBIKE/.test(String(a.unit_id ?? a.actor_unit_id)));
+        const a = jet ?? order.map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) return { ok: false, steps: i, av: av.map((x: any) => x.type) };
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          if (f.targets.length === 0) { ui.run({ type: 'PILE_IN', unit_id: f.fighter, actor_unit_id: f.fighter, movements: {} }); continue; }
+          const ws = F.meleeWeaponIds(s.ctx, s.state, f.fighter);
+          f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })));
+          continue;
+        }
+        if (a.type === 'APPLY_MELEE_SAVES') { const pv = F.savesPreview(s.ctx, s.state, 1); ui.run(F.manualSavesAction(pv, pv.batches.map(() => null))); continue; }
+        ui.run(a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a));
+      }
+      return { ok: false, steps: 120 };
+    });
+    check(setup.ok === true && (setup.prompts ?? []).length === 0 && setup.banner === false, `setup: the fight played to its end, SWEEPING_ADVANCE offered; the answered Counter-Offensive prompt is closed (${JSON.stringify(setup)})`);
+    const SA = 'U_SC_JETBIKE_A';
+    const panel = page.locator('#escape-move');
+    check((await panel.count()) === 1 && (await panel.getAttribute('data-unit')) === SA && (await panel.getAttribute('data-max')) === '12'
+      && ((await panel.textContent()) ?? '').includes('SWEEPING ADVANCE') && ((await panel.textContent()) ?? '').includes('ONCE PER BATTLE')
+      && (await page.locator('#escape-confirm').textContent()) === 'Confirm Move' && (await page.locator('#escape-decline').count()) === 1
+      && !(await has(`#panel button[data-action-type="SWEEPING_ADVANCE"]`)),
+      'the Sweeping Advance panel (not a bare button): Normal Move up to 12", Confirm Move / Reset / Decline');
+    // a legal 3" move, as the engine validates it
+    const dir = await page.evaluate((u: string) => {
+      const { session } = (window as any).__board;
+      const m = session.state.units[u].models[0].position;
+      for (let a = 0; a < 16; a++) {
+        const dx = Math.round(120 * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(120 * Math.sin((a * Math.PI) / 8));
+        if (session.validate({ type: 'SWEEPING_ADVANCE', unit_id: u, player: 1, movements: { 0: { x: m.x + dx, y: m.y + dy } } }).valid) return [dx, dy];
+      }
+      return null;
+    }, SA);
+    check(dir !== null, `a legal 3" Sweeping Advance direction (${JSON.stringify(dir)})`);
+    const p0 = await page.evaluate((u: string) => ({ ...(window as any).__board.session.state.units[u].models[0].position }), SA);
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    if (dir) {
+      await drag(SA, dir[0], dir[1]);
+      check((await panel.getAttribute('data-moved')) === '1' && (await panel.getAttribute('data-valid')) === 'true' && (await page.evaluate(() => (window as any).__board.session.history.length)) === n0,
+        'the drag only drafts the move (1 model moved, valid; nothing sent yet)');
+      await page.screenshot({ path: join(out, `board-p5-sweeping-advance${SFX}.png`), fullPage: true });
+      await page.locator('#escape-reset').click();
+      check((await panel.getAttribute('data-moved')) === '0', 'Reset clears the draft');
+      await drag(SA, dir[0], dir[1]);
+      await page.locator('#escape-confirm').click();
+      const done = await page.evaluate((u: string) => {
+        const s = (window as any).__board.session;
+        const h = s.history;
+        const a = h.map((x: any) => x.action).filter((x: any) => x.type === 'SWEEPING_ADVANCE').pop();
+        return { a, pos: { ...s.state.units[u].models[0].position }, offered: (window as any).__board.ui.available().actions.some((x: any) => x.type === 'SWEEPING_ADVANCE'), panel: !!document.querySelector('#escape-move') };
+      }, SA);
+      check(!!done.a && done.a.unit_id === SA && Object.keys(done.a.movements ?? {}).join() === '0' && Math.abs(done.pos.x - p0.x - dir[0]) < 1.5 && Math.abs(done.pos.y - p0.y - dir[1]) < 1.5 && !done.offered && !done.panel,
+        `Confirm Move: SWEEPING_ADVANCE {movements: {0: …}}; the Jetbike moved (${(Math.hypot(dir[0], dir[1]) / 40).toFixed(1)}"); the offer is spent`);
+    }
+  }
+
+  // Phase 5: the Command-phase codex actions of the Orks / Custodes saves, each opened from the generic panel (a sweep
+  // of every ork11e_* / cus11e_* / *_pretrigger save at phase 6 finds: CALL_WAAAGH and PLANT_WAAAGH_BANNER — the Ork
+  // Command panel section above — USE_UNLEASH_THE_LIONS, and the phase_start cards NEUTRONIUM CASCADE MINE and SWORD OF
+  // THE THRONE — its board-tap section below). The two not covered elsewhere:
+  {
+    // UNLEASH THE LIONS (Lions of the Emperor, CommandPhase USE_UNLEASH_THE_LIONS): a phase-action button
+    await page.goto(`${url}?save=custodes_lions_pretrigger&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const LU = 'U_ALLARUS_CUSTODIANS_A';
+    const before = await page.evaluate((u: string) => { const s = (window as any).__board.session.state; return { cp: Number(s.players['1'].cp), units: Object.keys(s.units).length, models: s.units[u].models.filter((m: any) => m.alive !== false).length }; }, LU);
+    // the save's bases overlap (Allarus model 0 under Custodian Guard Epsilon): click its second model, 18 px right of the centre
+    const lp = await screenOf(LU, 18, 0);
+    await page.mouse.move(lp.x, lp.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === LU, 'the Allarus Custodians selected');
+    const ul = page.locator(`#panel button[data-action-type="USE_UNLEASH_THE_LIONS"]`);
+    check((await ul.count()) === 1 && ((await ul.textContent()) ?? '').includes('Unleash the Lions'), `Command phase, the Allarus selected: the "Unleash the Lions" unit action (${(await ul.textContent()) ?? ''})`);
+    await ul.click();
+    const after = await page.evaluate((u: string) => { const s = (window as any).__board.session; const st = s.state; const h = s.history; return { last: h[h.length - 1]?.action?.type, cp: Number(st.players['1'].cp), units: Object.keys(st.units).length, models: (st.units[u]?.models ?? []).filter((m: any) => m.alive !== false).length }; }, LU);
+    check(after.last === 'USE_UNLEASH_THE_LIONS' && after.cp === before.cp - 1 && after.units === before.units + before.models - 1 && after.models === 1,
+      `USE_UNLEASH_THE_LIONS: ${before.models} Allarus become ${before.models} single-model units (units ${before.units} -> ${after.units}), CP ${before.cp} -> ${after.cp}`);
+    await page.screenshot({ path: join(out, `board-p5-cmd-unleash-the-lions${SFX}.png`), fullPage: true });
+
+    // NEUTRONIUM CASCADE MINE (a Custodes datasheet card in the Command phase's phase_start window): its card button
+    await page.goto(`${url}?save=cus11e_c7_fight&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const ncm = page.locator('#panel button[data-ui="use-window"][data-stratagem="cus11e_ab_neutronium_cascade_mine"]');
+    check((await ncm.count()) > 0 && (await ncm.first().getAttribute('data-target')) === 'U_VENATARI_KD_A', 'Command phase start: the NEUTRONIUM CASCADE MINE card (target Venatari)');
+    const victim = String(await ncm.first().getAttribute('data-secondary'));
+    const alive = (u: string): Promise<number> => page.evaluate((id: string) => (window as any).__board.session.state.units[id].models.filter((m: any) => m.alive !== false).length, u);
+    const v0 = await alive(victim);
+    await ncm.first().click();
+    const mine = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1]?.action, win: !!(window as any).__board.F.pendingWindow(s.state) }; });
+    const v1 = await alive(victim);
+    check(mine.last?.type === 'USE_WINDOW_STRATAGEM' && mine.last?.stratagem_id === 'cus11e_ab_neutronium_cascade_mine' && mine.last?.context?.secondary_id === victim && !mine.win && v1 < v0,
+      `NEUTRONIUM CASCADE MINE used from the card on ${victim}: mortal wounds, ${v0} -> ${v1} models (the roll itself is not in the result: no dice panel line)`);
+    await page.screenshot({ path: join(out, `board-p5-cmd-cascade-mine${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 5: Space Marines ability cards through ui-kit's SM prompts (smCardOptions / variantDisplayLabel, Y5 842bf747):
+  // the board's window panel renders the options windowRequest builds — a doctrine VARIANT per button, a UNIT secondary
+  // by two taps on the board (the card's unit, then the enemy). Godot saves sm11e_m4b_command / sm11e_m3a_active.
+  {
+    await page.goto(`${url}?save=sm11e_m4b_command&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const sa = page.locator('#panel button[data-ui="use-window"][data-stratagem="sm11e_ab_b_strategic_acumen"]');
+    const variants = await sa.evaluateAll((els: Element[]) => els.map((e) => `${e.getAttribute('data-variant')}:${e.textContent}`));
+    check(variants.length === 3 && ['assault', 'devastator', 'tactical'].every((v) => variants.some((x: string) => x.startsWith(`${v}:`) && x.toLowerCase().includes(`${v} doctrine`))), `STRATEGIC ACUMEN: one button per doctrine (${variants.join(' | ')})`);
+    await page.screenshot({ path: join(out, `board-p5-sm-variant${SFX}.png`), fullPage: true });
+    await page.locator('#panel button[data-ui="use-window"][data-stratagem="sm11e_ab_b_strategic_acumen"][data-variant="tactical"]').click();
+    const va = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(va.type === 'USE_WINDOW_STRATAGEM' && va.stratagem_id === 'sm11e_ab_b_strategic_acumen' && va.context?.variant_id === 'tactical', `Tactical Doctrine: USE_WINDOW_STRATAGEM {context.variant_id: ${va.context?.variant_id}}`);
+
+    await page.goto(`${url}?save=sm11e_m3a_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const SID = 'sm11e_ab_a_omni_scramblers';
+    const ta = await page.evaluate((sid: string) => {
+      const { ui } = (window as any).__board;
+      const w = ui.windowOptions();
+      const os = (w?.all ?? []).filter((o: any) => o.action.stratagem_id === sid);
+      return { caster: String(os[0]?.action.target_unit_id ?? ''), victims: os.map((o: any) => String(o.action.context?.secondary_id ?? '')) };
+    }, SID);
+    check(ta.caster !== '' && ta.victims.length > 1, `OMNI-SCRAMBLERS offered on ${ta.caster} with ${ta.victims.length} enemy picks (${ta.victims.join(', ')})`);
+    const victim = ta.victims[ta.victims.length - 1];
+    await clickUnit(ta.caster);
+    check((await page.evaluate(() => (window as any).__board.ui.windowPick)) === ta.caster, 'a tap on the Infiltrators narrows the window to their card');
+    await page.screenshot({ path: join(out, `board-p5-sm-secondary-pick${SFX}.png`), fullPage: true });
+    await clickUnit(victim);
+    const tp = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    check(tp.type === 'USE_WINDOW_STRATAGEM' && tp.stratagem_id === SID && tp.target_unit_id === ta.caster && tp.context?.secondary_id === victim, `a tap on ${victim} uses OMNI-SCRAMBLERS on it (context.secondary_id)`);
+  }
+
+  // Phase 5: IMPENETRABLE BASTION (Emperor's Chosen) — the Movement phase-end card on a unit that controls an objective,
+  // answered by a tap on the unit. Godot save cus11e_c5_active; TEST SETUP: P1 gains Emperor's Chosen. Each candidate
+  // controls one objective here; the objective is the card's secondary (engine targets[].secondary), which ui-kit's
+  // Custodes prompts expand only for cus11e_* cards — with none sent the engine secures that one objective (reported).
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0&detachments=1:${encodeURIComponent("Emperor's Chosen")}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      for (let i = 0; i < 12; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes('impenetrable_bastion')) return { ok: true, window: w.windowId };
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const e = ui.available().actions.find((a: any) => a.type === 'END_MOVEMENT');
+        if (!e) break;
+        ui.run(e);
+      }
+      return { ok: false };
+    });
+    check(setup.ok === true, `setup: END_MOVEMENT; the Movement Phase End window offers IMPENETRABLE BASTION (${JSON.stringify(setup)})`);
+    const BU = 'U_CUSTODIAN_GUARD_B';
+    check(await page.evaluate((u: string) => (window as any).__board.ui.windowTapTargets().includes(u), BU), 'Custodian Guard Beta is ringed as a card target');
+    await page.screenshot({ path: join(out, `board-p5-cus-impenetrable-bastion${SFX}.png`), fullPage: true });
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await clickUnit(BU);
+    const used = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), flag: s.state.units[u].flags?.cus11e_impenetrable_bastion, secured: JSON.stringify(s.state).includes('"obj_nml_2"') }; }, BU);
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /impenetrable_bastion/.test(String(used.last.stratagem_id)) && used.last.target_unit_id === BU && used.cp === cp0 - 1 && used.flag === 'obj_nml_2',
+      `a tap on Custodian Guard Beta uses IMPENETRABLE BASTION (CP ${cp0} -> ${used.cp}): its objective NML 2 is secured (flag ${JSON.stringify(used.flag)})`);
+
+    // the objective choice (ui-kit now sends the card's objective secondary for faction_ac_* cards — Y5 ad243fc4 /
+    // Z3 a00e03718): the two options secure NML 2 (Guard Beta) or HOME 2 (the Shield-Captain); a tap on HOME 2 picks it
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0&detachments=1:${encodeURIComponent("Emperor's Chosen")}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      for (let i = 0; i < 12; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes('impenetrable_bastion')) return;
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const e = ui.available().actions.find((a: any) => a.type === 'END_MOVEMENT');
+        if (!e) return;
+        ui.run(e);
+      }
+    });
+    const secs = await page.locator('#window button[data-ui="use-window"][data-stratagem*="impenetrable_bastion"]').evaluateAll((els: Element[]) => els.map((e) => `${e.getAttribute('data-target')}>${e.getAttribute('data-secondary')}`));
+    check(secs.includes('U_CUSTODIAN_GUARD_B>obj_nml_2') && secs.includes('U_SHIELD_CAPTAIN_A>obj_home_2'), `IMPENETRABLE BASTION offers one option per objective (${secs.join(', ')})`);
+    check((await page.locator('#board svg circle.objective.window-target').count()) === 2, 'the two objectives are ringed as tappable');
+    const hp = await page.evaluate(() => {
+      const c = document.querySelector('#board svg circle.objective[data-objective="obj_home_2"]') as SVGCircleElement;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    });
+    await page.mouse.move(hp.x, hp.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    const home = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, flag: s.state.units.U_SHIELD_CAPTAIN_A.flags?.cus11e_impenetrable_bastion, other: s.state.units.U_CUSTODIAN_GUARD_B.flags?.cus11e_impenetrable_bastion ?? null }; });
+    check(home.last.target_unit_id === 'U_SHIELD_CAPTAIN_A' && home.last.context?.secondary_id === 'obj_home_2' && home.flag === 'obj_home_2' && home.other === null, 'a tap on HOME 2 uses it for the Shield-Captain: HOME 2 secured (not NML 2)');
+  }
+
+  // Phase 5: VICTORY BEFORE DEATH (Grav-Assault Force) — the unit_destroyed card for a Custodes unit killed while it held an
+  // objective: that objective is secured. Godot save cus11e_vbd_pretrigger (Z4: built in Godot by
+  // tests/helpers/gen_cus11e_vbd_fixture.gd from test_custodes_codex_other _section_vbd): the Caladius (1 W, Sv 7) on
+  // HOME 2. Setup (not under test): the Gretchin shoot it (seed 1 kills).
+  {
+    await page.goto(`${url}?save=cus11e_vbd_pretrigger&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const shot = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: 'U_GRETCHIN_C' });
+      decl();
+      const ok = ui.run({ type: 'SHOOT', actor_unit_id: 'U_GRETCHIN_C', payload: { assignments: F.shootingAssignActions(s.ctx, s.state, 'U_GRETCHIN_C', 'U_CALADIUS_A').map((a: any) => a.payload) } });
+      decl();
+      return { ok, saves: ui.available().actions.some((a: any) => a.type === 'APPLY_SAVES') };
+    });
+    check(shot.ok && shot.saves, `setup: the Gretchin shot the Caladius; P2 owes the saves (${JSON.stringify(shot)})`);
+    // P2 rolls the saves (the board's engine-allocation button), the Caladius dies on HOME 2
+    await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
+    const dead = await page.evaluate(() => { const s = (window as any).__board.session; return { alive: s.state.units.U_CALADIUS_A.models.filter((m: any) => m.alive !== false).length, w: (window as any).__board.F.pendingWindow(s.state) }; });
+    check(dead.alive === 0 && dead.w?.windowId === 'unit_destroyed' && dead.w?.player === 2, `the saves fail: the Caladius is destroyed; P2's unit_destroyed window (${dead.w?.windowId})`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ac_grav_assault_force_victory_before_death"]');
+    check((await card.count()) > 0 && (await card.first().getAttribute('data-target')) === 'U_CALADIUS_A', 'the window offers VICTORY BEFORE DEATH on the destroyed Caladius');
+    await page.screenshot({ path: join(out, `board-p5-cus-victory-before-death${SFX}.png`), fullPage: true });
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+    await card.first().click();
+    const used = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['2'].cp), sticky: s.state.mission_manager?.sticky_objectives?.obj_home_2 ?? null, win: !!(window as any).__board.F.pendingWindow(s.state) }; });
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /victory_before_death/.test(String(used.last.stratagem_id)) && used.cp === cp0 - 1 && used.sticky?.player === 2 && !used.win,
+      `VICTORY BEFORE DEATH used (CP ${cp0} -> ${used.cp}): HOME 2 is secured by P2 (${JSON.stringify(used.sticky)})`);
+  }
+
+  // Phase 5: Z4 U3 — a card whose secondary is an OBJECTIVE is answered by a tap on the marker (the board rings the
+  // markers it can answer). The codex hooks spell the objective three ways; one SM save each:
+  for (const [save, sid, obj, sec] of [
+    ['sm11e_m4a_round1', 'sm11e_ab_a_teleport_homer', 'obj_nml_1', 'objective_obj_nml_1'],
+    ['sm11e_m4b_round1', 'sm11e_ab_b_teleport_homer', 'obj_center', 'obj:obj_center'],
+    ['sm11e_m4c_move', 'sm11e_abc_seeker_of_the_unfound', 'obj_nml_2', 'obj_nml_2'],
+  ] as const) {
+    await page.goto(`${url}?save=${save}&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const rings = await page.locator('#board svg circle.objective.window-target').count();
+    check(rings > 0 && (await page.locator(`#panel button[data-ui="use-window"][data-stratagem="${sid}"]`).count()) > 0, `${save}: ${sid} offered; ${rings} objective marker(s) ringed as tappable`);
+    if (save === 'sm11e_m4a_round1') await page.screenshot({ path: join(out, `board-p5-objective-secondary${SFX}.png`), fullPage: true });
+    const at = await page.evaluate((id: string) => {
+      const c = document.querySelector(`#board svg circle.objective[data-objective="${id}"]`) as SVGCircleElement;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    }, obj);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    const used = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1]?.action ?? null; });
+    check(used?.type === 'USE_WINDOW_STRATAGEM' && used.stratagem_id === sid && used.context?.secondary_id === sec, `a tap on objective ${obj} uses ${sid} with context.secondary_id ${JSON.stringify(used?.context?.secondary_id)}`);
+  }
+
+  // Phase 5: the Ork / Custodes window cards the recorded games offer most (sweep of 24 Ork/Custodes recordings'
+  // ai_window_decisions), each from a real click: select the unit, press its step (the window opens on it), click the
+  // card. Godot saves; each card's effect flag checked on the unit.
+  for (const c of [
+    { name: 'CALISTUS ka\'tah (unit_selected_to_move)', save: 'cus11e_c5_active', phase: 7, unit: 'U_SHIELD_CAPTAIN_A', press: 'BEGIN_NORMAL_MOVE', sid: 'cus11e_katah_calistus', flag: /calistus/i },
+    { name: 'SALVUS ka\'tah (unit_selected_to_shoot)', save: 'cus11e_c5_active', phase: 8, unit: 'U_SHIELD_CAPTAIN_A', press: 'SELECT_SHOOTER', sid: 'cus11e_katah_salvus', flag: /salvus/i },
+    { name: 'KAPTARIS ka\'tah (fight_phase_start)', save: 'cus11e_c3_custodes_active', phase: 10, unit: 'U_SHIELD_CAPTAIN_A', press: '', sid: 'cus11e_katah_kaptaris', flag: /kaptaris/i },
+    { name: 'GET BACK IN DA RACE (unit_selected_to_move)', save: 'ork11e_ab_move', phase: 7, unit: 'U_DEFFKILLA_WARTRIKE_A', press: 'BEGIN_NORMAL_MOVE', sid: 'ork11e_ab_get_back_in_da_race', flag: /riled/i },
+  ]) {
+    await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // setup: other windows declined (phase start), unless they offer the card under test
+    await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
+    if (c.press) {
+      await clickUnit(c.unit);
+      await press(c.press, c.unit);
+    }
+    const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.unit}"]`);
+    const n = await card.count();
+    check(n >= 1, `${c.name}: the card is offered on ${c.unit}${c.press ? ` after ${c.press}` : ''}${n > 1 ? ` (${n} options: its secondary pick)` : ''}`);
+    if (n === 0) continue;
+    if (c.sid === 'cus11e_katah_calistus') await page.screenshot({ path: join(out, `board-p5-katah-card${SFX}.png`), fullPage: true });
+    // the option's affected unit: its secondary pick when it has one (GET BACK IN DA RACE: a SPEED FREEKS unit within 6")
+    const affected = (await card.first().getAttribute('data-secondary')) || c.unit;
+    const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u].flags ?? {}), affected);
+    await card.first().click();
+    const r = await page.evaluate((u: string) => { const s = (window as any).__board; const h = s.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(s.session.state.units[u].flags ?? {}), err: s.ui.error ?? '' }; }, affected);
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.unit && r.err === '' && c.flag.test(r.flags) && !c.flag.test(f0),
+      `${c.name}: a click uses it${affected !== c.unit ? ` (on ${affected})` : ` on ${c.unit}`} (flags now ${(r.flags.match(c.flag) ?? [''])[0]})`);
+  }
+
+  // Phase 5: sweep batch 2 — cards whose window opens deeper in a phase. Setup (not under test): an in-page driver plays the
+  // phase (other windows declined) until the step that opens the card's window is offered; that step is then a real
+  // click (the unit selected, its button pressed), then the card.
+  for (const c of [
+    { name: 'CONSERVAI ka\'tah (command_phase_main)', save: 'cus11e_c5_active', phase: 6, det: '', trigger: 'END_COMMAND', unit: '', sid: 'cus11e_katah_conservai', target: 'U_ALLARUS_CUSTODIANS_A', flag: /conservai/i },
+    { name: 'RENDAX ka\'tah (unit_selected_to_fight)', save: 'cus11e_c7_fight', phase: 10, det: '', trigger: 'SELECT_FIGHTER', unit: 'U_SC_JETBIKE_A', sid: 'cus11e_katah_rendax', target: 'U_SC_JETBIKE_A', flag: /rendax/i },
+    { name: 'DAKKASTORM (Kult of Speed, unit_selected_to_shoot)', save: 'ork11e_orks_active', phase: 8, det: '1:Kult of Speed', trigger: 'SELECT_SHOOTER', unit: 'U_DAKKAJET_A', sid: 'faction_ork_kult_of_speed_dakkastorm', target: 'U_DAKKAJET_A', flag: null },
+    { name: 'ROKKIT CHARGE (unit_selected_to_fight)', save: 'ork11e_ab_fight', phase: 10, det: '', trigger: 'SELECT_FIGHTER', unit: 'U_STORMBOYZ_A', sid: 'ork11e_ab_rokkit_charge', target: 'U_STORMBOYZ_A', flag: null },
+    { name: 'FULL THROTTLE (battle_shock_step_start)', save: 'ork11e_ab_command', phase: 6, det: '', trigger: 'BATTLE_SHOCK_TEST', unit: 'U_BIG_MEK_IN_MEGA_ARMOUR_A', sid: 'ork11e_ab_full_throttle', target: 'U_WAZDAKKA_GUTSMEK_A', flag: null },
+    { name: 'ON GILDED WINGS (fight_phase_end)', save: 'ork11e_orks_active', phase: 10, det: '', trigger: 'END_CONSOLIDATION', unit: '', sid: 'cus11e_rule_on_gilded_wings', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
+    { name: 'VIGIL UNENDING (Lions, enemy_targets_unit_fight)', save: 'ork11e_o34_active', phase: 10, det: '', trigger: 'CONFIRM_AND_RESOLVE_ATTACKS', unit: '', sid: 'faction_ac_lions_of_the_emperor_vigil_unending', target: 'U_ALLARUS_CUSTODIANS_A', flag: null },
+    // Z1's Godot-built save (6eb3bc036): the Deffkoptas with their 11e "Aerial Manoover"; nothing engaged, so P2's Fight phase ends
+    { name: 'AERIAL MANOOVER (fight_phase_end)', save: 'ork11e_aerial_manoover_pretrigger', phase: 10, det: '', trigger: 'END_FIGHT', unit: '', sid: 'ork11e_ab_aerial_manoover', target: 'U_DEFFKOPTAS_A', flag: null, reserve: true },
+  ] as Array<{ name: string; save: string; phase: number; det: string; trigger: string; unit: string; sid: string; target: string; flag: RegExp | null; reserve?: boolean }>) {
+    await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0${c.det ? `&detachments=${encodeURIComponent(c.det)}` : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const drive = (trig: string, unit: string): Promise<any> => page.evaluate(([trig, unit, sid]: string[]) => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const ph = Number(s.state.meta.phase);
+      const answered = new WeakSet<object>();
+      const order = ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'APPLY_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'BATTLE_SHOCK_TEST', 'END_CONSOLIDATION', 'END_COMMAND', 'END_FIGHT'];
+      for (let i = 0; i < 200; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w && JSON.stringify(w).includes(sid)) return { ok: true, early: true, i };
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const co = ui.decisions.find((d: any) => d.kind === 'counter_offensive' && !answered.has(d));
+        if (co) { answered.add(co); ui.run({ type: 'DECLINE_COUNTER_OFFENSIVE', player: co.player }); continue; }
+        if (Number(s.state.meta.phase) !== ph) return { ok: false, i, why: 'phase over' };
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === trig && (!unit || (a.unit_id ?? a.actor_unit_id) === unit))) return { ok: true, i };
+        const a = order.filter((t) => t !== trig).map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) return { ok: false, i, av: av.map((x: any) => x.type) };
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          if (f.targets.length === 0) { ui.run({ type: 'PILE_IN', unit_id: f.fighter, actor_unit_id: f.fighter, movements: {} }); continue; }
+          const ws = F.meleeWeaponIds(s.ctx, s.state, f.fighter);
+          f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })));
+          continue;
+        }
+        if (a.type === 'APPLY_MELEE_SAVES' || a.type === 'APPLY_SAVES') { const pv = F.savesPreview(s.ctx, s.state, 1); ui.run(pv ? F.manualSavesAction(pv, pv.batches.map(() => null)) : { type: 'ALLOCATE_SAVES', payload: {} }); continue; }
+        if (!ui.run(a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a))) return { ok: false, i, err: ui.error };
+      }
+      return { ok: false };
+    }, [trig, unit, c.sid]);
+    const reached = await drive(c.trigger, c.unit);
+    check(reached.ok === true, `${c.name}: setup reached ${c.trigger}${c.unit ? ` for ${c.unit}` : ''} (${JSON.stringify(reached)})`);
+    if (!reached.ok) continue;
+    if (!reached.early) {
+      if (c.unit) { await clickUnit(c.unit); await press(c.trigger, c.unit); } else await press(c.trigger);
+      // windows the step opens before the card's are declined (setup)
+      await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
+      // the window may come later in the step (fight_phase_end: after both players' consolidations) — setup plays on
+      if (!(await page.evaluate((sid: string) => JSON.stringify((window as any).__board.F.pendingWindow((window as any).__board.session.state) ?? {}).includes(sid), c.sid))) await drive('', '');
+    }
+    const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.target}"]`);
+    const n = await card.count();
+    check(n >= 1, `${c.name}: the card is offered on ${c.target}${c.unit || c.trigger ? ` after ${c.trigger}` : ''}`);
+    if (n === 0) continue;
+    if (c.sid === 'cus11e_rule_on_gilded_wings') await page.screenshot({ path: join(out, `board-p5-gilded-wings${SFX}.png`), fullPage: true });
+    const affected = (await card.first().getAttribute('data-secondary')) || c.target;
+    const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u]?.flags ?? {}), affected);
+    await card.first().click();
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; const unit = b.session.state.units[u]; return { last: h[h.length - 1].action, flags: JSON.stringify(unit?.flags ?? {}), reserve: String(unit?.reserve_type ?? ''), err: b.ui.error ?? '' }; }, affected);
+    const effect = c.reserve ? r.reserve === 'strategic_reserves' : c.flag ? c.flag.test(r.flags) && !c.flag.test(f0) : r.flags !== f0;
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.target && r.err === '' && effect,
+      `${c.name}: a click uses it on ${affected} (${c.reserve ? `now in ${r.reserve}` : `its flags change${c.flag ? `: ${(r.flags.match(c.flag) ?? [''])[0]}` : ''}`})`);
+    if (c.reserve) await page.screenshot({ path: join(out, `board-p5-aerial-manoover${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 5: sweep — WAR CRY (Ork rule, its own ork11e_war_cry window after the Custodes' Command phase: no target) and
+  // PURITY OF EXECUTION (Custodes ability, an enemy secondary pick: two taps). Godot save cus11e_c5_active.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    await press('END_COMMAND');
+    // setup: P1's command_phase_main window (ka'tah) declined
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || w.windowId === 'ork11e_war_cry') return; ui.run(F.declineWindowAction(w)); } });
+    const wc = page.locator('#window button[data-ui="use-window"][data-stratagem="ork11e_rule_war_cry"]');
+    check((await wc.count()) === 1 && ((await wc.textContent()) ?? '').includes('War Cry'), `WAR CRY: P2's own window offers "${(await wc.textContent()) ?? ''}" (no target)`);
+    const riled0 = await page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((id) => st.units[id].owner === 2 && /"waaagh_active":true/.test(JSON.stringify(st.units[id].flags ?? {}))).length; });
+    await wc.click();
+    const r = await page.evaluate(() => { const b = (window as any).__board; const st = b.session.state; const h = b.session.history; return { last: h[h.length - 1].action, riled: Object.keys(st.units).filter((id) => st.units[id].owner === 2 && /"waaagh_active":true/.test(JSON.stringify(st.units[id].flags ?? {}))).length, err: b.ui.error ?? '' }; });
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === 'ork11e_rule_war_cry' && r.err === '' && r.riled > riled0, `WAR CRY used: ${r.riled - riled0} Ork unit(s) riled up (waaagh_active: 5+ invuln, ASSAULT, advance and charge)`);
+
+    await page.goto(`${url}?save=cus11e_c5_active&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const PU = 'U_PROSECUTORS_A';
+    await clickUnit(PU);
+    await press('SELECT_SHOOTER', PU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes('purity')) return; ui.run(F.declineWindowAction(w)); } });
+    const opts = await page.locator('#window button[data-ui="use-window"][data-stratagem="cus11e_ab_purity_of_execution"]').evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('data-secondary')));
+    check(opts.length > 1, `PURITY OF EXECUTION: one option per enemy (${opts.join(', ')})`);
+    const victim = String(opts[0]);
+    await clickUnit(PU);
+    await clickUnit(victim);
+    const u = await page.evaluate(() => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, err: b.ui.error ?? '' }; });
+    check(u.last.type === 'USE_WINDOW_STRATAGEM' && u.last.stratagem_id === 'cus11e_ab_purity_of_execution' && u.last.target_unit_id === PU && u.last.context?.secondary_id === victim && u.err === '',
+      `PURITY OF EXECUTION: a tap on the Prosecutors, then on ${victim}, uses it on that enemy`);
+  }
+
+  // Phase 5: Marked for Death (secondary_interaction opponent_selects_units; MarkedForDeathDialog) — step 1 the opponent
+  // taps 3 Alpha targets of their own, step 2 the drawer taps the Gamma. TEST SETUP: no recorded game draws the card;
+  // it is planted pending for P1 (as SMM's draw leaves it) on cus11e_c5_active in the Command phase.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); }
+      const ps = ui.session.state.secondary_missions.player_state['1'];
+      ps.active = [...(ps.active ?? []), { id: 'marked_for_death', name: 'Marked for Death', number: 13, category: 'Purge the Enemy', scoring: {}, requires_action: false, action: {}, vp_scored: 0, vp_scored_this_turn: 0, achieved: false, pending_interaction: true, interaction_type: 'opponent_selects_units', interaction_details: { alpha_targets: 3, fallback_if_fewer: true }, mission_data: {} }];
+      ui.render();
+    });
+    const mfd = page.locator('#mfd');
+    check((await mfd.count()) === 1 && (await mfd.getAttribute('data-step')) === 'alpha' && (await mfd.getAttribute('data-player')) === '2' && (await mfd.getAttribute('data-required')) === '3' && (await page.locator('#mfd-next').isDisabled()),
+      'Marked for Death: step 1 for Player 2 — select 3 Alpha targets (Confirm disabled)');
+    const units: string[] = await mfd.locator('button[data-ui="mfd-pick"]').evaluateAll((els: Element[]) => els.map((e) => String(e.getAttribute('data-unit'))));
+    // two by board taps, one by the panel
+    await clickUnit(units[0]);
+    await clickUnit(units[1]);
+    await page.locator(`#mfd button[data-ui="mfd-pick"][data-unit="${units[2]}"]`).click();
+    check((await mfd.getAttribute('data-picked')) === '3' && !(await page.locator('#mfd-next').isDisabled()), `3 Alpha targets picked (${units.slice(0, 3).join(', ')}): Confirm enabled`);
+    await page.screenshot({ path: join(out, `board-p5-marked-for-death${SFX}.png`), fullPage: true });
+    await page.locator('#mfd-next').click();
+    check((await mfd.getAttribute('data-step')) === 'gamma' && (await mfd.getAttribute('data-player')) === '1' && (await mfd.locator(`button[data-unit="${units[0]}"]`).count()) === 0, 'step 2 for Player 1: the Gamma from the remaining units');
+    await clickUnit(units[3]);
+    const r = await page.evaluate((us: string[]) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, marks: us.map((u) => s.state.units[u].flags?.marked_for_death ?? null), panel: !!document.querySelector('#mfd') }; }, units.slice(0, 4));
+    check(r.last.type === 'RESOLVE_MARKED_FOR_DEATH' && r.last.player === 1 && r.last.gamma_target === units[3] && JSON.stringify(r.marks) === JSON.stringify(['alpha', 'alpha', 'alpha', 'gamma']) && !r.panel,
+      `a tap on ${units[3]}: RESOLVE_MARKED_FOR_DEATH — 3 alpha + 1 gamma marked, the panel closes`);
+  }
+
+  // Phase 5: THROAT SLITTAS (Kommandos; OrkThroatSlittasDialog "Use Throat Slittas" / "Shoot Normally") — Z1's Godot-built
+  // save ork11e_throat_slittas_pretrigger: selecting the Kommandos to shoot (5.5" from the Boyz) offers it; a click uses it
+  {
+    await page.goto(`${url}?save=ork11e_throat_slittas_pretrigger&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const KU = 'MIR_U_KOMMANDOS_H';
+    // setup: the save's Kommandos bases lie under Boyz F's (reported to Z1), so no board click reaches them — select in-page
+    await page.evaluate((u: string) => (window as any).__board.ui.select(u), KU);
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === KU, 'the Kommandos selected');
+    await press('SELECT_SHOOTER', KU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const use = page.locator(`#panel button[data-action-type="USE_THROAT_SLITTAS"][data-unit="${KU}"]`);
+    const dec = page.locator(`#panel button[data-action-type="DECLINE_THROAT_SLITTAS"][data-unit="${KU}"]`);
+    check((await use.count()) === 1 && (await dec.count()) === 1, `selected to shoot: "${(await use.textContent()) ?? ''}" / "${(await dec.textContent()) ?? ''}"`);
+    await page.screenshot({ path: join(out, `board-p5-throat-slittas${SFX}.png`), fullPage: true });
+    const alive = (): Promise<number> => page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((id) => st.units[id].owner === 2).reduce((n, id) => n + st.units[id].models.filter((m: any) => m.alive !== false).length, 0); });
+    const a0 = await alive();
+    await use.click();
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action.type, shot: !!b.session.state.units[u].flags?.has_shot, err: b.ui.error ?? '' }; }, KU);
+    const a1 = await alive();
+    check(r.last === 'USE_THROAT_SLITTAS' && r.err === '' && r.shot && a1 < a0, `Throat Slittas used: mortal wounds instead of shooting (${a0 - a1} enemy model(s) slain; the Kommandos have shot)`);
+  }
+
+  // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
+  {
+    await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await clickUnit('U_TELEMON_HEAVY_DREADNOUGHT_I');
+    check((await page.locator('#shw-mobile').count()) === 0, 'a WALKER that is not SUPER-HEAVY: no MOBILE gamble toggle');
+    const SU = 'U_STOMPA_TEST';
+    await clickUnit(SU);
+    const box = page.locator(`#shw-mobile input[data-unit="${SU}"]`);
+    check((await box.count()) === 1 && !(await box.isChecked()) && ((await page.locator('#shw-mobile').textContent()) ?? '').includes('Risk MOBILE (D6: 1 = battle-shock)'), 'SUPER-HEAVY WALKER: "Risk MOBILE (D6: 1 = battle-shock)", unticked');
+    await box.click();
+    check(await page.locator(`#shw-mobile input[data-unit="${SU}"]`).isChecked(), 'ticked before the move begins');
+    await press('BEGIN_NORMAL_MOVE', SU);
+    const begun = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    const info = page.locator('#move-info');
+    check(begun.type === 'BEGIN_NORMAL_MOVE' && begun.payload?.shw_mobile_gamble === true && (await info.getAttribute('data-shw-mobile')) === 'true' && ((await info.textContent()) ?? '').includes('MOBILE'),
+      `BEGIN_NORMAL_MOVE carries shw_mobile_gamble; the move readout says MOBILE`);
+    await page.screenshot({ path: join(out, `board-p5-shw-mobile${SFX}.png`), fullPage: true });
+    // the drop sends STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE: a 1" drag in the first legal direction
+    const lastType = (): Promise<string> => page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+    for (const [dx, dy] of [[0, 40], [0, -40], [40, 0], [-40, 0]]) {
+      if ((await lastType()) === 'CONFIRM_UNIT_MOVE') break;
+      await drag(SU, dx, dy);
+    }
+    const end = await page.evaluate((u: string) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      return { type: h[h.length - 1].action.type, shocked: !!s.state.units[u].flags.battle_shocked };
+    }, SU);
+    const gamble = page.locator('#dice tr[data-context="shw_mobile_gamble"] .die');
+    const d6 = (await gamble.count()) === 1 ? Number(await gamble.textContent()) : NaN;
+    check(end.type === 'CONFIRM_UNIT_MOVE' && d6 >= 1 && d6 <= 6 && end.shocked === (d6 === 1), `move end (the drop's CONFIRM_UNIT_MOVE): the MOBILE gamble D6 in the dice panel (${d6}) — battle-shocked: ${end.shocked}`);
+    await page.screenshot({ path: join(out, `board-p5-shw-mobile-roll${SFX}.png`), fullPage: true });
+  }
+  // Phase 5: Turbo Boostas (Speedwaaagh!) — ork11e_orks_active, Warbikers Alpha. Speedwaaagh! is a removed 10e detachment
+  // no 11e list can take, so the setup sets P1's detachment by hand (as Godot's test_ork_detachments_sweep _set_detachment)
+  {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const TU = 'U_WARBIKERS_A';
+    await clickUnit(TU);
+    check((await page.locator('#turbo-boost').count()) === 0, 'War Horde: no turbo toggle');
+    await page.evaluate(() => { const { ui } = (window as any).__board; ui.session.state.factions['1'].detachment = 'Speedwaaagh!'; ui.render(); }); // setup, not under test
+    const box = page.locator(`#turbo-boost input[data-unit="${TU}"]`);
+    check((await box.count()) === 1 && !(await box.isChecked()) && ((await page.locator('#turbo-boost').textContent()) ?? '').includes('Use turbo (Advance: flat 24", no charge)'), 'Speedwaaagh! SPEED FREEKS: "Use turbo (Advance: flat 24", no charge)", unticked');
+    await box.click();
+    await press('BEGIN_ADVANCE', TU);
+    const adv = await page.evaluate(() => { const h = (window as any).__board.session.history; return h.map((x: any) => x.action).filter((a: any) => a.type === 'BEGIN_ADVANCE').pop(); });
+    const info = page.locator('#move-info');
+    check(adv?.payload?.turbo_boost === true && (await info.getAttribute('data-turbo')) === 'true' && Number(await info.getAttribute('data-cap')) === 24,
+      `BEGIN_ADVANCE carries turbo_boost: no roll, cap ${await info.getAttribute('data-cap')}" (flat 24")`);
+    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('(locked)') && (await page.locator('#turbo-boost').count()) === 0, 'the Advance is locked: the turbo toggle is gone, the readout says turbo');
+    await page.screenshot({ path: join(out, `board-p5-turbo${SFX}.png`), fullPage: true });
+  }
+
   // Phase 5: the unit's move readout + mode buttons (BEGIN_* / REMAIN_STATIONARY / RESET_UNIT_MOVE)
   {
     await live('live=movement');
@@ -610,6 +1232,182 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       check(JSON.stringify(went) === JSON.stringify([...part.good].sort()), `partial drop: only the placeable models moved (${went.join(' ')})`);
       check((await n()) === ms0.length - pl && ((await page.locator('#group-select .group-note').textContent()) ?? '').startsWith(`Placed ${pl} of ${ms0.length} models`), `partial drop: the ${ms0.length - pl} blocked stay selected + "${await page.locator('#group-select .group-note').textContent()}"`);
     }
+  }
+
+  // Phase 5: Ork GRAB IT! (Wreckas) — the unit_has_shot card, then the same reactive-move panel (ORK11E_REACTIVE_MOVE_*):
+  // a normal move of up to 6" that must end within range of an objective. Godot save ork11e_orks_active; TEST SETUP: P1's
+  // list gains Wreckas (&detachments) — no recorded Ork army takes it. Setup (not under test): the Tankbustas shoot.
+  {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=7&auto=0&detachments=1:Wreckas`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const GU = 'U_TANKBUSTAS_A';
+    const shot = await page.evaluate((u: string) => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes('grab_it')) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: u });
+      decl();
+      const enemies = Object.keys(s.state.units).filter((id) => s.state.units[id].owner !== s.state.meta.active_player);
+      const t = enemies.find((id) => F.shootingAssignActions(s.ctx, s.state, u, id).length > 0);
+      ui.run({ type: 'SHOOT', actor_unit_id: u, payload: { assignments: F.shootingAssignActions(s.ctx, s.state, u, t).map((a: any) => a.payload) } });
+      decl();
+      for (let i = 0; i < 6 && !(F.pendingWindow(s.state) && JSON.stringify(F.pendingWindow(s.state)).includes('grab_it')); i++) {
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'APPLY_SAVES')) ui.run({ type: 'ALLOCATE_SAVES', payload: {} });
+        else { const c = av.find((a: any) => a.type === 'COMPLETE_SHOOTING_FOR_UNIT'); if (!c) break; ui.run(F.asDispatchable(c) ?? c); }
+        decl();
+      }
+      return { target: t, window: F.pendingWindow(s.state)?.windowId ?? '' };
+    }, GU);
+    check(shot.window === 'unit_has_shot', `setup: the Tankbustas shot ${shot.target}; the unit_has_shot window is open`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ork_wreckas_grab_it"]');
+    check((await card.count()) > 0, 'the unit_has_shot window offers GRAB IT!');
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await card.first().click();
+    const rmp = page.locator('#reactive-move');
+    check((await rmp.count()) === 1 && (await rmp.getAttribute('data-source')) === 'GRAB IT' && Number(await rmp.getAttribute('data-max')) === 6 && (await rmp.getAttribute('data-mine')) === 'true',
+      `GRAB IT! used (CP ${cp0} -> ${await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp))}): the reactive-move panel, a normal move of up to 6"`);
+    check(((await rmp.locator('.rm-rule').textContent()) ?? '').startsWith('Normal move of up to 6"'), `panel rule: "${((await rmp.locator('.rm-rule').textContent()) ?? '').slice(0, 90)}…"`);
+    await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_AUTO"]').click();
+    const placed = await page.evaluate(() => ({ last: (window as any).__board.session.history.at(-1).action.type, moved: Number(document.querySelector('#reactive-move')?.getAttribute('data-moved') ?? 0), valid: document.querySelector('#reactive-move')?.getAttribute('data-valid') }));
+    check(placed.last === 'ORK11E_REACTIVE_MOVE_AUTO' && placed.valid === 'true', `Auto-move: placed ${placed.moved}" ending within range of an objective (the phase's verdict: legal)`);
+    await page.screenshot({ path: join(out, `board-p5-ork-grab-it${SFX}.png`), fullPage: true });
+    await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').click();
+    const end = await page.evaluate((u: string) => { const s = (window as any).__board.session; return { fu: s.state.phase_state.shooting._ork11e_followup ?? {}, noCharge: s.state.units[u].flags?.ork11e_grab_it_no_charge, panel: !!document.querySelector('#reactive-move'), free: (window as any).__board.ui.available().actions.some((a: any) => a.type === 'SELECT_SHOOTER') }; }, GU);
+    check(!end.panel && Object.keys(end.fu).length === 0 && end.noCharge === true && end.free, 'Confirm move: the panel closes, the Tankbustas cannot charge (flag), the phase is free again');
+  }
+
+  // Phase 5: Ork GOADED INTO ACTION (Da Big Hunt) — the enemy_has_shot card for the BEAST SNAGGA unit the Custodians shot,
+  // then a SURGE move of up to D6" in the reactive-move panel. Godot save ork11e_orks_reactive (P1 Custodes, P2 Orks);
+  // TEST SETUP: P2 gains Da Big Hunt and the Beast Snagga Boyz start 10" north of Custodian Guard Gamma (&place).
+  {
+    await page.goto(`${url}?save=ork11e_orks_reactive&phase=8&seed=7&auto=0&detachments=2:Da Big Hunt&place=U_BEAST_SNAGGA_BOYZ_A:880,-1216`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const BU = 'U_BEAST_SNAGGA_BOYZ_A';
+    const shot = await page.evaluate((b: string) => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes('goaded')) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: 'U_CUSTODIAN_GUARD_C' });
+      decl();
+      ui.run({ type: 'SHOOT', actor_unit_id: 'U_CUSTODIAN_GUARD_C', payload: { assignments: F.shootingAssignActions(s.ctx, s.state, 'U_CUSTODIAN_GUARD_C', b).map((a: any) => a.payload) } });
+      decl();
+      for (let i = 0; i < 6 && !JSON.stringify(F.pendingWindow(s.state) ?? {}).includes('goaded'); i++) {
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'APPLY_SAVES')) ui.run({ type: 'ALLOCATE_SAVES', player: 2, payload: {} });
+        else { const c = av.find((a: any) => a.type === 'COMPLETE_SHOOTING_FOR_UNIT'); if (!c) break; ui.run(F.asDispatchable(c) ?? c); }
+        decl();
+      }
+      const w = F.pendingWindow(s.state);
+      return { window: w?.windowId ?? '', player: w?.player ?? 0 };
+    }, BU);
+    check(shot.window === 'enemy_has_shot' && shot.player === 2, `setup: the Custodians shot the Beast Snagga Boyz; P2's enemy_has_shot window is open`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ork_da_big_hunt_goaded_into_action"]');
+    check((await card.count()) > 0, 'the enemy_has_shot window offers GOADED INTO ACTION');
+    await card.first().click();
+    const rmp = page.locator('#reactive-move');
+    const max = Number(await rmp.getAttribute('data-max'));
+    check((await rmp.count()) === 1 && (await rmp.getAttribute('data-kind')) === 'surge' && (await rmp.getAttribute('data-source')) === 'GOADED INTO ACTION' && max >= 1 && max <= 6
+      && ((await rmp.locator('.rm-rule').textContent()) ?? '').startsWith(`Surge move of up to ${max}" (D6 = ${max})`) && (await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_REROLL"]').count()) === 1,
+      `GOADED INTO ACTION used: the surge panel (D6 = ${max}"), with its Re-roll D6 button (${(await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_REROLL"]').isDisabled()) ? 'disabled: not riled up' : 'enabled'})`);
+    await rmp.locator('button[data-type="ORK11E_REACTIVE_MOVE_AUTO"]').click();
+    const placed = await page.evaluate(() => ({ last: (window as any).__board.session.history.at(-1).action.type, moved: Number(document.querySelector('#reactive-move')?.getAttribute('data-moved') ?? 0), valid: document.querySelector('#reactive-move')?.getAttribute('data-valid'), err: (window as any).__board.ui.error ?? '' }));
+    check(placed.last === 'ORK11E_REACTIVE_MOVE_AUTO' && placed.valid === 'true', `Auto-move: surged ${placed.moved}" toward the closest enemy (legal) ${placed.err}`);
+    await page.screenshot({ path: join(out, `board-p5-ork-goaded${SFX}.png`), fullPage: true });
+    await page.locator('#reactive-move button[data-type="ORK11E_REACTIVE_MOVE_CONFIRM"]').click();
+    const end = await page.evaluate(() => { const s = (window as any).__board.session; return { fu: s.state.phase_state.shooting._ork11e_followup ?? {}, panel: !!document.querySelector('#reactive-move'), free: (window as any).__board.ui.available().actions.some((a: any) => a.type === 'SELECT_SHOOTER') }; });
+    check(!end.panel && Object.keys(end.fu).length === 0 && end.free, 'Confirm move: the surge is done, the panel closes, P1 shoots on');
+  }
+
+  // Phase 5: an engine-started Movement-phase Ork reactive move — SCARPER! (Runt Swarm): the enemy_ended_move card, then
+  // the Gretchin's normal move (md.reactive_source 'ork11e', phase_state.movement._ork11e_reactive_move) dragged by their
+  // owner. SUPREME KUNNIN', Morgog's Finkin' Cap, WHILE THEIR BACKS ARE TURNED and WHIRLIGIG EVASION start the same
+  // reactive_normal_move follow-up (engine phases/movement/reactive-normal.ts). Godot save ork11e_orks_reactive; TEST
+  // SETUP: P2 gains Runt Swarm and Custodian Guard Gamma starts in the open east of the Nobz (&place); setup (not under
+  // test): its 2.5" move south ends within 8" of the Gretchin.
+  {
+    await page.goto(`${url}?save=ork11e_orks_reactive&phase=7&seed=7&auto=0&detachments=2:Runt Swarm&place=U_CUSTODIAN_GUARD_C:190,674`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const moved = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w || JSON.stringify(w).includes('scarper')) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      const b = ui.run({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_CUSTODIAN_GUARD_C' });
+      decl();
+      const v = ui.runAll(F.unitMoveActions(s.state, 'U_CUSTODIAN_GUARD_C', 0, 100, null));
+      decl();
+      return { b, v: v.valid, window: F.pendingWindow(s.state)?.windowId ?? '' };
+    });
+    check(moved.b && moved.v && moved.window === 'enemy_ended_move', `setup: Custodian Guard Gamma moved 2.5" and ended near the Gretchin; P2's enemy_ended_move window (${JSON.stringify(moved)})`);
+    const card = page.locator('#window button[data-ui="use-window"][data-stratagem="faction_ork_runt_swarm_scarper"][data-target="U_GRETCHIN_C"]');
+    check((await card.count()) === 1, 'the enemy_ended_move window offers SCARPER! on Gretchin Charlie');
+    await card.click();
+    const banner = page.locator('#reactive-move[data-phase="7"]');
+    const max = Number(await banner.getAttribute('data-max'));
+    check((await banner.count()) === 1 && (await banner.getAttribute('data-unit')) === 'U_GRETCHIN_C' && (await banner.getAttribute('data-source')) === 'SCARPER!' && (await banner.getAttribute('data-player')) === '2' && max > 0,
+      `SCARPER! used: the reactive move banner for P2's Gretchin (up to ${max}")`);
+    const g0 = await page.evaluate(() => (window as any).__board.session.state.units.U_GRETCHIN_C.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })));
+    // a legal move (the engine's verdict, as the ghost's; the Gretchin are hemmed in: 0.5" here), then grab a model (the unit's centre falls between
+    // the Gretchin's small bases) and drag it there
+    const [a, b2, mv] = await page.evaluate(() => {
+      const { session, F } = (window as any).__board;
+      let d: number[] = [0, 0];
+      search: for (const r of [60, 40, 20]) for (let k = 0; k < 16; k++) {
+        const dx = Math.round(r * Math.cos((k * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((k * Math.PI) / 8));
+        if (session.trial(F.unitMoveActions(session.state, 'U_GRETCHIN_C', dx, dy, null)).valid) { d = [dx, dy]; break search; }
+      }
+      const pos = session.state.units.U_GRETCHIN_C.models.find((m: any) => m.alive !== false).position;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const ctm = (document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!;
+      const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(ctm); return { x: q.x, y: q.y }; };
+      return [at(pos.x, pos.y), at(pos.x + d[0], pos.y + d[1]), { x: d[0], y: d[1] }];
+    });
+    check(mv.x !== 0 || mv.y !== 0, `a legal SCARPER! move for the Gretchin (${JSON.stringify(mv)} px)`);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b2.x, b2.y, { steps: 10 });
+    await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 }).catch(() => undefined);
+    check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'dragging the Gretchin: green ghost');
+    await page.screenshot({ path: join(out, `board-p5-ork-scarper${SFX}.png`), fullPage: true });
+    await page.mouse.up();
+    const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_GRETCHIN_C.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })) }; });
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0 && after.ps.every((p: any, i: number) => Math.abs(p.x - g0[i].x - mv.x) < 1.5 && Math.abs(p.y - g0[i].y - mv.y) < 1.5), `drop: CONFIRM_UNIT_MOVE ends SCARPER!; the Gretchin moved ${(Math.hypot(mv.x, mv.y) / 40).toFixed(1)}" (${after.last})`);
+    check((await page.locator('#reactive-move').count()) === 0, 'the banner closes; the phase returns to P1');
+  }
+
+  // Phase 5: the FREE Waaagh! advance re-roll (OrkArmyRules11e free_advance_reroll_source): CommandRerollDialog's
+  // FREE-ABILITY MODE — "Waaagh! — Free Re-roll", no CP. Godot save ri_pretrigger; setup: P2 calls the Waaagh!.
+  {
+    await page.goto(`${url}?save=ri_pretrigger&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const ok = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 8; i++) { const w = F.pendingWindow(s.state); if (!w) return; ui.run(F.declineWindowAction(w)); } };
+      decl();
+      const cw = ui.available().actions.find((a: any) => a.type === 'CALL_WAAAGH');
+      const called = cw ? ui.run(F.asDispatchable(cw) ?? cw) : false;
+      decl();
+      for (let i = 0; i < 6 && Number(s.state.meta.phase) === 6; i++) { const e = ui.available().actions.find((a: any) => a.type === 'END_COMMAND'); if (e) ui.run(e); decl(); }
+      return { called, phase: Number(s.state.meta.phase) };
+    });
+    check(ok.called && ok.phase === 7, `setup: P2 called the Waaagh!, Movement phase (${JSON.stringify(ok)})`);
+    const WU = 'U_WARBOSS_B';
+    await clickUnit(WU);
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+    await press('BEGIN_ADVANCE', WU);
+    const dec = page.locator('#decision[data-kind="command_reroll"]');
+    const use = dec.locator('button[data-action-type="USE_COMMAND_REROLL"]');
+    check((await dec.count()) === 1 && ((await dec.locator('b').textContent()) ?? '').includes('Waaagh! — Free Re-roll?') && (await use.textContent()) === 'Use Waaagh! re-roll (free)',
+      `advance roll 5: the prompt is the free Waaagh! re-roll ("${(await dec.locator('b').textContent()) ?? ''}" / "${(await use.textContent()) ?? ''}"), not "1 CP"`);
+    await page.screenshot({ path: join(out, `board-p5-waaagh-free-reroll${SFX}.png`), fullPage: true });
+    await use.click();
+    const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, cp: Number(s.state.players['2'].cp), waiting: !!s.state.phase_state.movement._awaiting_reroll_decision }; });
+    check(after.last === 'USE_COMMAND_REROLL' && after.cp === cp0 && !after.waiting, `re-rolled for free (CP ${cp0} -> ${after.cp})`);
   }
 
   // Phase 5: a window follow-up's reactive move (Ork11eReactiveMovePanel) — Custodes Mobile Hunter on the Godot fixture
@@ -848,11 +1646,34 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
     const pa = page.locator('#perform-action');
     check((await pa.count()) === 1 && ((await pa.textContent()) ?? '').startsWith('Plunder ') && (await pa.getAttribute('title')) === 'Give up shooting to perform a secondary mission action', `Perform Action: "${await pa.textContent()}"`);
-    check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'true', 'Start Action: shown as not available while the engine\'s ActionsManager is unported');
+    // Y1 d6a7e328d: the ActionsManager is ported — Start Action buttons are real (no "not available" note)
+    check((await page.locator('#shoot-actions').getAttribute('data-blocked')) === 'false', 'Start Action: the ported ActionsManager answers (no "not available" note)');
     await page.screenshot({ path: join(out, `board-p5-perform-action${SFX}.png`), fullPage: true });
     await pa.click();
-    const r = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; }, PU);
+    const r = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, shot: s.state.phase_state.shooting?.units_that_shot ?? [] }; });
     check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
+  }
+
+  // Phase 5: Start Action (11e 16.01; Y1's ported ActionsManager, d6a7e328d) — cf_g01 R2 P1, Custodian Guard Beta: the
+  // shooter's "Start Action: Hold Position" button gives up its shooting for the action
+  {
+    await live('live=shooting-kill&auto=0');
+    const AU = 'U_CUSTODIAN_GUARD_B';
+    await clickUnit(AU);
+    await press('SELECT_SHOOTER', AU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const sa = page.locator('#start-action-0');
+    check((await sa.count()) === 1 && (await sa.textContent()) === 'Start Action: Hold Position', `the shooter offers "${await sa.textContent()}"`);
+    await page.screenshot({ path: join(out, `board-p5-start-action${SFX}.png`), fullPage: true });
+    await sa.click();
+    const r = await page.evaluate((u: string) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      const sp = s.state.phase_state.shooting ?? {};
+      return { last: h[h.length - 1].action, shot: (sp.units_that_shot ?? []).includes(u), hasShot: !!s.state.units[u].flags?.has_shot, active: sp.active_shooter_id ?? '', err: (window as any).__board.ui.error ?? '', flags: Object.keys(s.state.units[u].flags ?? {}).filter((k: string) => /action/i.test(k)) };
+    }, AU);
+    check(r.last.type === 'START_ACTION' && r.last.payload?.action_id !== '' && r.shot && r.hasShot && r.active !== AU && r.err === '',
+      `START_ACTION ${JSON.stringify(r.last.payload)}: the unit gave up shooting (units_that_shot, has_shot; action flags: ${r.flags.join(', ') || 'none'})`);
   }
 
   // Phase 5: Snap to Contact (ChargeController T-092) — cf_g01 R1 P1 charge, Custodian Guard Gamma into Wazdakka Gutsmek
@@ -941,6 +1762,20 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 1; });
     await am.click();
     const ms = page.locator('#manual-saves');
+    // AllocationGroupOverlay step 2: the defender (3 CP) is offered the Command Re-roll on a failed save die
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+    const failedDice = ms.locator('button.die.failed[data-ui="save-reroll"]');
+    check((await ms.getAttribute('data-step')) === 'reroll' && (await failedDice.count()) > 0 && (await page.locator('#keep-rolls').count()) === 1 && (await page.locator('#confirm-removal').count()) === 0,
+      `the saves are rolled (${(await ms.locator('.die').allTextContents()).join(' ')}); COMMAND RE-ROLL (1 CP) offered on ${await failedDice.count()} failed dice, Keep Rolls shown`);
+    await page.screenshot({ path: join(out, `board-p5-save-reroll${SFX}.png`), fullPage: true });
+    const rerollDie = Number(await failedDice.first().getAttribute('data-die'));
+    const rerollFrom = Number(await failedDice.first().textContent());
+    await failedDice.first().click();
+    const done = ms.locator('.save-reroll-done');
+    const rerollTo = Number(await done.getAttribute('data-new'));
+    check((await done.count()) === 1 && Number(await done.getAttribute('data-die')) === rerollDie && Number(await done.getAttribute('data-original')) === rerollFrom
+      && Number((await ms.locator('.save-batch .die').nth(rerollDie).textContent())) === rerollTo && (await ms.getAttribute('data-step')) === 'pick',
+      `a click on failed die ${rerollDie + 1} re-rolls it (${rerollFrom} → ${rerollTo}); then the pick step`);
     check((await ms.getAttribute('data-step')) === 'pick' && (await ms.locator('.die').count()) > 0, `the saves are rolled first (${(await ms.locator('.die').allTextContents()).join(' ')}), then the pick step`);
     const grp = ms.locator('.save-group').first();
     const need = Number(await grp.getAttribute('data-need'));
@@ -973,8 +1808,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const s = (window as any).__board.session;
       const h = s.history;
       const a = h.slice().reverse().find((x: any) => x.action.type === 'ALLOCATE_SAVES').action;
-      return { payload: a.payload, dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
+      return { payload: a.payload, cp: Number(s.state.players['2'].cp), dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
     }, [...realPicked, sparedModel]);
+    check(after.payload.command_reroll?.die_index === rerollDie && after.cp === cp0 - 1, `ALLOCATE_SAVES carries command_reroll {die_index: ${rerollDie}}; the defender paid 1 CP (${cp0} → ${after.cp})`);
     check(!picked.includes(spared), 'the first candidate is not picked');
     check(after.payload.rng_seed === 1 && JSON.stringify(after.payload.casualty_picks) === JSON.stringify([...picked].sort((a, b) => a - b)), `ALLOCATE_SAVES {rng_seed: 1, casualty_picks: ${JSON.stringify(after.payload.casualty_picks)}}`);
     check(after.dead.slice(0, -1).every(Boolean) && after.dead[after.dead.length - 1] === false, `exactly the picked models are removed (${realPicked.map((m: any) => m.label).join(', ')}); ${sparedModel.label}, not picked, survives`);
@@ -1254,6 +2090,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await press('CHARGE_ROLL', CU);
   check(await has('#dice tr[data-context="charge_roll"]'), 'charge roll shown');
   if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+  // the player Game log (GameEventLog.add_player_entry: the charge phase's game_event_log lines)
+  const glog = ((await page.locator('#game-log').textContent()) ?? '');
+  check(/declares charge against/.test(glog) && /charge roll: \[\d, \d\] = \d+" vs/.test(glog), `Game log panel: "${glog.replace(/\s+/g, ' ').slice(0, 140)}"`);
   await drag(CU, 0, -40, async () => {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'charge drag away: red ghost');
   });
@@ -1317,7 +2156,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const c = acts.find((x: any) => x.type === 'CONSOLIDATE');
       if (c) return { kind: 'consolidate', unit: String(c.unit_id) };
       const btn = (t: string) => document.querySelector(`#panel button[data-action-type="${t}"]`);
-      for (const t of ['DECLINE_EPIC_CHALLENGE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
+      // the defender's Counter-Offensive prompt (2 CP: fight next) is declined, as the Epic Challenge one
+      for (const t of ['DECLINE_EPIC_CHALLENGE', 'DECLINE_COUNTER_OFFENSIVE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
       if (document.querySelector('#weapons button[data-ui="attack"]')) return { kind: 'weapon' };
       const fa = ui.activeFight(); if (fa && fa.targets.length && !fa.target) return { kind: 'target', unit: fa.targets[0] };
       const sel = acts.find((x: any) => x.type === 'SELECT_FIGHTER');
@@ -1389,7 +2229,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await page.locator('#window button[data-ui="use-window"]').first().click();
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
-  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+  // the card carries its enemy-unit pick (ui-kit Y5 ad243fc4, Main.gd:16420-16446): the overwatch shoots that unit, whose
+  // owner rolls the saves before the phase ends
+  const ow = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+  check(ow.stratagem_id === 'fire_overwatch_11e' && typeof ow.context?.secondary_id === 'string' && ow.context.secondary_id !== '', `FIRE OVERWATCH sent with its target (${ow.context?.secondary_id})`);
+  for (let i = 0; i < 3 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click();
+  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the overwatch saves rolled: the phase moved on to SHOOTING');
 
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {
@@ -1525,6 +2370,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await settle(n + 1);
       const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
       check(ft.length > 0 && (await page.locator('#fight-targets button[data-ui="fight-target"]').count()) === ft.length, `networked: attack targets from the state (${ft.join(', ')})`);
+      // regression (Y1, g72 R5): a cached activation of the same fighter with another target list (an earlier fight of
+      // that unit) must give way to the targets now — test seam: the stale cache is planted, the panel re-derives
+      const stale = await page.evaluate((u: string) => { const { ui } = (window as any).__board; ui.fight = { fighter: u, targets: ['U_STALE_TARGET'], target: 'U_STALE_TARGET' }; ui.render(); return { targets: ui.activeFight()?.targets ?? [], board: document.querySelector('#board')?.getAttribute('data-targets') ?? '' }; }, fighter);
+      check(JSON.stringify([...stale.targets].sort()) === JSON.stringify([...ft].sort()) && !stale.board.includes('U_STALE_TARGET'), `a stale cached fighter target list is replaced by the state's (${stale.targets.join(', ')})`);
       if (ft.length) {
         await clickUnit(ft[0]);
         check(await has('#weapons button[data-ui="attack"]'), 'networked: melee weapons offered');
@@ -1683,6 +2532,66 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await confirm.click();
       check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0 + 1, 'kit: Confirm dispatched the drafted PILE_IN on the board session');
     }
+  }
+
+  // Phase 5: Taktikal Know-wotz split (Z1's ORK11E_SPLIT_UNIT) — DeploymentController._maybe_offer_combat_squad_split:
+  // starting to deploy the 10-model Kommandos asks "Split Unit?" (Split / Deploy as 10). A new game, P2 = the
+  // orks_taktikal army; setup (not under test): formations, roll-off, the units deployed before the Kommandos' turn
+  // go to reserves (or the first legal spot).
+  {
+    await page.goto(`${url}?setup`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator('#p2-army').selectOption('orks_taktikal');
+    await page.locator('#start').click();
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    const setup = await page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      const kommandos = (): string => Object.keys(session.state.units).find((id) => /kommandos/i.test(String(session.state.units[id].meta?.name ?? '')) && session.state.units[id].models.length === 10) ?? '';
+      const K = kommandos();
+      for (let i = 0; i < 120; i++) {
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'DEPLOY_UNIT' && a.unit_id === K)) return { ok: true, K, steps: i };
+        const c = av.find((a: any) => a.type === 'CONFIRM_FORMATIONS');
+        if (c) {
+          if (session.validate(c).valid && ui.run(c)) continue;
+          const w = av.filter((a: any) => a.type === 'DESIGNATE_WARLORD').find((a: any) => session.trial([a, c]).valid);
+          if (w) { ui.run(w); ui.run(c); continue; }
+        }
+        const t = ['ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT'].map((x) => av.find((a: any) => a.type === x)).find(Boolean);
+        if (t) { ui.run(t); continue; }
+        const d = av.find((a: any) => a.type === 'DEPLOY_UNIT');
+        if (d) {
+          const u = String(d.unit_id);
+          if (['strategic_reserves', 'deep_strike'].some((r) => session.validate({ type: 'PLACE_IN_RESERVES', unit_id: u, reserve_type: r }).valid && ui.run({ type: 'PLACE_IN_RESERVES', unit_id: u, reserve_type: r }))) continue;
+          ui.startPlacing(u);
+          let placed = false;
+          for (let y = 2; y < 58 && !placed; y += 1.5) for (let x = 2; x < 42 && !placed; x += 1.5) if (ui.placementVerdict(x * 40, y * 40).valid) placed = ui.placeAt(x * 40, y * 40).valid;
+          if (placed) continue;
+        }
+        const n = av.find((a: any) => /^END_|^CONFIRM_/.test(String(a.type)));
+        if (n && ui.run(n)) continue;
+        return { ok: false, K, av: av.map((a: any) => a.type).slice(0, 12) };
+      }
+      return { ok: false, K };
+    });
+    check(setup.ok === true, `setup: a new game with orks_taktikal reaches the Kommandos' deployment (${JSON.stringify(setup)})`);
+    const K = String(setup.K);
+    await page.locator(`#offboard-units button[data-unit="${K}"]`).click();
+    const sp = page.locator('#split-unit');
+    check((await sp.count()) === 1 && ((await sp.textContent()) ?? '').includes('can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).') && (await page.locator('#split-yes').textContent()) === 'Split' && (await page.locator('#split-no').textContent()) === 'Deploy as 10' && (await page.locator('#place').count()) === 0,
+      'starting to deploy the 10 Kommandos: "Split Unit?" — Split / Deploy as 10 (no placement yet)');
+    await page.screenshot({ path: join(out, `board-p5-ork-split${SFX}.png`), fullPage: true });
+    await page.locator('#split-yes').click();
+    const after = await page.evaluate((k: string) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      const u = s.state.units;
+      return { last: h[h.length - 1].action, a: u[k]?.models?.length, b: u[`${k}_SPLIT`]?.models?.length, na: u[k]?.meta?.display_name, nb: u[`${k}_SPLIT`]?.meta?.display_name, sel: (window as any).__board.ui.selected };
+    }, K);
+    check(after.last.type === 'ORK11E_SPLIT_UNIT' && after.last.unit_id === K && after.a === 5 && after.b === 5 && /Bomb Squig/.test(String(after.na)) && /Found 'Em!/.test(String(after.nb)) && after.sel === '',
+      `Split: ORK11E_SPLIT_UNIT — ${after.na} (5) + ${after.nb} (5); back to the unit list`);
+    await page.locator(`#offboard-units button[data-unit="${K}"]`).click();
+    check((await page.locator('#split-unit').count()) === 0 && (await page.locator('#place').count()) === 1, 'a split half deploys normally (no second offer)');
   }
 
   // ================= Phase 5.4: game setup + save / load =================
