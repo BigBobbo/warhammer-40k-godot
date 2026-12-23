@@ -22,8 +22,10 @@ import * as forms from '../src/forms.ts';
 import * as prompt from '../src/prompt.ts';
 import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
+import { stratagemListView } from '../src/stratagems.ts';
+import { endPhaseRequest } from '../src/endphase.ts';
 import type { Hud } from '../src/hud.ts';
-import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
+import { mountPrompt, pendingRequests, promptHtml, requestFromResult, windowRequest } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { State, UiEvents, UiModel } from '../src/model.ts';
 import { redispatch, scenarios } from './scenarios.ts';
@@ -31,8 +33,9 @@ import { recordedPoints } from './fixture.ts';
 import { phaseBarView } from '../src/phase-bar.ts';
 import type { Scenario } from './scenarios.ts';
 
-// Snapshots are keyed by the recording they render (its final hash): a re-recorded cf_g01 gets its own set.
-const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}/`, import.meta.url));
+// Snapshots are keyed by the recording they render (final hash + step count: a re-export of the same
+// game, e.g. exporter 2.1.0 recording phase-completing actions, renumbers the log): its own set.
+const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}-${scenarios().source.steps.length}/`, import.meta.url));
 const DIALOG_DIR = fileURLToPath(new URL('../../../../40k/dialogs/', import.meta.url));
 
 function snapshot(name: string, html: string): void {
@@ -186,16 +189,21 @@ test('charge_reroll: the Command Re-roll prompt shows the 2D6 Godot rolled and i
   snapshot('charge_reroll.prompt', hud.panels.prompt.el.innerHTML);
 });
 
-test('charge_hi: the Heroic Intervention template becomes one option per eligible unit, each accepted', () => {
+test('charge_hi: the Heroic Intervention template becomes Leap to Defend / Into the Fray per eligible unit (HeroicInterventionDialog.gd:86-190), each accepted', () => {
   const { sc, hud, actions } = mounted('charge_hi');
   const req = hud.panels.prompt.request()!;
   assert.equal(req.dialog, 'HeroicInterventionDialog');
   const eligible = heroicInterventionEligibleUnits11e(scenarios().ctx, sc.state, sc.viewer);
-  assert.equal(req.options.length, eligible.length);
+  // Each 15.11 mode the engine accepts for the unit (Into the Fray needs an enemy within 6").
+  const modes = eligible.flatMap((e) => (['leap_to_defend', 'into_the_fray'] as const).filter((m) => dispatch(engineContextFor(scenarios().source), cloneValue(sc.state), { type: 'USE_HEROIC_INTERVENTION', player: sc.viewer, unit_id: e.unit_id, mode: m } as Action).success).map((m) => [e.unit_id, m]));
+  assert.equal(req.options.length, modes.length);
+  assert.ok(modes.filter(([, m]) => m === 'leap_to_defend').length === eligible.length, 'Leap to Defend for every eligible unit');
   assert.ok(eligible.length >= 2);
+  assert.match(req.body ?? '', /^Cost: 1 CP \(You have \d+ CP\)$/, 'cost line; no codex discount in cf_g01');
+  assert.ok(req.options.every((o) => /^(Leap to Defend|Into the Fray) \(1 CP\)$/.test(o.label)));
   for (const b of hud.panels.prompt.el.querySelectorAll('[data-uk-action]')) click(b);
-  assert.equal(actions.length, eligible.length + 1);
-  assert.deepEqual(actions.slice(0, -1).map((a) => a.unit_id), eligible.map((e) => e.unit_id));
+  assert.equal(actions.length, modes.length + 1);
+  assert.deepEqual(actions.slice(0, -1).map((a) => [a.unit_id, a.mode]), modes);
   assert.equal(actions[actions.length - 1].type, 'DECLINE_HEROIC_INTERVENTION');
   for (const a of actions) accepted(sc, a);
   snapshot('charge_hi.prompt', hud.panels.prompt.el.innerHTML);
@@ -372,4 +380,69 @@ test('hud: desktop vs phone layout, tabs, update() and destroy()', () => {
   assert.ok(phone.hud.el.classList.contains('uk-has-prompt'));
   phone.hud.destroy();
   assert.equal(phone.win.document.querySelector('.uk-hud'), null);
+});
+
+// ── End-Phase gate (Godot Main.gd _phase_action_needs_confirm) ──────────
+
+test('End Phase: the phase bar asks Godot\'s question first; Keep playing closes it, End sends the END action the engine accepts', () => {
+  for (const [id, dialog] of [['command', 'BattleShockConfirmationDialog'], ['secondaries', null], ['shooting', 'ShootingPhaseSummaryDialog']] as const) {
+    const { sc, hud, actions } = mounted(id);
+    const end = hud.panels.phaseBar.el.querySelector('.uk-end') as unknown as HTMLElement | null;
+    assert.ok(end, `${id}: End button (the viewer's turn)`);
+    click(end);
+    const req = hud.panels.prompt.request()!;
+    assert.ok(req, `${id}: a question first`);
+    if (dialog) assert.equal(req.dialog, dialog);
+    else assert.ok(['PhaseEndConfirm', 'BattleShockConfirmationDialog'].includes(req.dialog), req.dialog);
+    assert.equal(actions.length, 0, 'nothing sent yet');
+    // Keep playing: the prompt closes (the HUD handles __UI_CANCEL__), nothing is sent.
+    click(hud.panels.prompt.el.querySelector('.uk-prompt-foot [data-uk-action]'));
+    assert.equal(actions.length, 0);
+    assert.notEqual(hud.panels.prompt.request()?.dialog, req.dialog);
+    // End: the END action goes out; the engine accepts it.
+    click(hud.panels.phaseBar.el.querySelector('.uk-end'));
+    click(hud.panels.prompt.el.querySelector('.uk-prompt-head ~ * [data-uk-action], .uk-opt-row [data-uk-action]'));
+    assert.equal(actions.length, 1, `${id}: END sent`);
+    assert.match(String(actions[0].type), /^END_/);
+    accepted(sc, actions[0], true);
+  }
+});
+
+test('End Phase gate per phase: no question at the roll-offs; the deployment summary at deployment', () => {
+  const { points } = recordedPoints();
+  const fightPile = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const ctx = scenarios().ctx;
+  assert.equal(endPhaseRequest(ctx, { ...fightPile.state, meta: { ...fightPile.state.meta, phase: Phase.ROLL_OFF } }, { type: 'END_X' }), null);
+  // The deployment start: Godot's deployment summary.
+  assert.equal(endPhaseRequest(ctx, points[0].state, { type: 'END_DEPLOYMENT', player: 1 })?.dialog, 'DeploymentSummaryDialog');
+});
+
+test('window card labels follow StratagemDialog.gd:601-640 (hand-built offers: a pure text rule; ADAPTIVE STRATEGY itself needs Z5\'s SM ports)', () => {
+  const s = cloneValue(scenarios().scenarios[0].state) as State;
+  const uid = Object.keys(s.units)[0];
+  const name = unitCardView(modelFor(scenarios().scenarios[0]), uid).name;
+  const offers = [
+    { stratagem_id: 'adaptive', name: 'ADAPTIVE STRATEGY', cp_cost: 1, targets: [{ unit_id: uid, require_variant: true, variants: [{ id: 'assault', label: 'Assault Doctrine' }, { id: 'tactical', label: '+1CP: Tactical Doctrine', cp_cost: 2 }] }] },
+    { stratagem_id: 'hulking', name: 'HULKING BRUTES', cp_cost: 1, targets: [{ unit_id: uid, variants: [{ id: 'up', label: '+1CP: also gains [LANCE]', cp_cost: 2 }] }] },
+    { stratagem_id: 'rule', name: 'RULE', rule: true, targets: [{ unit_id: uid, require_variant: true, variants: [{ id: 'a', label: 'Option A' }] }] },
+  ];
+  s.phase_state = { ...(s.phase_state ?? {}), base: { ...(s.phase_state?.base ?? {}), _window_pending: { player: 1, window_id: 'w', offers } } };
+  const labels = windowRequest(s)!.options.map((o) => o.label);
+  assert.deepEqual(labels, [
+    'Assault Doctrine (1 CP)', 'Tactical Doctrine (2 CP)',
+    `${name} (1 CP)`, `Upgrade on ${name} (2 CP): also gains [LANCE]`,
+    'Option A',
+  ]);
+});
+
+test('stratagem list: no row twice — the 10e core rows retired at 11e (edition_max) are left out; each listed name is unique per group', () => {
+  for (const sc of scenarios().scenarios) {
+    const v = stratagemListView(modelFor(sc));
+    for (const g of v.groups) {
+      const names = g.rows.map((r) => r.name);
+      assert.equal(new Set(names).size, names.length, `${sc.id} ${g.name}: ${names.join(', ')}`);
+    }
+    const all = v.groups.flatMap((g) => g.rows.map((r) => r.id));
+    for (const id of ['command_re_roll', 'insane_bravery', 'heroic_intervention']) assert.ok(!all.includes(id) || !all.includes(`${id}_11e`), `${sc.id}: ${id} and ${id}_11e both listed`);
+  }
 });

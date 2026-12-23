@@ -20,9 +20,11 @@ import { movementPhase } from '../src/phases/movement/index.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any };
-// replay-legacy-2.0: the 2.0.0 recordings of g25 / g26 / g28 / g30 (and the cf games) the pins below were
-// found in (replay-astartes / replay now hold their 2.1.0 re-recordings, where the same set-ups sit at other steps).
+// Both exporters: the 2.1.0 corpora (replay/, replay-astartes/) and the 2.0.0 copies in
+// replay-legacy-2.0/ (every committed replay/ bundle and the SM/SW milestone-1 games, where the
+// set-up is not recorded at all). A 2.0.0 game is keyed 'v2.0:<gNN>@<step>'.
 const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/', './fixtures/replay-legacy-2.0/'].map((d) => new URL(d, import.meta.url));
+const LEGACY = new URL('./fixtures/replay-legacy-2.0/', import.meta.url).href;
 const files = DIRS.flatMap((d) => readdirSync(fileURLToPath(d)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, d)));
 
 const near = (a: unknown, b: unknown): boolean => {
@@ -51,7 +53,7 @@ test('every unrecorded Rapid Ingress set-up of the recorded games is inferred an
       const changes = (next.batches ?? []).flatMap((b) => b.changes);
       if (!changes.some((c) => c.path === `units.${ri}.status`)) continue; // declined / no set-up recorded
       cases++;
-      seen.add(`${name.slice(0, 3)}@${next.step}`);
+      seen.add(`${url.href.startsWith(LEGACY) ? 'v2.0:' : ''}${name.slice(0, 3)}@${next.step}`);
       const where = `${name} step ${next.step} (${ri})`;
       const mine = cloneValue(st) as Dict;
       delete mine.phase_state; // fresh members, as at a segment entry with leavingLocal 'unavailable'
@@ -74,7 +76,7 @@ test('every unrecorded Rapid Ingress set-up of the recorded games is inferred an
   // The SHOOTING entries Y4 / Z3b saw stop (Space Wolves games; g30's placement recorded per coordinate).
   // Exporter 2.1.0 indices (R1 4ec8e8ee: the SM/SW games re-recorded; 2.0.0: g25@345, g26@585, g28@240, g30@628).
   // g30 is manifest-only in the 2.1.0 corpus (not committed): checked when its bundle is present.
-  const present = new Set(files.map((u) => fileURLToPath(u).split('/').pop()!.split('_')[0]));
+  const present = new Set(files.filter((u) => !u.href.startsWith(LEGACY)).map((u) => fileURLToPath(u).split('/').pop()!.split('_')[0]));
   for (const k of ['g25@356', 'g26@606', 'g28@251', 'g30@']) {
     if (k === 'g30@') {
       if (present.has('g30')) assert.ok([...seen].some((x) => x.startsWith('g30@')), `g30 covered (${[...seen].join(', ')})`);
@@ -82,5 +84,7 @@ test('every unrecorded Rapid Ingress set-up of the recorded games is inferred an
     }
     assert.ok(seen.has(k), `${k} covered (${[...seen].join(', ')})`);
   }
+  // The same set-ups in the 2.0.0 recordings (exporter 2.0.0 indices).
+  for (const k of ['v2.0:g25@345', 'v2.0:g26@585', 'v2.0:g28@240', 'v2.0:g30@628']) assert.ok(seen.has(k), `${k} covered (${[...seen].join(', ')})`);
   console.log(`# rapid-ingress oracle: ${cases} set-ups reproduced: ${[...seen].join(', ')}`);
 });

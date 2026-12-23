@@ -45,6 +45,8 @@ interface KindSpec {
   acting?: (eventPlayer: number, data: Dict) => number;
   /** Still open? (undefined: no state predicate — see header). */
   open?: (state: Dict, d: Decision) => boolean;
+  /** With `open`: also closed by the deciding seat's answer (a prompt the state keeps describing after it was answered). */
+  closesOnAnswer?: boolean;
   /** A key that identifies the same decision re-emitted (dedupe). */
   key?: (data: Dict) => string;
   /** The timeout answer (null: none). */
@@ -109,11 +111,25 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: (state) => flagged('_awaiting_rapid_ingress')(state) || anySection(state, (sec) => typeof sec._rapid_ingress_unit_id === 'string' && sec._rapid_ingress_unit_id !== ''),
     timeout: decline('DECLINE_RAPID_INGRESS'),
   },
-  heroic_intervention: { responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'), timeout: decline('DECLINE_HEROIC_INTERVENTION') },
-  tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), timeout: decline('DECLINE_TANK_SHOCK') },
-  epic_challenge: { responses: fixed('USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE'), timeout: decline('DECLINE_EPIC_CHALLENGE') },
-  counter_offensive: { responses: fixed('USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'), timeout: decline('DECLINE_COUNTER_OFFENSIVE') },
-  reactive_stratagem: { responses: fixed('USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'), timeout: decline('DECLINE_REACTIVE_STRATAGEM') },
+  // The engine keeps these offers in its phase locals; the decision closes with them (an offer the
+  // engine drops without an answer — e.g. the fight sequence moving on — must not keep the room waiting).
+  heroic_intervention: { responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'), open: flagged('awaiting_heroic_intervention'), timeout: decline('DECLINE_HEROIC_INTERVENTION') },
+  tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), open: flagged('awaiting_tank_shock'), timeout: decline('DECLINE_TANK_SHOCK') },
+  epic_challenge: {
+    responses: fixed('USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE'),
+    open: (state) => anySection(state, (sec) => sec._epic_challenge_pending !== null && typeof sec._epic_challenge_pending === 'object' && Object.keys(sec._epic_challenge_pending as Dict).length > 0),
+    timeout: decline('DECLINE_EPIC_CHALLENGE'),
+  },
+  counter_offensive: { responses: fixed('USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'), open: flagged('awaiting_counter_offensive'), timeout: decline('DECLINE_COUNTER_OFFENSIVE') },
+  // Shooting: the defender's reactive stratagem (Smokescreen, Go to Ground, ...) after the attacker
+  // picked targets — ShootingPhase reactive_stratagem_opportunity (a phase signal, see asDecisionEvent).
+  reactive_stratagem: {
+    responses: fixed('USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'),
+    decider: (p, data) => (data.defending_player === undefined ? p : Math.trunc(Number(data.defending_player))),
+    acting: (p, data) => (data.defending_player === undefined ? p : Math.trunc(Number(data.defending_player))),
+    open: flagged('awaiting_reactive_stratagem'),
+    timeout: decline('DECLINE_REACTIVE_STRATAGEM'),
+  },
   coherency_removal: {
     responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
     open: flagged('_awaiting_coherency_removal'),
@@ -134,6 +150,36 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('_awaiting_card_action'),
     timeout: decline('SKIP_CARD_ACTION'),
   },
+  // Fight sequence prompts (engine fight/flow.ts): closed by the fight locals as well as by an answer.
+  fight_selection: {
+    responses: () => [],
+    closesOnAnswer: true,
+    open: (state, d) => {
+      const f = ((state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+      const sel = (f?._pending_fight_selection_data ?? {}) as Dict;
+      return Number(state.meta?.phase) === d.phase && Object.keys(sel).length > 0 && Number(sel.selecting_player) === d.player;
+    },
+  },
+  attack_assignment: {
+    responses: () => [],
+    closesOnAnswer: true,
+    open: (state, d) => Number(state.meta?.phase) === d.phase && String((((state.phase_state ?? {}) as Dict).fight as Dict | undefined)?.active_fighter_id ?? '') === String(d.data.unit_id ?? '') && String(d.data.unit_id ?? '') !== '',
+    key: (data) => String(data.unit_id ?? ''),
+  },
+  saves: {
+    // The defender rolls saves for an attack (shooting / Fire Overwatch snap shot:
+    // ShootingPhase / MovementPhase saves_required; melee: FightPhase). ALLOCATE_SAVES
+    // is the engine-side allocation form of APPLY_SAVES / APPLY_MELEE_SAVES (the board's
+    // "Roll saves"). Open while the phase holds unresolved save batches — one decision
+    // spans every batch of the attack (each re-emits saves_required).
+    responses: fixed('ALLOCATE_SAVES', 'APPLY_SAVES', 'APPLY_MELEE_SAVES'),
+    decider: (p, data) => (data.decider === undefined ? p : Math.trunc(Number(data.decider))),
+    acting: (p, data) => (data.decider === undefined ? p : Math.trunc(Number(data.decider))),
+    open: (state, d) =>
+      Number((state.meta as Dict | undefined)?.phase) === d.phase &&
+      (flagged('awaiting_melee_saves')(state) || anySection(state, (sec) => Array.isArray(sec.pending_save_data) && sec.pending_save_data.length > 0)),
+    timeout: (d) => ({ type: 'ALLOCATE_SAVES', player: d.actingPlayer, payload: {}, auto_timeout: true }),
+  },
   secondary_interaction: {
     responses: (data) => (INTERACTION_ACTION[String(data.interaction_type ?? '')] === undefined ? [] : [INTERACTION_ACTION[String(data.interaction_type)]]),
     decider: (p, data) => (String(data.interaction_type ?? '') === 'drawer_selects_unit' ? drawerOf(p, data) : other(drawerOf(p, data))),
@@ -148,6 +194,28 @@ const GENERIC: KindSpec = { responses: () => [] };
 
 export function kindSpec(kind: string): KindSpec {
   return DECISION_KINDS[kind] ?? GENERIC;
+}
+
+/**
+ * The engine event as a `decision_required` one, or null. Shooting and the
+ * Fire Overwatch snap shot announce saves with the phase signal
+ * `saves_required` (decider in data) where the fight phase emits a
+ * decision_required of kind `saves`; both open the same decision. Shooting's
+ * `reactive_stratagem_opportunity` (defending_player in data) opens a
+ * `reactive_stratagem` decision.
+ */
+export function asDecisionEvent(ev: Dict | null | undefined): Dict | null {
+  if (ev === null || typeof ev !== 'object') return null;
+  if (ev.type === 'decision_required') return ev;
+  if (ev.type === 'phase_signal' && ev.name === 'saves_required') {
+    const data = (ev.data ?? {}) as Dict;
+    return { type: 'decision_required', kind: 'saves', player: Math.trunc(Number(data.decider ?? 0)), data };
+  }
+  if (ev.type === 'phase_signal' && ev.name === 'reactive_stratagem_opportunity') {
+    const data = (ev.data ?? {}) as Dict;
+    return { type: 'decision_required', kind: 'reactive_stratagem', player: Math.trunc(Number(data.defending_player ?? 0)), data };
+  }
+  return null;
 }
 
 /** The decision a `decision_required` engine event opens (not yet given an id). */
@@ -179,7 +247,11 @@ export function decisionKey(d: Pick<Decision, 'kind' | 'actingPlayer' | 'data'>)
  */
 export function stillOpen(d: Decision, state: Dict, applied: { type: string; by: number } | null): boolean {
   const spec = kindSpec(d.kind);
-  if (spec.open) return spec.open(state, d);
+  if (spec.open) {
+    if (!spec.open(state, d)) return false;
+    if (spec.closesOnAnswer && applied !== null && applied.by === d.player && (d.responses.length === 0 || d.responses.includes(applied.type))) return false;
+    return true;
+  }
   if (Number(state.meta?.phase) !== d.phase) return false;
   if (applied === null) return true;
   if (d.responses.length > 0) return !d.responses.includes(applied.type);

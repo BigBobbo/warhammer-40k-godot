@@ -84,3 +84,31 @@ export function loadOpening(): Opening {
 export function freshContext(source: ReplaySource, seeds?: SeedSource): EngineContext {
   return seeds === undefined ? engineContextFor(source) : engineContextFor(source, { seeds });
 }
+
+/**
+ * Godot's recording position after a room result, to compare the room's hash with
+ * steps[at].hashAfter. A recorded action is its own step; the phases it entered are the
+ * phase steps after it — except a phase-completing action (exporter 2.1.0
+ * records_phase_completions), which is recorded AFTER the phase steps it caused, with
+ * their hash. An unrecorded (2.0.0-inferred) action or START_GAME only moves by the
+ * phases it entered.
+ */
+export class GodotCursor {
+  at = -1;
+  readonly source: ReplaySource;
+  constructor(source: ReplaySource) {
+    this.source = source;
+  }
+  advance(step: number | undefined, events: unknown[]): number {
+    if (step !== undefined) {
+      this.at = step;
+      if (this.source.steps[step]?.kind === 'action' && (this.source.steps[step] as { phaseCompleting?: boolean }).phaseCompleting === true) return this.at;
+    }
+    for (const ev of events as Array<{ type: string }>) {
+      if (ev.type !== 'phase_changed') continue;
+      this.at += 1;
+      if (this.source.steps[this.at]?.kind !== 'phase') throw new Error(`GodotCursor: step ${this.at} should be a phase change (${this.source.steps[this.at]?.kind})`);
+    }
+    return this.at;
+  }
+}

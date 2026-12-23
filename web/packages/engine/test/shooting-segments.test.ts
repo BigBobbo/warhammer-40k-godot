@@ -101,7 +101,7 @@ test('the registered SHOOTING handler exposes availableActions, and every offere
         if (JSON.stringify(st) !== JSON.stringify(s)) stamped++;
         for (const a of offered) {
           const v = h.validate(ctx, st, a as never);
-          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${(v.errors ?? []).join('; ')}`);
+          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${v.errors.join('; ')}`);
           types.set(String(a.type), (types.get(String(a.type)) ?? 0) + 1);
         }
         points++;

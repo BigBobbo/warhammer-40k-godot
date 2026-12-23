@@ -620,6 +620,8 @@ const BATTLE_SHOCKED_OK = ['breakin-heads-war-horde', 'flyin-headbutt-flyboyz', 
 
 export const OTHER_GROUP: CodexStratagemGroup = {
   ...REG,
+  // Every row Godot implements is ported (dispatcher guard: a Godot-implemented row missing here raises UnportedRuleError).
+  ported: ["mob-mentality-green-tide", "breakin-heads-war-horde", "impending-krunch-blitz-brigade", "flyin-headbutt-flyboyz", "infested-war-zone-runt-swarm"],
   eligibleTargets,
   validate,
   apply,
