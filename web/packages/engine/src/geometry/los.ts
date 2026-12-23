@@ -241,14 +241,113 @@ export function lineClear11ePxShared(from: V, to: V, pieces: readonly PxPiece[],
   return true;
 }
 
-/** = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables (slots ka / kb). */
-function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, ka: number, kb: number, aIn: Uint8Array, bIn: Uint8Array): boolean {
+/** Whether piece p blocks a line of the pair `ctx` that touches it (lineClear11ePx's piece tests). */
+export function pieceBlocksPair11e(p: PxPiece, ctx: PairContext11e): boolean {
+  const pid = p.id;
+  const cat = categoryOf(p.src);
+  const pclass = String(p.src.piece_class ?? '');
+  if (pclass !== 'feature' && (cat === 'light' || cat === 'dense') && !ctx.excludeGroups.has(ctx.groupMap.get(pid) ?? 'id:' + pid)) return true;
+  return pclass !== 'area' && cat === 'dense' && ctx.groundLevel && !ctx.excludeFeatureIds.has(pid);
+}
+
+/**
+ * = lineClear11ePxShared(from, to, pieces, ctx, fromIn, toIn, ix, fromBase, toBase) for the
+ * pieces of one model pair, split by the caller (rules/visibility.ts enhancedHasLos):
+ * - `blk` / `blkIx`: the pieces (and their slots) with pieceBlocksPair11e(p, ctx), the only ones
+ *   whose touch can decide the piece loop (a touched piece that does not block is skipped);
+ * - `wallPieces`: every piece with walls, for the wall loop (a non-blocking piece's walls still block);
+ * - `discs` (rules/visibility.ts PreparedTerrain.discs, by slot): the per-line edge reject (lineEdgeReject).
+ * The piece loop's answer is "some blocking piece is touched", whatever the order, so it starts at
+ * hint.k, the piece that blocked the pair's previous line (a pair's lines mostly share their
+ * blocker), and leaves the blocker it found in hint.k. Touch tests are pure (the end-point tables
+ * only cache pointInPiecePx answers): the same answer as lineClear11ePxShared.
+ */
+export function lineClearPairPx(from: V, to: V, blk: readonly PxPiece[], blkIx: ArrayLike<number>, wallPieces: readonly PxPiece[],
+  fromIn: Uint8Array, toIn: Uint8Array, fromBase: number, toBase: number, discs: Float64Array | null, hint: { k: number }): boolean {
+  const n = blk.length;
+  if (n > 0) {
+    const rj = discs === null ? null : lineEdgeReject(from, to);
+    const h = hint.k >= 0 && hint.k < n ? hint.k : 0;
+    for (let m = 0; m < n; m++) {
+      const k = m === 0 ? h : m <= h ? m - 1 : m;
+      const p = blk[k];
+      const slot = blkIx[k];
+      let skipEdges = false;
+      if (rj !== null) {
+        skipEdges = discRejects(rj, from, discs!, 3 * slot);
+        if (skipEdges && ASSERT_LOS_DISC) assertDiscReject(from, to, p);
+      }
+      if (segmentTouchesPieceShared(from, to, p, fromBase + slot, toBase + slot, fromIn, toIn, skipEdges)) {
+        hint.k = k;
+        return false;
+      }
+    }
+  }
+  for (const p of wallPieces) {
+    for (const w of p.src.walls ?? []) {
+      if ((w.blocks_los ?? true) && segmentHitsWallPx(from, to, w)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * = segmentTouchesPiecePx(a, b, piece), the end-point answers from / into the shared tables (slots ka / kb).
+ * `skipEdges`: the caller proved no edge reports a hit (lineEdgeReject), so the edge walk is skipped.
+ */
+function segmentTouchesPieceShared(a: V, b: V, piece: PxPiece, ka: number, kb: number, aIn: Uint8Array, bIn: Uint8Array, skipEdges = false): boolean {
   if (piece.poly.length === 0) return false;
-  if (segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) return true;
+  if (!skipEdges && segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) return true;
   if (aIn[ka] === 0) aIn[ka] = pointInPiecePx(a, piece) ? 2 : 1;
   if (aIn[ka] === 2) return true;
   if (bIn[kb] === 0) bIn[kb] = pointInPiecePx(b, piece) ? 2 : 1;
   return bIn[kb] === 2;
+}
+
+/**
+ * Perf (not in Godot): the per-line edge reject of lineClearPairPx. A piece whose polygon's
+ * vertices all lie in a disc (C, r), with a-b's LINE farther than r + pad from C, has every vertex
+ * past the band + 1 px on one side of the line, so no edge reports a segment_intersects_segment hit
+ * (the first claim of godot2d.ts segmentMissesPolygonPx, with its band T = 1e-5 |ab| + 2 err,
+ * err = 1e-6 (M + |ab|) + 1e-4, taken at the largest M the +-1e5 px limit allows: M <= 4e5 px;
+ * pad = 1.5 (T + 1)). The skipped walk would have returned false: same answers, same point-in-piece
+ * tests after it. null (no claim) when an end point is beyond +-1e5 px or a = b.
+ * W40K_ASSERT_LOS_DISC=1: every reject also runs the walk and throws if it reports a hit.
+ */
+interface LineReject { dx: number; dy: number; len: number; pad: number }
+
+function lineEdgeReject(a: V, b: V): LineReject | null {
+  if (!(Math.abs(a.x) <= 1.0e5 && Math.abs(a.y) <= 1.0e5 && Math.abs(b.x) <= 1.0e5 && Math.abs(b.y) <= 1.0e5)) return null;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (!(len > 0)) return null;
+  const err = 1.0e-6 * (4.0e5 + len) + 1.0e-4;
+  const band = 1.0e-5 * len + 2.0 * err;
+  return { dx, dy, len, pad: 1.5 * (band + 1.0) };
+}
+
+/** |cross(C - a, b - a)| > (r + pad) |b - a|: the LINE passes farther than r + pad from the disc's centre C (r NaN: false). */
+function discRejects(rj: LineReject, a: V, discs: Float64Array, o: number): boolean {
+  return Math.abs((discs[o] - a.x) * rj.dy - (discs[o + 1] - a.y) * rj.dx) > (discs[o + 2] + rj.pad) * rj.len;
+}
+
+/** Whether lineClearPairPx skips piece `slot`'s edge walk for the line a-b (exported for its test). */
+export function lineSkipsPieceEdgesPx(a: V, b: V, discs: Float64Array, slot: number): boolean {
+  const rj = lineEdgeReject(a, b);
+  return rj !== null && discRejects(rj, a, discs, 3 * slot);
+}
+
+const ASSERT_LOS_DISC = (globalThis as { process?: { env?: { [k: string]: string | undefined } } }).process?.env?.W40K_ASSERT_LOS_DISC === '1';
+let discRejectCount = 0;
+
+function assertDiscReject(a: V, b: V, piece: PxPiece): void {
+  if (segmentTruthyHitsPolygonEdgePx(a, b, piece.poly)) {
+    throw new Error(`W40K_ASSERT_LOS_DISC: line (${a.x}, ${a.y})-(${b.x}, ${b.y}) was rejected for piece ${piece.id} but an edge reports a hit`);
+  }
+  if (discRejectCount++ === 0) {
+    (globalThis as { process?: { on?: (e: string, f: () => void) => void } }).process?.on?.('exit', () => console.error(`W40K_ASSERT_LOS_DISC: ${discRejectCount} edge rejects, no edge hit`));
+  }
 }
 
 /** _resolve_block_point (debug overlay): nearest point along the line where a blocker starts. */
