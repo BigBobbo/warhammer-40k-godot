@@ -248,3 +248,13 @@ export function fightSeatGate(ctx: EngineContext, state: State, action: Dict): s
   }
   return null;
 }
+
+/**
+ * FightPhase.ork11e_reactive_move_info(positions) (FightPhase.gd:64): the WIND-SWIFT EVASION move in
+ * progress (phase_state.fight.sm11e_fight_move), for the move panel and scenarios; {} when none.
+ * SMCodexAMovement.fight_move_info: max_inches, moved_inches (from `positions` when given, else the
+ * models' current positions), valid + violations, translation.
+ */
+export function fightReactiveMoveInfo(ctx: EngineContext, state: State, positions: Dict = {}): Dict {
+  return (ctx.codex.first('fight_move_info', { ctx, state }, null, positions) as Dict | undefined) ?? {};
+}

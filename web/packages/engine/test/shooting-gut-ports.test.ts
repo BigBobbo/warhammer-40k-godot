@@ -237,6 +237,45 @@ describe('test_shooting_sequential_pause.gd', () => {
     await check('reroll: second re-roll rejected (once per phase)', () => assert.equal(rrRes2.success, false, 'reroll: second re-roll rejected (once per phase)'));
   });
 
+  test('stagedPauseInfo reads back the shooting_stage_paused info (hits, re-roll used, wounds; null after)', async (t) => {
+    const check = checker(t);
+    const paused = (sp: ShootingPhase): Dict | undefined => [...(sp.tx.events as Dict[])].reverse().find((e) => e.type === 'phase_signal' && e.name === 'shooting_stage_paused')?.data;
+    const keys = (stage: string): string[] => (stage === 'hits' ? ['stage', 'reroll_available', 'reroll_label', 'hit_rolls', 'modified_rolls', 'die_evals', 'hits', 'threshold', 'modifier_ledger', 'weapon_name', 'target_name', 'current_index', 'total_weapons'] : ['stage', 'reroll_available', 'reroll_label', 'wound_rolls', 'die_evals', 'wounds', 'threshold', 'modifier_ledger', 'target_name', 'current_index', 'total_weapons']);
+    const same = (info: Dict | null, sig: Dict | undefined, stage: string): void => {
+      assert.ok(info !== null && sig !== undefined);
+      for (const k of keys(stage)) assert.deepEqual(info![k], sig![k], `${stage}.${k}`);
+    };
+    let wounds = false;
+    for (let attempt = 0; attempt < 4 && !wounds; attempt++) {
+      const b = board(1, 6);
+      const sp = newPhase(b, [assign(20)]);
+      sp.L.resolution_state.mode = 'sequential_staged';
+      await check('not paused yet: null', () => assert.equal(sp.stagedPauseInfo(), null));
+      if (I.resolveNextWeapon(sp).staged_pause !== 'hits') continue;
+      await check('hits pause: every field the signal carried', () => same(sp.stagedPauseInfo(), paused(sp), 'hits'));
+      await check('hits pause: a Command Re-roll is available (5 CP)', () => assert.equal(sp.stagedPauseInfo()!.reroll_available, true));
+      assert.equal(sp.process({ type: 'USE_SHOOTING_REROLL', payload: { stage: 'hits', die_index: 0 } }).success, true);
+      // The signal after a re-roll carries a subset (reroll_available false, the updated dice).
+      const after = paused(sp)!;
+      await check('after the re-roll: no second re-roll, the updated dice and evals', () => {
+        const info = sp.stagedPauseInfo()!;
+        assert.equal(info.reroll_available, false);
+        for (const k of ['hit_rolls', 'modified_rolls', 'die_evals', 'hits', 'modifier_ledger']) assert.deepEqual(info[k], after[k], k);
+        assert.ok((info.die_evals as Dict[])[0]?.rerolled === true || JSON.stringify(info.die_evals).includes('reroll'), JSON.stringify(info.die_evals));
+      });
+      const r2 = sp.process({ type: 'CONTINUE_TO_WOUNDS' });
+      if (r2.staged_pause !== 'wounds') continue;
+      wounds = true;
+      await check('wounds pause: every field the signal carried (Command Re-roll spent this phase: false)', () => {
+        same(sp.stagedPauseInfo(), paused(sp), 'wounds');
+        assert.equal(sp.stagedPauseInfo()!.reroll_available, false);
+      });
+      sp.process({ type: 'CONTINUE_TO_SAVES' });
+      await check('past the pauses: null', () => assert.equal(sp.stagedPauseInfo(), null));
+    }
+    await check('reached hits -> re-roll -> wounds', () => assert.ok(wounds));
+  });
+
   test('staged guards: CONTINUE_TO_SAVES rejected at hits stage', async (t) => {
     const check = checker(t);
     const sp = newPhase(board(1, 6), [assign(40)]);
@@ -605,12 +644,12 @@ describe('test_weapon_order_cancel.gd', () => {
     await declineReactive(rig, check);
     await check('step open and cancellable before the roll', () => assert.equal(blockReason(rig), '', 'step open and cancellable before the roll'));
     // The CONFIRM_TARGETS hook sets this when OrkDetachments11e.ug_on_targets_confirmed reports applied.
-    rig.state.phase_state.shooting._wo_lock_reason = 'Unpredictable Genius has already been rolled against these targets';
+    // Replace the section by key (stored state may be an owned, frozen value: W40K_OWNED_FREEZE=1).
+    rig.state.phase_state.shooting = { ...rig.state.phase_state.shooting, _wo_lock_reason: 'Unpredictable Genius has already been rolled against these targets' };
     const rCancel = rig.run({ type: 'CANCEL_WEAPON_ORDER', actor_unit_id: 'U_GUN', player: 1 });
     await check('CANCEL_WEAPON_ORDER is rejected once a die was rolled for the targets', () => assert.ok(!rCancel.success && errOf(rCancel).includes('Unpredictable Genius'), `CANCEL_WEAPON_ORDER is rejected once a die was rolled for the targets (${errOf(rCancel)})`));
     // A fresh confirm (new declaration) clears the previous lock.
-    rig.state.phase_state.shooting.resolution_state = {};
-    rig.state.phase_state.shooting.confirmed_assignments = [];
+    rig.state.phase_state.shooting = { ...rig.state.phase_state.shooting, resolution_state: {}, confirmed_assignments: [] };
     await declare(rig, check);
     rig.run({ type: 'CONFIRM_TARGETS', actor_unit_id: 'U_GUN', player: 1 });
     await declineReactive(rig, check);

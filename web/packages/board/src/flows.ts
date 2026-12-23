@@ -33,7 +33,7 @@ import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
 import { isSuperHeavyWalker } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
-import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
+import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/engine/weapons';
 
 /** Untyped Godot-shaped JSON (state, bundles, actions) — the board's one JSON type; tests and the demo import it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -374,6 +374,119 @@ export function canTurboBoost(state: Dict, unitId: string): boolean {
   const kw = ((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase());
   return !kw.includes('AIRCRAFT') && (kw.includes('SPEED FREEKS') || kw.includes('TRUKK'));
 }
+
+/** A Command Re-roll chip at a staged pause: the die's face (a re-rolled die shows its new face, locked). */
+export interface ShootingStageChip {
+  index: number;
+  value: number;
+  rerolled: boolean;
+  /** pass / fail against the pause's threshold (null: no threshold) */
+  pass: boolean | null;
+  /** USE_SHOOTING_REROLL {stage, die_index}; null when the die was already re-rolled */
+  action: Dict | null;
+  title: string;
+}
+
+/** The staged hit / wound pause (Godot ShootingResolutionDock, ResolutionDockBase._on_stage_paused) as the board shows it. */
+export interface ShootingStagePause {
+  stage: 'hits' | 'wounds';
+  /** the shooter's owner: the seat that answers */
+  player: number;
+  shooterId: string;
+  /** "Bolt rifle — hit roll 3+: 4 hit(s). Re-rolled: 1→5." */
+  status: string;
+  /** CONTINUE_TO_WOUNDS ("Roll to Wound ▶") / CONTINUE_TO_SAVES ("Continue to Saving Throws ▶") */
+  primary: { action: Dict; label: string };
+  /** FAST_FINISH_SHOOTING ("Fast Roll ⏩") */
+  fast: { action: Dict; label: string };
+  /** "Command Re-roll (1 CP) — click a hit die to re-roll it:" (or the codex source's own label); '' = no re-roll */
+  rerollLabel: string;
+  /** one per die when a re-roll is available, else [] */
+  chips: ShootingStageChip[];
+  /** "Weapon 1 of 2" */
+  progress: string;
+  /** the weapon's datasheet name */
+  weaponName: string;
+}
+
+/**
+ * The shooter's staged pause, from the state (engine ShootingPhase.stagedPauseInfo: the
+ * shooting_stage_paused info with the re-roll gate on the current state); null when the shot is not paused.
+ * Wording and chips as ResolutionDockBase: _stage_primary_text, the status line (_on_stage_paused), _chip_rolls,
+ * _reroll_summary, _populate_reroll_chips.
+ */
+export function shootingStagePause(ctx: EngineContext, state: Dict): ShootingStagePause | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const rs = state.phase_state?.shooting?.resolution_state ?? {};
+  if (rs.stage !== 'hits_pending' && rs.stage !== 'wounds_pending') return null;
+  const sp = shootingFor(ctx, structuredClone(state) as never, null) as unknown as { stagedPauseInfo(): Dict | null };
+  const info = sp.stagedPauseInfo();
+  if (info === null) return null;
+  const stage = info.stage === 'hits' ? 'hits' : 'wounds';
+  const shooterId = String(info.shooter_id ?? '');
+  const player = Number(state.units?.[shooterId]?.owner ?? state.meta?.active_player ?? 0);
+  const evals = (Array.isArray(info.die_evals) ? info.die_evals : []) as Dict[];
+  const rerolledAt = (i: number): boolean => evals[i] !== null && typeof evals[i] === 'object' && evals[i].rerolled === true && Number(evals[i].reroll_to ?? 0) > 0;
+  const rolls = ((stage === 'hits' ? info.hit_rolls : info.wound_rolls) ?? []) as number[];
+  const faces = rolls.map((v, i) => (rerolledAt(i) ? Number(evals[i].reroll_to) : Number(v)));
+  const summary = evals.map((e, i) => (rerolledAt(i) ? `${Number(e.reroll_from ?? e.raw ?? 0)}→${Number(e.reroll_to)}` : '')).filter(Boolean).join(', ');
+  const thr = String(info.threshold ?? '').trim();
+  // Godot names the weapon from RulesEngine.get_weapon_profile(id) WITHOUT the board, so a datasheet weapon
+  // reads as its id (copied in the engine: GODOT DEFECT Y4-15); the board shows the datasheet name.
+  const wid = String(rs.staged_weapon_id ?? '');
+  const weaponName = String((wid ? (getWeaponProfile(wid, state) as Dict).name : '') || info.weapon_name || 'Weapon');
+  let status = stage === 'hits'
+    ? `${weaponName} — hit roll${thr ? ` ${thr}` : ''}: ${Number(info.hits ?? 0)} hit(s).`
+    : `Wound roll${thr ? ` ${thr}` : ''} — ${Number(info.wounds ?? 0)} wound(s) caused; ${String(info.target_name || 'the target')} will make saves.`;
+  if (summary) status += ` Re-rolled: ${summary}.`;
+  const tn = /^\d+$/.test(thr.replace('+', '')) ? Number(thr.replace('+', '')) : 0;
+  const reroll = info.reroll_available === true && faces.length > 0;
+  const chips: ShootingStageChip[] = reroll
+    ? faces.map((v, i) => ({
+        index: i,
+        value: v,
+        rerolled: rerolledAt(i),
+        pass: tn > 0 ? v >= tn : null,
+        action: rerolledAt(i) ? null : { type: 'USE_SHOOTING_REROLL', payload: { stage, die_index: i } },
+        title: rerolledAt(i) ? `Already re-rolled (${Number(evals[i].reroll_from ?? evals[i].raw ?? 0)}→${v}): a die is never re-rolled twice` : `Re-roll this ${v} with Command Re-roll (1 CP)`,
+      }))
+    : [];
+  return {
+    stage,
+    player,
+    shooterId,
+    status,
+    primary: stage === 'hits' ? { action: { type: 'CONTINUE_TO_WOUNDS' }, label: 'Roll to Wound ▶' } : { action: { type: 'CONTINUE_TO_SAVES' }, label: 'Continue to Saving Throws ▶' },
+    fast: { action: { type: 'FAST_FINISH_SHOOTING' }, label: 'Fast Roll ⏩' },
+    rerollLabel: reroll ? String(info.reroll_label || `Command Re-roll (1 CP) — click a ${stage === 'hits' ? 'hit' : 'wound'} die to re-roll it:`) : '',
+    chips,
+    progress: `Weapon ${Number(info.current_index ?? 0) + 1} of ${Number(info.total_weapons ?? 1)}`,
+    weaponName,
+  };
+}
+
+/**
+ * Shooting actions the staged pause owns while it is up (Godot: the resolution dock replaces the
+ * controller's shooting buttons until the shot is resolved). The engine still offers them
+ * (ShootingPhase.get_available_actions, copied), but a click mid-shot would re-resolve or abandon it.
+ */
+/**
+ * The shooting actions the board must not offer now (Godot's human UI never sends them there):
+ *   * at a staged hit / wound pause, STAGED_PAUSE_HIDES (the resolution dock owns the shot);
+ *   * while a weapon sequence is under way (resolution_state.mode sequential / sequential_staged: the
+ *     pauses and the next-weapon step), RESOLVE_SHOOTING. ShootingController never sends it (only the AI
+ *     does), and the engine accepts it mid-sequence as Godot does (GODOT DEFECT Y4-16, copied): it
+ *     re-resolves the whole attack, leaves the unit out of units_that_shot, and the unit can then SHOOT
+ *     again (Z1's web game: the Shokk Attack Gun fired twice).
+ */
+export function shootingHiddenActions(state: Dict, paused: boolean): Set<string> {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return new Set();
+  if (paused) return STAGED_PAUSE_HIDES;
+  const mode = String(state.phase_state?.shooting?.resolution_state?.mode ?? '');
+  return mode === 'sequential' || mode === 'sequential_staged' ? new Set(['RESOLVE_SHOOTING']) : new Set();
+}
+
+export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
 export interface SavesBatchPreview {
