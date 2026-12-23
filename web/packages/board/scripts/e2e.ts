@@ -823,6 +823,37 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(used?.type === 'USE_WINDOW_STRATAGEM' && used.stratagem_id === sid && used.context?.secondary_id === sec, `a tap on objective ${obj} uses ${sid} with context.secondary_id ${JSON.stringify(used?.context?.secondary_id)}`);
   }
 
+  // Phase 5: the Ork / Custodes window cards the recorded games offer most (sweep of 24 Ork/Custodes recordings'
+  // ai_window_decisions), each from a real click: select the unit, press its step (the window opens on it), click the
+  // card. Godot saves; each card's effect flag checked on the unit.
+  for (const c of [
+    { name: 'CALISTUS ka\'tah (unit_selected_to_move)', save: 'cus11e_c5_active', phase: 7, unit: 'U_SHIELD_CAPTAIN_A', press: 'BEGIN_NORMAL_MOVE', sid: 'cus11e_katah_calistus', flag: /calistus/i },
+    { name: 'SALVUS ka\'tah (unit_selected_to_shoot)', save: 'cus11e_c5_active', phase: 8, unit: 'U_SHIELD_CAPTAIN_A', press: 'SELECT_SHOOTER', sid: 'cus11e_katah_salvus', flag: /salvus/i },
+    { name: 'KAPTARIS ka\'tah (fight_phase_start)', save: 'cus11e_c3_custodes_active', phase: 10, unit: 'U_SHIELD_CAPTAIN_A', press: '', sid: 'cus11e_katah_kaptaris', flag: /kaptaris/i },
+    { name: 'GET BACK IN DA RACE (unit_selected_to_move)', save: 'ork11e_ab_move', phase: 7, unit: 'U_DEFFKILLA_WARTRIKE_A', press: 'BEGIN_NORMAL_MOVE', sid: 'ork11e_ab_get_back_in_da_race', flag: /riled/i },
+  ]) {
+    await page.goto(`${url}?save=${c.save}&phase=${c.phase}&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // setup: other windows declined (phase start), unless they offer the card under test
+    await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
+    if (c.press) {
+      await clickUnit(c.unit);
+      await press(c.press, c.unit);
+    }
+    const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.unit}"]`);
+    const n = await card.count();
+    check(n >= 1, `${c.name}: the card is offered on ${c.unit}${c.press ? ` after ${c.press}` : ''}${n > 1 ? ` (${n} options: its secondary pick)` : ''}`);
+    if (n === 0) continue;
+    if (c.sid === 'cus11e_katah_calistus') await page.screenshot({ path: join(out, `board-p5-katah-card${SFX}.png`), fullPage: true });
+    // the option's affected unit: its secondary pick when it has one (GET BACK IN DA RACE: a SPEED FREEKS unit within 6")
+    const affected = (await card.first().getAttribute('data-secondary')) || c.unit;
+    const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u].flags ?? {}), affected);
+    await card.first().click();
+    const r = await page.evaluate((u: string) => { const s = (window as any).__board; const h = s.session.history; return { last: h[h.length - 1].action, flags: JSON.stringify(s.session.state.units[u].flags ?? {}), err: s.ui.error ?? '' }; }, affected);
+    check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === c.sid && r.last.target_unit_id === c.unit && r.err === '' && c.flag.test(r.flags) && !c.flag.test(f0),
+      `${c.name}: a click uses it${affected !== c.unit ? ` (on ${affected})` : ` on ${c.unit}`} (flags now ${(r.flags.match(c.flag) ?? [''])[0]})`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
