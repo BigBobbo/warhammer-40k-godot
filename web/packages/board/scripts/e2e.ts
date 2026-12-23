@@ -1016,6 +1016,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `a tap on ${units[3]}: RESOLVE_MARKED_FOR_DEATH — 3 alpha + 1 gamma marked, the panel closes`);
   }
 
+  // Phase 5: THROAT SLITTAS (Kommandos; OrkThroatSlittasDialog "Use Throat Slittas" / "Shoot Normally") — Z1's Godot-built
+  // save ork11e_throat_slittas_pretrigger: selecting the Kommandos to shoot (5.5" from the Boyz) offers it; a click uses it
+  {
+    await page.goto(`${url}?save=ork11e_throat_slittas_pretrigger&phase=8&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const KU = 'MIR_U_KOMMANDOS_H';
+    // setup: the save's Kommandos bases lie under Boyz F's (reported to Z1), so no board click reaches them — select in-page
+    await page.evaluate((u: string) => (window as any).__board.ui.select(u), KU);
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === KU, 'the Kommandos selected');
+    await press('SELECT_SHOOTER', KU);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const use = page.locator(`#panel button[data-action-type="USE_THROAT_SLITTAS"][data-unit="${KU}"]`);
+    const dec = page.locator(`#panel button[data-action-type="DECLINE_THROAT_SLITTAS"][data-unit="${KU}"]`);
+    check((await use.count()) === 1 && (await dec.count()) === 1, `selected to shoot: "${(await use.textContent()) ?? ''}" / "${(await dec.textContent()) ?? ''}"`);
+    await page.screenshot({ path: join(out, `board-p5-throat-slittas${SFX}.png`), fullPage: true });
+    const alive = (): Promise<number> => page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).filter((id) => st.units[id].owner === 2).reduce((n, id) => n + st.units[id].models.filter((m: any) => m.alive !== false).length, 0); });
+    const a0 = await alive();
+    await use.click();
+    const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action.type, shot: !!b.session.state.units[u].flags?.has_shot, err: b.ui.error ?? '' }; }, KU);
+    const a1 = await alive();
+    check(r.last === 'USE_THROAT_SLITTAS' && r.err === '' && r.shot && a1 < a0, `Throat Slittas used: mortal wounds instead of shooting (${a0 - a1} enemy model(s) slain; the Kommandos have shot)`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
