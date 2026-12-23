@@ -954,6 +954,37 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `PURITY OF EXECUTION: a tap on the Prosecutors, then on ${victim}, uses it on that enemy`);
   }
 
+  // Phase 5: Marked for Death (secondary_interaction opponent_selects_units; MarkedForDeathDialog) — step 1 the opponent
+  // taps 3 Alpha targets of their own, step 2 the drawer taps the Gamma. TEST SETUP: no recorded game draws the card;
+  // it is planted pending for P1 (as SMM's draw leaves it) on cus11e_c5_active in the Command phase.
+  {
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); }
+      const ps = ui.session.state.secondary_missions.player_state['1'];
+      ps.active = [...(ps.active ?? []), { id: 'marked_for_death', name: 'Marked for Death', number: 13, category: 'Purge the Enemy', scoring: {}, requires_action: false, action: {}, vp_scored: 0, vp_scored_this_turn: 0, achieved: false, pending_interaction: true, interaction_type: 'opponent_selects_units', interaction_details: { alpha_targets: 3, fallback_if_fewer: true }, mission_data: {} }];
+      ui.render();
+    });
+    const mfd = page.locator('#mfd');
+    check((await mfd.count()) === 1 && (await mfd.getAttribute('data-step')) === 'alpha' && (await mfd.getAttribute('data-player')) === '2' && (await mfd.getAttribute('data-required')) === '3' && (await page.locator('#mfd-next').isDisabled()),
+      'Marked for Death: step 1 for Player 2 — select 3 Alpha targets (Confirm disabled)');
+    const units: string[] = await mfd.locator('button[data-ui="mfd-pick"]').evaluateAll((els: Element[]) => els.map((e) => String(e.getAttribute('data-unit'))));
+    // two by board taps, one by the panel
+    await clickUnit(units[0]);
+    await clickUnit(units[1]);
+    await page.locator(`#mfd button[data-ui="mfd-pick"][data-unit="${units[2]}"]`).click();
+    check((await mfd.getAttribute('data-picked')) === '3' && !(await page.locator('#mfd-next').isDisabled()), `3 Alpha targets picked (${units.slice(0, 3).join(', ')}): Confirm enabled`);
+    await page.screenshot({ path: join(out, `board-p5-marked-for-death${SFX}.png`), fullPage: true });
+    await page.locator('#mfd-next').click();
+    check((await mfd.getAttribute('data-step')) === 'gamma' && (await mfd.getAttribute('data-player')) === '1' && (await mfd.locator(`button[data-unit="${units[0]}"]`).count()) === 0, 'step 2 for Player 1: the Gamma from the remaining units');
+    await clickUnit(units[3]);
+    const r = await page.evaluate((us: string[]) => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, marks: us.map((u) => s.state.units[u].flags?.marked_for_death ?? null), panel: !!document.querySelector('#mfd') }; }, units.slice(0, 4));
+    check(r.last.type === 'RESOLVE_MARKED_FOR_DEATH' && r.last.player === 1 && r.last.gamma_target === units[3] && JSON.stringify(r.marks) === JSON.stringify(['alpha', 'alpha', 'alpha', 'gamma']) && !r.panel,
+      `a tap on ${units[3]}: RESOLVE_MARKED_FOR_DEATH — 3 alpha + 1 gamma marked, the panel closes`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);

@@ -29,6 +29,7 @@ import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAll
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
+import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
 import { isSuperHeavyWalker } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
@@ -317,6 +318,41 @@ export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ p
     else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
   }
   return out;
+}
+
+/** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
+export interface MarkedForDeathPrompt {
+  drawer: number;
+  /** the opponent: picks the Alpha targets from their own units (step 1); the drawer then picks the Gamma (step 2) */
+  opponent: number;
+  units: string[];
+  required: number;
+}
+
+/**
+ * The pending Marked for Death interaction (secondary_missions: an active marked_for_death card with
+ * pending_interaction), else null. Units: SMM._get_opponent_units_on_battlefield(drawer); the Alpha count is the card's
+ * interaction_details.alpha_targets (3), lowered when the opponent has fewer than that + 1 units and fallback_if_fewer
+ * (MarkedForDeathDialog.gd:40-45).
+ */
+export function markedForDeathPrompt(state: Dict): MarkedForDeathPrompt | null {
+  const ps = state.secondary_missions?.player_state ?? {};
+  for (const pk of Object.keys(ps)) {
+    const m = ((ps[pk]?.active ?? []) as Dict[]).find((x) => x?.id === 'marked_for_death' && x.pending_interaction === true);
+    if (!m) continue;
+    const drawer = Number(pk);
+    const units = opponentUnitsOnBattlefield(state as never, drawer);
+    const det = (m.interaction_details ?? {}) as Dict;
+    let required = Number(det.alpha_targets ?? 3);
+    if (det.fallback_if_fewer !== false && units.length < required + 1) required = Math.max(0, units.length - 1);
+    return { drawer, opponent: drawer === 1 ? 2 : 1, units, required };
+  }
+  return null;
+}
+
+/** RESOLVE_MARKED_FOR_DEATH for the picks (player = the drawer, whose card it is). */
+export function markedForDeathAction(p: MarkedForDeathPrompt, alpha: readonly string[], gamma: string): Dict {
+  return { type: 'RESOLVE_MARKED_FOR_DEATH', player: p.drawer, alpha_targets: [...alpha], gamma_target: gamma };
 }
 
 /** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
@@ -959,6 +995,8 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
   }
+  // Marked for Death: a two-step pick (the board's #mfd panel, MarkedForDeathDialog), not one button per answer
+  if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'marked_for_death') return [];
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'beacon' && state) {
     // Beacon (drawer_selects_unit): the drawer designates one of their units — RESOLVE_BEACON_UNIT (SMM resolve_beacon_unit,
     // the eligible units of SMM._get_beacon_eligible_units: alive, deployed or embarked in a deployed transport). Y1's fix.
