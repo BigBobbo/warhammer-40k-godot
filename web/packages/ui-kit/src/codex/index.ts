@@ -54,13 +54,19 @@ export function secondaryOptions(a: OfferArgs): PromptOption[] | null {
   return opts.map((o) => a.make('', `${a.base} → ${String(o.label ?? o.id ?? '')}`, o));
 }
 
-/** The first codex module's options for this window card target, or null (the core renders it). */
+/**
+ * The first codex module's options for this window card target; else, for ANY card whose target carries a
+ * secondary choice and no variants (e.g. the faction_ac_* objective picks of IMPENETRABLE BASTION / VICTORY
+ * BEFORE DEATH), one option per secondary — Godot's StratagemDialog asks the secondary for every offer
+ * (Main._on_window_stratagem_selected, Main.gd:16420-16446); else null (the core renders it).
+ */
 export function codexOfferOptions(a: OfferArgs): PromptOption[] | null {
   for (const m of CODEX_PROMPTS) {
     const r = m.offerOptions?.(a) ?? null;
     if (r !== null) return r;
   }
-  return null;
+  const variants = Array.isArray(a.target.variants) ? (a.target.variants as unknown[]) : [];
+  return variants.length === 0 ? secondaryOptions(a) : null;
 }
 
 /**
