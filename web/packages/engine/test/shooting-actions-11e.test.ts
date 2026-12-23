@@ -518,6 +518,21 @@ test('_get_secondary_action_options: Plunder (terrain outside own territory, onc
   assert.ok(d.logs.includes('ShootingPhase: Plunder - already performed this turn (once per turn)'));
 });
 
+test('_get_plunder_terrain_for_unit: a model on the edge two areas share is in the first listed (Geometry2D.is_point_in_polygon: on-edge is inside)', () => {
+  // g08 (replay-extra) SHOOTING#4: Allarus at y=760, on the edge area-medium-27 (listed first, y 600..760)
+  // shares with area-short-line-33 (y 760..1000). Godot plunders area-medium-27; a plain even-odd test
+  // leaves the bottom edge out and picked area-short-line-33.
+  const units = twoUnits();
+  units.EDGE = unit('EDGE', 1, [[500, 1600]]);
+  const st = withMissions(mkState(units), ['plunder']);
+  st.board.terrain_features = [
+    { id: 'upper', type: 'ruins', polygon: [{ x: 600, y: 1600 }, { x: 400, y: 1600 }, { x: 400, y: 1500 }, { x: 600, y: 1500 }] },
+    { id: 'lower', type: 'ruins', polygon: [{ x: 450, y: 1600 }, { x: 450, y: 1800 }, { x: 400, y: 1800 }, { x: 400, y: 1600 }] },
+  ];
+  const { sp } = rig(st);
+  assert.equal(sp.plunderTerrainForUnit('EDGE', 1).id, 'upper');
+});
+
 // ── unit_has_shooting_phase_activity ─────────────────────────────────────
 
 test('unit_has_shooting_phase_activity: gate, no target, mission action', () => {

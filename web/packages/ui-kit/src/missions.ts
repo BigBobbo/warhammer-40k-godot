@@ -11,10 +11,9 @@ import { getPendingCondemnChoice11e, getPendingRelicSetup11e } from '@w40k/engin
 import { beaconEligibleUnits, pendingGuardChoice } from '@w40k/engine/missions/secondary';
 import { Phase } from '@w40k/engine/state';
 import { engineAccepts } from './forms.ts';
-import type { State } from './model.ts';
+import type { Dict, State } from './model.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
 
-type Dict = { [k: string]: any };
 
 const objectiveLabel = (id: string): string =>
   // CommandController.gd:2557: obj_id.replace("obj_", "Objective ").replace("_", " ").capitalize()

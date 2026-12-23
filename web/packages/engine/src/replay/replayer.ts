@@ -116,6 +116,12 @@ export interface ReplayOptions {
    */
   atHashPoint?: (state: State, step: ReplayStep) => void;
   /**
+   * Engine mode: writes Godot's UI makes into hashed state at a time the engine cannot
+   * derive (godot-ui-effects.ts nodeTokenStamper: a unit off a transport stamped by a later
+   * read), made at the step's hash point before comparing (before atHashPoint).
+   */
+  uiEffectsAtHashPoint?: (state: State, step: ReplayStep) => void;
+  /**
    * Compare the bundle-v2 extended hash (board + manager dumps) wherever the
    * source has one. Default true. Turn off only for a diagnostic run whose
    * atHashPoint assist reproduces GameState writes but not manager writes.
@@ -285,7 +291,10 @@ export function drive(spec: DriveSpec): DriveResult {
         mismatch = { step: exp, reason: 'phase_mismatch', detail: `entered ${phaseName(phase)} (${phase}), Godot entered ${phaseName(exp.phase)} (${exp.phase})` };
         return;
       }
-      if (mode === 'engine') opts.atHashPoint?.(s, exp);
+      if (mode === 'engine') {
+        opts.uiEffectsAtHashPoint?.(s, exp);
+        opts.atHashPoint?.(s, exp);
+      }
       const h = stateHash(s);
       if (h !== exp.hashAfter) {
         mismatch = { step: exp, reason: 'hash_mismatch', detail: `after entering ${phaseName(phase)}`, extra: { expectedHash: exp.hashAfter, actualHash: h } };
@@ -306,7 +315,10 @@ export function drive(spec: DriveSpec): DriveResult {
     actionTaken: (s: State): void => {
       if (mismatch || cursor > end) return;
       const exp = steps[cursor];
-      if (mode === 'engine' && exp !== undefined) opts.atHashPoint?.(s, exp);
+      if (mode === 'engine' && exp !== undefined) {
+        opts.uiEffectsAtHashPoint?.(s, exp);
+        opts.atHashPoint?.(s, exp);
+      }
       const h = stateHash(s);
       if (exp === undefined || h !== exp.hashAfter) {
         mismatch = { step: exp, reason: 'hash_mismatch', detail: 'after the action (action_taken)', extra: { expectedHash: exp?.hashAfter, actualHash: h } };
@@ -328,7 +340,10 @@ export function drive(spec: DriveSpec): DriveResult {
       if (mismatch || cursor > end) return;
       const exp = steps[cursor];
       if (exp === undefined || exp.kind !== 'action' || exp.phaseCompleting !== true) return; // older bundles: Godot recorded nothing here
-      if (mode === 'engine') opts.atHashPoint?.(s, exp);
+      if (mode === 'engine') {
+        opts.uiEffectsAtHashPoint?.(s, exp);
+        opts.atHashPoint?.(s, exp);
+      }
       const h = stateHash(s);
       if (h !== exp.hashAfter) {
         mismatch = { step: exp, reason: 'hash_mismatch', detail: 'after the phase-completing action (unrouted action_taken)', extra: { expectedHash: exp.hashAfter, actualHash: h } };
