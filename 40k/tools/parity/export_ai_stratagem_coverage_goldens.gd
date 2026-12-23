@@ -33,6 +33,12 @@ extends SceneTree
 # and unit_battle_shocked {unit_id: V} (FLYIN' HEADBUTT, INFESTED WAR ZONE, BREAKIN' HEADS, VICTORY
 # BEFORE DEATH need a really destroyed / shocked unit). --dets=a,b restricts the detachment swaps.
 #
+# --mode=cases (no --bundles): hand-built states for the stratagems the games never offer (CASES): a
+# fixture save (40k/tests/saves, the ones session Z3's effect goldens use), data-only prep (unit
+# placement in inches, flags, phase / active player), then one window asked with every detachment
+# of the decider's codex (6 CP). The prepared state is recorded (case_states), so the TS test asks
+# the same state without loading the save.
+#
 # A recorded window whose phase (phase_type) is not the state's yet (fight_phase_start and phase_start
 # are decided while the phase is entered, before its phase event is recorded) gets a meta.phase poke
 # to that phase. --windows=a,b restricts recorded mode to those window ids (no proactive passes).
@@ -123,7 +129,7 @@ func _process(_delta: float) -> bool:
 	return true
 
 func _run() -> int:
-	if _out_path == "" or _bundles.is_empty():
+	if _out_path == "" or (_bundles.is_empty() and _mode != "cases"):
 		push_error("[AiStratCov] usage: --bundles=a.json.gz,b.json.gz --out=file.json [--stride=N]")
 		return 2
 	var commit := Lib.git_commit()
@@ -149,6 +155,10 @@ func _run() -> int:
 		"samples": [],
 	}
 	var t0 := Time.get_ticks_msec()
+	if _mode == "cases":
+		out["case_states"] = {}
+		for c in CASES:
+			_case(c, out)
 	for path in _bundles:
 		var b = _read_gz_json(path)
 		if not b is Dictionary:
@@ -414,6 +424,88 @@ func _units(p: int, mine: bool) -> Array:
 			ids.append(str(uid))
 	ids.sort()
 	return ids
+
+## --mode=cases: hand-built states (fixture save + prep), positions in inches.
+const CASES := [
+	# MOB MENTALITY: Green Tide, Boyz C 20 models, Boyz D below half (session Z3's save), battle-shock step.
+	{"name": "mob_mentality", "save": "ork11e_z3_mob_mentality", "player": 1, "phase": 6, "active": 1,
+		"window": "battle_shock_step_start", "ctx": {"phase": "command", "units_needing_test": ["U_BOYZ_D"]}},
+	# KEEP IT RUNNIN': the Breaka Boyz (charged: eligible to fight, unengaged) next to the Trukk, end of the Fight phase.
+	{"name": "keep_it_runnin", "save": "ork11e_orks_active", "player": 1, "phase": 10, "active": 1,
+		"place": {"U_BREAKA_BOYZ_A": [16.0, 8.6, 1.0]}, "flags": {"U_BREAKA_BOYZ_A": {"charged_this_turn": true, "was_eligible_to_fight": true},
+		"U_CUSTODIAN_GUARD_A": {"fights_first": true, "charged_this_turn": true}},
+		"window": "fight_phase_end", "ctx": {"phase": "fight"}},
+	# MOW 'EM DOWN: the Trukk (ORKS VEHICLE, not a WALKER) charged into Custodian Guard E, selected to fight.
+	{"name": "mow_em_down", "save": "ork11e_orks_active", "player": 1, "phase": 10, "active": 1,
+		"place": {"U_TRUKK_A": [34.2, 35.6, 0.0]}, "flags": {"U_TRUKK_A": {"charged_this_turn": true}},
+		"window": "unit_selected_to_fight", "ctx": {"phase": "fight", "unit_id": "U_TRUKK_A"}},
+	# WHILE THEIR BACKS ARE TURNED: Custodian Guard A (engaged with Boyz B at the start of the phase) moved 5" away.
+	{"name": "while_their_backs_are_turned", "save": "ork11e_orks_reactive", "player": 2, "phase": 7, "active": 1,
+		"shift": {"U_CUSTODIAN_GUARD_A": [0.0, -5.0]}, "flags": {"U_CUSTODIAN_GUARD_A": {"fell_back": true}},
+		"window": "movement_phase_end", "ctx": {"phase": "movement", "engaged_at_phase_start": ["U_BOYZ_B", "U_WARBOSS_A"]}},
+	# NO ESCAPE: the Nobz fell back and ended within 6" of Custodian Guard B (unengaged INFANTRY).
+	{"name": "no_escape", "save": "cus11e_c5_reactive", "player": 2, "phase": 7, "active": 1,
+		"place": {"U_NOBZ_A": [24.0, 37.8, 1.0]}, "flags": {"U_NOBZ_A": {"fell_back": true}},
+		"window": "enemy_ended_move", "ctx": {"phase": "movement", "enemy_unit_id": "U_NOBZ_A", "move_type": "fall_back",
+			"continue_active_abilities": [], "engagement_at_phase_start": {}}},
+	# INDOMITABLE GUARDIANS: Custodian Guard A engaged with Boyz B, on the centre objective, after Boyz B fought.
+	{"name": "indomitable_guardians", "save": "cus11e_c5_reactive", "player": 2, "phase": 10, "active": 1,
+		"flags": {"U_BOYZ_B": {"charged_this_turn": true, "has_fought": true}},
+		"window": "enemy_has_fought", "ctx": {"phase": "fight", "enemy_unit_id": "U_BOYZ_B", "attacker_unit_id": "U_BOYZ_B"}},
+]
+
+func _case(c: Dictionary, out: Dictionary) -> void:
+	var slm = root.get_node("SaveLoadManager")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(slm.save_directory))
+	for ext in [".w40ksave", ".meta"]:
+		var src := "res://tests/saves/%s%s" % [c.save, ext]
+		if FileAccess.file_exists(src):
+			DirAccess.copy_absolute(ProjectSettings.globalize_path(src), ProjectSettings.globalize_path(slm.save_directory + str(c.save) + ext))
+	if not slm.load_game(str(c.save)):
+		push_error("[AiStratCov] cannot load %s" % c.save)
+		return
+	GameConstants.edition = 11
+	var st: Dictionary = _gs.state
+	st.meta["phase"] = int(c.phase)
+	st.meta["active_player"] = int(c.active)
+	for uid in c.get("place", {}):
+		var a: Array = c.place[uid]
+		var i := 0
+		for m in st.units[uid].get("models", []):
+			if not m.get("alive", true):
+				continue
+			m["position"] = {"x": (float(a[0]) + i * float(a[2])) * 40.0, "y": float(a[1]) * 40.0}
+			i += 1
+	for uid in c.get("shift", {}):
+		var d: Array = c.shift[uid]
+		for m in st.units[uid].get("models", []):
+			if m.get("position", null) != null:
+				m["position"] = {"x": float(m.position.x) + float(d[0]) * 40.0, "y": float(m.position.y) + float(d[1]) * 40.0}
+	for uid in c.get("flags", {}):
+		var f: Dictionary = st.units[uid].get("flags", {})
+		for k in c.flags[uid]:
+			f[k] = c.flags[uid][k]
+		st.units[uid]["flags"] = f
+	# The bundles' JSON form: a Vector2 (board.objectives[].position after a save load) as {x, y}.
+	var saved: Dictionary = _plain(JSON.parse_string(Lib.to_json(st)))
+	if JSON.stringify(saved).contains("\"_type\""):
+		push_warning("[AiStratCov] case %s: the state still has typed values" % c.name)
+	out.case_states[str(c.name)] = saved
+	var n := _samples_at({"case": str(c.name), "dir": "case", "file": str(c.name), "actions": 0, "events": 0}, saved, int(c.player), out.samples,
+		func(s): _window(s.calls, int(c.player), str(c.window), c.ctx), [{"op": "set", "path": "players.1.cp", "value": 6}, {"op": "set", "path": "players.2.cp", "value": 6}])
+	print("[AiStratCov] case %s: %d samples" % [c.name, n])
+
+func _plain(v):
+	if v is Dictionary:
+		if str(v.get("_type", "")) == "Vector2":
+			return {"x": v.x, "y": v.y}
+		var d := {}
+		for k in v:
+			d[k] = _plain(v[k])
+		return d
+	if v is Array:
+		return v.map(func(x): return _plain(x))
+	return v
 
 ## --mode=events helpers.
 func _owned_alive(st: Dictionary, p: int) -> Array:
