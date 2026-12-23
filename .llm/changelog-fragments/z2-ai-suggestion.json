@@ -1,0 +1,8 @@
+{
+  "summary": "Board: ask the AI what it would do (K)",
+  "changes": [
+    "\"Suggest (K)\" (or the K key) shows what the AI would do now for whoever has to decide, and why — it does not take the action",
+    "The suggestion is drawn on the board: the unit ringed, a dashed path and a ghost base for every model's planned spot, the target ringed and linked, the objective it is heading for marked GOAL",
+    "Accept carries the suggestion out for you (the unit moves where the AI planned) and the card moves on to the next unit; ESC closes it"
+  ]
+}

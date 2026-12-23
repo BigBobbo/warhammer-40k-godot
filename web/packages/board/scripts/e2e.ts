@@ -1154,9 +1154,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
     const KU = 'MIR_U_KOMMANDOS_H';
-    // setup: the save's Kommandos bases lie under Boyz F's (reported to Z1), so no board click reaches them — select in-page
-    await page.evaluate((u: string) => (window as any).__board.ui.select(u), KU);
-    check((await page.evaluate(() => (window as any).__board.ui.selected)) === KU, 'the Kommandos selected');
+    // Z1's 19bb3392a save: every Kommandos base clear of the other units' (Measurement.models_overlap), so a real click selects them
+    await clickUnit(KU);
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === KU, 'a click on the Kommandos selects them');
     await press('SELECT_SHOOTER', KU);
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
     const use = page.locator(`#panel button[data-action-type="USE_THROAT_SLITTAS"][data-unit="${KU}"]`);
@@ -1169,6 +1169,66 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action.type, shot: !!b.session.state.units[u].flags?.has_shot, err: b.ui.error ?? '' }; }, KU);
     const a1 = await alive();
     check(r.last === 'USE_THROAT_SLITTAS' && r.err === '' && r.shot && a1 < a0, `Throat Slittas used: mortal wounds instead of shooting (${a0 - a1} enemy model(s) slain; the Kommandos have shot)`);
+  }
+
+  // Phase 5: FURY OF THE EMPEROR (Lions of the Emperor, unit_declares_charge) — Z4's Godot-built save cus11e_fury_pretrigger:
+  // the Allarus (TERMINATOR, arrived from reserves) declares a charge on the Nobz with real clicks; the card is offered on it
+  // and a click spends 1 CP for +2 to the charge roll
+  {
+    await page.goto(`${url}?save=cus11e_fury_pretrigger&phase=9&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const AU = 'U_ALLARUS_CUSTODIANS_A';
+    const SID = 'faction_ac_lions_of_the_emperor_fury_of_the_emperor';
+    const cp = (): Promise<number> => page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    const cp0 = await cp();
+    await clickUnit(AU);
+    await clickUnit('U_NOBZ_A');
+    await page.locator('#declare-charge').click();
+    const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${SID}"]`);
+    const targets = await card.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-target')));
+    check(targets.length >= 1 && targets.every((t) => t === AU), `DECLARE_CHARGE opens unit_declares_charge: FURY OF THE EMPEROR offered on the Allarus only (${targets.join(',')})`);
+    await page.screenshot({ path: join(out, `board-p5-fury-of-the-emperor${SFX}.png`), fullPage: true });
+    if (targets.length) {
+      await card.first().click();
+      const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; return { last: h[h.length - 1].action, fury: b.session.state.units[u].flags?.cus11e_fury_of_the_emperor, err: b.ui.error ?? '' }; }, AU);
+      check(r.last.type === 'USE_WINDOW_STRATAGEM' && r.last.stratagem_id === SID && r.err === '' && Number(r.fury) === 2 && (await cp()) === cp0 - 1, `a click uses it: CP ${cp0} -> ${await cp()}, cus11e_fury_of_the_emperor = ${r.fury} (+2 to the charge roll)`);
+    }
+  }
+
+  // Phase 5: GOLDEN LIGHT OF THE MOIRAIDES (Dread Host, unit_selected_to_ingress) — Z4's Godot-built save
+  // cus11e_golden_light_pretrigger: the Allarus set up from reserves with real clicks (tray -> arrive -> board); the placement
+  // is held behind the window, the card offered on the Allarus, and a click spends 2 CP, then the unit is placed
+  {
+    await page.goto(`${url}?save=cus11e_golden_light_pretrigger&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const AU = 'U_ALLARUS_CUSTODIANS_A';
+    const SID = 'faction_ac_dread_host_golden_light_of_the_moiraides';
+    const st = (): Promise<any> => page.evaluate((u: string) => { const b = (window as any).__board; const x = b.session.state.units[u]; return { cp: Number(b.session.state.players['1'].cp), status: x.status, placed: x.models.filter((m: any) => m.position).length, light: x.flags?.cus11e_golden_light, n: b.session.history.length, err: b.ui.error ?? '' }; }, AU);
+    const s0 = await st();
+    await page.locator(`#reserves button[data-unit="${AU}"]`).click();
+    await page.locator('#reinforce #place-reserve').click();
+    // Z4's tested placement: models at x = 6", 8", 10", y = 57" (the formation's anchor searched near it, setup)
+    const spot = await page.evaluate(() => { const { ui } = (window as any).__board; for (const [x, y] of [[320, 2280], [280, 2280], [360, 2280], [320, 2240]]) if (ui.placementVerdict(x, y).valid) return { x, y }; return null; });
+    check(spot !== null, `a legal arrival spot near (8", 57") (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      await page.mouse.move(sp.x, sp.y);
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      await page.mouse.down();
+      await page.mouse.up();
+      const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${SID}"]`);
+      const targets = await card.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-target')));
+      const held = await st();
+      check(targets.length >= 1 && targets.every((t) => t === AU) && held.placed === 0, `the placement is held behind unit_selected_to_ingress: GOLDEN LIGHT offered on the Allarus only (${targets.join(',')}; not placed yet)`);
+      await page.screenshot({ path: join(out, `board-p5-golden-light${SFX}.png`), fullPage: true });
+      if (targets.length) {
+        await card.first().click();
+        const s1 = await st();
+        check(s1.err === '' && s1.cp === s0.cp - 2 && s1.light === true && s1.placed === 3, `a click uses it: CP ${s0.cp} -> ${s1.cp}, cus11e_golden_light set, then the held placement is made (${s1.placed} models on the board)`);
+      }
+    }
   }
 
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
