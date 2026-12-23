@@ -540,3 +540,58 @@ test('READIED BRAWLERS on Godot\'s pause (ork11e_orks_active, human): the Disemb
   assert.equal(s.units[second].embarked_in, c.human.units_after_skip[second].embarked_in, `${second} stays embarked`);
   assert.ok(!pendingRequests(hum, s).some((q) => q.key.startsWith('assault-disembark:')), 'nothing left to ask');
 });
+
+// ── Rapid Ingress at the end of the opponent's Movement phase (g25, Godot's AI used it at steps 355/357) ──
+
+test('RapidIngressDialog on g25 (the reacting player human): from the pending state on the other seat (hot seat / reload) with Godot\'s texts; Arrive (1 CP) on Godot\'s unit -> the set-up drafted at Godot\'s positions -> PLACE_RAPID_INGRESS_REINFORCEMENT accepted; Decline accepted', () => {
+  const g25 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'USE_RAPID_INGRESS');
+  assert.ok(k > 0 && g25.steps[k - 1].action?.type === 'END_MOVEMENT');
+  const use = g25.steps[k].action as Action & { unit_id?: string; payload?: { unit_id?: string } };
+  const godotUnit = String(use.unit_id ?? use.payload?.unit_id);
+  const place = g25.steps.find((st, i) => i > k && st.action?.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')!.action as Action & { model_positions: Array<{ x: number; y: number }> };
+  const reacting = Number(use.player);
+  const s = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k - 1; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s as never, g25.steps[i].residual!);
+  }
+  const hum = engineContextFor(g25, { windowDecider: null, seats: { isAi: (p: number) => p !== reacting, networked: false } });
+  ok(hum, s, g25.steps[k - 1].action!);
+  assert.equal(s.phase_state.movement._awaiting_rapid_ingress, true, 'MovementPhase waits on the reacting player');
+  // The other seat has only the state.
+  const handed = JSON.parse(JSON.stringify(s)) as State;
+  const req = pendingRequests(hum, handed)[0];
+  assert.deepEqual([req.dialog, req.player, req.title, req.decline!.label], ['RapidIngressDialog', reacting, `Rapid Ingress Available - Player ${reacting}`, 'Decline']);
+  assert.match(req.body!, /^RAPID INGRESS\nCore Stratagem \(15\.07\)\nCost: 1 CP \(You have \d+ CP\)\nYour opponent's Movement phase is ending\./);
+  const mine = req.options.find((o) => (o.action as State).unit_id === godotUnit)!;
+  assert.ok(mine, `Godot's unit ${godotUnit} is offered (${req.options.map((o) => o.group).join(', ')})`);
+  assert.equal(mine.label, 'Arrive (1 CP)');
+  assert.match(mine.group ?? '', /^\[(SR|DS)\] /);
+  ok(hum, cloneValue(handed) as State, req.decline!.action);
+  // Arrive (a click) -> USE_RAPID_INGRESS -> the set-up from the state.
+  const sent: Action[] = [];
+  const p1 = mountPrompt(docHost(), { ctx: hum, state: handed, viewer: reacting }, { onAction: (a) => sent.push(a) }, req);
+  const groups = [...p1.el.querySelectorAll('fieldset.uk-opt-group')];
+  const fs = groups.find((f) => (f.querySelector('legend')?.textContent ?? '') === mine.group)!;
+  (fs.querySelector('[data-uk-action]') as unknown as HTMLElement).click();
+  assert.equal(sent[0].type, 'USE_RAPID_INGRESS');
+  const cp0 = Number(handed.players[String(reacting)].cp);
+  ok(hum, handed, sent[0]);
+  assert.equal(Number(handed.players[String(reacting)].cp), cp0 - 1, '1 CP');
+  const setup = pendingRequests(hum, JSON.parse(JSON.stringify(handed)) as State)[0];
+  assert.deepEqual([setup.dialog, setup.variant, setup.player], ['RapidIngressDialog', 'board', reacting]);
+  const moves: unknown[] = [];
+  const sent2: Action[] = [];
+  const p2 = mountPrompt(docHost(), { ctx: hum, state: handed, viewer: reacting }, { onAction: (a) => sent2.push(a), onBoardMove: (m) => moves.push(m) }, setup);
+  assert.equal((moves[0] as { kind: string }).kind, 'reinforcement');
+  const draft = Object.fromEntries(place.model_positions.map((v, i) => [String(i), { x: Number(v.x), y: Number(v.y) }]));
+  const far = p2.setDraft(Object.fromEntries(Object.keys(draft).map((i) => [i, { x: 1, y: 1 }])))!;
+  assert.equal(far.valid, false, 'a set-up the engine refuses is shown as such');
+  assert.equal(p2.setDraft(draft)?.valid, true, `Godot's set-up is legal: ${JSON.stringify(p2.setDraft(draft))}`);
+  (p2.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement).click();
+  assert.equal(sent2[0].type, 'PLACE_RAPID_INGRESS_REINFORCEMENT');
+  ok(hum, handed, sent2[0]);
+  assert.equal(handed.units[godotUnit].status, UnitStatus.DEPLOYED);
+  assert.ok(!pendingRequests(hum, handed).some((q) => q.dialog === 'RapidIngressDialog'), 'nothing left to ask');
+});

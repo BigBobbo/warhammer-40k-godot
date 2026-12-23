@@ -24,7 +24,7 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { assaultDisembarkRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -429,9 +429,10 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
   const mr = movementRerollRequest(state);
   const ad = assaultDisembarkRequest(ctx, state);
+  const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  return [...(w ? [w] : []), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  return [...(w ? [w] : []), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**

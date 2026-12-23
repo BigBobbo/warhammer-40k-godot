@@ -97,6 +97,7 @@ const EXPECT: { [id: string]: string | null } = {
   advance_reroll: 'CommandRerollDialog',
   readied_brawlers: 'DisembarkDialog',
   reactive_custodes: 'StratagemDialog',
+  rapid_ingress: 'RapidIngressDialog',
 };
 
 try {
@@ -240,6 +241,21 @@ try {
     await rx.locator('.uk-opt-group', { hasText: 'IN AURAMITE CLAD' }).locator('[data-uk-action]').first().click();
     st = await status();
     check(st.ok === 'true' && /USE_REACTIVE_STRATAGEM: ok/.test(st.text), `${vp.name} reactive: IN AURAMITE CLAD accepted (${st.text})`);
+
+    // rapid_ingress: the reacting player's seat after P1 ends its Movement phase — the RapidIngressDialog from the
+    // pending state, on load and after a reload; Arrive (1 CP) -> the set-up prompt (a board move).
+    await page.goto(`${url}#rapid_ingress`);
+    await page.waitForFunction('window.__ukReady === true');
+    const ri = page.locator('.uk-hud-prompt [data-uk-dialog="RapidIngressDialog"]');
+    check(/^Rapid Ingress Available - Player \d$/.test((await ri.locator('h3').textContent()) ?? ''), `${vp.name} rapid ingress: Godot's title from the pending state`);
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    check((await ri.locator('[data-uk-action]', { hasText: 'Arrive (1 CP)' }).count()) >= 1, `${vp.name} rapid ingress: Arrive (1 CP) after a reload`);
+    await shot('rapid-ingress');
+    await ri.locator('[data-uk-action]', { hasText: 'Arrive (1 CP)' }).first().click();
+    st = await status();
+    check(st.ok === 'true' && /USE_RAPID_INGRESS: ok/.test(st.text), `${vp.name} rapid ingress: Arrive accepted (${st.text})`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="RapidIngressDialog"][data-uk-variant="board"]').count()) === 1, `${vp.name} rapid ingress: the set-up follows`);
 
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);

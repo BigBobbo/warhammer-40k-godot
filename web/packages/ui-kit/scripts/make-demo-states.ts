@@ -118,6 +118,21 @@ const out = [
     if (!dispatch(ctx, g, a).success || g.phase_state?.shooting?.awaiting_reactive_stratagem !== true) throw new Error('g68 step 167: no reactive pause');
     return { id: 'reactive_custodes', title: "Shooting — the Custodes defender's reactive stratagem after a hot-seat handoff (g68)", step: k, viewer: def, selectedUnitId: null, state: g, log: [], game: 'g68' };
   })(),
+  // Rapid Ingress (g25): P1 ends its Movement phase; MovementPhase waits on Player 2 (human) — the RapidIngressDialog
+  // on P2's seat comes from the pending state (Z1's hot-seat deadlock).
+  ((): Record<string, unknown> => {
+    const g25 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.json.gz', import.meta.url)));
+    const k = g25.steps.findIndex((st) => st.action?.type === 'USE_RAPID_INGRESS');
+    const reacting = Number(g25.steps[k].action!.player);
+    const s = cloneValue(g25.initialState) as Rec;
+    for (let i = 0; i < k - 1; i++) {
+      for (const b of g25.steps[i].batches ?? []) applyStateChanges(s, b.changes);
+      if (g25.steps[i].residual?.length) applyStrictOps(s, g25.steps[i].residual!);
+    }
+    const hum = engineContextFor(g25, { windowDecider: null, seats: { isAi: (p: number) => p !== reacting, networked: false } });
+    if (!dispatch(hum, s, g25.steps[k - 1].action!).success || s.phase_state?.movement?._awaiting_rapid_ingress !== true) throw new Error('g25: no Rapid Ingress pause');
+    return { id: 'rapid_ingress', title: "Movement — the opponent's Rapid Ingress at the end of P1's Movement phase (g25)", step: k - 1, viewer: reacting, selectedUnitId: null, state: s, log: [], game: 'g25' };
+  })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
 process.stdout.write(`wrote ${out.length} scenarios to ${dir}states.json\n`);

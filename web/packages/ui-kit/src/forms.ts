@@ -69,7 +69,7 @@ export type BoardDraft = { [modelIndex: string]: { x: number; y: number } };
  * Confirm. The board may call validate itself to colour models.
  */
 export interface BoardMove {
-  kind: 'pile_in' | 'consolidate' | 'disembark';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement';
   unitId: string;
   player: number;
   maxInches: number;
@@ -235,6 +235,75 @@ export function disembarkPlacementRequest(ctx: EngineContext, state: State, unit
     title: `Place ${unitLabel(state, unitId)}`,
     options: [{ id: 'confirm', label: `Disembark: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action: base, board }],
     decline: assault ? stayEmbarked(state, unitId, player) : undefined,
+  };
+}
+
+/**
+ * RapidIngressDialog (MovementController._on_rapid_ingress_opportunity, RapidIngressDialog.gd): the opponent's
+ * Movement phase is ending and MovementPhase waits on the REACTING player (phase_state.movement._awaiting_rapid_ingress,
+ * _rapid_ingress_player, _rapid_ingress_eligible_units — the engine lists no actions for it, as Godot's
+ * get_available_actions does not). From the state alone (another seat, a reload): "Rapid Ingress Available -
+ * Player N", the 11e card text, "Arrive (1 CP)" per eligible reserve unit ("[DS]" / "[SR]" <name>) ->
+ * USE_RAPID_INGRESS (Godot's payload), "Decline" -> DECLINE_RAPID_INGRESS. The set-up follows
+ * (rapidIngressPlacementRequest).
+ */
+export function rapidIngressRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (mv._awaiting_rapid_ingress !== true) return null;
+  const player = Number(mv._rapid_ingress_player ?? 0);
+  const rows = (Array.isArray(mv._rapid_ingress_eligible_units) ? mv._rapid_ingress_eligible_units : []) as Dict[];
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  // GameState.ingress_opponent_dz_ban_applies(battle_round, false): before the third battle round.
+  const dzBan = Number(state.meta?.battle_round ?? 1) < 3;
+  const effect =
+    "Your opponent's Movement phase is ending. Select one of your strategic reserves units (not AIRCRAFT) to make an ingress move: set it up wholly within 6\" of a battlefield edge and more than 8\" from all enemy units (20.04)." +
+    (dzBan ? " Before the third battle round, no models can be set up within your opponent's deployment zone." : '');
+  const options: PromptOption[] = rows.map((r) => {
+    const uid = String(r.unit_id ?? '');
+    const tag = String(r.reserve_type ?? 'strategic_reserves') === 'deep_strike' ? '[DS]' : '[SR]';
+    return { id: `ri:${uid}`, label: 'Arrive (1 CP)', group: `${tag} ${String(r.unit_name ?? unitLabel(state, uid))}`, tone: 'primary', highlight: [uid], action: { type: 'USE_RAPID_INGRESS', unit_id: uid, player, actor_unit_id: uid, payload: { unit_id: uid } } };
+  });
+  return {
+    key: `rapid-ingress:${player}`,
+    dialog: 'RapidIngressDialog',
+    variant: 'choose',
+    player,
+    grouped: true,
+    title: `Rapid Ingress Available - Player ${player}`,
+    body: `RAPID INGRESS\nCore Stratagem (15.07)\nCost: 1 CP (You have ${cp} CP)\n${effect}\nSelect a reserve unit to bring in:`,
+    options,
+    decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: 'DECLINE_RAPID_INGRESS', player, actor_unit_id: '' } },
+  };
+}
+
+/**
+ * The Rapid Ingress set-up (Main._begin_rapid_ingress_placement: the deployment controller in reinforcement mode):
+ * after USE_RAPID_INGRESS the chosen unit (phase_state.movement._rapid_ingress_unit_id, still in reserves) is set
+ * up by its owner; PLACE_RAPID_INGRESS_REINFORCEMENT {unit_id, model_positions}, judged by the engine's
+ * MovementPhase (>8" from enemies, within 6" of an edge for Strategic Reserves, the DZ ban before round 3).
+ * A 'board' request with a 'reinforcement' BoardMove; from the state alone.
+ */
+export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  const uid = String(mv._rapid_ingress_unit_id ?? '');
+  const u = uid !== '' ? (state.units?.[uid] as Dict | undefined) : undefined;
+  if (!isDict(u) || Number(u.status) !== UnitStatus.IN_RESERVES) return null;
+  const player = Number(mv._rapid_ingress_player ?? u.owner ?? 0);
+  const ds = String(u.reserve_type ?? 'strategic_reserves') === 'deep_strike';
+  const base: Action = { type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player, unit_id: uid, model_positions: [] };
+  // Main's status line: "Rapid Ingress: placing <name> (<type>) — >8" from enemies[ — within 6" of board edge]".
+  const notes = [`Rapid Ingress: placing ${String(u.meta?.name ?? uid)} (${ds ? 'Deep Strike' : 'Strategic Reserves'}) — >8" from enemies${ds ? '' : ' — within 6" of board edge'}`];
+  if (Number(state.meta?.battle_round ?? 1) < 3 && !ds) notes.push("Before the third battle round: not within your opponent's deployment zone");
+  const board = boardMove(ctx, state, 'reinforcement', uid, player, base, notes);
+  return {
+    key: `rapid-ingress-place:${uid}`,
+    dialog: 'RapidIngressDialog',
+    variant: 'board',
+    player,
+    title: `Place ${unitLabel(state, uid)}`,
+    options: [{ id: 'place', label: `Rapid Ingress: ${unitLabel(state, uid)}`, tone: 'primary', highlight: [uid], action: base, board }],
   };
 }
 
@@ -515,6 +584,11 @@ function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], un
       const models = (state.units?.[unitId]?.models ?? []) as unknown[];
       const positions = models.map((_m, i) => draft[String(i)] ?? null).filter((p) => p !== null);
       return { ...base, payload: { ...((base.payload as Dict | undefined) ?? {}), positions } };
+    }
+    if (kind === 'reinforcement') {
+      // A set-up from reserves: model_positions in model order (null for a model not placed).
+      const models = (state.units?.[unitId]?.models ?? []) as unknown[];
+      return { ...base, model_positions: models.map((_m, i) => draft[String(i)] ?? null) };
     }
     return { ...base, movements: { ...draft } };
   };
