@@ -1,0 +1,51 @@
+# Z5 -> Y3 (movement owner): route MovementPhase._resume_after_selected_to_move 'disembark' to
+# processDisembarkUnitAfterWindows (Godot MovementPhase.gd:5703; AGGRESSIVE DISEMBARKATION) and drop the
+# sm11e_aggressive_disembarkation 'blocked' pin (the scenario now passes). Base: claude/w40k-y2-command 317bda451.
+# Oracle: web/packages/engine/test/sm11e-window-flow-goldens.test.ts (Godot export_sm11e_window_flow_goldens.gd).
+diff --git a/web/packages/engine/src/phases/movement/spec.ts b/web/packages/engine/src/phases/movement/spec.ts
+index af60acf5a..7ddb6e057 100644
+--- a/web/packages/engine/src/phases/movement/spec.ts
++++ b/web/packages/engine/src/phases/movement/spec.ts
+@@ -2,7 +2,7 @@
+ // MovementPhase overrides): resume methods by Godot name, and the follow-up
+ // executor (_execute_window_followup).
+ 
+-import type { Action, ProcessResult } from '../../core/registry.ts';
++import type { ProcessResult } from '../../core/registry.ts';
+ import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/state.ts';
+ import { str as gdStr } from '../../compat/format.ts';
+ import { Phase } from '../../state/schema.ts';
+@@ -14,6 +14,7 @@ import { processBeginAdvanceAfterWindows } from './advance.ts';
+ import { resolveSnapShootingFollowup, resumeAfterMovementPhaseEnd } from './end.ts';
+ import { resumeAfterIngressWindow, sm11eResumeAfterDropPodWindow } from './reserves.ts';
+ import { cus11eFollowupReactiveCharge, cus11eFollowupShoot } from './custodes.ts';
++import { processDisembarkUnitAfterWindows } from './transports.ts';
+ import { beginReactiveNormalMove } from './reactive-normal.ts';
+ 
+ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
+@@ -22,7 +23,8 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
+     _resume_after_selected_to_move: (w: WindowCtx, rctx: Dict): ProcessResult =>
+       resumeAfterSelectedToMove(fromWindow(w), rctx, {
+         advance: processBeginAdvanceAfterWindows,
+-        disembark: (_m, a: Action) => unported('2.12 transports (disembark after windows)', 'MovementPhase._process_disembark_unit_after_windows', gdStr(a.actor_unit_id ?? '')),
++        // Codex: Space Marines (11e) AGGRESSIVE DISEMBARKATION (SMCodex11e.gd): MovementPhase.gd:5703.
++        disembark: processDisembarkUnitAfterWindows,
+       }),
+     _resume_after_unit_ended_normal_move: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterUnitEndedNormalMove(fromWindow(w), rctx),
+     _resume_after_enemy_ended_move: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterEnemyEndedMove(fromWindow(w), rctx),
+diff --git a/web/packages/engine/test/fixtures/scenarios/expected.json b/web/packages/engine/test/fixtures/scenarios/expected.json
+index b715b492a..fe1ea6ad5 100644
+--- a/web/packages/engine/test/fixtures/scenarios/expected.json
++++ b/web/packages/engine/test/fixtures/scenarios/expected.json
+@@ -40,11 +40,6 @@
+    "at": 18,
+    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): the Battlewagon set-up at (120,500) is refused \"Model m1 cannot be set up overlapping a wall\" (MovementPhase._validate_place_reinforcement wall check, ported as-is); the scenario expects success"
+   },
+-  "sm11e_aggressive_disembarkation": {
+-   "outcome": "blocked",
+-   "at": 19,
+-   "cause": "blocked: unported rule (2.12 transports (disembark after windows)): MovementPhase._process_disembark_unit_after_windows — U_INTERCESSOR_SQUAD_A"
+-  },
+   "terrain_scatter_toggle": {
+    "outcome": "unsupported",
+    "at": 8,

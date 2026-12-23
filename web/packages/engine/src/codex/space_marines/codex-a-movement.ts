@@ -72,6 +72,7 @@ import {
   pos,
 } from '../astartes/common.ts';
 import type { SmCodexGroup } from './group-api.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -114,8 +115,8 @@ type Check = { ok: boolean; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
-function log(env: HookEnv, _player: number, msg: string): void {
-  logInfo(env, `SMCodexAMovement: ${msg}`);
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SMCodexAMovement: ${msg}`);
 }
 
 const gdArr = (a: readonly unknown[]): string => `[${a.map((x) => `"${gstr(x)}"`).join(', ')}]`;

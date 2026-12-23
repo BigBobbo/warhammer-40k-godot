@@ -17,7 +17,7 @@
 // Flags (sm11e_ prefix; expire through StratagemManager's active-effect
 // expiry): see SMCodexBCombat.gd:41-52. Godot's in-place writes (clear,
 // on_unit_has_attacked) return diffs here; Common.game_log (the player-facing
-// Game Log, GameEventLog) is UI: only the logger line is kept.
+// Game Log, GameEventLog) is core gameLog, keeping the module's logger line.
 
 import type { Change } from '../../core/diff.ts';
 import { isValidFloat, toFloat, toInt } from '../../compat/strings.ts';
@@ -44,6 +44,7 @@ import {
   nearestEnemyInches,
 } from '../astartes/common.ts';
 import type { SmCodexGroup } from './group-api.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -97,8 +98,8 @@ const no = (reason: string): Check => ({ ok: false, reason });
 const OK: Check = { ok: true, reason: '' };
 
 /** SMCodexBCombat._log (Common.log_info + Common.game_log). */
-function log(env: HookEnv, _player: number, msg: string): void {
-  logInfo(env, `SMCodexBCombat: ${msg}`);
+function log(env: HookEnv, player: number, msg: string): void {
+  gameLog(env.ctx, player, msg, `SMCodexBCombat: ${msg}`);
 }
 
 /** SMCodexBCombat._name (:519). */
