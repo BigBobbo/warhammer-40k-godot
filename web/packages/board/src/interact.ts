@@ -48,6 +48,8 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
+import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import type { ChargeArrowEffect } from './charge-aids.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -244,6 +246,9 @@ export class BoardUI {
   #coherencyKey = '';
   // board parity #5 (shooting-aids.ts): the activation's chip letters and the shooting line's transient effect
   #chipLetters = new TargetChipLetters();
+  /** board parity #7: the charge arrows on show (ChargeArrowVisual: held 4 s, faded over 1 s) and what drew them. */
+  #chargeFx: ChargeArrowEffect | null = null;
+  #chargeKey = '';
   #shotKey = '';
   #shotFx: ShotEffect | null = null;
   #layers: readonly BoardLayer[] = [];
@@ -2129,6 +2134,7 @@ export class BoardUI {
         this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
         this.#overlay(cur.preview ?? null, cur);
         if (cur.kind === 'PILE_IN' || cur.kind === 'CONSOLIDATE') this.#fightMoveLayer();
+        if (cur.kind === 'charge') this.#chargeDirectionLayer(cur);
       });
     }
   }
@@ -2556,6 +2562,101 @@ export class BoardUI {
     return { unitId, kind: kind === 'PILE_IN' ? 'pile_in' : 'consolidate', draft, objective: '' };
   }
 
+  /**
+   * board parity #7 (ChargeController._update_visuals): the active charger's 12" envelope until its roll succeeds,
+   * the trajectories + min roll while targets are picked and nothing is declared, and the charge arrows — the picked
+   * targets, then the declared ones, then the roll's verdict (each change restarts the 4 s hold; an AI / remote
+   * declaration plays the draw-in).
+   */
+  #chargeAids(): { under: string; over: string } {
+    const none = { under: '', over: '' };
+    if (this.session.phase !== F.Phase.CHARGE) {
+      this.#chargeFx = null;
+      this.#chargeKey = '';
+      return none;
+    }
+    const st = this.state;
+    const seat = this.session.seat || 0;
+    const l = (st.phase_state?.charge ?? {}) as Dict;
+    const pending = (l.pending_charges ?? {}) as Dict;
+    const sel = this.selected && st.units?.[this.selected] ? F.actingUnit(st, this.selected) : '';
+    const mine = (u: string): boolean => !seat || seat === Number(st.units?.[u]?.owner ?? 0);
+    let under = '';
+    let over = '';
+    try {
+      // the envelope: the selected charger while it may declare or its charge awaits the roll (not awaiting_movement)
+      if (sel && mine(sel) && (this.#canDeclare(sel) || (pending[sel] && pending[sel].distance === undefined))) under = chargeEnvelopeSvg(chargeEnvelope(st, sel));
+      // trajectories + min roll: targets picked, not declared yet
+      if (sel && this.chosen.size > 0 && this.#canDeclare(sel) && !pending[sel]) over += chargeTrajectoriesSvg(chargeTrajectories(st, sel, [...this.chosen]));
+      // the arrows
+      const cu = String(l.current_charging_unit ?? '') || Object.keys(pending)[0] || '';
+      let unit = '', targets: string[] = [], roll: Dict | null = null, key = '';
+      if (cu && pending[cu]) {
+        unit = cu;
+        targets = ((pending[cu].declared_targets ?? pending[cu].targets ?? []) as unknown[]).map(String);
+        roll = pending[cu].distance !== undefined ? lastChargeRoll(st, cu) : null;
+      } else {
+        const log = (l.dice_log ?? []) as Dict[];
+        const last = log.length ? log[log.length - 1] : null;
+        if (last?.context === 'charge_roll' && last.charge_failed === true) {
+          unit = String(last.unit_id);
+          targets = ((last.targets ?? []) as unknown[]).map(String);
+          roll = last;
+        } else if (sel && this.chosen.size > 0) {
+          unit = sel;
+          targets = [...this.chosen];
+        }
+      }
+      if (unit && targets.length) key = `${unit}|${targets.join(',')}|${pending[unit] ? 'declared' : 'picked'}|${roll ? `${roll.total}:${roll.charge_failed === true}` : ''}`;
+      if (key !== this.#chargeKey) {
+        this.#chargeKey = key;
+        if (key) {
+          const owner = Number(st.units?.[unit]?.owner ?? 0);
+          const remote = !!pending[unit] && !roll && (this.session.ctx.seats?.isAi?.(owner) === true || (seat !== 0 && seat !== owner));
+          const now = performance.now();
+          this.#chargeFx = { key, unitId: unit, arrows: chargeArrows(st, unit, targets, roll), animate: remote, start: now, holdFrom: now };
+          setTimeout(() => this.#toolOverlays(), (CHARGE_ARROW_HOLD_S + CHARGE_ARROW_FADE_S) * 1000 + 50);
+        } else this.#chargeFx = null;
+      }
+      const now = performance.now();
+      if (this.#chargeFx && (now - this.#chargeFx.holdFrom) / 1000 >= CHARGE_ARROW_HOLD_S + CHARGE_ARROW_FADE_S) this.#chargeFx = null;
+      over += chargeArrowsSvg(this.#chargeFx, now);
+    } catch (err) {
+      console.warn('[board] charge aids failed', err);
+      return none;
+    }
+    return { under, over };
+  }
+
+  /** board parity #7: ChargeDirectionVisual for the model grabbed in a charge drag (ChargeController._update_model_drag). */
+  #chargeDirectionLayer(d: Drag): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.charge-direction')?.remove();
+    const st = this.state;
+    const pc = (st.phase_state?.charge?.pending_charges?.[d.unitId] ?? null) as Dict | null;
+    const targets = ((pc?.selectable_targets?.length ? pc.selectable_targets : pc?.declared_targets ?? pc?.targets ?? []) as unknown[]).map(String);
+    if (!targets.length) return;
+    // the grabbed model: the unit's alive model nearest the press
+    let best: Dict | null = null, bd = Infinity;
+    for (const m of (st.units?.[d.unitId]?.models ?? []) as Dict[]) {
+      if (m.alive === false || !m.position) continue;
+      if (d.only && !d.only.has(`${d.unitId}/${String(m.id)}`)) continue;
+      const dd = Math.hypot(Number(m.position.x) - d.x0, Number(m.position.y) - d.y0);
+      if (dd < bd) {
+        bd = dd;
+        best = m;
+      }
+    }
+    if (!best) return;
+    const original = { x: Number(best.position.x), y: Number(best.position.y) };
+    const html = chargeDirectionSvg(chargeDirection(st, String(best.id ?? ''), original, { x: original.x + d.dx, y: original.y + d.dy }, targets));
+    if (!html) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = html;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
   /** board parity #6: FightController._create_pile_in_visuals / _update_pile_in_visuals (+ PileInMovementVisual) over the tokens. */
   #fightMoveLayer(): void {
     const svg = this.opts.board.querySelector('svg');
@@ -2582,7 +2683,7 @@ export class BoardUI {
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
-    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under')) g.remove();
+    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction')) g.remove();
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2635,6 +2736,17 @@ export class BoardUI {
       }
     }
     this.#fightMoveLayer();
+    // board parity #7: the 12" envelope under the tokens; trajectories / min roll and the charge arrows over them
+    const ca = this.#chargeAids();
+    if (ca.under) {
+      const ch = document.createElementNS(SVGNS, 'g');
+      ch.innerHTML = ca.under;
+      const first = svg.querySelector('g.unit');
+      if (ch.firstElementChild) {
+        if (first?.parentNode) first.parentNode.insertBefore(ch.firstElementChild, first);
+        else svg.appendChild(ch.firstElementChild);
+      }
+    }
     const sl = this.session.phase === F.Phase.SHOOTING ? shotLines(this.session.ctx, this.state) : null;
     if (sl && sl.key !== this.#shotKey) {
       const seat = this.session.seat || 0;
@@ -2645,7 +2757,7 @@ export class BoardUI {
     const fxAge = this.#shotFx ? performance.now() - this.#shotFx.start : Infinity;
     if (this.#shotFx && fxAge >= SHOT_EFFECT_MS) this.#shotFx = null;
     const over = shootingAidsOverSvg(aids, this.#scale) + (this.#shotFx ? shotEffectSvg(this.#shotFx, fxAge) : '');
-    holder.innerHTML = over + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    holder.innerHTML = over + ca.over + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';

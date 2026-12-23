@@ -3255,18 +3255,51 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const CU = 'U_CUSTODIAN_GUARD_C';
   await clickUnit(CU);
   check(Number(await page.locator('#charge-targets').getAttribute('data-count')) >= 2, 'charge targets from the engine');
+  // parity #7: charge aids (Godot ChargeController.gd:5246-5410 the 12" envelope; :5520-5594 + ChargeTrajectoryPreview.gd
+  // trajectories / min roll; ChargeArrowVisual.gd:52-200 the charge arrows + roll; ChargeDirectionVisual.gd:45-150)
+  {
+    const env = page.locator(`#board svg g.charge-envelope[data-unit="${CU}"]`);
+    const under = await page.evaluate(() => { const g = document.querySelector('#board svg g.charge-envelope'); const u = document.querySelector('#board svg g.unit'); return !!g && !!u && !!(g.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    const loops = Number((await env.getAttribute('data-loops')) ?? 0);
+    const label = (await env.locator('text.envelope-label').textContent()) ?? '';
+    check(loops >= 1 && label === '12" charge' && under, `parity #7: selecting ${CU} draws the dashed 12" charge envelope (${loops} loop) under the tokens, "${label}"`);
+    await page.screenshot({ path: join(out, `board-parity-7-envelope${SFX}.png`), fullPage: true });
+  }
   await clickUnit('U_WAZDAKKA_GUTSMEK_A');
   await clickUnit('U_STORMBOYZ_C');
   check((await page.locator('#board svg g.unit.chosen').count()) === 2, 'two targets chosen on the board');
+  {
+    const tr = page.locator(`#board svg g.charge-trajectories[data-unit="${CU}"]`);
+    const nModels = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false && m.position).length, CU);
+    const lines = await tr.locator('g.trajectory').count();
+    const minRoll = (await tr.locator('g.min-roll text').textContent()) ?? '';
+    const arrows = await page.locator(`#board svg g.charge-arrows[data-unit="${CU}"] g.charge-arrow[data-state="declared"]`).count();
+    check(lines === nModels && /^Min roll: (\d+ {2}\(\d+\.\d"\)|2 \(auto\))$/.test(minRoll) && arrows === 2, `parity #7: picking 2 targets draws ${lines} marching trajectories (${nModels} models), "${minRoll}" and 2 orange charge arrows (${arrows})`);
+    await page.screenshot({ path: join(out, `board-parity-7-trajectory${SFX}.png`), fullPage: true });
+  }
   await page.locator('#declare-charge').click();
+  check((await page.locator('#board svg g.charge-trajectories').count()) === 0 && (await page.locator(`#board svg g.charge-arrows[data-unit="${CU}"] g.charge-arrow[data-state="declared"]`).count()) === 2, 'parity #7: declared — the trajectories go, the 2 declared arrows stay');
   await press('CHARGE_ROLL', CU);
   check(await has('#dice tr[data-context="charge_roll"]'), 'charge roll shown');
   if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+  {
+    const r = await page.evaluate((u: string) => { const log = (window as any).__board.session.state.phase_state?.charge?.dice_log ?? []; const d = [...log].reverse().find((x: any) => x.context === 'charge_roll' && x.unit_id === u); return d ? { total: d.total, failed: d.charge_failed === true } : null; }, CU);
+    const want = r?.failed ? 'FAILED' : 'SUCCESS';
+    const labels = await page.locator(`#board svg g.charge-arrows[data-unit="${CU}"] g.roll-label text`).allTextContents();
+    const states = await page.locator(`#board svg g.charge-arrows[data-unit="${CU}"] g.charge-arrow`).evaluateAll((gs) => gs.map((g) => g.getAttribute('data-state')));
+    check(r !== null && labels.length === 2 && labels.some((t) => t === `Charge: ${r.total}" - ${want}`) && states.includes(r.failed ? 'failed' : 'success'), `parity #7: the roll recolours the arrows (${states.join(', ')}) with "${labels.join(' | ')}"`);
+    check((await page.locator('#board svg g.charge-envelope').count()) === 0, 'parity #7: the 12" envelope is gone once the roll is made');
+    await page.screenshot({ path: join(out, `board-parity-7-charge-roll${SFX}.png`), fullPage: true });
+  }
   // the player Game log (GameEventLog.add_player_entry: the charge phase's game_event_log lines)
   const glog = ((await page.locator('#game-log').textContent()) ?? '');
   check(/declares charge against/.test(glog) && /charge roll: \[\d, \d\] = \d+" vs/.test(glog), `Game log panel: "${glog.replace(/\s+/g, ' ').slice(0, 140)}"`);
   await drag(CU, 0, -40, async () => {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'charge drag away: red ghost');
+    await page.waitForSelector('#board svg g.charge-direction', { timeout: 10000 });
+    const away = page.locator('#board svg g.charge-direction');
+    const txt = (await away.locator('g.direction-label text').textContent()) ?? '';
+    check((await away.getAttribute('data-closer')) === 'false' && /^Farther \(\+\d+\.\d"\)$/.test(txt), `parity #7: dragging away from the targets — the red direction arrow, "${txt}"`);
   });
   const creason = (await page.locator('#board svg g.ghost text.ghost-reason').getAttribute('data-reason')) ?? '';
   check(/engagement|1"/.test(creason), `charge refused with the engine reason: "${creason.slice(0, 90)}"`);
@@ -3274,7 +3307,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const cd = await legal(CU, 'charge', 'U_WAZDAKKA_GUTSMEK_A', [240, 220, 260, 200, 280]);
   check(cd !== null, `charge: a legal drag (${JSON.stringify(cd)})`);
   if (cd) {
-    await drag(CU, cd[0], cd[1]);
+    await drag(CU, cd[0], cd[1], async () => {
+      await page.waitForSelector('#board svg g.charge-direction[data-closer="true"]', { timeout: 10000 });
+      const txt = (await page.locator('#board svg g.charge-direction g.direction-label text').textContent()) ?? '';
+      check(/^Closer \(\d+\.\d"\)$/.test(txt), `parity #7: dragging toward ${'U_WAZDAKKA_GUTSMEK_A'} — the green direction arrow, "${txt}"`);
+      await page.screenshot({ path: join(out, `board-parity-7-direction${SFX}.png`), fullPage: true });
+    });
+    check((await page.locator('#board svg g.charge-direction').count()) === 0, 'parity #7: the direction arrow goes with the drop');
     check((await flag(CU, 'charged_this_turn')) === true, 'charge move dispatched (charged_this_turn)');
     await page.screenshot({ path: join(out, `board-53-charge-moved${SFX}.png`), fullPage: true });
   }
