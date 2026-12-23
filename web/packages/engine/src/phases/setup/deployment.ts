@@ -25,6 +25,7 @@ import { Phase, UnitStatus } from '../../state/schema.ts';
 import { createResult, currentPlayer, deploymentZoneForPlayer, getUnit, isEmpty, midApply, notNull, setupPhaseHandler, unitsForPlayer } from '../base.ts';
 import type { Dict } from '../base.ts';
 import { servicesOf } from '../services.ts';
+import { ORK11E_SPLIT_UNIT, splitBlockReason, splitDiffs } from '../../codex/orks/split.ts';
 import {
   baseRadius,
   checkUnitCoherency,
@@ -64,6 +65,7 @@ export const DEPLOYMENT_ACTIONS = [
   'EMBARK_UNITS_DEPLOYMENT',
   'ATTACH_CHARACTER_DEPLOYMENT',
   'REPAIR_FORMATION_ATTACHMENT',
+  ORK11E_SPLIT_UNIT, // Codex: Orks (11e) Taktikal Know-wotz (codex/orks/split.ts; Godot: DeploymentController -> GameState.split_unit_at_deployment)
 ] as const;
 
 const has = (o: unknown, k: string): boolean => o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
@@ -457,6 +459,10 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
       return validateAttach(ctx, state, action);
     case 'REPAIR_FORMATION_ATTACHMENT':
       return validateRepair(state, action);
+    case ORK11E_SPLIT_UNIT: {
+      const reason = splitBlockReason(state, String(action.unit_id ?? ''), Math.trunc(Number(action.player ?? currentPlayer(state))), currentPlayer(state));
+      return reason === '' ? { valid: true, errors: [] } : { valid: false, errors: [reason] };
+    }
     default:
       return { valid: false, errors: ['Unknown action type: ' + String(action.type ?? '')] };
   }
@@ -671,6 +677,11 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
     }
     case 'REPAIR_FORMATION_ATTACHMENT':
       return processRepair(state, action);
+    case ORK11E_SPLIT_UNIT: {
+      const res = splitDiffs(state, String(action.unit_id ?? ''));
+      ctx.logger.info(res.log);
+      return createResult(true, res.diffs);
+    }
     default:
       return createResult(false, [], 'Unknown action type: ' + String(action.type ?? ''));
   }

@@ -215,7 +215,7 @@ $('#demo-settings').onclick = (e) => {
 };
 
 // Mathhammer (mathhammer.ts): an adapter onto the web Combat Calc's attack math — the host injects the calc's
-// simulate (server/public/calc/engine.mjs; web/apps/calc after the app move). Attacker: the selected unit; defender:
+// simulate (web/apps/calc/src/engine.mjs). Attacker: the selected unit; defender:
 // the scenario's target, else the first enemy unit on the table.
 import('@w40k/calc-engine').then((calc) => {
   let mh: { destroy(): void } | null = null;

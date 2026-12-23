@@ -16,7 +16,7 @@ import { toInt } from '../../compat/strings.ts';
 import { ledgerHas, ledgerSetDiffs } from '../ledgers.ts';
 import { activePlayer, attachedGroupIds, currentPhase, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, setFlagDiffs, unit, unitDistanceInches, unitName, units } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { arrOr, dictOr, engagedEnemyIds, gdFormat, isAttachedTo, isDict, isEngaged, logError, logInfo, modelInObjRange, nearestEnemyInches, objectives } from './common.ts';
+import { arrOr, dictOr, engagedEnemyIds, gdFormat, isAttachedTo, isDict, isEngaged, gameLog, logError, logInfo, modelInObjRange, nearestEnemyInches, objectives } from './common.ts';
 import type { Scratch } from './common.ts';
 import * as E from './enhancements.ts';
 import { forcedBattleShock, groupUnits, stamp } from './enhancements.ts';
@@ -86,6 +86,8 @@ export const CREEPING_DREAD_RANGE_IN = 12.0;
 
 const has = (o: Dict, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const log = (env: HookEnv, msg: string): void => logInfo(env, '[CustodesDetachments] ' + msg);
+/** _log(msg) + _event(player, event): one debug line (the _log one) and the Game Log entry (CustodesDetachments.gd:263-267). */
+const logEvent = (env: HookEnv, player: number, msg: string, event: string = msg): void => gameLog(env, player, event, '[CustodesDetachments] ' + msg);
 
 // --- basics (:158-337) -----------------------------------------------------------------------------
 
@@ -241,7 +243,7 @@ export function favouredKatahExtraEffect(env: HookEnv, s: Scratch, player: numbe
       }
       s.apply(attachedGroupIds(state, eid).map((gid) => ({ op: 'set', path: `units.${gid}.flags.${F_SK_KAPTARIS}`, value: stamp(state) }) as Change));
       const r = forcedBattleShock(env, s, eid, -1, 'Kaptaris (Shadowkeepers)');
-      log(env, `Favoured Ka'tah (Shadowkeepers): ${unitName(state, eid)} makes a battle-shock roll at -1 — ${gbool(r.passed ?? true) ? 'passed' : 'FAILED, battle-shocked'}`);
+      logEvent(env, player, `Favoured Ka'tah (Shadowkeepers): ${unitName(state, eid)} makes a battle-shock roll at -1 — ${gbool(r.passed ?? true) ? 'passed' : 'FAILED, battle-shocked'}`);
       return;
     }
     case 'rendax': {
@@ -256,11 +258,11 @@ export function favouredKatahExtraEffect(env: HookEnv, s: Scratch, player: numbe
       else if (roll >= 3) mw = Math.trunc(Math.ceil(rng.rollD6(1)[0] / 2.0));
       const res = mortalWoundsToUnit(env, state, vid, mw, rng);
       s.apply(res.diffs);
-      log(env, `Favoured Ka'tah (Emperor's Chosen): RENDAX — ${uname} rolled ${roll}: ${unitName(state, vid)} suffers ${mw} mortal wound${mw === 1 ? '' : 's'} (${res.casualties} model${res.casualties === 1 ? '' : 's'} destroyed)`);
+      logEvent(env, player, `Favoured Ka'tah (Emperor's Chosen): RENDAX — ${uname} rolled ${roll}: ${unitName(state, vid)} suffers ${mw} mortal wound${mw === 1 ? '' : 's'} (${res.casualties} model${res.casualties === 1 ? '' : 's'} destroyed)`);
       return;
     }
     default:
-      log(env, `Favoured Ka'tah (${unitName(state, unitId)}): ${katahId.toUpperCase()} — ${FAVOURED_TEXT[det] ?? ''}`);
+      logEvent(env, player, `Favoured Ka'tah (${unitName(state, unitId)}): ${katahId.toUpperCase()} — ${FAVOURED_TEXT[det] ?? ''}`, `Favoured Ka'tah: ${uname} ${FAVOURED_TEXT[det] ?? ''}`);
   }
 }
 
@@ -553,7 +555,7 @@ export function creepingDread(env: HookEnv, active: number): { ids: string[]; di
     diffs.push({ op: 'set', path: `units.${uid}.flags.${F_CREEPING_DREAD}`, value: stamp(state) } as Change);
     log(env, `Creeping Dread (Silent Sisterhood): ${unitName(state, uid)} (${uid}) is within 12" of an ANATHEMA PSYKANA unit — battle-shock roll at -1 (${psyker ? 'PSYKER' : 'below starting strength'})`);
   }
-  if (out.length > 0) logInfo(env, `Creeping Dread: ${out.length} enemy unit(s) must make a battle-shock roll at -1`);
+  if (out.length > 0) gameLog(env, opponent, `Creeping Dread: ${out.length} enemy unit(s) must make a battle-shock roll at -1`);
   return { ids: out, diffs };
 }
 
@@ -676,7 +678,7 @@ function useMartialMastery(env: HookEnv, player: number, unitId: string, ctx: Di
   if (martialMasteryOffers(env, player, { unit_id: head }).length === 0) return { success: false, error: `Martial Mastery is not available for ${unitId}`, diffs: [] };
   const diffs = setFlagDiffs(attachedGroupIds(state, head), F_MARTIAL_MASTERY, variant);
   const msg = `MARTIAL MASTERY — ${unitName(state, head)}'s melee attacks have ${variant === 'sustained' ? '[SUSTAINED HITS 1]' : '[LETHAL HITS]'} this fight`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: 'Martial Mastery', message: msg };
 }
 
@@ -727,7 +729,7 @@ function useDreadfulFoe(env: HookEnv, player: number, enemyId: string): Dict {
   if (!ok) return { success: false, error: `Assemblage of Might: ${enemyId} cannot be selected as a dreadful foe`, diffs: [] };
   const diffs = setFlagDiffs(attachedGroupIds(state, head), F_DREADFUL_FOE, player);
   const msg = `ASSEMBLAGE OF MIGHT — ${unitName(state, head)} is a dreadful foe until the start of your next Command phase (CHARACTER attacks +1 to wound)`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: 'Assemblage of Might', message: msg, reopen_window: true };
 }
 
@@ -791,7 +793,7 @@ function useGildedWings(env: HookEnv, player: number, unitId: string): Dict {
   if (!ok) return { success: false, error: `On Gilded Wings: ${unitId} cannot be placed in strategic reserves now`, diffs: [] };
   const diffs = strategicReservesDiffs(state, head);
   const msg = `ON GILDED WINGS — ${unitName(state, head)} is placed in strategic reserves`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: 'On Gilded Wings', message: msg };
 }
 

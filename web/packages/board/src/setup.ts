@@ -14,6 +14,8 @@ import { PrimaryMissions, loadArmyListDetailed } from '@w40k/engine/data';
 import type { ArmyDataTables } from '@w40k/engine/data';
 import { newGameMissionHooks } from '@w40k/engine/missions';
 import { newGameState } from '@w40k/engine/phases/setup';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { applyStateChanges } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
 import { LiveSession } from './session.ts';
 import type { EngineTables, HistoryEntry, Prologue } from './session.ts';
@@ -60,6 +62,9 @@ export interface NewGameConfig {
   seed: number;
   gameId?: string;
   createdAt?: number;
+  /** game_config.player<N>_type (MainMenu's seat types); 'HUMAN' for both when omitted. The engine reads it
+   * where Godot asks whether a seat is human (e.g. ScoringPhase holds the 11e card action for a human only). */
+  playerTypes?: { 1?: 'HUMAN' | 'AI'; 2?: 'HUMAN' | 'AI' };
 }
 
 export interface NewGame {
@@ -79,8 +84,8 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
     armies[p] = r.army;
   }
   const gameConfig = {
-    player1_type: 'HUMAN',
-    player2_type: 'HUMAN',
+    player1_type: cfg.playerTypes?.[1] ?? 'HUMAN',
+    player2_type: cfg.playerTypes?.[2] ?? 'HUMAN',
     player1_army: cfg.armies[1].name,
     player2_army: cfg.armies[2].name,
     player1_disposition: cfg.dispositions[1],
@@ -104,6 +109,11 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
     initMission: hooks.initMission,
   });
   hooks.afterArmies(state);
+  // ArmyListManager.apply_army_to_game_state ends with StratagemManager.load_faction_stratagems_for_player
+  // (ArmyListManager.gd:404-407) for each seat: the faction / detachment stratagem id lists every window
+  // offer and the Stratagems panel read (stratagem_manager.player_faction_stratagems). Without them a new
+  // game offers no codex stratagem at all.
+  applyStateChanges(state as never, loadAllFactionStratagemsDiffs(createEngineContext(tables, { initialState: state }), state as never));
   // MainMenu after the armies: game_config stored again, and the game marked as started from the menu.
   state.meta.game_config = structuredClone(gameConfig);
   state.meta.from_menu = true;
