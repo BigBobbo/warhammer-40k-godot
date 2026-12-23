@@ -447,3 +447,32 @@ test('CounterOffensiveDialog on cf_g01: the fought-attack result raises it with 
   }
   assert.equal(found, 2, 'both of cf_g01\'s recorded Counter-Offensives');
 });
+
+// ── Firing Deck on R1's g73 (a Battlewagon carrying two Gretchin mobs) ──
+
+test('Firing Deck on g73 (human seat): SELECT_SHOOTER loans Godot\'s guns to the Battlewagon at once (ShootingPhase._compute_firing_deck_plan is always "auto"), so no FiringDeckDialog comes up', () => {
+  const g73 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-extra/g73_cvo_take_and_hold_vs_priority_assets_2_4073.json.gz', import.meta.url)));
+  const hum = engineContextFor(g73, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g73, Phase.SHOOTING, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  // The first recorded SHOOT of the Battlewagon (Godot's AI shot it atomically); a human selects it first.
+  const k = g73.steps.findIndex((st, i) => st.action?.type === 'SHOOT' && st.action.actor_unit_id === 'U_BATTLEWAGON_A' && caps.has(i - 1));
+  assert.ok(k > 0, 'a recorded Battlewagon SHOOT with the engine state before it');
+  const s = cloneValue(caps.get(k - 1)!) as State;
+  const sel: Action = { type: 'SELECT_SHOOTER', player: Number(s.units.U_BATTLEWAGON_A.owner), actor_unit_id: 'U_BATTLEWAGON_A' };
+  const r = dispatch(hum, s, sel);
+  assert.equal(r.success, true, r.error ?? '');
+  assert.notEqual((r.result as State | undefined)?.firing_deck_selection_required, true, 'no selection pause');
+  assert.equal(requestFromResult(s, sel, r.result as State, hum), null);
+  assert.ok(!pendingRequests(hum, s).some((q) => q.dialog === 'FiringDeckDialog'), 'no FiringDeckDialog');
+  // The loans are Godot's: the recorded state after that SHOOT carries the same flags.firing_deck_weapons.
+  const rec = cloneValue(g73.initialState) as State;
+  for (const st of g73.steps.slice(0, k + 1)) {
+    for (const b of st.batches ?? []) applyStateChanges(rec as never, b.changes);
+    if (st.residual && st.residual.length > 0) applyStrictOps(rec as never, st.residual);
+  }
+  const key = (l: State): string => `${l.unit_id}|${l.model_id}|${l.weapon_id}`;
+  const loans = (u: State): string[] => ((u.flags?.firing_deck_weapons ?? []) as State[]).map(key);
+  assert.ok(loans(rec.units.U_BATTLEWAGON_A).length > 0, 'Godot loaned guns');
+  assert.deepEqual(loans(s.units.U_BATTLEWAGON_A), loans(rec.units.U_BATTLEWAGON_A));
+});

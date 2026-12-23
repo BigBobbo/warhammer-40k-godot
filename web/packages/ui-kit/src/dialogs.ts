@@ -96,7 +96,7 @@ export const SCRIPT_DIALOGS: readonly ScriptDialogSpec[] = [
   { id: 'CharacterAttachDialog', variant: 'multi', builder: 'characterAttachRequest', note: 'ATTACH_CHARACTER_DEPLOYMENT (COMPOSITE_DEPLOY attach_data)' },
   { id: 'DeploymentTransportDialog', variant: 'choose', builder: null, note: 'unused in Godot: no script loads it, nor DeploymentTransportUI; deployment embarks go through TransportEmbarkDialog (DeploymentController._show_transport_embark_dialog)' },
   { id: 'DisembarkDialog', variant: 'confirm', builder: 'disembarkRequest', note: 'DISEMBARK_UNIT; the board places the models (CONFIRM_DISEMBARK)' },
-  { id: 'FiringDeckDialog', variant: 'multi', builder: 'firingDeckRequest', note: 'FIRING_DECK_SELECT from the engine firing-deck setup' },
+  { id: 'FiringDeckDialog', variant: 'multi', builder: 'firingDeckRequest', note: 'not reached in Godot: ShootingPhase._compute_firing_deck_plan is always mode "auto" (the transport is loaned its embarked models\' guns on SELECT_SHOOTER, flags.firing_deck_weapons; the board assigns them). firingDeckRequest (FIRING_DECK_SELECT) stays for a dialog-mode plan' },
   { id: 'FormationsDeclarationDialog', variant: 'assign', builder: 'formationsRequest', note: 'the FORMATIONS phase offers' },
   { id: 'GameOverDialog', variant: 'confirm', builder: 'gameOverRequest', note: 'meta.game_ended / winner; host returns to its menu' },
   { id: 'NextWeaponDialog', variant: 'dice', builder: 'requestFromResult', note: 'sequential_pause: CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT' },
