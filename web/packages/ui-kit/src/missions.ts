@@ -10,7 +10,9 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, Tx } from '@w40k/engine/core';
 import { initializeSecondariesForGame } from '@w40k/engine/missions';
 import { getPendingCondemnChoice11e, getPendingRelicSetup11e } from '@w40k/engine/missions/primary';
-import { beaconEligibleUnits, canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
+import { beaconEligibleUnits, canVoluntarilyDiscard, getActiveMissions, getDeckSize, getPendingSecondaryScores, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
+import { getNewlyDrawnMissions } from '@w40k/engine/phases/command';
+import { factionName } from './game-over.ts';
 import { Phase } from '@w40k/engine/state';
 import { engineAccepts } from './forms.ts';
 import type { Dict, State } from './model.ts';
@@ -390,5 +392,73 @@ export function missionDiscardRequest(ctx: EngineContext, state: State): Decisio
     body: `${hasPending ? 'SCORE, HOLD OR DISCARD?' : 'DISCARD FOR CP?'}\n${explain}${locked.length ? `\n${locked.join('\n')}` : ''}`,
     options,
     decline: { id: 'end', label: hasPending ? 'End Turn' : 'End Turn Without Discarding', tone: 'decline', action: end },
+  };
+}
+
+// ── SecondaryMissionReviewDialog (Command phase draw) ─────────────────────
+
+/** One drawn card's lines (SecondaryMissionReviewDialog._add_mission_card): name, category, "Scored: <when>", the pending note. */
+function reviewCardLine(m: Dict): string {
+  const scoring = (isDictLike(m.scoring) ? m.scoring : {}) as Dict;
+  return `${String(m.name ?? 'Unknown Mission')}${m.category ? ` (${String(m.category)})` : ''} — Scored: ${timingDisplay(String(scoring.when ?? ''))}${m.pending_interaction === true ? ' — AWAITING OPPONENT INTERACTION' : ''}`;
+}
+
+/**
+ * SecondaryMissionReviewDialog (CommandController._show_drawn_missions_review_dialog, SecondaryMissionReviewDialog.gd):
+ * the missions the active player drew this Command phase (CommandPhase.get_newly_drawn_missions), each with
+ * "Replace this mission (1 CP)" (REPLACE_SECONDARY_MISSION, its index in the active list) when the player has
+ * 1 CP and a deck, and "Continue" — keep them, free (Godot clears the newly drawn list; here the host dismisses
+ * the prompt, the engine clears the list itself at the end of the phase). From the state alone (a reload, a
+ * hot-seat handoff). Godot skips it for an AI seat. Null when nothing was drawn.
+ */
+export function secondaryReviewRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.COMMAND) return null;
+  const drawn = getNewlyDrawnMissions(state as never) as Dict[];
+  if (!Array.isArray(drawn) || drawn.length === 0) return null;
+  const player = Number(state.meta?.active_player ?? 0);
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  const deck = getDeckSize(state, player);
+  const active = getActiveMissions(state, player) as unknown as Dict[];
+  const options: PromptOption[] = [];
+  if (cp >= 1 && deck > 0) {
+    for (const m of drawn) {
+      const i = active.findIndex((a) => a.id === m.id);
+      if (i < 0) continue;
+      const action: Action = { type: 'REPLACE_SECONDARY_MISSION', player, mission_index: i };
+      if (!engineAccepts(ctx, state, action)) continue;
+      options.push({ id: `replace:${String(m.id)}`, label: 'Replace this mission (1 CP)', detail: 'Spend 1 CP to put this mission back in your deck and draw a different one', group: String(m.name ?? m.id), tone: 'primary', action });
+    }
+  }
+  const info =
+    cp >= 1 && deck > 0
+      ? `You may spend 1 CP to replace one mission (it returns to your deck).\nYou have ${cp} CP | Deck: ${deck} cards remaining`
+      : cp < 1
+        ? `Not enough CP to replace a mission (need 1 CP, have ${cp})`
+        : 'Deck is empty - cannot replace a mission';
+  return {
+    key: `secondary-review:${player}:${Number(state.meta?.battle_round ?? 0)}`,
+    dialog: 'SecondaryMissionReviewDialog',
+    variant: 'choose',
+    player,
+    grouped: true,
+    title: `Secondary Missions Drawn - Player ${player} (${factionName(state, player)})`,
+    body: `NEW SECONDARY MISSIONS\nYour secondary objectives for this turn\n${drawn.map(reviewCardLine).join('\n')}\n${info}`,
+    options,
+    decline: { id: 'continue', label: 'Continue', tone: 'decline', action: { type: '__UI_CANCEL__' } },
+  };
+}
+
+/** SecondaryMissionReviewDialog.update_after_replacement: the new active missions, "Mission replaced!", Continue only. */
+export function secondaryReviewAfterReplace(state: State, player: number): DecisionRequest {
+  const active = getActiveMissions(state, player) as unknown as Dict[];
+  return {
+    key: `secondary-review:${player}:${Number(state.meta?.battle_round ?? 0)}`,
+    dialog: 'SecondaryMissionReviewDialog',
+    variant: 'choose',
+    player,
+    title: `Secondary Missions Drawn - Player ${player} (${factionName(state, player)})`,
+    body: `NEW SECONDARY MISSIONS\nYour secondary objectives for this turn\n${active.map(reviewCardLine).join('\n')}\nMission replaced! Review your new mission above.`,
+    options: [],
+    decline: { id: 'continue', label: 'Continue', tone: 'decline', action: { type: '__UI_CANCEL__' } },
   };
 }

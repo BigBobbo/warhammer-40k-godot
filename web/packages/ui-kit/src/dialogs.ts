@@ -58,7 +58,7 @@ export const DIALOGS: readonly DialogSpec[] = [
   { id: 'RapidIngressDialog', variant: 'choose', title: 'Rapid Ingress', use: ['USE_RAPID_INGRESS'], decline: ['DECLINE_RAPID_INGRESS'], source: "core stratagem offer at the end of the opponent's Movement phase" },
   { id: 'RollOffDialog', variant: 'dice', title: 'Roll-off', use: ['ROLL_OFF_FIRST_TURN', 'CHOOSE_DEPLOYMENT'], decline: [], source: 'pre-deployment / first-turn roll-off' },
   { id: 'ScatterDialog', variant: 'choose', title: 'Scatter!', use: ['USE_SCATTER'], decline: ['DECLINE_SCATTER'], source: 'Ork ability offer (MovementPhase)' },
-  { id: 'SecondaryMissionReviewDialog', variant: 'multi', title: 'New secondaries', use: ['REPLACE_SECONDARY_MISSION'], decline: [], source: 'Command phase draw review' },
+  { id: 'SecondaryMissionReviewDialog', variant: 'choose', title: 'Secondary Missions Drawn', use: ['REPLACE_SECONDARY_MISSION'], decline: [], source: 'Command phase draw review (missions.ts secondaryReviewRequest: Replace this mission (1 CP) per drawn card, a free Continue the host dismisses)' },
   { id: 'ShootingPhaseSummaryDialog', variant: 'confirm', title: 'End Shooting phase?', use: ['END_SHOOTING'], decline: [], source: 'ShootingPhase end with a summary' },
   { id: 'StratagemDialog', variant: 'stratagem', title: 'Stratagem', use: ['USE_WINDOW_STRATAGEM', 'USE_REACTIVE_STRATAGEM'], decline: ['DECLINE_WINDOW_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'], source: 'stratagem / event windows (phase_state.base._window_pending), the shooting reactive dialog' },
   { id: 'SweepingAdvanceDialog', variant: 'choose', title: 'Sweeping Advance', use: ['SWEEPING_ADVANCE'], decline: ['DECLINE_SWEEPING_ADVANCE'], source: 'FightPhase end-of-fight ability offer' },

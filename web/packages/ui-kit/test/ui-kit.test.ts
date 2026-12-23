@@ -111,6 +111,11 @@ test('SCRIPT_DIALOGS maps every 40k/scripts/*Dialog.gd (minus the two helpers) t
 
 test('command: the battle-shock prompt offers the queued test and INSANE BRAVERY; both are accepted by the engine', () => {
   const { sc, hud, actions } = mounted('command');
+  // The drawn-missions review is up first (CommandController.set_phase); Continue (free) dismisses it.
+  if (hud.panels.prompt.request()?.dialog === 'SecondaryMissionReviewDialog') {
+    click([...hud.panels.prompt.el.querySelectorAll('.uk-prompt-foot [data-uk-action]')].find((b) => b.textContent === 'Continue') ?? null);
+    assert.equal(actions.length, 0, 'Continue sends nothing to the engine');
+  }
   const req = hud.panels.prompt.request();
   assert.equal(req?.dialog, 'BattleShockSequenceDialog');
   assert.equal(req?.variant, 'dice');

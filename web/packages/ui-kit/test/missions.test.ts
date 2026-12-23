@@ -407,3 +407,61 @@ test('MissionDiscardDialog in the page: Discard sends DISCARD_SECONDARY then END
   click(b0);
   assert.equal(m2.sent().length, 0, 'a locked Discard sends nothing');
 });
+
+test('SecondaryMissionReviewDialog (cf_g01 Command draws, human seat): Godot\'s title/texts, "Replace this mission (1 CP)" per drawn card (accepted, 1 CP), a free Continue; no CP: the info line and Continue only; after a replacement: "Mission replaced!" with Continue', async () => {
+  const { secondaryReviewRequest } = await import('../src/missions.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const source = loadSource();
+  const ctx = humanCtx(source);
+  const states: State[] = [];
+  replaySegments(source, Phase.COMMAND, { assistUnportedEntry: true, atHashPoint: (st) => void states.push(cloneValue(st) as State) });
+  let paid = 0;
+  let broke = 0;
+  let after = 0;
+  for (const s of states) {
+    const req = secondaryReviewRequest(ctx, s);
+    if (req === null) continue;
+    const p = Number(s.meta.active_player);
+    assert.equal(req.title, `Secondary Missions Drawn - Player ${p} (${String(s.factions[String(p)].name)})`);
+    assert.match(req.body!, /^NEW SECONDARY MISSIONS\nYour secondary objectives for this turn\n.+ — Scored: /);
+    assert.deepEqual([req.decline!.label, req.decline!.action.type], ['Continue', '__UI_CANCEL__'], 'keeping the cards is free');
+    const cp = Number(s.players[String(p)].cp);
+    if (cp < 1) {
+      assert.match(req.body!, new RegExp(`\\nNot enough CP to replace a mission \\(need 1 CP, have ${cp}\\)$`));
+      assert.equal(req.options.length, 0);
+      broke++;
+      continue;
+    }
+    assert.match(req.body!, /\nYou may spend 1 CP to replace one mission \(it returns to your deck\)\.\nYou have \d+ CP \| Deck: \d+ cards remaining$/);
+    assert.ok(req.options.length >= 1 && req.options.every((o) => o.label === 'Replace this mission (1 CP)' && o.action.type === 'REPLACE_SECONDARY_MISSION'));
+    for (const o of req.options) {
+      const st = accepted(ctx, s, o.action);
+      assert.equal(Number(st.players[String(p)].cp), cp - 1, '1 CP');
+      // The review stays open on the new cards, unless the new card asks something first (its own prompt then).
+      const view = requestFromResult(st, o.action, { success: true }, ctx);
+      if (view === null) assert.notEqual(pendingRequests(ctx, st)[0]?.dialog, 'SecondaryMissionReviewDialog');
+      else {
+        assert.match(view.body!, /\nMission replaced! Review your new mission above\.$/);
+        assert.deepEqual([view.options.length, view.decline!.label], [0, 'Continue']);
+        after++;
+      }
+      paid++;
+    }
+  }
+  assert.ok(paid > 0 && broke > 0 && after > 0, `replace ${paid}, no-CP ${broke}, after-replace ${after}`);
+
+  // In the HUD: the review is the first prompt; Continue sends nothing and it stays closed (Godot clears the drawn list).
+  const s = states.find((x) => (secondaryReviewRequest(ctx, x)?.options.length ?? 0) > 0)!;
+  const w = new Window();
+  const host = w.document.createElement('div') as unknown as HTMLElement;
+  w.document.body.appendChild(host as never);
+  const sent: Action[] = [];
+  const hud = mountHud(host, { ctx, state: s, viewer: Number(s.meta.active_player) }, { onAction: (a) => sent.push(a) });
+  assert.equal(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog');
+  click([...hud.panels.prompt.el.querySelectorAll('.uk-prompt-foot [data-uk-action]')].find((b) => b.textContent === 'Continue') ?? null);
+  assert.equal(sent.length, 0);
+  assert.notEqual(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog');
+  hud.update({ ctx, state: s, viewer: Number(s.meta.active_player) });
+  assert.notEqual(hud.panels.prompt.request()?.dialog, 'SecondaryMissionReviewDialog', 'still dismissed after an update');
+  hud.destroy();
+});

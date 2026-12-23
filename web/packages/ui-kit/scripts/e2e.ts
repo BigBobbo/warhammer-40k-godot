@@ -115,9 +115,24 @@ try {
       await page.waitForFunction('window.__ukReady === true');
       await page.locator(`.uk-hud[data-scenario="${id}"]`).waitFor();
       const prompt = page.locator('.uk-hud-prompt .uk-prompt');
-      const got = (await prompt.count()) > 0 ? await prompt.first().getAttribute('data-uk-dialog') : null;
-      if (id === 'secondaries') check(got === 'SecondaryMissionReviewDialog' || got === 'BattleShockSequenceDialog', `${vp.name} ${id}: prompt ${got}`);
-      else check(got === dialog, `${vp.name} ${id}: prompt ${got} (want ${dialog})`);
+      let got = (await prompt.count()) > 0 ? await prompt.first().getAttribute('data-uk-dialog') : null;
+      if (id === 'secondaries') {
+        // The drawn-missions review (Godot's SecondaryMissionReviewDialog): its title, the free Continue.
+        check(got === 'SecondaryMissionReviewDialog', `${vp.name} ${id}: prompt ${got}`);
+        check(/^Secondary Missions Drawn - Player \d \(.+\)$/.test((await prompt.first().locator('h3').textContent()) ?? ''), `${vp.name} ${id}: Godot's review title`);
+        check((await prompt.first().locator('[data-uk-action]', { hasText: 'Replace this mission (1 CP)' }).count()) >= 1, `${vp.name} ${id}: Replace this mission (1 CP)`);
+        await shot('secondary-review');
+        await prompt.first().locator('.uk-prompt-foot [data-uk-action]', { hasText: 'Continue' }).click();
+        got = (await prompt.count()) > 0 ? await prompt.first().getAttribute('data-uk-dialog') : null;
+        check(got !== 'SecondaryMissionReviewDialog', `${vp.name} ${id}: Continue (free) closes the review (next: ${got})`);
+      } else {
+        // The Command phase opens the drawn-missions review first (CommandController.set_phase): Continue, then the rest.
+        if (dialog !== 'SecondaryMissionReviewDialog' && got === 'SecondaryMissionReviewDialog') {
+          await prompt.first().locator('.uk-prompt-foot [data-uk-action]', { hasText: 'Continue' }).click();
+          got = (await prompt.count()) > 0 ? await prompt.first().getAttribute('data-uk-dialog') : null;
+        }
+        check(got === dialog, `${vp.name} ${id}: prompt ${got} (want ${dialog})`);
+      }
       if (vp.name === 'phone' && id === 'fight') await page.locator('[data-uk-hud-tab="unit"]').click();
       await shot(id);
     }
@@ -281,6 +296,9 @@ try {
     // command: stratagem list (phone: tab), then the log / dice tabs.
     await page.goto(`${url}#command`);
     await page.waitForFunction('window.__ukReady === true');
+    // The drawn-missions review is up first (a modal in Godot too): Continue.
+    const review = page.locator('.uk-hud-prompt [data-uk-dialog="SecondaryMissionReviewDialog"]');
+    if ((await review.count()) > 0) await review.locator('.uk-prompt-foot [data-uk-action]', { hasText: 'Continue' }).click();
     if (vp.name === 'phone') {
       await page.locator('[data-uk-hud-tab="stratagems"]').click();
       check(await page.locator('.uk-strat-list').first().isVisible(), 'phone: Stratagems tab shows the list');

@@ -18,7 +18,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests } from './missions.ts';
+import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
@@ -239,6 +239,8 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
       }
     }
     // MissionDiscardDialog (Main._show_mission_discard_dialog): Godot's Score / Hold / Discard card list (missions.ts).
+    // SecondaryMissionReviewDialog: missions.ts secondaryReviewRequest (from the drawn list, with Continue), not the bare offers.
+    if (spec.id === 'SecondaryMissionReviewDialog') continue;
     if (spec.id === 'MissionDiscardDialog') {
       const md = missionDiscardRequest(ctx, state);
       if (md !== null) out.push(md);
@@ -415,7 +417,9 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
   const mr = movementRerollRequest(state);
   const ad = assaultDisembarkRequest(ctx, state);
-  return [...(w ? [w] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
+  const rv = secondaryReviewRequest(ctx, state);
+  return [...(w ? [w] : []), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -489,6 +493,12 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
       const card = cardActionRequest(ctx, state);
       if (card !== null) return card;
     }
+  }
+  // REPLACE_SECONDARY_MISSION accepted: the review stays open on the new cards (update_after_replacement), unless the
+  // new card asks something first (Beacon, below / the state's requests).
+  if (ctx !== undefined && action.type === 'REPLACE_SECONDARY_MISSION' && result.success === true) {
+    const next = pendingRequests(ctx, state)[0];
+    if (next === undefined || next.dialog === 'SecondaryMissionReviewDialog') return secondaryReviewAfterReplace(state, Number(action.player ?? state.meta?.active_player ?? 0));
   }
   // DISEMBARK_UNIT accepted (MovementPhase emits disembark_dialog_requested): the placement half of DisembarkDialog.
   if (ctx !== undefined && action.type === 'DISEMBARK_UNIT' && result.success !== false) {

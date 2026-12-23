@@ -9,7 +9,7 @@
 import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
-import { mountPrompt } from './prompt.ts';
+import { mountPrompt, pendingRequests } from './prompt.ts';
 import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
@@ -83,12 +83,17 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       else events.onAction?.(a);
     },
   };
-  // Prompt answers: a host-side cancel (__UI_CANCEL__) just closes the prompt.
+  // Prompt answers: a host-side cancel (__UI_CANCEL__) closes the prompt; a prompt raised from the state (the
+  // drawn-missions review's Continue) stays dismissed until its key changes.
+  const dismissed = new Set<string>();
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
-      if (a.type === '__UI_CANCEL__') hud.prompt(null);
-      else events.onAction?.(a);
+      if (a.type === '__UI_CANCEL__') {
+        const key = panels.prompt.request()?.key;
+        if (key !== undefined) dismissed.add(key);
+        hud.prompt(null);
+      } else events.onAction?.(a);
     },
   };
   // The army strip lives in the left column on desktop and in the sheet on
@@ -134,7 +139,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     prompt(req) {
       promptReq = req;
       panels.prompt.destroy();
-      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, req ?? undefined);
+      const pick = req ?? pendingRequests(current.ctx, current.state, current.available).find((r) => !dismissed.has(r.key)) ?? null;
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick);
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },
     setDraft: (d) => panels.prompt.setDraft(d),
