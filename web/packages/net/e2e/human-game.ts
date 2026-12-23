@@ -13,7 +13,11 @@
 // prompts (Waaagh!, Unleash the Lions, Neutronium Cascade Mine, Sweeping Advance)
 // the human page showed / the human used, with a screenshot of each.
 //   node packages/net/e2e/human-game.ts [--out DIR] [--bundle replay/<file>.json.gz] [--root NAME]
-//        [--human 1|2] [--viewport desktop|phone] [--use REGEX]
+//        [--human 1|2] [--viewport desktop|phone] [--use REGEX] [--active]
+//   --active: the human plays like the AI would (active-human.ts): it asks the AI policy (AiDriver, seeded,
+//   on a clone of the room's state) what to do and performs that through the board with real pointer input
+//   (taps, drags, placement clicks, charge / fight / shooting buttons); what the board cannot express is
+//   reported as a board gap and played passively instead.
 //   defaults: cf_g01 (codex-free), human P2, desktop, nothing used. Orks vs Custodes e.g.
 //     --bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70 --human 1 --use Waaagh
 //   (needs @w40k/ai's driver + @w40k/board)
@@ -33,6 +37,7 @@ import { Room, stateHashes } from '../src/index.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
 import { lockstepContext } from './ai-game/seat.ts';
+import { ShadowPolicy, perform } from './active-human.ts';
 
 declare const process: { argv: string[]; env: { [k: string]: string | undefined }; stdout: { write(s: string): void }; exitCode: number; exit(n: number): never };
 
@@ -70,6 +75,7 @@ const H = Number(arg('human', '2'));
 const A = 3 - H;
 const VIEWPORT = arg('viewport', 'desktop');
 const USE = arg('use', '');
+const ACTIVE = process.argv.includes('--active');
 /** The codex prompts whose presence the run reports (seen on the human page / used by a click). */
 const CODEX_PROMPTS = ['Waaagh', 'Unleash the Lions', 'Neutronium', 'Sweeping Advance'];
 const codexSeen = new Map<string, string>();
@@ -94,6 +100,7 @@ const tables = nodeEngineData();
 const aiData = aiDataFrom(JSON.parse(readFileSync(join(web, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')));
 const IN_ACTION = { aiData, seed: 777 };
 const HUMAN = [H];
+const policy = ACTIVE ? new ShadowPolicy({ tables, aiData, seed: Number(bundle.seed?.ai_seed ?? 1) + 2, seat: H, humanSeats: HUMAN, inAction: IN_ACTION }) : null;
 const localEffect = (s: State): void => void stampTokenLoadouts(s, tables.loadout);
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 const rng0 = { testModeSeed: String(source.rng?.testModeSeed ?? 0), counter: counter0 };
@@ -130,6 +137,16 @@ const pages: { [seat: number]: Page } = {};
 const attr = async (seat: number, n: string): Promise<string> => (await pages[seat].locator('#net').getAttribute(n)) ?? '';
 const shot = (name: string, seats = [1, 2]): Promise<unknown> => Promise.all(seats.map((s) => pages[s].screenshot({ path: join(out, `human-p${s}-${name}.png`), fullPage: true })));
 const stats = { clicks: 0, assisted: 0, refused: 0, clickFails: 0, byKind: {} as { [k: string]: number }, trace: [] as string[] };
+/** --active: decisions asked, performed through the board, and the board gaps (kind -> first repro) */
+const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', repeat: 0, lastSig: '', loops: new Map<string, string>() };
+/** Room decision kinds the AI driver answers with a reactive handler (driver/reactive.ts reactiveHandlerFor). */
+const REACTIVE_KINDS = new Set(['reactive_stratagem', 'fire_overwatch', 'rapid_ingress', 'counter_offensive', 'epic_challenge', 'ability_reroll', 'command_reroll']);
+/** The room's active (uncompleted) move of the unit (phase_state.movement.active_moves). */
+const activeMoveOf = (u: unknown): boolean => {
+  const am = ((room.state.phase_state?.movement as Dict | undefined)?.active_moves ?? {}) as { [id: string]: { completed?: boolean } | undefined };
+  const m = am[String(u)];
+  return m !== undefined && m.completed !== true;
+};
 let finalCheck = false;
 
 /** P2's choice on page 2: the selector of the button to click (null: nothing to press). */
@@ -308,6 +325,84 @@ try {
       await shot(`codex-${n.toLowerCase().replace(/[^a-z]+/g, '-')}`, [H]);
     }
     let pick = await choose(bad.types);
+    // --active: the AI policy's decision, performed through the board (a --use codex prompt on screen goes first)
+    if (policy !== null && pick?.kind !== 'codex prompt') {
+      const seq0 = room.currentSeq;
+      // an Advance / Fall Back the human began for the AI: the AI's own staging for the rolled cap
+      // (kept until the move exists: a Command Re-roll of the Advance roll may come first; dropped on a phase change)
+      if (act.begun !== null && act.begunPhase !== `${room.state.meta?.battle_round}:${room.state.meta?.phase}`) act.begun = null;
+      const begun = act.begun !== null && activeMoveOf(act.begun.actor_unit_id) ? act.begun : null;
+      if (begun !== null) act.begun = null;
+      // an open room decision of the human's: the AI's own reactive handler answers it (AIPlayer's signal handlers)
+      const mine = room.openDecisions().find((x) => x.player === H && REACTIVE_KINDS.has(x.kind));
+      let d = begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : null;
+      if (d === null || d.actions.length === 0) d = policy.decide(room.state, room.ctx.seeds.snapshot());
+      act.asked += 1;
+      const a0 = d.actions[0];
+      const key = a0 ? `${seq0}:${String(a0.type)}:${String(a0.actor_unit_id ?? a0.unit_id ?? '')}` : '';
+      const tries = act.tries.get(key) ?? 0;
+      // the same step accepted again and again without the game moving on (a no-op the engine accepts): played
+      // passively for the rest of the phase, reported once with the engine's view
+      const sig = a0 ? `${room.state.meta?.battle_round}:${room.state.meta?.phase}:${String(a0.type)}:${String(a0.actor_unit_id ?? a0.unit_id ?? '')}` : '';
+      act.repeat = sig !== '' && sig === act.lastSig ? act.repeat + 1 : 0;
+      act.lastSig = sig;
+      if (act.repeat === 3 && !act.loops.has(String(a0?.type))) {
+        const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
+        let av: unknown = null;
+        try {
+          av = h?.availableActions?.(room.ctx, structuredClone(room.state));
+        } catch (e) {
+          av = String(e);
+        }
+        act.loops.set(String(a0?.type), `seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}: ${JSON.stringify(a0).slice(0, 240)}; last result ${JSON.stringify((room.lastResult() as unknown as { result?: unknown }).result ?? null).slice(0, 400)}; engine offers ${JSON.stringify(av).slice(0, 600)}`);
+        say(`policy loop (accepted, no progress): ${act.loops.get(String(a0?.type))}`);
+      }
+      if (a0 && tries < 2 && act.repeat < 3) {
+        act.tries.set(key, tries + 1);
+        const rej0 = Number(await attr(H, 'data-rejections'));
+        const r = await perform(pages[H], d, room.state as unknown as Dict).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
+        // a board gap only when the engine offers the AI's action to the human now (else the policy's step is stale
+        // for this state — e.g. END_FIGHT while the human's phase-end stratagem window is open — and is played passively)
+        const offered = (() => {
+          const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => Array<{ type?: unknown }> } | undefined;
+          try {
+            return (h?.availableActions?.(room.ctx, structuredClone(room.state)) ?? []).some((x) => x.type === a0.type);
+          } catch {
+            return true;
+          }
+        })();
+        if (r.gap !== undefined && !offered) {
+          act.stale += 1;
+          if (act.stale <= 5) say(`policy step not offered by the engine at seq ${seq0} (played passively): ${r.gap}`);
+        } else if (r.gap !== undefined) {
+          const kind = r.gap.split(':')[0];
+          if (!act.gaps.has(kind)) {
+            act.gaps.set(kind, `${r.gap} — repro: --bundle ${BUNDLE} --root ${ROOT} --human ${H} --active, seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}; AI action ${JSON.stringify({ ...a0, _ai_assignment: undefined, _ai_model_destinations: undefined }).slice(0, 300)}`);
+            say(`board gap: ${act.gaps.get(kind)}`);
+            await shot(`gap-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}`, [H]);
+          }
+        }
+        if (r.done) {
+          await pages[H].waitForFunction((b: { seq: number; rej: number }) => { const n = document.getElementById('net')!; return Number(n.dataset.seq) > b.seq || Number(n.dataset.rejections) > b.rej; }, { seq: seq0, rej: rej0 }, { timeout: 5000 }).catch(() => undefined);
+          if (room.currentSeq > seq0) {
+            act.performed += 1;
+            act.byType[String(a0.type)] = (act.byType[String(a0.type)] ?? 0) + 1;
+            stats.clicks += 1;
+            if (/^BEGIN_(ADVANCE|FALL_BACK)$/.test(String(a0.type))) {
+              act.begun = a0 as { [k: string]: unknown; actor_unit_id?: unknown };
+              act.begunPhase = `${room.state.meta?.battle_round}:${room.state.meta?.phase}`;
+            }
+            stats.trace.push(`#${seq0} active ${r.what}`);
+            if (stats.trace.length > 40) stats.trace.shift();
+            for (const n of CODEX_PROMPTS) if (new RegExp(n, 'i').test(`${String(a0.type)} ${JSON.stringify(a0)}`) && !codexUsed.has(n)) codexUsed.set(n, `seq ${seq0}: active ${r.what}`);
+            continue;
+          }
+          act.noEffect += 1;
+          if (act.noEffect <= 5) say(`active step had no effect at seq ${seq0}: ${r.what} (AI: ${JSON.stringify(a0).slice(0, 200)}); refusal ${await pages[H].evaluate(() => JSON.stringify((window as unknown as HumanWindow).__human.link.client.rejections.at(-1) ?? null)).catch(() => '?')}`);
+        }
+        pick = await choose(bad.types);
+      }
+    }
     if (pick === null && (await selectOwnUnits(bad.types))) pick = await choose(bad.types);
     if (pick !== null && /^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test(pick.label) && (await selectOwnUnits(bad.types))) {
       const fwd = await choose(bad.types);
@@ -369,6 +464,12 @@ try {
   say(`human clicks: ${stats.clicks} (${JSON.stringify(stats.byKind)}), refused ${stats.refused}, assisted ${stats.assisted}`);
   // the codex prompts: reported (a game only reaches the ones its armies, mission and dice lead to)
   for (const n of CODEX_PROMPTS) say(`codex prompt ${n}: ${codexSeen.has(n) ? `seen (${codexSeen.get(n)})` : 'not seen'}; ${codexUsed.has(n) ? `used (${codexUsed.get(n)})` : 'not used'}`);
+  if (ACTIVE) {
+    say(`active human: ${act.asked} decisions asked, ${act.performed} performed through the board (${JSON.stringify(act.byType)}), ${act.noEffect} without effect, ${act.stale} not offered by the engine (played passively)`);
+    for (const [k, g] of act.gaps) say(`board gap [${k}]: ${g}`);
+    for (const [k, g] of act.loops) say(`policy loop [${k}]: ${g}`);
+    check(act.performed > 0, `the active human performed AI-policy decisions through the board (${act.performed})`);
+  }
   if (USE !== '') check(codexUsed.size > 0, `the human used a codex prompt matching /${USE}/ (${[...codexUsed.keys()].join(', ') || 'none'})`);
   check(reloadedAt > 0, `page ${H} (human) reloaded mid-game (seq ${reloadedAt})`);
   check(restartedAt > 0, `room host restarted from SQLite mid-game (seq ${restartedAt})`);

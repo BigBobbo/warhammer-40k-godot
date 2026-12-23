@@ -61,3 +61,39 @@ defender, read from the assignment's `target`; the active fighter's steps to its
 with their owners (Y4, Z2).
 
 Screenshots: `web/test-results/net/human-p{1,2}-*.png` (gitignored run output, not committed).
+
+### The ACTIVE human: `human-game.ts --active` (`active-human.ts`)
+
+The human seat plays like the AI would, but only through the board. Each time the room waits on it, the
+runner asks the AI policy what to do. That is the same `AiDriver.evaluateAndAct` the AI seat runs,
+seeded, on a CLONE of the room's state with a shadow engine context (its dice never touch the room's).
+A decision of the human's (re-roll, reactive stratagem, overwatch, ...) goes to the driver's own reactive
+handler; a begun Advance / Fall Back goes to its `unit_move_begun` continuation for the rolled cap. The
+runner then performs the first step with real pointer input:
+- a move: one drag of the unit by the AI's mean displacement (pulled back along the line while the
+  board's live ghost is red);
+- reserves / Rapid Ingress: the Place button, then a click where the placement ghost turns legal near
+  the AI's centroid;
+- a charge: target toggles + Declare, then Snap to Contact or a drag;
+- a Heroic Intervention move: a drag;
+- shooting: weapon, target, Confirm;
+- fighting: target, weapon;
+- stratagem windows: Use (stratagem / target / variant) or Decline;
+- anything else: the button with the action's type.
+
+A step the engine offers but the board cannot express is reported as a **board gap**, with a repro and a
+screenshot. A step the engine does not offer now, or one accepted over and over with no progress
+(**policy loop**), is reported and played passively. The run reports asked / performed / gaps / loops.
+
+First runs, Orks vs Custodes (`--bundle replay-extra/g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068.json.gz
+--root g68 --human 1 --active`, scratch merge with Z2 6f783de3 and AI4 heads, 2026-12-23):
+- 54 AI-policy steps performed through the board: moves by drag, Advance + Command Re-roll declined
+  + the staged advance, stratagem windows (Martial Mastery variants), shooting, charges skipped,
+  Heroic Intervention roll + move by drag, fight selection / attacks, secondaries, scoring.
+- The room fixes these runs found are in 2d75fc883 and this commit:
+  - an AI seat's refused Rapid Ingress placement no longer holds the turn;
+  - a human seat answers its own modal offer first (no second Advance roll while the re-roll is pending);
+  - the Heroic Intervention move stage waits on the intervening player.
+- The AI seat bridges ShootingPhase's `reactive_stratagem_opportunity` signal to its driver (`ai-game/seat.ts`).
+- Open: the fight phase at g68 R3 seq 239 (P2's SELECT_FIGHTER accepted during P1's consolidation:
+  P2's pile-in can never be answered), and the CONTINUE_SEQUENCE policy loop at a staged hit pause.

@@ -22,7 +22,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'DECLINE_REACTIVE_STRATAGEM', 'ADVANCE', 'DECLINE_COMMAND_REROLL']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP', 'AI_SHOOT', 'DECLINE_REACTIVE_STRATAGEM', 'ADVANCE', 'DECLINE_COMMAND_REROLL', 'HI_OFFER', 'USE_HEROIC_INTERVENTION', 'APPLY_HEROIC_INTERVENTION_MOVE']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -74,6 +74,13 @@ const toy: PhaseHandler = {
         return { success: true, changes: [] };
       case 'ANSWER':
         return { success: true, changes: [{ op: 'set', path: 'meta.answered', value: p }] };
+      case 'HI_OFFER': // the charged player (P2) may Heroically Intervene in P1's charge phase
+        tx.emit({ type: 'decision_required', kind: 'heroic_intervention', player: 2, data: { unit_id: 'U2' } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.charge', value: { awaiting_heroic_intervention: true, heroic_intervention_pending_charge: {} } }] };
+      case 'USE_HEROIC_INTERVENTION': // the 2D6 succeeded: the move is pending
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.charge.awaiting_heroic_intervention', value: false }, { op: 'set', path: 'phase_state.charge.heroic_intervention_pending_charge', value: { distance: 5 } }] };
+      case 'APPLY_HEROIC_INTERVENTION_MOVE':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.charge.heroic_intervention_pending_charge', value: {} }, { op: 'set', path: 'meta.hi_moved', value: true }] };
       case 'ADVANCE': // an Advance roll the active player may re-roll (MovementPhase _awaiting_reroll_decision)
         tx.emit({ type: 'decision_required', kind: 'command_reroll', player: p, data: { unit_id: 'U1' } });
         return { success: true, changes: [{ op: 'set', path: 'phase_state.movement', value: { _awaiting_reroll_decision: true } }, { op: 'set', path: 'meta.advances', value: Number(state.meta.advances ?? 0) + 1 }] };
@@ -204,6 +211,20 @@ test('a human seat answers its own open offer before anything else (Godot\'s mod
   j.a.client.submit({ type: 'ADVANCE' });
   j.a.client.submit({ type: 'ADVANCE' });
   assert.equal(ai.state.meta.advances, 2);
+});
+
+test('Heroic Intervention: after a successful roll the move is still the intervening player\'s — the game waits on them until it is applied', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'HI_OFFER' });
+  assert.equal(room.waitingOn(), 2);
+  b.client.submit({ type: 'USE_HEROIC_INTERVENTION', unit_id: 'U2' });
+  assert.equal(room.openDecisions()[0]?.kind, 'heroic_intervention', 'open while the move is pending');
+  assert.equal(room.waitingOn(), 2, 'the room waits on the intervening player (ChargePhase offers them APPLY / ABORT)');
+  b.client.submit({ type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: 'U2' });
+  assert.equal(room.state.meta.hi_moved, true, JSON.stringify(b.client.rejections.at(-1)));
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.waitingOn(), 1);
 });
 
 test('a kind without a state predicate closes on its seat\'s answer or a phase change; unrelated actions keep it open', () => {
