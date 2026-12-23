@@ -24,7 +24,7 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { attackAssignmentRequest, consolidateRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { assaultDisembarkRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -414,7 +414,8 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
   const mr = movementRerollRequest(state);
-  return [...(w ? [w] : []), ...(mr ? [mr] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const ad = assaultDisembarkRequest(ctx, state);
+  return [...(w ? [w] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -488,6 +489,11 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
       const card = cardActionRequest(ctx, state);
       if (card !== null) return card;
     }
+  }
+  // DISEMBARK_UNIT accepted (MovementPhase emits disembark_dialog_requested): the placement half of DisembarkDialog.
+  if (ctx !== undefined && action.type === 'DISEMBARK_UNIT' && result.success !== false) {
+    const place = disembarkPlacementRequest(ctx, state, String(action.actor_unit_id ?? ''));
+    if (place !== null) return place;
   }
   if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);
   const player = Number(action.player ?? state.meta?.active_player ?? 0);

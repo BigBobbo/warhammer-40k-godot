@@ -6,7 +6,8 @@
 // Adeptus Custodes; `game: 'g28'`) and Sweeping Advance (g68) for scripts/e2e-codex.ts, and the Space Marines ones of
 // test/codex-astartes-scenarios.ts (g25 + the sm11e_m4c_formations save) for scripts/e2e-astartes.ts.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
 import { bastionScenario, codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
@@ -14,11 +15,14 @@ import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
 import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
-import { cloneValue, dispatch } from '@w40k/engine/core';
-import { Phase } from '@w40k/engine/state';
+import { cloneValue, dispatch, startPhase } from '@w40k/engine/core';
+import { Phase, parseGodotJson } from '@w40k/engine/state';
 import { pendingRequests } from '../src/prompt.ts';
 import { loadSource } from '../test/fixture.ts';
 
+// A loosely typed Godot dict (the golden's JSON).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Rec = any;
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
 const { scenarios: list } = scenarios();
@@ -83,6 +87,19 @@ const out = [
       return { id: 'advance_reroll', title: 'Movement — reload during the Waaagh! free advance re-roll (g03)', step: k + 1, viewer: Number(st.meta.active_player), selectedUnitId: String(a.actor_unit_id), state: st, log: [], game: 'g03' };
     }
     throw new Error('g03: no BEGIN_ADVANCE paused on the Waaagh! free re-roll');
+  })(),
+  // READIED BRAWLERS (Orks 11e): Godot's own MovementPhase pause on ork11e_orks_active (Z1's golden, human case): the
+  // board before the follow-up, the Movement members the engine enters with, Godot's pause members on top.
+  ((): Record<string, unknown> => {
+    const g = parseGodotJson(gunzipSync(readFileSync(fileURLToPath(new URL('../../engine/test/fixtures/godot-readied-brawlers.json.gz', import.meta.url)))).toString('utf8')) as { cases: Array<Record<string, Rec>> };
+    const c = g.cases.find((x) => x.kind === 'human')!;
+    const s = cloneValue(c.state) as Rec;
+    s.meta.phase = Phase.MOVEMENT;
+    const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const entered = cloneValue(s) as Rec;
+    startPhase(hum, entered as never);
+    s.phase_state = { base: { _window_followup_pending: c.members._window_followup_pending }, movement: { ...entered.phase_state.movement, _ork11e_assault_disembark: cloneValue(c.members._ork11e_assault_disembark) } };
+    return { id: 'readied_brawlers', title: 'Movement — READIED BRAWLERS assault disembark (Godot pause, ork11e_orks_active)', step: 0, viewer: Number(c.player), selectedUnitId: null, state: s, log: [], game: 'ork11e_orks_active' };
   })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));

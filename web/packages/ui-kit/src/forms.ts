@@ -144,7 +144,38 @@ export function transportEmbarkRequest(ctx: EngineContext, state: State, transpo
 
 // ── movement ─────────────────────────────────────────────────────────────
 
-/** DisembarkDialog (MovementController): disembark `unitId` (DISEMBARK_UNIT); the board then places it (CONFIRM_DISEMBARK). */
+/** MovementPhase.is_ork11e_assault_disembark_pending(unit_id): READIED BRAWLERS waits on `unitId` (phase_state.movement._ork11e_assault_disembark). */
+export function assaultDisembarkPending(state: State, unitId: string): boolean {
+  const ad = state.phase_state?.movement?._ork11e_assault_disembark as Dict | undefined;
+  return isDict(ad) && Object.keys(ad).length > 0 && Array.isArray(ad.remaining) && (ad.remaining as unknown[]).includes(unitId);
+}
+
+/** DisembarkDialog._build_dialog_text (DisembarkDialog.gd:80-125): the question, the transport's status block, the rules. */
+function disembarkDialogText(state: State, unitId: string): string {
+  const u = state.units?.[unitId] as Dict;
+  const t = (state.units?.[String(u.embarked_in)] ?? {}) as Dict;
+  const name = (x: Dict, id: string): string => String(x.meta?.display_name ?? x.meta?.name ?? id);
+  const f = (isDict(t.flags) ? t.flags : {}) as Dict;
+  let text = `Do you want to disembark ${name(u, unitId)} from ${name(t, String(u.embarked_in))}?`;
+  if (f.advanced === true) text += '\n\nWARNING: Cannot disembark!\nThe transport has Advanced this turn.\nUnits cannot disembark from a transport that Advanced.';
+  else if (f.fell_back === true) text += '\n\nWARNING: Cannot disembark!\nThe transport has Fallen Back this turn.\nUnits cannot disembark from a transport that Fell Back.';
+  else if (f.ork11e_readied_brawlers === true) text += '\n\nREADIED BRAWLERS — Assault Disembark (18.06)\n• The disembarked unit cannot move further this phase\n• The disembarked unit CAN still declare a charge';
+  else if (f.moved === true) text += '\n\nWARNING: Movement Restrictions\nThe transport has already moved this turn.\n• The disembarked unit cannot move further\n• The disembarked unit cannot charge\n• The unit can still shoot and fight normally';
+  else text += '\n\nThe transport has not moved yet.\nThe disembarked unit will be able to move normally.';
+  text += '\n\nDisembark Rules:\n• Models must be placed wholly within 3" of the transport\n• Models cannot be placed within Engagement Range of enemies\n• All models must be placed or the unit cannot disembark';
+  return text;
+}
+
+/**
+ * "Stay Embarked" (DisembarkDialog cancel, MovementController._on_disembark_canceled): during READIED BRAWLERS it
+ * declines that unit's assault disembark (SKIP_ASSAULT_DISEMBARK); otherwise it just closes the dialog.
+ */
+function stayEmbarked(state: State, unitId: string, player: number): PromptOption {
+  const action: Action = assaultDisembarkPending(state, unitId) ? { type: 'SKIP_ASSAULT_DISEMBARK', player, actor_unit_id: unitId, payload: { unit_id: unitId } } : { type: '__UI_CANCEL__' };
+  return { id: 'cancel', label: 'Stay Embarked', tone: 'decline', action };
+}
+
+/** DisembarkDialog (MovementController): disembark `unitId` (DISEMBARK_UNIT); the board then places it (CONFIRM_DISEMBARK). Godot's texts. */
 export function disembarkRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
@@ -156,25 +187,45 @@ export function disembarkRequest(ctx: EngineContext, state: State, unitId: strin
     dialog: 'DisembarkDialog',
     variant: 'confirm',
     player,
-    title: `Disembark — ${unitLabel(state, unitId)}`,
-    body: `Set the unit up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}.`,
+    title: 'Disembark Unit',
+    body: disembarkDialogText(state, unitId),
     options: [{ id: 'disembark', label: 'Disembark', tone: 'primary', action: a, highlight: [unitId] }],
-    decline: { id: 'cancel', label: 'Stay embarked', tone: 'decline', action: { type: '__UI_CANCEL__' } },
+    decline: stayEmbarked(state, unitId, player),
   };
+}
+
+/**
+ * Codex: Orks (11e) READIED BRAWLERS (MovementController._on_ork11e_assault_disembark_requested): while the follow-up
+ * waits (phase_state.movement._ork11e_assault_disembark, re-asked per remaining unit), the owner gets the usual
+ * DisembarkDialog for the next waiting unit — with the READIED BRAWLERS block — from the state alone (a reload too).
+ * Disembark -> DISEMBARK_UNIT, then the placement (requestFromResult) -> CONFIRM_DISEMBARK; Stay Embarked ->
+ * SKIP_ASSAULT_DISEMBARK. Godot skips it for an AI owner (the engine places for the AI).
+ */
+export function assaultDisembarkRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const ad = state.phase_state?.movement?._ork11e_assault_disembark as Dict | undefined;
+  if (!isDict(ad) || !Array.isArray(ad.remaining) || ad.remaining.length === 0) return null;
+  const uid = String(ad.remaining[0]);
+  const r = disembarkRequest(ctx, state, uid);
+  return r === null ? null : { ...r, key: `assault-disembark:${uid}` };
 }
 
 /**
  * DisembarkDialog's second half (MovementController placement after
  * DISEMBARK_UNIT): the board sets the unit up; CONFIRM_DISEMBARK with the
  * positions, validated by the engine's MovementPhase (wholly within 3" of the
- * transport, not in engagement range...).
+ * transport, not in engagement range...). Cancelling a READIED BRAWLERS placement
+ * is Stay Embarked (SKIP_ASSAULT_DISEMBARK), as in Godot.
  */
 export function disembarkPlacementRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
   const player = Number(u.owner ?? 0);
   const base: Action = { type: 'CONFIRM_DISEMBARK', player, actor_unit_id: unitId, payload: { positions: [] } };
-  const board = boardMove(ctx, state, 'disembark', unitId, player, base, [`Set up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}`, 'Not within Engagement Range of enemy models']);
+  const assault = assaultDisembarkPending(state, unitId);
+  const notes = [`Set up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}`, 'Not within Engagement Range of enemy models'];
+  if (assault) notes.push('READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still charge');
+  const board = boardMove(ctx, state, 'disembark', unitId, player, base, notes);
   return {
     key: `disembark-place:${unitId}`,
     dialog: 'DisembarkDialog',
@@ -182,6 +233,7 @@ export function disembarkPlacementRequest(ctx: EngineContext, state: State, unit
     player,
     title: `Place ${unitLabel(state, unitId)}`,
     options: [{ id: 'confirm', label: `Disembark: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action: base, board }],
+    decline: assault ? stayEmbarked(state, unitId, player) : undefined,
   };
 }
 

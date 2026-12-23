@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } from '@w40k/engine/core';
 import { fileURLToPath } from 'node:url';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
@@ -475,4 +475,68 @@ test('Firing Deck on g73 (human seat): SELECT_SHOOTER loans Godot\'s guns to the
   const loans = (u: State): string[] => ((u.flags?.firing_deck_weapons ?? []) as State[]).map(key);
   assert.ok(loans(rec.units.U_BATTLEWAGON_A).length > 0, 'Godot loaned guns');
   assert.deepEqual(loans(s.units.U_BATTLEWAGON_A), loans(rec.units.U_BATTLEWAGON_A));
+});
+
+// ── READIED BRAWLERS (Codex: Orks 11e, Blitz Brigade): Godot's own MovementPhase pause (Z1's golden) ──
+
+test('READIED BRAWLERS on Godot\'s pause (ork11e_orks_active, human): the DisembarkDialog for each waiting unit from the state (reload too); Disembark -> placement -> Godot\'s CONFIRM_DISEMBARK; Stay Embarked -> SKIP_ASSAULT_DISEMBARK', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  const { readFileSync } = await import('node:fs');
+  const { parseGodotJson } = await import('@w40k/engine/state');
+  const g = parseGodotJson(gunzipSync(readFileSync(fileURLToPath(new URL('../../engine/test/fixtures/godot-readied-brawlers.json.gz', import.meta.url)))).toString('utf8')) as State;
+  const c = (g.cases as State[]).find((x) => x.kind === 'human')!;
+  const xy = (v: State): { x: number; y: number } => ({ x: Number(v.x), y: Number(v.y) });
+  // Godot's board before the follow-up and the members its MovementPhase set when it paused (the units are unchanged by a human pause).
+  const s = cloneValue(c.state) as State;
+  s.meta.phase = Phase.MOVEMENT;
+  const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  // The Movement phase's own members (entered by the engine on a copy), then Godot's pause members on top.
+  const entered = cloneValue(s) as State;
+  startPhase(hum, entered);
+  const defaults = entered.phase_state.movement as State;
+  s.phase_state = { base: { _window_followup_pending: c.members._window_followup_pending }, movement: { ...defaults, _ork11e_assault_disembark: cloneValue(c.members._ork11e_assault_disembark) } };
+  const player = Number(c.player);
+  const [first, second] = c.members._ork11e_assault_disembark.remaining as string[];
+
+  // The first waiting unit's DisembarkDialog, with Godot's READIED BRAWLERS block; the same after a reload.
+  const req = pendingRequests(hum, s)[0];
+  assert.equal(req.key, `assault-disembark:${first}`);
+  assert.deepEqual([req.dialog, req.title, req.player, req.options[0].label, req.decline!.label], ['DisembarkDialog', 'Disembark Unit', player, 'Disembark', 'Stay Embarked']);
+  assert.match(req.body!, /^Do you want to disembark .+ from .+\?\n\nREADIED BRAWLERS — Assault Disembark \(18\.06\)\n• The disembarked unit cannot move further this phase\n• The disembarked unit CAN still declare a charge\n\nDisembark Rules:/);
+  assert.deepEqual(pendingRequests(hum, JSON.parse(JSON.stringify(s)) as State)[0], req, 'rebuilt from the state alone');
+
+  // Disembark (a click): DISEMBARK_UNIT is accepted; its result raises the placement.
+  const sent: Action[] = [];
+  const p1 = mountPrompt(docHost(), { ctx: hum, state: s, viewer: player }, { onAction: (a) => sent.push(a) }, req);
+  (p1.el.querySelector('[data-uk-action]') as unknown as HTMLElement).click();
+  assert.deepEqual(sent.map((a) => [a.type, a.actor_unit_id]), [['DISEMBARK_UNIT', first]]);
+  const r1 = dispatch(hum, s, sent[0]);
+  assert.equal(r1.success, true, r1.error ?? '');
+  const place = requestFromResult(s, sent[0], r1.result as State, hum)!;
+  assert.deepEqual([place.dialog, place.variant, place.decline?.action.type], ['DisembarkDialog', 'board', 'SKIP_ASSAULT_DISEMBARK']);
+  // The board drafts Godot's set-up; Confirm sends Godot's CONFIRM_DISEMBARK and the engine accepts it.
+  const godot = c.human.confirm_action as State;
+  const moves: unknown[] = [];
+  const sent2: Action[] = [];
+  const p2 = mountPrompt(docHost(), { ctx: hum, state: s, viewer: player }, { onAction: (a) => sent2.push(a), onBoardMove: (m) => moves.push(m) }, place);
+  assert.equal((moves[0] as { kind: string }).kind, 'disembark');
+  assert.equal(p2.setDraft(Object.fromEntries((godot.payload.positions as State[]).map((v, i) => [String(i), xy(v)])))?.valid, true);
+  (p2.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement).click();
+  assert.deepEqual({ type: sent2[0].type, actor_unit_id: sent2[0].actor_unit_id, positions: (sent2[0].payload as State).positions }, { type: godot.type, actor_unit_id: godot.actor_unit_id, positions: (godot.payload.positions as State[]).map(xy) });
+  const r2 = dispatch(hum, s, sent2[0]);
+  assert.equal(r2.success, true, r2.error ?? '');
+  assert.equal(s.units[first].embarked_in ?? null, null, `${first} disembarked`);
+  assert.deepEqual(s.phase_state.movement._ork11e_assault_disembark.remaining, c.human.members_after_confirm._ork11e_assault_disembark.remaining, 'the next unit waits, as in Godot');
+
+  // The next waiting unit: Stay Embarked (a click) -> SKIP_ASSAULT_DISEMBARK; the follow-up is over.
+  const req2 = pendingRequests(hum, s)[0];
+  assert.equal(req2.key, `assault-disembark:${second}`);
+  const sent3: Action[] = [];
+  const p3 = mountPrompt(docHost(), { ctx: hum, state: s, viewer: player }, { onAction: (a) => sent3.push(a) }, req2);
+  (p3.el.querySelector('.uk-prompt-foot [data-uk-action]') as unknown as HTMLElement).click();
+  assert.deepEqual(sent3, [{ type: 'SKIP_ASSAULT_DISEMBARK', player, actor_unit_id: second, payload: { unit_id: second } }]);
+  const r3 = dispatch(hum, s, sent3[0]);
+  assert.equal(r3.success, true, r3.error ?? '');
+  assert.equal(s.units[second].embarked_in, c.human.units_after_skip[second].embarked_in, `${second} stays embarked`);
+  assert.ok(!pendingRequests(hum, s).some((q) => q.key.startsWith('assault-disembark:')), 'nothing left to ask');
 });

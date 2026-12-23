@@ -95,6 +95,7 @@ const EXPECT: { [id: string]: string | null } = {
   guards: 'GuardDialog',
   formations: 'FormationsDeclarationDialog',
   advance_reroll: 'CommandRerollDialog',
+  readied_brawlers: 'DisembarkDialog',
 };
 
 try {
@@ -185,6 +186,30 @@ try {
     await md.locator('[data-uk-action]', { hasText: 'Discard (+1 CP)' }).first().click();
     st = await status();
     check(st.ok === 'true' && /END_SCORING: ok/.test(st.text), `${vp.name} scoring: Discard then END_SCORING accepted (${st.text})`);
+
+    // readied_brawlers: Godot's pause; the DisembarkDialog with the READIED BRAWLERS block on load and after a reload;
+    // Disembark -> the placement; Stay Embarked there -> SKIP; the next unit asks; Stay Embarked -> SKIP; nothing left.
+    await page.goto(`${url}#readied_brawlers`);
+    await page.waitForFunction('window.__ukReady === true');
+    const rb = page.locator('.uk-hud-prompt [data-uk-dialog="DisembarkDialog"]');
+    const rbBody = async (): Promise<string> => (await rb.locator('.uk-prompt-body').textContent()) ?? '';
+    check((await rb.count()) === 1 && (await rbBody()).includes('READIED BRAWLERS — Assault Disembark (18.06)'), `${vp.name} readied brawlers: the DisembarkDialog with the READIED BRAWLERS block`);
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    check((await rb.count()) === 1 && /Flash Gitz/.test(await rbBody()), `${vp.name} readied brawlers: still there after a page reload (first waiting unit)`);
+    await shot('readied-brawlers');
+    await rb.locator('[data-uk-action]', { hasText: 'Disembark' }).first().click();
+    st = await status();
+    check(st.ok === 'true' && /DISEMBARK_UNIT: ok/.test(st.text), `${vp.name} readied brawlers: Disembark accepted (${st.text})`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="DisembarkDialog"][data-uk-variant="board"]').count()) === 1, `${vp.name} readied brawlers: the placement follows`);
+    await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]', { hasText: 'Stay Embarked' }).click();
+    st = await status();
+    check(st.ok === 'true' && /SKIP_ASSAULT_DISEMBARK: ok/.test(st.text), `${vp.name} readied brawlers: Stay Embarked at the placement skips (${st.text})`);
+    check((await rb.count()) === 1 && /Tankbustas/.test(await rbBody()), `${vp.name} readied brawlers: the next waiting unit asks`);
+    await rb.locator('.uk-prompt-foot [data-uk-action]', { hasText: 'Stay Embarked' }).click();
+    st = await status();
+    check(st.ok === 'true' && /SKIP_ASSAULT_DISEMBARK: ok/.test(st.text), `${vp.name} readied brawlers: Stay Embarked skips (${st.text})`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="DisembarkDialog"]').count()) === 0, `${vp.name} readied brawlers: nothing left to ask`);
 
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);
