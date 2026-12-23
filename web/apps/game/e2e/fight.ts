@@ -283,6 +283,8 @@ if (process.argv.includes('--list')) {
 const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
 const outDir = join(web, '.build', 'game-e2e-fight');
 const configFile = join(app, 'vite.config.mjs');
+// apps/game installs window.__game only in DEV or with VITE_W40K_TEST_HOOK=1 (AI4 be38c4e7b): the e2e reads it.
+process.env.VITE_W40K_TEST_HOOK = '1';
 if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
 const srv = await preview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
 const base = srv.resolvedUrls.local[0].replace(/\/$/, '') + (srv.resolvedUrls.local[0].endsWith('/game/') ? '' : '/game');
