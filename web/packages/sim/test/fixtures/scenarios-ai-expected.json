@@ -1,7 +1,1 @@
-{
- "vehicle_collision_toggle": {
-  "outcome": "unsupported",
-  "at": 4,
-  "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._position_overlaps_other_models() has no engine equivalent)"
- }
-}
+{}
