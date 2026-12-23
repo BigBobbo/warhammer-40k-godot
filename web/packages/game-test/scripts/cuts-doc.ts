@@ -6,7 +6,8 @@ import { convertScenario, readFixtureInfo } from '@w40k/engine/testing/scenarios
 const ROOT = join(import.meta.dirname, '../../../../40k/tests/scenarios');
 const run = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const sha = process.argv[3];
-const byId = new Map<string, any>(run.rows.map((r: any) => [r.id, r]));
+type RunRow = { id: string; outcome: string; cut: string; dropped: number; detail?: string; reason?: string };
+const byId = new Map<string, RunRow>((run.rows as RunRow[]).map((r) => [r.id, r]));
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : f.endsWith('.json') ? [join(d, f)] : []);
 type Row = { id: string; fac: string; outcome: string; status: string; step: string; kind: string; need: string; owner: string };
 const rows: Row[] = [];
@@ -39,7 +40,7 @@ for (const f of walk(join(ROOT, 'sp'))) {
     need = norm(r.cut.replace(/^\d+ \S+ \(run time: /, '').replace(/\)\s*$/, ''));
   } else {
     const fx = sc.fixture ? readFixtureInfo(String(sc.fixture)) : null;
-    const c: any = convertScenario(sc, f.split('/').pop()!, fx as never);
+    const c = convertScenario(sc, f.split('/').pop()!, fx as never);
     const idx = c.cut?.index ?? Number(r.cut.split(' ')[0]);
     step = String(idx);
     const s = sc.steps[idx] ?? {};
