@@ -13,6 +13,7 @@
 //     changed (not on a contested <-> uncontrolled flip, nor when a save is loaded).
 // Pure: the labels are drawn from the BoardView (view.ts reads the state); the flash list is diffed by BoardUI.
 import type { ObjectiveView } from './view.ts';
+import { borderColor } from './view.ts';
 import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
 
 const n = (v: number): string => String(Math.round(v * 100) / 100);
@@ -27,33 +28,9 @@ const TEMPTING_COLOR = 'rgb(255,153,26)'; // Color(1.0, 0.6, 0.1) (:401)
 const LOOT_COLOR = 'rgb(0,255,51)'; // Color(0.0, 1.0, 0.2) (:429)
 const CARD_COLOR = 'rgb(140,230,255)'; // Color(0.55, 0.9, 1.0) (:451)
 
-/** FactionPalettes._match_faction (FactionPalettes.gd:139-157). */
-export function matchFaction(factionName: string): string {
-  const l = factionName.toLowerCase();
-  if (l.includes('custode')) return 'custodes';
-  if (l.includes('space marine') || l.includes('astartes')) return 'space_marines';
-  if (l.includes('ork')) return 'orks';
-  if (l.includes('aeldari') || l.includes('eldar') || l.includes('craftworld')) return 'aeldari';
-  if (l.includes('tyranid') || l.includes('nid')) return 'tyranids';
-  if (l.includes('chaos') || l.includes('heretic') || l.includes('daemon')) return 'chaos';
-  if (l.includes('necron')) return 'necrons';
-  if (l.includes('tau') || l.includes("t'au")) return 'tau';
-  return 'generic';
-}
-
-/** FactionPalettes.get_player_border_color (FactionPalettes.gd:205-229), as 0..1 channels. */
+/** FactionPalettes.get_player_border_color (FactionPalettes.gd:139-157, 205-228; view.ts borderColor), for an army name. */
 export function playerBorderColor(player: number, factionName: string): [number, number, number] {
-  switch (matchFaction(factionName)) {
-    case 'custodes': return [0.85, 0.7, 0.2];
-    case 'orks': return [0.2, 0.5, 0.15];
-    case 'space_marines': return [0.15, 0.25, 0.55];
-    case 'chaos': return [0.55, 0.1, 0.1];
-    case 'necrons': return [0.15, 0.5, 0.15];
-    case 'aeldari': return [0.85, 0.85, 0.85];
-    case 'tau': return [0.8, 0.65, 0.4];
-    case 'tyranids': return [0.5, 0.15, 0.4];
-    default: return player === 1 ? [0.83, 0.59, 0.38] : [0.85, 0.8, 0.65];
-  }
+  return borderColor({ factions: { [String(player)]: { name: factionName } } }, player);
 }
 
 const rgb = (c: readonly number[]): string => `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(',')})`;

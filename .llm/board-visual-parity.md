@@ -24,8 +24,8 @@
 | 4 | Model art: sprite / tank hull / silhouette glyph / letter (TokenVisual.gd:1182-1204) | R | missing | plain shapes; oval/rect facing tick only |
 | 5 | Letter-counter label under base (TokenVisual.gd:85-87, 608-678) | R | missing | |
 | 6 | Model-type ring for mixed profiles (TokenVisual.gd:1684-1693) | S | missing | Boss Nob in Boyz |
-| 8 | Wound pips (TokenDrawUtils.gd:80-109) | R | partial | one yellow "wounded" dot |
-| 9 | Health bar above base (TokenDrawUtils.gd:112-160; TokenVisual.gd:1383-1400) | R | missing | Custodes 3W+, vehicles |
+| 8 | Wound pips (TokenDrawUtils.gd:80-109) | R | yes | parity #2 (Z2) |
+| 9 | Health bar above base (TokenDrawUtils.gd:112-160; TokenVisual.gd:1383-1400) | R | yes | parity #2 (Z2) |
 | 10 | Action status tick bar: moved / shot / charged / action / fought (TokenDrawUtils.gd:163-191) | R | missing | |
 | 11 | Fought overlay: wash + green check (TokenDrawUtils.gd:194-225) | R | missing | |
 | 12 | Engaged crossed-swords badge, fights-first/last tint (TokenDrawUtils.gd:228-281) | R | missing | |
