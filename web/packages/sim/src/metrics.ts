@@ -25,19 +25,42 @@ export function isUnitDestroyed(unit: { models?: Array<{ alive?: unknown }> } | 
 export function forceCount(state: State): ForceCount {
   const out: ForceCount = { units: [0, 0], models: [0, 0], points: [0, 0], alive: [] };
   const units = (state.units ?? {}) as Record<string, { owner?: unknown; models?: Array<{ alive?: unknown }>; meta?: { points?: unknown } }>;
+  // A unit split by UNLEASH THE LIONS (Custodes, as Godot: every one-model unit "<id>_L<n>" is a copy
+  // of the source, meta.points included, flagged with the source's id) still is the one unit it was:
+  // its points are shared equally by the source and its split units, and it counts as one unit,
+  // alive while any of them is. Without this a split adds (n - 1) x the unit's points to its side.
+  const group = new Map<string, string[]>();
+  for (const id of Object.keys(units)) {
+    const from = (units[id] as { flags?: { [k: string]: unknown } }).flags?.[UNLEASHED_FROM];
+    const src = typeof from === 'string' && from !== '' && from !== id && Object.hasOwn(units, from) ? from : id;
+    const g = group.get(src);
+    if (g) g.push(id);
+    else group.set(src, [id]);
+  }
+  const groupOf = new Map<string, string>();
+  for (const [src, ids] of group) for (const id of ids) groupOf.set(id, src);
+  const groupCounted = new Set<string>();
   for (const id of Object.keys(units)) {
     const u = units[id];
     const owner = Number(u.owner);
     if (owner !== 1 && owner !== 2) continue;
     if (isUnitDestroyed(u)) continue;
-    out.units[owner - 1] += 1;
     out.alive.push(id);
+    const src = groupOf.get(id) ?? id;
+    const size = group.get(src)?.length ?? 1;
+    if (!groupCounted.has(src)) {
+      groupCounted.add(src);
+      out.units[owner - 1] += 1;
+    }
     const pts = Number(u.meta?.points ?? 0);
-    if (Number.isFinite(pts)) out.points[owner - 1] += pts;
+    if (Number.isFinite(pts)) out.points[owner - 1] += size > 1 ? pts / size : pts;
     for (const m of u.models ?? []) if ((m.alive ?? true) !== false) out.models[owner - 1] += 1;
   }
   return out;
 }
+
+/** The flag UNLEASH THE LIONS sets on each split unit: the source unit's id (codex/custodes/stratagems/other.ts FLAG_UNLEASHED). */
+const UNLEASHED_FROM = 'cus11e_unleashed_from';
 
 /** players.<p>.vp as an int (0 when absent). */
 export function victoryPoints(state: State, player: number): number {
