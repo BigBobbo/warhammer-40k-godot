@@ -991,15 +991,18 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
           const before = (await snap(page)).lastSeq;
           await prompt(page).locator('[data-uk-board]', { hasText: new RegExp(esc(unitName(await roomState(page), ou)), 'i') }).first().click().catch(() => undefined);
           await page.waitForTimeout(250);
-          const cm = prompt(page).locator('[data-uk-submit="board"]').first();
+          // Godot's PileInDialog "Skip (No Movement)" when the prompt has it, else Confirm move with nothing dragged
+          const sk = prompt(page).locator('[data-uk-submit="board-stay"]').first();
+          const skip = (await sk.count()) > 0 && (await sk.isVisible());
+          const cm = skip ? sk : prompt(page).locator('[data-uk-submit="board"]').first();
           const on = (await cm.count()) > 0 && !(await cm.isDisabled());
-          const status = String(await prompt(page).locator('[data-uk-board-status]').first().textContent().catch(() => '')).trim();
+          const status = `${skip ? `[${String(await sk.textContent()).trim()}] ` : ''}${String(await prompt(page).locator('[data-uk-board-status]').first().textContent().catch(() => '')).trim()}`;
           if (on) await cm.click();
           await page.waitForTimeout(400);
           const lg = (await roomLog(page, before)).find((e) => e.action.type === 'PILE_IN');
           await shot('overrun-no-move-confirmed');
           const okNm = !!lg && Object.keys(lg.action.movements ?? {}).length === 0;
-          row('G11: Overrun fight (12.06): extra pile-in with no pile-in target in range -> Confirm move without moving', okNm ? 'PASS' : 'FAIL', `${ou}: drag: ${res.detail}; Confirm move ${on ? 'enabled' : 'disabled'} ("${status}"); recorded ${lg ? `PILE_IN ${lg.action.unit_id} movements ${JSON.stringify(lg.action.movements ?? {})}` : 'nothing'}`, okNm ? undefined : 'Y5 (ui-kit PileInDialog no-move Confirm)');
+          row('G11: Overrun fight (12.06): extra pile-in with no pile-in target in range -> Skip (No Movement) / Confirm move without moving', okNm ? 'PASS' : 'FAIL', `${ou}: drag: ${res.detail}; ${skip ? 'Skip (No Movement)' : 'Confirm move'} ${on ? 'enabled' : 'disabled'} ("${status}"); recorded ${lg ? `PILE_IN ${lg.action.unit_id} movements ${JSON.stringify(lg.action.movements ?? {})}` : 'nothing'}`, okNm ? undefined : 'Y5 (ui-kit PileInDialog no-move Confirm)');
           if (!okNm) {
             await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), ou);
             BYPASSES.push(`${r.dev}: overrun PILE_IN ${ou} with no movements (${spec.id})`);
