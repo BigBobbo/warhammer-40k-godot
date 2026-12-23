@@ -24,6 +24,7 @@
 // Helpers this module needs from OrkAbilities11e that abilities.ts does not
 // export yet are private copies below (marked "Ab.<name> copy").
 
+import { gameLog } from '../../core/game-log.ts';
 import { appliedView, applyChanges, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { add, dist, dot, lengthSq, mulS, sub, vec } from '../../compat/f32.ts';
@@ -102,9 +103,9 @@ function log(env: HookEnv | null | undefined, msg: string): void {
   env?.ctx.logger.info(`OrkEnhancements11e: ${msg}`);
 }
 
-/** OrkAbilities11e._event_log (GameEventLog.add_player_entry): a UI log line; here a logger entry. */
+/** OrkAbilities11e._event_log (GameEventLog.add_player_entry): core gameLog (the logger line as before + a game_log event). */
 function event(env: HookEnv | null | undefined, player: number, text: string): void {
-  env?.ctx.logger.info(`GameEventLog P${player}: ${text}`);
+  if (env) gameLog(env.ctx, player, text, `GameEventLog P${player}: ${text}`);
 }
 
 /** Godot String.capitalize (snake_case -> "Title Case"); only reached for an unknown slug. */

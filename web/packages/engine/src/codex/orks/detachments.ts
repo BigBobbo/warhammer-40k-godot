@@ -36,6 +36,7 @@
 // `setOrkDetachmentsDeps` until their owners land; an unset dependency throws
 // UnportedRuleError (orkUnported) only on the path that needs it.
 
+import { gameLog } from '../../core/game-log.ts';
 import { appliedView, cloneValue, applyChanges, owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
@@ -199,9 +200,9 @@ function log(env: HookEnv, msg: string): void {
   env.ctx.logger.info('OrkDetachments11e: ' + msg);
 }
 
-/** GameEventLog.add_player_entry (UI log, not state): kept as a logger line. */
+/** GameEventLog.add_player_entry (UI log, not state): core gameLog (the logger line as before + a game_log event). */
 function event(env: HookEnv, player: number, msg: string): void {
-  env.ctx.logger.info(`[GameEventLog P${player}] ${msg}`);
+  gameLog(env.ctx, player, msg, `[GameEventLog P${player}] ${msg}`);
 }
 
 /** ToastManager.show_toast (UI): a debug line. */
