@@ -41,7 +41,9 @@ import { isZero } from '../compat/f32.ts';
 import { gdRound } from '../compat/math.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { fromWeapon, hasAbility } from '../weapons/ability-registry.ts';
-import { isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
+import { hunterProfileTargetKeywords, isBlastWeapon, isMonsterOrVehicle, isPistolWeapon } from '../weapons/keywords.ts';
+import { toUpper } from '../data/godot-string.ts';
+import { get as gdGet, isDict as gdIsDict } from '../data/loadout/gd.ts';
 import type { WeaponTables } from '../weapons/catalog.ts';
 import { hasEffectGrantBlast } from '../effects/query.ts';
 import { FLAG_PSYCHIC_VEIL } from '../effects/vocabulary.ts';
@@ -321,6 +323,17 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   const only = onlyTargetIds !== null && onlyTargetIds.length > 0 ? new Set(onlyTargetIds) : null;
   const weaponInputs = new Map<string, WeaponVisInputs>();
+  // Per-call weapon facts: the board is read-only here, so a weapon's Hunter keywords and PISTOL
+  // test (each a getWeaponProfile build) are the same for every target (AI1, tree 8 profile).
+  const weaponFacts = new Map<string, { hunter: string[]; pistol: boolean }>();
+  const factsOf = (weaponId: string): { hunter: string[]; pistol: boolean } => {
+    let f = weaponFacts.get(weaponId);
+    if (f === undefined) {
+      f = { hunter: hunterProfileTargetKeywords(weaponId, board, deps.tables), pistol: isPistolWeapon(weaponId, board, deps.tables) };
+      weaponFacts.set(weaponId, f);
+    }
+    return f;
+  };
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -347,14 +360,21 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
     const weaponsInRange: string[] = [];
     const checked = new Set<string>();
     const rangeMemo: RangeVerdicts = { visibleAt: Infinity, hiddenAt: -Infinity };
+    let targetKws: string[] | null = null;
     for (const modelId of Object.keys(unitWeapons)) {
       const model = deps.resolveBearerModel(actor, modelId, board);
       if (!truthy(model) || !truthy(get(model, 'alive', true))) continue;
       for (const weaponId of unitWeapons[modelId]) {
         if (weaponsInRange.includes(weaponId) || checked.has(weaponId)) continue;
         checked.add(weaponId);
-        if (!weaponProfileCanTarget(weaponId, target, board, deps.tables)) continue;
-        let isPistol = isPistolWeapon(weaponId, board, deps.tables);
+        const facts = factsOf(weaponId);
+        // weaponProfileCanTarget, with the weapon side from facts and the target side once per target.
+        if (facts.hunter.length > 0) {
+          if (targetKws === null) targetKws = unitAndAttachedKeywords(target, board);
+          const kws = targetKws;
+          if (!facts.hunter.some((r) => kws.includes(r))) continue;
+        }
+        let isPistol = facts.pistol;
         if (!isPistol && inEng) {
           isPistol = isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
         }
@@ -381,6 +401,18 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
     }
   }
   return eligible;
+}
+
+/** weaponProfileCanTarget's target side (weapons/keywords.ts, same reads): the unit's and its attached characters' keywords, upper-cased. */
+function unitAndAttachedKeywords(targetUnit: Dict, board: Dict): string[] {
+  const dictOr = (v: unknown): Dict => (gdIsDict(v) ? (v as Dict) : {});
+  const kws: string[] = [];
+  for (const k of gdGet<unknown[]>(dictOr(gdGet(targetUnit, 'meta', {})), 'keywords', [])) kws.push(toUpper(str(k)));
+  const units = dictOr(gdGet(board, 'units', {}));
+  for (const cid of gdGet<unknown[]>(dictOr(gdGet(targetUnit, 'attachment_data', {})), 'attached_characters', [])) {
+    for (const k of gdGet<unknown[]>(dictOr(gdGet(dictOr(gdGet(units, str(cid), {})), 'meta', {})), 'keywords', [])) kws.push(toUpper(str(k)));
+  }
+  return kws;
 }
 
 export interface Ineligibility {

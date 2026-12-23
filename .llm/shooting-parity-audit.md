@@ -16,7 +16,7 @@ Summary:
 
 | area | rows | ported+tested | gaps fixed in this audit | remaining engine gaps | UI gaps | AI gaps |
 |---|---|---|---|---|---|---|
-| actions | 34 | 34 | 1 (START_ACTION wired) | 0 | 7 rows (→ Z2) | 0 |
+| actions | 34 | 34 | 1 (START_ACTION wired) | 0 | 6 rows (→ Z2) | 0 |
 | sub-steps / prompts / signals | 17 | 17 | 0 | 0 | 1 row (→ Z2) | 0 |
 | windows | 5 | 5 | 0 | 0 | 0 | 0 |
 | weapon keywords / abilities | 26 | 26 | 0 | 0 | 0 | 0 |
@@ -26,7 +26,7 @@ Totals:
 - **Engine gaps:** 0 remaining; 3 fixed here.
   - START_ACTION wired to Y1's ActionsManager.
   - Here Be Loot / Bash and Grab ported against a Godot golden.
-- **UI gaps:** 8 rows in 4 items (U1-U4 below), sent to Z2.
+- **UI gaps:** 7 rows in 3 items (U1-U3 below), sent to Z2. U4 (Start Action) turned out to be covered: board flows.shootingActionButtons renders it.
 - **AI gaps:** 0. Every action Godot's AI uses in SHOOTING, the TS AI uses too.
 
 Mission-action 10e paths stay UnportedRuleError by design. BURN / RITUAL / TERRAFORM call MissionManager functions that do not exist in Godot (GODOT DEFECT actions-11e #1, Y4-10).
@@ -66,7 +66,7 @@ Column key:
 | ORK11E_REACTIVE_MOVE_* (STAGE / AUTO / RESET / REROLL / CONFIRM / SKIP) | ported (in actionTypes since 7d793e47f, Z2) | shooting-reactive-move-dispatch, shooting-followups | gate | net validates; **board draft mode is Z2's (UI gap U3: confirm it is on the board)** | — / — |
 | PERFORM_SECONDARY_ACTION | ported (Plunder now edge-exact: 3e99ecfea) | shooting-actions-11e, shooting-plunder-edge, replay-extra g08 | yes | button | yes / yes |
 | BURN_OBJECTIVE / PERFORM_RITUAL_ACTION / PERFORM_TERRAFORM_ACTION | UnportedRuleError (GODOT DEFECT: MissionManager functions missing in Godot, 10e missions) | shooting-actions-11e (asserted) | yes (only on those missions) | button | yes / yes |
-| START_ACTION | **fixed here**: wired to Y1's ActionsManager (missions/primary/actions.ts); was UnportedRuleError | shooting-actions-11e (real path asserted) | Godot UI | **missing** (UI gap U4: ShootingController "Start Action") | no / no |
+| START_ACTION | **fixed here**: wired to Y1's ActionsManager (missions/primary/actions.ts); was UnportedRuleError | shooting-actions-11e (real path asserted) | Godot UI | board Start Action buttons (flows.shootingActionButtons → interact.ts `start-action-*`), now answered: board shoot-all test asserts 'Start Action: Hold Position' | no / no |
 | END_MOVEMENT (late MOVEMENT dispatch guard) | ported | segments | — | — | yes / yes |
 
 ## 2. Sub-steps, prompts and signals
@@ -165,7 +165,7 @@ Every row is ported, and every row except Assault, One Shot and the AI-only Psyc
 
   Without them a human local game stalls at the first staged pause.
 - **U3** ORK11E_REACTIVE_MOVE_* (GRAB IT / GOADED / Mobile Hunter): confirm the board's draft-mode wiring is on epic-bell (net validates them).
-- **U4** START_ACTION: ShootingController's "Start Action" list (get_startable_11e_actions → START_ACTION {action_id}). The engine path now works (wired here).
+- ~~U4~~ START_ACTION: not a gap. The board already renders the Start Action list (flows.shootingActionButtons, which used to report the query as unported). With the wiring here it now offers 'Start Action: Hold Position' (board test/shoot-all.test.ts updated to that outcome).
 
 ## AI gaps (→ AI1)
 
