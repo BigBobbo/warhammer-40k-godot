@@ -12,3 +12,16 @@
   - #238 P1 CONSOLIDATE U_CUSTODIAN_GUARD_B;
   - #239 P2 SELECT_FIGHTER U_GRETCHIN_B. It is accepted and opens a pile_in for P2, but the engine then
     offers only P1's END_CONSOLIDATION, so neither seat can act.
+
+`y1-g70-ai-defender-saves-stall-seq34.json.gz`: an AI defender's saves after a human's staged shot, g70, Custodes
+human P2, active human runner (owner: AI4, the driver).
+- How it was made: `--bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70
+  --human 2 --active`, net/e2e on Y1's cp11 merge, with the runner taking the staged dock's steps (c. #34).
+- Same room context as above, humanSeats [2]. `before.state` is the state after #31, hash-checked.
+- `results` #32–#34, all P2: RESOLVE_WEAPON_SEQUENCE (staged: hits), CONTINUE_TO_WOUNDS (staged: wounds),
+  CONTINUE_TO_SAVES. ShootingPhase then emits saves_required for P1 (the AI's Big Mek Beta).
+- After #34: the room's open decision is `saves` for P1, and waitingOn is 1. The AI driver's available actions are
+  [APPLY_SAVES], but evaluateAndAct is idle, so nobody acts.
+- Godot: _staged_continue_to_saves -> _finish_weapon_resolution emits saves_required. AIPlayer acts for an AI defender
+  in a human's turn (AIPlayer.gd:2082; APPLY_SAVES is the "saves" category, :3830), and its stall recovery re-emits
+  saves_required (:3348).
