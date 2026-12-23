@@ -36,6 +36,7 @@ import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
 import { aiChargeMove, aiSeats } from './ai-seats.ts';
 import { fixtureFile, REPO } from './host-server.ts';
+import { textLogger } from '@w40k/engine/engine';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 
@@ -161,7 +162,8 @@ async function runOne(f: string): Promise<Row> {
   const win = fakeWindow();
   const api: GameTestApi = installGameTestApi(harnessHost(run), win as never);
   (globalThis as unknown as { __game: GameTestApi }).__game = api;
-  run.ctx.logger = { debug: () => {}, info: () => {}, warn: (m: string) => api.log('warning', m, 'engine'), error: (m: string) => api.log('error', m, 'engine') } as never;
+  // textLogger: the engine logs lazy thunks (LogMessage); the page log gets their text.
+  run.ctx.logger = textLogger({ debug: () => {}, info: () => {}, warn: (m: string) => api.log('warning', m, 'engine'), error: (m: string) => api.log('error', m, 'engine') });
   let rep: ScenarioReport;
   try {
     rep = await new GameDriver(inProcessPage()).runScenario({ ...sc, id: conv.id, steps: conv.steps } as never, { shotDir: '/dev/null', viewport: 'in-process' });

@@ -14,7 +14,7 @@
 // (env.state is the live state). Godot's in-place writes are returned as
 // diffs. GameConstants.edition is always 11 (plan §10.1): `_edition_11()`
 // guards are gone. Godot's prints / DebugLogger lines are logger calls;
-// Common.game_log (the player Game Log, UI) is Phase 5.
+// Common.game_log (the player Game Log) is core gameLog (logger line + game_log event).
 
 import type { Change } from '../../core/diff.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -28,7 +28,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.
 import type { HookEnv } from '../hooks.ts';
 import { activePlayer, attachedGroupIds, battleRound, codexRollDice, currentPhase, gint, gstr, hasKeyword, headId, isBattleShocked, unit, unitName } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { groupDistanceInches, groupHasKeyword, groupInObjectiveRange, isEngaged, isSmArmy, logInfo, objectiveController, objectives } from '../astartes/common.ts';
+import { groupDistanceInches, groupHasKeyword, groupInObjectiveRange, isEngaged, isSmArmy, logInfo, noKeys, objectiveController, objectives } from '../astartes/common.ts';
 
 export type { Dict };
 
@@ -52,6 +52,7 @@ export const KW_AA = 'ADEPTUS ASTARTES';
 
 /** The M4b datasheets, folded (:69-75; the list-build port holds the same list). */
 export const DATASHEETS: readonly string[] = DATASHEETS_DATA;
+const DATASHEET_SET: ReadonlySet<string> = new Set(DATASHEETS);
 
 /** slug -> FOLDED printed name (:78-129). */
 export const NAMES: { readonly [slug: string]: string } = {
@@ -205,8 +206,8 @@ export function abilityName(ab: unknown): string {
 
 /** SMAbilitiesB.is_m4b_unit (:255): an M4b datasheet in a Space Marine army. */
 export function isM4bUnit(env: HookEnv, u: Dict): boolean {
-  if (!isDict(u) || Object.keys(u).length === 0) return false;
-  if (!DATASHEETS.includes(fold(gstr(dictOr(u.meta).name ?? '')))) return false;
+  if (!isDict(u) || noKeys(u)) return false;
+  if (!DATASHEET_SET.has(fold(gstr(dictOr(u.meta).name ?? '')))) return false;
   return isSmArmy(env.state, gint(u.owner, 0));
 }
 
@@ -216,7 +217,7 @@ export const wargearCount = wargearCountData;
 /** SMAbilitiesB.has (:281): the datasheet lists the ability (or the wargear) and the rules apply. */
 export function has(env: HookEnv, u: Dict, slug: string): boolean {
   const want = NAMES[slug] ?? '';
-  if (want === '' || !isDict(u) || Object.keys(u).length === 0 || !isM4bUnit(env, u)) return false;
+  if (want === '' || !isDict(u) || noKeys(u) || !isM4bUnit(env, u)) return false;
   for (const ab of dictOr(u.meta).abilities ?? []) if (fold(abilityName(ab)) === want) return true;
   if (Object.hasOwn(WARGEAR_ABILITIES, slug) && wargearCount(u, WARGEAR_ABILITIES[slug]) > 0) return true;
   return false;

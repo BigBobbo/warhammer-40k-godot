@@ -12,11 +12,12 @@
 //   - doctrine_extra_selections / doctrine_extra_source are the codex-internal
 //     doctrineExtraSource hook pair astartes/doctrines.ts doctrineLimit reads.
 //   - Godot's Common.apply_diffs(...) inside a rule returns the diffs here;
-//     GameEventLog / ToastManager lines are UI (Phase 5): the same text goes to
-//     the debug log (_log).
+//     ToastManager lines are UI (Phase 5): the same text goes to the debug log
+//     (_log); GameEventLog lines (Common.game_log) are core gameLog.
 //   - Common.roll_dice (Narthecis Gauntlet D3) uses RulesEngine.make_rng() =
 //     ctx.stratagemRules.make_rng() (the shared test-seed counter).
 
+import { gameLog } from '../../core/game-log.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { playerDetachmentKeys } from '../../data/army/army-detachments.ts';
@@ -27,7 +28,7 @@ import { stratagemRules } from '../../stratagems/deps.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, isAlive, unit, unitDistanceInches, unitName, units } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { activeDoctrines, groupInRangeOfAnyObjective, groupUnion, isOnBattlefield, isSmArmy, logInfo } from '../astartes/common.ts';
+import { activeDoctrines, groupInRangeOfAnyObjective, groupUnion, isOnBattlefield, isSmArmy, logInfo, unitNumberMemo } from '../astartes/common.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -458,7 +459,9 @@ export function recordCpDiscount(env: HookEnv, disc: Dict): Change[] {
   if (!isDict(disc) || isEmpty(disc)) return [];
   const p = gint(disc.player, 0);
   const diffs: Change[] = [{ op: 'set', path: `factions.${p}.${FK_LAURELS_ROUND}`, value: battleRound(env.state) } as Change];
-  log(env, `${gstr(disc.source)}: the stratagem on ${groupLabel(env.state, gstr(disc.target))} costs 1CP less (once this battle round)`);
+  const msg = `${gstr(disc.source)}: the stratagem on ${groupLabel(env.state, gstr(disc.target))} costs 1CP less (once this battle round)`;
+  log(env, msg);
+  gameLog(env.ctx, p, msg);
   return diffs;
 }
 
@@ -600,6 +603,7 @@ function useNarthecis(env: HookEnv, player: number, bearerId: string): Dict {
   const diffs: Change[] = [...h.diffs, { op: 'set', path: `units.${bearerId}.flags.${F_NARTHECIS_TURN}`, value: turnStamp(state) } as Change];
   const line = `NARTHECIS GAUNTLET — ${groupLabel(state, bearerId)} heals D3+1 = ${d3}+1 = ${amount} wound(s) (${h.healed} wound(s) restored, ${h.revived} model(s) returned)`;
   log(env, line);
+  gameLog(env.ctx, player, line);
   return { success: true, diffs, stratagem_name: 'Narthecis Gauntlet', message: line, healed: h.healed, revived: h.revived };
 }
 
@@ -688,7 +692,8 @@ export function registerSmDetachmentsB(codex: CodexHooks): CodexHooks {
   codex.register('full_range_rapid_fire', (env, a) => fullRangeRapidFire(env.state, a), `${S}.full_range_rapid_fire`);
   codex.register('scouts_distance', (env, u) => scoutsDistance(env.state, u), `${S}.scouts_distance`);
   codex.register('free_advance_reroll_source', (env, u) => freeAdvanceRerollSource(env.state, u), `${S}.free_advance_reroll_source`);
-  codex.register('oc_bonus', (env, u) => ocBonus(env.state, u), `${S}.oc_bonus`);
+  // Cached per (tracked state, epoch, unit): asked per model by every objective-control recompute (perf).
+  codex.register('oc_bonus', (env, u) => unitNumberMemo(env.state, 'smdb:oc_bonus', u, () => ocBonus(env.state, u)), `${S}.oc_bonus`);
   codex.register('battle_shock_reroll_source', (env, uid) => battleShockRerollSource(env.state, uid), `${S}.battle_shock_reroll_source`);
   codex.register('sm_detachment_cp_discount', (env, player, sid, target) => stratagemCpDiscount(env.state, player, sid, target), `${S}.stratagem_cp_discount`);
   codex.register('cp_discount_possible', (env, player, sid) => cpDiscountPossible(env.state, player, sid), `${S}.cp_discount_possible`);

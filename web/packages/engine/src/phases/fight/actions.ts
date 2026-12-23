@@ -15,16 +15,28 @@ function rerollAvailable(rt: FightRt): boolean {
   return isCommandRerollAvailable(rt.ctx, rt.state, owner, rt.L.active_fighter_id).available;
 }
 
+/**
+ * Which list to build. `offers` (default true): present the engine-only stand-ins for the two
+ * signal-driven offers (the open EPIC CHALLENGE / COUNTER-OFFENSIVE answers) while they are open.
+ * false is Godot's FightPhase.get_available_actions as such, which keeps no offer state and lists
+ * the regular step actions (the next selection, ...) the whole time: the AI driver's view
+ * (AIPlayer answers the offers through the signals; when its answer is refused — e.g. a
+ * COUNTER-OFFENSIVE on a unit already targeted by a stratagem this phase, 15.01 — Godot's
+ * main loop goes on with the next selection while the offer stays open).
+ */
+export type FightAvailableOptions = { offers?: boolean };
+
 /** get_available_actions. `spec` is the fight phase's window spec (index.ts SPEC). */
-export function fightAvailableActions(ctx: EngineContext, state: State, spec: ConstructorParameters<typeof FightRt>[3]): Dict[] {
+export function fightAvailableActions(ctx: EngineContext, state: State, spec: ConstructorParameters<typeof FightRt>[3], opts: FightAvailableOptions = {}): Dict[] {
   const rt = new FightRt(ctx, state, null as unknown as Tx, spec);
   rt.dead = true;
   const out: Dict[] = [];
   const L = rt.L;
   if (L.awaiting_melee_saves) return [{ type: 'APPLY_MELEE_SAVES', description: 'Apply melee saves (interactive wound allocation)' }];
   // The open EPIC CHALLENGE offer (engine stand-in for Godot's epic_challenge_opportunity signal; see flow.ts EPIC_PENDING).
+  const offers = opts.offers !== false;
   const epic = (L as unknown as Dict)[EPIC_PENDING] as Dict | undefined;
-  if (epic !== undefined && String(get(epic, 'unit_id', '')) === L.active_fighter_id) {
+  if (offers && epic !== undefined && String(get(epic, 'unit_id', '')) === L.active_fighter_id) {
     const unitId = String(epic.unit_id);
     const player = gdInt(get(epic, 'player', 0));
     return [
@@ -36,7 +48,7 @@ export function fightAvailableActions(ctx: EngineContext, state: State, spec: Co
   // counter_offensive_opportunity signal / CounterOffensiveDialog (modal), and its
   // get_available_actions lists the next selection instead; the engine lists the
   // offer's answers, like the EPIC CHALLENGE offer above.
-  if (L.awaiting_counter_offensive) {
+  if (offers && L.awaiting_counter_offensive) {
     const player = gdInt(L.counter_offensive_player);
     const offers: Dict[] = counterOffensiveOfferUnits(rt, player).map((u) => {
       const unitId = String(get(u, 'unit_id', ''));

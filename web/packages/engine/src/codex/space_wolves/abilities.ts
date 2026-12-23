@@ -7,7 +7,7 @@
 
 import { applyListBuild } from '../../data/army/listbuild/sw-abilities.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { SPACE_WOLVES, forFaction, inPlaceDiffs } from '../common.ts';
+import { SPACE_WOLVES, forFaction, inPlaceDiffsOn } from '../common.ts';
 import type { Dict } from '../common.ts';
 import * as C from './abilities-core.ts';
 import * as K from './abilities-cards.ts';
@@ -67,9 +67,9 @@ export function registerSwAbilities(codex: CodexHooks): CodexHooks {
   codex.register('splittable_units', (env: HookEnv, player: number) => C.splittableUnits(env.state, player), T('splittable_units'));
   codex.register('split_block_reason', (env: HookEnv, uid: string, player: number, la?: Dict) => C.splitBlockReason(env.state, uid, player, la ?? {}), T('split_block_reason'));
   codex.register('split_diffs', (env: HookEnv, uid: string) => C.splitDiffs(env.state, uid), T('split_diffs'));
-  // Expiry: Godot wrote GameState in place; the diffs of the in-place pass on a copy.
+  // Expiry: Godot wrote GameState in place; the diffs of the in-place pass on a copy of the units it can write (phaseTransitionTouch).
   // forFaction: skipped (no diffs) when no Space Wolves unit is in the game (exactness: codex-faction-gate.test.ts).
-  codex.register('on_phase_transition', forFaction(SPACE_WOLVES, (env: HookEnv, from: number, to: number) => inPlaceDiffs(env.state, (work) => C.onPhaseTransitionInPlace(env, work, from, to))), T('on_phase_transition'));
+  codex.register('on_phase_transition', forFaction(SPACE_WOLVES, (env: HookEnv, from: number, to: number) => inPlaceDiffsOn(env.state, C.phaseTransitionTouch(env.state), (work) => C.onPhaseTransitionInPlace(env, work, from, to))), T('on_phase_transition'));
   // Ability cards.
   codex.register('handles_id', (_e: HookEnv, sid: string) => K.handlesId(sid), T('handles_id'));
   codex.register('window_offers', (env: HookEnv, player: number, wid: string, ctx: Dict) => K.windowOffers(env, player, wid, ctx ?? {}), T('window_offers'));
