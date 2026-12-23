@@ -132,3 +132,13 @@ test('answersDecision: a dispatched answer closes its prompt (DECLINE_COUNTER_OF
   assert.equal(F.answersDecision(u, { type: 'DECLINE_FIRE_OVERWATCH', player: 2, unit_id: 'U_B' }), false, 'another unit');
   assert.equal(F.answersDecision(u, { type: 'DECLINE_FIRE_OVERWATCH', player: 2 }), true);
 });
+
+test('decisionAnswers: Beacon (drawer_selects_unit) = one RESOLVE_BEACON_UNIT per eligible unit of the drawer (Y1: the human page had no button)', () => {
+  const { net } = fightRig();
+  const ok = () => ({ valid: true });
+  const d = { kind: 'secondary_interaction', player: 1, data: { mission_id: 'beacon', drawer: 1, interaction_type: 'drawer_selects_unit' } };
+  const rows = F.decisionAnswers(ok, [], d, net.state);
+  const mine = Object.keys(net.state.units).filter((id) => net.state.units[id].owner === 1 && net.state.units[id].status === 2 && (net.state.units[id].models as Dict[]).some((m) => m.alive !== false));
+  assert.ok(rows.length > 0 && rows.every((a) => a.type === 'RESOLVE_BEACON_UNIT' && a.player === 1 && /^Beacon: /.test(String(a.description))));
+  assert.deepEqual(rows.map((a) => a.unit_id).sort(), mine.sort());
+});

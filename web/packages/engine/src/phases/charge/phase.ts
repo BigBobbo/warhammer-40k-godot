@@ -34,6 +34,7 @@
 // stratagem layer); SELFLESS SERVICE's follow-up throws UnportedRuleError (Z3/Z4).
 
 import type { Change } from '../../core/diff.ts';
+import { owned } from '../../core/diff.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -157,7 +158,7 @@ function commit(r: Run): void {
     const j = JSON.stringify((r.l as Dict)[k]);
     if (j === undefined) continue;
     if (r.committed[k] !== j) {
-      changes.push(setLocal(S, k, JSON.parse(j)));
+      changes.push(setLocal(S, k, owned(JSON.parse(j))));
       r.committed[k] = j;
     }
   }

@@ -435,6 +435,23 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
   const unitOf = (): string => String(action.actor_unit_id ?? action.unit_id ?? (Array.isArray(result.dice) ? (result.dice[0] as Dict)?.unit_id : '') ?? '');
   if (result.awaiting_reroll === true) {
     const uid = unitOf();
+    // CommandRerollDialog's FREE-ABILITY MODE (CommandRerollDialog.gd:13-55, :78-178): a free unit-ability re-roll
+    // (Waaagh! advance, SM Swift Onslaught) — MovementPhase keeps its name in _reroll_pending_data.free_ability.
+    const pend = (state.phase_state?.movement?._reroll_pending_data ?? {}) as Dict;
+    const freeName = String(result.free_ability_name ?? (String(pend.unit_id ?? '') === uid ? (pend.free_ability ?? '') : ''));
+    if (freeName !== '') {
+      return {
+        key: `result:reroll:${uid}`,
+        dialog: 'CommandRerollDialog',
+        variant: 'dice',
+        player,
+        title: `${freeName} — Free Re-roll - Player ${player}`,
+        body: `${freeName.toUpperCase()} — FREE RE-ROLL\nUnit Ability — Free Re-roll\n${unitLabel(state, uid)}: FREE — costs no CP`,
+        options: [{ id: 'use', label: 'Re-roll (Free)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
+        decline: { id: 'decline', label: 'Keep Roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
+        dice,
+      };
+    }
     return {
       key: `result:reroll:${uid}`,
       dialog: 'CommandRerollDialog',

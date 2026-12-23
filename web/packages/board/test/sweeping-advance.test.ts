@@ -32,7 +32,9 @@ test('SWEEPING_ADVANCE {movements} as the board sends it: moves the drafted mode
       const a = { type: 'SWEEPING_ADVANCE', unit_id: 'U_SC_JETBIKE_A', player: 1, movements: { 0: { x: p.x + 120, y: p.y } } };
       const r = s.dispatch(a);
       assert.ok(r.success, r.error);
-      assert.deepEqual({ ...s.state.units.U_SC_JETBIKE_A.models[0].position }, { x: p.x + 120, y: p.y });
+      // Godot stores Vector2(float(x), float(y)): a float32 position (FightPhase._process_sweeping_advance;
+      // Godot-run oracle: engine test/fight-godot-goldens.test.ts sweeping_advance, fight parity audit E-3).
+      assert.deepEqual({ ...s.state.units.U_SC_JETBIKE_A.models[0].position }, { x: Math.fround(p.x + 120), y: Math.fround(p.y) });
       assert.ok(!(availableActionsFor(s.ctx, s.state).actions as Dict[]).some((x) => x.type === 'SWEEPING_ADVANCE'), 'the offer is spent');
       return;
     }

@@ -332,13 +332,15 @@ export function stampFightEligibility(rt: FightRt): void {
   if (seq === null) return;
   const changes: Change[] = [];
   const units = rt.units();
-  for (const uid of Object.keys(units)) {
-    const unit = units[uid] as Dict;
-    if (truthy(get(flagsOf(unit), 'was_eligible_to_fight', false))) continue;
-    if (truthy(get(seq.fought, uid, false)) || eligibleToFight(rt.moveEnv, seq, uid, rt.state)) {
-      changes.push({ op: 'set', path: `units.${uid}.flags.was_eligible_to_fight`, value: true });
+  rt.engagementScope(() => {
+    for (const uid of Object.keys(units)) {
+      const unit = units[uid] as Dict;
+      if (truthy(get(flagsOf(unit), 'was_eligible_to_fight', false))) continue;
+      if (truthy(get(seq.fought, uid, false)) || eligibleToFight(rt.moveEnv, seq, uid, rt.state)) {
+        changes.push({ op: 'set', path: `units.${uid}.flags.was_eligible_to_fight`, value: true });
+      }
     }
-  }
+  });
   rt.apply(changes);
   if (changes.length > 0) rt.log(() => `[11e 12.08] Stamped was_eligible_to_fight on ${changes.length} unit(s)`);
 }
