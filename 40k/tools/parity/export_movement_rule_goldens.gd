@@ -214,6 +214,76 @@ func _cases() -> Array:
 		"script": [{"begin": "advance", "unit": "U_KOMMANDOS_A"}, {"stage": "U_KOMMANDOS_A", "deltas": [[0.0, -6.0], [0.0, 6.0], [6.0, 0.0], [-6.0, 0.0], [0.0, -4.0], [0.0, 4.0]]}, {"confirm": "U_KOMMANDOS_A"}]})
 	out.append({"name": "waaagh_free_advance_reroll_declined", "fixture": "ork11e_o34_active", "prep": {},
 		"script": [{"begin": "advance", "unit": "U_KOMMANDOS_A"}, {"stage": "U_KOMMANDOS_A", "deltas": [[0.0, -6.0], [0.0, 6.0], [6.0, 0.0], [-6.0, 0.0], [0.0, -4.0], [0.0, 4.0]]}, {"confirm": "U_KOMMANDOS_A"}]})
+	# ── batch 4 ──
+	# GOLDEN LIGHT OF THE MOIRAIDES (Dread Host, unit_selected_to_ingress): the Allarus arrive from Deep Strike.
+	var gl_prep := {"detachments": {"1": "Dread Host"}, "unready": true, "cp": {"2": 0}, "reserves": {"U_ALLARUS_CUSTODIANS_A": "deep_strike"}}
+	var gl_script := [{"action": {"type": "CUS11E_SELECT_INGRESS_UNIT", "unit_id": "U_ALLARUS_CUSTODIANS_A", "player": 1}},
+		{"action": {"type": "PLACE_REINFORCEMENT", "unit_id": "U_ALLARUS_CUSTODIANS_A", "player": 1,
+			"model_positions": [{"x": 240.0, "y": 2280.0}, {"x": 320.0, "y": 2280.0}, {"x": 400.0, "y": 2280.0}]}}]
+	out.append({"name": "golden_light_used", "fixture": "cus11e_c5_active", "prep": gl_prep,
+		"use": {"unit_selected_to_ingress": {"offer": "faction_ac_dread_host_golden_light_of_the_moiraides", "target": "U_ALLARUS_CUSTODIANS_A"}}, "script": gl_script})
+	out.append({"name": "golden_light_declined", "fixture": "cus11e_c5_active", "prep": gl_prep, "script": gl_script})
+	# CALISTUS ka'tah (Martial Ka'tah, 0 CP, unit_selected_to_move): Witchseekers C behind the Telemon.
+	var cal_script := [{"begin": "normal", "unit": "U_WITCHSEEKERS_C"}, {"stage": "U_WITCHSEEKERS_C", "deltas": [[3.0, 0.0], [-3.0, 0.0], [0.0, 3.0], [0.0, -3.0], [2.0, 0.0]]}, {"confirm": "U_WITCHSEEKERS_C"}]
+	out.append({"name": "calistus_used", "fixture": "cus11e_c3_custodes_active", "prep": {"cp": {"2": 0}},
+		"use": {"unit_selected_to_move": {"offer": "cus11e_katah_calistus", "target": "U_WITCHSEEKERS_C"}}, "script": cal_script})
+	out.append({"name": "calistus_declined", "fixture": "cus11e_c3_custodes_active", "prep": {"cp": {"2": 0}}, "script": cal_script})
+	# GET BACK IN DA RACE! (Deffkilla Wartrike) / KEEP HUNTIN'! (Beastboss): unit_selected_to_move, a unit choice.
+	out.append({"name": "get_back_in_da_race_used", "fixture": "ork11e_ab_move", "prep": {},
+		"use": {"unit_selected_to_move": {"offer": "ork11e_ab_get_back_in_da_race", "target": "U_DEFFKILLA_WARTRIKE_A", "secondary": "U_WARBIKERS_A"}},
+		"script": [{"begin": "normal", "unit": "U_DEFFKILLA_WARTRIKE_A"}, {"stage": "U_DEFFKILLA_WARTRIKE_A", "deltas": [[0.0, 3.0], [3.0, 0.0], [-3.0, 0.0]]}, {"confirm": "U_DEFFKILLA_WARTRIKE_A"}]})
+	out.append({"name": "keep_huntin_used", "fixture": "ork11e_ab_move", "prep": {},
+		"use": {"unit_selected_to_move": {"offer": "ork11e_ab_keep_huntin", "target": "U_BEASTBOSS_A", "secondary": "U_BEAST_SNAGGA_BOYZ_B"}},
+		"script": [{"begin": "normal", "unit": "U_BEASTBOSS_A"}, {"stage": "U_BEASTBOSS_A", "deltas": [[3.0, 0.0], [-3.0, 0.0], [0.0, 2.0]]}, {"confirm": "U_BEASTBOSS_A"}]})
+	# DREAD POWER (Dread Mob, 1 CP, the Stratagem panel): the Deff Dread riled up.
+	out.append({"name": "dread_power_used", "fixture": "ork11e_orks_active", "prep": {"detachments": {"1": "Dread Mob"}},
+		"script": [{"action": {"type": "USE_STRATAGEM", "stratagem_id": "faction_ork_dread_mob_dread_power", "target_unit_id": "U_KILLA_KANS_A", "player": 1}},
+			{"action": {"type": "USE_STRATAGEM", "stratagem_id": "faction_ork_dread_mob_dread_power", "target_unit_id": "U_DEFF_DREAD_A", "player": 1}}]})
+	# DELICIOUS EATING SQUIGS (Kult of Speed, 1 CP, the Stratagem panel): damaged ORKS INFANTRY within 3" of the Squigbuggies heal / revive.
+	var tb_pos: Array = []
+	for i in range(6):
+		tb_pos.append([i, {"position": {"x": (21.5 + i * 1.6) * PX, "y": 1.2 * PX}}])
+	tb_pos[0][1]["current_wounds"] = 1
+	tb_pos[1][1]["current_wounds"] = 1
+	var ko_pos: Array = []
+	for i in range(10):
+		ko_pos.append([i, {"position": {"x": (19.0 + i * 1.3) * PX, "y": 9.3 * PX}}])
+	ko_pos[0][1]["alive"] = false
+	ko_pos[0][1]["current_wounds"] = 0
+	ko_pos[1][1]["alive"] = false
+	ko_pos[1][1]["current_wounds"] = 0
+	out.append({"name": "delicious_eating_squigs_used", "fixture": "ork11e_orks_active",
+		"prep": {"detachments": {"1": "Kult of Speed"}, "models": {"U_TANKBUSTAS_A": tb_pos, "U_KOMMANDOS_A": ko_pos, "U_BREAKA_BOYZ_A": [[0, {"current_wounds": 1}]]}},
+		"script": [{"action": {"type": "USE_STRATAGEM", "stratagem_id": "faction_ork_kult_of_speed_delicious_eating_squigs", "target_unit_id": "U_RUKKATRUKK_SQUIGBUGGIES_A", "player": 1}}]})
+	# WHIRLIGIG EVASION (Flyboyz, enemy_ended_move): Custodian Guard F ends 3" closer; the Deffkoptas' D6" move.
+	var dk: Array = []
+	for i in range(3):
+		dk.append([1140.0 + i * 128.0, 560.0])
+	out.append({"name": "whirligig_evasion_used", "fixture": "ork11e_orks_reactive", "prep": {"detachments": {"2": "Flyboyz"}, "place": {"U_DEFFKOPTAS_A": dk}},
+		"use": {"enemy_ended_move": {"offer": "faction_ork_flyboyz_whirligig_evasion", "target": "U_DEFFKOPTAS_A"}},
+		"script": [{"begin": "normal", "unit": "U_CUSTODIAN_GUARD_F"}, {"stage": "U_CUSTODIAN_GUARD_F", "deltas": [[1.0, 0.0], [0.5, 0.0], [0.0, 1.0]]}, {"confirm": "U_CUSTODIAN_GUARD_F"},
+			{"stage": "U_DEFFKOPTAS_A", "deltas": [[0.95, 0.0], [0.0, -0.95], [0.0, 0.95]], "player": "owner"}, {"confirm": "U_DEFFKOPTAS_A", "player": "owner"}]})
+	out.append({"name": "whirligig_evasion_declined", "fixture": "ork11e_orks_reactive", "prep": {"detachments": {"2": "Flyboyz"}, "place": {"U_DEFFKOPTAS_A": dk}},
+		"script": [{"begin": "normal", "unit": "U_CUSTODIAN_GUARD_F"}, {"stage": "U_CUSTODIAN_GUARD_F", "deltas": [[1.0, 0.0], [0.5, 0.0], [0.0, 1.0]]}, {"confirm": "U_CUSTODIAN_GUARD_F"}]})
+	# ARAE-SHRIKE (Honoured Companions enhancement): an enemy ingress within 12" of the bearer's unit is refused;
+	# the same Deep Strike arrival 14" away is set up (the Kommandos, two rows of five).
+	var cge: Array = []
+	for x in [34.4, 36.2, 38.0, 39.8, 41.6]:
+		cge.append([x * PX, 58.5 * PX])
+	var ds_rows := func(y0: float) -> Array:
+		var pts: Array = []
+		for r in range(2):
+			for x in [37.2, 38.6, 40.0, 41.4, 42.8]:
+				pts.append({"x": x * PX, "y": (y0 + r * 1.4) * PX})
+		return pts
+	out.append({"name": "arae_shrike_ingress_refused", "fixture": "ork11e_orks_active",
+		"prep": {"detachments": {"2": "Honoured Companions"}, "place": {"U_CUSTODIAN_GUARD_E": cge},
+			"enhancements": {"U_CUSTODIAN_GUARD_E": ["Arae-Shrike"]}, "reserves": {"U_KOMMANDOS_A": "deep_strike"}},
+		"script": [{"action": {"type": "PLACE_REINFORCEMENT", "unit_id": "U_KOMMANDOS_A", "player": 1, "model_positions": ds_rows.call(47.0)}},
+			{"action": {"type": "PLACE_REINFORCEMENT", "unit_id": "U_KOMMANDOS_A", "player": 1, "model_positions": ds_rows.call(42.0)}}]})
+	out.append({"name": "deep_strike_arrival_no_arae_shrike", "fixture": "ork11e_orks_active",
+		"prep": {"detachments": {"2": "Honoured Companions"}, "place": {"U_CUSTODIAN_GUARD_E": cge}, "reserves": {"U_KOMMANDOS_A": "deep_strike"}},
+		"script": [{"action": {"type": "PLACE_REINFORCEMENT", "unit_id": "U_KOMMANDOS_A", "player": 1, "model_positions": ds_rows.call(47.0)}}]})
 	# Huntress' Eye (Null Maiden Vigil enhancement, start of the Movement phase).
 	out.append({"name": "huntress_eye_used", "fixture": "cus11e_c3_custodes_active",
 		"prep": {"detachments": {"1": "Null Maiden Vigil"}, "cp": {"1": 0, "2": 0}, "enhancements": {"U_WITCHSEEKERS_D": ["Huntress' Eye"]}},
@@ -290,6 +360,22 @@ func _apply_prep(prep: Dictionary) -> void:
 		var models: Array = GS.state.units[uid].get("models", [])
 		for i in range(mini(pts.size(), models.size())):
 			models[i]["position"] = {"x": float(pts[i][0]), "y": float(pts[i][1])}
+	# Into reserves (status IN_RESERVES, reserve_type, positions cleared), as tests/helpers/cus11e_c5_scen.gd to_reserves.
+	var res: Dictionary = prep.get("reserves", {})
+	for uid in res:
+		var ru: Dictionary = GS.state.units[uid]
+		ru["status"] = GameStateData.UnitStatus.IN_RESERVES
+		ru["reserve_type"] = str(res[uid])
+		for m in ru.get("models", []):
+			m["position"] = null
+	# Per-model field writes: {uid: [[index, {field: value}], ...]} (positions as {x, y} px).
+	var mset: Dictionary = prep.get("models", {})
+	for uid in mset:
+		var ms: Array = GS.state.units[uid].get("models", [])
+		for e in mset[uid]:
+			var fields: Dictionary = e[1]
+			for k in fields:
+				ms[int(e[0])][k] = fields[k].duplicate(true) if fields[k] is Dictionary else fields[k]
 	# Embarked before the phase (raw data, as TransportManager.embark_unit leaves it; no attached characters).
 	var emb: Dictionary = prep.get("embark", {})
 	for uid in emb:

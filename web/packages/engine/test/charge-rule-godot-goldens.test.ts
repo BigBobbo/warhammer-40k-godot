@@ -5,7 +5,8 @@
 // its cases are the rules Y6's goldens do not cover: IMPENDING KRUNCH, Blitz Brigade's
 // UNSTOPPABLE MOMENTUM charge re-roll, KRUSHIN' IMPETUS, MOBBED, STOMPING JUGGERNAUT and
 // SALLY FORTH, each used / declined (or refused without its choice); the charge re-rolls of
-// Dread Host (Instruments of the Emperor's Wrath) and Competitive Streak; Auric Eagle's +1 (A/B).
+// Dread Host (Instruments of the Emperor's Wrath) and Competitive Streak; Auric Eagle's +1 (A/B);
+// Trophy Hunters' +1; Might of the Moritoi's UNSTOPPABLE MOMENTUM at the charge declaration.
 // Left out of both digests (as Y6's): pending_charges[*].declared_at and
 // heroic_intervention_pending_charge.declared_at, failed_charge_attempts' timestamp / texts.
 import { test } from 'node:test';
@@ -230,7 +231,7 @@ const byName = (name: string): Obj => CASES.find((c) => c.name === name)!;
 test('the Godot charge rule goldens are present and from a clean tree', () => {
   assert.equal(GOLDENS.header?.format, 'w40k-charge-rule-goldens');
   assert.ok(!String(GOLDENS.header?.git_commit ?? '').endsWith('-dirty'), String(GOLDENS.header?.git_commit));
-  assert.ok(CASES.length >= 16, `${CASES.length} cases`);
+  assert.ok(CASES.length >= 19, `${CASES.length} cases`);
 });
 
 // ── coverage: each case must still exercise what it exists for ──────────
@@ -265,6 +266,9 @@ const EXPECT: { [name: string]: (st: Obj[]) => boolean } = {
   auric_eagle_charge_bonus: (st) => dice(st, 'charge_roll', 'U_ALLARUS_CUSTODIANS_A').some((d) => d.charge_bonus === 1),
   auric_eagle_absent: (st) => dice(st, 'charge_roll', 'U_ALLARUS_CUSTODIANS_A').some((d) => d.charge_bonus === 0),
   competitive_streak_reroll_used: (st) => typeOk(st, 'USE_ABILITY_REROLL', true, (a) => a.actor_unit_id === 'U_WARBOSS_IN_MEGA_ARMOUR_A') && charged(st, 'U_WARBOSS_IN_MEGA_ARMOUR_A'),
+  trophy_hunters_charge_bonus: (st) => dice(st, 'charge_roll', 'U_BREAKA_BOYZ_A').some((d) => d.charge_bonus === 1) && charged(st, 'U_BREAKA_BOYZ_A'),
+  moritoi_unstoppable_momentum_charge_used: (st) => usedOk(st, 'unstoppable_momentum') && charged(st, 'U_TELEMON_A') && flagEver(st, 'U_TELEMON_A', 'cus11e_unstoppable_momentum'),
+  moritoi_unstoppable_momentum_charge_declined: (st) => declinedIn(st, 'unit_declares_charge') && charged(st, 'U_TELEMON_A') && !flagEver(st, 'U_TELEMON_A', 'cus11e_unstoppable_momentum'),
   sally_forth_declined: (st) => declinedIn(st, 'cus11e_phase_start') && typeOk(st, 'DECLARE_CHARGE', false, (a) => a.actor_unit_id === 'U_WITCHSEEKERS_D'),
 };
 

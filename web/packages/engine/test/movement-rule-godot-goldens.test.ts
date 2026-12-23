@@ -104,6 +104,16 @@ function applyPrep(g: Game, prep: Obj): void {
     const models: Obj[] = s.units[uid].models ?? [];
     for (let i = 0; i < Math.min(pts.length, models.length); i++) models[i].position = { x: Number(pts[i][0]), y: Number(pts[i][1]) };
   }
+  for (const [uid, rtype] of Object.entries<string>(prep.reserves ?? {})) {
+    const u = s.units[uid];
+    u.status = UnitStatus.IN_RESERVES;
+    u.reserve_type = rtype;
+    for (const m of u.models ?? []) m.position = null;
+  }
+  for (const [uid, list] of Object.entries<[number, Obj][]>(prep.models ?? {})) {
+    const ms: Obj[] = s.units[uid].models ?? [];
+    for (const [i, fields] of list) for (const [k, v] of Object.entries(fields)) ms[i][k] = v !== null && typeof v === 'object' ? structuredClone(v) : v;
+  }
   for (const [uid, tid] of Object.entries<string>(prep.embark ?? {})) {
     const u = s.units[uid];
     u.embarked_in = tid;
@@ -212,7 +222,7 @@ const CASES = GOLDENS.cases as Obj[];
 
 test('the Godot movement rule goldens are present', () => {
   assert.equal(GOLDENS.header?.format, 'w40k-movement-rule-goldens');
-  assert.ok(CASES.length >= 33, `${CASES.length} cases`);
+  assert.ok(CASES.length >= 45, `${CASES.length} cases`);
 });
 
 // ── coverage: each case must still exercise what it exists for ──────────
@@ -259,6 +269,18 @@ const EXPECT: { [name: string]: (st: Obj[]) => boolean } = {
   teleport_shunter_used: (st) => usedOk(st, 'teleport_shunter') && actRefused(st, 'END_MOVEMENT') && actOk(st, 'PLACE_REINFORCEMENT'),
   huntress_eye_used: (st) => refusedUse(st, 'huntress_eye') && usedOk(st, 'huntress_eye'),
   waaagh_free_advance_reroll_used: (st) => actOk(st, 'USE_COMMAND_REROLL') && st.some((s) => (s.digest.dice as Obj[]).some((d) => String(d.result ?? '').includes('(free)'))) && st.every((s) => s.digest.cp['1'] === st[0].digest.cp['1']),
+  golden_light_used: (st) => actOk(st, 'CUS11E_SELECT_INGRESS_UNIT') && usedOk(st, 'golden_light') && actOk(st, 'PLACE_REINFORCEMENT') && flagEver(st, 'U_ALLARUS_CUSTODIANS_A', 'cus11e_golden_light'),
+  golden_light_declined: (st) => declined(st, 'unit_selected_to_ingress') && actOk(st, 'PLACE_REINFORCEMENT') && !flagEver(st, 'U_ALLARUS_CUSTODIANS_A', 'cus11e_golden_light'),
+  calistus_used: (st) => usedOk(st, 'katah_calistus') && stageOk(st, 'U_WITCHSEEKERS_C'),
+  calistus_declined: (st) => declined(st, 'unit_selected_to_move') && !usedOk(st, 'katah_calistus') && stageOk(st, 'U_WITCHSEEKERS_C'),
+  get_back_in_da_race_used: (st) => refusedUse(st, 'get_back_in_da_race') && usedOk(st, 'get_back_in_da_race') && stageOk(st, 'U_DEFFKILLA_WARTRIKE_A'),
+  keep_huntin_used: (st) => refusedUse(st, 'keep_huntin') && usedOk(st, 'keep_huntin') && stageOk(st, 'U_BEASTBOSS_A'),
+  dread_power_used: (st) => actOk(st, 'USE_STRATAGEM') && actRefused(st, 'USE_STRATAGEM'),
+  delicious_eating_squigs_used: (st) => actOk(st, 'USE_STRATAGEM') && st.some((s) => s.digest.units.U_KOMMANDOS_A.models[0].alive === true),
+  whirligig_evasion_used: (st) => usedOk(st, 'whirligig_evasion') && stageOk(st, 'U_DEFFKOPTAS_A'),
+  whirligig_evasion_declined: (st) => declined(st, 'enemy_ended_move') && !stageOk(st, 'U_DEFFKOPTAS_A'),
+  arae_shrike_ingress_refused: (st) => st.some((s) => s.action.type === 'PLACE_REINFORCEMENT' && !s.success && String(s.error ?? s.errors).includes('Arae-Shrike')),
+  deep_strike_arrival_no_arae_shrike: (st) => actOk(st, 'PLACE_REINFORCEMENT'),
   waaagh_free_advance_reroll_declined: (st) => actOk(st, 'DECLINE_COMMAND_REROLL') && !actOk(st, 'USE_COMMAND_REROLL') && stageOk(st, 'U_KOMMANDOS_A'),
 };
 

@@ -18,6 +18,8 @@ extends SceneTree
 #   - Instruments of the Emperor's Wrath (Dread Host free charge re-roll), used / declined
 #   - Auric Eagle (Solar Watch enhancement, +1 charge roll), with / without (same seed)
 #   - Competitive Streak (Kult of Speed enhancement, free charge re-roll), used
+#   - Trophy Hunters (Breaka Boyz, +1 charge roll)
+#   - UNSTOPPABLE MOMENTUM (Might of the Moritoi, unit_declares_charge), used / declined
 #
 # Recorded per action: the action ChargePhase.execute_action ran (concrete), its
 # success / error and a digest (units' models / flags, CP, the pending window,
@@ -149,6 +151,17 @@ func _cases() -> Array:
 	out.append({"name": "competitive_streak_reroll_used", "fixture": "ork11e_ab_charge",
 		"prep": {"detachments": {"1": "Kult of Speed"}, "enhancements": {"U_WARBOSS_IN_MEGA_ARMOUR_A": ["Competitive Streak"]}},
 		"declares": [{"unit": "U_WARBOSS_IN_MEGA_ARMOUR_A", "targets": ["U_CUSTODIAN_GUARD_B"], "rng_seed": 11}], "ability_reroll": true})
+	# Trophy Hunters (Breaka Boyz, passive): +1 to the charge roll; the Prosecutors ~8" away.
+	out.append({"name": "trophy_hunters_charge_bonus", "fixture": "ork11e_orks_active", "prep": {"cp": {"2": 0}},
+		"declares": [{"unit": "U_BREAKA_BOYZ_A", "targets": ["U_PROSECUTORS_A"], "rng_seed": 11}]})
+	# UNSTOPPABLE MOMENTUM (Might of the Moritoi, unit_declares_charge, a DREADNOUGHT gains MOBILE): the Telemon charges the Nobz.
+	var um_prep := {"detachments": {"1": "Might of the Moritoi"}, "unready": true, "cp": {"2": 0},
+		"move_to": {"U_TELEMON_A": [38.0, 24.0]}}
+	out.append({"name": "moritoi_unstoppable_momentum_charge_used", "fixture": "cus11e_c5_active", "prep": um_prep,
+		"declares": [{"unit": "U_TELEMON_A", "targets": ["U_NOBZ_A"], "rng_seed": 61}],
+		"use": {"unit_declares_charge": {"offer": "faction_ac_might_of_the_moritoi_unstoppable_momentum", "target": "U_TELEMON_A"}}})
+	out.append({"name": "moritoi_unstoppable_momentum_charge_declined", "fixture": "cus11e_c5_active", "prep": um_prep,
+		"declares": [{"unit": "U_TELEMON_A", "targets": ["U_NOBZ_A"], "rng_seed": 61}]})
 	if _only != "":
 		var keep: Array = []
 		for c in out:
