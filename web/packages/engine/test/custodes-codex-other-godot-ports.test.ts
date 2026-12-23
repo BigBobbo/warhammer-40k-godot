@@ -180,7 +180,9 @@ test('fixture tests/saves/cus11e_vbd_pretrigger (Godot-built by tests/helpers/ge
   assert.equal(objectiveSecuredBy(s, 'obj_home_2'), 2, 'obj_home_2 secured by P2');
   // CustodesCodexOther._vbd_apply :446 _log(player, …): log_info("[CustodesCodexOther] " + msg) + GameEventLog.add_player_entry(player, msg).
   const text = `VICTORY BEFORE DEATH: ${VBD_UNIT_NAME} secures ${VBD_OBJECTIVE_LABEL}`;
-  assert.deepEqual(use.events.filter((e) => e.type === 'game_log'), [{ type: 'game_log', player: 2, text }], 'the Game Log entry of the USE, for P2');
+  // StratagemManager.use_stratagem's own add_player_entry (StratagemManager.gd:1449, "Used X (N CP) on Y"; ported by Z1)
+  // comes first, then the codex module's _log line.
+  assert.deepEqual(use.events.filter((e) => e.type === 'game_log'), [{ type: 'game_log', player: 2, text: `Used VICTORY BEFORE DEATH (1 CP) on ${VBD_UNIT_NAME}` }, { type: 'game_log', player: 2, text }], 'the Game Log entries of the USE, for P2');
   assert.ok(lines.includes('[CustodesCodexOther] ' + text), 'the module log line is unchanged');
   assert.ok(!lines.some((l) => l.startsWith('[GameEventLog')), 'one logger line per _log (no second GameEventLog line)');
 });
@@ -209,5 +211,6 @@ test('fixture tests/saves/cus11e_fury_pretrigger (Godot-built by tests/helpers/g
   const use = dispatch(ctx, st, { type: 'USE_WINDOW_STRATAGEM', player: 1, window_id: 'unit_declares_charge', stratagem_id: FURY, target_unit_id: 'U_ALLARUS_CUSTODIANS_A', context: {} } as Action);
   assert.ok(use.success && Number(s.players['1'].cp) === cp0 - 1, `USE -1 CP (${use.error ?? ''})`);
   assert.equal(Number(s.units.U_ALLARUS_CUSTODIANS_A.flags.cus11e_fury_of_the_emperor), 2, 'the +2 charge flag');
-  assert.deepEqual(use.events.filter((e) => e.type === 'game_log').map((e) => (e as Dict).player), [1], 'one Game Log entry, for P1');
+  // StratagemManager.use_stratagem's "Used X (N CP) on Y" (StratagemManager.gd:1449) and the codex line: both P1's.
+  assert.deepEqual(use.events.filter((e) => e.type === 'game_log').map((e) => (e as Dict).player), [1, 1], 'the Game Log entries, for P1');
 });
