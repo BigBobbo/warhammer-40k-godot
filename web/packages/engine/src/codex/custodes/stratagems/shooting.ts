@@ -34,6 +34,7 @@ import {
   isOnBattlefield,
   logError,
   logInfo,
+  logPlayerEntry,
   nearestEnemyInches,
   setFlagDiffs,
   targetEntry,
@@ -99,6 +100,11 @@ function log(env: HookEnv, msg: string): void {
   logInfo(env, '[CustodesCodexShooting] ' + msg);
 }
 
+/** CustodesCodexShooting._log(player, msg): the module's log_info line + the player's Game Log entry. */
+function logPlayer(env: HookEnv, player: number, msg: string): void {
+  logPlayerEntry(env, player, '[CustodesCodexShooting] ' + msg, msg);
+}
+
 // ===========================================================================
 // Handler API
 // ===========================================================================
@@ -144,26 +150,26 @@ export function apply(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict
       }
       const d = setFlagDiffs(attachedGroupIds(s, enemy), FLAG_PROSECUTED, player);
       d.push(...setFlagDiffs(group, FLAG_PSY_CHAFF_TARGET, enemy));
-      log(env, `PSY-CHAFF VOLLEY: ${groupLabel(s, enemy)} is prosecuted until the end of the turn — attacks that target it have +1 AP`);
+      logPlayer(env, player, `PSY-CHAFF VOLLEY: ${groupLabel(s, enemy)} is prosecuted until the end of the turn — attacks that target it have +1 AP`);
       return d;
     }
     case 'purgation-sweep-null-maiden-vigil': {
       let v = gstr(ctx.variant_id ?? PS_PLUS_ONE);
       if (v !== PS_PLUS_TWO) v = PS_PLUS_ONE;
-      log(env, `PURGATION SWEEP: ${label}'s [TORRENT] attacks have ${v === PS_PLUS_ONE ? '+1 A' : '+2 A against a PSYKER / battle-shocked target'}`);
+      logPlayer(env, player, `PURGATION SWEEP: ${label}'s [TORRENT] attacks have ${v === PS_PLUS_ONE ? '+1 A' : '+2 A against a PSYKER / battle-shocked target'}`);
       return setFlagDiffs(group, FLAG_PURGATION, v);
     }
     case 'prime-target-guardians-of-the-throne':
-      log(env, `PRIME TARGET: ${label}'s ranged attacks can re-roll one hit roll, one wound roll and one damage roll`);
+      logPlayer(env, player, `PRIME TARGET: ${label}'s ranged attacks can re-roll one hit roll, one wound roll and one damage roll`);
       return group.map((gid) => ({ op: 'set', path: `units.${gid}.flags.${FLAG_PRIME_TARGET}`, value: { hit: true, wound: true, damage: true } }) as Change);
     case 'tip-of-the-talon-aquilan-shield':
-      log(env, `TIP OF THE TALON: ${label}'s ranged attacks that target an enemy unit within 9" have +1 S`);
+      logPlayer(env, player, `TIP OF THE TALON: ${label}'s ranged attacks that target an enemy unit within 9" have +1 S`);
       return setFlagDiffs(group, FLAG_TIP_OF_THE_TALON, true);
     case 'advanced-stabilisers-grav-assault-force':
-      log(env, `ADVANCED STABILISERS: ${label}'s ranged attacks have [ASSAULT]`);
+      logPlayer(env, player, `ADVANCED STABILISERS: ${label}'s ranged attacks have [ASSAULT]`);
       return setFlagDiffs(group, FLAG_ADVANCED_STABILISERS, true);
     case 'inevitable-annihilation-grav-assault-force':
-      log(env, `INEVITABLE ANNIHILATION: ${label} ignores modifiers to its BS and hit rolls`);
+      logPlayer(env, player, `INEVITABLE ANNIHILATION: ${label} ignores modifiers to its BS and hit rolls`);
       return setFlagDiffs(group, FLAG_INEVITABLE, true);
     case 'vigil-unending-lions-of-the-emperor': {
       const attackers = attachedGroupIds(s, gstr(ctx.attacker_unit_id ?? ''));
@@ -173,13 +179,13 @@ export function apply(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict
         vd.push({ op: 'set', path: `units.${gid}.flags.${FLAG_MINUS_DAMAGE}`, value: prev + 1 } as Change);
         vd.push({ op: 'set', path: `units.${gid}.flags.${FLAG_VIGIL}`, value: { attackers: [...attackers], prev } } as Change);
       }
-      log(env, `VIGIL UNENDING: attacks that target ${label} have -1 D until ${unitName(s, gstr(ctx.attacker_unit_id ?? ''))} has attacked`);
+      logPlayer(env, player, `VIGIL UNENDING: attacks that target ${label} have -1 D until ${unitName(s, gstr(ctx.attacker_unit_id ?? ''))} has attacked`);
       return vd;
     }
     case 'in-auramite-clad-guardians-of-the-throne':
     case 'in-auramite-clad-emperors-chosen': {
       const atk = attachedGroupIds(s, gstr(ctx.attacker_unit_id ?? ''));
-      log(env, `IN AURAMITE CLAD: attacks that target ${label} have -1 AP until ${unitName(s, gstr(ctx.attacker_unit_id ?? ''))} has attacked`);
+      logPlayer(env, player, `IN AURAMITE CLAD: attacks that target ${label} have -1 AP until ${unitName(s, gstr(ctx.attacker_unit_id ?? ''))} has attacked`);
       return group.map((gid) => ({ op: 'set', path: `units.${gid}.flags.${FLAG_AURAMITE}`, value: { attackers: [...atk] } }) as Change);
     }
   }

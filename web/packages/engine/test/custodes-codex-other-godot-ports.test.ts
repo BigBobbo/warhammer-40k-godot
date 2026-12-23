@@ -33,6 +33,9 @@ import { loadoutCtx } from './support/targeting-deps.ts';
 type Dict = { [k: string]: any };
 const PX = 40.0;
 const VBD = 'faction_ac_grav_assault_force_victory_before_death';
+// Godot on cus11e_vbd_pretrigger: Common.unit_name('U_CALADIUS_A') / Common.objective_label('obj_home_2').
+const VBD_UNIT_NAME = 'Caladius Grav-Tank';
+const VBD_OBJECTIVE_LABEL = 'HOME 2 [P2] at 22", 56"';
 
 const pendingId = (s: State): string => (hasPendingStratagemWindow(s) ? String(getPendingStratagemWindow(s).window_id ?? '') : '');
 
@@ -140,7 +143,9 @@ test('VICTORY BEFORE DEATH (test_custodes_codex_other.gd _section_vbd, :508-560)
 });
 
 test('fixture tests/saves/cus11e_vbd_pretrigger (Godot-built by tests/helpers/gen_cus11e_vbd_fixture.gd): entered at SHOOTING like the board demo (?save=…&phase=8), the Gretchin destroy the Caladius and VICTORY BEFORE DEATH secures obj_home_2', () => {
-  const ctx = createContext({ registry: engineRegistry(), data: nodeEngineData(), codex: registerCodexModules(), hooks: missionCoreHooks(), seeds: new SeedSource({ testModeSeed: 7 }), seats: { isAi: () => false, networked: false }, settings: { offersSuppressed: false, disableVehicleCollision: false, autoAllocateWounds: true } });
+  const lines: string[] = [];
+  const logLine = (m: string | (() => string)): void => void lines.push(typeof m === 'function' ? m() : m);
+  const ctx = createContext({ registry: engineRegistry(), data: nodeEngineData(), codex: registerCodexModules(), hooks: missionCoreHooks(), seeds: new SeedSource({ testModeSeed: 7 }), seats: { isAi: () => false, networked: false }, logger: { debug: () => {}, info: logLine, warn: logLine, error: logLine }, settings: { offersSuppressed: false, disableVehicleCollision: false, autoAllocateWounds: true } });
   ctx.stratagemRules = liveStratagemRules(ctx);
   const r = loadSave(readFileSync(new URL('tests/saves/cus11e_vbd_pretrigger.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Dict;
   assert.ok(r.ok, r.error);
@@ -173,4 +178,9 @@ test('fixture tests/saves/cus11e_vbd_pretrigger (Godot-built by tests/helpers/ge
   const use = dispatch(ctx, st, { type: 'USE_WINDOW_STRATAGEM', player: 2, window_id: 'unit_destroyed', stratagem_id: VBD, target_unit_id: 'U_CALADIUS_A', context: { secondary_id: 'obj_home_2' } } as Action);
   assert.ok(use.success && Number(s.players['2'].cp) === cp0 - 1, `USE -1 CP (${use.error ?? ''})`);
   assert.equal(objectiveSecuredBy(s, 'obj_home_2'), 2, 'obj_home_2 secured by P2');
+  // CustodesCodexOther._vbd_apply :446 _log(player, …): log_info("[CustodesCodexOther] " + msg) + GameEventLog.add_player_entry(player, msg).
+  const text = `VICTORY BEFORE DEATH: ${VBD_UNIT_NAME} secures ${VBD_OBJECTIVE_LABEL}`;
+  assert.deepEqual(use.events.filter((e) => e.type === 'game_log'), [{ type: 'game_log', player: 2, text }], 'the Game Log entry of the USE, for P2');
+  assert.ok(lines.includes('[CustodesCodexOther] ' + text), 'the module log line is unchanged');
+  assert.ok(!lines.some((l) => l.startsWith('[GameEventLog')), 'one logger line per _log (no second GameEventLog line)');
 });
