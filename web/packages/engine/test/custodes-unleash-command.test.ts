@@ -72,9 +72,9 @@ for (const id of BUNDLES) {
       delete action._replay_diffs;
       const offered = commandAvailableActions(ctx, s).filter((a) => a.type === 'USE_UNLEASH_THE_LIONS').map((a) => a.unit_id);
       assert.ok(offered.includes(action.unit_id), `#${u.index}: offered (${offered})`);
-      const v = validateCommand(ctx, s, action);
+      const v = validateCommand(ctx, s, action as never);
       assert.ok(v.valid, `#${u.index}: valid ${JSON.stringify(v)}`);
-      const r = processCommand(ctx, s, action, tx);
+      const r = processCommand(ctx, s, action as never, tx);
       assert.ok(r.success, `#${u.index}: ${JSON.stringify(r)}`);
       applyStateChanges(s, (r.changes ?? []) as unknown[]);
       delete s.phase_state;
