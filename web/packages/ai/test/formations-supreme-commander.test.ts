@@ -57,3 +57,22 @@ test('another character already Warlord: the AI still designates the Supreme Com
   state.units[sc].meta.is_warlord = true;
   assert.deepEqual(chooseWarlord(c, state, actions.filter((a) => a.unit_id !== sc), player), {});
 });
+
+// Z4's vs-AI game: 40k/armies/orks.json as listed (Ghazghkull Thraka's datasheet prints "SUPREME
+// COMMANDER"; the list presets U_WARBOSS_B as Warlord). Godot's AI loops here: FormationsPhase finds
+// the Supreme Commander (case-insensitive) and refuses CONFIRM_FORMATIONS, while _choose_warlord
+// (AIDecisionMaker.gd:4313-4317) returns {} because a warlord is already set — AI4-SUPREME.
+test('the Orks list with Ghazghkull (orks.json, Warboss preset as Warlord): the AI designates Ghazghkull', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const army = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../40k/armies/orks.json', import.meta.url)), 'utf8')) as Dict;
+  const { c, state } = setup();
+  for (const id of Object.keys(state.units)) if (state.units[id].owner === 2) delete state.units[id];
+  for (const [id, u] of Object.entries(army.units as Dict)) state.units[id] = { ...cloneValue(u), owner: 2 };
+  assert.equal(state.units.U_WARBOSS_B.meta.is_warlord, true, 'the list presets the Warboss');
+  assert.equal(findSupremeCommanderUnit(state as never, 2), 'U_GHAZGHKULL_THRAKA_A');
+  const characters = Object.keys(state.units).filter((id) => state.units[id].owner === 2 && (state.units[id].meta?.keywords ?? []).includes('CHARACTER'));
+  const actions = characters.map((id) => ({ type: 'DESIGNATE_WARLORD', unit_id: id, player: 2 }));
+  assert.ok(actions.some((a) => a.unit_id === 'U_GHAZGHKULL_THRAKA_A'));
+  assert.equal(chooseWarlord(c, state, actions, 2).unit_id, 'U_GHAZGHKULL_THRAKA_A');
+});
