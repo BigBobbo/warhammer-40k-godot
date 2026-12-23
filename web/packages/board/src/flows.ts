@@ -679,6 +679,7 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
 /**
  * The action Godot's ShootingController sends by itself for the local human seat (null: none now).
  * Board behaviour, not a rule: the phase accepts these from any client, Godot's controller makes them.
+ *  - ShootingPhase._auto_continue_next_weapon (a Fast Roll All between weapons) -> CONTINUE_SEQUENCE.
  *  - _activate_resolution_dock / _dock_auto_start_single_weapon: confirmed targets awaiting a weapon
  *    order with ONE weapon type -> RESOLVE_WEAPON_SEQUENCE {weapon_order: the assignments, fast_roll: false}.
  *  - _refresh_unit_list's auto-select (phase entry, and after each action): no active shooter, no
@@ -695,6 +696,15 @@ export function shootingAutoAction(ctx: EngineContext, state: Dict, isHuman: (pl
   const player = sp.currentPlayer();
   if (!isHuman(player)) return null;
   const rs = (sp.L.resolution_state ?? {}) as Dict;
+  // ShootingPhase._auto_continue_next_weapon (ShootingPhase.gd:7801-7811, call_deferred after a Fast Roll All weapon's
+  // saves): sequential_staged with auto_continue, between weapons (the engine returns it as result.continuation,
+  // which a networked / hot-seat client never sees) -> CONTINUE_SEQUENCE.
+  if (String(rs.mode ?? '') === 'sequential_staged' && rs.auto_continue === true) {
+    const idx = Number(rs.current_index ?? 0);
+    const order = (Array.isArray(rs.weapon_order) ? rs.weapon_order : []) as Dict[];
+    const between = idx < order.length && (sp.L.pending_save_data ?? []).length === 0 && String(rs.stage ?? '') === '' && !hasPendingStratagemWindow(st as never) && getPendingStratagemWindowDecider(st as never) === 0;
+    if (between && sp.validate({ type: 'CONTINUE_SEQUENCE' } as never).valid !== false) return { type: 'CONTINUE_SEQUENCE' };
+  }
   if (String(rs.phase ?? '') === 'awaiting_weapon_order') {
     const order = (Array.isArray(rs.assignments) ? rs.assignments : []) as Dict[];
     const kinds = new Set(order.map((a) => String(a.weapon_id ?? '')));

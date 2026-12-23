@@ -361,7 +361,7 @@ test('multitarget: 11e subset charge drops the far target and reports it', () =>
   assert.equal(roll.charge_failed, false, '11e subset charge succeeds');
   const kept = pendingOf(state).targets as string[];
   assert.ok(!kept.includes('U_FAR') && kept.includes('U_NEAR'), JSON.stringify(kept));
-  const lines = (roll.events as Dict[]).filter((e) => e.type === 'phase_signal' && e.name === 'game_event_log').map((e) => String(e.data.text));
+  const lines = (roll.events as Dict[]).filter((e) => e.type === 'game_log').map((e) => String(e.text));
   assert.ok(lines.some((t) => t.includes('reaches') && t.includes('U_FAR') && t.includes('beyond')), JSON.stringify(lines));
 });
 // Not ported: _test_10e_overdeclare_fails, _test_10e_reaches_all_succeeds (10e).
