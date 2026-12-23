@@ -32,7 +32,9 @@ const SOURCE = arg('source', 'calc-live-orks-vs-custodes');
 // ('' = the full game), null = leave the default.
 const HARG = arg('horizon', 'default');
 const HORIZON: string | null = HARG === 'default' ? null : HARG === 'full' ? '' : String(Number(HARG));
-const TAG = HORIZON === null ? '' : HORIZON === '' ? '-full' : `-r${HORIZON}`;
+// --nowarm: the page skips the pool warm-up (cold first shards inside the measured run).
+const WARM = !process.argv.includes('--nowarm');
+const TAG = `${HORIZON === null ? '' : HORIZON === '' ? '-full' : `-r${HORIZON}`}${WARM ? '' : '-nowarm'}`;
 mkdirSync(out, { recursive: true });
 
 const { build, preview } = (await import('vite')) as unknown as {
@@ -145,7 +147,7 @@ async function endPhase(pg: Page): Promise<void> {
 }
 
 async function setup(pg: Page): Promise<void> {
-  await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}`);
+  await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}${WARM ? '' : '&nowarm'}`);
   await pg.waitForSelector('#whatif-options', { timeout: 60000 });
   await pg.locator('#whatif-source').selectOption(SOURCE);
   await pg.locator('#whatif-add').click();
@@ -180,6 +182,13 @@ try {
   check(((await page.locator('#whatif-demo-note').textContent()) ?? '').includes("AI4"), 'the page runs the AI policy (AI4 driver) in the workers');
   await page.locator('#whatif-n').fill(String(N));
   await page.locator('#whatif-n').press('Tab');
+  if (WARM) {
+    // The pool warms itself while the page is idle (one discarded round-1 play-out per worker): wait
+    // for it as a user reading the page would, so the measured run starts on warm workers.
+    await page.waitForSelector('#app[data-warm-ms]', { timeout: 120000 });
+    const warmMs = Number(await page.locator('#app').getAttribute('data-warm-ms'));
+    check(warmMs > 0, `pool warmed before Run: ${WORKERS} workers, one play-out each, ${(warmMs / 1000).toFixed(1)} s (outside the measured run)`);
+  } else check((await page.locator('#app[data-warm-ms]').count()) === 0, 'no warm-up (--nowarm)');
   await page.locator('#whatif-run').click();
   await page.waitForSelector('#whatif-progress', { timeout: 20000 });
   await page.waitForSelector('#whatif-time', { timeout: 30 * 60 * 1000 });

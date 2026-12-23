@@ -6,7 +6,8 @@
 // Dice blocks are the dispatch result's `dice` (ProcessResult.dice), shown as
 // recorded: context, rolls, threshold / successes / total.
 
-import type { Action } from '@w40k/engine/core';
+import type { Action, EngineContext } from '@w40k/engine/core';
+import { getStratagem, useLogText } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, LogEntry, Panel, State, UiEvents, UiModel } from './model.ts';
@@ -25,12 +26,43 @@ export function describeAction(state: State, a: Action): string {
   return `${t}${who}${at}`;
 }
 
-/** A LogEntry from a dispatch result (src/core/pipeline.ts DispatchResult) and the state it ran on. */
-export function logEntryFromDispatch(seq: number, state: State, result: { success: boolean; phase: number; action?: Action; result?: Dict }, fallback?: Action): LogEntry | null {
+/**
+ * StratagemManager.use_stratagem's GameEventLog line ("Used <name> (<n> CP) on <unit> — <variant>", the engine's
+ * useLogText) for the dispatch's stratagem_used event: the CP spent from `before` (else the card's cost).
+ */
+function stratagemUseText(ctx: EngineContext, state: State, ev: Dict, a: Action, before?: State): string {
+  const sid = String(ev.stratagemId ?? '');
+  if (sid === '') return '';
+  const strat = getStratagem(ctx, (before ?? state) as never, sid) as Dict;
+  if (!isDict(strat) || Object.keys(strat).length === 0) return '';
+  const p = Number(ev.player ?? a.player ?? 0);
+  const spent = before !== undefined ? Number(before.players?.[String(p)]?.cp ?? 0) - Number(state.players?.[String(p)]?.cp ?? 0) : NaN;
+  const cost = Number.isFinite(spent) && spent >= 0 ? spent : Number(strat.cp_cost ?? 0);
+  const tid = String(ev.targetUnitId ?? '');
+  const context = (isDict(a.context) ? a.context : {}) as Dict;
+  try {
+    return useLogText(ctx, (before ?? state) as never, strat as never, cost, false, tid !== '' ? unitLabel(state, tid) : '', context as never);
+  } catch {
+    return `Used ${String(strat.name ?? sid)} (${cost} CP)${tid !== '' ? ` on ${unitLabel(state, tid)}` : ''}`;
+  }
+}
+
+/**
+ * A LogEntry from a dispatch result (src/core/pipeline.ts DispatchResult) and the state it ran on. With
+ * `opts.ctx`, a stratagem use (its stratagem_used event) reads as Godot's Game Log line, naming the card;
+ * `opts.before` (the state before the dispatch) gives the CP actually spent. The step's game_log events (free
+ * abilities, codex rules: Godot's GameEventLog player entries) follow it.
+ */
+export function logEntryFromDispatch(seq: number, state: State, result: { success: boolean; phase: number; action?: Action; result?: Dict; events?: readonly unknown[] }, fallback?: Action, opts: { ctx?: EngineContext; before?: State } = {}): LogEntry | null {
   if (!result.success) return null;
   const a: Action = (result.action ?? fallback ?? { type: '?' }) as Action;
   const r: Dict = isDict(result.result) ? result.result : {};
-  const text = String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
+  const used = opts.ctx !== undefined ? ((result.events ?? []) as Dict[]).filter((e) => isDict(e) && e.type === 'stratagem_used') : [];
+  const usedText = used.map((e) => stratagemUseText(opts.ctx!, state, e, a, opts.before)).filter((t) => t !== '').join(' · ');
+  // The step's own Game Log lines (GameEventLog.add_player_entry in Godot; the engine's game_log events): a free
+  // ability's use ("Vengeful Surge (once per battle): … makes a surge move …"), a codex rule's outcome, …
+  const lines = gameLogLines(result.events);
+  const text = [usedText, ...lines].filter((t) => t !== '').join(' · ') || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
   const dice = Array.isArray(r.dice) ? (r.dice as Dict[]) : undefined;
   return {
     seq,
@@ -42,6 +74,13 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
     actorUnitId: String(a.actor_unit_id ?? a.unit_id ?? '') || undefined,
     dice: dice && dice.length > 0 ? dice : undefined,
   };
+}
+
+/** The Game Log lines a dispatch emitted (core gameLog: {type: 'game_log', player, text}), in order, without repeats. */
+export function gameLogLines(events: readonly unknown[] | undefined): string[] {
+  const out: string[] = [];
+  for (const e of events ?? []) if (isDict(e) && e.type === 'game_log' && typeof e.text === 'string' && e.text !== '' && !out.includes(e.text)) out.push(e.text);
+  return out;
 }
 
 /** A LogEntry from a recorded bundle action ({action, battle_round, phase, ...}). */
@@ -60,52 +99,194 @@ export function logEntryFromRecorded(state: State, rec: Dict, dice?: Dict[]): Lo
 }
 
 // ── game log ─────────────────────────────────────────────────────────────
+// GameLogPanel.gd: entries tagged with a category (_categorize_entry_type +
+// _refine_category_from_text), a Filter button that opens one chip per category
+// (FILTER_ORDER; Abilities off by default, DEFAULT_HIDDEN_CATEGORIES), and the
+// "Add a note to the log…" box (note_submitted -> GameEventLog.add_player_note).
 
-export interface GameLogView {
-  groups: Array<{ key: string; label: string; entries: LogEntry[] }>;
-  count: number;
-  viewer: number;
+/** GameLogPanel.FILTER_ORDER with FILTER_KEYS / FILTER_LABELS. */
+export const LOG_FILTERS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'phase', label: 'Phase' },
+  { key: 'move', label: 'Move' },
+  { key: 'shoot', label: 'Shoot' },
+  { key: 'fight', label: 'Fight' },
+  { key: 'charge', label: 'Charge' },
+  { key: 'overwatch', label: 'Overwatch' },
+  { key: 'vp', label: 'VP' },
+  { key: 'info', label: 'Info' },
+  { key: 'ability', label: 'Abilities' },
+  { key: 'note', label: 'Notes' },
+  { key: 'ai', label: 'AI' },
+];
+/** GameLogPanel.DEFAULT_HIDDEN_CATEGORIES: passive abilities re-fire every phase. */
+export const LOG_DEFAULT_HIDDEN: readonly string[] = ['ability'];
+
+/** GameLogPanel._refine_category_from_text: a player action / info line routed by its wording. */
+export function categoryFromText(text: string, base: 'move' | 'info' = 'move'): string {
+  const t = text.toLowerCase();
+  const has = (...w: string[]): boolean => w.some((x) => t.includes(x));
+  if (has('overwatch')) return 'overwatch';
+  if (has('charge', 'charged')) return 'charge';
+  if (has('shot', 'shoot', 'fires at', 'firing')) return 'shoot';
+  if (has('fought', 'fights', 'fight ', 'melee', 'pile in', 'piled in', 'consolidat')) return 'fight';
+  if (has('scored', 'score ', 'vp', 'victory point')) return 'vp';
+  if (has('stratagem', 'waaagh', 'oath', 'doctrine', 'stance', 'banner', 'warlord', 'secondar', 'mission', 'battle-shock', 'battle shock', 'command re-roll', ' cp', 'cp ', 'objective', 'ability')) return 'info';
+  if (has('moved', 'moves', ' move', 'advanc', 'fall back', 'falls back', 'fell back', 'deploy', 'embark', 'disembark', 'reserve', 'deep strike', 'ingress', 'stationary', 'scout', 'surge')) return 'move';
+  return base;
 }
 
-export function gameLogView(model: UiModel, opts: { limit?: number } = {}): GameLogView {
+/** The entry's filter category: its own tag (notes, phase headers, abilities, AI), else Godot's text routing of a player action. */
+export function logCategory(e: LogEntry): string {
+  if (e.category) return e.category;
+  if (e.type === 'NOTE') return 'note';
+  if (e.type === 'PHASE') return 'phase';
+  // The action type's words count too when the engine gave no text ("Declare Charge Wazdakka → …").
+  return categoryFromText(`${e.text} ${titleCase(e.type)}`);
+}
+
+/** GameEventLog.NOTE_MAX_LENGTH. */
+export const NOTE_MAX_LENGTH = 240;
+
+/** GameEventLog.sanitize_note: one trimmed line, capped. */
+export function sanitizeNote(text: string): string {
+  let clean = String(text).replace(/[\r\n]/g, ' ').trim();
+  if (clean.length > NOTE_MAX_LENGTH) clean = clean.slice(0, NOTE_MAX_LENGTH).trim();
+  return clean;
+}
+
+/** GameEventLog.add_player_note's entry ("P1 note: …", format_player_note), or null for an empty note. */
+export function noteEntry(seq: number, state: State, player: number, text: string): LogEntry | null {
+  const clean = sanitizeNote(text);
+  if (clean === '') return null;
+  return { seq, round: Number(state.meta?.battle_round ?? 0), phase: Number(state.meta?.phase ?? 0), player, type: 'NOTE', text: `P${player} note: ${clean}`, category: 'note' };
+}
+
+export interface GameLogView {
+  groups: Array<{ key: string; label: string; entries: Array<LogEntry & { cat: string }> }>;
+  count: number;
+  /** Entries the filters hide. */
+  hiddenCount: number;
+  viewer: number;
+  filters: Array<{ key: string; label: string; on: boolean }>;
+  filtersOpen: boolean;
+}
+
+export function gameLogView(model: UiModel, opts: { limit?: number; hidden?: ReadonlySet<string>; filtersOpen?: boolean } = {}): GameLogView {
+  const hidden = opts.hidden ?? new Set(LOG_DEFAULT_HIDDEN);
   const all = [...(model.log ?? [])];
   const list = opts.limit ? all.slice(-opts.limit) : all;
   const groups: GameLogView['groups'] = [];
+  let hiddenCount = 0;
   for (const e of list) {
+    const cat = logCategory(e);
+    if (hidden.has(cat)) {
+      hiddenCount++;
+      continue;
+    }
     const key = `${e.round}:${e.phase}:${e.player}`;
     let g = groups[groups.length - 1];
     if (g === undefined || g.key !== key) {
       g = { key, label: `Round ${e.round} · ${titleCase(phaseName(e.phase) ?? String(e.phase))} · Player ${e.player}`, entries: [] };
       groups.push(g);
     }
-    g.entries.push(e);
+    g.entries.push({ ...e, cat });
   }
-  return { groups, count: all.length, viewer: model.viewer };
+  return { groups, count: all.length, hiddenCount, viewer: model.viewer, filters: LOG_FILTERS.map((f) => ({ ...f, on: !hidden.has(f.key) })), filtersOpen: opts.filtersOpen === true };
 }
 
 export function gameLogHtml(v: GameLogView): string {
-  if (v.count === 0) return '<h3 class="uk-h">Game log</h3><div class="uk-empty">No actions yet</div>';
+  const chips = v.filtersOpen
+    ? `<div class="uk-log-filters">${v.filters.map((f) => `<button type="button" class="uk-chip uk-log-chip${f.on ? ' uk-on' : ''}" data-uk-logfilter="${esc(f.key)}" aria-pressed="${f.on}">${esc(f.label)}</button>`).join('')}</div>`
+    : '';
+  const filterBtn = `<button type="button" class="uk-btn uk-tiny uk-log-filter-btn" data-uk-logfilters aria-expanded="${v.filtersOpen}">Filter${v.hiddenCount ? ` (${v.hiddenCount} hidden)` : ''}</button>`;
+  const head = `<h3 class="uk-h">Game log <span class="uk-muted uk-tiny">${v.count}</span> ${filterBtn}</h3>${chips}`;
+  if (v.count === 0) return `${head}<div class="uk-empty">No actions yet</div>`;
   const groups = v.groups
     .map(
       (g) => `<li class="uk-log-group"><div class="uk-log-head">${esc(g.label)}</div><ol class="uk-log-list">${g.entries
         .map(
           (e) =>
-            `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''}" data-uk-seq="${e.seq}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <span class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</span>` : ''}</li>`,
+            `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <span class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</span>` : ''}</li>`,
         )
         .join('')}</ol></li>`,
     )
     .join('');
-  return `<h3 class="uk-h">Game log <span class="uk-muted uk-tiny">${v.count}</span></h3><ol class="uk-log">${groups}</ol>`;
+  return `${head}<ol class="uk-log">${groups}</ol>`;
 }
 
-export function mountGameLog(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { limit?: number } = {}): Panel {
-  const p = mountPanel(host, 'uk-game-log', (m) => gameLogView(m, opts), (v) => ({ html: gameLogHtml(v), actions: [] }), model, events);
+export interface GameLogPanel extends Panel {
+  /** The categories hidden by the filter chips. */
+  hidden(): ReadonlySet<string>;
+}
+
+/**
+ * The Game Log panel: the list (re-rendered on update) with the filter chips, and the note box under it
+ * (outside the re-rendered part, so a log update does not wipe a half-typed note). Enter or "Add" sends
+ * the trimmed note to events.onNote and clears the box; Escape leaves it.
+ */
+export function mountGameLog(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { limit?: number } = {}): GameLogPanel {
+  const doc = host.ownerDocument;
+  const wrap = doc.createElement('div');
+  wrap.className = 'uk-game-log-wrap';
+  host.appendChild(wrap);
+  const hidden = new Set<string>(LOG_DEFAULT_HIDDEN);
+  let filtersOpen = false;
+  let last = model;
+  const p = mountPanel(wrap, 'uk-game-log', (m) => gameLogView(m, { ...opts, hidden, filtersOpen }), (v) => ({ html: gameLogHtml(v), actions: [] }), model, events);
   const scroll = (): void => {
     const list = p.el.querySelector('.uk-log');
     if (list) list.scrollTop = list.scrollHeight;
   };
+  const onFilterClick = (e: Event): void => {
+    const t = e.target as HTMLElement | null;
+    if (!t || typeof t.closest !== 'function') return;
+    const chip = t.closest('[data-uk-logfilter]');
+    if (chip !== null) {
+      const key = chip.getAttribute('data-uk-logfilter') ?? '';
+      if (hidden.has(key)) hidden.delete(key);
+      else hidden.add(key);
+      p.update(last);
+      return;
+    }
+    if (t.closest('[data-uk-logfilters]') !== null) {
+      filtersOpen = !filtersOpen;
+      p.update(last);
+    }
+  };
+  p.el.addEventListener('click', onFilterClick);
+  const form = doc.createElement('form');
+  form.className = 'uk-log-notebox';
+  form.innerHTML = `<input type="text" class="uk-log-note-input" maxlength="${NOTE_MAX_LENGTH}" placeholder="Add a note to the log…" title="Type a note and press Enter to add it to the game log. Both players see it in a networked game, and it is kept in the replay. Escape leaves the box." aria-label="Add a note to the log"><button type="submit" class="uk-btn uk-tiny" title="Add the typed note to the game log">Add</button>`;
+  wrap.appendChild(form);
+  const input = form.querySelector('input') as HTMLInputElement;
+  const onSubmit = (e: Event): void => {
+    e.preventDefault();
+    // GameLogPanel._on_note_text_submitted: clear first, then emit only a non-empty note.
+    const clean = String(input.value).trim();
+    input.value = '';
+    if (clean !== '') events.onNote?.(clean);
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') input.blur();
+  };
+  form.addEventListener('submit', onSubmit);
+  input.addEventListener('keydown', onKey as EventListener);
   scroll();
-  return { el: p.el, update: (m) => (p.update(m), scroll()), destroy: p.destroy };
+  return {
+    el: wrap,
+    update: (m) => {
+      last = m;
+      p.update(m);
+      scroll();
+    },
+    hidden: () => hidden,
+    destroy: () => {
+      p.el.removeEventListener('click', onFilterClick);
+      form.removeEventListener('submit', onSubmit);
+      p.destroy();
+      wrap.remove();
+    },
+  };
 }
 
 // ── dice log ─────────────────────────────────────────────────────────────

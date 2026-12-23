@@ -1,0 +1,12 @@
+{
+  "id": "fight_declined_window",
+  "flow": "fight",
+  "passes": 1,
+  "description": "Player-side e2e (Z4-10): the defender declines the enemy_targets_unit_fight window after Fight! (VIGIL UNENDING not used): ROLL_DICE is due with the attacks confirmed, and the board shows no assignment UI (no AttackAssignmentDialog, no #fight-targets / #weapons) for the tapped fighter.",
+  "fixture": "ork11e_o34_hunt",
+  "rng_seed": 1,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "decline_cards": ["faction_ac_lions_of_the_emperor_vigil_unending"],
+  "steps": []
+}

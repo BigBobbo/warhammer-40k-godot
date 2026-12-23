@@ -38,6 +38,7 @@ import {
   isOnBattlefield,
   logError,
   logInfo,
+  logPlayerEntry,
   nearestEnemyInches,
   objectiveController,
   objectiveLabel,
@@ -119,6 +120,11 @@ function log(env: HookEnv, msg: string): void {
   logInfo(env, '[CustodesCodexMovement] ' + msg);
 }
 
+/** CustodesCodexMovement._log(player, msg): the module's log_info line + the player's Game Log entry. */
+function logPlayer(env: HookEnv, player: number, msg: string): void {
+  logPlayerEntry(env, player, '[CustodesCodexMovement] ' + msg, msg);
+}
+
 // ===========================================================================
 // Handler API
 // ===========================================================================
@@ -159,51 +165,51 @@ export function apply(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict
     case 'unstoppable-momentum-might-of-the-moritoi': {
       const d = setFlagDiffs(group, FLAG_MOBILE, true);
       d.push(...setFlagDiffs(group, FLAG_UNSTOPPABLE, true));
-      log(env, `UNSTOPPABLE MOMENTUM: ${label} has MOBILE (this phase)`);
+      logPlayer(env, player, `UNSTOPPABLE MOMENTUM: ${label} has MOBILE (this phase)`);
       return d;
     }
     case 'unceasing-onslaught-might-of-the-moritoi':
-      log(env, `UNCEASING ONSLAUGHT: ${label}'s ranged attacks have [ASSAULT] and its advance move does not prevent it from declaring a charge (this turn)`);
+      logPlayer(env, player, `UNCEASING ONSLAUGHT: ${label}'s ranged attacks have [ASSAULT] and its advance move does not prevent it from declaring a charge (this turn)`);
       return setFlagDiffs(group, FLAG_UNCEASING, true);
     case 'unlimited-endurance-guardians-of-the-throne':
-      log(env, `UNLIMITED ENDURANCE: ${label}'s ranged attacks have [ASSAULT] and its advance move does not prevent it from declaring a charge (this turn)`);
+      logPlayer(env, player, `UNLIMITED ENDURANCE: ${label}'s ranged attacks have [ASSAULT] and its advance move does not prevent it from declaring a charge (this turn)`);
       return setFlagDiffs(group, FLAG_UNLIMITED, true);
     case 'preternatural-rapidity-dread-host':
-      log(env, `PRETERNATURAL RAPIDITY: ${label}'s advance move does not prevent it from declaring a charge (this turn)`);
+      logPlayer(env, player, `PRETERNATURAL RAPIDITY: ${label}'s advance move does not prevent it from declaring a charge (this turn)`);
       return setFlagDiffs(group, FLAG_PRETERNATURAL, true);
     case 'swift-as-the-eagle-guardians-of-the-throne':
     case 'swift-as-the-eagle-honoured-companions': {
       const roll = gint(rollDice(env, 1, 3)[0]);
       const cap = roll + 3;
-      log(env, `SWIFT AS THE EAGLE: ${label} rolls D3 = ${roll} — it can make a normal move of up to ${roll + 3}"`);
+      logPlayer(env, player, `SWIFT AS THE EAGLE: ${label} rolls D3 = ${roll} — it can make a normal move of up to ${roll + 3}"`);
       return {
         diffs: [],
         followup: { type: 'reactive_normal_move', unit_id: head, max_inches: cap, roll, source: 'SWIFT AS THE EAGLE', goal: '', away_from_unit_id: gstr(ctx.enemy_unit_id ?? '') },
       };
     }
     case 'at-spears-length-solar-watch':
-      log(env, `AT SPEAR'S LENGTH: ${label}'s fall-back move does not prevent it from shooting (this turn)`);
+      logPlayer(env, player, `AT SPEAR'S LENGTH: ${label}'s fall-back move does not prevent it from shooting (this turn)`);
       return setFlagDiffs(group, FLAG_SPEARS_LENGTH, true);
     case 'manoeuvre-and-fire-aquilan-shield':
-      log(env, `MANOEUVRE AND FIRE: ${label}'s fall-back move does not prevent it from shooting or declaring a charge (this turn)`);
+      logPlayer(env, player, `MANOEUVRE AND FIRE: ${label}'s fall-back move does not prevent it from shooting or declaring a charge (this turn)`);
       return setFlagDiffs(group, FLAG_MANOEUVRE, true);
     case 'inexorable-solar-watch':
-      log(env, `INEXORABLE: ${label} ignores modifiers to its M, advance rolls and charge rolls (this turn)`);
+      logPlayer(env, player, `INEXORABLE: ${label} ignores modifiers to its M, advance rolls and charge rolls (this turn)`);
       return setFlagDiffs(group, FLAG_INEXORABLE, true);
     case 'impenetrable-bastion-emperors-chosen':
       return bastionApply(env, head, player, ctx);
     case 'no-escape-shadowkeepers': {
       const enemy = headId(s, gstr(ctx.enemy_unit_id ?? ''));
-      log(env, `NO ESCAPE: ${label} declares a charge against the units that fell back this phase`);
+      logPlayer(env, player, `NO ESCAPE: ${label} declares a charge against the units that fell back this phase`);
       return { diffs: [], followup: { type: 'cus11e_reactive_charge', unit_id: head, target_ids: fellBackEnemyHeads(s, player), preferred_target_id: enemy, source: 'NO ESCAPE' } };
     }
     case 'rapid-reactions-aquilan-shield': {
       const foe = headId(s, gstr(ctx.enemy_unit_id ?? ''));
-      log(env, `RAPID REACTIONS: ${label} shoots ${groupLabel(s, foe)} (normal shooting; it can only target that unit)`);
+      logPlayer(env, player, `RAPID REACTIONS: ${label} shoots ${groupLabel(s, foe)} (normal shooting; it can only target that unit)`);
       return { diffs: [], followup: { type: 'cus11e_shoot', unit_id: head, forced_target_id: foe, source: 'RAPID REACTIONS' } };
     }
     case 'golden-light-of-the-moiraides-dread-host':
-      log(env, `GOLDEN LIGHT OF THE MOIRAIDES: until the start of Player ${player}'s next turn, attacks that target ${label} have -1 to hit and enemy units cannot target it with snap shooting`);
+      logPlayer(env, player, `GOLDEN LIGHT OF THE MOIRAIDES: until the start of Player ${player}'s next turn, attacks that target ${label} have -1 to hit and enemy units cannot target it with snap shooting`);
       return setFlagDiffs(group, FLAG_GOLDEN_LIGHT, true);
   }
   logError(env, `CustodesCodexMovement: apply() called for unimplemented ${csv}`);
@@ -486,7 +492,7 @@ function bastionApply(env: HookEnv, unitId: string, player: number, ctx: Dict): 
   }
   // 14.03: secured by the ARMY (no source unit). Godot writes MissionManager in place first.
   const d = secureObjectiveDiffs(s, objId, player, '');
-  log(env, `IMPENETRABLE BASTION: ${groupLabel(s, unitId)} secures ${objectiveLabel(s, objId)}`);
+  logPlayer(env, player, `IMPENETRABLE BASTION: ${groupLabel(s, unitId)} secures ${objectiveLabel(s, objId)}`);
   d.push(...setFlagDiffs([unitId], FLAG_BASTION, objId));
   return d;
 }

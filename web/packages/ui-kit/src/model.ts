@@ -28,6 +28,8 @@ export interface LogEntry {
   actorUnitId?: string;
   /** Dice blocks from the dispatch result (ProcessResult.dice): context, rolls, total, successes... */
   dice?: Dict[];
+  /** The Game Log filter category (log.ts LOG_FILTERS key: 'note', 'ability', ...); else derived from the text (log.ts logCategory). */
+  category?: string;
 }
 
 export interface UiModel {
@@ -51,6 +53,10 @@ export interface UiEvents {
   onHighlight?(unitIds: readonly string[] | null): void;
   /** A 'board' prompt option became active (forms.ts BoardMove): the board enters drag mode for it; null ends it. */
   onBoardMove?(move: import('./forms.ts').BoardMove | null): void;
+  /** The Game Log's note box (GameLogPanel.note_submitted): the trimmed text; the host adds log.ts noteEntry() (and sends it to the peer). */
+  onNote?(text: string): void;
+  /** "Examine Board" on a reactive window (ReactiveDecisionUI): the window is folded to its "Back to the … decision" bar; the host keeps board clicks blocked (looking is not acting). */
+  onExamine?(on: boolean, decision: string | null): void;
 }
 
 export interface Panel {
@@ -83,7 +89,7 @@ export function mountPanel<V>(
   host: HTMLElement,
   cls: string,
   build: (model: UiModel) => V,
-  render: (view: V) => { html: string; actions: readonly Action[]; highlight?: { [key: string]: readonly string[] } },
+  render: (view: V) => { html: string; actions: readonly Action[]; highlight?: { [key: string]: readonly string[] }; then?: { [i: number]: readonly Action[] } },
   model: UiModel,
   events: UiEvents = {},
 ): Panel & { view(): V } {
@@ -92,12 +98,14 @@ export function mountPanel<V>(
   el.className = `uk-panel ${cls}`;
   host.appendChild(el);
   let actions: readonly Action[] = [];
+  let then: { [i: number]: readonly Action[] } = {};
   let highlight: { [key: string]: readonly string[] } = {};
   let current: V;
   const paint = (m: UiModel): void => {
     current = build(m);
     const r = render(current);
     actions = r.actions;
+    then = r.then ?? {};
     highlight = r.highlight ?? {};
     el.innerHTML = r.html;
   };
@@ -109,7 +117,10 @@ export function mountPanel<V>(
     const a = target(e, 'data-uk-action');
     if (a !== null && !a.hasAttribute('disabled')) {
       const i = Number(a.getAttribute('data-uk-action'));
-      if (Number.isInteger(i) && i >= 0 && i < actions.length) events.onAction?.(actions[i]);
+      if (Number.isInteger(i) && i >= 0 && i < actions.length) {
+        events.onAction?.(actions[i]);
+        for (const f of then[i] ?? []) events.onAction?.(f);
+      }
       return;
     }
     const t = target(e, 'data-uk-toggle');
@@ -163,8 +174,11 @@ export function actionButton(index: number, label: string, opts: { cls?: string;
 /** Collects actions while rendering: push() returns the index a button refers to. */
 export class ActionList {
   readonly list: Action[] = [];
-  push(a: Action): number {
+  /** actions sent right after list[i] (Godot sends several in one click: DISCARD_SECONDARY then END_SCORING) */
+  readonly then: { [i: number]: readonly Action[] } = {};
+  push(a: Action, then?: readonly Action[]): number {
     this.list.push(a);
+    if (then !== undefined && then.length > 0) this.then[this.list.length - 1] = then;
     return this.list.length - 1;
   }
 }

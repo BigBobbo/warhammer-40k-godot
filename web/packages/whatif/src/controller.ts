@@ -44,6 +44,12 @@ export interface MountOptions {
   calcDeps?: () => Promise<CalcTableDeps>;
   /** Display-only clock for the run time (data-ms); never reaches the sim. */
   now?: () => number;
+  /**
+   * Warm the worker pool before the first Run (default true): when the page is idle, each worker
+   * plays one discarded play-out (round 1, the baseline) so its JIT cost stays outside the measured
+   * run. Results are unchanged: a play-out depends only on (state, option, seed, policy).
+   */
+  warmUp?: boolean;
 }
 
 export interface WhatIfHandle {
@@ -63,6 +69,9 @@ function download(name: string, text: string): void {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Seed base of the warm-up play-outs (discarded; any value). */
+const WARM_SEED_BASE = 0x5eed;
 
 export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   const policies = o.policies ?? [{ id: 'default', label: 'AI', spec: null }];
@@ -88,6 +97,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   let running: { kind: 'compare' | 'luck'; done: number; total: number; started: number; partial: BranchReport | null } | null = null;
   let runPromise: Promise<void> = Promise.resolve();
   let executor: Executor | null = null;
+  // The pool warm-up (one discarded round-1 play-out per worker) and how long it took (data-warm-ms).
+  let warming: Promise<void> | null = null;
+  let warmMs: number | null = null;
   let selected: string | null = null;
   let lastMs: number | null = null;
   // The last compare run's speed and horizon (the Run row's time estimate).
@@ -236,27 +248,34 @@ ${luck}
       baseline = luckIds.fresh;
     }
     executor ??= o.createExecutor();
-    const started = now();
+    let started = now();
     running = { kind, done: 0, total: 0, started, partial: null };
     message = '';
     render();
     const ex = executor;
-    runPromise = branch(r.state, choices, {
-      startPhase: source().startPhase,
-      scenario: o.scenarioRef,
-      policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
-      n: st.n,
-      seeds: { base: seedBase() },
-      untilRound: horizon() ?? undefined,
-      baseline,
-      executor: ex,
-      onPartial: (rep, done, total) => {
-        if (!running) return;
-        running.done = done;
-        running.total = total;
-        running.partial = rep;
-        render();
-      },
+    const run0 = running;
+    // A warm-up still going finishes first: the measured run starts on warm workers.
+    runPromise = (warming ?? Promise.resolve()).then(() => {
+      if (running !== run0) return Promise.reject(new Error('cancelled'));
+      started = now();
+      run0.started = started;
+      return branch(r.state, choices, {
+        startPhase: source().startPhase,
+        scenario: o.scenarioRef,
+        policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
+        n: st.n,
+        seeds: { base: seedBase() },
+        untilRound: horizon() ?? undefined,
+        baseline,
+        executor: ex,
+        onPartial: (rep, done, total) => {
+          if (!running) return;
+          running.done = done;
+          running.total = total;
+          running.partial = rep;
+          render();
+        },
+      });
     }).then(
       (rep) => {
         if (running === null) return; // cancelled
@@ -280,12 +299,47 @@ ${luck}
     );
   };
 
+  /** Warm the pool (once per executor): one discarded round-1 baseline play-out per worker. */
+  const warm = (): void => {
+    if (o.warmUp === false || warming !== null || running !== null) return;
+    let r: ReturnType<typeof root>;
+    try {
+      r = root();
+    } catch {
+      return; // no start state yet
+    }
+    executor ??= o.createExecutor();
+    const ex = executor;
+    const t0 = now();
+    warming = branch(r.state, [structuredClone(BASELINE) as Choice], {
+      startPhase: source().startPhase,
+      scenario: o.scenarioRef,
+      policy: (policies.find((p) => p.id === s.run.policy) ?? policies[0]).spec,
+      n: ex.size,
+      seeds: { base: WARM_SEED_BASE },
+      untilRound: Math.max(1, Number(r.state.meta?.battle_round) || 1),
+      baseline: BASELINE.id,
+      executor: ex,
+    }).then(
+      () => {
+        warmMs = now() - t0;
+        console.log(`[whatif] warm-up: ${ex.size} worker(s), one play-out each, ${Math.round(warmMs)} ms`);
+        el.dataset.warmMs = String(Math.round(warmMs));
+      },
+      (e: unknown) => {
+        // A cancelled / closed pool, or a start that cannot play: the Run reports its own errors.
+        console.warn(`[whatif] warm-up skipped: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+  };
+
   const cancel = (): void => {
     if (!running) return;
     running = null;
     message = 'Run cancelled.';
     const ex = executor;
     executor = null;
+    warming = null; // a new pool is warmed again
     void ex?.close();
     render();
   };
@@ -499,6 +553,12 @@ ${luck}
   el.addEventListener('click', onClick);
   el.addEventListener('change', onInput);
   render();
+  // Warm the workers while the page is idle, before the user presses Run.
+  const idle = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (o.warmUp !== false) {
+    if (idle) idle(() => warm(), { timeout: 2000 });
+    else setTimeout(() => warm(), 0);
+  }
 
   return {
     get session() {
