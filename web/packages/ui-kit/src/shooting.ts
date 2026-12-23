@@ -18,6 +18,7 @@ import { Phase } from '@w40k/engine/state';
 import { cloneValue } from '@w40k/engine/core';
 import { hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { shootingFor } from '@w40k/engine/phases/shooting';
+import { getWeaponProfile } from '@w40k/engine/weapons';
 import { engineAccepts, weaponOrderRequest } from './forms.ts';
 import { diceBlockView } from './log.ts';
 import { isDict, unitLabel } from './model.ts';
@@ -38,9 +39,13 @@ function stageRequest(ctx: EngineContext, state: State, stage: 'hits' | 'wounds'
   if (engineAccepts(ctx, state, next)) options.push({ id: 'continue', label: stage === 'hits' ? 'Roll to wound' : 'Roll saves', tone: 'primary', action: next });
   if (engineAccepts(ctx, state, fast)) options.push({ id: 'fast', label: 'Fast roll the rest', tone: 'primary', action: fast });
   if (rerollAvailable) {
+    // A die an ability already re-rolled is never re-rolled again (ResolutionDockBase._populate_reroll_chips: locked).
+    const evals = (Array.isArray(info.die_evals) ? info.die_evals : []) as Dict[];
+    const group = String(info.reroll_label || 'Command Re-roll (1 CP)');
     rolls.forEach((v, i) => {
+      if (isDict(evals[i]) && evals[i].rerolled === true) return;
       const a: Action = { type: 'USE_SHOOTING_REROLL', player, payload: { stage, die_index: i } };
-      if (engineAccepts(ctx, state, a)) options.push({ id: `rr${i}`, label: `Re-roll die ${i + 1} (${v})`, group: 'Command Re-roll (1 CP)', action: a });
+      if (engineAccepts(ctx, state, a)) options.push({ id: `rr${i}`, label: `Re-roll die ${i + 1} (${v})`, group, action: a });
     });
   }
   if (options.length === 0) return null;
@@ -142,14 +147,17 @@ export function shootingRequests(ctx: EngineContext, state: State): DecisionRequ
   const out: DecisionRequest[] = [];
   const saves = savesRequest(ctx, state);
   if (saves) out.push(saves);
-  if (rs.stage === 'hits_pending') {
-    const hc = (rs.staged_hit_context ?? {}) as Dict;
-    const r = stageRequest(ctx, state, 'hits', { hit_rolls: hc.hit_rolls, hits: hc.hits, weapon_name: rs.staged_weapon_name, target_name: rs.staged_target_name, current_weapon_index: rs.current_index, total_weapons: (rs.weapon_order ?? []).length }, false);
-    if (r) out.push(r);
-  } else if (rs.stage === 'wounds_pending') {
-    const wc = (rs.staged_wound_context ?? {}) as Dict;
-    const r = stageRequest(ctx, state, 'wounds', { wound_rolls: wc.wound_rolls, wounds: wc.wounds, weapon_name: rs.staged_weapon_name, target_name: rs.staged_target_name, current_weapon_index: rs.current_index, total_weapons: (rs.weapon_order ?? []).length }, false);
-    if (r) out.push(r);
+  if (rs.stage === 'hits_pending' || rs.stage === 'wounds_pending') {
+    // The engine reads the pause back with its own re-roll gate (ShootingPhase.stagedPauseInfo), so a
+    // state-only host (a reload, the game app's mount) offers the Command Re-roll dice too.
+    const pause = (shootingFor(ctx, cloneValue(state) as never, null) as unknown as { stagedPauseInfo(): Dict | null }).stagedPauseInfo();
+    if (pause !== null) {
+      // The datasheet name: the engine copies Godot's id fallback here (GODOT DEFECT Y4-15).
+      const wid = String(rs.staged_weapon_id ?? '');
+      const name = String((wid ? (getWeaponProfile(wid, state as never) as Dict).name : '') || pause.weapon_name || '');
+      const r = stageRequest(ctx, state, pause.stage === 'hits' ? 'hits' : 'wounds', { ...pause, weapon_name: name, current_weapon_index: pause.current_index }, pause.reroll_available === true);
+      if (r) out.push(r);
+    }
   } else if (rs.phase === 'awaiting_weapon_order') {
     const shooter = String(L.active_shooter_id ?? '');
     const r = weaponOrderRequest(state, { type: 'CONFIRM_TARGETS', player: Number(state.units?.[shooter]?.owner ?? 0), actor_unit_id: shooter }, { weapon_order_required: true, confirmed_assignments: L.confirmed_assignments ?? [] });
