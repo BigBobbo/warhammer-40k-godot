@@ -78,7 +78,7 @@ cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
 while read -r fx p1 p2; do build "$fx" --p1="$p1" --p2="$p2"; done < "$USERDIR/saves/cov4_pairs.txt"
 # g189+ (rule coverage round 5): lists built for the unfired stratagems' conditions, started at FORMATIONS.
 python3 "$HERE/make_detachment_lists.py" --round5 > "$USERDIR/saves/cov5_pairs.txt"
-cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
+cp "$HERE"/fixtures/armies/cov5_*.json "$USERDIR/armies/"
 while read -r fx p1 p2; do
   build "${fx}_predeploy" --p1="$p1" --p2="$p2"
   python3 "$HERE/make_formations_fixture.py" "${fx}_predeploy" "${fx}_preformations"

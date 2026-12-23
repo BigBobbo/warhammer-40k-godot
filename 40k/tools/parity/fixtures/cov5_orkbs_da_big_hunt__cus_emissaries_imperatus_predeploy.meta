@@ -1,5 +1,5 @@
 {
-	"created_at": 1798066939.30497,
+	"created_at": 1798069083.13658,
 	"game_state": {
 		"active_player": 1,
 		"battle_round": 1,
@@ -54,16 +54,16 @@
 				"vp": 0.0
 			},
 			"2": {
-				"alive_models": 31,
-				"alive_units": 14,
+				"alive_models": 30,
+				"alive_units": 13,
 				"cp": 4.0,
 				"detachment": "Emissaries Imperatus",
 				"faction": "Adeptus Custodes",
 				"points": 3000.0,
 				"primary_vp": 0.0,
 				"secondary_vp": 0.0,
-				"total_models": 31,
-				"total_units": 14,
+				"total_models": 30,
+				"total_units": 13,
 				"unit_names": [
 					"Shield-Captain",
 					"Blade Champion",
@@ -77,7 +77,6 @@
 					"Contemptor-Achillus Dreadnought",
 					"Telemon Heavy Dreadnought",
 					"Caladius Grav-Tank",
-					"Trajann Valoris",
 					"Shield-Captain on Dawneagle Jetbike"
 				],
 				"vp": 0.0

@@ -381,6 +381,13 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
   those three Orks stratagems fire until an AI defender gets the window (Godot frozen: fix after
   Phase 4; the fix changes every AI-vs-AI recording that has a shooting attack, so the replay
   corpus is re-recorded then).
+- **R1-7 (= AI4-SUPREME, Godot side)** The same Godot `_choose_warlord` gap (AI4-SUPREME: fixed in the TS
+  AI, still in Godot) blocks Godot recordings that start at FORMATIONS: round-5 rule-coverage games
+  g189-g191 (`cov5_*_preformations`, Custodes lists with Trajann Valoris) logged "Trajann Valoris has
+  Supreme Commander and must be your Warlord" on every CONFIRM_FORMATIONS until the 2000-action cap (exit
+  2, no bundle). Predeploy fixtures never hit it (the fixture builder declares formations). R1's round-5
+  lists leave the Supreme Commander out (`make_detachment_lists.py --round5`). Fix after Phase 4 with
+  AI4-SUPREME's rule in Godot.
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.

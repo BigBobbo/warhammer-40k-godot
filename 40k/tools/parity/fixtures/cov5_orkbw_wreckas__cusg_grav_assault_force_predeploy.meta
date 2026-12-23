@@ -1,5 +1,5 @@
 {
-	"created_at": 1798066871.58339,
+	"created_at": 1798069004.18498,
 	"game_state": {
 		"active_player": 1,
 		"battle_round": 1,
@@ -51,16 +51,16 @@
 				"vp": 0.0
 			},
 			"2": {
-				"alive_models": 33,
-				"alive_units": 16,
+				"alive_models": 32,
+				"alive_units": 15,
 				"cp": 4.0,
 				"detachment": "Grav-Assault Force",
 				"faction": "Adeptus Custodes",
 				"points": 3000.0,
 				"primary_vp": 0.0,
 				"secondary_vp": 0.0,
-				"total_models": 33,
-				"total_units": 16,
+				"total_models": 32,
+				"total_units": 15,
 				"unit_names": [
 					"Shield-Captain",
 					"Blade Champion",
@@ -74,7 +74,6 @@
 					"Contemptor-Achillus Dreadnought",
 					"Telemon Heavy Dreadnought",
 					"Caladius Grav-Tank",
-					"Trajann Valoris",
 					"Shield-Captain on Dawneagle Jetbike",
 					"Caladius Grav-Tank",
 					"Caladius Grav-Tank"

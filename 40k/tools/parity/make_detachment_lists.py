@@ -118,15 +118,18 @@ def round4_pairs():
     return res
 
 
-# Round 5: (Orks list, Custodes list); fixtures start at FORMATIONS.
+# Round 5: (Orks list, Custodes list); fixtures start at FORMATIONS. Every round-5 list (cov5_*) drops
+# its Supreme Commander (Trajann Valoris, Ghazghkull Thraka): Godot's AI never designates one as Warlord
+# at FORMATIONS, so CONFIRM_FORMATIONS fails until the action cap (Godot defect R1-7).
 ROUND5 = [
-    ("cov_orkbw_wreckas", "cov_cusg_grav_assault_force"),            # DRIVE-BY BUSTIN' / ADVANCED STABILISERS
-    ("cov_orkbw_blitz_brigade", "cov_cusd_might_of_the_moritoi"),    # IMPENDING KRUNCH / UNCEASING ONSLAUGHT
-    ("cov_orkmg_madcap_meks", "cov_cus_dread_host"),                 # VINDICTIVE ARTILLERISTS / GOLDEN LIGHT (ingress)
-    ("cov_orkbs_da_big_hunt", "cov_cus_emissaries_imperatus"),       # GOADED INTO ACTION, WHERE D'YA FINK / BEARERS
-    ("cov_orkb_green_tide", "cov_cus_lions_of_the_emperor"),         # MOB MENTALITY, UNBRIDLED CARNAGE / VIGIL UNENDING
-    ("cov_orkb_war_horde", "cov_cusg_grav_assault_force"),           # BREAKIN' HEADS / ADVANCED STABILISERS
+    ("cov5_orkbw_wreckas", "cov5_cusg_grav_assault_force"),            # DRIVE-BY BUSTIN' / ADVANCED STABILISERS
+    ("cov5_orkbw_blitz_brigade", "cov5_cusd_might_of_the_moritoi"),    # IMPENDING KRUNCH / UNCEASING ONSLAUGHT
+    ("cov5_orkmg_madcap_meks", "cov5_cus_dread_host"),                 # VINDICTIVE ARTILLERISTS / GOLDEN LIGHT (ingress)
+    ("cov5_orkbs_da_big_hunt", "cov5_cus_emissaries_imperatus"),       # GOADED INTO ACTION, WHERE D'YA FINK / BEARERS
+    ("cov5_orkb_green_tide", "cov5_cus_lions_of_the_emperor"),         # MOB MENTALITY, UNBRIDLED CARNAGE / VIGIL UNENDING
+    ("cov5_orkb_war_horde", "cov5_cusg_grav_assault_force"),           # BREAKIN' HEADS / ADVANCED STABILISERS
 ]
+SUPREME_COMMANDERS = ["U_TRAJANN_A", "U_GHAZGHKULL_THRAKA_A"]
 
 
 def _with_copies(d, copies):
@@ -155,21 +158,30 @@ def round5_lists():
     for u in bww["units"].values():
         u["meta"].pop("enhancements", None)
     out = {
-        "cov_orkbw_wreckas": det(bww, "Wreckas", "battlewagons.json, Targetin' Gizmos removed"),
-        "cov_orkbw_blitz_brigade": det(copy.deepcopy(bw), "Blitz Brigade", "battlewagons.json"),
-        "cov_orkmg_madcap_meks": det(_with_copies(json.load(open(os.path.join(arm, "cov_ork_madcap_meks.json"))),
+        "cov5_orkbw_wreckas": det(bww, "Wreckas", "battlewagons.json, Targetin' Gizmos removed"),
+        "cov5_orkbw_blitz_brigade": det(copy.deepcopy(bw), "Blitz Brigade", "battlewagons.json"),
+        "cov5_orkmg_madcap_meks": det(_with_copies(json.load(open(os.path.join(arm, "cov_ork_madcap_meks.json"))),
                                                   {"U_MEK_GUNZ_A": ["U_MEK_GUNZ_B", "U_MEK_GUNZ_C"]}),
                                      "Madcap Meks", "ork11e_codex_test.json + 2 Mek Gunz"),
-        "cov_orkbs_da_big_hunt": det(_with_copies(json.load(open(os.path.join(arm, "cov_ork_da_big_hunt.json"))),
+        "cov5_orkbs_da_big_hunt": det(_with_copies(json.load(open(os.path.join(arm, "cov_ork_da_big_hunt.json"))),
                                                   {"U_BEAST_SNAGGA_BOYZ_A": ["U_BEAST_SNAGGA_BOYZ_B", "U_BEAST_SNAGGA_BOYZ_C"]}),
                                      "Da Big Hunt", "ork11e_codex_test.json + 2 Beast Snagga Boyz"),
-        "cov_cusg_grav_assault_force": det(_with_copies(json.load(open(os.path.join(arm, "cov_cus_grav_assault_force.json"))),
+        "cov5_cusg_grav_assault_force": det(_with_copies(json.load(open(os.path.join(arm, "cov_cus_grav_assault_force.json"))),
                                                         {"U_CALADIUS_A": ["U_CALADIUS_B", "U_CALADIUS_C"]}),
                                            "Grav-Assault Force", "cus11e_codex_test.json + Dawneagle Jetbike + 2 Caladius"),
-        "cov_cusd_might_of_the_moritoi": det(_with_copies(json.load(open(os.path.join(arm, "cov_cus_might_of_the_moritoi.json"))),
+        "cov5_cusd_might_of_the_moritoi": det(_with_copies(json.load(open(os.path.join(arm, "cov_cus_might_of_the_moritoi.json"))),
                                                           {"U_CONTEMPTOR_A": ["U_CONTEMPTOR_B"], "U_TELEMON_A": ["U_TELEMON_B"]}),
                                              "Might of the Moritoi", "cus11e_codex_test.json + Dawneagle Jetbike + a Contemptor + a Telemon"),
+        "cov5_orkb_green_tide": json.load(open(os.path.join(arm, "cov_orkb_green_tide.json"))),
+        "cov5_orkb_war_horde": json.load(open(os.path.join(arm, "cov_orkb_war_horde.json"))),
+        "cov5_cus_dread_host": json.load(open(os.path.join(arm, "cov_cus_dread_host.json"))),
+        "cov5_cus_emissaries_imperatus": json.load(open(os.path.join(arm, "cov_cus_emissaries_imperatus.json"))),
+        "cov5_cus_lions_of_the_emperor": json.load(open(os.path.join(arm, "cov_cus_lions_of_the_emperor.json"))),
     }
+    for d in out.values():
+        for sc in SUPREME_COMMANDERS:
+            d["units"].pop(sc, None)
+        d["faction"]["team_name"] = d["faction"]["team_name"].replace(")", ", no Supreme Commander)", 1)
     for name, d in out.items():
         json.dump(d, open(os.path.join(arm, name + ".json"), "w"), indent="\t")
 
@@ -177,8 +189,8 @@ def round5_lists():
 def round5_pairs():
     res = []
     for o, c in ROUND5:
-        res.append(("cov5_%s__%s" % (o[4:], c[4:]), o, c))
-        res.append(("cov5_%s__%s" % (c[4:], o[4:]), c, o))
+        res.append(("cov5_%s__%s" % (o[5:], c[5:]), o, c))
+        res.append(("cov5_%s__%s" % (c[5:], o[5:]), c, o))
     return res
 
 
