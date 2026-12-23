@@ -17,6 +17,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { cloneValue } from '../src/core/diff.ts';
 import { Tx } from '../src/core/tx.ts';
+import { withGameLogSink } from '../src/core/game-log.ts';
+import type { LogMessage } from '../src/engine/context.ts';
 import { registerCodexModules } from '../src/codex/register.ts';
 import { loadSave } from '../src/state/serializer.ts';
 import { nodeGzipCodec } from '../src/state/node-codec.ts';
@@ -29,6 +31,7 @@ import { processConfirmUnitMove, processResetUnitMove } from '../src/phases/move
 import { reactiveMoveGate } from '../src/phases/movement/reactive-normal.ts';
 import { distanceInches, toV } from '../src/phases/movement/geometry.ts';
 import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
+import { movementDeciderView } from './support/movement-decider.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { REPO_40K } from './support/save-roundtrip.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
@@ -102,6 +105,7 @@ test('reactive_normal_move follow-up matches Godot (Custodes / Orks / Space Mari
       same(w.run.syncDiffs, c.sync_diffs, `${label}: window answer diffs`);
       same(members(s), c.members, `${label}: phase members`);
       same(moveOf(s, uid), c.move, `${label}: active_moves record`);
+      same(movementDeciderView(w.ctx, s, uid), c.decider, `${label}: pending-window decider + cross-turn`);
       same(unitsView(s), c.units, `${label}: units after`);
       tally[c.kind] += 1;
       if (c.paused) tally.paused += 1;
@@ -119,6 +123,7 @@ test('reactive_normal_move follow-up matches Godot (Custodes / Orks / Space Mari
       same(reset.changes ?? [], h.reset_changes, `${label}: RESET_UNIT_MOVE changes`);
       same(moveOf(s, uid), h.move_after_reset, `${label}: active_moves after reset`);
       same(members(s), h.members_after_reset, `${label}: members after reset`);
+      same(movementDeciderView(w.ctx, s, uid), h.decider_after_reset, `${label}: decider after reset`);
       const md = getMove(s, uid);
       for (const st of h.staged as Obj[]) {
         const sm = { ...cloneValue(st), from: norm(st.from), dest: norm(st.dest) } as Obj;
@@ -131,9 +136,40 @@ test('reactive_normal_move follow-up matches Godot (Custodes / Orks / Space Mari
       same(conf.changes ?? [], h.confirm_changes, `${label}: CONFIRM_UNIT_MOVE changes`);
       same(moveOf(s, uid), h.move_after_confirm, `${label}: active_moves after confirm`);
       same(members(s), h.members_after_confirm, `${label}: members after confirm`);
+      same(movementDeciderView(w.ctx, s, uid), h.decider_after_confirm, `${label}: decider after confirm`);
       if ((h.staged as Obj[]).length > 0) tally.confirmed += 1;
     }
   }
   console.log(`reactive_normal_move: ${JSON.stringify(tally)}`);
   assert.ok(tally.moved > 0 && tally.stayed > 0 && tally.paused > 0 && tally.confirmed > 0 && tally.gate_refusals > 0, 'every path reached');
+});
+
+test('reactive_normal_move: the "made a normal move" Game Log line is a game_log event + the unchanged [7][INFO] logger line', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = golden as Obj;
+  const codex = registerCodexModules();
+  let checked = 0;
+  for (const b of g.boards as Obj[]) {
+    const r = loadSave(readFileSync(new URL(`tests/saves/${b.save}`, REPO_40K)), { codec: nodeGzipCodec }) as Obj;
+    for (const c of b.cases as Obj[]) {
+      if (c.kind !== 'ai' || c.paused || c.sync_diffs.length === 0) continue;
+      const s: Obj = cloneValue(r.state);
+      s.meta.phase = 7;
+      s.mission_manager = { ...(s.mission_manager ?? {}), objective_control_state: cloneValue(c.objective_control_state) };
+      s.phase_state = { base: cloneValue(BASE_DEFAULT), movement: movementDefaults() };
+      const lines: string[] = [];
+      const push = (m: LogMessage): void => void lines.push(typeof m === 'function' ? m() : m);
+      const ctx = makeCtx({ codex, data: { ...DATA, loadout: loadoutCtx() }, seats: { isAi: (p: number) => p === c.player, networked: false }, logger: { debug: push, info: push, warn: push, error: push } });
+      const tx = new Tx(s);
+      const w = windowCtx(ctx, s, tx, MOVEMENT_WINDOW_SPEC);
+      withGameLogSink(tx, () => MOVEMENT_WINDOW_SPEC.executeFollowup!(w, c.player, 'enemy_ended_move', cloneValue(c.followup), {}));
+      const logs = tx.events.filter((e) => e.type === 'game_log') as Obj[];
+      assert.equal(logs.length, 1, `${b.save} ${c.followup.unit_id}: one game_log event`);
+      assert.equal(logs[0].player, c.player);
+      assert.match(String(logs[0].text), / made a normal move of \d+\.\d"$/);
+      const line = `[7][INFO] [GameEventLog P${c.player}] ${logs[0].text}`;
+      assert.equal(lines.filter((l) => l === line).length, 1, `${b.save} ${c.followup.unit_id}: logger line unchanged`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 0, 'some AI reactive move moved');
 });

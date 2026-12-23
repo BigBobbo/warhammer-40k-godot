@@ -1,0 +1,338 @@
+diff --git a/web/packages/engine/src/stratagems/index.ts b/web/packages/engine/src/stratagems/index.ts
+index ec4322bb2..51956a6f2 100644
+--- a/web/packages/engine/src/stratagems/index.ts
++++ b/web/packages/engine/src/stratagems/index.ts
+@@ -10,3 +10,4 @@ export type { StratagemRules, SnapTarget, DamageResult, StratagemRng } from './d
+ export * from './core/overwatch.ts';
+ export * from './core/charge-fight.ts';
+ export * from './core/shooting-command.ts';
++export { windowHeaderText, reactiveHeaderText, unitDisplayName as windowUnitDisplayName } from './window-header.ts';
+diff --git a/web/packages/engine/src/stratagems/window-header.ts b/web/packages/engine/src/stratagems/window-header.ts
+new file mode 100644
+index 000000000..0b8fb1fd3
+--- /dev/null
++++ b/web/packages/engine/src/stratagems/window-header.ts
+@@ -0,0 +1,82 @@
++// The stratagem window's header line, as StratagemDialog shows it (dialogs/StratagemDialog.gd).
++//
++// windowHeaderText(state, windowId, ctx): StratagemDialog._window_header_text (:140-226), the yellow
++// "Header" label of a BasePhase stratagem window. Main._show_stratagem_window_dialog passes the
++// window's ctx unchanged (BasePhase._window_pending.ctx = the stratagem_window_opened ctx), so
++// windowHeaderText(state, pending.window_id, pending.ctx) is the text of
++// /root/StratagemDialog/Content/Header while that window waits.
++//
++// reactiveHeaderText(state, attackerUnitId): the legacy reactive mode's header (StratagemDialog.setup /
++// _build_ui :241-249), named after ShootingPhase.active_shooter_id (_attacking_unit_name).
++//
++// Pure reads (no state written). Godot goldens: test/fixtures/stratagem-window-headers.json
++// (40k/tools/parity/export_window_headers.gd).
++
++import type { State } from '../core/index.ts';
++import { str as gdStr } from '../compat/format.ts';
++import { gdCapitalize } from '../rules/modifier-ledger.ts';
++import { windowWhenText } from './registry.ts';
++
++type Dict = { [key: string]: any };
++
++const has = (o: unknown, k: string): boolean => o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
++/** Dictionary.get(k, default). */
++const get = (o: Dict, k: string, d: unknown): unknown => (has(o, k) ? o[k] : d);
++
++/** GameState.get_unit_display_name: meta.display_name, else meta.name, else the id ("" ids are not looked up by the header). */
++export function unitDisplayName(state: State, unitId: string): string {
++  const u = (state as Dict).units?.[unitId];
++  if (u === undefined || u === null || (typeof u === 'object' && Object.keys(u).length === 0)) return unitId;
++  const meta = (get(u, 'meta', {}) ?? {}) as Dict;
++  return gdStr(get(meta, 'display_name', get(meta, 'name', unitId)));
++}
++
++/** StratagemDialog._window_header_text for window `windowId` with the window's ctx. */
++export function windowHeaderText(state: State, windowId: string, ctx: Dict): string {
++  const c = (ctx ?? {}) as Dict;
++  const uid = gdStr(get(c, 'unit_id', ''));
++  const uName = uid !== '' ? unitDisplayName(state, uid) : '';
++  const enemyId = gdStr(get(c, 'attacker_unit_id', get(c, 'enemy_unit_id', '')));
++  const enemyName = enemyId !== '' ? unitDisplayName(state, enemyId) : '';
++  // Codex: Orks (11e) rule-only windows (WP-O34) name their own header.
++  if (gdStr(get(c, 'header', '')) !== '') return gdStr(get(c, 'header', ''));
++  switch (windowId) {
++    case 'unit_selected_to_fight': if (uName !== '') return `${uName} has been selected to fight`; break;
++    case 'unit_selected_to_shoot': if (uName !== '') return `${uName} has been selected to shoot`; break;
++    case 'unit_selected_to_move': if (uName !== '') return `${uName} has been selected to move`; break;
++    case 'unit_has_shot': if (uName !== '') return `${uName} has shot`; break;
++    case 'enemy_targets_unit_shooting':
++      if (enemyName !== '') return `Your units are being targeted by ${enemyName}!`;
++      return 'Your units are being targeted!';
++    case 'enemy_targets_unit_fight': if (enemyName !== '') return `${enemyName} is attacking your units in melee!`; break;
++    case 'enemy_has_shot': if (enemyName !== '') return `${enemyName} has shot at your units`; break;
++    case 'enemy_ended_move': if (enemyName !== '') return `${enemyName} has ended a move`; break;
++    case 'enemy_selected_to_fall_back': if (enemyName !== '') return `${enemyName} has been selected to fall back`; break;
++    case 'unit_ended_normal_move': if (uName !== '') return `${uName} has ended a normal move`; break;
++    case 'unit_destroyed': if (uName !== '') return `${uName} has been destroyed`; break;
++    case 'unit_battle_shocked': if (uName !== '') return `${uName} has become battle-shocked`; break;
++    case 'battle_shock_step_start': return 'Your Battle-shock step is starting';
++    case 'unit_declares_charge': if (uName !== '') return `${uName} has declared a charge`; break;
++    case 'unit_ended_charge_move': if (uName !== '') return `${uName} has ended a charge move`; break;
++    case 'enemy_unit_has_attacked': if (enemyName !== '') return `${enemyName} has finished its attacks`; break;
++    // Codex: Adeptus Custodes windows (WP-C3, CustodesKatah.gd)
++    case 'fight_phase_start': return 'The Fight phase is starting';
++    case 'command_phase_main': return 'Your Command phase';
++    // Codex: Adeptus Custodes windows (WP-C5, CustodesCodex11e.gd)
++    case 'phase_end': return `The ${gdCapitalize(gdStr(get(c, 'phase', '')))} phase is ending`;
++    case 'unit_ended_advance_move': if (uName !== '') return `${uName} has ended an advance move`; break;
++    case 'unit_selected_to_ingress': if (uName !== '') return `${uName} has been selected to make an ingress move`; break;
++    case 'unit_selected_to_pile_in': if (uName !== '') return `${uName} has been selected to pile in`; break;
++    case 'unit_selected_to_consolidate': if (uName !== '') return `${uName} has been selected to consolidate`; break;
++    case 'enemy_has_fought': if (enemyName !== '') return `${enemyName} has fought`; break;
++    case 'charge_phase_start': return "Your opponent's Charge phase is starting";
++    case 'charge_phase_end': return "Your opponent's Charge phase is ending";
++  }
++  return `Stratagem opportunity: ${windowWhenText(windowId)}`;
++}
++
++/** StratagemDialog reactive mode (setup, :241-249): named after the shooter when the phase exposes one. */
++export function reactiveHeaderText(state: State, attackerUnitId: string): string {
++  const name = attackerUnitId !== '' ? unitDisplayName(state, attackerUnitId) : '';
++  return name !== '' ? `Your units are being targeted by ${name}!` : 'Your units are being targeted!';
++}
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 21a6a25ef..99f3e3014 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -146,7 +146,16 @@ const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: st
+   'tree.root.get_node_or_null("ShootingPhaseSummaryDialog") != null': { map: 'phase_end_read', args: { dialog: 'shooting_summary', form: 'open' } },
+ };
+ 
++/**
++ * StratagemDialog's Header label read (/root/StratagemDialog/Content/Header, StratagemDialog._window_header_text or the
++ * reactive mode's): `.text`, `.text.contains("…")` or `.text.to_lower().contains("…")`, from tree.root or main.get_tree().root,
++ * bare or after the helper preamble (`var main = …` / `var H = load(…)` unused) with `return`.
++ */
++const WINDOW_HEADER = /^(?:var main = tree\.current_scene\nvar H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\nreturn )?(?:main\.get_tree\(\)|tree)\.root\.get_node\("StratagemDialog\/Content\/Header"\)\.text(\.to_lower\(\))?(?:\.contains\("([^"\\]*)"\))?$/;
++
+ export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
++  const wh = WINDOW_HEADER.exec(src);
++  if (wh) return { what: 'StratagemDialog Header text', map: 'window_header', args: { lower: wh[1] !== undefined, ...(wh[2] !== undefined ? { contains: wh[2] } : {}) } };
+   const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
+   // StratagemDialog Decline while the phase's decider is N (Main._on_window_stratagem_declined / the reactive decline).
+   if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };
+diff --git a/web/packages/engine/test/support/scenarios/gdscript.ts b/web/packages/engine/test/support/scenarios/gdscript.ts
+index 6c223a14c..50028f9fc 100644
+--- a/web/packages/engine/test/support/scenarios/gdscript.ts
++++ b/web/packages/engine/test/support/scenarios/gdscript.ts
+@@ -286,12 +286,12 @@ class Parser {
+     return this.cmp();
+   }
+   cmp(): Expr {
+-    let a = this.sum();
++    let a = this.bitor();
+     for (;;) {
+       const t = this.peek();
+-      if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { this.next(); a = { k: 'bin', op: t.v, a, b: this.sum() }; continue; }
+-      if (t.t === 'id' && t.v === 'in') { this.next(); a = { k: 'bin', op: 'in', a, b: this.sum() }; continue; }
+-      if (t.t === 'id' && t.v === 'not' && this.peek(1).t === 'id' && this.peek(1).v === 'in') { this.next(); this.next(); a = { k: 'un', op: 'not', a: { k: 'bin', op: 'in', a, b: this.sum() } }; continue; }
++      if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { this.next(); a = { k: 'bin', op: t.v, a, b: this.bitor() }; continue; }
++      if (t.t === 'id' && t.v === 'in') { this.next(); a = { k: 'bin', op: 'in', a, b: this.bitor() }; continue; }
++      if (t.t === 'id' && t.v === 'not' && this.peek(1).t === 'id' && this.peek(1).v === 'in') { this.next(); this.next(); a = { k: 'un', op: 'not', a: { k: 'bin', op: 'in', a, b: this.bitor() } }; continue; }
+       // `x is <builtin type>` (Y2): the Variant types a state dictionary holds; any other class (Window, Button, ...) stays outside the subset.
+       if (t.t === 'id' && t.v === 'is') {
+         const ty = this.peek(1);
+@@ -301,6 +301,17 @@ class Parser {
+       return a;
+     }
+   }
++  /** int `|` / `&` (GDScript: looser than + and -, tighter than the comparisons; & binds tighter than |). */
++  bitor(): Expr {
++    let a = this.bitand();
++    while (this.isOp('|')) { this.next(); a = { k: 'bin', op: '|', a, b: this.bitand() }; }
++    return a;
++  }
++  bitand(): Expr {
++    let a = this.sum();
++    while (this.isOp('&') && !this.isOp('&&')) { this.next(); a = { k: 'bin', op: '&', a, b: this.sum() }; }
++    return a;
++  }
+   sum(): Expr {
+     let a = this.term();
+     while (this.isOp('+') || this.isOp('-')) { const op = this.next().v; a = { k: 'bin', op, a, b: this.term() }; }
+@@ -696,6 +707,8 @@ export class Interpreter {
+         if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
+         if (typeof a === 'number' && typeof b === 'number') return a + b;
+         throw new ScriptRuntimeError(`invalid operands for +: ${gdStr(a)}, ${gdStr(b)}`);
++      case '&': return Math.trunc(Number(a)) & Math.trunc(Number(b));
++      case '|': return Math.trunc(Number(a)) | Math.trunc(Number(b));
+       case '-': return (a as number) - (b as number);
+       case '*': return (a as number) * (b as number);
+       case '/': return (a as number) / (b as number);
+@@ -831,6 +844,16 @@ const BUILTINS: Record<string, unknown> = {
+     return out;
+   },
+   Vector2: (x = 0, y = 0) => ({ x, y }),
++  // typeof(v) / TYPE_* (Variant.Type, Godot 4.4): the types a state value can hold.
++  typeof: (v: unknown) => (v === null || v === undefined ? 0 : typeof v === 'boolean' ? 1 : typeof v === 'number' ? (Number.isInteger(v) ? 2 : 3) : typeof v === 'string' ? 4 : Array.isArray(v) ? 28 : isDict(v) ? 27 : 24),
++  TYPE_NIL: 0,
++  TYPE_BOOL: 1,
++  TYPE_INT: 2,
++  TYPE_FLOAT: 3,
++  TYPE_STRING: 4,
++  TYPE_OBJECT: 24,
++  TYPE_DICTIONARY: 27,
++  TYPE_ARRAY: 28,
+   print: () => null,
+   push_warning: () => null,
+   print_debug: () => null,
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 7be5ad6ca..ef503f30d 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -22,6 +22,7 @@ import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting
+ import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
+ import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
+ import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
++import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/window-header.ts';
+ import { grenadeEligibleUnits } from '../../../src/stratagems/core/shooting-command.ts';
+ import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
+ import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+@@ -305,6 +306,26 @@ export class ScenarioRun {
+     return compare(s, value, `script[${String(s.act)}]`);
+   }
+ 
++  /**
++   * StratagemDialog's Header label (/root/StratagemDialog/Content/Header): while a stratagem window waits, Main shows it with
++   * the window's ctx (StratagemDialog._window_header_text = windowHeaderText); in the Shooting phase's legacy reactive mode,
++   * the reactive header named after the shooter. No dialog open: get_node errors in Godot (the step fails).
++   */
++  private windowHeaderRead(s: ScenarioStep): StepOutcome {
++    let text: string;
++    if (hasPendingStratagemWindow(this.state)) {
++      const w = getPendingStratagemWindow(this.state);
++      text = windowHeaderText(this.state, String(w.window_id ?? ''), (w.ctx ?? {}) as Dict);
++    } else if (Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true) {
++      text = reactiveHeaderText(this.state, String((new ShootingPhase(this.ctx, this.state, null).L as Dict).active_shooter_id ?? ''));
++    } else {
++      return { status: 'fail', error: 'StratagemDialog/Content/Header: no stratagem window is open (get_node: node not found)' };
++    }
++    let value: unknown = s.lower ? text.toLowerCase() : text;
++    if (s.contains !== undefined) value = String(value).includes(String(s.contains));
++    return this.mappedOutcome(s, { status: 'pass' }, value);
++  }
++
+   /** StratagemDialog Decline (Main._on_window_stratagem_declined, or ShootingController's in the reactive mode). */
+   private declineDialog(s: ScenarioStep): StepOutcome {
+     const reactive = !hasPendingStratagemWindow(this.state) && Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true;
+@@ -1257,6 +1278,8 @@ export class ScenarioRun {
+           return { status: 'pass' };
+         case 'decline_pending_window':
+           return this.declineDialog(s);
++        case 'window_header':
++          return this.windowHeaderRead(s);
+         case 'end_pile_in':
+           return this.endFightStep('pile_in', !!s.optional);
+         case 'end_consolidation':
+diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
+index 7e6f3b164..6a69ea2e3 100644
+--- a/web/packages/engine/test/support/scenarios/helpers.ts
++++ b/web/packages/engine/test/support/scenarios/helpers.ts
+@@ -25,6 +25,13 @@ import { getEligibleTargets } from '../../../src/rules/targeting.ts';
+ import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
+ import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
+ import { applyKeywordGrants as orkApplyKeywordGrants } from '../../../src/codex/orks/detachments.ts';
++import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
++import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
++import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus } from '../../../src/codex/custodes/stratagems/shooting.ts';
++import { ignoresMovePenalties as custodesIgnoresMovePenalties } from '../../../src/codex/custodes/stratagems/movement.ts';
++import { meleeLethalHits as custodesMeleeLethalHits } from '../../../src/codex/custodes/stratagems/fight.ts';
++import { isReadied as custodesIsReadied } from '../../../src/codex/custodes/katah.ts';
++import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot } from '../../../src/effects/query.ts';
+ import { UnsupportedScript } from './gdscript.ts';
+ import type { HostObject } from './gdscript.ts';
+ 
+@@ -257,6 +264,43 @@ function hostOf(name: string, methods: { [m: string]: Fn }): HostObject {
+   };
+ }
+ 
++/**
++ * CustodesCodex11e.gd as a script sees it (cus11e_c5_scen.gd codex() / load of the codex): its read queries over the
++ * ported groups (src/codex/custodes/stratagems), each the façade CustodesCodex11e.gd has, and its HIT_ / WOUND_ bits.
++ * `board` arguments (GameState.state) are the live state the env carries.
++ */
++const CUSTODES_CODEX_METHODS = ['modify_ap', 'hit_roll_effects', 'apply_hit_bits', 'wound_roll_effects', 'apply_wound_bits', 'bonus_attacks_per_model', 'melee_lethal_hits', 'charge_roll_modifier', 'ignores_bs_worsening', 'ranged_strength_bonus', 'ignores_move_penalties'];
++const CUSTODES_CODEX_CONSTANTS: { readonly [n: string]: number } = { HIT_REROLL_ONES: CustodesCodex.HIT_REROLL_ONES, HIT_PLUS_ONE: CustodesCodex.HIT_PLUS_ONE, HIT_MINUS_ONE: CustodesCodex.HIT_MINUS_ONE, WOUND_PLUS_ONE: CustodesCodex.WOUND_PLUS_ONE, WOUND_MINUS_ONE: CustodesCodex.WOUND_MINUS_ONE };
++function custodesCodexHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
++  const env = () => ({ ctx: run.ctx, state: run.state as Dict });
++  const methods: { [m: string]: Fn } = {
++    // modify_ap(ap, attacker, target) -> GroupShooting.modify_ap (the attacker is unused there)
++    modify_ap: (ap: number, _attacker: Dict, target: Dict) => custodesModifyAp(env(), Math.trunc(Number(ap)), target),
++    hit_roll_effects: (attacker: Dict, target: Dict, melee: boolean) => CustodesCodex.hitRollEffects(env(), attacker, target, !!melee),
++    apply_hit_bits: (bits: number, attacker: Dict, target: Dict, melee: boolean, _board: Dict, ledger: unknown) => CustodesCodex.applyHitBits(env(), Math.trunc(Number(bits)), attacker, target, !!melee, ledger),
++    wound_roll_effects: (attacker: Dict, target: Dict, melee: boolean, st: number, t: number) => CustodesCodex.woundRollEffects(env(), attacker, target, !!melee, Math.trunc(Number(st)), Math.trunc(Number(t))),
++    apply_wound_bits: (bits: number, attacker: Dict, target: Dict, melee: boolean, st: number, t: number, ledger: unknown) => CustodesCodex.applyWoundBits(env(), Math.trunc(Number(bits)), attacker, target, !!melee, Math.trunc(Number(st)), Math.trunc(Number(t)), ledger),
++    bonus_attacks_per_model: (attacker: Dict, target: Dict, profile: Dict, torrent: boolean, melee: boolean) => CustodesCodex.bonusAttacksPerModel(env(), attacker, target, profile ?? {}, !!torrent, !!melee),
++    melee_lethal_hits: (attacker: Dict, target: Dict) => custodesMeleeLethalHits(run.state as Dict, attacker, target),
++    charge_roll_modifier: (u: Dict, base: number) => custodesChargeRollModifier(env(), u, Math.trunc(Number(base))),
++    ignores_bs_worsening: (attacker: Dict, melee: boolean) => custodesIgnoresBsWorsening(attacker, !!melee),
++    ranged_strength_bonus: (attacker: Dict, target: Dict, _board: Dict = {}) => custodesRangedStrengthBonus(run.state as Dict, attacker, target),
++    ignores_move_penalties: (u: Dict) => custodesIgnoresMovePenalties(run.state as Dict, u),
++  };
++  return {
++    __host: 'CustodesCodex11e.gd',
++    getMember: (n) => {
++      if (Object.prototype.hasOwnProperty.call(CUSTODES_CODEX_CONSTANTS, n)) return CUSTODES_CODEX_CONSTANTS[n];
++      throw new UnsupportedScript(`CustodesCodex11e.${n}`);
++    },
++    callMethod: (n, a) => {
++      const f = methods[n];
++      if (!f) throw new UnsupportedScript(`CustodesCodex11e.${n}() is not ported`);
++      return f(...a);
++    },
++  };
++}
++
+ // cus11e_c5_scen.gd: setup(player, det, opts), place / to_reserves / weapon pickers, the panel's SHOOT.
+ function cus11eC5(run: HelperRun): HostObject {
+   const name = 'cus11e_c5_scen.gd';
+@@ -292,8 +336,13 @@ function cus11eC5(run: HelperRun): HostObject {
+     }
+     return best;
+   };
++  const codex = custodesCodexHost(run);
+   return hostOf(name, {
+     ...b,
++    // codex() = load("res://scripts/codex/custodes/CustodesCodex11e.gd"); hit_fx / wound_fx: its hit / wound roll effects on one batch.
++    codex: () => codex,
++    hit_fx: (attacker: string, target: string, melee: boolean) => codex.callMethod!('hit_roll_effects', [unit(attacker), unit(target), melee, run.state]),
++    wound_fx: (attacker: string, target: string, melee: boolean, st: number, t: number) => codex.callMethod!('wound_roll_effects', [unit(attacker), unit(target), melee, st, t]),
+     // The Custodes player's detachment (stratagems reloaded), auto wound allocation, Trajann's Moment
+     // Shackle spent unless opts.keep_shackle, the Custodes unreadied, opts.cp / opts.flags.
+     setup: (player: number, det: string, opts: Dict = {}) => {
+@@ -442,7 +491,7 @@ const UI_READS = ['log_count', 'frame', 'error_lines', 'dialog_by_script', 'show
+ const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpec => ({ engine: new Set([...BASE_ENGINE, ...engine]), uiRead: new Set(UI_READS), make });
+ 
+ export const HELPERS: { readonly [file: string]: HelperSpec } = {
+-  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle']),
++  'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx']),
+   'sm11e_m3a_scen.gd': spec(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation']),
+   'sm11e_m3b_scen.gd': spec(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window']),
+   'sw11e_s3_scen.gd': spec(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others']),
+@@ -451,6 +500,21 @@ export const HELPERS: { readonly [file: string]: HelperSpec } = {
+ 
+ /** Codex scripts the setup scripts load for one static call (Y2 batch 3): path -> methods ported. */
+ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
++  // CustodesCodex11e.gd: its read queries (custodesCodexHost).
++  'res://scripts/codex/custodes/CustodesCodex11e.gd': { methods: new Set(CUSTODES_CODEX_METHODS), make: (run) => custodesCodexHost(run) },
++  // CustodesKatah.is_readied(unit_id): the unit (or its attached group) carries cus11e_readied.
++  'res://scripts/codex/custodes/CustodesKatah.gd': {
++    methods: new Set(['is_readied']),
++    make: (run) => hostOf('CustodesKatah.gd', { is_readied: (uid: string) => custodesIsReadied(run.state as Dict, String(uid)) }),
++  },
++  // EffectPrimitives.has_effect_advance_and_charge / _shoot(unit): the effect flags plus the codex grants (src/effects/query.ts).
++  'res://autoloads/EffectPrimitives.gd': {
++    methods: new Set(['has_effect_advance_and_charge', 'has_effect_advance_and_shoot']),
++    make: (run) => hostOf('EffectPrimitives.gd', {
++      has_effect_advance_and_charge: (u: Dict) => hasEffectAdvanceAndCharge(u, { ctx: run.ctx, state: run.state as Dict }),
++      has_effect_advance_and_shoot: (u: Dict) => hasEffectAdvanceAndShoot(u, { ctx: run.ctx, state: run.state as Dict }),
++    }),
++  },
+   // OrkDetachments11e.apply_keyword_grants(player): Godot writes the BATTLELINE grants in place; here the diffs are applied.
+   'res://scripts/codex/orks/OrkDetachments11e.gd': {
+     methods: new Set(['apply_keyword_grants']),

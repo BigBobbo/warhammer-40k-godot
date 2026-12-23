@@ -10,7 +10,7 @@
 // AI decider), which leaves Godot's movement_phase_end window (Fire Overwatch)
 // open for the player to answer.
 
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { cloneValue, dispatch, endOfFrame } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
@@ -124,8 +124,23 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
     list.push(mk('movement_window', 'End of Movement — stratagem window (human seat)', found[0], found[1], null, Number(pend.player ?? 1)));
   }
   {
-    const k = first('an end-of-turn discard', (x) => inPhase(x, Phase.SCORING) && pending(x).includes('MissionDiscardDialog'));
-    list.push(mk('scoring', 'End of turn — discard a secondary card', k, need(k), null));
+    // MissionDiscardDialog comes up before END_SCORING (Main asks when End Turn is pressed): the Scoring state before
+    // its first recorded action, the turn still open, its frame ended (the host waits there).
+    const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    let open: State | null = null;
+    replaySegments(source, Phase.SCORING, {
+      assistUnportedEntry: true,
+      beforeAction: (st) => {
+        if (open !== null || Number(st.meta.phase) !== Phase.SCORING || st.phase_state?.scoring?._turn_ended === true) return;
+        const s = cloneValue(st) as State;
+        endOfFrame(human, s);
+        if (pendingRequests(human, s).some((r) => r.dialog === 'MissionDiscardDialog')) open = s;
+      },
+    });
+    if (open === null) throw new Error('cf_g01: no open Scoring state with the end-of-turn discard');
+    // The step label: the first Scoring hash point of the same turn.
+    const k = first('a Scoring state', (x) => inPhase(x, Phase.SCORING) && Number(caps.get(x)!.meta.battle_round) === Number((open as State).meta.battle_round) && Number(caps.get(x)!.meta.active_player) === Number((open as State).meta.active_player));
+    list.push(mk('scoring', 'End of turn — discard a secondary card', k, open, null));
   }
   {
     // A human shooter with two weapon types after CONFIRM_TARGETS (the weapon-order prompt; then the
