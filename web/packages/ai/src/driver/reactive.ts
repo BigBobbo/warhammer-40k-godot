@@ -33,6 +33,8 @@ export interface ReactiveDriver {
   snapshot(): Dict;
   unitName(unitId: string): string;
   submitReactive(player: number, decision: Dict): void;
+  /** AIPlayer._append_action_log({phase: current phase, action_type, description, player}); absent: not logged. */
+  logAction?(player: number, actionType: string, description: string): void;
   defer(fn: () => void): void;
   submit(action: Dict): { success: boolean; error?: string; errors?: string[] };
   bumpActions(): void;
@@ -122,6 +124,10 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
         return;
       }
     }
+    // Step 1: USE_RAPID_INGRESS goes into the action log before it is routed.
+    const useDescription = String(get(d, '_ai_description', 'AI uses Rapid Ingress'));
+    drv.logAction?.(dp, String(get(d, 'type', '')), useDescription);
+    drv.c.log(`AIPlayer: Rapid Ingress Step 1 — Player ${dp} executing: ${useDescription}`);
     drv.bumpActions();
     const r = drv.submit(d);
     if (!r.success) {
@@ -129,7 +135,12 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
       drv.submit({ type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: `AI declines Rapid Ingress (USE failed: ${String(r.error ?? r.errors ?? 'Unknown error')})` });
       return;
     }
+    drv.c.log('AIPlayer: Rapid Ingress Step 1 succeeded — now placing unit');
+    // Step 2: PLACE_RAPID_INGRESS_REINFORCEMENT, logged the same way.
     placement.player = dp;
+    const placeDescription = String(get(placement, '_ai_description', 'Rapid Ingress placement'));
+    drv.logAction?.(dp, String(get(placement, 'type', '')), placeDescription);
+    drv.c.log(`AIPlayer: Rapid Ingress Step 2 — Player ${dp} executing: ${placeDescription}`);
     drv.bumpActions();
     const pr = drv.submit(placement);
     if (!pr.success) drv.c.log(`AIPlayer: Rapid Ingress PLACEMENT failed: ${String(pr.error ?? pr.errors ?? '')}`);

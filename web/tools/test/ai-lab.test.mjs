@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, cpSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { stateHash } from '@w40k/engine/replay';
@@ -286,6 +287,30 @@ test('--bench-override: the rollout override forces the decision, is marked used
   const gamma = (g) => g.record.action_log.find((e) => e.player === 2 && String(e.description).startsWith('Custodian Guard Sodality Gamma'));
   assert.match(gamma(b).description, /obj_center/, `B: ${gamma(b).description}`);
   assert.doesNotMatch(gamma(a).description, /obj_center/, `A (the AI's own choice): ${gamma(a).description}`);
+});
+
+test('postdeploy save start = the Godot game (the saved Command phase entered twice; Rapid Ingress in the action log)', () => {
+  // Godot reference: AIBenchmarkRunner at d3ed05750, mirror_custodes_2000_postdeploy --bench-11e
+  // (tools/ai_lab/ai_versions.py run, AI_LAB_RUNNER=godot): action log fingerprint
+  // sha256(JSON of {phase, action_type, description, player}), length and VP margin per seed.
+  // Main._ready restores the saved COMMAND phase (a CommandPhase node: make_rng()), then
+  // _kick_off transitions to it again; one entry left the dice one RNG behind from round 1
+  // (the first advance roll 3, Godot's 4). The AI's Rapid Ingress USE + placement
+  // (_execute_rapid_ingress_sequence's _append_action_log) were missing from the log.
+  const godot = { 9101: [712, -28, '5b1f0dd82db5d57a49fae1a1cbebc2a4f91dfcf801df033aee96acdb7daac45b'], 9102: [683, 16, '006cf91d56ebb1415e983c2b748065f3fcabe0778deb106eddbbdb5c25519941'] };
+  for (const [seed, [n, margin, sha]] of Object.entries(godot)) {
+    const g = playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_postdeploy', `--bench-seed=${seed}`, '--bench-11e', `--bench-out=test_results/bench/postdeploy_${seed}.json`]));
+    assert.equal(g.result.status, 'completed', g.result.note);
+    const al = g.record.action_log;
+    if (seed === '9101') {
+      assert.deepEqual(al[9], { phase: 7, action_type: 'USE_COMMAND_REROLL', description: 'AI uses Command Re-roll on advance_roll', player: 1 }, 'the re-roll on the advance Godot rolled 2');
+      assert.deepEqual(al.slice(109, 111).map((e) => e.action_type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+    }
+    assert.equal(al.length, n, `seed ${seed}: actions`);
+    assert.equal(g.result.vp_diff_p2_minus_p1 ?? g.record.outcome.vp_diff_p2_minus_p1, margin, `seed ${seed}: margin`);
+    const fp = createHash('sha256').update(JSON.stringify(al.map((e) => ({ phase: e.phase, action_type: e.action_type, description: e.description, player: e.player })))).digest('hex');
+    assert.equal(fp, sha, `seed ${seed}: the action log is Godot's`);
+  }
 });
 
 test('AB-SEAT --bench-p2-ai: P2 decides with the copy (decide + window stratagems, never for P1); a copy of the current code plays the same game', () => {

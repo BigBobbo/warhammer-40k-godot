@@ -373,6 +373,11 @@ export class AiDriver implements ScoutDriver {
     });
   }
 
+  /** AIPlayer._append_action_log for a reactive sequence's step (src/driver/reactive.ts). */
+  logAction(player: number, actionType: string, description: string): void {
+    appendActionLog(this.mem.driver, { phase: Number(this.state.meta?.phase), action_type: actionType, description, player });
+  }
+
   /** Flush call_deferred work (items queued while flushing run in the same flush). */
   drainDeferred(): boolean {
     let ran = false;

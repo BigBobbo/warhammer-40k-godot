@@ -34,7 +34,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { performance } from 'node:perf_hooks';
-import { applyStateChanges, cloneValue, dispatch, enterPipeline, exitPipeline, trackState, Tx } from '@w40k/engine/core';
+import { applyStateChanges, cloneValue, dispatch, enterPipeline, exitPipeline, startPhase, trackState, Tx } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
@@ -494,6 +494,13 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   let steps = 0;
   let idle = 0;
   try {
+    // A save start enters its saved phase twice in Godot: Main._ready restores it
+    // (PhaseManager.transition_to_phase, a fresh phase node: CommandPhase / ShootingPhase /
+    // the roll-offs draw RulesEngine.make_rng() when built), before AIPlayer is configured;
+    // then _kick_off's own transition_to_phase(start_phase) exits it and builds it again,
+    // and the start-of-turn steps report "already resolved (restored save / re-entry)".
+    // The first entry, the AI not yet listening; then drv.start() is the second.
+    if (ref.kind === 'save') startPhase(engine, st, { observer: opts.observer });
     drv.start();
     for (;;) {
       if (drv.gameOver()) return finish(collect('completed', ''), 'completed');
