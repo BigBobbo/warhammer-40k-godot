@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 437 run
 
-- pass: 431
-- fail: 4
+- pass: 432
+- fail: 3
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 2
 - harness error: 0
@@ -42,8 +42,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 | scenario | step | detail |
 |---|---|---|
-| cus11e_psy_chaff_volley | 12 execute_script | script[var main = tree.current_scene
-var H = load("res://tests/help]: expected unit_has_shot, got unit_selected_to_shoot |
 | infantry_enters_ruin_wall | 14 expect_action_result | last_result[success]: expected false, got true |
 | iss074_aircraft_reserve_cycle_11e | 18 expect_action_result | last_result[success]: expected true, got false |
 | reinforcement_no_overlap | 18 expect_action_result | last_result[success]: expected true, got false |

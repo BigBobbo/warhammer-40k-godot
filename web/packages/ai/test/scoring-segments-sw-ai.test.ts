@@ -25,7 +25,7 @@ import { loadConfigOverrides } from '../src/params.ts';
 import { installAi } from '../src/driver/install.ts';
 import { ABILITY_EFFECTS, loadAiData } from './support/setup-oracle.ts';
 
-type Obj = { [k: string]: any };
+type Obj = { [k: string]: unknown };
 
 const ASTARTES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'engine', 'test', 'fixtures', 'replay-astartes');
 const SW_GAMES = [
