@@ -10,6 +10,8 @@
 //     Squads) vs Orks; the Custodes AI uses PURGATION SWEEP on a Witchseeker [TORRENT] shot.
 //   g83 (milestone y1_lions_allarus_on_table, Y1): Custodes Lions of the Emperor P1 with the
 //     Allarus (3 models) deployed on the table at the first Command phase, which is P1's.
+//   g101-g126 (milestones rule_coverage_r1/r2): Orks vs Custodes, one list per never-played 11e
+//     detachment (40k/tools/parity/make_detachment_lists.py); 14 committed, 12 manifest-only.
 //   g74-g77 (milestone ovc_whatif): more Orks-vs-Custodes games (the corpus fixtures);
 //     g74 and g76 are manifest-only (replay-extra/MANIFEST.json, sha256; size).
 // Every committed bundle must match its MANIFEST sha256 and replay hash-exact in recorded
@@ -30,6 +32,8 @@ const FORMATIONS = ['g70', 'g71', 'g72', 'g73'];
 const WHATIF = ['g75', 'g77'];
 const PURGATION: { [id: string]: number } = { g79: 3, g80: 1 };
 const LIONS = ['g83'];
+// g101-g126 (rule coverage): the 14 committed (MANIFEST committed=true; the others manifest-only).
+const COVERAGE = MANIFEST.bundles.filter((b: Obj) => /^g1[0-2]\d_/.test(b.id) && b.committed).map((b: Obj) => String(b.id).slice(0, 4));
 const MANIFEST_ONLY = ['g74', 'g76'];
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json.gz'));
 const MANIFEST = JSON.parse(readFileSync(new URL('MANIFEST.json', DIR), 'utf8')) as Obj;
@@ -57,7 +61,7 @@ const fileFor = (id: string): string => {
 const load = (file: string): Obj =>
   parseGodotJson(gunzipSync(readFileSync(new URL(file, DIR))).toString('utf8')) as Obj;
 
-for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION), ...LIONS]) {
+for (const id of [...FORMATIONS, ...WHATIF, ...Object.keys(PURGATION), ...LIONS, ...COVERAGE]) {
   test(`coverage bundle ${id}: exporter 2.1.0 from a clean commit, recorded mode hash-exact`, (t) => {
     const file = fileFor(id);
     const e = entry(id);
@@ -117,4 +121,11 @@ test('coverage bundle g83: Lions of the Emperor Allarus (2+ models) on the table
   assert.ok(allarus.models.length >= 2);
   assert.ok(!B.actions.slice(0, first.after_action_index + 1).some((a: Obj) => /RESERVE/.test(a.action.type) && JSON.stringify(a.action).includes('U_ALLARUS_CUSTODIANS_A')), 'not placed in reserves');
   assert.match(JSON.stringify(B.initial_snapshot.factions ?? B.initial_snapshot.players ?? {}), /Lions of the Emperor/);
+});
+
+test('rule-coverage bundles: 14 committed, 12 manifest-only', () => {
+  const all = MANIFEST.bundles.filter((b: Obj) => /^g1[0-2]\d_/.test(b.id));
+  assert.equal(all.length, 26);
+  assert.equal(COVERAGE.length, 14);
+  for (const b of all) if (!b.committed) assert.ok(!files.includes(b.file), `${b.file} is manifest-only`);
 });

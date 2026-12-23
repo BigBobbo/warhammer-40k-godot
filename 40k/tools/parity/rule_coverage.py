@@ -42,6 +42,37 @@ def snake(s):
     return re.sub(r"[^a-z0-9]+", "_", s.lower().replace("'", "").replace("\u2019", "")).strip("_")
 
 
+# Enhancements are covered by Godot goldens of their effect rather than by recordings (AI2,
+# claude/w40k-ai2-charge-fight: Orks b9c70a18e, engine/test/ork-enhancement-goldens.test.ts;
+# Custodes 1adecb301, engine/test/custodes-enhancement-goldens.test.ts; all MATCH the TS port).
+AI2_GOLDEN = {
+    "ardboyz-upgrade-green-tide", "blitzboss-brute-bosses", "boss-boomer-upgrade-blitz-brigade", "brutal-but-kunnin-brute-bosses",
+    "competitive-streak-kult-of-speed", "cybork-boosta-dread-mob", "da-boss-is-watchin-war-horde", "da-gobshot-thunderbuss-brute-bosses",
+    "da-krunch-wurrband", "dreadherder-dread-mob", "eadbanger-wurrband", "enhanced-runt-maw-upgrade-madcap-meks", "extra-sneaky-upgrade-runt-swarm",
+    "ferocious-show-off-green-tide", "flyboss-upgrade-flyboyz", "follow-me-ladz-war-horde", "glory-hog-da-big-hunt", "headwoppas-killchoppa-war-horde",
+    "impulsive-recon-upgrade-flyboyz", "it-came-from-da-drops-da-big-hunt", "kaptins-hat-wreckas", "kill-kommanda-taktikal-brigade",
+    "kunnin-but-brutal-war-horde", "mekwaaagh-mastermind-madcap-meks", "minefield-detail-upgrade-runt-swarm", "morgogs-finkin-cap-brute-bosses",
+    "proper-killy-brute-bosses", "smoky-gubbinz-upgrade-kult-of-speed", "supa-glowy-fing-shoota-boyz", "supa-snazz-dakka-upgrade-wreckas",
+    "surly-as-a-squiggoth-brute-bosses", "targetin-gizmos-upgrade-blitz-brigade", "targetin-squigs-shoota-boyz", "tellyporta-boss-bully-boyz",
+    "temperamental-shokka-upgrade-madcap-meks", "throat-slittas-upgrade-taktikal-brigade", "warphead-wurrband", "wimp-kickaz-upgrade-bully-boyz",
+    "anti-gravitic-mobility-grav-assault-force", "arae-shrike-honoured-companions", "augury-uplink-one-per-army-might-of-the-moritoi",
+    "auric-eagle-solar-watch", "auric-exemplar-dread-host", "auriferous-orb-emissaries-imperatus", "bane-of-abominations-guardians-of-the-throne",
+    "castellans-mark-guardians-of-the-throne", "celeritous-sentries-honoured-companions", "combat-deployment-grav-assault-force",
+    "eagles-eye-guardians-of-the-throne", "edge-of-the-blade-emissaries-imperatus", "emperors-light-guardians-of-the-throne",
+    "flawless-bladework-dread-host", "from-the-hall-of-armouries-emperors-chosen", "genalchemic-warding-shadowkeepers",
+    "huntress-eye-null-maiden-vigil", "inspirational-exemplar-auric-champions", "leonine-ferocity-lions-of-the-emperor",
+    "lightning-descent-lions-of-the-emperor", "memento-moritoi-one-per-army-might-of-the-moritoi", "not-a-shell-wasted-aquilan-shield",
+    "oblivion-knight-null-maiden-vigil", "pareldors-caducatrix-aquilan-shield", "radiant-mantle-emperors-chosen", "sally-forth-solar-watch",
+    "shroud-of-the-hidden-blade-auric-champions", "superior-creation-auric-champions", "unstoppable-destroyer-shadowkeepers",
+}
+AI2_NOTE = {
+    "castellans-mark-guardians-of-the-throne": "hooks only; the redeploy effect is pending",
+    "combat-deployment-grav-assault-force": "stand-in bearer", "huntress-eye-null-maiden-vigil": "stand-in bearer",
+    "leonine-ferocity-lions-of-the-emperor": "stand-in bearer", "lightning-descent-lions-of-the-emperor": "stand-in bearer",
+    "oblivion-knight-null-maiden-vigil": "stand-in bearer",
+}
+
+
 def norm(k):
     """Godot keeps the detachment's apostrophe in the key (faction_ac_emperor’s_chosen_...): compare letters and digits."""
     return re.sub(r"[^a-z0-9]", "", k.lower().replace("’s_", "s_").replace("'s_", "s_"))
@@ -158,7 +189,12 @@ def main():
             es = d.get("enhancement_ids") or []
             if es:
                 w("")
-                w("Enhancements (40kdc id: units carrying it in the recordings): " + ", ".join("%s (`%s`): %d" % (enh.get(e, {}).get("name", e), e, enh_units.get(enh.get(e, {}).get("name", e), 0)) for e in es))
+                w("| enhancement | 40kdc id | units carrying it in the recordings | Godot golden of its effect (AI2) |")
+                w("|---|---|---|---|")
+                for e in es:
+                    nm = enh.get(e, {}).get("name", e)
+                    gold = ("MATCH" + (" (" + AI2_NOTE[e] + ")" if e in AI2_NOTE else "")) if e in AI2_GOLDEN else "-"
+                    w("| %s | `%s` | %d | %s |" % (nm, e, enh_units.get(nm, 0), gold))
     w("")
     w("## Core stratagems")
     w("")
