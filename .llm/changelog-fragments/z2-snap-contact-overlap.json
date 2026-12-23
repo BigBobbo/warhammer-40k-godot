@@ -1,0 +1,6 @@
+{
+  "summary": "Snap to Contact no longer gets a charge refused as an overlap",
+  "changes": [
+    "Charge phase: Snap to Contact sends each model to the exact spot it checked, so models placed in base contact with the target are no longer refused with \"would overlap\""
+  ]
+}

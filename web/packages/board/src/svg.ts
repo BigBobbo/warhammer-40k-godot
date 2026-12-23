@@ -44,6 +44,8 @@ export interface SvgOptions extends ViewOptions {
   mapOpacity?: number;
   /** Unit name labels at each unit's centre. Default true. */
   labels?: boolean;
+  /** The unit-state styles (selected / can-act / target / ... outlines) inside the SVG. Default true. */
+  stateStyles?: boolean;
   /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
   hud?: boolean;
   /** Extra caption text appended to the HUD (e.g. the action label). */
@@ -89,7 +91,48 @@ export function baseShape(b: BaseView, attrs: string): string {
   }
 }
 
-function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
+/**
+ * The unit-state outlines BoardUI sets as classes on `g.unit` (and objectives), carried by the SVG itself so every host
+ * shows them (the game app had none: only the demo page styled them). TokenVisual's selection ring pulses
+ * (_draw_selection_ring: alpha 0.6..1.0); the others are steady. Scoped to this board's root.
+ */
+export const BOARD_STATE_CSS = [
+  '.w40k-board g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }',
+  '.w40k-board g.unit.selected .model > :first-child { stroke: #ffd400; stroke-width: 6; animation: w40k-sel-pulse 1.6s ease-in-out infinite; }',
+  '.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }',
+  '.w40k-board g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }',
+  '.w40k-board circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }',
+  '.w40k-board g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }',
+  '.w40k-board g.unit.chosen .model > :first-child { stroke: #ff2d2d; stroke-width: 8; stroke-dasharray: none; }',
+  '.w40k-board g.unit { cursor: pointer; }',
+  '@keyframes w40k-sel-pulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.6; } }',
+].join('\n');
+
+/**
+ * TokenVisual._draw_battle_shock_indicator (T-096): a thick red glow ring just outside the base, a darker inner ring and
+ * a red "!" badge on the upper right, in the token's own frame, on every live model of a battle-shocked unit.
+ */
+function battleShockBadge(b: BaseView): string {
+  const r = b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
+  const bx = r + 18;
+  const by = -r + 6;
+  return `<g class="battle-shock" pointer-events="none"><circle r="${n(r + 12)}" fill="none" stroke="rgb(255,38,26)" stroke-opacity="0.95" stroke-width="14"/><circle r="${n(r + 4)}" fill="none" stroke="rgb(153,0,0)" stroke-opacity="0.95" stroke-width="8"/><circle cx="${n(bx)}" cy="${n(by)}" r="22" fill="rgb(255,38,26)" stroke="#000" stroke-width="4"/><text x="${n(bx)}" y="${n(by + 12)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="36" fill="#fff">!</text></g>`;
+}
+
+/**
+ * TokenVisual._draw_katah_readied_indicator (Codex: Adeptus Custodes MARTIAL KA'TAH, WP-C3): a gold diamond with a
+ * "K" up and left of the base, in the token's own (rotated) frame, on every live model of a readied unit.
+ */
+function katahReadiedBadge(b: BaseView): string {
+  const r = b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
+  const cx = -r - 14;
+  const cy = -r + 4;
+  const s = 18;
+  const pts = [[cx, cy - s], [cx + s, cy], [cx, cy + s], [cx - s, cy]].map(([x, y]) => `${n(x)},${n(y)}`).join(' ');
+  return `<g class="katah-readied" pointer-events="none"><polygon points="${pts}" fill="rgb(219,173,56)" stroke="rgb(26,18,5)" stroke-width="3" stroke-linejoin="round"/><text x="${n(cx)}" y="${n(cy + 8.5)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="rgb(26,18,5)">K</text></g>`;
+}
+
+function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false, battleShocked = false): string {
   const rot = m.rotationDeg !== 0 ? ` rotate(${n(m.rotationDeg)})` : '';
   const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
   const fill = m.alive ? col.fill : '#cccccc';
@@ -98,7 +141,9 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
   const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
   const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"/>`;
   const wound = m.wounded ? `<circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/>` : '';
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}" transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}</g>`;
+  const shock = battleShocked && m.alive ? battleShockBadge(m.base) : '';
+  const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''} transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}${shock}${badge}</g>`;
 }
 
 /** SVG markup of an engine State (or a BoardView already built). */
@@ -119,6 +164,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   };
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
+  if (opts.stateStyles !== false) out.push(`<style>${BOARD_STATE_CSS}</style>`);
   out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
   slot('under-map');
   const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
@@ -155,7 +201,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   out.push('<g class="units">');
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
-    for (const m of u.models) out.push(modelSvg(m, col(u.owner)));
+    for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied, u.battleShocked));
     out.push('</g>');
   }
   out.push('</g>');
@@ -171,7 +217,8 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('over-labels');
   if (opts.hud !== false) {
     const phase = PHASES[v.meta.phase] ?? `phase ${v.meta.phase}`;
-    const text = `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
+    // the game is over: the strip says so instead of a turn that will never be played (Main's game-over top bar)
+    const text = v.meta.gameOver ? `Game over · Round ${Math.min(v.meta.round, 5)}${opts.caption ? ` · ${opts.caption}` : ''}` : `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
     out.push(`<text class="hud" x="16" y="40" font-family="sans-serif" font-size="30" fill="#111" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(text)}</text>`);
   }
   out.push('</svg>');

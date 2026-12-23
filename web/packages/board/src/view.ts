@@ -54,6 +54,8 @@ export interface UnitView {
   cx: number;
   cy: number;
   battleShocked: boolean;
+  /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
+  katahReadied: boolean;
   models: ModelView[];
 }
 
@@ -90,7 +92,8 @@ export interface BoardView {
   units: UnitView[];
   /** Units with no drawable model (reserves, embarked, destroyed, not deployed). */
   offBoard: Array<{ id: string; name: string; owner: number; why: string }>;
-  meta: { round: number; activePlayer: number; phase: number };
+  /** gameOver: GameState.is_game_complete (meta.game_ended or past the 5th round) */
+  meta: { round: number; activePlayer: number; phase: number; gameOver?: boolean };
 }
 
 export interface ViewOptions {
@@ -208,9 +211,9 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};
-  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1) } };
+  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1), gameOver: m.game_ended === true || num(m.battle_round, 0) > 5 } };
 }

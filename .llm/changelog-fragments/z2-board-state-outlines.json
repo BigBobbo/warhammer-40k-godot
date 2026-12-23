@@ -1,0 +1,7 @@
+{
+  "summary": "The game board now highlights the selected unit, units that can act, targets and battle-shocked units",
+  "changes": [
+    "The selected unit is outlined in pulsing yellow, units that can act now in white, targets in dashed red, and a chosen target in solid red",
+    "Battle-shocked units show a thick red ring and a red \"!\" badge on every model"
+  ]
+}

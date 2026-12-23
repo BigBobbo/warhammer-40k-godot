@@ -31,7 +31,7 @@ import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
-import { scoreHtml, scoreView } from './hud.ts';
+import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
@@ -41,6 +41,7 @@ import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
+import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -233,6 +234,8 @@ export class BoardUI {
   /** History lengths before each user step (one Undo = one step). */
   #steps: number[] = [];
   #av: AvailableActions | null = null;
+  /** the primary coherency markers last drawn (a new set pans to them) */
+  #coherencyKey = '';
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -273,6 +276,7 @@ export class BoardUI {
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (this.#toolKeyDown(e)) return;
+      if (this.#shootKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#rdrag) {
@@ -330,6 +334,137 @@ export class BoardUI {
     this.#shootAllPlan = null;
     this.#shootAllNote = '';
     this.render();
+  }
+
+  // ------------------------------------------------------------------ view pan (a panel over the board: the phone's prompt)
+
+  /** The view's vertical pan in board px (the SVG viewBox's y): 0 = the whole board from its top edge. */
+  #pan = 0;
+  /** How far the view can pan: the board height hidden under a covering panel at pan 0 (0: nothing covers it). */
+  #maxPan = 0;
+  /** Screen px per board px (the SVG's "meet" scale) at the last fit. */
+  #scale = 1;
+  #fitQueued = false;
+  #panDrag: { y0: number; p0: number; moved: boolean } | null = null;
+  /** The reveal key a manual pan was made under: the auto-reveal leaves the view alone until the key changes. */
+  #userPan = '';
+  /** Units a host asked to reveal (reveal()); [] = automatic. */
+  #revealIds: string[] = [];
+
+  /** Host -> board: bring these units into view above any panel covering the board (null / [] = automatic). */
+  reveal(unitIds: readonly string[] | null): void {
+    this.#revealIds = [...(unitIds ?? [])];
+    this.#userPan = '';
+    this.#queueFit();
+  }
+
+  /** The current view pan in board px (0 = none), for tests. */
+  get viewPan(): number {
+    return this.#pan;
+  }
+
+  #applyPan(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (!svg || !vb || vb.length !== 4) return;
+    svg.setAttribute('viewBox', `${vb[0]} ${this.#pan} ${vb[2]} ${vb[3]}`);
+    this.opts.board.dataset.pan = String(Math.round(this.#pan));
+  }
+
+  #queueFit(): void {
+    if (this.#fitQueued || typeof requestAnimationFrame !== 'function') return;
+    this.#fitQueued = true;
+    requestAnimationFrame(() => {
+      this.#fitQueued = false;
+      this.#fitView();
+    });
+  }
+
+  /** What the automatic reveal is for: changes when the requested move / highlights / selection / phase change. */
+  #fitKey(): string {
+    return [this.session.phase, this.#move?.spec.unitId ?? '', this.highlights.join(','), this.#revealIds.join(','), this.selected].join('|');
+  }
+
+  /** The units the view should show: the host's reveal() list, else a requested move's unit, else the highlights, else the selection, else the units the engine offers actions to now. */
+  #revealTargets(): string[] {
+    if (this.#revealIds.length) return this.#revealIds;
+    if (this.#move) return [this.#move.spec.unitId];
+    if (this.highlights.length) return this.highlights;
+    if (this.selected) return [this.selected];
+    const seat = this.session.seat;
+    const out = new Set<string>();
+    for (const a of this.available().actions) {
+      const u = actionUnit(a);
+      if (u && this.state.units?.[u] && (!seat || Number(this.state.units[u].owner) === seat)) out.add(F.actingUnit(this.state, u));
+    }
+    return [...out];
+  }
+
+  /**
+   * Fit the view to what covers the board (Y6's phone fight e2e: the prompt panel sat over the lower board, and the
+   * unit to tap / drag was under it, with no way to pan). The covered height is found with elementFromPoint (any host
+   * element over the SVG); the view then pans (the viewBox's y) so the reveal targets sit above it. A drag on empty
+   * board pans by hand within the same range.
+   */
+  #fitView(): void {
+    // never under a drag (the dragged unit / the view would jump); the drop's render fits again
+    if (this.#drag || this.#panDrag || this.#rdrag || this.#box) return;
+    const svg = this.opts.board.querySelector('svg');
+    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (!svg || !vb || vb.length !== 4 || typeof document === 'undefined' || !document.elementFromPoint) return;
+    const [, , W, H] = vb;
+    const r = svg.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const scale = Math.min(r.width / W, r.height / H);
+    const offX = (r.width - W * scale) / 2;
+    const boardTop = r.top + (r.height - H * scale) / 2;
+    const boardBottom = Math.min(boardTop + H * scale, typeof window !== 'undefined' ? window.innerHeight : Infinity);
+    // the lowest screen y that is still the board in the column at screen x (anything else above the SVG covers it)
+    const tops = new Map<number, number>();
+    const visibleAt = (x: number): number => {
+      const key = Math.round(x / 16);
+      const hit0 = tops.get(key);
+      if (hit0 !== undefined) return hit0;
+      let y = boardBottom - 1;
+      while (y > boardTop) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || svg.contains(hit) || hit === this.opts.board) break;
+        y -= 6;
+      }
+      tops.set(key, y + 1);
+      return y + 1;
+    };
+    this.#scale = scale;
+    this.#maxPan = Math.max(0, ...[0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => (boardBottom - visibleAt(r.left + r.width * fx)) / scale));
+    if (this.#maxPan < 1) {
+      this.#maxPan = 0;
+      if (this.#pan !== 0) {
+        this.#pan = 0;
+        this.#applyPan();
+      }
+      return;
+    }
+    const key = this.#fitKey();
+    if (this.#userPan !== '' && this.#userPan === key) return;
+    this.#userPan = '';
+    // the pan that lifts every target model above what covers its own column (the lowest one decides)
+    let pan = 0;
+    const margin = 12 / scale;
+    for (const u of this.#revealTargets()) {
+      for (const id of [u, ...F.attachedCharacters(this.state, u)]) for (const m of (this.state.units?.[id]?.models ?? []) as Dict[]) {
+        if (!m || m.alive === false || !m.position) continue;
+        const rad = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+        const x = r.left + offX + Number(m.position.x) * scale;
+        if (x < r.left || x > r.right) continue;
+        const need = Number(m.position.y) + rad + margin - (visibleAt(x) - boardTop) / scale;
+        pan = Math.max(pan, need);
+      }
+    }
+    pan = Math.min(pan, this.#maxPan);
+    if (Math.abs(pan - this.#pan) > 0.5) {
+      this.#pan = pan;
+      this.#applyPan();
+    }
   }
 
   /** Host -> board: extra highlights (null / [] clears). */
@@ -539,6 +674,8 @@ export class BoardUI {
   available(): AvailableActions {
     if (this.#av) return this.#av;
     const av = availableActionsFor(this.session.ctx, this.state);
+    // the game is over: Main's exclusive GameOverDialog takes every input (the phase still lists END_SCORING / DISCARD)
+    if (gameOverView(this.state, 0, this.session.gameOver?.() ?? null)) return (this.#av = { ...av, actions: [] });
     let actions = F.seatActions(this.state, av.actions, this.session.seat);
     // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
     if (F.reactivePending(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
@@ -592,9 +729,54 @@ export class BoardUI {
         if (rows.length > 0) this.dice.unshift({ type: String(action.type), log: String(result.log_text ?? ''), rows });
       }
       this.dice = this.dice.slice(0, 8);
+      // ChargeController: COMPLETE_UNIT_CHARGE follows the charge move once nothing waits on it (in the same user step)
+      const charged = actions.find((a) => a.type === 'APPLY_CHARGE_MOVE');
+      if (charged) {
+        this.#pendingComplete = String(charged.actor_unit_id ?? '');
+        // (a networked seat only sent the move: its result, and any window it opens, arrive later -> render's check)
+        if (!this.session.pending && this.#chargeCompleteReady() === 'now') {
+          const c = { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: this.#pendingComplete };
+          this.#pendingComplete = '';
+          const r = this.session.dispatch(c);
+          if (!r.success) this.error = `COMPLETE_UNIT_CHARGE: ${r.error ?? 'refused'}`;
+        }
+      }
       return this.session.history.length > before;
     });
     return v;
+  }
+
+  /**
+   * The charger whose COMPLETE_UNIT_CHARGE is still to be sent (ChargeController._pending_complete_unit_id). The board
+   * sent APPLY_CHARGE_MOVE and COMPLETE_UNIT_CHARGE as one batch, so a stratagem window the move opens
+   * (unit_ended_charge_move: IMPENDING KRUNCH, ...) refused COMPLETE and rolled the move back (Z3's hot-seat e2e). Now
+   * COMPLETE follows once no window, Tank Shock or Heroic Intervention decision waits (Godot's recorded order: APPLY ->
+   * USE_WINDOW_STRATAGEM -> DECLINE_TANK_SHOCK -> COMPLETE_UNIT_CHARGE).
+   */
+  #pendingComplete = '';
+  #completeQueued = false;
+
+  /** 'now': COMPLETE_UNIT_CHARGE may be sent; 'wait': a window / decision is pending; 'drop': the charge is no longer open. */
+  #chargeCompleteReady(): 'now' | 'wait' | 'drop' {
+    const u = this.#pendingComplete;
+    const st = this.state;
+    if (u === '' || this.session.phase !== F.Phase.CHARGE) return 'drop';
+    const l = (st.phase_state?.charge ?? {}) as Dict;
+    if (String(l.current_charging_unit ?? '') !== u) return 'drop';
+    const hiPending = l.heroic_intervention_pending_charge && typeof l.heroic_intervention_pending_charge === 'object' && Object.keys(l.heroic_intervention_pending_charge).length > 0;
+    if (F.pendingWindow(st) || l.awaiting_tank_shock || l.awaiting_heroic_intervention || hiPending) return 'wait';
+    return this.session.validate({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: u }).valid ? 'now' : 'wait';
+  }
+
+  /** After a window / decision the charge move waited on is answered: send the charger's COMPLETE_UNIT_CHARGE. */
+  #completeChargeIfReady(): void {
+    if (this.#pendingComplete === '' || this.session.pending) return;
+    const ready = this.#chargeCompleteReady();
+    if (ready === 'drop') this.#pendingComplete = '';
+    if (ready !== 'now') return;
+    const u = this.#pendingComplete;
+    this.#pendingComplete = '';
+    this.run({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: u });
   }
 
   #step(fn: () => boolean): boolean {
@@ -1238,7 +1420,7 @@ export class BoardUI {
       this.render();
       return { valid: false, reason: this.chargeNote, failedAt: -1 };
     }
-    const v = this.runAll(r.actions);
+    const v = this.runAll(r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE'));
     this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
     this.render();
     return v;
@@ -1548,7 +1730,7 @@ export class BoardUI {
 
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
-    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
+    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
@@ -1786,7 +1968,10 @@ export class BoardUI {
         this.#box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
         this.opts.board.setPointerCapture?.(e.pointerId);
         e.preventDefault();
+        return;
       }
+      // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
+      if (this.#maxPan > 0 && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -1826,6 +2011,16 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     this.#hoverUnit = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
+    const pd = this.#panDrag;
+    if (pd) {
+      const dy = e.clientY - pd.y0;
+      if (!pd.moved && Math.abs(dy) < 6) return;
+      pd.moved = true;
+      this.#userPan = this.#fitKey();
+      this.#pan = Math.max(0, Math.min(this.#maxPan, pd.p0 - dy / Math.max(1e-6, this.#scale)));
+      this.#applyPan();
+      return;
+    }
     if (this.tape.isMeasuring) {
       const p = this.#point(e);
       if (p && this.tape.move(p)) this.#toolOverlays();
@@ -1921,6 +2116,12 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    const pd = this.#panDrag;
+    this.#panDrag = null;
+    if (pd?.moved) {
+      this.#down = null;
+      return;
+    }
     const d = this.#drag;
     const down = this.#down;
     this.#drag = null;
@@ -2138,12 +2339,23 @@ export class BoardUI {
     const { board } = this.opts;
     // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
+    // deferred: a host may call render() while it is still delivering a result (an in-process room broadcasting to
+    // its other seats); sending COMPLETE_UNIT_CHARGE from inside that call reorders the room's messages (Z3's online e2e)
+    if (this.#pendingComplete !== '' && !this.#completeQueued) {
+      this.#completeQueued = true;
+      queueMicrotask(() => {
+        this.#completeQueued = false;
+        this.#completeChargeIfReady();
+      });
+    }
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+    this.#applyPan();
+    this.#queueFit();
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
     board.dataset.history = String(this.session.history.length);
@@ -2231,6 +2443,57 @@ export class BoardUI {
     return false;
   }
 
+  /**
+   * ShootingController._handle_shooting_keyboard_shortcut (T5-UX12, KeybindingManager shoot_* defaults), on the
+   * buttons the panel shows (so a seat, a pause or a window that hides a button also stands the key down):
+   * Space / Enter = the resolution's Continue while it is paused (B2), else Confirm Targets; N = skip the active
+   * shooter (SKIP_UNIT); E = End Shooting Phase; Tab / Shift+Tab = the next / previous unit that can still shoot
+   * (_keyboard_cycle_units over _pad_cycle_ring), selected and made the shooter (SELECT_SHOOTER). Keys typed into a form field, a
+   * Space / Enter on a focused button (the browser presses it) and the datasheet card (Godot stands down) are not ours.
+   */
+  #shootKeyDown(e: KeyboardEvent): boolean {
+    if (this.session.phase !== F.Phase.SHOOTING || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return false;
+    const t = e.target instanceof HTMLElement ? e.target.tagName : '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t) || this.datasheetUnit !== '' || this.tape.measureModeActive || this.#drag) return false;
+    const press = (sel: string): boolean => {
+      const b = this.opts.panel.querySelector<HTMLButtonElement>(sel);
+      if (!b || b.disabled) return false;
+      b.click();
+      return true;
+    };
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if ((k === ' ' || k === 'Enter') && !e.shiftKey) {
+      if (t === 'BUTTON') return false;
+      if (press('#shoot-stage-continue') || press('button[data-action-type="CONFIRM_TARGETS"]')) {
+        e.preventDefault();
+        return true;
+      }
+      return false;
+    }
+    if (k === 'n' && !e.shiftKey) {
+      const shooter = F.activeShooter(this.state);
+      return shooter !== '' && press(`button[data-action-type="SKIP_UNIT"][data-unit="${CSS.escape(shooter)}"]`);
+    }
+    if (k === 'e' && !e.shiftKey) return press('button[data-action-type="END_SHOOTING"]');
+    if (k === 'Tab') {
+      const offered = new Set(this.available().actions.filter((a) => a.type === 'SELECT_SHOOTER').map(actionUnit));
+      const active = F.activeShooter(this.state);
+      const ring = Object.keys((this.state.units ?? {}) as Dict).filter((u) => offered.has(u) || (u === active && active !== ''));
+      if (ring.length === 0) return false;
+      e.preventDefault();
+      const cur = ring.indexOf(active !== '' ? active : this.selected);
+      const next = ring[e.shiftKey ? (cur > 0 ? cur - 1 : ring.length - 1) : (cur + 1) % ring.length];
+      if (next === active) return true; // "No other units to cycle to"
+      // _select_shooter_by_unit_id: the unit is selected and becomes the shooter (SELECT_SHOOTER)
+      this.select(next);
+      const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === next);
+      const act = sel ? F.asDispatchable(sel) : null;
+      if (act) this.run(act);
+      return true;
+    }
+    return false;
+  }
+
   /** L released (any modifiers: the held overlay must not stick ON, Main T32). */
   #toolKeyUp(e: KeyboardEvent): void {
     if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
@@ -2249,6 +2512,7 @@ export class BoardUI {
     if (!svg) return;
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
+    svg.querySelector('g.coherency-warnings')?.remove();
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2267,7 +2531,15 @@ export class BoardUI {
         else svg.appendChild(vh.firstElementChild);
       }
     }
-    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    // 03.03: ScoringController._spawn_coherency_markers while the removal choice is open (above the tokens)
+    const coh = coherencyMarkers(this.state, this.session.seat || 0, (this.session.openDecisions?.() ?? []).find((d) => d.kind === 'coherency_removal') ?? null);
+    const cohKey = coh.filter((k) => k.primary).map((k) => `${k.unitId}/${k.modelId}`).join(',');
+    if (cohKey !== this.#coherencyKey) {
+      this.#coherencyKey = cohKey;
+      // ...and pans to the worst offender(s): a flashing ring is no help off-screen
+      if (cohKey !== '') queueMicrotask(() => this.reveal([...new Set(coh.filter((k) => k.primary).map((k) => k.unitId))]));
+    }
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
@@ -2849,7 +3121,10 @@ export class BoardUI {
     this.#buttons = [];
     const out: string[] = [];
     if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
-    out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
+    // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
+    const over = gameOverView(st, s.seat || 0, s.gameOver?.() ?? null);
+    if (over) out.push(gameOverHtml(over));
+    out.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
@@ -2933,7 +3208,7 @@ export class BoardUI {
     }
 
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
-    const room = prompts && s.openDecisions ? s.openDecisions() : [];
+    const room = prompts && s.openDecisions && !over ? s.openDecisions() : []; // game over: nothing left to answer
     for (const d of room) {
       const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
       const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));

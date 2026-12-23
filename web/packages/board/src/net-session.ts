@@ -28,6 +28,8 @@ export interface NetClientLike {
   readonly decisions: ReadonlyMap<string, RoomDecision>;
   submit(action: Dict, ref?: string): void;
   decide(id: string, action: Dict, ref?: string): void;
+  /** NetClient.gameOver: set by the room's `game_over` (or a snapshot's) */
+  readonly gameOver?: { winner: number; reason: string } | null;
 }
 
 /** The server messages the session reacts to (@w40k/net protocol, structurally). */
@@ -143,6 +145,10 @@ export class NetBoardSession implements BoardSession {
   }
 
   undo(): void {}
+
+  gameOver(): { winner: number; reason: string } | null {
+    return this.client.gameOver ?? null;
+  }
 
   openDecisions(): RoomDecision[] {
     return [...this.client.decisions.values()].filter((d) => d.player === this.player);

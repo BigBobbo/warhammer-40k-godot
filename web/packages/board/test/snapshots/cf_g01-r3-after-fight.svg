@@ -1,4 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 2400" class="w40k-board" data-round="3" data-phase="10" data-active-player="1">
+<style>.w40k-board g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
+.w40k-board g.unit.selected .model > :first-child { stroke: #ffd400; stroke-width: 6; animation: w40k-sel-pulse 1.6s ease-in-out infinite; }
+.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }
+.w40k-board g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }
+.w40k-board circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }
+.w40k-board g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }
+.w40k-board g.unit.chosen .model > :first-child { stroke: #ff2d2d; stroke-width: 8; stroke-dasharray: none; }
+.w40k-board g.unit { cursor: pointer; }
+@keyframes w40k-sel-pulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.6; } }</style>
 <rect class="battlefield" x="0" y="0" width="1760" height="2400" fill="#c9c2a6"/>
 <g class="grid" stroke="#b5ae92" stroke-width="1">
 <line x1="240" y1="0" x2="240" y2="2400"/>

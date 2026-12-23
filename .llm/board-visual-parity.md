@@ -1,0 +1,190 @@
+# Board visual parity: Godot battlefield vs the web board (Z2, 2026-12-23)
+
+**Sources**
+
+- **Godot side:** every visual drawn in board space (`BoardRoot`, `TokenLayer`, `GhostLayer`). File:line refer to `40k/scripts/`. HUD panels and dialogs are excluded. Defaults are taken from `SettingsService.gd`: letter style, ring colour mode, labels on.
+- **Web side:** `web/packages/board` as the game app (`web/apps/game`) mounts it.
+
+**Web column values**
+
+- **yes**: drawn as in Godot.
+- **partial**: drawn, but simpler or only on some paths.
+- **missing**: not drawn.
+- **app-missing**: drawn only on the board demo page. The game app has no CSS for it. This was checked live on `web/dist/game/` in a hot-seat game: a token keeps a 2 px black outline under `selected`, `can-act`, `target`, `battle-shocked` and `highlight`.
+- **n/a**: debug only, a dev tool, a non-default style, or never drawn in Godot itself ("Dead").
+
+**Freq:** R = every turn of an Orks v Custodes game, S = sometimes, Rare.
+
+## A. Per-token markers (TokenVisual.gd, TokenDrawUtils.gd)
+
+| # | Visual (Godot file:line) | Freq | Web | Notes |
+|---|---|---|---|---|
+| 1 | Letter-style base fill + rim (TokenVisual.gd:1146-1161) | R | partial | base in player colour, 2px stroke |
+| 2 | Two-ring token: army/unit-colour band + player-slot ring (TokenVisual.gd:387-417) | R | partial | single player-colour fill |
+| 4 | Model art: sprite / tank hull / silhouette glyph / letter (TokenVisual.gd:1182-1204) | R | missing | plain shapes; oval/rect facing tick only |
+| 5 | Letter-counter label under base (TokenVisual.gd:85-87, 608-678) | R | missing | |
+| 6 | Model-type ring for mixed profiles (TokenVisual.gd:1684-1693) | S | missing | Boss Nob in Boyz |
+| 8 | Wound pips (TokenDrawUtils.gd:80-109) | R | partial | one yellow "wounded" dot |
+| 9 | Health bar above base (TokenDrawUtils.gd:112-160; TokenVisual.gd:1383-1400) | R | missing | Custodes 3W+, vehicles |
+| 10 | Action status tick bar: moved / shot / charged / action / fought (TokenDrawUtils.gd:163-191) | R | missing | |
+| 11 | Fought overlay: wash + green check (TokenDrawUtils.gd:194-225) | R | missing | |
+| 12 | Engaged crossed-swords badge, fights-first/last tint (TokenDrawUtils.gd:228-281) | R | missing | |
+| 13 | Secondary-action badge (TokenDrawUtils.gd:735-766) | S | missing | |
+| 14 | Selection ring, pulsing, player border colour (TokenVisual.gd:1560-1573) | R | yes | the board SVG carries its state styles (pulsing yellow outline) |
+| — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | yes | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89 |
+| 15 | Unit name plate "Name [alive/total]" (TokenVisual.gd:1724-1790) | R | partial | name text at centroid, no count/pill |
+| 16 | Battle-shock marker: red glow ring + "!" badge (TokenVisual.gd:2301-2324) | S | yes | drawn per model from flags.battle_shocked |
+| 17 | Ka'tah "K" readied badge (TokenVisual.gd:2345-2362) | R | yes | d81c8f852 |
+| 18 | Special-weapon dashes (TokenVisual.gd:1526-1558) | R | missing | |
+| 19 | Colour-blind shape badge (TokenVisual.gd:2420-2462) | S | missing | opt-in setting |
+| 20 | Exhaustion dim of acted units (TokenVisual.gd:137-142, 305-310) | R | missing | |
+| 21 | Token slide animation (Main.gd:15108-15120) | R | missing | tokens jump |
+| 3, 7, 22-28 | Slot pulse, select-only number, MfD/Beacon/cracks/preview glow (non-letter styles), style art, debug, wound chip | — | n/a | not shown in Godot's default style, or Dead |
+
+## B. Board surface, terrain, objectives, zones
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 29 | Board background + shader (BoardBackground.gd:30-33) | R | partial | flat colour |
+| 30 | Frame + 6" grid (BoardVisual.gd:110-131) | R | yes | 6" grid lines |
+| 31 | Gothic ornaments (Main.gd:15278-15376) | R | missing | cosmetic |
+| 32 | Terrain pieces (TerrainVisual.gd:175-205) | R | partial | polygons, no texture shaders |
+| 33 | Terrain walls (TerrainVisual.gd:247-268) | R | missing | |
+| 34 | Terrain scatter (TerrainVisual.gd:328-563) | R | missing | cosmetic |
+| 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | missing | off by default |
+| 37 | Objective control area, controller colour (ObjectiveVisual.gd:135-175, 269-310) | R | yes | objective + objective-range, data-controller fill |
+| 38 | Terrain-hosted objective areas (ObjectiveVisual.gd:105-130) | R* | missing | layout-dependent |
+| 39 | Objective marker disc (ObjectiveVisual.gd:216-260) | R | partial | plain disc |
+| 40 | Objective labels: id + control text (ObjectiveVisual.gd:180-211) | R | missing | |
+| 41 | Control-change flash (ObjectiveVisual.gd:323-383) | R | missing | |
+| 42 | Tempting Target / Loot / card-action badges (ObjectiveVisual.gd:385-461) | S | missing | Ork LOOT |
+| 43 | Terrain card-action overlay (CardActionOverlay.gd:40-110) | S | missing | |
+| 44 | Deployment zones: tint, marching border, hatching (DeploymentZoneVisual.gd:79-360) | R (deploy) | partial | tinted polygons |
+
+## C. Deployment and reserves
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 45 | Placement ghost (GhostVisual.gd:57-132, 391-415) | R | yes | ghost placement legal/illegal |
+| 46 | Ghost → nearest-model coherency line (GhostVisual.gd:176-213) | R | missing | in deploy (move has it) |
+| 47 | Exclusion clamp tether (GhostVisual.gd:134-168) | S | missing | |
+| 49 | Coherency distance label (DeploymentController.gd:1516-1545) | R | missing | |
+| 50 | 2" coherency circles round placed models (CoherencyCircleVisual.gd:47-77) | R | missing | |
+| 51 | Infiltrator exclusion line (InfiltratorExclusionVisual.gd:124-252) | S | missing | |
+| 52 | Deep Strike / reserves exclusion bubbles (DeepStrikeExclusionVisual.gd:246-376) | S | yes | ca95dbd3 / e23b4447 |
+| 53 | Strategic Reserves 6" band (StrategicReservesZoneVisual.gd:199-330) | S | partial | discs only, no edge band |
+
+## D. Movement
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 54 | Drag ghost(s) (GhostVisual.gd:57) | R | yes | |
+| 55 | Ghost coherency lines (GhostVisual.gd:215-259) | R | yes | move-preview coherency |
+| 56 | Inches-moved + coherency status label (MovementController.gd:3685-3740) | R | yes | move-readout |
+| 57 | Drag ruler: budget-coloured, band ticks, waypoints (MovementRangeVisual.gd:86-200) | R | partial | ruler-run line |
+| 58 | Movement reach circles (MovementController.gd:6685-6800) | R | yes | range-circle |
+| 59 | Enemy ER rings while moving (MovementController.gd:6804-6845) | R | yes | er-overlay |
+| 60 | Carried-model coherency ring (MovementController.gd:6907-6930) | R | partial | via coherency lines |
+| 61-63 | Staged paths, planning arrows, confirmed trails (HumanMovementPathVisual.gd:79-271) | R | partial | move-trails, no arrowheads |
+| 64 | Multi-select box + rings (MovementController.gd:6599-6646) | S | yes | select-box / group-ring |
+| 65 | Disembark 3"/6" range outline (DisembarkController.gd:173-300) | S | partial | draft ghost only |
+| 66 | Scout move visuals (Main.gd:16960-17560) | S | partial | as movement |
+
+## E. Shooting
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 69 | Weapon range circles + RF / melta half-range (RangeCircle.gd:22-91) | R | missing | |
+| 70 | Target eligibility rings, green / grey (ShootingController.gd:1826-1872) | R | partial | `target` class only |
+| 71 | Per-target distance labels (ShootingController.gd:2351-2375) | R | missing | |
+| 72 | Hover LoS line, clear/obscured/blocked (LOSLineVisual.gd:52-80) | R | missing | |
+| 73 | Target letter chips A/B/C (ShootingController.gd:1990-2050) | R | missing | |
+| 74 | Shooting line + tracer (ShootingLineVisual.gd:91-180) | R | missing | |
+| 75 | AI targeting line + result float (ShootingController.gd:2855-2899) | R (v AI) | missing | |
+
+## F. Charge
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 76 | 12" declaration envelope (ChargeController.gd:5246-5410) | R | missing | |
+| 77 | Charge target squares (ChargeController.gd:2153-2177) | R | partial | target class |
+| 78-79 | Charge line + animated arrow with roll result (ChargeArrowVisual.gd:90-200) | R | missing | |
+| 80 | Trajectory preview + min-roll (ChargeTrajectoryPreview.gd:122-230) | R | missing | |
+| 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | partial | range-circle while dragging |
+| 82 | Target ER rings (EngagementRangeVisual.gd:52-76) | R | partial | er-overlay while dragging |
+| 83 | Charge ghost: green / red / cyan snapped (ChargeController.gd:2773-2913) | R | partial | legal / illegal |
+| 84 | Direction feedback arrow (ChargeDirectionVisual.gd:45-150) | R | missing | |
+
+## G. Fight / engagement
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 87 | Persistent engagement rings, any phase (PersistentEngagementOverlay.gd:49-82) | R | missing | |
+| 88 | Fighter ER circles (FightController.gd:1038-1069) | R | missing | |
+| 89 | Melee target highlights (FightController.gd:1071-1135) | R | partial | target class |
+| 90 | Pile-in / consolidate 3" circles (FightController.gd:3273-3332) | R | partial | range-circle while dragging |
+| 91 | Base-to-base lock "B2B" marker (FightController.gd:3334-3363) | R | missing | |
+| 92 | Pile-in arrows to the closest enemy (PileInMovementVisual.gd:56-185) | R | missing | |
+| 93 | Pile-in coherency lines (FightController.gd:3432-3450) | R | yes | move-preview coherency |
+
+## H. Damage, allocation, Command / Scoring
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 95 | Damage flash (DamageFeedbackVisual.gd:136-150) | R | missing | |
+| 96 | Floating "-N" damage number (DamageFeedbackVisual.gd:152-185) | R | missing | |
+| 97 | Death animation (DamageFeedbackVisual.gd:201-282) | R | missing | tokens vanish |
+| 98 | "DESTROYED: Unit" notice (DamageFeedbackVisual.gd:283-322) | R | missing | |
+| 99 | Attack context: attacker red / defender gold + arrow (AttackContextVisual.gd:58-78) | R | missing | |
+| 100 | Casualty-pick highlights (WoundAllocationBoardHighlights.gd:62-100) | S | partial | save-picks rings |
+| 102 | Battle-shock roll-call rings (CommandController.gd:1299-1344) | S | missing | |
+| 103 | Out-of-coherency warning (CoherencyWarningVisual.gd:61-109) | S | yes | a404dd399 |
+| 104 | Revive set-up preview (ReviveSetupPreview.gd:19-25) | S | missing | Orks |
+
+## I. AI
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 106 | AI active-unit highlight (AIUnitHighlight.gd:30-50) | R (v AI) | missing | |
+| 107 | AI movement trails (AIMovementPathVisual.gd:54-108) | R (v AI) | partial | move-trails |
+| 108 | AI suggestion overlay (K) (AISuggestionBoardOverlay.gd:314-460) | S | yes | ai-suggestion-overlay |
+| 109 | AI thought links (AIThoughtLinkVisual.gd:45-109) | S | missing | |
+
+## J. Player tools
+
+| # | Visual | Freq | Web | Notes |
+|---|---|---|---|---|
+| 110 | Measuring tape T (MeasuringTapeVisual.gd:33-150) | S | yes | |
+| 112 | Tactical 1" grid G (Main.gd:15531-15583) | S | missing | 6" grid always on |
+| 113 | Aura rings A (Main.gd:15440-15526) | S | missing | |
+| 115 | Threat overlay, Tab hold (ThreatOverlay.gd:608-660) | S | missing | |
+| 116 | LoS probe, X hold (LineOfSightVisual.gd:40-165) | S | missing | |
+| 117 | Sight-line overlay, L hold (LoSDebugVisual.gd:104-215) | S | yes | |
+| 118 | Vision map, Shift+L (VisionMapOverlay.gd:715-838) | S | yes | |
+| 119, 120 | Pad reticle; plan-editor intent badges | Rare | n/a | pad / dev tool |
+
+Godot-side defects the inventory found (not ported as defects):
+
+- In letter style, the placement ghost never turns red. That style ignores `set_validity` (GhostVisual.gd:70-81 vs 391-415).
+- The MfD / Beacon / damage cracks markers never show in the default style.
+- The hover ring and the R ruler are dead.
+
+## Proposed build order (missing / app-missing / partial, by frequency in an Orks v Custodes game)
+
+1. **Unit state outlines in the app** (14, can-act / target / chosen / window-target, 70 / 77 / 89, 16 battle-shock):
+   - the board brings its own state styles, so the app shows the selection, the units that can act, targets and battle-shock;
+   - one change, and it unblocks every phase.
+2. **Wounds** (8 pips, 9 health bar): Custodes are multi-wound everywhere.
+3. **Per-unit status markers** (10 action ticks, 11 fought overlay, 12 engaged swords badge, 20 exhaustion dim).
+4. **Damage feedback** (95 flash, 96 floating number, 97 death, 98 DESTROYED notice).
+5. **Shooting aids** (69 weapon ranges, 71 distance labels, 72 hover LoS line, 73 target chips, 74 shooting line).
+6. **Engagement** (87 persistent ER rings, 88 fighter ER, 91 B2B marker, 92 pile-in arrows).
+7. **Charge aids** (76 12" envelope, 78-79 charge arrow + roll, 80 trajectory / min roll, 84 direction arrow).
+8. **Objectives** (40 labels, 41 control flash, 42 mission / LOOT badges).
+9. **Name plate** with alive/total (15), special-weapon dashes (18), model-type ring (6).
+10. **AI turn visuals** (106 active-unit highlight, 75 AI targeting line), token slide (21).
+11. **Deployment helpers** (46, 49, 50 coherency in deploy; 53 SR band; 65 disembark range; 51 infiltrator line).
+12. **Toggles** (113 aura rings A, 115 threat Tab, 116 LoS probe X, 112 1" grid G, 36 cover shields).
+13. **Cosmetic** (4 model art / silhouettes, 29 board shader, 31 ornaments, 33 walls, 34 scatter).
+
+Each item gets a board e2e (desktop + phone) with a screenshot of the effect.
