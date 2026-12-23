@@ -32,6 +32,10 @@ const ARMY_NAME = process.env.E2E_ARMY_NAME || 'Z4_E2E_Custodes_Game';
 const ARMY_LABEL = `${ARMY_NAME.replace(/_/g, ' ')} (Cloud)`;
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const MODE = process.env.MODE ?? 'hotseat';
+// MODE=online: P1 hosts on a desktop, P2 joins from the invite link on a phone, over the real relay; each seat plays
+// on its own device; both clients' room sync hash compared after every room step; P2 killed + rejoined in round 2,
+// the host killed + restarted (storage kept, menu Resume) in round 3.
+const ONLINE = MODE === 'online';
 // Cards left unused (declined) until a routed gap is fixed: SWIFT AS THE EAGLE's reactive normal move waits on the wrong seat
 // (the room's waitingOn lacks MovementPhase.get_pending_stratagem_window_decider's follow-up owner). SKIP_SIDS='' uses them.
 const SKIP_SIDS = (process.env.SKIP_SIDS ?? 'swift_as_the_eagle').split(',').filter(Boolean);
@@ -53,7 +57,7 @@ const note = (s: string): void => { journal.push(s); say(`  * ${s}`); };
 const server = await startRelay();
 const BASE: string = server.base;
 const RELAY_WS = BASE.replace(/^http/, 'ws');
-const { chromium } = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<any> } };
+const { chromium, devices } = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<any> }; devices: { [name: string]: any } };
 const browser = await chromium.launch(launchOptions());
 let preview: { resolvedUrls: { local: string[] }; close(): Promise<void> } | null = null;
 
@@ -258,6 +262,14 @@ async function tapUnit(page: Page, unitId: string): Promise<void> {
     return { x: q.x, y: q.y };
   }, unitId);
   if (p) await page.mouse.click(p.x, p.y);
+  await showControls(page);
+}
+/** Phone layout: the board's control panel (its action buttons) is the HUD's "Controls" tab — tap it if another tab is open. */
+async function showControls(page: Page): Promise<void> {
+  const tab = page.locator('[data-uk-hud-tab="controls"]').first();
+  if (!(await tab.count()) || !(await tab.isVisible().catch(() => false))) return;
+  const active = await page.evaluate(() => document.querySelector('[data-uk-tab-active]')?.getAttribute('data-uk-tab-active') ?? '');
+  if (active !== 'controls') await tab.click().catch(() => undefined);
 }
 
 async function gameHalf(): Promise<void> {
@@ -269,11 +281,62 @@ async function gameHalf(): Promise<void> {
   const url0 = preview!.resolvedUrls.local[0];
   const gameUrl = url0.replace(/\/$/, '') + (url0.endsWith('/game/') ? '' : '/game');
   say(`[game] ${gameUrl}/ · relay ${RELAY_WS}`);
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
-  const page = await ctx.newPage();
   const errors: string[] = [];
-  page.on('pageerror', (e: Error) => errors.push(String(e)));
-  page.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  const wire = (pg: Page, who: string): Page => {
+    pg.on('pageerror', (e: Error) => errors.push(`${who}: ${String(e)}`));
+    pg.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource/.test(m.text())) errors.push(`${who} console: ${m.text()}`); });
+    return pg;
+  };
+  let ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+  let page: Page = wire(await ctx.newPage(), ONLINE ? 'host' : 'game');
+  // online: the host (P1, desktop) and the joiner (P2, phone); `page` is the device of the seat to act
+  let hostPage: Page = page;
+  let guestCtx: any = null;
+  let guestPage: Page = page;
+  let invite = '';
+  let roomId = '';
+  let rejoined = false;
+  let restarted = false;
+  const sync = { steps: 0, mismatches: [] as string[], lastSeq: -1, desyncs: 0, log: [] as string[] };
+  const readNet = (pg: Page): Promise<{ seq: number; hash: string; hashes: any; desyncs: number; roomSeq: number | null }> => pg.evaluate(() => {
+    const g = (window as any).__game; const c = g?.play?.client?.();
+    const hs = c?.syncHashes?.() ?? null;
+    return { seq: Number(c?.seq ?? -1), hash: JSON.stringify(hs), hashes: hs, desyncs: Number(c?.desyncs?.length ?? -1), roomSeq: g?.play?.hosted?.room?.currentSeq ?? null };
+  });
+  /** Both clients at the host room's seq with the same room sync hash (NetClient.syncHashes; waits up to ~8 s). */
+  const syncStep = async (label: string, force = false): Promise<void> => {
+    let h = await readNet(hostPage);
+    if (!force && h.roomSeq === sync.lastSeq) return;
+    let g = await readNet(guestPage);
+    for (let k = 0; k < 40; k++) {
+      if (h.seq === h.roomSeq && g.seq === h.roomSeq && h.hash !== 'null' && h.hash === g.hash) break;
+      await hostPage.waitForTimeout(200);
+      h = await readNet(hostPage);
+      g = await readNet(guestPage);
+    }
+    sync.steps++;
+    sync.lastSeq = h.roomSeq ?? -1;
+    sync.desyncs = Math.max(sync.desyncs, Math.max(0, g.desyncs) + Math.max(0, h.desyncs));
+    const ok = h.seq === g.seq && h.hash !== 'null' && h.hash === g.hash;
+    sync.log.push(`${label}\troom #${h.roomSeq}\thost #${h.seq}\tphone #${g.seq}\t${ok ? 'same' : 'DIFFERENT'}\tdesyncs ${h.desyncs}/${g.desyncs}`);
+    if (!ok) {
+      const keys = h.hashes && g.hashes && typeof h.hashes === 'object' ? Object.keys({ ...h.hashes, ...g.hashes }).filter((k) => JSON.stringify(h.hashes[k]) !== JSON.stringify(g.hashes[k])) : [];
+      sync.mismatches.push(`${label}: room #${h.roomSeq}, host #${h.seq}, phone #${g.seq}, differing sync-hash keys [${keys.join(', ')}]`);
+      say(`  !! SYNC MISMATCH ${sync.mismatches[sync.mismatches.length - 1]}`);
+    }
+  };
+  const turnMine = (pg: Page): Promise<boolean> => pg.evaluate(() => /your move/.test(document.getElementById('turn-info')?.textContent ?? '')).catch(() => false);
+  const openGuest = async (): Promise<void> => {
+    guestCtx = await browser.newContext({ ...devices['iPhone 13'] });
+    guestPage = wire(await guestCtx.newPage(), 'phone');
+    await guestPage.goto(`${gameUrl}/`);
+    await guestPage.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await guestPage.click('#btn-settings');
+    await guestPage.fill('#set-relay', RELAY_WS);
+    await guestPage.click('#btn-save-settings');
+    await guestPage.goto(invite);
+    await guestPage.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  };
   const shot = (name: string): Promise<unknown> => page.screenshot({ path: join(SHOT_DIR, `${name}.png`) });
   const ready = (): Promise<unknown> => page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
   const uses: Array<{ round: number; phase: string; window: string; sid: string; target: string; cp: string; flags: string }> = [];
@@ -295,12 +358,25 @@ async function gameHalf(): Promise<void> {
     await option.waitFor({ state: 'attached', timeout: 15000 }).catch(() => undefined);
     const label = (await option.count()) ? String(await option.textContent()) : '';
     check(label === ARMY_LABEL, `[game] Refresh Cloud Armies lists the Custodes army as "${ARMY_LABEL}" (got "${label}")`);
-    await page.selectOption('#mode', MODE);
+    await page.selectOption('#mode', ONLINE ? 'host' : MODE);
     await page.selectOption('#p1-army', ARMY_NAME);
     await page.selectOption('#p2-army', process.env.P2_ARMY ?? 'orks');
     if (process.env.SEED) await page.fill('#seed', process.env.SEED);
     await shot('1-new-game-cloud-custodes-vs-orks-ai');
     await page.click('#btn-start');
+    if (ONLINE) {
+      // the host's lobby (relay code + invite link); P2 opens the invite on a phone
+      await page.waitForSelector('#lobby-code', { timeout: 60000 });
+      invite = String(await page.inputValue('#invite-link'));
+      roomId = String(await page.evaluate(() => (window as any).__game.play.roomId));
+      note(`online: host room ${roomId}, code ${String(await page.locator('#lobby-code').textContent()).trim()}, invite ${invite}`);
+      await shot('1b-host-lobby');
+      await openGuest();
+      await hostPage.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 30000 });
+      check((await hostPage.locator('#lobby-panel').count()) === 0, '[online] P2 opened the invite on a phone: both in the game');
+      await guestPage.screenshot({ path: join(SHOT_DIR, '1c-phone-joined.png') });
+      await syncStep('joined', true);
+    }
     await page.waitForSelector('#game #board-host svg', { timeout: 60000 }).catch(() => undefined);
     check((await page.locator('#game #board-host svg').count()) > 0, `[game] Start downloads the cloud army and starts the game (${await page.locator('#setup-problems').textContent().catch(() => '')})`);
     const st0 = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__game.play.mounted.ui.session.state)));
@@ -334,7 +410,62 @@ async function gameHalf(): Promise<void> {
     let stuck = 0;
     let lastPhaseKey = '';
     let vpRound = 0;
-    for (let step = 0; step < 3000; step++) {
+    for (let step = 0; step < 4000; step++) {
+      if (ONLINE) {
+        await syncStep(`step ${step}`);
+        const hs = await info(hostPage);
+        if (!rejoined && hs.round === 2 && hs.phase === PH.MOVEMENT) {
+          rejoined = true;
+          // P2's phone browser is killed mid-round 2 and reopens the invite link
+          const before = await readNet(hostPage);
+          await guestCtx.close();
+          await hostPage.waitForSelector('#disconnect-dialog', { timeout: 20000 }).catch(() => undefined);
+          check((await hostPage.locator('#disconnect-dialog').count()) === 1, `[online] R2: P2's browser killed -> the host shows the disconnect dialog`);
+          await hostPage.screenshot({ path: join(SHOT_DIR, 'online-R2-host-disconnect-dialog.png') });
+          await openGuest();
+          await hostPage.waitForFunction(() => !document.getElementById('disconnect-dialog'), null, { timeout: 20000 }).catch(() => undefined);
+          check((await hostPage.locator('#disconnect-dialog').count()) === 0, `[online] R2: P2 rejoined from the invite -> the dialog closes`);
+          await syncStep('R2 P2 rejoined', true);
+          const after = await readNet(guestPage);
+          check(after.seq === before.roomSeq && after.hash === before.hash, `[online] R2: the rejoined phone resumes at room #${before.roomSeq} with the same sync hash (phone #${after.seq})`);
+          await guestPage.screenshot({ path: join(SHOT_DIR, 'online-R2-phone-rejoined.png') });
+          continue;
+        }
+        if (!restarted && hs.round === 3 && hs.phase === PH.SHOOTING) {
+          restarted = true;
+          // the HOST's browser is killed mid-round 3 and restarted (storage kept), resumes from the menu, new code
+          const before = await readNet(hostPage);
+          const storage = await ctx.storageState();
+          await ctx.close();
+          await guestPage.waitForFunction(() => /host left/.test(document.getElementById('presence')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => undefined);
+          check(/host left/.test(String(await guestPage.locator('#presence').textContent().catch(() => ''))), `[online] R3: the host's browser killed -> the phone shows "host left"`);
+          await guestPage.screenshot({ path: join(SHOT_DIR, 'online-R3-phone-host-left.png') });
+          ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, storageState: storage });
+          hostPage = wire(await ctx.newPage(), 'host-restarted');
+          await hostPage.goto(`${gameUrl}/`);
+          await hostPage.waitForSelector(`[data-resume="${roomId}"][data-role="host"]`, { timeout: 30000 });
+          await hostPage.screenshot({ path: join(SHOT_DIR, 'online-R3-host-menu-resume.png') });
+          await hostPage.click(`[data-resume="${roomId}"][data-role="host"]`);
+          await hostPage.waitForSelector('#lobby-code', { timeout: 30000 });
+          invite = String(await hostPage.inputValue('#invite-link'));
+          note(`online R3: host restarted, room ${roomId} resumed, new invite ${invite}`);
+          // a new invite differs from the phone's current URL only in its #join= fragment: a same-document hash change
+          // does not reload the app, so the phone goes through its menu first (as a person opening the new link does)
+          await guestPage.goto(`${gameUrl}/`);
+          await guestPage.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+          await guestPage.goto(invite);
+          await guestPage.waitForSelector('#game #board-host svg', { timeout: 60000 });
+          await hostPage.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 30000 }).catch(() => undefined);
+          check((await hostPage.locator('#lobby-panel').count()) === 0, `[online] R3: P2 opened the resumed host's new invite -> back in the game`);
+          await syncStep('R3 host restarted', true);
+          const after = await readNet(hostPage);
+          check(after.roomSeq === before.roomSeq && after.hash === before.hash, `[online] R3: the restarted host resumes at room #${before.roomSeq} with the same sync hash (#${after.roomSeq})`);
+          page = hostPage;
+          continue;
+        }
+        page = (await turnMine(guestPage)) ? guestPage : hostPage;
+        await showControls(page);
+      }
       const ho = page.locator('#handoff button[data-act="handoff"]').first();
       if (await ho.count()) { await ho.click().catch(() => undefined); await page.waitForTimeout(100); continue; }
       const s = await info(page);
@@ -358,7 +489,7 @@ async function gameHalf(): Promise<void> {
         windowsSeen.set(s.window.id, set);
       }
       const sig = `${s.round}/${s.phase}/${s.active}/${s.history}/${s.window?.id ?? ''}/${s.prompt?.title ?? ''}`;
-      if (!s.mine && s.history - phaseH0 > 250) {
+      if (!ONLINE && !s.mine && s.history - phaseH0 > 250) {
         const d = await page.evaluate(() => { const g = (window as any).__game; const h = g.play.mounted.ui.session.history; return { acts: h.slice(-40).map((x: any) => { const a = x.recorded ?? x.action; return `${a?.type}${a?.actor_unit_id ? ' ' + a.actor_unit_id : a?.unit_id ? ' ' + a.unit_id : ''}${x.result?.success === false || x.error ? ' REJECTED ' + String(x.result?.error ?? x.error ?? '').slice(0, 120) : ''}`; }), lines: (g.lines ?? []).filter((l: string) => /\[ai\]/.test(l)).slice(-40), seed: g.play?.local?.room?.state?.meta?.rng_seed ?? null }; });
         say(`OPPONENT LOOP dump: ${JSON.stringify(d, null, 1).slice(0, 7000)}`);
         check(false, `the AI seat loops in ${pk}: ${s.history - phaseH0} actions without leaving the phase`);
@@ -580,7 +711,7 @@ async function gameHalf(): Promise<void> {
         }
         // every unit tried, but a move is still open (the drag found no legal end point): Confirm it if it staged
         // anything, else Reset it — END_MOVEMENT is not offered while a unit is mid-move
-        if (s.active === 1) {
+        {
           const open = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; return Object.keys(st.units).find((u) => Number(st.units[u].owner) === Number(st.meta.active_player) && st.units[u].flags?.movement_active) ?? ''; });
           if (open) {
             const k = `${s.round}:open:${open}`;
@@ -658,6 +789,25 @@ async function gameHalf(): Promise<void> {
         if (assigning && await ft.count() && !(await page.locator('#board-host #fight-targets button[data-ui="fight-target"].on').count())) { await ft.first().click().catch(() => undefined); await page.waitForTimeout(200); continue; }
         const wpn = page.locator('#board-host #weapons button[data-ui="attack"]').first();
         if (assigning && await wpn.count()) { note(`R${s.round} P${s.active} attack with ${String(await wpn.textContent()).trim()}`); await wpn.click().catch(() => undefined); await page.waitForTimeout(250); continue; }
+        // the board panel's own attack form (FightController's AttackAssignmentDialog in the Controls pane, e.g. on a
+        // phone, with no HUD prompt): "Fight!" sends the assignments (BATCH_FIGHT_ACTIONS); "Best Weapons ✨" first
+        // when Fight! alone does nothing
+        if (assigning && fav.includes('ASSIGN_ATTACKS_UI')) {
+          const fightBtn = page.locator('#board-host button:not([disabled])', { hasText: /^\s*Fight!\s*$/ }).first();
+          if (await fightBtn.count() && await fightBtn.isVisible().catch(() => false)) {
+            const fk = `${s.round}:${s.history}:fight!`;
+            const fn = (promptRepeats.get(fk) ?? 0) + 1;
+            promptRepeats.set(fk, fn);
+            if (fn <= 4) {
+              if (fn >= 2) { const best = page.locator('#board-host button:not([disabled])', { hasText: /Best Weapons/ }).first(); if (await best.count()) await best.click().catch(() => undefined); await page.waitForTimeout(150); }
+              await fightBtn.click().catch(() => undefined);
+              await page.waitForTimeout(300);
+              const h1 = (await info(page)).history;
+              note(`R${s.round} P${s.active} board attack form: pressed "Fight!"${fn >= 2 ? ' (after Best Weapons)' : ''} -> ${h1 > s.history ? 'sent' : 'no action'}`);
+              continue;
+            }
+          }
+        }
         const step = await clickFirstAction(page, ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'END_PILE_IN', 'END_CONSOLIDATION', 'PILE_IN', 'SELECT_FIGHTER']);
         if (step) {
           const rk = `${s.history}:${step}`;
@@ -700,6 +850,15 @@ async function gameHalf(): Promise<void> {
     const s = await info(page);
     check(s.round > ROUNDS || s.over, `[game] battle rounds 1-${ROUNDS} played (now ${s.turn})`);
     await shot('9-end');
+    if (ONLINE) {
+      await syncStep('end', true);
+      await hostPage.screenshot({ path: join(SHOT_DIR, 'game-over-host.png') });
+      await guestPage.screenshot({ path: join(SHOT_DIR, 'game-over-phone.png') });
+      writeFileSync(join(SHOT_DIR, 'sync.tsv'), ['step\troom\thost\tphone\tsync hash\tdesyncs host/phone', ...sync.log].join('\n') + '\n');
+      check(rejoined && restarted, `[online] the P2 rejoin (R2) and the host restart (R3) both ran (${rejoined}/${restarted})`);
+      check(sync.mismatches.length === 0, `[online] both clients' room sync hash equal after every room step (${sync.steps} compared${sync.mismatches.length ? `; ${sync.mismatches.slice(0, 5).join(' | ')}` : ''})`);
+      check(sync.desyncs === 0, `[online] desync count 0 (clients' own desync records: ${sync.desyncs})`);
+    }
     say('--- Custodes windows seen by P1 (window: offers)');
     for (const [w, set] of windowsSeen) say(`  ${w}: ${[...set].join(', ')}`);
     say('--- Custodes uses');
@@ -715,7 +874,8 @@ async function gameHalf(): Promise<void> {
     const lines = await page.evaluate(() => ((window as any).__game?.lines ?? []).slice(-30).join('\n')).catch(() => '?');
     say(`app log tail:\n${lines}`);
     check(errors.length === 0, `[game] no page errors${errors.length ? `: ${errors.slice(0, 6).join(' | ')}` : ''}`);
-    await ctx.close();
+    await ctx.close().catch(() => undefined);
+    await guestCtx?.close().catch(() => undefined);
   }
 }
 
