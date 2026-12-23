@@ -36,12 +36,12 @@ export function nodeLoadoutContext(): LoadoutContext {
  * Returns the ids it stamped for the first time.
  */
 export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = nodeLoadoutContext()): string[] {
-  return stampTokenLoadouts(state, ctx);
+  return stampTokenLoadouts(state, ctx, undefined, ctx === nodeLoadoutContext() ? nodeEngineData() : undefined);
 }
 
 /** The Select-Shooter list refresh over the Node loadout tables (stampShootingPanel, browser-safe in token-stamping.ts). */
 export function applyShootingPanelStamping(state: State): string[] {
-  return stampShootingPanel(state, nodeLoadoutContext());
+  return stampShootingPanel(state, nodeLoadoutContext(), nodeEngineData());
 }
 
 /**
@@ -52,5 +52,5 @@ export function applyShootingPanelStamping(state: State): string[] {
  * calls `seed(state)` on that state first; a full replay does not.
  */
 export function nodeTokenStamper(ctx: LoadoutContext = nodeLoadoutContext()): TokenStamper {
-  return createTokenStamper(ctx);
+  return createTokenStamper(ctx, ctx === nodeLoadoutContext() ? nodeEngineData() : undefined);
 }
