@@ -329,6 +329,42 @@ test('board moves: the pile-in prompt hands the board a BoardMove; drafts are ju
   p2.destroy();
 });
 
+test("PileInDialog 'Skip (No Movement)' / ConsolidateDialog 'Confirm (No Models Move)': the picked unit's move with no movements, as Godot's skip buttons send it", () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const cases = [
+    { kind: 'PILE_IN', dialog: 'PileInDialog', label: 'Skip (No Movement)' },
+    { kind: 'CONSOLIDATE', dialog: 'ConsolidateDialog', label: 'Confirm (No Models Move)' },
+  ];
+  for (const c of cases) {
+    const i = source.steps.findIndex((st, k) => st.action?.type === c.kind && caps.has(k - 1));
+    assert.ok(i > 0, `a recorded ${c.kind}`);
+    const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
+    const s = caps.get(i - 1)!;
+    const req = pendingRequests(ctx, s).find((r) => r.dialog === c.dialog)!;
+    assert.ok(req, `${c.dialog} before step ${i}`);
+    const sent: Action[] = [];
+    // every offered unit (the step's prompt), nothing picked yet: no skip button shown
+    const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x) }, req);
+    const skip = p.el.querySelector('[data-uk-submit="board-stay"]') as unknown as HTMLElement;
+    assert.ok(skip, 'the skip button is in the board-move footer');
+    if (req.options.filter((o) => o.board).length > 1) assert.equal(skip.style.display, 'none', 'hidden until a unit is picked');
+    // pick the recorded unit: its skip button shows, labelled as Godot's dialog
+    const idx = req.options.findIndex((o) => o.board && o.action.unit_id === a.unit_id);
+    (p.el.querySelector(`[data-uk-board="${idx}"]`) as unknown as HTMLElement).click();
+    assert.equal(skip.style.display, '');
+    assert.equal(skip.textContent, c.label);
+    // a draft on the board does not change it: Godot's skip sends movements {} (FightController._on_pile_in_skipped)
+    if (a.movements && Object.keys(a.movements).length) p.setDraft(a.movements);
+    skip.click();
+    assert.equal(sent.length, 1);
+    assert.deepEqual([sent[0].type, sent[0].unit_id, sent[0].movements], [c.kind, a.unit_id, {}]);
+    ok(ctx, cloneValue(s) as State, sent[0]);
+    p.destroy();
+  }
+});
+
+
 test('board moves: an Objective Consolidation option carries its objective into the move', () => {
   const caps = new Map<number, State>();
   replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });

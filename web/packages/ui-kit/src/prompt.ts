@@ -768,7 +768,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
-    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
+    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
   // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
@@ -824,6 +824,15 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       if (v?.valid) ok.removeAttribute('disabled');
       else ok.setAttribute('disabled', '');
     }
+    // PileInDialog "Skip (No Movement)" / ConsolidateDialog "Confirm (No Models Move)" (PileInDialog.gd:94,
+    // ConsolidateDialog.gd:115): the picked unit's move with no model moving, whatever is drafted
+    // (FightController._on_pile_in_skipped / _on_consolidate_skipped send movements {}; never SKIP_PILE_IN)
+    const sk = p.el.querySelector('[data-uk-submit="board-stay"]') as HTMLElement | null;
+    if (sk) {
+      const on = still();
+      sk.style.display = on ? '' : 'none';
+      sk.textContent = active?.kind === 'consolidate' ? 'Confirm (No Models Move)' : 'Skip (No Movement)';
+    }
   };
   const activate = (m: BoardMove | null): void => {
     active = m;
@@ -863,6 +872,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
+    if (t.getAttribute('data-uk-submit') === 'board-stay') {
+      if (active !== null && still()) events.onAction?.(active.action({}));
+      return;
+    }
     if (t.getAttribute('data-uk-submit') === 'board') {
       if (active === null) return;
       const d = draft ?? (still() ? {} : null);
