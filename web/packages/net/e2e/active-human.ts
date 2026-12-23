@@ -417,20 +417,32 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
     const mv = (a.movements ?? a.payload?.movements ?? {}) as Dict;
     const dest = new Map<string, { x: number; y: number }>();
-    for (const [k, v] of Object.entries(mv)) if (!k.includes(':')) dest.set(k, { x: Number((v as Dict).x), y: Number((v as Dict).y) });
+    // "<n>": the unit's model n; "<UNIT>:<n>": model n of a character attached to it (Godot's pile-in keys for the group)
+    const attachedMoves = new Map<string, { x: number; y: number }>();
+    for (const [k, v] of Object.entries(mv)) (k.includes(':') ? attachedMoves : dest).set(k, { x: Number((v as Dict).x), y: Number((v as Dict).y) });
     const sh = meanShift(state, unit, dest);
     // the models the AI actually moves (> 2 px): exactly one of several -> the board's Shift-drag of that model
     const models = state.units?.[unit]?.models ?? [];
-    const moving = [...dest].map(([k, d]) => ({ m: models[Number(k)], d })).filter((x) => x.m?.position !== undefined && x.m.alive !== false && Math.hypot(x.d.x - Number(x.m.position!.x), x.d.y - Number(x.m.position!.y)) > 2);
-    const alive = models.filter((m) => m.alive !== false && m.position).length;
+    const modelOf = (k: string): (typeof models)[number] | undefined => {
+      if (!k.includes(':')) return models[Number(k)];
+      const [uid, i] = [k.slice(0, k.lastIndexOf(':')), Number(k.slice(k.lastIndexOf(':') + 1))];
+      return state.units?.[uid]?.models?.[i];
+    };
+    const moving = [...dest, ...attachedMoves].flatMap(([k, d]) => {
+      const m = modelOf(k);
+      return m?.position !== undefined && m.alive !== false && Math.hypot(d.x - Number(m.position.x), d.y - Number(m.position.y)) > 2 ? [{ m, d }] : [];
+    });
+    const alive = models.filter((m) => m.alive !== false && m.position).length + [...attachedMoves.keys()].filter((k) => { const m = modelOf(k); return m?.alive !== false && m?.position; }).length;
     const vec = (x: (typeof moving)[number]): { dx: number; dy: number } => ({ dx: x.d.x - Number(x.m.position!.x), dy: x.d.y - Number(x.m.position!.y) });
     const uniform = moving.length === alive && moving.every((x) => Math.hypot(vec(x).dx - vec(moving[0]).dx, vec(x).dy - vec(moving[0]).dy) <= 2);
     const onTouch = await touch(page);
     if (moving.length === 0) {
       if (await clickSel(page, `button[data-action-type="${type}"], button[data-action-type="SKIP_${type}"]`)) return { done: true, what: `${type} ${unit} (no move)` };
-    } else if (uniform && sh) {
-      if ((await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
-    } else if (await page.locator('#fight-draft-start').count()) {
+    }
+    // a uniform move (also: the unit's one alive model) is a whole-unit drag; when the board refuses it (g70 R5 seq 642:
+    // the drag's straight line meets no legal end) the per-model draft below gets the AI's own end points
+    if (moving.length > 0 && uniform && sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
+    if (moving.length > 0 && (await page.locator('#fight-draft-start').count())) {
       // the board's per-model fight draft (Z2 3022349c): each moving model to its own end point, then ONE PILE_IN / CONSOLIDATE
       await clickSel(page, '#fight-draft-start');
       let placed = 0;
