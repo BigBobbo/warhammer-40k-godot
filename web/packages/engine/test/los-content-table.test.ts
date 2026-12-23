@@ -66,3 +66,15 @@ test('W40K_LOS_CHECK=1: every table hit is recomputed and agrees', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').at(-1)!), [false, false, false]);
 });
+
+test('more terrain contents than the worker keeps (LRU): every answer stays exact, also for an evicted content', () => {
+  // Six walls at different heights (6 contents > the 4 kept); a wall on the sight line (y 0-400) blocks.
+  const walls = [0, 600, 1200, 1800, 2400, 0].map((y0, i) => ({ ...WALL, id: `w${i}`, polygon: [{ x: 280, y: y0 }, { x: 320, y: y0 }, { x: 320, y: y0 + 400 }, { x: 280, y: y0 + 400 }] }));
+  for (let round = 0; round < 2; round++) {
+    for (const w of walls) {
+      const b = board([w]);
+      trackState(b);
+      assert.equal(los(b), w.polygon[0].y !== 0, `${w.id} round ${round}`);
+    }
+  }
+});

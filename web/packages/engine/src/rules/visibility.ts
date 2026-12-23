@@ -667,7 +667,13 @@ const newLosTable = (): LosTable => ({ size: 0, rows: new Map() });
  *   table is re-resolved when its terrain array or terrainVersion changes (a write that may change
  *   the terrain: under `board` / `terrain_features` / the root);
  * - any other board (AI clones, fixtures): resolved once per terrain array, which the per-memo
- *   table keyed on the array already assumed is never written in place.
+ *   table keyed on the array already assumed is never written in place (now for the worker's
+ *   life rather than one TargetingMemo's; W40K_LOS_CHECK, which recomputes through prepared(),
+ *   would catch an array written in place).
+ * Only the last LOS_CONTENTS terrain contents keep a worker-wide table (least recently used
+ * dropped): a long-lived tab or server that plays many layouts stays bounded. A state or array
+ * that already resolved a dropped table keeps it (WeakMap entries) until it is collected; dropping
+ * only means a later array with that content starts a new table (answers are recomputed: exact).
  * Models that moved or turned are new keys. Generational cap: when the current generation holds
  * LOS_GEN_CAP pairs it becomes the previous one (still read) and a new one starts; the one before
  * is dropped. W40K_LOS_CHECK=1 recomputes enhancedHasLos on every table hit and throws on a
@@ -676,7 +682,8 @@ const newLosTable = (): LosTable => ({ size: 0, rows: new Map() });
 interface ContentLos { cur: LosTable; prev: LosTable | null }
 const LOS_GEN_CAP = 200000;
 const LOS_CHECK = typeof process !== 'undefined' && process.env?.W40K_LOS_CHECK === '1';
-const losByContent = new Map<string, ContentLos>();
+const LOS_CONTENTS = 4;
+const losByContent = new Map<string, ContentLos>(); // insertion order = recency (LRU)
 const losByRaw = new WeakMap<object, ContentLos>();
 const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; cl: ContentLos }>();
 
@@ -684,7 +691,13 @@ const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; cl: Con
 function contentLosOf(raw: unknown[]): ContentLos {
   const fp = JSON.stringify(raw);
   let cl = losByContent.get(fp);
-  if (cl === undefined) losByContent.set(fp, (cl = { cur: newLosTable(), prev: null }));
+  if (cl !== undefined) {
+    losByContent.delete(fp); // most recently used last
+    losByContent.set(fp, cl);
+    return cl;
+  }
+  losByContent.set(fp, (cl = { cur: newLosTable(), prev: null }));
+  if (losByContent.size > LOS_CONTENTS) losByContent.delete(losByContent.keys().next().value as string);
   return cl;
 }
 
