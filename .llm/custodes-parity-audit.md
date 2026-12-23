@@ -1,6 +1,6 @@
 # Adeptus Custodes (11e) — parity audit vs Godot
 
-Session Z4, 2026-12-22, on claude/w40k-z4-custodes-stratagems (= epic-bell cp5 64782ee63 + Z4).
+Session Z4, 2026-12-23, on claude/w40k-z4-custodes-stratagems (= epic-bell cp6 3cfd2fd2b + Z4).
 Board / ui-kit columns against Z2's head c791c68f (claude/w40k-z2-ork-stratagems: Z4 board patches A + B, z3c merged).
 
 **Scope** — every Custodes rule Godot implements (40k/scripts/codex/custodes/*.gd):
@@ -13,10 +13,10 @@ Board / ui-kit columns against Z2's head c791c68f (claude/w40k-z2-ork-stratagems
 | | count |
 |---|---|
 | rows | 130 |
-| engine: ported | 127 |
-| engine gaps | 3 rows, 1 cause (E1: phase_end window) — fixed upstream by Z3 (z3c 7713b3ca3), pending the next checkpoint |
+| engine: ported | 130 |
+| engine gaps | 0 (E1, the phase_end window, 3 rows: fixed by Z3 7713b3ca3, verified on cp6 3cfd2fd2b; E2, ability cards ignoring offers_suppressed: fixed by Z4 dc804d7e7) |
 | board / UI gaps | 3 rows (U1 pile-in / consolidation route ×2, U2 Sweeping Advance drag ×1) → sent to Z2 |
-| board / UI pending a merge | 3 rows (E1's window; the generic prompt answers it once z3c is in) |
+| board / UI pending a merge | 0 |
 | AI gaps | 1 row (A1 Arae-Shrike in the AI's reserves placement) → patch for the AI owner |
 
 How the engine column was established (not by eye):
@@ -45,7 +45,7 @@ Evidence legend: **G** = Godot stratagem goldens (export_custodes_stratagem_gold
 | 12 | INDOMITABLE GUARDIANS | Shadowkeepers; enemy_has_fought; 1 CP | ✅ ported | G 0/68 samples (eligible 0, apply 0, ai 0); T custodes-stratagem-goldens, custodes-stratagems-godot-ports; S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 13 | NO ESCAPE | Shadowkeepers; enemy_ended_move; 2 CP | ✅ ported | G 36/68 samples (eligible 96, apply 122, ai 160); S 3 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog; follow-up charge auto-resolved by the engine | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 14 | GRIM RESPONSIBILITY | Shadowkeepers; unit_selected_to_fight; 1 CP | ✅ ported | G 68/68 samples (eligible 870, apply 364, ai 870); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
-| 15 | SUPERHUMAN FOCUS | Guardians of the Throne; phase_end; 1 CP | ⚠️ card ported; the phase_end WINDOW (PhaseManager._on_phase_completed) is missing on cp5 — fixed by Z3 on z3c 7713b3ca3 (engine gap E1) | G 58/68 samples (eligible 72, apply 196, ai 312); S 5 | ⏳ phase_end window: engine opening is on z3c 7713b3ca3 (Z2 head c791c68f), not in cp5; then the generic board prompt; ui-kit g68 test | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
+| 15 | SUPERHUMAN FOCUS | Guardians of the Throne; phase_end; 1 CP | ✅ ported (E1 fixed: the phase_end window, Z3 7713b3ca3, in cp6; cus11e-phase-end-window test: g68 strict) | G 58/68 samples (eligible 72, apply 196, ai 312); S 5 | phase_end window card: ui-kit prompt; used through a real click in the game-app e2e (apps/game/e2e/custodes.ts, desktop + phone) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 16 | SHIELD OF HONOUR | Guardians of the Throne; fight_phase_start; 1 CP | ✅ ported | G 42/68 samples (eligible 64, apply 178, ai 207); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 17 | UNLIMITED ENDURANCE | Guardians of the Throne; unit_ended_advance_move; 1 CP | ✅ ported | G 68/68 samples (eligible 900, apply 370, ai 900); S 3 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 18 | SWIFT AS THE EAGLE | Guardians of the Throne; enemy_ended_move; 1 CP | ✅ ported | G 23/68 samples (eligible 204, apply 140, ai 376); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog; + reactive normal move: board reactive-move panel (Z2 e2e, cus11e_c5_reactive) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
@@ -57,9 +57,9 @@ Evidence legend: **G** = Godot stratagem goldens (export_custodes_stratagem_gold
 | 24 | AT SPEAR'S LENGTH | Solar Watch; unit_selected_to_move; 1 CP | ✅ ported | G 68/68 samples (eligible 900, apply 370, ai 900); S 3 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 25 | GRAVIMETRIC GRENADE | Solar Watch; charge_phase_start; 1 CP | ✅ ported | G 50/68 samples (eligible 78, apply 300, ai 330); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog; unit secondary (z3c ui-kit secondaryOptions; board tap on the unit) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 26 | INEXORABLE | Solar Watch; unit_selected_to_move; 1 CP | ✅ ported | G 68/68 samples (eligible 2700, apply 398, ai 2700); S 3 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
-| 27 | IMPENETRABLE BASTION | Emperor’s Chosen; movement_phase_end; 1 CP | ⚠️ card ported; the phase_end WINDOW (PhaseManager._on_phase_completed) is missing on cp5 — fixed by Z3 on z3c 7713b3ca3 (engine gap E1) | G 48/68 samples (eligible 78, apply 304, ai 440); S 2 | ⏳ phase_end window (z3c); objective secondary as buttons (no objective tap — U3) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
+| 27 | IMPENETRABLE BASTION | Emperor’s Chosen; movement_phase_end; 1 CP | ✅ ported (E1 fixed: the phase_end window, Z3 7713b3ca3, in cp6; cus11e-phase-end-window test: g68 strict) | G 48/68 samples (eligible 78, apply 304, ai 440); S 2 | phase_end window card; objective secondary as buttons (no objective tap — U3) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 28 | IN AURAMITE CLAD | Emperor’s Chosen; enemy_targets_unit_shooting, enemy_targets_unit_fight; 1 CP | ✅ ported | G 68/68 samples (eligible 1792, apply 396, ai 1792); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
-| 29 | SUPERHUMAN FOCUS | Emperor’s Chosen; phase_end; 1 CP | ⚠️ card ported; the phase_end WINDOW (PhaseManager._on_phase_completed) is missing on cp5 — fixed by Z3 on z3c 7713b3ca3 (engine gap E1) | G 58/68 samples (eligible 72, apply 196, ai 312); S 2 | ⏳ phase_end window (as SUPERHUMAN FOCUS, Guardians) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
+| 29 | SUPERHUMAN FOCUS | Emperor’s Chosen; phase_end; 1 CP | ✅ ported (E1 fixed: the phase_end window, Z3 7713b3ca3, in cp6; cus11e-phase-end-window test: g68 strict) | G 58/68 samples (eligible 72, apply 196, ai 312); S 2 | phase_end window card (as SUPERHUMAN FOCUS, Guardians) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 30 | BEARERS OF HIS LIGHT | Emissaries Imperatus; unit_selected_to_fight; 1 CP | ✅ ported | G 68/68 samples (eligible 900, apply 370, ai 900); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 31 | SLAYERS OF NIGHTMARES | Emissaries Imperatus; unit_selected_to_fight; 1 CP | ✅ ported | G 68/68 samples (eligible 900, apply 370, ai 900); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
 | 32 | SELFLESS SERVICE | Emissaries Imperatus; charge_phase_end; 1 CP | ✅ ported | G 36/68 samples (eligible 50, apply 106, ai 110); S 2 | window card: board prompt (tap / buttons) + ui-kit StratagemDialog; follow-up Heroic-Intervention charge move (board's generic HI / charge drag, not e2e'd for this card) | yes: CustodesCodex11e ai_kind / ai_score (engine port, Godot ai goldens) via @w40k/ai CODEX_STRAT_AI |
@@ -118,7 +118,7 @@ Evidence legend: **G** = Godot stratagem goldens (export_custodes_stratagem_gold
 | 18 | Assault Dropship |  | ✅ ported | F 1460; T custodes-abilities-enhancements; S 2 | passive (engine hooks) — n.a. | n.a. (passive) |
 | 19 | Infernus Firebombs |  | ✅ ported | F 1663; T custodes-family-goldens; S 3 | card + unit secondary (board tap) | yes: CustodesAbilities.ai_score (ABILITY_SCORERS) |
 | 20 | Swift Onslaught |  | ✅ ported | F 5120; T custodes-abilities-enhancements; S 8; R 17 | passive (engine hooks) — n.a. | n.a. (passive) |
-| 21 | Sword of the Throne |  | ✅ ported | F 1468; T custodes-abilities-enhancements, custodes-window-oracle; S 3; R 4 | phase_start card + mark (unit secondary): board tap e2e (Z4 patch B, a694394c) desktop + phone | yes: CustodesAbilities.ai_score (ABILITY_SCORERS) |
+| 21 | Sword of the Throne |  | ✅ ported | F 1468; T custodes-abilities-enhancements, custodes-window-oracle; S 3; R 4 | phase_start card + mark (unit secondary): board tap e2e (Z4 patch B, a694394c) + game-app e2e prompt click, desktop + phone | yes: CustodesAbilities.ai_score (ABILITY_SCORERS) |
 | 22 | Seeker's Instincts |  | ✅ ported | F 730; T custodes-abilities-enhancements; S 1 | passive (engine hooks) — n.a. | n.a. (passive) |
 | 23 | Corner the Quarry |  | ✅ ported | F 1460; T custodes-abilities-enhancements; S 1 | passive (engine hooks) — n.a. | n.a. (passive) |
 | 24 | Impenetrable Defence |  | ✅ ported | F 5730; T custodes-abilities-enhancements; S 1; R 4 | passive (engine hooks) — n.a. | n.a. (passive) |
@@ -189,7 +189,21 @@ Evidence legend: **G** = Godot stratagem goldens (export_custodes_stratagem_gold
 
 ## Gaps
 
-### E1 — engine: the phase_end window (3 rows)
+### E2 — engine: ability cards ignored offers_suppressed (fixed, dc804d7e7)
+CustodesAbilities.window_offers returns no card when offers_suppressed (ScenarioRunner's custodes_abilities
+policy, CustodesAbilities.gd:865-869); the port ignored ctx.settings.offersSuppressed, so Y2's run-all failed
+sp/cus11e_psy_chaff_volley (Purity of Execution) and sp/attached_char_untargetable_11e (Moment Shackle at
+Shooting entry). Fixed in abilities.ts windowOffers (every card path goes through it); test
+custodes-abilities-offers-suppressed (+ the two scenarios pass on Y2's head).
+
+### Game app (vs AI) — found by apps/game/e2e/custodes.ts (2026-12-23)
+- Board (Z2, patch board-vsai-game-fixes-on-z2-f6e8e300): a web new game loaded no faction stratagems
+  (load_faction_stratagems_for_player never ported) — no Custodes stratagem was offered at all; both seats
+  were HUMAN in game_config (Scoring held the AI's card action); kit-mode prompt answers to room decisions
+  were refused; the last deployment preview threw (no seed).
+- AI4: the Ghazghkull warlord loop (12155e4df) and the roll-off deadlock (34d580ff1; Y1 4942bba66 app-side).
+
+### E1 — engine: the phase_end window (3 rows) — FIXED on cp6 (re-checked 2026-12-23)
 SUPERHUMAN FOCUS (Guardians of the Throne, Emperor's Chosen) and IMPENETRABLE BASTION ride `phase_end`, which Godot opens in
 PhaseManager._on_phase_completed (PhaseManager.gd:440-452) for both players. The cards themselves are ported and golden-tested
 (validate / offers / apply / ai), but no TS phase opened the window on cp5. **Already fixed by Z3** on claude/w40k-z3c-codex-prompts
