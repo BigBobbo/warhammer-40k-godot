@@ -33,6 +33,8 @@
     "test:e2e:codex": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-codex-datasheets.mjs",
     "test:e2e:multidet": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-multi-detachment.mjs",
     "test:e2e:gw-import": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-gw-import-space-wolves.mjs",
+    "test:e2e:y4-shoot-fight-online": "node apps/game/e2e/shooting.ts --online",
+    "test:e2e:y4-shoot-fight": "node apps/game/e2e/shooting.ts",
     "test:e2e:terrain": "node tools/e2e/ensure-built.mjs && node apps/terrain/e2e/e2e-terrain.mjs",
     "test:e2e:calc": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc.mjs",
     "test:e2e:calc:fast": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-parallel.mjs",

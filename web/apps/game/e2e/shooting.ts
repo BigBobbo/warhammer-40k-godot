@@ -5,6 +5,12 @@
 // src/ui/test-host.ts testSetupChanges), loaded through ?scenario=<id> (the app's test host).
 // Screenshots: web/test-results/game-shooting/<device>/<scenario>/NN-*.png; report.json there.
 //   Run (from web/): node apps/game/e2e/shooting.ts [--only <id>] [--device desktop|phone] (SKIP_BUILD=1 reuses the build)
+// --online (npm run test:e2e:y4-shoot-fight-online): the same scenarios ONLINE — one relay room (net's legacy relay;
+// RELAY_URL=ws://… for a real one), P1 hosts on a desktop context (?scenario=<id>&mode=host), P2 joins on a phone
+// context from the host's invite link; every step is clicked / tapped on the screen of the seat it belongs to (the
+// defender's prompts on the phone), both screens' state hash must be equal after every step, and the defender's
+// phone is closed and reopened (rejoin from the invite) while its saves prompt is pending: the same prompt must
+// come back. Screenshots: web/test-results/game-shooting-online/<scenario>/.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -16,7 +22,10 @@ const app = resolve(here, '..');
 const web = resolve(app, '../..');
 const repo = resolve(web, '..');
 const SCEN = join(here, 'shooting-scenarios');
-const OUT = join(web, 'test-results', 'game-shooting');
+const ONLINE = process.argv.includes('--online');
+const OUT = join(web, 'test-results', ONLINE ? 'game-shooting-online' : 'game-shooting');
+// the online run's scenarios: the defender's prompts (reactive stratagems, ranged saves, melee saves, Overwatch) on the phone
+const ONLINE_SCENARIOS = ['shoot_orks_defend', 'shoot_custodes_defend', 'overwatch_orks', 'fight_dialog'];
 mkdirSync(OUT, { recursive: true });
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -124,6 +133,8 @@ async function view(page: Page): Promise<any> {
       buttons: [...document.querySelectorAll('#board-host button[data-action-type]')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => String((b as HTMLElement).dataset.actionType)),
       logText: [...document.querySelectorAll('.uk-log .uk-log-text')].map((e) => e.textContent ?? '').join('\n'),
       history: ui.session.history.length,
+      // the seat's actions now (the board's seat filter): a fighter to pick by tapping it, ...
+      avCount: av.length,
     };
   });
 }
@@ -134,14 +145,73 @@ const esc = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * One scenario: the active player shoots with every unit it can (real clicks), using every card a window offers
  * once (attacker and defender, hot-seat handoffs answered), until the Shooting phase ends.
  */
-async function playShooting(page: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number }): Promise<Run> {
+/** An online game: the seats' pages (index = seat - 1), its boot, the defender's rejoin, the per-step sync check. */
+interface Online {
+  pages: Page[];
+  /** host the scenario on pages[0], join it on pages[1]; false when it could not */
+  boot(id: string): Promise<boolean>;
+  /** close the seat's browser context and reopen the game from the invite link: the new page */
+  rejoin(seat: number): Promise<Page>;
+  steps: number;
+  mismatches: string[];
+  rejoined: boolean;
+}
+
+/** Both screens at the same result: their board's state hash (BoardUI data-hash) must be equal. */
+async function syncCheck(on: Online): Promise<void> {
+  // the room's result seq each client is at (#net-strip data-seq: a joiner's session history starts at its snapshot)
+  // compared with the room's sync hash (NetClient.syncHashes: @w40k/net hash.ts, which leaves out the loadout stamps a
+  // client's own rules reads write lazily, as Godot's do — _loadout_version / _loadout_checked, models' *_loadout)
+  const read = (pg: Page): Promise<{ h: number; hash: string }> => pg.evaluate(() => ({ h: Number(document.getElementById('net-strip')?.dataset.seq ?? -1), hash: JSON.stringify((window as any).__game?.play?.client?.()?.syncHashes?.() ?? null) }));
+  let a = await read(on.pages[0]);
+  let b = await read(on.pages[1]);
+  for (let i = 0; i < 40 && a.h !== b.h; i++) {
+    await on.pages[0].waitForTimeout(100);
+    a = await read(on.pages[0]);
+    b = await read(on.pages[1]);
+  }
+  if (a.h !== b.h) return; // one screen still behind (a step in flight): compared at the next one
+  on.steps++;
+  if (a.hash !== b.hash && on.mismatches.length < 10) {
+    // the phone's client: its own desync record (net NetClient.desyncs) and the state paths that differ from the host's
+    const ds = await on.pages[1].evaluate(() => JSON.stringify(((window as any).__game?.play?.client?.()?.desyncs ?? []).slice(-2)).slice(0, 300));
+    const hs = await on.pages[0].evaluate(() => JSON.stringify((window as any).__game.play.mounted.ui.session.state));
+    const diff = await on.pages[1].evaluate((h: string) => {
+      const A = JSON.parse(h); const B = (window as any).__game.play.mounted.ui.session.state; const out: string[] = [];
+      const walk = (x: any, y: any, p: string, d: number): void => { if (out.length > 8) return; if (JSON.stringify(x) === JSON.stringify(y)) return; if (d > 6 || typeof x !== 'object' || typeof y !== 'object' || x === null || y === null) { out.push(`${p}: ${JSON.stringify(x)?.slice(0, 60)} vs ${JSON.stringify(y)?.slice(0, 60)}`); return; } for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk(x[k], y[k], `${p}.${k}`, d + 1); };
+      walk(A, B, '', 0); return out.join(' | ');
+    }, hs);
+    on.mismatches.push(`step ${a.h}: host ${a.hash} vs phone ${b.hash}; phone desyncs ${ds}; diff ${diff}`);
+  }
+}
+
+/** The page whose seat acts now: its own prompt first, then its board offers (buttons / targets / shooters). */
+async function actingPage(on: Online): Promise<Page | null> {
+  const vs = await Promise.all(on.pages.map((pg) => view(pg)));
+  const i = vs.findIndex((v) => v && v.prompt);
+  if (i >= 0) return on.pages[i];
+  const j = vs.findIndex((v) => v && (v.buttons.length > 0 || v.targets.length > 0 || v.selectable.length > 0 || v.avCount > 0));
+  return j >= 0 ? on.pages[j] : null;
+}
+
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
+  const on = opts.online;
+  let page: Page = page0;
   let n = 0;
-  const shot = async (what: string): Promise<void> => { await page.screenshot({ path: join(dir, `p${opts.pass}-${String(n++).padStart(3, '0')}-${what.replace(/[^\w-]+/g, '_').slice(0, 60)}.png`) }); };
-  await page.goto(`${base}?scenario=${id}`);
-  await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
-  const err = await page.locator('#boot-error').textContent().catch(() => null);
-  if (err) { check(false, `${id}: boot: ${err}`); return run; }
+  const shot = async (what: string): Promise<void> => {
+    const tag = on ? `-P${on.pages.indexOf(page) + 1}` : '';
+    await page.screenshot({ path: join(dir, `p${opts.pass}-${String(n++).padStart(3, '0')}${tag}-${what.replace(/[^\w-]+/g, '_').slice(0, 60)}.png`) });
+  };
+  if (on) {
+    if (!(await on.boot(id))) return run;
+    page = on.pages[0];
+  } else {
+    await page.goto(`${base}?scenario=${id}`);
+    await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
+    const err = await page.locator('#boot-error').textContent().catch(() => null);
+    if (err) { check(false, `${id}: boot: ${err}`); return run; }
+  }
   await page.waitForFunction((ph: number) => Number((window as any).__game?.play?.mounted?.ui?.session?.state?.meta?.phase) === ph, opts.phase, { timeout: 30000 });
   await shot(`phase-${opts.phase}`);
   let ended = false;
@@ -158,8 +228,28 @@ async function playShooting(page: Page, id: string, dir: string, opts: { split: 
   const passStart = Date.now();
   let h0pass = -1;
   for (let i = 0; i < 700; i++) {
-    const v = await view(page);
+    if (on) {
+      await syncCheck(on);
+      const pg = await actingPage(on);
+      if (pg === null) { await on.pages[0].waitForTimeout(200); stuck++; if (stuck <= 25) continue; }
+      else page = pg;
+    }
+    let v = await view(page);
     if (!v) { await page.waitForTimeout(200); continue; }
+    // ONLINE: the defender's phone goes away while its saves prompt is pending, and comes back from the invite link
+    if (on && !on.rejoined && page === on.pages[1] && v.prompt?.dialog === 'WoundAllocation') {
+      on.rejoined = true;
+      const seqHash = (pg: Page): Promise<string> => pg.evaluate(() => `#${document.getElementById('net-strip')?.dataset.seq ?? '?'} hash ${String((window as any).__game?.play?.mounted?.ui?.session?.hash ?? '')}`);
+      const before = { dialog: v.prompt.dialog, title: v.prompt.title, at: await seqHash(page) };
+      await shot('saves-before-rejoin');
+      page = await on.rejoin(2);
+      await page.waitForFunction(() => !!document.querySelector('.uk-hud-prompt .uk-prompt:not(.uk-theirs)'), null, { timeout: 30000 }).catch(() => undefined);
+      v = await view(page);
+      await shot('saves-after-rejoin');
+      const after = await seqHash(page);
+      check(!!v && v.prompt?.dialog === before.dialog && v.prompt?.title === before.title && after === before.at, `${id}: the defender's phone closed and reopened (rejoin from the invite) while its saves prompt was pending: the same prompt is back at the same result (${before.dialog} "${before.title}" ${before.at} -> ${v?.prompt?.dialog ?? 'none'} "${v?.prompt?.title ?? ''}" ${after})`);
+      if (!v) continue;
+    }
     if (h0pass < 0) h0pass = v.history;
     if (v.history - h0pass > 260 || Date.now() - passStart > 8 * 60_000) { await shot('budget'); say(`budget: last actions ${JSON.stringify(await page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.slice(-8).map((e: any) => { const a = e.recorded ?? e.action; return { type: a.type, unit: a.unit_id ?? a.actor_unit_id, target: a.target_id, weapon: a.weapon_id, payload: a.payload }; })))}`); check(false, `${id}: pass ${opts.pass} over its budget (${v.history - h0pass} actions, ${Math.round((Date.now() - passStart) / 1000)} s) — a loop`); break; }
     if (v.phase !== opts.phase) { run.notes.push(`left phase ${opts.phase} (now ${v.phase})`); break; }
@@ -324,12 +414,16 @@ async function playShooting(page: Page, id: string, dir: string, opts: { split: 
     }
     // not this seat's turn on the device: wait for the handoff
     // (FIGHT alternates: the active fighter's owner acts while not the active player)
-    if (v.seat !== 0 && v.seat !== v.active && !v.window && opts.flow !== 'fight') { await page.waitForTimeout(200); continue; }
+    // (online: the page is the acting seat's already — actingPage)
+    if (!on && v.seat !== 0 && v.seat !== v.active && !v.window && opts.flow !== 'fight') { await page.waitForTimeout(200); continue; }
     // a card's reactive move follow-up (GRAB IT, ... : ShootingPhase._ork11e_start_reactive_move): auto-place, then confirm
     if (v.buttons.some((b: string) => b.startsWith('ORK11E_REACTIVE_MOVE_'))) {
-      const auto = v.buttons.includes('ORK11E_REACTIVE_MOVE_AUTO') && !rmAuto;
-      const t = auto ? 'ORK11E_REACTIVE_MOVE_AUTO' : v.buttons.includes('ORK11E_REACTIVE_MOVE_CONFIRM') ? 'ORK11E_REACTIVE_MOVE_CONFIRM' : 'ORK11E_REACTIVE_MOVE_SKIP';
+      // the panel's own verdict (#reactive-move data-valid): a legal move is confirmed, else auto-placed once, else skipped
+      const legal = (await page.locator('#board-host #reactive-move').getAttribute('data-valid').catch(() => null)) === 'true';
+      const auto = !legal && v.buttons.includes('ORK11E_REACTIVE_MOVE_AUTO') && !rmAuto;
+      const t = legal ? 'ORK11E_REACTIVE_MOVE_CONFIRM' : auto ? 'ORK11E_REACTIVE_MOVE_AUTO' : 'ORK11E_REACTIVE_MOVE_SKIP';
       if (auto) rmAuto = true;
+      if (t === 'ORK11E_REACTIVE_MOVE_SKIP') { run.notes.push(`${id}: a reactive move not legal after Auto-move — Don't move`); rmAuto = false; }
       await shot(`reactive-move-${t}`);
       await page.locator(`#board-host button[data-action-type="${t}"]`).first().click();
       await page.waitForTimeout(400);
@@ -470,13 +564,108 @@ async function playShooting(page: Page, id: string, dir: string, opts: { split: 
   return run;
 }
 
+/** The ONLINE run: per scenario one relay room, P1 hosting on a desktop context, P2 joined on a phone context. */
+async function runOnline(ids: string[]): Promise<void> {
+  const { LegacyRelay } = (await import('@w40k/net/test-support/legacy-relay')) as unknown as { LegacyRelay: new () => { start(): Promise<number>; close(): Promise<void> } };
+  const relay = process.env.RELAY_URL ? null : new LegacyRelay();
+  const relayUrl = process.env.RELAY_URL ?? `ws://127.0.0.1:${await relay!.start()}`;
+  say(`relay ${relayUrl}`);
+  const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+  const phone = { ...devices['Pixel 7'] };
+  for (const id of ids) {
+    cur = { scenario: id, device: 'online' };
+    const dir = join(OUT, id);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const errors: string[] = [];
+    const ctxs: any[] = [];
+    const open = async (dev: object, name: string): Promise<Page> => {
+      const ctx = await browser.newContext(dev);
+      ctxs.push(ctx);
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
+      pg.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) errors.push(`${name} console: ${m.text()}`); });
+      // the relay URL in the app's settings (as a player sets it)
+      await pg.goto(base);
+      await pg.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await pg.click('#btn-settings');
+      await pg.fill('#set-relay', relayUrl);
+      await pg.click('#btn-save-settings');
+      return pg;
+    };
+    let invite = '';
+    const join2 = async (pg: Page): Promise<void> => {
+      await pg.goto(invite.replace(/^https?:\/\/[^/]+/, base.replace(/\/game\/?$/, '')));
+      await pg.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await pg.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    };
+    const on: Online = {
+      pages: [],
+      steps: 0,
+      mismatches: [],
+      rejoined: false,
+      async boot(sid: string): Promise<boolean> {
+        const host = await open(desktop, 'host');
+        await host.goto(`${base}?scenario=${sid}&mode=host`);
+        await host.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
+        const err = await host.locator('#boot-error').textContent().catch(() => null);
+        if (err) { check(false, `${sid}: boot: ${err}`); return false; }
+        await host.waitForSelector('#invite-link', { timeout: 30000 });
+        invite = await host.inputValue('#invite-link');
+        const code = String(await host.locator('#lobby-code').textContent());
+        await host.screenshot({ path: join(dir, '00-host-lobby.png') });
+        const guest = await open(phone, 'phone');
+        await join2(guest);
+        await host.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 20000 }).catch(() => undefined);
+        const seat = await guest.evaluate(() => Number((window as any).__game?.play?.mounted?.ui?.session?.seat ?? 0));
+        check(seat === 2 && (await host.locator('#lobby-panel').count()) === 0, `${sid}: P1 hosts the scenario (code ${code}), the phone joined from the invite link as P${seat}`);
+        this.pages = [host, guest];
+        return true;
+      },
+      async rejoin(seat: number): Promise<Page> {
+        const old = ctxs.splice(seat - 1, 1, null)[0];
+        await old.close();
+        const host = this.pages[0];
+        await host.waitForSelector('#disconnect-dialog', { timeout: 15000 }).catch(() => undefined);
+        await host.screenshot({ path: join(dir, 'rejoin-host-disconnect.png') });
+        const dc = /disconnected/i.test(String(await host.locator('#disconnect-dialog').textContent().catch(() => '')));
+        const pg = await open(phone, 'phone (rejoined)');
+        ctxs[seat - 1] = ctxs.pop();
+        await join2(pg);
+        await host.waitForFunction(() => !document.getElementById('disconnect-dialog'), null, { timeout: 20000 }).catch(() => undefined);
+        check(dc && (await host.locator('#disconnect-dialog').count()) === 0, `${id}: the host saw P${seat} disconnect (dialog) and come back (dialog closed)`);
+        this.pages[seat - 1] = pg;
+        return pg;
+      },
+    };
+    try {
+      const sc = JSON.parse(readFileSync(join(SCEN, `${id}.json`), 'utf8'));
+      const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
+      const r = await playShooting(null, id, dir, { split: sc.split_fire !== false, exclude, pass: 1, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), online: on });
+      if (on.pages.length === 2) {
+        await syncCheck(on);
+        check(on.steps > 0 && on.mismatches.length === 0, `${id}: both screens' state (room sync hash) equal after every step (${on.steps} step(s) compared${on.mismatches.length ? `; ${on.mismatches.join('; ')}` : ''})`);
+      }
+      say(`${id}: used ${r.used.map((u) => `${u.card} (P${u.player})`).join(', ')}; dialogs ${JSON.stringify([...r.dialogs])}; notes ${r.notes.join(' | ')}`);
+      writeFileSync(join(dir, 'run.json'), JSON.stringify({ offered: [...r.offered], used: r.used, dialogs: [...r.dialogs], notes: r.notes, steps: on.steps, mismatches: on.mismatches, rejoined: on.rejoined }, null, 1));
+    } catch (e) {
+      check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+    } finally {
+      check(errors.length === 0, `${id}: no page errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
+      for (const c of ctxs) if (c) await c.close().catch(() => undefined);
+    }
+  }
+  await relay?.close();
+}
+
 try {
   const only = arg('only', '');
   const ids = readdirSync(SCEN).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).filter((x) => only === '' || x === only);
-  const which = arg('device', 'both');
+  if (ONLINE) await runOnline(ids.filter((x) => only !== '' || ONLINE_SCENARIOS.includes(x)));
+  const which = ONLINE ? 'none' : arg('device', 'both');
   const devs: Array<[string, object]> = [];
-  if (which !== 'phone') devs.push(['desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }]);
-  if (which !== 'desktop') devs.push(['phone', { ...devices['Pixel 7'] }]);
+  if (which !== 'phone' && which !== 'none') devs.push(['desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }]);
+  if (which !== 'desktop' && which !== 'none') devs.push(['phone', { ...devices['Pixel 7'] }]);
   for (const [dname, dev] of devs) {
     for (const id of ids) {
       cur = { scenario: id, device: dname };
