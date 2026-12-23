@@ -62,12 +62,12 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 | ork11e_stomping_juggernaut | 3 | UI script (reaches PackedVector2Array, TerrainManager, tree), mutates — `GameState.state["factions"]["1"].merge({"detachment": "Dread Mob"}, true)` | Z1 |
 | ork11e_stomping_juggernaut_charge | 3 | UI script (reaches PackedVector2Array, TerrainManager, tree), mutates — `GameState.state["factions"]["1"]["detachment"] = "Dread Mob"` | Z1 |
 | ork11e_grab_it_last_shooter | 44 | UI script (reaches SceneRefs, tree), mutates — `var cp = int(GameState.state["players"]["1"]["cp"])` | Z5 |
-| ork11e_ai_takeover_pending_followup | 32 | UI script (reaches SceneRefs), mutates — `SceneRefs.main()._on_disconnect_continue_single_player(2)` | Y2 |
-| ork11e_ai_takeover_pending_window | 26 | UI script (reaches SceneRefs), mutates — `SceneRefs.main()._on_disconnect_continue_single_player(2)` | Y2 |
+| ork11e_ai_takeover_pending_followup | 32 | UI script (reaches SceneRefs), mutates — `SceneRefs.main()._on_disconnect_continue_single_player(2)` | Z5 |
+| ork11e_ai_takeover_pending_window | 26 | UI script (reaches SceneRefs), mutates — `SceneRefs.main()._on_disconnect_continue_single_player(2)` | Z5 |
 | cus11e_det_grav_assault_force | 3 | UI script (reaches StateSerializer, FileAccess, JSON, tree, load), mutates — `GameState.state["factions"]["2"]["detachment"] = "Grav-Assault Force"` | Z4 |
 | ork11e_ctrl_a_select_all_no_pan | 10 | UI script (reaches tree, InputEventKey, KEY_CTRL, Input), mutates — `var m = tree.current_scene` | Z2 |
 | cus11e_golden_light | 9 | UI script (reaches tree, load), mutates — `var main = tree.current_scene` | AI3 |
-| cus11e_enh_unstoppable_destroyer | 19 | UI script (reaches tree), mutates — `var ph = PhaseManager.get_current_phase_instance()` | Y2 |
+| cus11e_enh_unstoppable_destroyer | 19 | UI script (reaches tree), mutates — `var ph = PhaseManager.get_current_phase_instance()` | Z5 |
 | ork11e_auto_shoot_grab_it | 6 | UI script (reaches tree), mutates — `var sc = tree.root.get_node("Main").shooting_controller` | Z5 |
 
 ### click (dialog/button) — 4
@@ -75,30 +75,30 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 | id | step | needs | owner |
 |---|---|---|---|
 | ork11e_readied_brawlers | 7 | /root/DisembarkDialog | Z1 |
-| ork11e_flyin_headbutt_ai_attacker_defender_saves | 24 | /root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle | Y2 |
-| ork11e_det_brute_bosses | 46 | button_text "Decline" | Y2 |
+| ork11e_flyin_headbutt_ai_attacker_defender_saves | 24 | /root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle | Z5 |
+| ork11e_det_brute_bosses | 46 | button_text "Decline" | Z5 |
 | ork11e_det_war_horde | 15 | button_text "Decline" | Z5 |
 
 ### run-time (execute_script) — 2
 
 | id | step | needs | owner |
 |---|---|---|---|
-| cus11e_ab_mobile_hunter | 67 | RulesEngine.eligible_to_charge() (rules queries are checked by the engine's own tests) | Y2 |
-| ork11e_grab_it | 66 | RulesEngine.eligible_to_charge() (rules queries are checked by the engine's own tests) | Y2 |
+| cus11e_ab_mobile_hunter | 67 | RulesEngine.eligible_to_charge() (rules queries are checked by the engine's own tests) | Z5 |
+| ork11e_grab_it | 66 | RulesEngine.eligible_to_charge() (rules queries are checked by the engine's own tests) | Z5 |
 
 ### run-time (event_log_count) — 2
 
 | id | step | needs | owner |
 |---|---|---|---|
-| ork11e_enh_targetin_squigs | 121 | Game Log: "Custodian Guard Sodality with Kustom shoota (weapon 4/4)" 0 < 1 (the harness log holds a subset of Godot's li | Y2 |
-| ork11e_enh_da_krunch | 71 | Game Log: "with Da Krunch" 0 < 1 (the harness log holds a subset of Godot's lines) | Y2 |
+| ork11e_enh_targetin_squigs | 121 | Game Log: "Custodian Guard Sodality with Kustom shoota (weapon 4/4)" 0 < 1 (the harness log holds a subset of Godot's li | Z1 |
+| ork11e_enh_da_krunch | 71 | Game Log: "with Da Krunch" 0 < 1 (the harness log holds a subset of Godot's lines) | Z1 |
 
 ### click_item_list — 2
 
 | id | step | needs | owner |
 |---|---|---|---|
-| ork11e_enh_flyboss | 10 | click_item_list | Y2 |
-| ork11e_enh_impulsive_recon | 13 | click_item_list | Y2 |
+| ork11e_enh_flyboss | 10 | click_item_list | AI3 |
+| ork11e_enh_impulsive_recon | 13 | click_item_list | AI3 |
 
 ### setup script — 1
 
@@ -110,7 +110,7 @@ Y4: shooting dock, Fast Roll, AllocationGroupOverlay. Y6: CounterOffensive Decli
 
 | id | step | needs | owner |
 |---|---|---|---|
-| ork11e_deferred_window_panel_refresh | 33 | key N | Y2 |
+| ork11e_deferred_window_panel_refresh | 33 | key N | Z5 |
 
 ## Complete
 

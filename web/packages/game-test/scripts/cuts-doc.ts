@@ -16,10 +16,14 @@ const norm = (s: string): string => s.replace(/\s+/g, ' ').replace(/\|/g, '\\|')
 const CLAIMED: { [id: string]: string } = {
   ...Object.fromEntries(['cus11e_katah_kaptaris_fight_start', 'cus11e_katah_calistus_move', 'cus11e_det_lions_of_the_emperor', 'cus11e_prime_target', 'ork11e_hulking_brutes', 'ork11e_auto_shoot_grab_it', 'ork11e_enh_surly_as_a_squiggoth', 'ork11e_ab_thatll_learn_ya', 'ork11e_unstable_energies_budget', 'ork11e_det_war_horde', 'ork11e_enh_kaptins_hat', 'ork11e_grab_it_last_shooter', 'ork11e_drive_by_bustin', 'ork11e_long_uncontrolled_bursts', 'ork11e_instinctive_hunters'].map((id) => [id, 'Z5'])),
   cus11e_golden_light: 'AI3',
+  ork11e_enh_flyboss: 'AI3',
+  ork11e_enh_impulsive_recon: 'AI3',
+  ...Object.fromEntries(['ork11e_ai_takeover_pending_followup', 'ork11e_ai_takeover_pending_window', 'cus11e_enh_unstoppable_destroyer', 'ork11e_flyin_headbutt_ai_attacker_defender_saves', 'ork11e_det_brute_bosses', 'cus11e_ab_mobile_hunter', 'ork11e_grab_it', 'ork11e_deferred_window_panel_refresh'].map((id) => [id, 'Z5'])),
   cus11e_katah_readied_marker: 'Z2',
 };
 
 function owner(kind: string, need: string, fac: string): string {
+  if (/^Game Log/.test(need)) return 'Z1';
   if (/StratagemPanelButton/.test(need)) return 'Y5';
   const n = need;
   if (/ResolutionDock|Fast Roll|shooting_dock|ShootingResolutionDock|AllocationGroupOverlay|ShootingPanel|ConfirmTargetsButton|Confirm \(\d+ weapons?\)/.test(n)) return 'Y4';
