@@ -138,10 +138,10 @@ function rollDice(env: HookEnv, count: number, sides = 6): number[] {
 // Offers (:1288-1330)
 // ---------------------------------------------------------------------------
 
-/** window_offers (:1288). (offers_suppressed is a ScenarioRunner switch: never set in the engine.) */
+/** window_offers (:1288). Godot's static offers_suppressed = ctx.settings.offersSuppressed. */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
-  if (!isSwArmy(env.state, player)) return offers;
+  if (env.ctx.settings.offersSuppressed || !isSwArmy(env.state, player)) return offers;
   for (const slug of own(WINDOW_ABILITIES, windowId) ? WINDOW_ABILITIES[windowId] : []) {
     const targets = targetsFor(env, slug, player, windowId, ctx);
     if (targets.length === 0) continue;
@@ -427,9 +427,9 @@ export function targetsFor(env: HookEnv, slug: string, player: number, windowId:
 // Hammer Blow window (FightPhase hooks, :1591-1617)
 // ---------------------------------------------------------------------------
 
-/** unit_has_fought_entries (:1591). */
+/** unit_has_fought_entries (:1581). Godot's static offers_suppressed = ctx.settings.offersSuppressed. */
 export function unitHasFoughtEntries(env: HookEnv, unitId: string, hitUnitIds: readonly unknown[]): Dict[] {
-  if (unitId === '' || groupHolder(env.state, unitId, 'hammer_blow') === '') return [];
+  if (env.ctx.settings.offersSuppressed || unitId === '' || groupHolder(env.state, unitId, 'hammer_blow') === '') return [];
   logInfo(env, `SWAbilities11e: Hammer Blow — ${unitId} has fought; enemy units hit by those attacks: ${gdStr(hitUnitIds)}`);
   const owner = gint(unit(env.state, unitId).owner, 0);
   const ctx: Dict = { phase: 'fight', unit_id: unitId, hit_unit_ids: hitUnitIds.slice() };
