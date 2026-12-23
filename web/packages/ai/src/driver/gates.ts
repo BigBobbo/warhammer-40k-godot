@@ -72,9 +72,29 @@ export function suppressedForRollOff(state: State, isAi: (p: number) => boolean)
   return !isAi(1) || !isAi(2);
 }
 
-/** BasePhase.get_pending_stratagem_window_decider (0 = none): engine windows API. */
+/**
+ * phase.get_pending_stratagem_window_decider() (0 = none): BasePhase's (the engine windows API),
+ * then the phase overrides AIPlayer sees through the same call:
+ *   MovementPhase.gd:5910  _ork11e_reactive_move.player, _ork11e_assault_disembark.player
+ *                          (READIED BRAWLERS), _snap_saves.defender
+ *   ShootingPhase.gd:5492  _ork11e_followup.player
+ * Read from the phase members' state sections (phase_state.movement / .shooting).
+ */
 export function pendingWindowDecider(state: State): number {
-  return state.phase_state?.base === undefined ? 0 : getPendingStratagemWindowDecider(state);
+  const decider = state.phase_state?.base === undefined ? 0 : getPendingStratagemWindowDecider(state);
+  if (decider > 0) return decider;
+  const phase = Number(state.meta?.phase);
+  const nonEmpty = (v: unknown): v is { [k: string]: unknown } => v !== null && typeof v === 'object' && Object.keys(v).length > 0;
+  if (phase === Phase.MOVEMENT) {
+    const mv = (state.phase_state?.movement ?? {}) as { [k: string]: unknown };
+    if (nonEmpty(mv._ork11e_reactive_move)) return Math.trunc(Number(mv._ork11e_reactive_move.player ?? 0));
+    if (nonEmpty(mv._ork11e_assault_disembark)) return Math.trunc(Number(mv._ork11e_assault_disembark.player ?? 0));
+    if (nonEmpty(mv._snap_saves)) return Math.trunc(Number(mv._snap_saves.defender ?? 0));
+  } else if (phase === Phase.SHOOTING) {
+    const sh = (state.phase_state?.shooting ?? {}) as { [k: string]: unknown };
+    if (nonEmpty(sh._ork11e_followup)) return Math.trunc(Number(sh._ork11e_followup.player ?? 0));
+  }
+  return 0;
 }
 
 // ---- human seats (local / online human-vs-AI): the gates AIPlayer._evaluate_and_act
@@ -171,4 +191,43 @@ export function humanSecondaryInteractionPending(state: State, isAi: (p: number)
     if (p.interaction_type === 'opponent_selects_units' && !isAi(p.player)) return true;
   }
   return false;
+}
+
+/**
+ * The seat the game waits on now, given the game's AI seats: a pending stratagem
+ * window's decider, a when-drawn card's responder, a HUMAN owning the Fight
+ * phase's step (their fighter, their selection, their half of Pile In /
+ * Consolidate) or a HUMAN defender's window / save allocation / staged reveal
+ * (AIPlayer._evaluate_and_act's gates, in its order), a Charge reactive
+ * window's owner, the Fight phase's selecting player, else the active player.
+ * A UI lets a human act only when this is them.
+ */
+export function decisionOwner(engine: EngineContext, state: State, isAi: (p: number) => boolean): number {
+  const window = pendingWindowDecider(state);
+  if (window > 0) return window;
+  const interaction = pendingInteractions(state as Dict)[0];
+  if (interaction !== undefined) return interaction.responder;
+  const fight = humanFightTurnPending(engine, state, isAi);
+  if (fight > 0) return fight;
+  const defender = humanDefenderWindowPending(state, isAi);
+  if (defender > 0) return defender;
+  const reactive = pendingReactiveWindowPlayer(state);
+  if (reactive > 0) return reactive;
+  const selecting = fightSelectingPlayer(engine, state);
+  if (selecting > 0) return selecting;
+  return Number(state.meta?.active_player ?? 0);
+}
+
+/**
+ * An activation's attack steps (Y6 fightSeatGate, engine phases/fight/preview.ts: only the active
+ * fighter's controller sends them — FightController's attack panel; Godot's rules layer accepts
+ * them from either seat, GODOT DEFECT Y6-6).
+ */
+export const ACTIVATION_STEPS: ReadonlySet<string> = new Set(['SELECT_MELEE_WEAPON', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION']);
+
+/** The owner of the Fight phase's fighter mid-activation (0 when none). */
+export function activeFighterOwner(state: State): number {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return 0;
+  const id = String(section(state, 'fight')?.active_fighter_id ?? '');
+  return id === '' ? 0 : (unitOwner(state, id) ?? 0);
 }

@@ -77,6 +77,16 @@ export function withEpochCaches<T>(state: object, fn: () => T): T {
   }
 }
 
+/**
+ * Whether the pipeline has run on this state (trackState), whatever runs on it now. For caches
+ * keyed on terrainVersion, not on the epoch: terrainVersion moves with every applier write under
+ * `board` (or the root), inside the pipeline too, and the board's terrain is never written
+ * directly (rules/visibility.ts shared LoS table, rules/wall-overlap.ts).
+ */
+export function isPipelineState(state: unknown): state is object {
+  return state !== null && typeof state === 'object' && tracked.has(state);
+}
+
 /** Whether derived-answer caches may key on this state's epoch: tracked, and no pipeline running on it. */
 export function isTrackedState(state: unknown): state is object {
   if (state === null || typeof state !== 'object' || !tracked.has(state) || pipelineDepth.has(state)) return false;

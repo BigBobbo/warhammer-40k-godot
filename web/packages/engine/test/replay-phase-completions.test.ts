@@ -59,10 +59,9 @@ function segments(src: ReplaySource, assistUnportedEntry: boolean): SegmentRepor
 }
 
 /**
- * Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference. Was
- * SCORING#2-#6 in both modes until Y3 f58beeef (Z3's rebuild-by-completion in
- * rebuildLeavingPhaseState): the 2.0.0 SCORING entries now rebuild the FIGHT members by completing
- * CHARGE from Godot's state before FIGHT's entry, and get 2.1.0's per-segment results.
+ * Per mode, the segments (Phase#segment) where 2.1.0 gets further than 2.0.0's inference.
+ * None since the Y3 merge (segments.ts f58beeef rebuildByCompletion): SCORING#2-#6 of the
+ * 2.0.0 recording, which used to stop on the inferred END_FIGHT, now replay exact as well.
  */
 const EXPECTED_2_1_BETTER: { [mode: string]: string[] } = {
   plain: [],
@@ -89,10 +88,12 @@ for (const assist of [false, true]) {
       better.push(`${nr.phaseName}#${nr.segment}`);
     });
     t.diagnostic(`segments where the 2.0.0 inference was wrong and 2.1.0 gets further: ${better.join(', ') || 'none'}`);
-    // Exact, named: the segments where the two exporters' replays differ (none since f58beeef; before,
-    // each SCORING segment from #2 on: 2.0.0 inferred END_FIGHT where Godot's CONSOLIDATE completed FIGHT
-    // and stopped on it). When a phase port changes which segments differ, update this list (and say
-    // why in the commit): a segment that newly differs must still pass the two checks above.
+    // Exact, named: the segments where the two exporters' replays differ. Each SCORING segment
+    // from #2 on is entered by completing FIGHT with Godot's CONSOLIDATE: 2.0.0 infers END_FIGHT
+    // there; 2.1.0 dispatches the recorded CONSOLIDATE. Until the Y3 merge the 2.0.0 replay
+    // stopped on the inferred END_FIGHT in FIGHT; now both enter SCORING exact (none differ).
+    // When a phase port changes which segments differ, update this list (and say why in the
+    // commit): a segment that newly differs must still pass the two checks above.
     assert.deepEqual(better, EXPECTED_2_1_BETTER[assist ? 'assisted' : 'plain'], 'segments where 2.1.0 differs from 2.0.0 (both modes pinned)');
   });
 }
