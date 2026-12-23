@@ -19,7 +19,7 @@ import type { V } from '../../compat/f32.ts';
 import { codexLedgers, orbHitsAppendDiffs } from '../ledgers.ts';
 import { PX_PER_INCH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, setFlagDiffs, unit, unitDistanceInches, unitName, units } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { arrOr, commandPhaseQueries, dictOr, gdFormat, hasLos, isAttachedTo, isDict, logInfo, withScratch } from './common.ts';
+import { arrOr, commandPhaseQueries, dictOr, gdFormat, hasLos, isAttachedTo, isDict, gameLog, logInfo, withScratch } from './common.ts';
 import type { Scratch } from './common.ts';
 
 // --- keys (:53-114) ---------------------------------------------------------------------
@@ -172,6 +172,8 @@ export function turnStamp(state: Dict): string {
 }
 
 const log = (env: HookEnv, msg: string): void => logInfo(env, '[CustodesEnhancements] ' + msg);
+/** _log(msg) + _event(player, msg): one debug line (the _log one) and the Game Log entry (CustodesEnhancements.gd:316-320). */
+const logEvent = (env: HookEnv, player: number, msg: string): void => gameLog(env, player, msg, '[CustodesEnhancements] ' + msg);
 
 function flagDiffsGroup(state: Dict, unitId: string, flag: string, value: unknown): Change[] {
   return setFlagDiffs(attachedGroupIds(state, unitId), flag, value);
@@ -272,7 +274,7 @@ export function onUnitDisembarked(env: HookEnv, unitId: string, transportId: str
   if (!has(t, COMBAT_DEPLOYMENT) || !hasKeyword(u, 'ADEPTUS CUSTODES')) return [];
   if (gint(u.owner, 0) !== gint(t.owner ?? -1)) return [];
   const diffs = setFlagDiffs([unitId], F_COMBAT_DEPLOYMENT, turnStamp(state));
-  log(env, `COMBAT DEPLOYMENT — ${unitName(state, unitId)} disembarked from ${unitName(state, transportId)}: it can re-roll charge rolls and cannot be targeted by snap shooting this turn`);
+  logEvent(env, gint(u.owner, 0), `COMBAT DEPLOYMENT — ${unitName(state, unitId)} disembarked from ${unitName(state, transportId)}: it can re-roll charge rolls and cannot be targeted by snap shooting this turn`);
   return diffs;
 }
 
@@ -366,6 +368,7 @@ export function recordStratagemOverride(env: HookEnv, ov: Dict): Change[] {
 export function resolveSuperiorCreation(env: HookEnv, rngIn?: unknown): Dict {
   const state = env.state;
   const out: { diffs: Change[]; log_lines: string[] } = { diffs: [], log_lines: [] };
+  const linePlayer: number[] = []; // each log line's player: Godot's _event(p, line) as it is appended
   let rng = rngIn as { rollD6(n: number): number[] } | null | undefined;
   for (const p of [1, 2]) {
     let spent = false;
@@ -383,6 +386,7 @@ export function resolveSuperiorCreation(env: HookEnv, rngIn?: unknown): Dict {
       out.diffs.push({ op: 'set', path: `units.${uid}.flags.${F_SUPERIOR_CREATION_DONE}`, value: true } as Change);
       if (roll < 2) {
         out.log_lines.push(`SUPERIOR CREATION: ${unitName(state, uid)} rolled ${roll} — stays destroyed (needed 2+)`);
+        linePlayer.push(p);
         continue;
       }
       const m = models[idx];
@@ -394,9 +398,10 @@ export function resolveSuperiorCreation(env: HookEnv, rngIn?: unknown): Dict {
       out.diffs.push({ op: 'set', path: `units.${uid}.models.${idx}.current_wounds`, value: w } as Change);
       out.diffs.push({ op: 'set', path: `units.${uid}.models.${idx}.position`, value: { x: pos.x, y: pos.y } } as Change);
       out.log_lines.push(`SUPERIOR CREATION: ${unitName(state, uid)} rolled ${roll} — set back up with ${w} wounds remaining (once per battle)`);
+      linePlayer.push(p);
     }
   }
-  for (const line of out.log_lines) log(env, line);
+  out.log_lines.forEach((line, i) => logEvent(env, linePlayer[i] ?? 0, line));
   return out;
 }
 
@@ -546,7 +551,7 @@ function useCaducatrix(env: HookEnv, player: number, uid: string): Dict {
     break;
   }
   const msg = `PARELDOR'S CADUCATRIX — ${unitName(state, uid)} heals ${healed} wound${healed === 1 ? '' : 's'} (rolled D3+3 = ${heal})`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: "Pareldor's Caducatrix", message: msg };
 }
 
@@ -581,7 +586,7 @@ function useInspirational(env: HookEnv, player: number, uid: string): Dict {
   const diffs: Change[] = [{ op: 'set', path: `units.${bearer}.flags.${F_INSPIRATIONAL_ROUND}`, value: battleRound(state) } as Change];
   diffs.push(...setFlagDiffs(attachedGroupIds(state, uid), 'battle_shocked', false));
   const msg = `INSPIRATIONAL EXEMPLAR — ${unitName(state, uid)} is no longer battle-shocked`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: 'Inspirational Exemplar', message: msg };
 }
 
@@ -616,7 +621,7 @@ function useSallyForth(env: HookEnv, player: number, uid: string): Dict {
   const diffs: Change[] = [{ op: 'set', path: `units.${bearer}.flags.${F_SALLY_FORTH_STAMP}`, value: stamp(state) } as Change];
   diffs.push(...flagDiffsGroup(state, uid, F_SALLY_FORTH, turnStamp(state)));
   const msg = `SALLY FORTH — ${unitName(state, uid)}'s advance move does not prevent it from declaring a charge this turn`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: 'Sally Forth', message: msg, reopen_window: false };
 }
 
@@ -686,7 +691,7 @@ function useHuntress(env: HookEnv, player: number, bearerId: string, ctx: Dict):
       line += gdFormat(': battle-shock roll %s -1 = %d vs Ld %d — %s', [gdIntArr(arrOr(r.dice) as number[]), gint(r.total ?? 0), gint(r.leadership ?? 0), gbool(r.passed ?? true) ? 'passed' : 'FAILED, battle-shocked']);
     }
   });
-  log(env, line);
+  logEvent(env, player, line);
   return { success: true, diffs, stratagem_name: "Huntress' Eye", message: line };
 }
 
@@ -723,7 +728,7 @@ function useBlindingLight(env: HookEnv, player: number, bearerId: string, ctx: D
   const diffs: Change[] = [{ op: 'set', path: `units.${bearerId}.flags.${F_BLINDING_LIGHT_STAMP}`, value: stamp(state) } as Change];
   diffs.push(...flagDiffsGroup(state, headId(state, eid), F_BLINDING_LIGHT, player));
   const msg = `BLINDING LIGHT — ${unitName(state, eid)}'s attacks have -1 to hit until the start of your next turn`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: 'Blinding Light', message: msg, reopen_window: true };
 }
 
@@ -766,7 +771,7 @@ function useEaglesEye(env: HookEnv, player: number, bearerId: string): Dict {
     { op: 'set', path: `units.${bearerId}.flags.${F_EAGLES_EYE_ACTIVE}`, value: stamp(state) } as Change,
   ];
   const msg = `EAGLE'S EYE — ${unitName(state, bearerId)} has a 3+ invulnerable save this phase (once per battle)`;
-  log(env, msg);
+  logEvent(env, player, msg);
   return { success: true, diffs, stratagem_name: "Eagle's Eye", message: msg };
 }
 

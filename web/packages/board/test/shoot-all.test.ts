@@ -9,7 +9,7 @@ import { previewEnv } from '@w40k/engine/preview/shooting';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 
 test('autoShootPlan: each offered shooter, its nearest eligible target, every weapon in range with its bearers', () => {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });
@@ -39,14 +39,16 @@ test('autoShootPlan: a unit that has shot is no longer in the plan', () => {
   assert.ok(!after.some((e) => e.unitId === first.unitId), JSON.stringify(after.map((e) => e.unitId)));
 });
 
-test('shootingActionButtons: Perform Action (the best secondary-mission action) for the shooter; unported queries reported, not thrown', () => {
+test('shootingActionButtons: Perform Action (the best secondary-mission action) and the Start Action list for the shooter', () => {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'smokescreen'), { seats: 'human' });
   const b = F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_D');
   assert.ok(b.perform, 'Plunder offered');
   assert.equal(b.perform!.action.type, 'PERFORM_SECONDARY_ACTION');
   assert.equal(b.perform!.action.payload.mission_id, 'plunder');
   assert.match(b.perform!.label, /^Plunder .*\(5 VP\)$/);
-  assert.match(b.blocked, /ActionsManager\.get_startable_actions/, 'the 11e Start Action query is not ported yet');
+  // Y4 1fbf923e5 wired START_ACTION to the engine ActionsManager: the query answers (was: blocked, UnportedRuleError).
+  assert.equal(b.blocked, '', 'the 11e Start Action query answers');
+  assert.deepEqual(b.start.map((x) => [x.label, x.action.type, x.action.payload.action_id]), [['Start Action: Hold Position', 'START_ACTION', 'hold_position']]);
   assert.equal(b.burn, null, 'not a Scorched Earth mission');
   assert.equal(F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_A').perform, null);
 });

@@ -7,7 +7,7 @@ import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
-type Dict = { [key: string]: any };
+import type { Dict } from '../src/flows.ts';
 const CU = 'U_CUSTODIAN_GUARD_C';
 
 test('snapToContact: models in base contact with the nearest target (else as close as the roll allows), accepted by the phase', () => {
