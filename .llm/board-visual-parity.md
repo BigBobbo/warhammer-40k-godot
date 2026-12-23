@@ -94,26 +94,26 @@
 
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
-| 69 | Weapon range circles + RF / melta half-range (RangeCircle.gd:22-91) | R | missing | |
+| 69 | Weapon range circles + RF / melta half-range (RangeCircle.gd:22-91) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
 | 70 | Target eligibility rings, green / grey (ShootingController.gd:1826-1872) | R | partial | `target` class only |
-| 71 | Per-target distance labels (ShootingController.gd:2351-2375) | R | missing | |
-| 72 | Hover LoS line, clear/obscured/blocked (LOSLineVisual.gd:52-80) | R | missing | |
-| 73 | Target letter chips A/B/C (ShootingController.gd:1990-2050) | R | missing | |
-| 74 | Shooting line + tracer (ShootingLineVisual.gd:91-180) | R | missing | |
+| 71 | Per-target distance labels (ShootingController.gd:2351-2375) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
+| 72 | Hover LoS line, clear/obscured/blocked (LOSLineVisual.gd:52-80) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
+| 73 | Target letter chips A/B/C (ShootingController.gd:1990-2050) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
+| 74 | Shooting line + tracer (ShootingLineVisual.gd:91-180) | R | yes | `shooting-aids.ts` (Z4 #5); evidence `.llm/evidence/board-parity/5-*.png` |
 | 75 | AI targeting line + result float (ShootingController.gd:2855-2899) | R (v AI) | missing | |
 
 ## F. Charge
 
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
-| 76 | 12" declaration envelope (ChargeController.gd:5246-5410) | R | missing | |
+| 76 | 12" declaration envelope (ChargeController.gd:5246-5410) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 | 77 | Charge target squares (ChargeController.gd:2153-2177) | R | partial | target class |
-| 78-79 | Charge line + animated arrow with roll result (ChargeArrowVisual.gd:90-200) | R | missing | |
-| 80 | Trajectory preview + min-roll (ChargeTrajectoryPreview.gd:122-230) | R | missing | |
+| 78-79 | Charge line + animated arrow with roll result (ChargeArrowVisual.gd:90-200) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
+| 80 | Trajectory preview + min-roll (ChargeTrajectoryPreview.gd:122-230) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 | 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | partial | range-circle while dragging |
 | 82 | Target ER rings (EngagementRangeVisual.gd:52-76) | R | partial | er-overlay while dragging |
 | 83 | Charge ghost: green / red / cyan snapped (ChargeController.gd:2773-2913) | R | partial | legal / illegal |
-| 84 | Direction feedback arrow (ChargeDirectionVisual.gd:45-150) | R | missing | |
+| 84 | Direction feedback arrow (ChargeDirectionVisual.gd:45-150) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 
 **Web deviation — Snap to Contact fallbacks (Z2, 5255990e2).** Stage 1 is the Godot port
 (`flows.snapToContact` = ChargeController._on_auto_path_charge: base to base first, then widening
@@ -132,12 +132,12 @@ Only a formation the phase accepts is ever run.
 
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
-| 87 | Persistent engagement rings, any phase (PersistentEngagementOverlay.gd:49-82) | R | missing | |
-| 88 | Fighter ER circles (FightController.gd:1038-1069) | R | missing | |
+| 87 | Persistent engagement rings, any phase (PersistentEngagementOverlay.gd:49-82) | R | yes | `engagement.ts` (Z4 #6); evidence `.llm/evidence/board-parity/6-*.png` |
+| 88 | Fighter ER circles (FightController.gd:1038-1069) | R | yes | `engagement.ts` (Z4 #6); evidence `.llm/evidence/board-parity/6-*.png` |
 | 89 | Melee target highlights (FightController.gd:1071-1135) | R | partial | target class |
 | 90 | Pile-in / consolidate 3" circles (FightController.gd:3273-3332) | R | partial | range-circle while dragging |
-| 91 | Base-to-base lock "B2B" marker (FightController.gd:3334-3363) | R | missing | |
-| 92 | Pile-in arrows to the closest enemy (PileInMovementVisual.gd:56-185) | R | missing | |
+| 91 | Base-to-base lock "B2B" marker (FightController.gd:3334-3363) | R | yes | `engagement.ts` (Z4 #6); evidence `.llm/evidence/board-parity/6-*.png` |
+| 92 | Pile-in arrows to the closest enemy (PileInMovementVisual.gd:56-185) | R | yes | `engagement.ts` (Z4 #6); GODOT DEFECT copied: the path "over" colour uses a hard-coded 3"; evidence `.llm/evidence/board-parity/6-*.png` |
 | 93 | Pile-in coherency lines (FightController.gd:3432-3450) | R | yes | move-preview coherency |
 
 ## H. Damage, allocation, Command / Scoring
