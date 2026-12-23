@@ -24,7 +24,7 @@
 // Helpers this module needs from OrkAbilities11e that abilities.ts does not
 // export yet are private copies below (marked "Ab.<name> copy").
 
-import { applyChanges, cloneValue } from '../../core/diff.ts';
+import { appliedView, applyChanges, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { add, dist, dot, lengthSq, mulS, sub, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
@@ -62,7 +62,6 @@ import {
   unit,
   unitName,
   units,
-  stateWithApplied,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { ABILITY_NAMES, ENHANCEMENT_DETACHMENT, ENHANCEMENT_NAMES } from './names.ts';
@@ -980,7 +979,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
     let reoffer = REOFFER_WINDOWS.includes(windowId);
     if (!reoffer) {
       if (abWindowOffers === undefined) orkUnported('OrkEnhancements11e.use', `re-offer test needs OrkAbilities11e.window_offers (window ${windowId})`);
-      reoffer = abWindowOffers({ ctx: env.ctx, state: stateWithApplied(state, diffs) }, player, windowId, wctx).length > 0;
+      reoffer = abWindowOffers({ ctx: env.ctx, state: appliedView(state, diffs) }, player, windowId, wctx).length > 0;
     }
     if (reoffer) followup = { type: 'ork11e_reoffer', player, window_id: windowId, ctx: wctx };
   }

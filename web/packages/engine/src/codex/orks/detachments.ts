@@ -36,7 +36,7 @@
 // `setOrkDetachmentsDeps` until their owners land; an unset dependency throws
 // UnportedRuleError (orkUnported) only on the path that needs it.
 
-import { cloneValue, applyChanges, owned } from '../../core/diff.ts';
+import { appliedView, cloneValue, applyChanges, owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { gdFormat, str as gdStr } from '../../compat/format.ts';
@@ -57,7 +57,6 @@ import {
   unitDistanceInchesById,
   unitName,
   withinInches,
-  stateWithApplied,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { detKey, detachmentsOf as detsOfState, groupHas as enhGroupHas, has as enhHas, holder as enhHolder } from './enhancements.ts';
@@ -1332,7 +1331,7 @@ export function onUnitHasShot(env: HookEnv, unitId: string): Change[] {
   const t = finishTryDat(env, unitId, 'has shot');
   diffs.push(...t);
   // _finish_ug reads the state after Try Dat Button!'s diffs were applied (in place in Godot).
-  diffs.push(...finishUg({ ctx: env.ctx, state: stateWithApplied(env.state, t) }, unitId, 'has shot'));
+  diffs.push(...finishUg({ ctx: env.ctx, state: t.length > 0 ? appliedView(env.state, t) : env.state }, unitId, 'has shot'));
   return diffs;
 }
 

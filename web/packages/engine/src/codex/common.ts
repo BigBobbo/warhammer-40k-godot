@@ -27,8 +27,7 @@
 
 import type { HookEnv, HookName, HookSpec } from './hooks.ts';
 import { HOOK_SPECS } from './hooks.ts';
-import { applyChanges, cloneValue, owned } from '../core/diff.ts';
-import { godotIsValidInt, godotToInt, isDict as isPlainDict, splitPath } from '../core/paths.ts';
+import { cloneValue, owned } from '../core/diff.ts';
 import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
@@ -362,51 +361,6 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
     else if (!diffsNothing(before[uid], work.units[uid])) diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
-}
-
-/**
- * The state after `diffs`, for reading (Godot: GameState after
- * apply_state_changes, in place), without copying the whole state: only the
- * dicts / arrays on each diff's path are copied (one level each, once), so the
- * applier's writes land in the copies and everything else is shared with
- * `state`. Reads equal applyChanges(cloneValue(state), diffs); the caller must
- * only READ the result (a write outside the copied paths would reach `state`).
- */
-export function stateWithApplied(state: Dict, diffs: readonly Change[]): Dict {
-  if (diffs.length === 0) return state;
-  const root: Dict = { ...state };
-  const fresh = new Set<object>([root]);
-  for (const d of diffs) {
-    const path = (d as { path?: unknown }).path;
-    if (typeof path !== 'string') continue;
-    const parts = splitPath(path);
-    // set / remove-by-key write the container that holds the last segment; add / remove-at-index the array at the path.
-    const n = d.op === 'add' || (d.op === 'remove' && has(d as unknown as Dict, 'index')) ? parts.length : parts.length - 1;
-    let cur: Dict | unknown[] = root;
-    for (let i = 0; i < n; i++) {
-      const part = parts[i];
-      let key: string | number;
-      if (Array.isArray(cur)) {
-        if (!godotIsValidInt(part)) break;
-        key = godotToInt(part);
-        if (key < 0 || key >= cur.length) break;
-      } else {
-        if (!has(cur, part)) break;
-        key = part;
-      }
-      let child = (cur as Dict)[key as string];
-      // Only the containers the applier walks into (core/diff.ts setValue: plain dicts, arrays).
-      if (!(Array.isArray(child) && Object.getPrototypeOf(child) === Array.prototype) && !isPlainDict(child)) break;
-      if (!fresh.has(child as object)) {
-        child = Array.isArray(child) ? child.slice() : { ...(child as Dict) };
-        fresh.add(child as object);
-        (cur as Dict)[key as string] = child;
-      }
-      cur = child as Dict | unknown[];
-    }
-  }
-  applyChanges(root, diffs);
-  return root;
 }
 
 /** A faction for forFaction: its faction keyword and its army names (state.factions.<p>.name). */
