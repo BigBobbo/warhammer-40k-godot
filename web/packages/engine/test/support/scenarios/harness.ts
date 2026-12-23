@@ -39,11 +39,13 @@ import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/r
 import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
+import { fightReactiveMoveInfo } from '../../../src/phases/fight/preview.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { gdFormat } from '../../../src/compat/format.ts';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
 import type { Action, EngineContext, State } from '../../../src/core/index.ts';
+import type { DispatchResult } from '../../../src/core/pipeline.ts';
 import { logText } from '../../../src/engine/index.ts';
 import type { Logger, LogMessage } from '../../../src/engine/index.ts';
 import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
@@ -72,6 +74,8 @@ import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
 import { embarkUnit } from '../../../src/rules/transports.ts';
+import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
+import { withGameLogSink } from '../../../src/core/game-log.ts';
 import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
@@ -176,7 +180,11 @@ function freshSeedSource(): () => number {
 export interface ScenarioAi {
   tick(evaluations: number): void;
 }
-export type ScenarioAiFactory = (ctx: EngineContext, state: State) => ScenarioAi;
+/** What the harness hears from the AI seats (Z1): every dispatch result, for the Game Log (game-event-log.ts). */
+export interface ScenarioAiHooks {
+  dispatched(result: DispatchResult): void;
+}
+export type ScenarioAiFactory = (ctx: EngineContext, state: State, hooks?: ScenarioAiHooks) => ScenarioAi;
 
 /** AIPlayer.AI_SPEED_DELAYS[NORMAL] (0.2 s) / SPECTATOR_ACTION_DELAY at 1.0x (0.5 s) when both seats are AI. */
 export function aiActionDelay(ctx: EngineContext, speedPreset = 1): number {
@@ -302,6 +310,23 @@ export class ScenarioRun {
   private aiSpeedPreset = 1;
   /** The AI driver factory run-all passes for needs_ai scenarios: AIPlayer.configure with an AI seat starts it (Z1). */
   private readonly aiFactory: ScenarioAiFactory | null;
+  /** GameEventLog's entries for this run, as far as the engine run says them (game-event-log.ts, Z1). */
+  readonly gameEventLog: string[] = [];
+  /** The AI seats' dispatches reach the Game Log too. */
+  readonly aiHooks: ScenarioAiHooks = {
+    dispatched: (r) => {
+      this.gameEventLog.push(...godotAiSubmissionLines(r as never));
+      this.logDispatch(r);
+    },
+  };
+  /** Record one dispatch's Game Log lines (GameEventLog._on_action_taken + add_player_entry). */
+  logDispatch(r: DispatchResult): void {
+    this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never));
+  }
+  /** The Game Log lines of a run with no action (phase entry, end of frame, a transition). */
+  private logEvents(events: readonly unknown[]): void {
+    this.gameEventLog.push(...godotLogLines(this.state as Dict, { success: true, events }));
+  }
   readonly state: State;
   lastResult: Dict | null = null;
   startCp: Dict = {};
@@ -384,7 +409,7 @@ export class ScenarioRun {
     // CommandPhase statics other modules call (forced battle-shock tests): ctx.services.CommandPhase, as createEngineContext binds it.
     withCommandPhaseService(this.ctx);
     // AIPlayer is configured before Main enters the saved phase (its window answers are synchronous).
-    if (aiFactory !== null) this.ai = aiFactory(this.ctx, state);
+    if (aiFactory !== null) this.ai = aiFactory(this.ctx, state, this.aiHooks);
 
     // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
     // MissionManager is an autoload: its _ready runs initialize_default_mission() before ScenarioRunner loads the
@@ -409,6 +434,7 @@ export class ScenarioRun {
       state.mission_manager = { objective_control_state: control };
     }
     const entered = startPhase(this.ctx, state).events;
+    this.logEvents(entered);
     this.applyKatah(entered);
     this.endOfFrame();
     this.shootingControllerFrame(entered);
@@ -422,8 +448,12 @@ export class ScenarioRun {
   /** PhaseManager.transition_to_phase(n) with the current phase instance exiting. */
   transition(n: number): void {
     const tx = new Tx(this.state);
-    transitionToPhase(this.ctx, this.state, tx, n, { hasCurrent: true });
-    runDeferredCompletions(this.ctx, this.state, tx);
+    // The Game Log lines the transition writes (round-start rules, ...) go to this run (core/game-log.ts sink).
+    withGameLogSink(tx, () => {
+      transitionToPhase(this.ctx, this.state, tx, n, { hasCurrent: true });
+      runDeferredCompletions(this.ctx, this.state, tx);
+    });
+    this.logEvents(tx.events);
     this.applyKatah(tx.events);
     this.endOfFrame();
     this.shootingControllerFrame(tx.events);
@@ -451,7 +481,7 @@ export class ScenarioRun {
    * (PhaseHandler.endOfFrame: Movement's objective recompute / tactical-disembark set-up, Charge's objective recheck).
    */
   endOfFrame(): void {
-    endOfFrame(this.ctx, this.state);
+    this.logEvents(endOfFrame(this.ctx, this.state).events);
     this.mainWindowPolicy();
   }
 
@@ -471,8 +501,9 @@ export class ScenarioRun {
       if (offers.length === 0 || offers.some((o) => String(o.stratagem_id ?? '') !== 'fire_overwatch_11e')) return;
       this.ctx.logger.info(`[scenario harness] Skip Overwatch (default ON): FIRE OVERWATCH-only window ${w.window_id} declined for Player ${player}`);
       const r = dispatch(this.ctx, this.state, { type: 'DECLINE_WINDOW_STRATAGEM', player, window_id: String(w.window_id) });
+      this.logDispatch(r);
       this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
-      endOfFrame(this.ctx, this.state);
+      this.logEvents(endOfFrame(this.ctx, this.state).events);
       if (!r.success) return;
       // The decline can end the phase (movement_phase_end -> SHOOTING): ShootingController.set_phase sees that entry too.
       this.shootingControllerFrame(r.events);
@@ -830,6 +861,7 @@ export class ScenarioRun {
   /** NetworkIntegration.route_action of an END_* and Main's refusal handling (_end_phase_refusal_stands / the local-advance fallback). */
   private routePhaseEnd(action: Dict, what: string): StepOutcome {
     const r = dispatch(this.ctx, this.state, action as Action);
+    this.logDispatch(r);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (r.success) {
@@ -981,6 +1013,48 @@ export class ScenarioRun {
    * awaits the decision (an AI seat answers through AIPlayer instead); Decline sends DECLINE_HEROIC_INTERVENTION {player}.
    */
   /**
+   * ScenarioRunner.event_log_count_containing(needle) (ScenarioRunner.gd:2008; Z1): GameEventLog entries containing the
+   * needle, over the run's log (game-event-log.ts: a subset of Godot's, so only "at least N" checks are mapped here).
+   * A wait_for_script polls: the AI seats act between polls (one evaluation per action delay) until timeout_s.
+   */
+  private eventLogCount(s: ScenarioStep): StepOutcome {
+    const clauses = (s.clauses ?? []) as Array<{ needle: string; min: number }>;
+    const count = (needle: string): number => this.gameEventLog.filter((t) => t.includes(needle)).length;
+    const ok = (): boolean => clauses.every((c) => count(c.needle) >= c.min);
+    if (s.mode === 'count') return this.mappedOutcome(s, { status: 'pass' }, count(clauses[0].needle));
+    if (s.wait === true && this.ai !== null) {
+      const timeout = Number(s.timeout_s ?? 10);
+      const poll = Number(s.poll_s ?? 0.25);
+      for (let t = 0; !ok() && t < timeout; t += poll) {
+        this.ai.tick(Math.max(1, Math.floor(poll / aiActionDelay(this.ctx, this.aiSpeedPreset))));
+        this.endOfFrame();
+      }
+    }
+    return this.mappedOutcome(s, { status: 'pass' }, ok());
+  }
+
+  /**
+   * Ork11eReactiveMovePanel (Ork11eReactiveMovePanel.gd, Z1): ShootingController / FightController open it for a HUMAN
+   * mover while the phase's reactive move waits (ork11e_reactive_move_info() not empty). A button sends its
+   * ORK11E_REACTIVE_MOVE_* action for info.player (the controller's ork11e_dispatch_reactive_move_action: a refusal is a
+   * toast). Confirm is disabled until the move is legal and Re-roll shows only for a surge with its re-roll left: a click
+   * on those lands on nothing.
+   */
+  private reactiveMovePanel(s: ScenarioStep): StepOutcome {
+    const ph = Number(this.state.meta.phase);
+    const info: Dict = ph === Phase.SHOOTING ? new ShootingPhase(this.ctx, this.state, null).ork11eReactiveMoveInfo() : ph === Phase.FIGHT ? fightReactiveMoveInfo(this.ctx, this.state) : {};
+    const player = Number(info.player ?? 0);
+    if (Object.keys(info).length === 0 || player <= 0 || this.ctx.seats.isAi(player)) {
+      return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
+    }
+    const button = String(s.node ?? '').split('/').pop() ?? '';
+    const type = ({ AutoButton: 'ORK11E_REACTIVE_MOVE_AUTO', RerollButton: 'ORK11E_REACTIVE_MOVE_REROLL', ResetButton: 'ORK11E_REACTIVE_MOVE_RESET', SkipButton: 'ORK11E_REACTIVE_MOVE_SKIP', ConfirmButton: 'ORK11E_REACTIVE_MOVE_CONFIRM' } as Record<string, string>)[button];
+    if (button === 'ConfirmButton' && info.valid !== true) return { status: 'pass' };
+    if (button === 'RerollButton' && (String(info.kind) !== 'surge' || info.reroll_available !== true)) return { status: 'pass' };
+    return this.clickDispatch({ type, player }, `Ork11eReactiveMovePanel ${button}`);
+  }
+
+  /**
    * TankShockDialog Decline (Z1): ChargeController shows the dialog to the vehicle's (human) owner while the phase waits
    * on the Tank Shock decision (ChargePhase awaiting_tank_shock, set only with eligible targets) and sends
    * DECLINE_TANK_SHOCK (ChargeController._on_tank_shock_declined).
@@ -1023,6 +1097,7 @@ export class ScenarioRun {
   /** A controller's action from a board click, routed through Main: a refusal is a toast there, the click itself still lands. */
   private clickDispatch(action: Dict, uid: string): StepOutcome {
     const r = dispatch(this.ctx, this.state, action as Action);
+    this.logDispatch(r);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
@@ -1508,6 +1583,7 @@ export class ScenarioRun {
     const uid = c.active;
     c.pendingComplete = uid;
     const r = dispatch(this.ctx, this.state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: uid, payload } as Action);
+    this.logDispatch(r);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
@@ -1785,6 +1861,7 @@ export class ScenarioRun {
 
   private windowDispatch(action: Dict, what: string): StepOutcome {
     const r = dispatch(this.ctx, this.state, action as Action);
+    this.logDispatch(r);
     this.noteMoveDialog(r.events as Array<{ type: string; kind?: string; data?: Dict }>);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
@@ -2218,6 +2295,7 @@ export class ScenarioRun {
   /** A controller action routed through Main (NetworkIntegration.route_action), then Main.update_after_shooting_action. */
   private controllerDispatch(action: Dict, depth: number, refreshAfter: boolean): void {
     const r = dispatch(this.ctx, this.state, action as Action);
+    this.logDispatch(r);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (!r.success) {
@@ -2235,6 +2313,7 @@ export class ScenarioRun {
   /** phase.execute_action(action) -> the Godot-shaped result dict. */
   execute(action: Dict): Dict {
     const r = dispatch(this.ctx, this.state, structuredClone(action) as Action);
+    this.logDispatch(r);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     if (r.success) this.shootingControllerFrame(r.events);
@@ -2852,7 +2931,7 @@ export class ScenarioRun {
             if (ai.size === 0) { run.ai = null; return null; }
             if (run.ai === null) {
               if (run.aiFactory === null) throw new UnsupportedScript('AIPlayer.configure with an AI seat needs the AI driver (a needs_ai run)');
-              run.ai = run.aiFactory(run.ctx, run.state);
+              run.ai = run.aiFactory(run.ctx, run.state, run.aiHooks);
             }
             return null;
           }
@@ -3042,6 +3121,10 @@ export class ScenarioRun {
           return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');
         case 'decline_heroic_intervention':
           return this.declineHeroicIntervention(!!s.optional);
+        case 'event_log_count':
+          return this.eventLogCount(s);
+        case 'reactive_move_panel':
+          return this.reactiveMovePanel(s);
         case 'decline_tank_shock':
           return this.declineTankShock(!!s.optional);
         case 'decline_dont_offer_again':

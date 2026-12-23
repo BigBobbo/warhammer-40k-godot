@@ -15,9 +15,10 @@ import { aiDataFrom, configLayers } from '@w40k/ai/data';
 import { createAiMemory } from '@w40k/ai/memory';
 import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
-import type { EngineContext, State } from '@w40k/engine/core';
+import { dispatch } from '@w40k/engine/core';
+import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { nodeLoadoutContext } from '@w40k/engine/replay';
-import type { ScenarioAi, ScenarioAiFactory, ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
+import type { ScenarioAi, ScenarioAiFactory, ScenarioAiHooks, ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 import { createAiContext } from '@w40k/ai/context';
 import { computeChargeMove } from '@w40k/ai/move/charge-move';
 import { buildBreakdown, requestSuggestion, suggestionDriver } from '@w40k/board/suggest';
@@ -39,14 +40,18 @@ function tables(): Tables {
 
 /** AIPlayer for the seats meta.game_config makes AI (ctx.seats), seeded with `seed`. */
 export function aiSeats(seed: number): ScenarioAiFactory {
-  return (ctx: EngineContext, state: State): ScenarioAi => {
+  return (ctx: EngineContext, state: State, hooks?: ScenarioAiHooks): ScenarioAi => {
     const { data, abilityEffects } = tables();
     const loadout = nodeLoadoutContext();
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(data));
     setAiSeed(mem, seed);
     ctx.windowDecider = new AiWindowDecider({ mem, data, abilityEffects: abilityEffects as never, loadout, engine: ctx });
-    const driver = new AiDriver({ engine: ctx, state, mem, data, abilityEffects: abilityEffects as never, loadout });
+    // The harness's Game Log hears every AI dispatch (hooks.dispatched; Z1): the driver's default dispatch, observed.
+    const driver = new AiDriver({
+      engine: ctx, state, mem, data, abilityEffects: abilityEffects as never, loadout,
+      ...(hooks ? { dispatch: (a: Action) => { const r = dispatch(ctx, state, a); hooks.dispatched(r); return r; } } : {}),
+    });
     return {
       tick(evaluations: number): void {
         for (let i = 0; i < evaluations; i++) {

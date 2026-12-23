@@ -110,6 +110,9 @@ export function windowDialogClick(node: string): string | null {
   // CommandPanel CALL DA WAAAGH! / DA BOSS IS WATCHIN' (CommandController._on_call_waaagh_pressed, Z1): CALL_WAAAGH for the active player.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton') return 'call_waaagh';
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/BossWatchinWaaaghButton') return 'call_waaagh';
+  // Ork11eReactiveMovePanel (ShootingController / FightController reactive moves, Z1): its buttons send
+  // ORK11E_REACTIVE_MOVE_AUTO / _REROLL / _RESET / _SKIP / _CONFIRM for the move's player.
+  if (/^\/root\/Ork11eReactiveMovePanel\/Content\/Buttons\/(Auto|Reroll|Reset|Skip|Confirm)Button$/.test(node)) return 'reactive_move_panel';
   // TankShockDialog Decline (ChargeController._on_tank_shock_declined, Z1): DECLINE_TANK_SHOCK while the decision waits.
   if (node === '/root/TankShockDialog/Content/Buttons/DeclineButton') return 'decline_tank_shock';
   // StratagemDialog "Decline — don't offer again this phase" (Z1): the Decline with dont_offer_again (window mode:
@@ -154,6 +157,29 @@ const DECLINE_IF_DECIDER = /^var d = tree\.root\.get_node_or_null\("StratagemDia
 const DECLINE_IF_DECIDER_LOOP = /^for c in tree\.root\.get_children\(\):\n\tif c is Window and c != tree\.root and c\.visible and str\(c\.name\) == "StratagemDialog" and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\t\tc\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
 const DECLINE_UNLESS_CARD = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and d\.get_node_or_null\("Content\/StratScroll\/StratList\/(Card_[^"/]+)"\) == null:\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
 const ENSURE_VISIBLE = /^(main\.get_node|main\.get_tree\(\)\.root\.get_node)\("([^"]+)"\)\.ensure_control_visible\(\1\("\2\/[^"]+"\)\)$/;
+const EV_COUNT = 'ScenarioRunner\\.event_log_count_containing\\("((?:[^"\\\\]|\\\\.)*)"\\)';
+/**
+ * The positive Game Log waits (Z1, wait_for_script only): `[return ]ScenarioRunner.event_log_count_containing("X")` with expect_min >= 1 (mode
+ * count), or `return <count("X") >= N> [and <count("Y") >= M> ...]` expected true (mode all). Anything else (== 0,
+ * not_equals, other code) stays a UI script: the harness's log can count low, never high.
+ */
+export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; clauses: Array<{ needle: string; min: number }> } | null {
+  if (s.act !== 'execute_script' && s.act !== 'wait_for_script') return null;
+  const src = String(s.script ?? '').trim();
+  const unq = (x: string): string => x.replace(/\\(.)/g, '$1');
+  const single = new RegExp(`^(?:return )?${EV_COUNT}$`).exec(src);
+  const keys = ['equals', 'not_equals', 'exists', 'expect_min', 'expect_max'].filter((k) => Object.prototype.hasOwnProperty.call(s, k));
+  // Only the waits are bound: a count read is an assertion the classifier drops as a UI read, and stays dropped until the
+  // harness's log holds Godot's combat lines (add_combat_header / add_combat_result) and the phases' own entries too.
+  if (s.act !== 'wait_for_script') return null;
+  if (single && keys.length === 1 && keys[0] === 'expect_min' && Number(s.expect_min) >= 1) return { mode: 'count', clauses: [{ needle: unq(single[1]), min: Number(s.expect_min) }] };
+  const clause = `${EV_COUNT} >= (\\d+)`;
+  if (!new RegExp(`^return ${clause}(?: and ${clause})*$`).test(src)) return null;
+  if (!(keys.length === 1 && keys[0] === 'equals' && s.equals === true) && !(s.act === 'wait_for_script' && keys.length === 0)) return null;
+  const clauses = [...src.matchAll(new RegExp(clause, 'g'))].map((m) => ({ needle: unq(m[1]), min: Number(m[2]) }));
+  if (clauses.some((c) => c.min < 1)) return null;
+  return { mode: 'all', clauses };
+}
 const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
 const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
   'var n = 0\nfor w in tree.root.find_children("*", "AcceptDialog", true, false):\n\tif w.visible and w.get_script() != null and str(w.get_script().resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tw._on_decline_pressed()\n\t\tn += 1\nreturn n': 'count',
@@ -408,6 +434,11 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // ResourceLoader.load(path) is load(path) (Z1): a script reaching ResourceLoader only through .load( classifies as its load() form.
   if ((s.act === 'execute_script' || s.act === 'wait_for_script') && /\bResourceLoader\.load\(/.test(String(s.script ?? '')) && !/\bResourceLoader\b(?!\.load\()/.test(String(s.script ?? ''))) {
     return classifyStep({ ...s, script: String(s.script).replace(/\bResourceLoader\.load\(/g, 'load(') });
+  }
+  // ScenarioRunner.event_log_count_containing "at least N" checks (Z1): the harness's Game Log is a subset of Godot's.
+  {
+    const ev = eventLogClauses(s);
+    if (ev) return r('mapped', `ScenarioRunner.event_log_count_containing (${ev.clauses.map((c) => c.needle).join(', ')})`, 'event_log_count', { ...ev, wait: s.act === 'wait_for_script', ...(s.timeout_s !== undefined ? { timeout_s: s.timeout_s } : {}), ...(s.poll_s !== undefined ? { poll_s: s.poll_s } : {}) });
   }
   // X.ensure_control_visible(X/<child>) with no expectation (Z1): a ScrollContainer scroll, no game effect.
   if (s.act === 'execute_script' && !hasExpectation(s) && ENSURE_VISIBLE.test(String(s.script ?? '').trim())) return r('mapped', 'ScrollContainer.ensure_control_visible (scroll only)', 'noop');

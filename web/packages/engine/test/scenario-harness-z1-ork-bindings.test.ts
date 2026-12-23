@@ -156,3 +156,25 @@ for (const id of ['ork11e_ab_gut_hatch', 'ork11e_reactive_dont_offer_again', 'or
     assert.equal(res.runtimeCut, undefined);
   });
 }
+
+// ── patch 4: Ork11eReactiveMovePanel buttons.
+
+test('Ork11eReactiveMovePanel: no move waiting -> not shown; a waiting move: Confirm needs a legal move, Don\'t move sends SKIP', () => {
+  const P = '/root/Ork11eReactiveMovePanel/Content/Buttons/';
+  for (const b of ['Auto', 'Reroll', 'Reset', 'Skip', 'Confirm']) assert.equal(classifyStep({ act: 'click_node', node: `${P}${b}Button` }).map, 'reactive_move_panel');
+  const r = fresh('ork11e_grab_it');
+  assert.equal(r.state.meta.phase, 8);
+  assert.equal(r.step({ act: 'reactive_move_panel', node: `${P}SkipButton`, optional: true }).status, 'pass');
+  assert.equal(r.step({ act: 'reactive_move_panel', node: `${P}SkipButton` }).status, 'fail');
+  // Set-up (not a played flow): GRAB IT!'s follow-up as ShootingPhase._ork11e_begin_reactive_move leaves it for a human P1.
+  const fg = (r.state.units as Dict).U_FLASH_GITZ_A.models as Dict[];
+  const origin = Object.fromEntries(fg.map((m, i) => [`U_FLASH_GITZ_A:${i}`, { x: Number(m.position.x), y: Number(m.position.y) }]));
+  ((r.state.phase_state as Dict).shooting as Dict)._ork11e_followup = { player: 1, unit_id: 'U_FLASH_GITZ_A', kind: 'normal', source: "GRAB IT!", origin, max_inches: 6, end_condition: 'within_objective_range' };
+  const before = JSON.stringify(fg.map((m) => m.position));
+  // Not moved, so not legal (it must end within range of an objective): Confirm is disabled, the click does nothing.
+  assert.equal(r.step({ act: 'reactive_move_panel', node: `${P}ConfirmButton` }).status, 'pass');
+  assert.ok(Object.keys(((r.state.phase_state as Dict).shooting as Dict)._ork11e_followup).length > 0, 'still waiting');
+  assert.equal(r.step({ act: 'reactive_move_panel', node: `${P}SkipButton` }).status, 'pass');
+  assert.deepEqual(((r.state.phase_state as Dict).shooting as Dict)._ork11e_followup, {}, "Don't move ends the move");
+  assert.equal(JSON.stringify(fg.map((m) => m.position)), before, 'the unit stays where it was');
+});
