@@ -133,7 +133,7 @@ devastating 19, twin 26, lance 14, anti 11).
 |---|---|---|---|
 | Engine | 3 | E-1, E-2, E-3 | E-1 and E-3 fixed with Godot oracles; E-2 proven and patched, but held until the board / ui-kit send the choice |
 | UI → Z2 | 1 | UI-1 | the engine entry point added; Z2 told |
-| AI → AI2 | 2 | AI-1, AI-2 | sent to AI2 |
+| AI → AI2 | 2 | AI-1, AI-2 | AI-1 kept as GODOT DEFECT AI2-F3; AI-2 ported (AI2) |
 | Test-only | 0 | T-1, T-2 | closed by G-FIGHT |
 
 ### Engine (fixed, with Godot oracles)
@@ -170,14 +170,13 @@ devastating 19, twin 26, lance 14, anti 11).
   panel's query. The board panel is Z2's.
 
 ### AI → AI2
-- **AI-1** `ai/src/phases/fight.ts:74-78` answers a pending APPLY_MELEE_SAVES with
-  `save_results_list: []`.
-  - It is copied from Godot `AIDecisionMaker.gd:20423-20433`.
-  - In both Godot and the engine an empty summary list applies no damage and ends the activation.
-  - AI2: send `payload: {}`, or record a GODOT DEFECT.
-- **AI-2** These AIPlayer / AIDecisionMaker checks of `test_ork_codex_fight.gd` have no AI port:
-  - H: KEEP IT RUNNIN' sync decider, no stall.
-  - J: ORKS IS NEVER BEATEN AI use / decline, sync window, CP, diffs handed back.
+- **AI-1** kept: GODOT DEFECT AI2-F3 (claude/w40k-ai2-charge-fight 4bdc66e11).
+  - `ai/src/phases/fight.ts:74-78` answers a pending APPLY_MELEE_SAVES with
+    `save_results_list: []`, as Godot's `AIDecisionMaker.gd:20423-20433` does. An empty summary
+    list applies no damage.
+  - Pinned in `ai/test/fight-unit.test.ts`; listed in `.llm/godot-defects-copied.md`.
+- **AI-2** ported: `ai/test/ork-fight-ai-godot-port.test.ts` (AI2 de553502f).
+  - All 7 AIPlayer / AIDecisionMaker checks of `test_ork_codex_fight.gd` H and J pass, mutation-checked.
 
 ### Detachments
 - Every Orks / Custodes detachment that has a Fight-phase stratagem now has at least one of them
