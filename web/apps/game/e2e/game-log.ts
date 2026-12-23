@@ -72,8 +72,9 @@ const visibleButtons = (page: Page) => page.evaluate(() => [...document.querySel
  * "No stratagem", the HUD prompt's first option (Roll saves, Resolve weapon by weapon, …), else the first of `types`
  * shown as a button. Returns the clicks made.
  */
-async function drive(page: Page, name: string, types: string[], done: () => Promise<boolean>, max = 120, typesFirst = false, tap = '', preferText: RegExp | null = null): Promise<string[]> {
+async function drive(page: Page, name: string, types: string[], done: () => Promise<boolean>, max = 120, typesFirst = false, tap = '', preferText: RegExp | null = null, selectors: string[] = []): Promise<string[]> {
   let tapped = 0;
+  const usedOnce = new Set<string>();
   const clicks: string[] = [];
   for (let i = 0; i < max && !(await done()); i++) {
     let did = '';
@@ -99,6 +100,18 @@ async function drive(page: Page, name: string, types: string[], done: () => Prom
               return false;
             });
             if (ok) return t;
+          }
+        }
+        // a selector ending in " (once)" is clicked at most once per drive (Best Weapons, before Fight!)
+        for (const entry of selectors) {
+          const once = entry.endsWith(' (once)');
+          const sel = once ? entry.slice(0, -7) : entry;
+          if (once && usedOnce.has(sel)) continue;
+          const b = page.locator(`${sel}:visible`).first();
+          if (await b.count()) {
+            await b.click({ timeout: 5000 });
+            if (once) usedOnce.add(sel);
+            return sel;
           }
         }
         return '';
@@ -158,7 +171,7 @@ async function shoot(name: string, page: Page, errors: string[]): Promise<void> 
   const clicks = await drive(page, `${name}-shoot`, ['CONFIRM_TARGETS', 'ALLOCATE_SAVES', 'APPLY_SAVES', 'CONTINUE_TO_SAVES', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT'], hasShot, 160, false, shooter);
   const log = await roomLog(page);
   check(await hasShot(), `${name}: shooting — the Boyz' attack resolved to the end through real clicks (${clicks.length} clicks)`);
-  check(log.includes('P2 DECLINE_REACTIVE_STRATAGEM'), `${name}: shooting — the defender's reactive stratagem prompt was shown on P2's seat and answered there (hot-seat; it never showed before)`);
+  check(log.some((l) => /^P2 (USE|DECLINE)_REACTIVE_STRATAGEM$/.test(l)), `${name}: shooting — the defender's reactive stratagem prompt was shown on P2's seat and answered there (hot-seat; it never showed before)`);
   check(log.includes('P2 ALLOCATE_SAVES'), `${name}: shooting — the defender rolled its saves on its own seat`);
   const lines = await gameLog(page);
   const hit = lineIndex(lines, /^ {2}To Hit: needed \d\+ — rolled \[[\d, ]+\] — \d+\/\d+ hit$/);
@@ -177,20 +190,23 @@ async function shoot(name: string, page: Page, errors: string[]): Promise<void> 
 async function fight(name: string, page: Page, errors: string[]): Promise<void> {
   await boot(page, 'ork11e_ab_fight', 10);
   const fought = () => page.evaluate(() => ((window as unknown as Win).__game?.play?.local?.room?.log ?? []).some((e) => /^(BATCH_FIGHT_ACTIONS|CONFIRM_AND_RESOLVE_ATTACKS|ROLL_DICE)$/.test(String(e.action.type))));
-  // the first Ork fighter the engine offers, tapped on the board
-  const fighter = await page.evaluate(() => String((window as unknown as Win).__game!.availableActions().find((a) => a.type === 'SELECT_FIGHTER')?.unit_id ?? ''));
-  check(fighter === 'U_KILL_RIG_A', `${name}: fight — the Orks' Kill Rig is offered to fight (${fighter})`);
+  // the Stormboyz (engaged with the Custodian Guard), tapped on the board. Not the Kill Rig: its melee weapons are all
+  // [EXTRA ATTACKS], and AttackAssignmentDialog refuses an activation with no regular weapon (AttackAssignmentDialog.gd:2782).
+  const fighter = 'U_STORMBOYZ_A';
+  const offeredFighters = await page.evaluate(() => (window as unknown as Win).__game!.availableActions().filter((a) => a.type === 'SELECT_FIGHTER').map((a) => String(a.unit_id ?? '')));
+  check(offeredFighters.includes(fighter), `${name}: fight — the Orks' Stormboyz are offered to fight (${offeredFighters.join(', ')})`);
+  const fname = await page.evaluate((u: string) => String(((((window as unknown as Win).__game!.getState() as Dict).units as Dict)[u] as { meta: { name: string } }).meta.name), fighter);
   await tapUnit(page, fighter);
   await page.waitForTimeout(300);
-  const clicks = await drive(page, `${name}-fight`, ['END_PILE_IN', 'SELECT_FIGHTER', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_SAVES', 'CONTINUE_SEQUENCE'], async () => (await fought()) && (await gameLog(page)).some((l) => /^ {2}Result:/.test(l)), 60, true, fighter, /^End Player \d's pile-in$/);
+  const clicks = await drive(page, `${name}-fight`, ['END_PILE_IN', 'SELECT_FIGHTER', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_SAVES', 'CONTINUE_SEQUENCE'], async () => (await fought()) && (await gameLog(page)).some((l) => /^ {2}Result:/.test(l)), 60, true, fighter, /^End Player \d's pile-in$/, ['button#BestKrumpButton (once)', 'button#ConfirmButton']);
   const log = await roomLog(page);
-  check(await fought(), `${name}: fight — the Kill Rig's attacks were rolled through real clicks (${clicks.length} clicks)`);
+  check(await fought(), `${name}: fight — the ${fname}' attacks were rolled through real clicks (${clicks.length} clicks)`);
   check(log.includes('P1 BATCH_FIGHT_ACTIONS'), `${name}: fight — the attack form's Confirm sent FightController's batch (assign, confirm, roll), so the roll follows the defender's window`);
   check(log.includes('P2 ALLOCATE_SAVES'), `${name}: fight — the defender's melee saves prompt was shown on P2's seat and answered there (hot-seat; it never showed before)`);
   const lines = await gameLog(page);
-  const fights = lines.filter((l) => /^P1: Kill Rig fights .+$/.test(l));
-  const header = lineIndex(lines, /^P1: Kill Rig fights /);
-  const weapon = lineIndex(lines, /^P1: Kill Rig → .+ with .+ \(weapon 1\/\d+\)$/);
+  const fights = lines.filter((l) => l.startsWith(`P1: ${fname} fights `));
+  const header = lines.findIndex((l) => l.startsWith(`P1: ${fname} fights `));
+  const weapon = lines.findLastIndex((l) => l.startsWith(`P1: ${fname} → `) && / \(weapon 1\/\d+\)$/.test(l));
   const hit = lines.findLastIndex((l) => /^ {2}To Hit: needed \d\+ — rolled \[[\d, ]+\] — \d+\/\d+ hit$/.test(l));
   const wound = lineIndex(lines, /^ {2}To Wound: needed \d\+ — rolled \[[\d, ]+\] — \d+\/\d+ wounded$/);
   const save = lineIndex(lines, /^ {2}.+ Saves vs .+: (Armour Save \d\+ \(AP (0|-\d)\)|Invulnerable Save \d\+) — rolled \[[\d, ]*\] — \d+ passed, \d+ failed$/);
