@@ -53,7 +53,7 @@
 // NotPortedError otherwise.
 
 import { add, dist, divS, dot, f, gdFormat, gdMin, intMod, length, maxf, minf, mulS, normalized, str, sub, truthy as vTruthy, vec, veq, type V } from '@w40k/engine/compat';
-import { canMoveThrough11e, isPointInPolygonPx, segmentIntersectsSegmentPx } from '@w40k/engine/geometry';
+import { canMoveThrough11e, isPointInPolygonPx, isPointInPreparedPolygonPx, polygonBoundsPx, preparePolygonPx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx, type PolygonBounds } from '@w40k/engine/geometry';
 import { isTrackedState, stateEpoch } from '@w40k/engine/core';
 import { geomModel } from '@w40k/engine/missions';
 import { NotPortedError, type AiContext } from '../context.ts';
@@ -830,24 +830,20 @@ export function pathBlockedByTerrain(_c: AiContext, from: V, to: V, unitKeywords
     const packed = pp.pts;
     if (packed.length < 3) continue;
     if (pp.pipFrom(from)) {
-      if (pipMayHit(to, pp) && isPointInPolygonPx(to, packed)) return true;
+      if (pipMayHit(to, pp) && pp.pip(to)) return true;
       continue;
     }
     // lineIntersectsPolygon(from, to, packed) = some edge hit || to inside. Speed (decision-neutral):
-    // an edge hit needs the segment within (longest edge + 1 px) of the polygon's bbox — Geometry2D's
-    // 1e-5 near-collinear slack can place the hit at most one edge length past an edge's endpoint.
-    if (segmentNearBox(from, to, pp)) {
-      for (let i = 0; i < packed.length; i++) {
-        if (vTruthy(segmentIntersectsSegmentPx(from, to, packed[i], packed[(i + 1) % packed.length]))) return true;
-      }
-    }
-    if (pipMayHit(to, pp) && isPointInPolygonPx(to, packed)) return true;
+    // the engine's segmentMissesPolygonPx proves "no edge hit" for most far segments (its comment has
+    // the float32 argument); segmentTruthyHitsPolygonEdgePx = the edge loop, bit-identical.
+    if (!segmentMissesPolygonPx(from, to, packed, pp.bounds) && segmentTruthyHitsPolygonEdgePx(from, to, packed)) return true;
+    if (pipMayHit(to, pp) && pp.pip(to)) return true;
   }
   return false;
 }
 
-/** packedFrom(polygon) with its bbox and longest edge, cached per polygon object; pipFrom memoizes the last query point. */
-interface PackedPolygon { pts: V[]; minX: number; maxX: number; minY: number; maxY: number; pad: number; pipFrom: (p: V) => boolean }
+/** packedFrom(polygon) with its bbox and bounds, cached per polygon object; pipFrom memoizes the last query point. */
+interface PackedPolygon { pts: V[]; minX: number; maxX: number; minY: number; maxY: number; bounds: PolygonBounds | null; pip: (p: V) => boolean; pipFrom: (p: V) => boolean }
 const packedPolygonCache = new WeakMap<object, PackedPolygon>();
 function packedPolygonOf(polygon: unknown): PackedPolygon {
   const keyed = polygon !== null && typeof polygon === 'object';
@@ -856,19 +852,20 @@ function packedPolygonOf(polygon: unknown): PackedPolygon {
     if (hit !== undefined) return hit;
   }
   const pts = packedFrom(polygon);
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, longest = 0;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
     minX = Math.min(minX, a.x); maxX = Math.max(maxX, a.x); minY = Math.min(minY, a.y); maxY = Math.max(maxY, a.y);
-    longest = Math.max(longest, Math.hypot(b.x - a.x, b.y - a.y));
   }
+  // = isPointInPolygonPx(p, pts): AI1's prepared form (bit-identical; it re-checks the vertex snapshot), built once per polygon.
+  const prep = preparePolygonPx(pts);
+  const pip = (p: V): boolean => isPointInPreparedPolygonPx(p, pts, prep);
   let lastX = NaN, lastY = NaN, last = false;
   const pp: PackedPolygon = {
-    pts, minX, maxX, minY, maxY, pad: longest + 1.0,
+    pts, minX, maxX, minY, maxY, bounds: polygonBoundsPx(pts), pip,
     pipFrom: (p) => {
       if (!Object.is(p.x, lastX) || !Object.is(p.y, lastY)) {
-        last = pipMayHit(p, pp) && isPointInPolygonPx(p, pts);
+        last = pipMayHit(p, pp) && pip(p);
         lastX = p.x;
         lastY = p.y;
       }
@@ -879,13 +876,6 @@ function packedPolygonOf(polygon: unknown): PackedPolygon {
   return pp;
 }
 
-/** Whether segment from→to's bbox meets the polygon's bbox grown by pp.pad (non-finite input: always true). */
-function segmentNearBox(from: V, to: V, pp: PackedPolygon): boolean {
-  if (!(Number.isFinite(from.x) && Number.isFinite(from.y) && Number.isFinite(to.x) && Number.isFinite(to.y) && Number.isFinite(pp.pad))) return true;
-  if (Math.max(from.x, to.x) < pp.minX - pp.pad || Math.min(from.x, to.x) > pp.maxX + pp.pad) return false;
-  if (Math.max(from.y, to.y) < pp.minY - pp.pad || Math.min(from.y, to.y) > pp.maxY + pp.pad) return false;
-  return true;
-}
 
 /** unitCanPass, kept per (terrain dict, keyword array) object pair: neither changes while the AI plans with them. */
 const unitCanPassCache = new WeakMap<object, WeakMap<object, boolean>>();

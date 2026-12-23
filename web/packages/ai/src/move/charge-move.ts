@@ -134,13 +134,6 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   // Perf (not in Godot): the terrain penalty is >= 0, so an endpoint the straight-line move alone puts
   // past the roll fails this check whatever the penalty; skip the (costly) penalty query for it.
   if (moveIn > ctx.roll_in - 0.005) return res;
-  const penKey = `${start.x},${start.y},${end.x},${end.y}`;
-  let pen = ctx.pen_memo.get(penKey);
-  if (pen === undefined) {
-    pen = c.terrain.calculateChargeTerrainPenalty(start, end, ctx.has_fly, ctx.keywords);
-    ctx.pen_memo.set(penKey, pen);
-  }
-  if (moveIn + pen > ctx.roll_in - 0.005) return res;
   const meEnd = withPos(model, end);
   let closerCenter = false;
   let endMin = Infinity;
@@ -176,6 +169,16 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
     }
     if (!coherent) return res;
   }
+  // Perf (not in Godot, which asks for the terrain penalty right after the straight-line test):
+  // every check here only rejects, with the same result, and the penalty query is pure (the AI's
+  // terrain port passes no log), so it runs after the cheap geometric checks.
+  const penKey = `${start.x},${start.y},${end.x},${end.y}`;
+  let pen = ctx.pen_memo.get(penKey);
+  if (pen === undefined) {
+    pen = c.terrain.calculateChargeTerrainPenalty(start, end, ctx.has_fly, ctx.keywords);
+    ctx.pen_memo.set(penKey, pen);
+  }
+  if (moveIn + pen > ctx.roll_in - 0.005) return res;
   // Perf (Godot checks walls before the model overlaps): every check here only rejects, with the
   // same result, so the (costly) wall test runs last.
   if (ctx.g.overlapsAnyWall(meEnd)) return res;

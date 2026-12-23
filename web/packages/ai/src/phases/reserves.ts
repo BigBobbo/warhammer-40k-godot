@@ -11,16 +11,15 @@
 //
 // Codex reach-ins: SMAbilitiesA.omni_scramblers_denial_retired goes through
 // the engine's `omni_scramblers_denial_retired` codex hook; the Custodes
-// Arae-Shrike group test (CustodesEnhancements.key_in_group) has no engine
-// hook yet: units whose group carries no "Arae-Shrike" enhancement answer
-// false (the codex test reads only meta.enhancements); a group that does
-// throws NotPortedError (U).
+// Arae-Shrike group test (CustodesEnhancements.key_in_group) is the reactive
+// evaluators' port (custodesKeyInGroup, the same as their copy of
+// _get_omni_scrambler_positions_from_snapshot).
 
 import { add, dist, gdFormat, gdMin, minf, mulS, snapped, str, vec, type V } from '@w40k/engine/compat';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
 import { UnitStatus } from '@w40k/engine/state';
-import { NotPortedError, type AiContext } from '../context.ts';
-import { gdFloat, gdInt, get, has, isEmpty, stableSort, stripEdges, truthy, type Dict } from '../gd.ts';
+import type { AiContext } from '../context.ts';
+import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { addThinkingStep, recordChoice, tAdd } from '../records.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -43,6 +42,10 @@ import { getAliveModelsWithPositions } from './engaged.ts';
 import { formationReallyOverlaps } from '../move/collision.ts';
 import { initialObjectiveOcNeeds } from '../eval/assignment.ts';
 import { objectivePosById, takeRolloutOverride } from './movement.ts';
+import { custodesKeyInGroup } from '../reactive/evaluators.ts';
+
+/** CustodesEnhancements.ARAE_SHRIKE (CustodesEnhancements.gd:69) */
+const ARAE_SHRIKE = 'arae-shrike';
 
 const PIXELS_PER_INCH = AI_CONSTS.PIXELS_PER_INCH.value as number;
 const BOARD_WIDTH_PX = AI_CONSTS.BOARD_WIDTH_PX.value as number;
@@ -506,34 +509,6 @@ export function getEnemyModelPositionsFromSnapshot(_c: AiContext, snapshot: Dict
   return out;
 }
 
-/** CustodesEnhancements.enh_key */
-function enhKey(name: string): string {
-  let k = stripEdges(name.replaceAll('\u00a0', ' ').replaceAll('\u2019', "'").replaceAll('\u2018', "'")).toLowerCase();
-  for (const suffix of [' (one per army)', ' (upgrade)']) {
-    if (k.endsWith(suffix)) k = stripEdges(k.slice(0, k.length - suffix.length));
-  }
-  return k;
-}
-
-/** CustodesEnhancements.key_in_group(unit, ARAE_SHRIKE): false when no unit of the group carries it; NotPorted otherwise. */
-function araeShrikeInGroup(c: AiContext, unit: Dict): boolean {
-  const units = get(snapshot0(c), 'units', {}) as Dict;
-  const ids = new Set<string>([str(get(unit, 'id', ''))]);
-  for (const ch of get(get(unit, 'attachment_data', {}), 'attached_characters', []) as unknown[]) ids.add(str(ch));
-  const att = get(unit, 'attached_to', null);
-  if (att !== null && att !== '') ids.add(str(att));
-  const group = [unit, ...[...ids].filter((i) => i !== str(get(unit, 'id', ''))).map((i) => get(units, i, {}) as Dict)];
-  for (const gu of group) {
-    for (const e of get(get(gu, 'meta', {}), 'enhancements', []) as unknown[]) {
-      const n = typeof e === 'string' ? e : e !== null && typeof e === 'object' ? str(get(e, 'name', '')) : '';
-      if (n !== '' && enhKey(n) === 'arae-shrike') throw new NotPortedError('U (codex / faction & unit abilities)', 'CustodesEnhancements.key_in_group(ARAE_SHRIKE) (_get_omni_scrambler_positions_from_snapshot)');
-    }
-  }
-  return false;
-}
-
-const snapshot0 = (c: AiContext): Dict => c.gameState.state as unknown as Dict;
-
 /** _get_omni_scrambler_positions_from_snapshot: models of enemy units with a 12" ingress denial ring. */
 export function getOmniScramblerPositionsFromSnapshot(c: AiContext, snapshot: Dict, deployingPlayer: number): EnemyModelPos[] {
   const out: EnemyModelPos[] = [];
@@ -555,8 +530,8 @@ export function getOmniScramblerPositionsFromSnapshot(c: AiContext, snapshot: Di
     }
     // WP-M4a (codex hook, neutral false)
     if (hasOmni && c.engine.codex.any('omni_scramblers_denial_retired', { ctx: c.engine, state: c.gameState.state }, unit)) hasOmni = false;
-    // WP-C46 Arae-Shrike (11e)
-    if (!hasOmni && araeShrikeInGroup(c, unit)) hasOmni = true;
+    // WP-C46 Arae-Shrike (11e): the same 12" ingress denial ring (AIDecisionMaker.gd:8325-8331)
+    if (!hasOmni && c.engine.edition >= 11 && custodesKeyInGroup(c, unit, ARAE_SHRIKE)) hasOmni = true;
     if (!hasOmni) continue;
     const unitName = dn(unit, uid);
     for (const model of get(unit, 'models', []) as Dict[]) {
