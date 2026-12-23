@@ -11,7 +11,7 @@ import { createEngineContext, fromBundle } from '@w40k/engine/engine-context';
 import { primeSecondaryRng } from '@w40k/engine/missions/secondary';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
-import { stateBeforeAction } from './bundle.ts';
+import { phaseBoundary, stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -116,6 +116,8 @@ export interface BoardSession {
   readonly pending?: boolean;
   /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */
   readonly lastEvents?: readonly Dict[];
+  /** Each action's phase result of the last dispatch / dispatchAll, in order (the dice a drop rolled: move-end gambles). */
+  readonly lastResults?: ReadonlyArray<{ action: Dict; result: Dict }>;
   /** Decisions a room asks THIS seat for (networked); answered with decide(). */
   openDecisions?(): ReadonlyArray<RoomDecision>;
   decide?(id: string, action: Dict): void;
@@ -140,6 +142,7 @@ export class LiveSession implements BoardSession {
   readonly pending = false;
   /** Events of the last dispatch / dispatchAll. */
   lastEvents: Dict[] = [];
+  lastResults: Array<{ action: Dict; result: Dict }> = [];
   #collect = false;
   readonly entry: Dict;
   readonly entryHash: number;
@@ -176,6 +179,8 @@ export class LiveSession implements BoardSession {
   /** Dispatch for real; recorded in the history on success. */
   dispatch(action: Dict): DispatchResult {
     const r = dispatch(this.ctx, this.state as never, action as never);
+    if (!this.#collect) this.lastResults = [];
+    if (r.success) this.lastResults.push({ action, result: (r.result ?? {}) as Dict });
     if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
     else this.lastEvents = [...(r.events as unknown as Dict[])];
     if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
@@ -188,6 +193,7 @@ export class LiveSession implements BoardSession {
     if (!t.valid) return t;
     const n = this.history.length;
     this.lastEvents = [];
+    this.lastResults = [];
     this.#collect = true;
     try {
       for (let i = 0; i < actions.length; i++) {
@@ -286,7 +292,7 @@ export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTab
     if ((at?.prime ?? true) && source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, step - 1, source.rng.testModeSeed);
     return ctx;
   };
-  const firstOfPhase = k === 1 || Number(bundle.actions[k - 2]?.phase) !== Number(bundle.actions[k - 1]?.phase);
+  const firstOfPhase = k === 1 || phaseBoundary(bundle.actions[k - 2], bundle.actions[k - 1]);
   const prologue: Prologue | undefined = (opts.reenterPhase ?? true) && firstOfPhase
     ? (ctx, state) => {
         const h = ctx.registry.get(Number(state.meta?.phase ?? -1));
