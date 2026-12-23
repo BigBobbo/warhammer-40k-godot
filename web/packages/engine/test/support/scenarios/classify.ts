@@ -57,11 +57,14 @@ export const ASSERT_ACTS = new Set(['expect_state', 'expect_cp', 'expect_action_
  *   SecondaryMissionReviewDialog Done -> CommandController._on_mission_review_completed:
  *     only clears the phase's newly-drawn list (UI bookkeeping): no-op
  *   FireOverwatchDialog Decline: the 10e per-move offer; never shown at 11e: no-op
+ *   AllocationGroupOverlay ResultPanel Done -> _on_done_pressed -> allocation_complete -> APPLY_SAVES / APPLY_MELEE_SAVES:
+ *     the engine's ALLOCATE_SAVES for the pending batch (harness.ts savesDone; auto mode only)
  */
-export const MAPPED_CLICKS: { readonly [node: string]: 'decline_pending_window' | 'noop' } = {
+export const MAPPED_CLICKS: { readonly [node: string]: 'decline_pending_window' | 'noop' | 'saves_done' } = {
   '/root/StratagemDialog/Content/DeclineButton': 'decline_pending_window',
   '/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton': 'noop',
   '/root/FireOverwatchDialog/Content/Buttons/DeclineButton': 'noop',
+  '/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton': 'saves_done',
 };
 
 /**

@@ -40400,9 +40400,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 28,
-  "asserts": 13,
+  "status": "converted",
+  "keptSteps": 87,
+  "asserts": 14,
   "dropped": [
    {
     "index": 5,
@@ -40631,13 +40631,375 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 37
+   },
+   {
+    "act": "saves_done",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 40
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 41,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 42
+   },
+   {
+    "act": "saves_done",
+    "_i": 43,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 44,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 45
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 46,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 47
+   },
+   {
+    "act": "saves_done",
+    "_i": 48,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 49,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 50
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 51,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 52
+   },
+   {
+    "act": "saves_done",
+    "_i": 53,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 55
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 56,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 57
+   },
+   {
+    "act": "saves_done",
+    "_i": 58,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 59,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 60
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 61,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 62
+   },
+   {
+    "act": "saves_done",
+    "_i": 63,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 64,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 65
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 66,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 67
+   },
+   {
+    "act": "saves_done",
+    "_i": 68,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 69,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 70
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 71,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 72
+   },
+   {
+    "act": "saves_done",
+    "_i": 73,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 74,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 75
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 76,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 77
+   },
+   {
+    "act": "saves_done",
+    "_i": 78,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 79,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 80
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 81,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 82
+   },
+   {
+    "act": "saves_done",
+    "_i": 83,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 84,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 85
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 86,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 87
+   },
+   {
+    "act": "saves_done",
+    "_i": 88,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 89,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 90
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 91,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 92
+   },
+   {
+    "act": "saves_done",
+    "_i": 93,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 94,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 95
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar seen := []\nfor d in p.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY or str(d.get(\"context\", \"\")) != \"to_hit\":\n\t\tcontinue\n\tfor e in d.get(\"modifier_ledger\", []):\n\t\tif typeof(e) == TYPE_DICTIONARY and str(e.get(\"source\", \"\")) == \"Ammo Runts\":\n\t\t\tseen.append(str(e.get(\"effect\", \"\")))\nprint(\"[wp-o6] Ammo Runts ledger rows: \", seen)\nreturn seen.size() > 0",
+    "multiline": true,
+    "equals": true,
+    "comment": "the to_hit roll carried the Ammo Runts modifier (modifier ledger)",
+    "_i": 96
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_bomb_squig",
@@ -41213,9 +41575,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 30,
-  "asserts": 15,
+  "status": "converted",
+  "keptSteps": 89,
+  "asserts": 16,
   "dropped": [
    {
     "index": 7,
@@ -41457,13 +41819,375 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 44
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 45,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 46
+   },
+   {
+    "act": "saves_done",
+    "_i": 47,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 49
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 50,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 51
+   },
+   {
+    "act": "saves_done",
+    "_i": 52,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 53,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 55,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 56
+   },
+   {
+    "act": "saves_done",
+    "_i": 57,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 58,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 59
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 60,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 61
+   },
+   {
+    "act": "saves_done",
+    "_i": 62,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 63,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 64
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 65,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 66
+   },
+   {
+    "act": "saves_done",
+    "_i": 67,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 68,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 69
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 70,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 71
+   },
+   {
+    "act": "saves_done",
+    "_i": 72,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 73,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 74
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 75,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 76
+   },
+   {
+    "act": "saves_done",
+    "_i": 77,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 78,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 79
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 80,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 81
+   },
+   {
+    "act": "saves_done",
+    "_i": 82,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 83,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 84
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 85,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 86
+   },
+   {
+    "act": "saves_done",
+    "_i": 87,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 88,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 89
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 90,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 91
+   },
+   {
+    "act": "saves_done",
+    "_i": 92,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 93,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 94
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 95,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 96
+   },
+   {
+    "act": "saves_done",
+    "_i": 97,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 98,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 99
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar seen := []\nfor d in p.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY or str(d.get(\"context\", \"\")) != \"to_hit\":\n\t\tcontinue\n\tfor e in d.get(\"modifier_ledger\", []):\n\t\tif typeof(e) == TYPE_DICTIONARY and str(e.get(\"source\", \"\")) == \"Boss' Ammo Runt\":\n\t\t\tseen.append(str(e.get(\"effect\", \"\")))\nprint(\"[wp-o6] Boss' Ammo Runt ledger rows: \", seen)\nreturn seen.size() > 0",
+    "multiline": true,
+    "equals": true,
+    "comment": "the to_hit roll carried the Boss' Ammo Runt modifier (modifier ledger)",
+    "_i": 100
    }
-  ],
-  "cut": {
-   "index": 42,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_burna_bomb",
@@ -41710,10 +42434,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 7,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 88,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 79,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 82,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 83,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 87,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 88,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 89,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 96,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -41860,13 +42620,422 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 20
+   },
+   {
+    "act": "saves_done",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 22,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 24,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 25
+   },
+   {
+    "act": "saves_done",
+    "_i": 26,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 28
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 29,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 30
+   },
+   {
+    "act": "saves_done",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 34,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 35
+   },
+   {
+    "act": "saves_done",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 38
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 39,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 43
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 44,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 45
+   },
+   {
+    "act": "saves_done",
+    "_i": 46,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 47,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 48
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 49,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 50
+   },
+   {
+    "act": "saves_done",
+    "_i": 51,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 53
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 54,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 55
+   },
+   {
+    "act": "saves_done",
+    "_i": 56,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 57,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 58
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 59,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 60
+   },
+   {
+    "act": "saves_done",
+    "_i": 61,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 63
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 64,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 65
+   },
+   {
+    "act": "saves_done",
+    "_i": 66,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 67,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 68
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 69,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 70
+   },
+   {
+    "act": "saves_done",
+    "_i": 71,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 72,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 73
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 74,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 75
+   },
+   {
+    "act": "saves_done",
+    "_i": 76,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 77,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 78
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 80
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 81
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 85,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_bust_em/Buttons/Use_ork11e_ab_bust_em_U_WARTRAKKS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 86
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 91,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 92
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 93
+   },
+   {
+    "act": "execute_script",
+    "script": "var u = GameState.get_unit(\"U_WARBIKERS_A\")\nvar t = GameState.get_unit(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")\nvar m = RulesEngine.ork11e_ab_mods(u, t, {\"name\": \"Dual Dakkagun\", \"type\": \"Ranged\"}, false, GameState.state, [])\nprint(\"[wp-o6] mods \", \"U_WARBIKERS_A\", \" -> \", \"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", \": \", m)\nreturn bool(m.lethal)",
+    "multiline": true,
+    "equals": true,
+    "comment": "SPEED FREEKS (Warbikers) vs the busted unit: [LETHAL HITS]",
+    "_i": 94
+   },
+   {
+    "act": "execute_script",
+    "script": "var u = GameState.get_unit(\"U_TANKBUSTAS_A\")\nvar t = GameState.get_unit(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")\nvar m = RulesEngine.ork11e_ab_mods(u, t, {\"name\": \"Rokkit Pistol\", \"type\": \"Ranged\"}, false, GameState.state, [])\nprint(\"[wp-o6] mods \", \"U_TANKBUSTAS_A\", \" -> \", \"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", \": \", m)\nreturn not bool(m.lethal)",
+    "multiline": true,
+    "equals": true,
+    "comment": "not SPEED FREEKS: nothing",
+    "_i": 95
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_catch_dat_red_bit",
@@ -43995,10 +45164,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 8,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 89,
+  "asserts": 13,
+  "dropped": [
+   {
+    "index": 80,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 83,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 84,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 88,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 89,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 90,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 97,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44153,13 +45358,419 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 21
+   },
+   {
+    "act": "saves_done",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 23,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 24
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 25,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 29
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 30,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 31
+   },
+   {
+    "act": "saves_done",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 35,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 36
+   },
+   {
+    "act": "saves_done",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 39
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 40,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 44
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 45,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 46
+   },
+   {
+    "act": "saves_done",
+    "_i": 47,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 49
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 50,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 51
+   },
+   {
+    "act": "saves_done",
+    "_i": 52,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 53,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 55,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 56
+   },
+   {
+    "act": "saves_done",
+    "_i": 57,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 58,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 59
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 60,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 61
+   },
+   {
+    "act": "saves_done",
+    "_i": 62,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 63,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 64
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 65,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 66
+   },
+   {
+    "act": "saves_done",
+    "_i": 67,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 68,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 69
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 70,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 71
+   },
+   {
+    "act": "saves_done",
+    "_i": 72,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 73,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 74
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 75,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 76
+   },
+   {
+    "act": "saves_done",
+    "_i": 77,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 78,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 79
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 81
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 82
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 86,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_madcap_artillery/Buttons/Use_ork11e_ab_madcap_artillery_U_MEK_GUNZ_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 87
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 92,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_TELEMON_HEAVY_DREADNOUGHT_I"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 93
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 94
+   },
+   {
+    "act": "execute_script",
+    "script": "str(GameState.get_unit(\"U_TELEMON_HEAVY_DREADNOUGHT_I\").flags.get(\"ork11e_ab_madcap\", {}).get(\"effect\", \"\"))",
+    "equals": "grounded",
+    "_i": 95
+   },
+   {
+    "act": "execute_script",
+    "script": "return load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").cannot_take_to_skies(\"U_TELEMON_HEAVY_DREADNOUGHT_I\")",
+    "multiline": true,
+    "equals": true,
+    "_i": 96
    }
-  ],
-  "cut": {
-   "index": 22,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_makari",
@@ -44744,9 +46355,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 29,
-  "asserts": 12,
+  "status": "converted",
+  "keptSteps": 88,
+  "asserts": 13,
   "dropped": [
    {
     "index": 5,
@@ -44975,13 +46586,375 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 37
+   },
+   {
+    "act": "saves_done",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 39,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 40
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 41,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 42
+   },
+   {
+    "act": "saves_done",
+    "_i": 43,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 44,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 45
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 46,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 47
+   },
+   {
+    "act": "saves_done",
+    "_i": 48,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 49,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 50
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 51,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 52
+   },
+   {
+    "act": "saves_done",
+    "_i": 53,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 54,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 55
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 56,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 57
+   },
+   {
+    "act": "saves_done",
+    "_i": 58,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 59,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 60
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 61,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 62
+   },
+   {
+    "act": "saves_done",
+    "_i": 63,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 64,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 65
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 66,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 67
+   },
+   {
+    "act": "saves_done",
+    "_i": 68,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 69,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 70
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 71,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 72
+   },
+   {
+    "act": "saves_done",
+    "_i": 73,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 74,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 75
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 76,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 77
+   },
+   {
+    "act": "saves_done",
+    "_i": 78,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 79,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 80
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 81,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 82
+   },
+   {
+    "act": "saves_done",
+    "_i": 83,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 84,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 85
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 86,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 87
+   },
+   {
+    "act": "saves_done",
+    "_i": 88,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 89,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 90
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 91,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 92
+   },
+   {
+    "act": "saves_done",
+    "_i": 93,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 94,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 95
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"to_hit\" and str(d.get(\"target_unit_id\", \"\")) == \"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\":\n\t\treturn bool(d.get(\"lethal_hits_weapon\", false))\nreturn false",
+    "multiline": true,
+    "equals": true,
+    "comment": "the rokkit hit roll vs the Contemptor had [LETHAL HITS]",
+    "_i": 96
    }
-  ],
-  "cut": {
-   "index": 38,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_push_dat_bit_back_in",
@@ -45165,10 +47138,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 7,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 86,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 80,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 83,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 84,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 88,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 89,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 90,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 95,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -45325,13 +47334,406 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 21
+   },
+   {
+    "act": "saves_done",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 23,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 24
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 25,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 29
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 30,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 31
+   },
+   {
+    "act": "saves_done",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 35,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 36
+   },
+   {
+    "act": "saves_done",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 39
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 40,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 44
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 45,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 46
+   },
+   {
+    "act": "saves_done",
+    "_i": 47,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 49
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 50,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 51
+   },
+   {
+    "act": "saves_done",
+    "_i": 52,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 53,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 55,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 56
+   },
+   {
+    "act": "saves_done",
+    "_i": 57,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 58,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 59
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 60,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 61
+   },
+   {
+    "act": "saves_done",
+    "_i": 62,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 63,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 64
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 65,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 66
+   },
+   {
+    "act": "saves_done",
+    "_i": 67,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 68,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 69
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 70,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 71
+   },
+   {
+    "act": "saves_done",
+    "_i": 72,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 73,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 74
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 75,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 76
+   },
+   {
+    "act": "saves_done",
+    "_i": 77,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 78,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 79
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 81
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 82
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 86,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_rokkit_barrage/Buttons/Use_ork11e_ab_rokkit_barrage_U_TANKBUSTAS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 87
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 92,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 93
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 94
    }
-  ],
-  "cut": {
-   "index": 22,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_rokkit_charge",
@@ -45978,10 +48380,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 22,
-  "asserts": 8,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 89,
+  "asserts": 13,
+  "dropped": [
+   {
+    "index": 80,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 83,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 84,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 88,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 89,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 90,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 97,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -46136,13 +48574,420 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 21
+   },
+   {
+    "act": "saves_done",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 23,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 24
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 25,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 26
+   },
+   {
+    "act": "saves_done",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 28,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 29
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 30,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 31
+   },
+   {
+    "act": "saves_done",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 33,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 34
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 35,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 36
+   },
+   {
+    "act": "saves_done",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 39
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 40,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 43,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 44
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 45,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 46
+   },
+   {
+    "act": "saves_done",
+    "_i": 47,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 48,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 49
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 50,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 51
+   },
+   {
+    "act": "saves_done",
+    "_i": 52,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 53,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 55,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 56
+   },
+   {
+    "act": "saves_done",
+    "_i": 57,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 58,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 59
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 60,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 61
+   },
+   {
+    "act": "saves_done",
+    "_i": 62,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 63,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 64
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 65,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 66
+   },
+   {
+    "act": "saves_done",
+    "_i": 67,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 68,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 69
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 70,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 71
+   },
+   {
+    "act": "saves_done",
+    "_i": 72,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 73,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 74
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 75,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 76
+   },
+   {
+    "act": "saves_done",
+    "_i": 77,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 78,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 79
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 81
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 82
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 86,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_squig_barrage/Buttons/Use_ork11e_ab_squig_barrage_U_RUKKATRUKK_SQUIGBUGGIES_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 87
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 92,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 93
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "abilities cost no CP",
+    "_i": 94
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").flags.has(\"ork11e_ab_squig_covered\")",
+    "equals": true,
+    "_i": 95
+   },
+   {
+    "act": "execute_script",
+    "script": "var u = GameState.get_unit(\"U_CUSTODIAN_GUARD_B\")\nvar t = GameState.get_unit(\"U_BOYZ_C\")\nvar m = RulesEngine.ork11e_ab_mods(u, t, {\"name\": \"Guardian spear\", \"type\": \"Melee\"}, true, GameState.state, [])\nprint(\"[wp-o6] mods \", \"U_CUSTODIAN_GUARD_B\", \" -> \", \"U_BOYZ_C\", \": \", m)\nreturn bool(m.hit_minus)",
+    "multiline": true,
+    "equals": true,
+    "comment": "Custodian Guard B's attacks now have -1 to hit",
+    "_i": 96
    }
-  ],
-  "cut": {
-   "index": 22,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_strafing_run",
@@ -46157,9 +49002,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 21,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 80,
+  "asserts": 9,
   "dropped": [],
   "steps": [
    {
@@ -46302,13 +49147,375 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 20
+   },
+   {
+    "act": "saves_done",
+    "_i": 21,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 22,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 23
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 24,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 25
+   },
+   {
+    "act": "saves_done",
+    "_i": 26,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 27,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 28
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 29,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 30
+   },
+   {
+    "act": "saves_done",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 34,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 35
+   },
+   {
+    "act": "saves_done",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 37,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 38
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 39,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 42,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 43
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 44,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 45
+   },
+   {
+    "act": "saves_done",
+    "_i": 46,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 47,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 48
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 49,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 50
+   },
+   {
+    "act": "saves_done",
+    "_i": 51,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 52,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 53
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 54,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 55
+   },
+   {
+    "act": "saves_done",
+    "_i": 56,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 57,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 58
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 59,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 60
+   },
+   {
+    "act": "saves_done",
+    "_i": 61,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 63
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 64,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 65
+   },
+   {
+    "act": "saves_done",
+    "_i": 66,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 67,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 68
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 69,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 70
+   },
+   {
+    "act": "saves_done",
+    "_i": 71,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 72,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 73
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 74,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 75
+   },
+   {
+    "act": "saves_done",
+    "_i": 76,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 77,
+    "decider": 2,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 78
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar seen := []\nfor d in p.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY or str(d.get(\"context\", \"\")) != \"to_hit\":\n\t\tcontinue\n\tfor e in d.get(\"modifier_ledger\", []):\n\t\tif typeof(e) == TYPE_DICTIONARY and str(e.get(\"source\", \"\")) == \"Strafing Run\":\n\t\t\tseen.append(str(e.get(\"effect\", \"\")))\nprint(\"[wp-o6] Strafing Run ledger rows: \", seen)\nreturn seen.size() > 0",
+    "multiline": true,
+    "equals": true,
+    "comment": "the to_hit roll carried the Strafing Run modifier (modifier ledger)",
+    "_i": 79
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_ab_supreme_kunnin",
@@ -52770,9 +55977,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 37,
-  "asserts": 17,
+  "status": "converted",
+  "keptSteps": 76,
+  "asserts": 18,
   "dropped": [
    {
     "index": 4,
@@ -53067,13 +56274,237 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 44
+   },
+   {
+    "act": "saves_done",
+    "_i": 45,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 46
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 47,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 48
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 49,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 50
+   },
+   {
+    "act": "saves_done",
+    "_i": 51,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 52
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 53,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 54
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 55,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 56
+   },
+   {
+    "act": "saves_done",
+    "_i": 57,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 58
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 59,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 60
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 61,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 62
+   },
+   {
+    "act": "saves_done",
+    "_i": 63,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 64
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 65,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 66
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 67,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 68
+   },
+   {
+    "act": "saves_done",
+    "_i": 69,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 70
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 71,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 72
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 73,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 74
+   },
+   {
+    "act": "saves_done",
+    "_i": 75,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 76
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 77,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 78
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 79,
+    "op": "press",
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 80
+   },
+   {
+    "act": "saves_done",
+    "_i": 81,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 82
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar rows := []\nvar ones := 0\nvar rerolled := 0\nfor d in p.dice_log:\n\tif typeof(d) != TYPE_DICTIONARY or str(d.get(\"context\", \"\")) != \"to_hit\":\n\t\tcontinue\n\tfor r in d.get(\"rolls_raw\", []):\n\t\tif int(r) == 1:\n\t\t\tones += 1\n\tvar rr = d.get(\"rerolls\", [])\n\trerolled += (rr as Array).size() if rr is Array else 0\n\trows.append({\"raw\": d.get(\"rolls_raw\", []), \"rerolls\": rr})\nprint(\"[wp-o5] Dreadherder to_hit rows: \", rows)\nvar only_ones := true\nfor row in rows:\n\tfor r in row.rerolls:\n\t\tif int(r.get(\"original\", 0)) != 1:\n\t\t\tonly_ones = false\nreturn ones > 0 and ones == rerolled and only_ones",
+    "multiline": true,
+    "equals": true,
+    "comment": "every hit roll of 1 was re-rolled (and nothing else)",
+    "_i": 83
    }
-  ],
-  "cut": {
-   "index": 45,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_enhanced_runt_maw",
@@ -53088,10 +56519,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 9,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 91,
+  "asserts": 15,
+  "dropped": [
+   {
+    "index": 81,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 84,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 87,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 90,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 91,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 92,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 98,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -53256,13 +56723,428 @@
     "act": "wait_seconds",
     "seconds": 0.7,
     "_i": 23
+   },
+   {
+    "act": "saves_done",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 25
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 26,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 27
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 28,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 29
+   },
+   {
+    "act": "saves_done",
+    "_i": 30,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 31
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 32,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 33
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 34,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 35
+   },
+   {
+    "act": "saves_done",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 37
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 38,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 39
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 40,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 41
+   },
+   {
+    "act": "saves_done",
+    "_i": 42,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 43
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 44,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 45
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 46,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 47
+   },
+   {
+    "act": "saves_done",
+    "_i": 48,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 49
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 50,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 51
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 52,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 53
+   },
+   {
+    "act": "saves_done",
+    "_i": 54,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 55
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 56,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 57
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 58,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 59
+   },
+   {
+    "act": "saves_done",
+    "_i": 60,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 61
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 62,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 63
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 64,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 65
+   },
+   {
+    "act": "saves_done",
+    "_i": 66,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 67
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 68,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 69
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 70,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 71
+   },
+   {
+    "act": "saves_done",
+    "_i": 72,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 73
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 74,
+    "unless_card": "Card_ork11e_ab_enh_enhanced_runt_maw",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 75
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 76,
+    "op": "press",
+    "guarded": true,
+    "unless_dialog": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.7,
+    "_i": 77
+   },
+   {
+    "act": "saves_done",
+    "_i": 78,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 79
+   },
+   {
+    "act": "execute_script",
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar out := []\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"to_hit\":\n\t\tif int(d.get(\"successes\", 0)) > 0 and not str(d.get(\"target_unit_id\", \"\")) in out:\n\t\t\tout.append(str(d.get(\"target_unit_id\", \"\")))\nout.sort()\nreturn out",
+    "multiline": true,
+    "equals": [
+     "U_WITCHSEEKERS_C",
+     "U_WITCHSEEKERS_D"
+    ],
+    "comment": "split fire: both Witchseeker units were hit (and both survive)",
+    "_i": 80
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_has_shot",
+    "_i": 82
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "_i": 83
+   },
+   {
+    "act": "execute_script",
+    "script": "var oa = load(\"res://scripts/codex/orks/OrkAbilities11e.gd\")\nreturn \"%d %d\" % [oa.leadership_penalty(\"U_WITCHSEEKERS_C\"), oa.leadership_penalty(\"U_WITCHSEEKERS_D\")]",
+    "multiline": true,
+    "equals": "0 0",
+    "comment": "two units were hit: nothing is resolved automatically — the player picks",
+    "_i": 85
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 88,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_ork11e_ab_enh_enhanced_runt_maw/Buttons/Use_ork11e_ab_enh_enhanced_runt_maw_U_BIG_MEK_WITH_SHOKK_ATTACK_GUN_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 89
+   },
+   {
+    "act": "pick_window_secondary",
+    "_i": 94,
+    "node": "/root/StratagemTargetDialog/Content/Pick_U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 95
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "_i": 96
+   },
+   {
+    "act": "execute_script",
+    "script": "var oa = load(\"res://scripts/codex/orks/OrkAbilities11e.gd\")\nreturn \"%d %d\" % [oa.leadership_penalty(\"U_WITCHSEEKERS_C\"), oa.leadership_penalty(\"U_WITCHSEEKERS_D\")]",
+    "multiline": true,
+    "equals": "0 1",
+    "comment": "the picked unit is infested: -1 to its Leadership (worsened by 1) until the start of P1's next turn",
+    "_i": 97
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 99,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 100
    }
-  ],
-  "cut": {
-   "index": 24,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
-  }
+  ]
  },
  {
   "id": "ork11e_enh_flyboss",
@@ -67770,8 +71652,8 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 13,
-  "asserts": 5,
+  "keptSteps": 30,
+  "asserts": 8,
   "dropped": [],
   "steps": [
    {
@@ -67861,12 +71743,126 @@
     "act": "wait_seconds",
     "seconds": 5,
     "_i": 12
+   },
+   {
+    "act": "saves_done",
+    "_i": 13,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 14
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "COMPLETE_SHOOTING_FOR_UNIT",
+     "actor_unit_id": "U_CALADIUS_GRAV-TANK_E"
+    },
+    "_i": 15
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 16
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+    },
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ASSIGN_TARGET",
+     "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+     "payload": {
+      "weapon_id": "twin_adrathic_destructor_ranged",
+      "target_unit_id": "U_BOYZ_K",
+      "model_ids": [
+       "m1"
+      ]
+     }
+    },
+    "_i": 18
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_TARGETS"
+    },
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
+    "equals": false,
+    "comment": "11e: likewise no Go to Ground window for Boyz K",
+    "_i": 20
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 21
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "FAST_FINISH_SHOOTING"
+    },
+    "_i": 22
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 5,
+    "_i": 23
+   },
+   {
+    "act": "saves_done",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "COMPLETE_SHOOTING_FOR_UNIT",
+     "actor_unit_id": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"
+    },
+    "_i": 26
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_phase_shooting_summary().get(\"targets_count\", 0)",
+    "equals": 2,
+    "comment": "two distinct target units, so the table has two data rows",
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_phase_shooting_summary().get(\"totals\", {}).get(\"casualties\", 0)",
+    "expect_min": 1,
+    "comment": "real models died, so the kill accent styling is actually exercised",
+    "_i": 29
    }
   ],
   "cut": {
-   "index": 13,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 30,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },

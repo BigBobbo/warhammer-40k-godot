@@ -85,6 +85,7 @@ import { resolveMeleeAssignmentHits } from '../../../src/attack/melee.ts';
 import { resolveShoot } from '../../../src/attack/ranged.ts';
 import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
+import { allocationAutoMode } from '../../../src/damage/allocate-saves.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
@@ -462,6 +463,54 @@ export class ScenarioRun {
   }
 
   /** CommandRerollDialog Keep Roll (command_reroll_declined): the decline the waiting phase expects (as the scenario helpers' settle()). */
+  /**
+   * AllocationGroupOverlay ResultPanel/DoneButton (_on_done_pressed -> allocation_complete): the controller sends the
+   * batch's APPLY_SAVES (ShootingController) / APPLY_MELEE_SAVES (FightController), which the engine has as ONE action,
+   * ALLOCATE_SAVES (src/damage/allocate-saves.ts: the overlay's rolls, re-roll and picks as a pure function). The overlay
+   * is up while the phase holds pending saves (shooting.pending_save_data / fight.pending_melee_save_data). Its Done
+   * shows straight away only in auto mode (_compute_auto_mode: an AI defender offline / "Computer allocates wounds"),
+   * which resolves on setup with the engine's defaults: so ALLOCATE_SAVES with an empty payload (fight: one per batch),
+   * no rng_seed (the phase's make_rng, as the overlay's _fresh_seed). A manual overlay (ORDER step: Roll Saves first)
+   * hides Done: its Confirm / re-roll / pick clicks are not emulated, so that case is unsupported, not a silent no-op.
+   */
+  private savesDone(optional: boolean): StepOutcome {
+    const phase = Number(this.state.meta.phase);
+    const ps = (this.state.phase_state ?? {}) as Dict;
+    const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
+    if (!Array.isArray(pending) || pending.length === 0) return optional ? { status: 'pass' } : { status: 'fail', error: 'AllocationGroupOverlay not shown (no saves pending)' };
+    const defender = Number((this.state.units as Dict)?.[String(pending[0].target_unit_id ?? '')]?.owner ?? 0);
+    if (!allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) {
+      throw new UnsupportedScript('AllocationGroupOverlay Done in a manual (defender-driven) overlay: Roll Saves / re-roll / pick steps not emulated');
+    }
+    const payload: Dict = phase === Phase.FIGHT ? { allocations: pending.map(() => ({})) } : {};
+    this.ctx.logger.info(`[scenario harness] AllocationGroupOverlay Done (auto mode): ALLOCATE_SAVES player ${defender}, ${pending.length} pending batch(es)`);
+    // Test mode: the overlay's _fresh_seed() is absi(RulesEngine.make_rng().rng.randi()) -- a NEW make_rng (one counter
+    // tick) per seed: save dice seed, damage seed [, re-roll seed, damage seed]. allocate-saves.ts draws them all from
+    // the one action RNG (one tick), which is the same first seed but a different damage seed and a counter one behind
+    // Godot for every later roll. The overlay's draws are the UI's, so the harness supplies them as Godot's UI made them:
+    // the action's RNG (the first forAction of this dispatch) answers each randi() from a fresh test-mode generator.
+    const seeds = this.ctx.seeds;
+    if (!seeds.testMode) return this.windowDispatch({ type: 'ALLOCATE_SAVES', player: defender, payload }, 'AllocationGroupOverlay Done');
+    const forAction = seeds.forAction;
+    const overlayRng = {
+      randi: (): number => seeds.newRng().randi(),
+    };
+    seeds.forAction = (action) => {
+      seeds.forAction = forAction;
+      return new Proxy(overlayRng, {
+        get: (t, k) => {
+          if (k in t) return (t as Dict)[k as string];
+          throw new UnsupportedScript(`AllocationGroupOverlay Done: the action RNG's ${String(k)} (only the overlay's _fresh_seed randi() is emulated)`);
+        },
+      }) as unknown as ReturnType<typeof forAction>;
+    };
+    try {
+      return this.windowDispatch({ type: 'ALLOCATE_SAVES', player: defender, payload }, 'AllocationGroupOverlay Done');
+    } finally {
+      seeds.forAction = forAction;
+    }
+  }
+
   private keepRoll(optional: boolean): StepOutcome {
     const on = (n: string): boolean => {
       try {
@@ -1980,6 +2029,8 @@ export class ScenarioRun {
           return { status: 'pass' };
         case 'decline_pending_window':
           return this.declineDialog(s);
+        case 'saves_done':
+          return this.savesDone(!!s.optional);
         case 'window_header':
           return this.windowHeaderRead(s);
         case 'end_pile_in':
