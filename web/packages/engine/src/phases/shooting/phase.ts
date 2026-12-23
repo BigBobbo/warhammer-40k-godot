@@ -26,9 +26,11 @@
 //     counter in phase_state (transport concern, §5.1).
 
 import type { Change } from '../../core/diff.ts';
+import { owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { completePhase } from '../../core/phase-machine.ts';
+import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { stampAbsorbingCopy, unitNeedsLoadoutStamp } from '../../data/loadout/view.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
@@ -261,7 +263,7 @@ export class ShootingPhase {
     // var _rng = RulesEngine.make_rng() (ShootingPhase.gd:62): drawn when the Node is created.
     l._rng = saveRng(this.ctx.seeds.make());
     resetLocals(this.tx, l);
-    this.tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: dup(l) }]);
+    this.tx.apply('phase_enter', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(dup(l)) }]);
     baseEnter(this.ctx, this.state, this.tx, PHASE);
     this.onPhaseEnter();
     this.flush();
@@ -2162,7 +2164,9 @@ export class ShootingPhase {
         if (!truthy(m.alive ?? true)) continue;
         const pos = m.position;
         if (pos === null || pos === undefined) continue;
-        if (pointInPolygon({ x: Number(pos.x ?? 0), y: Number(pos.y ?? 0) }, polygon)) return terrain;
+        // Geometry2D.is_point_in_polygon (ShootingPhase.gd:2712): Godot's rule counts a point on an edge
+        // or a vertex as inside (geometry/godot2d.ts, the exact port), unlike a plain even-odd ray cast.
+        if (isPointInPolygonPx({ x: Number(pos.x ?? 0), y: Number(pos.y ?? 0) }, (polygon as Dict[]).map((q) => ({ x: Number(q.x), y: Number(q.y) })))) return terrain;
       }
     }
     return {};
@@ -2258,6 +2262,8 @@ export class ShootingPhase {
   ritualActionOptions(id: string): Dict[] { return A11e.ritualActionOptions(this, id) as Dict[]; }
   terraformActionOptions(id: string): Dict[] { return A11e.terraformActionOptions(this, id) as Dict[]; }
   startable11eActions(id: string): Dict[] { return A11e.startable11eActions(this, id) as Dict[]; }
+  /** The staged hit / wound pause (interactive.ts stagedPauseInfo), null when not paused. */
+  stagedPauseInfo(): Dict | null { return I.stagedPauseInfo(this); }
   unitHasShootingPhaseActivity(id: string): boolean { return A11e.unitHasShootingPhaseActivity(this, id); }
 
   // ── not yet ported here (other modules of this folder) ───────────────
@@ -2322,17 +2328,6 @@ export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): voi
     const mi = gdInt(parts[3]);
     if (mi >= 0 && mi < models.length) models[mi][parts[4]] = d.value;
   }
-}
-
-/** Geometry2D.is_point_in_polygon (even-odd, Godot's edge rule). */
-function pointInPolygon(p: { x: number; y: number }, poly: Dict[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = { x: Number(poly[i].x), y: Number(poly[i].y) };
-    const b = { x: Number(poly[j].x), y: Number(poly[j].y) };
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
 }
 
 /** The window framework's view of the Shooting phase (BasePhase overrides in ShootingPhase.gd). */
