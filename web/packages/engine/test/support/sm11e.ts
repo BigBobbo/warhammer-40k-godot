@@ -12,7 +12,8 @@ import { CODEX_MODULES, registerCodexModules } from '../../src/codex/register.ts
 import { applyStateChanges } from '../../src/core/index.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
 import { createContext } from '../../src/engine/context.ts';
-import type { ContextParts, EngineContext, Logger } from '../../src/engine/context.ts';
+import type { ContextParts, EngineContext, Logger, LogMessage } from '../../src/engine/context.ts';
+import { logText } from '../../src/engine/context.ts';
 import { nodeLoadoutContext } from '../../src/replay/godot-ui-effects.ts';
 import { loadSave } from '../../src/state/serializer.ts';
 import { nodeGzipCodec } from '../../src/state/node-codec.ts';
@@ -37,10 +38,11 @@ export function smCodex(): CodexHooks {
 /** A logger that records its lines (Godot's prints are kept as logger calls). */
 export function recordingLogger(): Logger & { lines: string[] } {
   const lines: string[] = [];
-  const rec = (m: string): void => {
-    lines.push(m);
+  // A LogMessage may be a thunk (deferred formatting, e.g. core gameLog's default line).
+  const rec = (m: LogMessage): void => {
+    lines.push(logText(m));
   };
-  return { lines, debug: rec, info: rec, warn: rec, error: (m: string) => lines.push(`ERROR ${m}`) };
+  return { lines, debug: rec, info: rec, warn: rec, error: (m: LogMessage) => lines.push(`ERROR ${logText(m)}`) };
 }
 
 /** The engine context of the SM test ports. */
