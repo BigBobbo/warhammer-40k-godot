@@ -2610,7 +2610,7 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 8,
   "asserts": 1,
   "dropped": [
    {
@@ -2650,12 +2650,28 @@
     "script": "GameState.get_current_phase()",
     "equals": 9,
     "_i": 6
+   },
+   {
+    "act": "key_suggest",
+    "_i": 7
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 8
+   },
+   {
+    "act": "suggest_read",
+    "_i": 9,
+    "read": "decision",
+    "key": "type",
+    "equals": "DECLARE_CHARGE"
    }
   ],
   "cut": {
-   "index": 7,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 10,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -2786,8 +2802,8 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "ui_only",
-  "keptSteps": 2,
+  "status": "converted",
+  "keptSteps": 9,
   "asserts": 0,
   "dropped": [
    {
@@ -2799,14 +2815,72 @@
     "index": 3,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 4,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "key_suggest",
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 5
+   },
+   {
+    "act": "suggest_read",
+    "_i": 6,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 7,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== CHARGE",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 8,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "read as: ledger",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 9,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "Charge may fail",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 10,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "Melee damage it would deal",
+    "equals": true
+   }
+  ]
  },
  {
   "id": "ai_suggestion_deployment",
@@ -2821,8 +2895,8 @@
    "edition": 11
   },
   "phase": 1,
-  "status": "ui_only",
-  "keptSteps": 2,
+  "status": "converted",
+  "keptSteps": 9,
   "asserts": 0,
   "dropped": [
    {
@@ -2834,14 +2908,72 @@
     "index": 3,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 4,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "key_suggest",
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 5
+   },
+   {
+    "act": "suggest_read",
+    "_i": 6,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 7,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== DEPLOYMENT",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 8,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Next to",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 9,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "Terrain fit for its role",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 10,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "scored higher",
+    "equals": false
+   }
+  ]
  },
  {
   "id": "ai_suggestion_disembark",
@@ -2855,8 +2987,8 @@
    "edition": 11
   },
   "phase": 11,
-  "status": "ui_only",
-  "keptSteps": 7,
+  "status": "converted",
+  "keptSteps": 12,
   "asserts": 0,
   "dropped": [
    {
@@ -2868,14 +3000,83 @@
     "index": 8,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 9,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.set_active_player(2)",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(7)",
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Setup: decline any pending stratagem window so the phase's own decision is next",
+    "script": "var pi = PhaseManager.get_current_phase_instance()\nvar n = 0\nwhile pi.has_method(\"get_pending_stratagem_window\") and not pi.get_pending_stratagem_window().is_empty() and n < 6:\n\tvar w = pi.get_pending_stratagem_window()\n\tpi.execute_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": int(pi.get_pending_stratagem_window_decider()), \"window_id\": w.get(\"window_id\", \"\")})\n\tn += 1\nreturn n",
+    "_i": 6
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 7
+   },
+   {
+    "act": "key_suggest",
+    "_i": 9
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 10
+   },
+   {
+    "act": "suggest_read",
+    "_i": 11,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 12,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== DISEMBARK",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 13,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Stay embarked",
+    "equals": true
+   }
+  ]
  },
  {
   "id": "ai_suggestion_fight_breakdown",
@@ -3016,9 +3217,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 6,
   "dropped": [
    {
     "index": 7,
@@ -3034,6 +3235,11 @@
     "index": 13,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
   "steps": [
@@ -3093,13 +3299,75 @@
     "act": "ai_all_human",
     "_i": 11,
     "returns": null
+   },
+   {
+    "act": "key_suggest",
+    "_i": 14
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 15
+   },
+   {
+    "act": "suggest_read",
+    "_i": 16,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 17,
+    "read": "meta",
+    "key": "player",
+    "equals": 1
+   },
+   {
+    "act": "suggest_read",
+    "_i": 18,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== HEROIC INTERVENTION",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 19,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Decline (save the CP)",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 20,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "How strong the unit is",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 22,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "counter-charges no enemy in reach",
+    "equals": false
+   },
+   {
+    "act": "suggest_read",
+    "_i": 23,
+    "read": "text",
+    "field": "full_text"
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "awaiting_heroic_intervention",
+    "equals": true,
+    "comment": "pure preview: the window is still waiting",
+    "_i": 25
    }
-  ],
-  "cut": {
-   "index": 14,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ai_suggestion_in_progress_advance",
@@ -3182,7 +3450,7 @@
   },
   "phase": 6,
   "status": "ui_only",
-  "keptSteps": 5,
+  "keptSteps": 11,
   "asserts": 0,
   "dropped": [
    {
@@ -3194,13 +3462,28 @@
     "index": 5,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [],
   "cut": {
-   "index": 7,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 17,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -3216,7 +3499,7 @@
   },
   "phase": 6,
   "status": "ui_only",
-  "keptSteps": 5,
+  "keptSteps": 8,
   "asserts": 0,
   "dropped": [
    {
@@ -3232,9 +3515,9 @@
   ],
   "steps": [],
   "cut": {
-   "index": 7,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 10,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -3418,9 +3701,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 8,
   "dropped": [
    {
     "index": 2,
@@ -3441,6 +3724,11 @@
     "index": 21,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
   "steps": [
@@ -3555,13 +3843,61 @@
     "script": "var main = tree.current_scene\nvar H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn H.phase().awaiting_reactive_stratagem",
     "equals": true,
     "_i": 20
+   },
+   {
+    "act": "key_suggest",
+    "_i": 22
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 23
+   },
+   {
+    "act": "suggest_read",
+    "_i": 24,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 25,
+    "read": "meta",
+    "key": "player",
+    "equals": 2
+   },
+   {
+    "act": "suggest_read",
+    "_i": 26,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "REACTIVE STRATAGEM",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 27,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "IN AURAMITE CLAD",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 28,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Decline (save the CP)",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
+    "equals": true,
+    "comment": "pure preview: the window is still waiting",
+    "_i": 29
    }
-  ],
-  "cut": {
-   "index": 22,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  ]
  },
  {
   "id": "ai_suggestion_reserves_arrival",
@@ -3575,8 +3911,8 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "ui_only",
-  "keptSteps": 5,
+  "status": "converted",
+  "keptSteps": 10,
   "asserts": 0,
   "dropped": [
    {
@@ -3588,14 +3924,74 @@
     "index": 6,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 7,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"meta\"][\"battle_round\"] = 2\nPhaseManager.transition_to_phase(7)\nreturn GameState.get_current_phase()",
+    "_i": 3
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Setup: decline any pending stratagem window so the phase's own decision is next",
+    "script": "var pi = PhaseManager.get_current_phase_instance()\nvar n = 0\nwhile pi.has_method(\"get_pending_stratagem_window\") and not pi.get_pending_stratagem_window().is_empty() and n < 6:\n\tvar w = pi.get_pending_stratagem_window()\n\tpi.execute_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": int(pi.get_pending_stratagem_window_decider()), \"window_id\": w.get(\"window_id\", \"\")})\n\tn += 1\nreturn n",
+    "_i": 5
+   },
+   {
+    "act": "key_suggest",
+    "_i": 7
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 8
+   },
+   {
+    "act": "suggest_read",
+    "_i": 9,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 10,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== RESERVES ARRIVAL",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 11,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Unit's points",
+    "equals": true
+   }
+  ]
  },
  {
   "id": "ai_suggestion_rule_based",
@@ -3609,8 +4005,8 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "ui_only",
-  "keptSteps": 2,
+  "status": "converted",
+  "keptSteps": 8,
   "asserts": 0,
   "dropped": [
    {
@@ -3622,14 +4018,64 @@
     "index": 3,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 4,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "key_suggest",
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 5
+   },
+   {
+    "act": "suggest_read",
+    "_i": 6,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 7,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "RULE-BASED DECISION",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 8,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "fixed order of checks",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 9,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "not instrumented",
+    "equals": false
+   }
+  ]
  },
  {
   "id": "ai_suggestion_save_test_case",
@@ -3666,8 +4112,8 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "ui_only",
-  "keptSteps": 8,
+  "status": "converted",
+  "keptSteps": 14,
   "asserts": 0,
   "dropped": [
    {
@@ -3679,14 +4125,96 @@
     "index": 9,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 10,
-   "act": "simulate_key",
-   "why": "simulate_key"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({'name': 'Scouts 6\"', 'type': 'Core', 'parameter': '6\"'})",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.set_active_player(int(GameState.state.units.U_WITCHSEEKERS_C.owner))",
+    "_i": 6
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Setup: decline any pending stratagem window so the phase's own decision is next",
+    "script": "var pi = PhaseManager.get_current_phase_instance()\nvar n = 0\nwhile pi.has_method(\"get_pending_stratagem_window\") and not pi.get_pending_stratagem_window().is_empty() and n < 6:\n\tvar w = pi.get_pending_stratagem_window()\n\tpi.execute_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": int(pi.get_pending_stratagem_window_decider()), \"window_id\": w.get(\"window_id\", \"\")})\n\tn += 1\nreturn n",
+    "_i": 8
+   },
+   {
+    "act": "key_suggest",
+    "_i": 10
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 11
+   },
+   {
+    "act": "suggest_read",
+    "_i": 12,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 13,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== SCOUT",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 14,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "Who holds it",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 15,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "read as: ledger",
+    "equals": true
+   }
+  ]
  },
  {
   "id": "ai_suggestion_secondary_score_11e",
@@ -3754,7 +4282,7 @@
   },
   "phase": 6,
   "status": "ui_only",
-  "keptSteps": 4,
+  "keptSteps": 9,
   "asserts": 0,
   "dropped": [
    {
@@ -3766,13 +4294,23 @@
     "index": 5,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [],
   "cut": {
-   "index": 6,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 13,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -3788,7 +4326,7 @@
   },
   "phase": 1,
   "status": "ui_only",
-  "keptSteps": 2,
+  "keptSteps": 7,
   "asserts": 0,
   "dropped": [
    {
@@ -3800,13 +4338,23 @@
     "index": 3,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [],
   "cut": {
-   "index": 4,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 11,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -3845,7 +4393,7 @@
   },
   "phase": 6,
   "status": "ui_only",
-  "keptSteps": 4,
+  "keptSteps": 9,
   "asserts": 0,
   "dropped": [
    {
@@ -3857,13 +4405,23 @@
     "index": 5,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [],
   "cut": {
-   "index": 6,
-   "act": "simulate_key",
-   "why": "simulate_key"
+   "index": 13,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {

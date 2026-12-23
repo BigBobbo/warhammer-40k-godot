@@ -20,6 +20,7 @@ import { nodeLoadoutContext } from '@w40k/engine/replay';
 import type { ScenarioAi, ScenarioAiFactory, ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 import { createAiContext } from '@w40k/ai/context';
 import { computeChargeMove } from '@w40k/ai/move/charge-move';
+import { buildBreakdown, requestSuggestion, suggestionDriver } from '@w40k/board/suggest';
 
 type Tables = { data: ReturnType<typeof aiDataFrom>; abilityEffects: unknown };
 let cache: Tables | null = null;
@@ -71,5 +72,23 @@ export function aiChargeMove(seed: number): NonNullable<ScenarioUiHooks['chargeM
     setAiSeed(mem, seed);
     const c = createAiContext({ mem, data, abilityEffects: abilityEffects as never, engine: ctx, state: snapshot });
     return computeChargeMove(c, snapshot as never, unitId, rolled, targets, player, actionType) as never;
+  };
+}
+
+/**
+ * Main's K card for the scenario harness (ScenarioUiHooks.suggest): the board's suggestion path (suggest.ts
+ * suggestionDriver + requestSuggestion: AIPlayer.request_suggestion, nothing dispatched) and the card's
+ * breakdown (buildBreakdown: breakdown_text / full_text / the subtitle).
+ */
+export function aiSuggest(): NonNullable<ScenarioUiHooks['suggest']> {
+  return (ctx, state, focus) => {
+    const { data } = tables();
+    const drv = suggestionDriver(ctx, state as never, data as never, () => {
+      throw new Error('an AI suggestion preview dispatched an action');
+    });
+    const s = requestSuggestion(drv, focus);
+    const b = buildBreakdown(s.decision, s.meta, new Set(), false);
+    const f = buildBreakdown(s.decision, s.meta, new Set(), true);
+    return { decision: s.decision, meta: s.meta, breakdownText: b.text, fullText: f.text, subtitle: b.subtitle };
   };
 }

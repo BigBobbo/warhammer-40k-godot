@@ -180,6 +180,25 @@ function fightDockScript(src: string): { [k: string]: unknown } | null {
   return null;
 }
 
+/**
+ * Reads of Main's AI suggestion card (AISuggestionBreakdownPanel, _ai_suggestion_panel) and AIPlayer.last_suggestion_meta,
+ * as the K scenarios write them (harness.ts suggestStep). A GDScript string literal is decoded as JSON.
+ */
+function suggestionRead(src: string): { [k: string]: unknown } | null {
+  const P = 'main._ai_suggestion_panel';
+  const lit = (q: string): string => JSON.parse(`"${q}"`) as string;
+  let m: RegExpExecArray | null;
+  if (src === `${P} != null and ${P}.is_visible_in_tree()` || src === `${P} != null and ${P}.visible`) return { read: 'open' };
+  if (src === `${P}.visible`) return { read: 'open_strict' };
+  if ((m = /^main\._ai_suggestion_panel\.(breakdown_text|full_text)\.contains\("((?:[^"\\]|\\.)*)"\)$/.exec(src))) return { read: 'contains', field: m[1], needle: lit(m[2]) };
+  if ((m = /^main\._ai_suggestion_panel\.(breakdown_text|full_text)$/.exec(src))) return { read: 'text', field: m[1] };
+  if ((m = /^main\._ai_suggestion_panel\._subtitle\.text\.contains\("((?:[^"\\]|\\.)*)"\)$/.exec(src))) return { read: 'contains', field: 'subtitle', needle: lit(m[1]) };
+  if ((m = /^main\._ai_suggestion_panel\._decision\.get\("([a-z_]+)", ""\)$/.exec(src))) return { read: 'decision', key: m[1] };
+  if (src === `${P}._cycle_order.size()`) return { read: 'cycle_size' };
+  if ((m = /^AIPlayer\.last_suggestion_meta\.get\("([a-z_]+)", 0\)$/.exec(src))) return { read: 'meta', key: m[1] };
+  return null;
+}
+
 const PHASE_END_SCRIPTS: { readonly [src: string]: { map: string; args: { [k: string]: unknown } } } = {
   'var d = tree.current_scene._phase_end_confirm\nif d != null and d.visible:\n\td.get_ok_button().pressed.emit()\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
   'var d = tree.current_scene.get_node_or_null("PhaseEndConfirmDialog")\nif d and d.visible:\n\td.get_ok_button().emit_signal("pressed")\nreturn true': { map: 'phase_end_ok', args: { guarded: true, returns: true } },
@@ -225,6 +244,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (sp) return { what: 'AIPlayer speed preset', map: 'ai_speed_preset', args: { preset: Number(sp[1]) } };
   // Hides every popup Window (setup privilege before a screenshot): no game effect.
   if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
+  const sg = suggestionRead(src);
+  if (sg) return { what: `AI suggestion card read (${String(sg.read)})`, map: 'suggest_read', args: sg };
   const fd = fightDockScript(src.replace(HELPER_PREAMBLE, ''));
   if (fd) return { what: `FightResolutionDock ${String(fd.op)}`, map: 'fight_dock', args: fd };
   const dk = DOCK_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];
@@ -283,6 +304,8 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     if (s.act === 'click_node') return r('cut', s.act);
     return r('cut', `click_if_visible ${s.node}`);
   }
+  // Main's K hotkey (ai_suggestion -> _on_ai_suggestion_pressed) and Escape on the open suggestion card (harness.ts suggestStep).
+  if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && (s.keycode === 'K' || s.keycode === 'Escape')) return r('mapped', `simulate_key ${String(s.keycode)}`, s.keycode === 'K' ? 'key_suggest' : 'key_escape');
   // ScenarioRunner._do_click_unit: a left click on the unit's token, read by the phase's controller (harness.ts clickUnit).
   if (s.act === 'click_unit') return r('mapped', `click_unit ${String(s.unit_id ?? '')}`, 'click_unit_board', { unit_id: s.unit_id, ctrl: !!s.ctrl, shift: !!s.shift });
   if (s.act === 'execute_script' || s.act === 'wait_for_script') {

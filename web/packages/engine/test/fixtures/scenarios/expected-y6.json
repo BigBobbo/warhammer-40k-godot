@@ -1,5 +1,15 @@
 {
  "strict": {
+  "ai_suggestion_deployment": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
+  },
+  "ai_suggestion_disembark": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+  },
   "fullauto_formations_rules": {
    "outcome": "fail",
    "at": 10,

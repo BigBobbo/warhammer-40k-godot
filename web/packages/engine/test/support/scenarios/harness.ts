@@ -192,6 +192,17 @@ export interface AttackDialogModel {
   backAction(player: number): Dict;
 }
 
+/** The AI suggestion card as the K scenarios read it (AISuggestionBreakdownPanel). */
+export interface SuggestionCard {
+  decision: Dict;
+  /** AIPlayer.last_suggestion_meta */
+  meta: Dict;
+  /** breakdown_text / full_text / the subtitle line */
+  breakdownText: string;
+  fullText: string;
+  subtitle: string;
+}
+
 /**
  * UI models the scenario harness cannot build itself: the engine package must not import the board or the AI.
  * A run without them treats the steps that need them as not emulated (a run-time cut).
@@ -201,6 +212,8 @@ export interface ScenarioUiHooks {
   attackDialog?: (ctx: EngineContext, state: State, fighterId: string, targets: Dict) => AttackDialogModel;
   /** AIDecisionMaker._compute_charge_move (AI2's @w40k/ai/move/charge-move computeChargeMove). */
   chargeMove?: ChargeMoveHook;
+  /** AIPlayer.request_suggestion over the live state + the card's breakdown (the board's suggest.ts requestSuggestion / buildBreakdown). */
+  suggest?: (ctx: EngineContext, state: State, focus: string) => SuggestionCard;
 }
 
 export class ScenarioRun {
@@ -334,6 +347,7 @@ export class ScenarioRun {
   private reactiveCards: Dict[] = [];
 
   private applyKatah(events: ReadonlyArray<{ type: string; phase?: number }>): void {
+    this.actionCount++;
     // Every dispatch path passes here: note the reactive dialog's cards (ShootingController._on_reactive_stratagem_opportunity).
     for (const e of events as ReadonlyArray<{ type: string; name?: string; data?: unknown }>) {
       if (e.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') this.reactiveCards = (((e.data ?? {}) as Dict).available_stratagems ?? []) as Dict[];
@@ -902,6 +916,58 @@ export class ScenarioRun {
     if (plan === null) return missing(); // the target is not eligible: no such button
     for (const p of plan.payloads ?? []) this.controllerDispatch({ type: 'ASSIGN_TARGET', payload: p }, 0, false);
     return { status: 'pass' };
+  }
+
+  /**
+   * Main's AI suggestion card (K -> _on_ai_suggestion_pressed -> AIPlayer.request_suggestion -> _show_ai_suggestion_breakdown).
+   * K works while the suggestion button shows: an AIPlayer seat game that is not AI-vs-AI spectating, or a local
+   * human hot-seat (refresh_ai_suggestion_button). The card refreshes itself after later actions
+   * (_on_action_for_ai_suggestion_card): reads after one are not modelled. Escape closes an open card.
+   */
+  private card: { card: SuggestionCard; cycle: string[]; stamp: number } | null = null;
+  private actionCount = 0;
+
+  private suggestStep(s: ScenarioStep): StepOutcome {
+    switch (s.act) {
+      case 'key_suggest': {
+        if (this.ctx.seats.networked) throw new UnsupportedScript('K: networked play');
+        if (this.ctx.seats.isAi(1) && this.ctx.seats.isAi(2)) return { status: 'pass' }; // spectator: the button is hidden
+        if (!this.ui.suggest) throw new UnsupportedScript('K: no AI suggestion model injected (run-all injects @w40k/board/suggest)');
+        const card = this.ui.suggest(this.ctx, this.state, '');
+        // AISuggestionBreakdownPanel._update_cycle_order: the AI's unit order
+        const mo = (card.decision._ai_unit_order ?? {}) as Dict;
+        const ids = ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
+        const prev = this.card?.cycle ?? [];
+        const acting = String(mo.acting_unit_id ?? '');
+        this.card = { card, cycle: mo.focused !== true || !prev.includes(acting) || ids.length !== prev.length ? ids : prev, stamp: this.actionCount };
+        return { status: 'pass' };
+      }
+      case 'key_escape':
+        if (this.card === null) throw new UnsupportedScript('Escape with no AI suggestion card open (its other handlers are not modelled)');
+        this.card = null;
+        return { status: 'pass' };
+      case 'suggest_read': {
+        const c = this.card;
+        if (s.read === 'open') return this.mappedOutcome(s, { status: 'pass' }, c !== null);
+        if (c === null) {
+          if (s.read === 'meta') throw new UnsupportedScript('AIPlayer.last_suggestion_meta before any suggestion');
+          return { status: 'fail', error: 'main._ai_suggestion_panel is null (no suggestion card opened)' };
+        }
+        if (c.stamp !== this.actionCount) throw new UnsupportedScript('AI suggestion card read after a later action (its auto-refresh is not modelled)');
+        switch (s.read) {
+          case 'open_strict': return this.mappedOutcome(s, { status: 'pass' }, true);
+          case 'contains': {
+            const t = s.field === 'full_text' ? c.card.fullText : s.field === 'subtitle' ? c.card.subtitle : c.card.breakdownText;
+            return this.mappedOutcome(s, { status: 'pass' }, t.includes(String(s.needle)));
+          }
+          case 'text': return this.mappedOutcome(s, { status: 'pass' }, s.field === 'full_text' ? c.card.fullText : c.card.breakdownText);
+          case 'decision': return this.mappedOutcome(s, { status: 'pass' }, Object.prototype.hasOwnProperty.call(c.card.decision, String(s.key)) ? c.card.decision[String(s.key)] : '');
+          case 'cycle_size': return this.mappedOutcome(s, { status: 'pass' }, c.cycle.length);
+          case 'meta': return this.mappedOutcome(s, { status: 'pass' }, Object.prototype.hasOwnProperty.call(c.card.meta, String(s.key)) ? c.card.meta[String(s.key)] : 0);
+        }
+      }
+    }
+    throw new Error(`suggestStep: ${String(s.act)} ${String(s.read)}`);
   }
 
   /** EpicChallengeDialog Decline (FightController._on_epic_challenge_declined): DECLINE_EPIC_CHALLENGE for the open offer. */
@@ -1956,6 +2022,10 @@ export class ScenarioRun {
           if (Number(this.state.meta.phase) !== Phase.SHOOTING) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
           if (this.dock.state === 'idle' && s.optional) return { status: 'pass' };
           return this.dockStep({ ...s, op: 'press' });
+        case 'key_suggest':
+        case 'key_escape':
+        case 'suggest_read':
+          return this.suggestStep(s);
         case 'shooting_dock':
           return this.dockStep(s);
         case 'battle_shock_roll_call':
