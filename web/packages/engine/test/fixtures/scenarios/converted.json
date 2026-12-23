@@ -2315,7 +2315,7 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 16,
+  "keptSteps": 22,
   "asserts": 12,
   "dropped": [
    {
@@ -2438,12 +2438,44 @@
     "script": "\"END_SHOOTING\" in PhaseManager.current_phase_instance._SAVE_LOCKED_ACTIONS",
     "equals": false,
     "_i": 16
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 18,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 19
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 20,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 21
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 23
    }
   ],
   "cut": {
-   "index": 18,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 24,
+   "act": "click_if_visible",
+   "why": "click_if_visible /root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton"
   }
  },
  {
@@ -24896,7 +24928,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 28,
+  "keptSteps": 37,
   "asserts": 11,
   "dropped": [
    {
@@ -25100,12 +25132,63 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 34
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 35,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 36
+   },
+   {
+    "act": "saves_done",
+    "_i": 37,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 38
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 39,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 40
+   },
+   {
+    "act": "saves_done",
+    "_i": 41,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 42
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 43,
+    "op": "read",
+    "read": "primary_text",
+    "equals": "Complete Shooting"
    }
   ],
   "cut": {
-   "index": 35,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   "index": 44,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -30781,7 +30864,7 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 26,
+  "keptSteps": 34,
   "asserts": 7,
   "dropped": [
    {
@@ -30793,6 +30876,16 @@
     "index": 28,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 35,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -30957,12 +31050,54 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 27
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 29,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 32
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 33,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 34
+   },
+   {
+    "act": "saves_done",
+    "_i": 36,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 37
    }
   ],
   "cut": {
-   "index": 29,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 39,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -30979,11 +31114,16 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 23,
+  "keptSteps": 31,
   "asserts": 6,
   "dropped": [
    {
     "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -31130,12 +31270,54 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 22
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 26,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 28,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 29
+   },
+   {
+    "act": "saves_done",
+    "_i": 31,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 32
    }
   ],
   "cut": {
-   "index": 24,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 33,
+   "act": "execute_script",
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -31185,11 +31367,16 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 24,
+  "keptSteps": 32,
   "asserts": 7,
   "dropped": [
    {
     "index": 24,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -31344,12 +31531,54 @@
     "act": "wait_seconds",
     "seconds": 1.5,
     "_i": 23
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 25,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 26
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 27,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 28
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 29,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
+   },
+   {
+    "act": "saves_done",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 33
    }
   ],
   "cut": {
-   "index": 25,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 34,
+   "act": "execute_script",
+   "why": "UI script (reaches tree, RegEx), mutates"
   }
  },
  {
@@ -60736,11 +60965,26 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 3,
+  "keptSteps": 19,
+  "asserts": 8,
   "dropped": [
    {
     "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -60781,10 +61025,82 @@
     "act": "wait_seconds",
     "seconds": 1,
     "_i": 5
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 7,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 9,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 11,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 12
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DAKKAJET_A.models.0.alive",
+    "equals": false,
+    "_i": 14
+   },
+   {
+    "act": "saves_done",
+    "_i": 15,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "unit_destroyed",
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"ctx\"][\"attacker_unit_id\"]",
+    "equals": "U_CUSTODIAN_GUARD_F",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._ev_dd_held.has(\"U_DAKKAJET_A\")",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_save_data.size()",
+    "equals": 1,
+    "_i": 21
    }
   ],
   "cut": {
-   "index": 7,
+   "index": 24,
    "act": "click_node",
    "why": "click_node"
   }
@@ -63453,8 +63769,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 23,
-  "asserts": 6,
+  "keptSteps": 46,
+  "asserts": 15,
   "dropped": [
    {
     "index": 11,
@@ -63470,6 +63786,31 @@
     "index": 19,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 36,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 42,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 47,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 55,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -63604,12 +63945,143 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 25
+   },
+   {
+    "act": "fight_dock_fast",
+    "_i": 26,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 27
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 30,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 31
+   },
+   {
+    "act": "saves_keep_rolls",
+    "_i": 32,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 33
+   },
+   {
+    "act": "saves_auto_pick",
+    "_i": 34,
+    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 35
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.count_alive_models(GameState.get_unit(\"U_GRETCHIN_C\"))",
+    "equals": 0,
+    "comment": "the overlay has already written the casualties into GameState",
+    "_i": 37
+   },
+   {
+    "act": "saves_done",
+    "_i": 38,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 39
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 40,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
+    "equals": "enemy_unit_has_attacked",
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 2,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"ctx\"][\"destroyed_unit_ids\"]",
+    "equals": [
+     "U_GRETCHIN_C"
+    ],
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"ctx\"][\"attacker_unit_id\"]",
+    "equals": "U_CUSTODIAN_GUARD_F",
+    "_i": 46
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 49,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_runt_swarm_infested_war_zone/Buttons/Use_faction_ork_runt_swarm_infested_war_zone_U_GRETCHIN_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 50
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "equals": 2,
+    "_i": 51
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C_R2.owner",
+    "equals": 2,
+    "_i": 52
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_GRETCHIN_C_R2.reserve_type",
+    "equals": "strategic_reserves",
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 54
    }
   ],
   "cut": {
-   "index": 26,
+   "index": 56,
    "act": "click_if_visible",
-   "why": "click_if_visible /root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton"
+   "why": "click_if_visible /root/CounterOffensiveDialog/Content/Buttons/DeclineButton"
   }
  },
  {

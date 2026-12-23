@@ -100,6 +100,8 @@ export function windowDialogClick(node: string): string | null {
   // ShootingPanel "All → <target>" quick-assign (ShootingController._on_quick_assign_all_to_target) and the docks' primary buttons.
   if (/^\/root\/Main\/HUD_Right\/VBoxContainer\/ShootingScrollContainer\/ShootingPanel\/DeclarationBox\/QuickAssignContainer\/QuickAssign_[^/]+$/.test(node)) return 'quick_assign';
   if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton') return 'fight_dock_button';
+  // FightResolutionDock DockFastButton (FightResolutionDock._on_fast_pressed): fast-finish the activation's staged pauses.
+  if (node === '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockFastButton') return 'fight_dock_fast';
   if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton') return 'shooting_dock_button';
   // CommandPanel CALL DA WAAAGH! / DA BOSS IS WATCHIN' (CommandController._on_call_waaagh_pressed, Z1): CALL_WAAAGH for the active player.
   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/CallWaaaghButton') return 'call_waaagh';
@@ -126,6 +128,16 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
   if (node.startsWith(`${FIGHT}FightSelectionPanel/UnitList/Fight_`)) return 'select_fighter';
+  // AllocationGroupOverlay's manual (defender-driven) steps (harness.ts savesOverlayStep): ORDER Confirm (Roll Saves),
+  // the Command Re-roll step's Keep Rolls / a failed die chip, the PICK step's Auto-pick. ConfirmRemovalButton stays a
+  // cut (its picks are board clicks on the bases).
+  {
+    const AGO = '/root/Main/AllocationGroupOverlay/';
+    if (node === `${AGO}Center/Panel/Row/DecisionCol/ConfirmButton`) return 'saves_confirm';
+    if (node === `${AGO}Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton`) return 'saves_keep_rolls';
+    if (/^\/root\/Main\/AllocationGroupOverlay\/Center\/Panel\/Row\/DecisionCol\/RerollPanel\/DiceChips\/Die\d+$/.test(node)) return 'saves_reroll_die';
+    if (node === `${AGO}PickPanel/PickVBox/PickButtons/AutoPickButton`) return 'saves_auto_pick';
+  }
   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
   if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
   return null;

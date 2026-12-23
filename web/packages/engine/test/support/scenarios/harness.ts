@@ -89,7 +89,9 @@ import { resolveMeleeAssignmentHits, resolveMeleeAttacks } from '../../../src/at
 import { resolveShoot } from '../../../src/attack/ranged.ts';
 import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
-import { allocationAutoMode } from '../../../src/damage/allocate-saves.ts';
+import { allocationAutoMode, pickCasualties, rerollSave, startAllocation } from '../../../src/damage/allocate-saves.ts';
+import type { AllocationSession } from '../../../src/damage/allocate-saves.ts';
+import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-command.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
@@ -539,14 +541,17 @@ export class ScenarioRun {
    * hides Done: its Confirm / re-roll / pick clicks are not emulated, so that case is unsupported, not a silent no-op.
    */
   private savesDone(optional: boolean): StepOutcome {
+    if (this.savesDoneOwed) {
+      // _on_done_pressed of a manual overlay whose batch the harness sent at _finalize_batch (savesOverlayStep)
+      this.savesDoneOwed = false;
+      return { status: 'pass' };
+    }
     const phase = Number(this.state.meta.phase);
     const ps = (this.state.phase_state ?? {}) as Dict;
     const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
     if (!Array.isArray(pending) || pending.length === 0) return optional ? { status: 'pass' } : { status: 'fail', error: 'AllocationGroupOverlay not shown (no saves pending)' };
     const defender = Number((this.state.units as Dict)?.[String(pending[0].target_unit_id ?? '')]?.owner ?? 0);
-    if (!allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) {
-      throw new UnsupportedScript('AllocationGroupOverlay Done in a manual (defender-driven) overlay: Roll Saves / re-roll / pick steps not emulated');
-    }
+    if (!allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) return this.savesManualDone(optional);
     const payload: Dict = phase === Phase.FIGHT ? { allocations: pending.map(() => ({})) } : {};
     this.ctx.logger.info(`[scenario harness] AllocationGroupOverlay Done (auto mode): ALLOCATE_SAVES player ${defender}, ${pending.length} pending batch(es)`);
     // Test mode: the overlay's _fresh_seed() is absi(RulesEngine.make_rng().rng.randi()) -- a NEW make_rng (one counter
@@ -573,6 +578,139 @@ export class ScenarioRun {
       return this.windowDispatch({ type: 'ALLOCATE_SAVES', player: defender, payload }, 'AllocationGroupOverlay Done');
     } finally {
       seeds.forAction = forAction;
+    }
+  }
+
+  /**
+   * A manual (defender-driven) AllocationGroupOverlay (AllocationGroupOverlay.gd), as its buttons move it:
+   *   ORDER ConfirmButton (_on_confirm_pressed): rolls the save dice and the damage seed (two _fresh_seed()), then the
+   *     Command Re-roll step (a failed die and the re-roll available: shooting only, as the engine's ShootingPhase
+   *     passes it) or the PICK step (a real casualty choice) or the result (Done);
+   *   RerollPanel KeepRollsButton / DiceChips/Die<i> (_on_keep_rolls_pressed / _on_reroll_die_pressed: two more seeds);
+   *   PickPanel AutoPickButton (_on_auto_pick_pressed: the engine's allocation);
+   *   ResultPanel DoneButton (_on_done_pressed): the batch to the phase, the engine's ONE ALLOCATE_SAVES.
+   * The overlay's steps are the engine's own (src/damage/allocate-saves.ts startAllocation / rerollSave / pickCasualties)
+   * on a copy of the board; the seeds are drawn WHEN Godot's overlay draws them (each a new make_rng: one test-mode
+   * counter tick) and replayed into the ALLOCATE_SAVES dispatch at Done, in the same order allocate-saves.ts draws them.
+   * Not emulated: ConfirmRemovalButton (board picks), the ORDER step's reordering, the PRECISION picker, a FIGHT phase
+   * holding more than one pending batch (the engine answers them in one ALLOCATE_SAVES).
+   */
+  private savesOverlay: { phase: number; targetId: string; batches: number; defender: number; step: 'order' | 'reroll' | 'pick' | 'result'; seeds: number[]; board: Dict | null; session: AllocationSession | null; decision: Dict } | null = null;
+
+  /** The overlay the phase's pending saves show now (a new batch: a fresh overlay at its ORDER step); null = none / auto mode. */
+  private savesOverlayNow(): NonNullable<ScenarioRun['savesOverlay']> | null {
+    const phase = Number(this.state.meta.phase);
+    const ps = (this.state.phase_state ?? {}) as Dict;
+    const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
+    if (!Array.isArray(pending) || pending.length === 0) return (this.savesOverlay = null);
+    const targetId = String(pending[0].target_unit_id ?? '');
+    const defender = Number((this.state.units as Dict)?.[targetId]?.owner ?? 0);
+    if (allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) return (this.savesOverlay = null);
+    const o = this.savesOverlay;
+    if (o === null || o.phase !== phase || o.targetId !== targetId || o.batches !== pending.length) this.savesOverlay = { phase, targetId, batches: pending.length, defender, step: 'order', seeds: [], board: null, session: null, decision: {} };
+    return this.savesOverlay;
+  }
+
+  /** The overlay's _fresh_seed() (absi(make_rng().rng.randi())): a new test-mode generator each, recorded for Done. */
+  private overlaySeedRng(o: { seeds: number[] }): { randi(): number } {
+    return {
+      randi: (): number => {
+        const v = this.ctx.seeds.newRng().randi();
+        o.seeds.push(v);
+        return v;
+      },
+    };
+  }
+
+  private savesOverlayStep(act: string, node: string, optional: boolean): StepOutcome {
+    const o = this.savesOverlayNow();
+    const hidden = (what: string): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `AllocationGroupOverlay ${what} not shown (${node})` });
+    if (o === null) return hidden('overlay');
+    if (o.phase === Phase.FIGHT && o.batches > 1) throw new UnsupportedScript(`AllocationGroupOverlay (manual) with ${o.batches} pending melee batches: one overlay per batch, one ALLOCATE_SAVES for all, not emulated`);
+    const env = (): never => ({ ctx: this.ctx, state: o.board }) as never;
+    // _finalize_batch writes the batch's casualties into GameState as soon as the overlay reaches its result (before
+    // Done: the scenarios read them there); the engine applies them in its one ALLOCATE_SAVES, so the harness sends it
+    // then, and the ResultPanel's Done that follows only dismisses the overlay (savesDone: savesDoneOwed).
+    const finalize = (): StepOutcome => {
+      o.step = 'result';
+      return this.savesManualDone(false);
+    };
+    const after = (step: AllocationSession['step']): StepOutcome => {
+      if (step === 'reroll' || step === 'pick') {
+        o.step = step;
+        return { status: 'pass' };
+      }
+      return finalize();
+    };
+    switch (act) {
+      case 'saves_confirm': {
+        if (o.step !== 'order') return hidden('ConfirmButton');
+        // _pending_window_decider: a stratagem window waits first (the click only shows the error line)
+        if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
+        const ps = (this.state.phase_state ?? {}) as Dict;
+        const sd = (o.phase === Phase.SHOOTING ? ps.shooting.pending_save_data : ps.fight.pending_melee_save_data)[0] as Dict;
+        o.board = structuredClone(this.state) as Dict;
+        const commandRerollAvailable = o.phase === Phase.SHOOTING && isCommandRerollAvailable(this.ctx, this.state as never, o.defender, o.targetId).available;
+        const st = startAllocation(env(), structuredClone(sd) as never, o.defender, {}, o.board, this.overlaySeedRng(o) as never, { commandRerollAvailable });
+        if (st.session === null) return { status: 'fail', error: `AllocationGroupOverlay Confirm: ${st.errors.join('; ')}` };
+        o.session = st.session;
+        this.ctx.logger.info(`[scenario harness] AllocationGroupOverlay Confirm (manual): rolls ${JSON.stringify(st.session.current_rolls)} -> ${st.session.step}`);
+        return after(st.session.step);
+      }
+      case 'saves_keep_rolls':
+      case 'saves_reroll_die': {
+        if (o.step !== 'reroll' || o.session === null) return hidden(act === 'saves_keep_rolls' ? 'KeepRollsButton' : 'die chip');
+        const die = act === 'saves_reroll_die' ? Number(/Die(\d+)$/.exec(node)?.[1] ?? -1) : null;
+        const r = rerollSave(env(), o.session, die, o.board!, this.overlaySeedRng(o) as never, {});
+        if (r.batch === null) {
+          // a passed die's chip is disabled: the click does nothing
+          if (die !== null) return { status: 'pass' };
+          return { status: 'fail', error: `AllocationGroupOverlay Keep Rolls: ${r.errors.join('; ')}` };
+        }
+        if (die !== null) o.decision.command_reroll = { die_index: die };
+        return after(o.session.step);
+      }
+      case 'saves_auto_pick': {
+        if (o.step !== 'pick' || o.session === null) return hidden('AutoPickButton');
+        pickCasualties(env(), o.session, null, o.board!, {});
+        return finalize();
+      }
+    }
+    throw new Error(`savesOverlayStep: ${act}`);
+  }
+
+  /** A manual overlay's batch was sent at its result: its ResultPanel Done (still shown in Godot) only closes it. */
+  private savesDoneOwed = false;
+
+  /** A manual overlay at its result: ALLOCATE_SAVES with the overlay's decisions, its seeds replayed. */
+  private savesManualDone(optional: boolean): StepOutcome {
+    const o = this.savesOverlayNow();
+    if (o === null || o.step !== 'result') return optional ? { status: 'pass' } : { status: 'fail', error: 'AllocationGroupOverlay DoneButton not shown (the overlay is not at its result)' };
+    if (o.phase === Phase.FIGHT && o.batches > 1) throw new UnsupportedScript(`AllocationGroupOverlay (manual) with ${o.batches} pending melee batches not emulated`);
+    const payload: Dict = o.phase === Phase.FIGHT ? { allocations: [{ ...o.decision }] } : { ...o.decision };
+    this.ctx.logger.info(`[scenario harness] AllocationGroupOverlay Done (manual): ALLOCATE_SAVES player ${o.defender} ${JSON.stringify(payload)}, ${o.seeds.length} overlay seed(s) replayed`);
+    const seeds = [...o.seeds];
+    this.savesOverlay = null;
+    this.savesDoneOwed = true;
+    const src = this.ctx.seeds;
+    const forAction = src.forAction;
+    src.forAction = (action) => {
+      src.forAction = forAction;
+      return new Proxy({ randi: (): number => {
+        const v = seeds.shift();
+        if (v === undefined) throw new UnsupportedScript('AllocationGroupOverlay Done (manual): the engine drew more seeds than the overlay did');
+        return v;
+      } }, {
+        get: (t, k) => {
+          if (k in t) return (t as Dict)[k as string];
+          throw new UnsupportedScript(`AllocationGroupOverlay Done: the action RNG's ${String(k)} (only the overlay's _fresh_seed randi() is emulated)`);
+        },
+      }) as unknown as ReturnType<typeof forAction>;
+    };
+    try {
+      return this.windowDispatch({ type: 'ALLOCATE_SAVES', player: o.defender, payload }, 'AllocationGroupOverlay Done');
+    } finally {
+      src.forAction = forAction;
     }
   }
 
@@ -1458,6 +1596,8 @@ export class ScenarioRun {
     }
     this.dockTrack(events);
     this.fightDockTrack(events);
+    // a fast-finishing FightResolutionDock answers each later staged pause of the activation (fightDockFast)
+    if (this.fightFast && depth <= 16) this.fightFastContinue(depth);
     this.moveTrack(events);
     if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
     const player = Number(this.state.meta.active_player);
@@ -1608,6 +1748,34 @@ export class ScenarioRun {
     else if (st === 'staged_wounds') this.controllerDispatch({ type: 'CONTINUE_TO_SAVES' }, 0, false);
     else if (st === 'complete') this.fightDock.state = 'idle'; // Done: deactivate()
     // rolling / awaiting_saves: the primary button is disabled; idle: nothing
+  }
+
+  /**
+   * FightResolutionDock._on_fast_pressed (FightResolutionDock.gd:258-270): at a staged hit / wound pause, the dock answers
+   * this pause and every later one of the activation at once (_fast_finishing: _pause_should_stop is false, so
+   * _on_stage_paused call_deferred _auto_continue_stage), until the activation completes (_handle_complete) or the dock
+   * deactivates. The engine pauses as in manual play; only the dock's answers come sooner.
+   */
+  private fightFast = false;
+
+  private fightDockFast(): void {
+    if (this.pausePolicy !== 'every_step') throw new UnsupportedScript(`FightResolutionDock with pause policy ${this.pausePolicy} (auto-continue not modelled)`);
+    this.fightFast = true;
+    this.ctx.logger.info(`[scenario harness] FightResolutionDock Fast Roll at ${this.fightDock.state}`);
+    this.fightFastContinue(0);
+  }
+
+  /** The fast-finishing dock's answer to the pause it is at (none once the activation left its staged pauses). */
+  private fightFastContinue(depth: number): void {
+    for (let i = 0; i < 8 && this.fightFast; i++) {
+      const st = this.fightDock.state;
+      if (st === 'complete' || st === 'idle') {
+        this.fightFast = false;
+        return;
+      }
+      if (st !== 'staged_hits' && st !== 'staged_wounds') return; // rolling / awaiting_saves: the next pause continues it
+      this.controllerDispatch({ type: st === 'staged_hits' ? 'CONTINUE_TO_WOUNDS' : 'CONTINUE_TO_SAVES' }, depth, false);
+    }
   }
 
   private fightDockStep(s: ScenarioStep): StepOutcome {
@@ -2360,6 +2528,11 @@ export class ScenarioRun {
           return this.declineDialog(s);
         case 'saves_done':
           return this.savesDone(!!s.optional);
+        case 'saves_confirm':
+        case 'saves_keep_rolls':
+        case 'saves_reroll_die':
+        case 'saves_auto_pick':
+          return this.savesOverlayStep(String(s.act), String(s.node ?? ''), !!s.optional);
         case 'window_header':
           return this.windowHeaderRead(s);
         case 'end_pile_in':
@@ -2410,6 +2583,12 @@ export class ScenarioRun {
           // DockPrimaryButton: the dock's primary press (a disabled / hidden button does nothing).
           if (Number(this.state.meta.phase) !== Phase.FIGHT) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
           return this.fightDockStep({ ...s, op: 'press' });
+        case 'fight_dock_fast':
+          // DockFastButton: visible only at a staged hit / wound pause (ResolutionDockBase._on_stage_paused); hidden (a
+          // click_if_visible no-op) otherwise.
+          if (Number(this.state.meta.phase) !== Phase.FIGHT || (this.fightDock.state !== 'staged_hits' && this.fightDock.state !== 'staged_wounds')) return s.optional ? { status: 'pass' } : { status: 'fail', error: `node ${String(s.node)} not visible` };
+          this.fightDockFast();
+          return { status: 'pass' };
         case 'shooting_dock_button':
           if (Number(this.state.meta.phase) !== Phase.SHOOTING) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
           if (this.dock.state === 'idle' && s.optional) return { status: 'pass' };
