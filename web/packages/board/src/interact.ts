@@ -39,6 +39,8 @@ import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { weaponRows } from '@w40k/engine/preview/shooting';
 import type { WeaponRow } from '@w40k/engine/preview/shooting';
+import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -544,6 +546,8 @@ export class BoardUI {
 
   /** The plan awaiting the player's confirmation (the "Shoot All Remaining" dialog), or null. */
   #shootAllPlan: F.AutoShootEntry[] | null = null;
+  /** The open melee AttackAssignmentDialog (one per activation: the fighter at the state it opened on). */
+  #aad: { key: string; model: AttackAssignmentModel; player: number; breakdown: boolean } | null = null;
   /** SHOOT actions still to dispatch (_auto_shoot_queue). */
   #shootQueue: Dict[] = [];
   #pumping = false;
@@ -1554,6 +1558,16 @@ export class BoardUI {
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
+    else if (ui !== undefined && ui.startsWith('aad-') && this.#aad) {
+      if (ui === 'aad-breakdown') {
+        this.#aad.breakdown = !this.#aad.breakdown;
+        this.render();
+        return;
+      }
+      const r = attackDialogClick(this.#aad.model, ui, t as never, this.#aad.player);
+      if (r) this.run(r.action);
+      else this.render();
+    }
     else if (ui === 'attack' && this.activeFight()) this.run({ type: 'ASSIGN_ATTACKS', unit_id: this.activeFight()!.fighter, target_id: this.activeFight()!.target, weapon_id: String(t.dataset.weapon) });
     else if (ui === 'use-window' || ui === 'decline-window') {
       const w = F.pendingWindow(st);
@@ -1958,6 +1972,37 @@ export class BoardUI {
     return out.join('');
   }
 
+  /**
+   * The melee attack assignment dialog while the active fighter's attacks are being assigned: the fighter
+   * offers ASSIGN_ATTACKS_UI (activeFight) and may still back out (CANCEL_FIGHTER_SELECTION validates: nothing
+   * assigned or resolving yet). One model per activation (Godot builds the dialog once, on the phase's
+   * attack_assignment_required); a new fighter or a changed state opens a fresh one.
+   */
+  #attackDialog(): { model: AttackAssignmentModel; player: number; breakdown: boolean } | null {
+    const fight = this.activeFight();
+    if (!fight) {
+      this.#aad = null;
+      return null;
+    }
+    const st = this.state;
+    const player = Number(st.units?.[fight.fighter]?.owner ?? st.meta?.active_player ?? 0);
+    if (!this.session.validate({ type: 'CANCEL_FIGHTER_SELECTION', unit_id: fight.fighter, player }).valid) {
+      this.#aad = null;
+      return null;
+    }
+    const key = `${fight.fighter}@${this.session.hash}`;
+    if (this.#aad?.key !== key) {
+      try {
+        const targets = fightEligibleMeleeTargets(this.session.ctx, st as never, fight.fighter);
+        this.#aad = { key, model: new AttackAssignmentModel(this.session.ctx, st, fight.fighter, targets), player, breakdown: this.#aad?.breakdown ?? false };
+      } catch (err) {
+        console.warn('[board] attack assignment dialog failed', err);
+        this.#aad = null;
+      }
+    }
+    return this.#aad;
+  }
+
   /** The staged pause now (flows.shootingStagePause), null when none or when the engine query fails. */
   #stagePause(): F.ShootingStagePause | null {
     try {
@@ -2153,6 +2198,9 @@ export class BoardUI {
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
     if (manual) out.push(manual);
     if (stagePause && prompts) out.push(this.#shootStageHtml(stagePause));
+    // FIGHT: the melee attack assignment dialog (Godot AttackAssignmentDialog, FightController._on_attack_assignment_required)
+    const aad = w ? null : this.#attackDialog();
+    if (aad) out.push(attackDialogHtml(aad.model, { mine: !s.seat || s.seat === aad.player, breakdownOpen: aad.breakdown }));
 
     // selected unit
     if (this.selected && st.units?.[this.selected]) {
@@ -2178,7 +2226,7 @@ export class BoardUI {
       }
       // FIGHT: attack target + weapon
       const fight = this.activeFight();
-      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected) {
+      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected && !aad) {
         out.push(`<div id="fight-targets"><b>Attack</b>: ${fight.targets.map((t) => `<button data-ui="fight-target" data-target="${esc(t)}" class="${fight.target === t ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ')}`);
         if (fight.target) {
           const ws = F.meleeWeaponIds(s.ctx, st, this.selected).filter((x) => s.validate({ type: 'ASSIGN_ATTACKS', unit_id: this.selected, target_id: fight.target, weapon_id: x.id }).valid);

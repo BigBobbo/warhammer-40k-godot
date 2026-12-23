@@ -30,6 +30,7 @@ const url = server.resolvedUrls.local[0];
 
 interface Loc {
   first(): Loc;
+  nth(i: number): Loc;
   last(): Loc;
   isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
@@ -91,7 +92,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -99,6 +100,11 @@ try {
   if (!ONLY || ONLY === 'staged') {
     if (which !== 'phone') { process.stdout.write('--- staged shooting desktop\n'); await staged(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- staged shooting phone (390x844)\n'); await staged(phone, '-phone', true); }
+  }
+  // --only=melee: the melee AttackAssignmentDialog alone
+  if (!ONLY || ONLY === 'melee') {
+    if (which !== 'phone') { process.stdout.write('--- melee dialog desktop\n'); await melee(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- melee dialog phone (390x844)\n'); await melee(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -109,6 +115,127 @@ try {
   await browser.close();
   await server.close();
 }
+/**
+ * The melee AttackAssignmentDialog (Godot dialogs/AttackAssignmentDialog.gd; board src/attack-dialog.ts), real clicks:
+ * Godot fixture tests/saves/ork11e_o34_hunt (Fight entered, both pile-ins ended), Player 1 picks the Beast Snagga Boyz
+ * (two loadout sections, two engaged targets). The dialog opens on the Best Weapons plan; TargetList + All to Target
+ * re-point every section; Split… / the count buttons divide a section; ▲▼ reorder the resolution; the damage breakdown
+ * unfolds; ◀ Back sends CANCEL_FIGHTER_SELECTION and the unit can be picked again; Fight! sends ONE
+ * BATCH_FIGHT_ACTIONS (ASSIGN_ATTACKS per assignment, CONFIRM_AND_RESOLVE_ATTACKS, ROLL_DICE) and the attack resolves.
+ * The windowed scenarios click /root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton then ConfirmButton:
+ * here #AttackAssignmentDialog #AllToTargetButton / #ConfirmButton.
+ */
+async function melee(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  page.on('console', (m) => {
+    if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
+  });
+  const has = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+  const click = async (sel: string): Promise<void> => page.locator(sel).first().click();
+  const screenOf = (unit: string): Promise<{ x: number; y: number }> =>
+    page.evaluate((u: string) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
+      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, unit);
+  const clickUnit = async (unit: string): Promise<void> => {
+    const p = await screenOf(unit);
+    if (PHONE) await page.touchscreen.tap(p.x, p.y);
+    else {
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+      await page.mouse.up();
+    }
+  };
+  const last = (): Promise<any> => page.evaluate(() => { const h = (window as any).__board.session.history; return h.length ? h[h.length - 1].action : null; });
+  const rows = (): Promise<string[]> => page.locator('#AttackAssignmentDialog .aad-order-label').allTextContents();
+  const FU = 'U_BEAST_SNAGGA_BOYZ_A';
+  const pick = async (): Promise<void> => {
+    await clickUnit(FU);
+    await click(`#panel button[data-action-type="SELECT_FIGHTER"][data-unit="${FU}"]`);
+    // the fight-selection windows / Epic Challenge on the way: declined from the panel
+    for (let i = 0; i < 4 && !(await has('#AttackAssignmentDialog')); i++) {
+      const d = page.locator('#panel button[data-ui="decline-window"], #panel button[data-action-type="DECLINE_EPIC_CHALLENGE"], #panel button[data-action-type="DECLINE_COUNTER_OFFENSIVE"]').first();
+      if ((await d.count()) === 0) break;
+      await d.click();
+    }
+  };
+  await page.goto(`${url}?save=ork11e_o34_hunt&phase=10&seed=1`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  for (let i = 0; i < 4 && (await has('#panel button[data-action-type="END_PILE_IN"]')); i++) await click('#panel button[data-action-type="END_PILE_IN"]');
+  await pick();
+  check(await has('#AttackAssignmentDialog'), 'melee: picking the fighter opens the attack assignment dialog');
+  const title = (await page.locator('#AttackAssignmentDialog #aad-title').textContent()) ?? '';
+  const groups = await page.locator('#AttackAssignmentDialog .aad-group').count();
+  const targets = await page.locator('#AttackAssignmentDialog #TargetList button[data-ui="aad-target"]').count();
+  check(title.startsWith('Assign Attacks: ') && groups === 2 && targets === 2, `melee: "${title}", ${groups} sections, ${targets} targets`);
+  check(/models in engagement range/i.test((await page.locator('#AttackAssignmentDialog #EligibleCountLabel').textContent()) ?? ''), 'melee: EligibleCountLabel');
+  const open = await rows();
+  check(open.length >= 1 && open.every((r) => /^\d+\. .+ → .+ \(\d+ models?\)  E\[D\]≈\d+\.\d/.test(r)), `melee: opens on the Best Weapons plan (${open.join(' | ')})`);
+  await page.screenshot({ path: join(out, `board-melee-dialog-open${SFX}.png`), fullPage: true });
+  // TargetList: the second target, then All to Target
+  const t2 = (await page.locator('#AttackAssignmentDialog #TargetList button[data-ui="aad-target"]').nth(1).textContent())?.replace(' (in engagement range)', '') ?? '';
+  await page.locator('#AttackAssignmentDialog #TargetList button[data-ui="aad-target"]').nth(1).click();
+  check((await page.locator('#AttackAssignmentDialog #TargetList button.on').textContent())?.startsWith(t2) === true, `melee: TargetList selects ${t2}`);
+  await click('#AttackAssignmentDialog #AllToTargetButton');
+  const allRows = await rows();
+  const toast = (await has('#aad-toast')) ? ((await page.locator('#aad-toast').textContent()) ?? '') : '';
+  check(allRows.length > 0 && allRows.every((r) => r.includes(`→ ${t2} (`) || toast.includes('not in Engagement Range')), `melee: All to Target → ${t2} (${allRows.join(' | ')}${toast ? ` · ${toast}` : ''})`);
+  await page.screenshot({ path: join(out, `board-melee-dialog-all-to-target${SFX}.png`), fullPage: true });
+  // Split… a section that carries two weapons, then move a model with +
+  const splitBtn = page.locator('#AttackAssignmentDialog button[data-ui="aad-split"]');
+  if ((await splitBtn.count()) > 0) {
+    const gi = await splitBtn.first().getAttribute('data-group');
+    await splitBtn.first().click();
+    check((await page.locator(`#AttackAssignmentDialog #Group${gi}[data-split="true"]`).count()) === 1 && (await page.locator(`#Group${gi}-SplitBox .aad-split-row`).count()) >= 2, 'melee: Split… shows one row per weapon');
+    const counts0 = await page.locator(`#Group${gi}-SplitBox .aad-count`).allTextContents();
+    await page.locator(`#Group${gi}-SplitBox button[data-ui="aad-count"][data-delta="1"]:not([disabled])`).last().click();
+    const counts1 = await page.locator(`#Group${gi}-SplitBox .aad-count`).allTextContents();
+    const sum = (a: string[]): number => a.reduce((n, x) => n + Number(x), 0);
+    check(counts1.join(',') !== counts0.join(',') && sum(counts1) === sum(counts0), `melee: + moves a model between the rows (${counts0.join('/')} → ${counts1.join('/')}, the section size kept)`);
+    await page.screenshot({ path: join(out, `board-melee-dialog-split${SFX}.png`), fullPage: true });
+  } else check(false, 'melee: a section with Split…');
+  // ▼ on the first row: the resolution order changes
+  const before = await rows();
+  if (before.length >= 2) {
+    await click('#AttackAssignmentDialog #OrderRow0-MoveDown');
+    const after = await rows();
+    const core = (r: string): string => r.replace(/^\d+\. /, '').replace(/  E\[D\].*$/, '');
+    check(core(after[0]) === core(before[1]) && core(after[1]) === core(before[0]), `melee: ▼ swaps the first two in the resolution order (${core(before[0])} | ${core(before[1])} → ${core(after[0])} | ${core(after[1])})`);
+  }
+  // the damage breakdown
+  await click('#AttackAssignmentDialog #BreakdownToggleButton');
+  check(await has('#AttackAssignmentDialog #BreakdownDisplay table.aad-bd'), 'melee: the damage breakdown table unfolds');
+  await page.screenshot({ path: join(out, `board-melee-dialog-breakdown${SFX}.png`), fullPage: true });
+  // ◀ Back: CANCEL_FIGHTER_SELECTION, the dialog goes; pick again
+  await click('#AttackAssignmentDialog #BackToSelectionButton');
+  const back = await last();
+  check(back?.type === 'CANCEL_FIGHTER_SELECTION' && back?.unit_id === FU && !(await has('#AttackAssignmentDialog')), `melee: ◀ Back sends CANCEL_FIGHTER_SELECTION (${JSON.stringify(back)})`);
+  await pick();
+  check(await has('#AttackAssignmentDialog'), 'melee: the unit can be picked again: the dialog reopens');
+  // the scenarios' click path: All to Target, then Fight!
+  await click('#AttackAssignmentDialog #AllToTargetButton');
+  await click('#AttackAssignmentDialog #ConfirmButton');
+  const fight = await last();
+  const subs = (fight?.sub_actions ?? []).map((a: any) => a.type);
+  check(fight?.type === 'BATCH_FIGHT_ACTIONS' && subs[0] === 'ASSIGN_ATTACKS' && subs.slice(-2).join(',') === 'CONFIRM_AND_RESOLVE_ATTACKS,ROLL_DICE' && fight.sub_actions.filter((a: any) => a.type === 'ASSIGN_ATTACKS').every((a: any) => a.unit_id && a.target_id && a.weapon_id && Array.isArray(a.attacking_models)), `melee: Fight! sends one BATCH_FIGHT_ACTIONS (${subs.join(' > ')})`);
+  check(!(await has('#AttackAssignmentDialog')), 'melee: the dialog closes on Fight!');
+  // the attack resolves (staged for a human attacker: continue from the panel)
+  for (let i = 0; i < 8; i++) {
+    const b = page.locator('#panel button[data-ui="decline-window"], #panel button[data-action-type="CONTINUE_TO_WOUNDS"], #panel button[data-action-type="CONTINUE_TO_SAVES"], #panel button[data-action-type="ALLOCATE_SAVES"]').first();
+    if ((await b.count()) === 0) break;
+    await b.click();
+  }
+  if (!(await has('#dice tr[data-context*="hit"]'))) process.stdout.write(`DEBUG melee after fight: ${JSON.stringify(await page.evaluate(() => ({ btns: [...document.querySelectorAll('#panel button[data-action-type]')].map((b) => b.getAttribute('data-action-type')), dice: [...document.querySelectorAll('#dice tr')].map((r) => r.getAttribute('data-context')), staged: (window as any).__board.session.state.phase_state?.fight?.staged_fight_state, hist: (window as any).__board.session.history.slice(-3).map((h: any) => h.action.type), last: (window as any).__board.ui.lastResult && Object.keys((window as any).__board.ui.lastResult) })))}\n`);
+  check(await has('#dice tr[data-context*="hit"]'), 'melee: the hit dice of the fight are shown');
+  await page.screenshot({ path: join(out, `board-melee-dialog-fought${SFX}.png`), fullPage: true });
+  await ctx.close();
+}
+
 /**
  * The staged shooting resolution (U2; Godot ShootingResolutionDock): a LOCAL game (human seats, not networked)
  * resolves a one-weapon shot in sequential_staged mode and pauses after the hits and after the wounds. Real
@@ -1470,10 +1597,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await press('SELECT_FIGHTER', fighter);
     const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
     check(ft.length > 0, `attack targets highlighted (${ft.join(', ')})`);
-    await clickUnit(ft[0]);
-    check(await has('#weapons button[data-ui="attack"]'), 'melee weapons the engine accepts');
-    await page.locator('#weapons button[data-ui="attack"]').first().click();
-    await press('CONFIRM_AND_RESOLVE_ATTACKS');
+    // the melee AttackAssignmentDialog (Y4): All to Target, then Fight! (one BATCH_FIGHT_ACTIONS)
+    check(await has('#AttackAssignmentDialog #AllToTargetButton'), 'attack assignment dialog open');
+    await page.locator('#AttackAssignmentDialog #AllToTargetButton').click();
+    await page.locator('#AttackAssignmentDialog #ConfirmButton').click();
     for (let i = 0; i < 6; i++) {
       const t = await page.evaluate(() => { const b = document.querySelector('#panel button[data-action-type="ROLL_DICE"], #panel button[data-action-type="CONTINUE_TO_WOUNDS"], #panel button[data-action-type="CONTINUE_TO_SAVES"], #panel button[data-action-type="ALLOCATE_SAVES"]'); return b ? b.getAttribute('data-action-type') : null; });
       if (!t) break;
@@ -1495,6 +1622,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       if (c) return { kind: 'consolidate', unit: String(c.unit_id) };
       const btn = (t: string) => document.querySelector(`#panel button[data-action-type="${t}"]`);
       for (const t of ['DECLINE_EPIC_CHALLENGE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
+      if (document.querySelector('#AttackAssignmentDialog #ConfirmButton:not([disabled])')) return { kind: 'dialog' };
       if (document.querySelector('#weapons button[data-ui="attack"]')) return { kind: 'weapon' };
       const fa = ui.activeFight(); if (fa && fa.targets.length && !fa.target) return { kind: 'target', unit: fa.targets[0] };
       const sel = acts.find((x: any) => x.type === 'SELECT_FIGHTER');
@@ -1507,6 +1635,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     });
     if (step.kind === 'consolidate') consolidator = String(step.unit);
     else if (step.kind === 'press') await press(String(step.type));
+    else if (step.kind === 'dialog') {
+      await page.locator('#AttackAssignmentDialog #AllToTargetButton').click();
+      await page.locator('#AttackAssignmentDialog #ConfirmButton').click();
+    }
     else if (step.kind === 'weapon') await page.locator('#weapons button[data-ui="attack"]').first().click();
     else if (step.kind === 'target') await clickUnit(String(step.unit));
     else if (step.kind === 'select' || step.kind === 'pile') { await clickUnit(String(step.unit)); await press(step.kind === 'select' ? 'SELECT_FIGHTER' : 'PILE_IN', String(step.unit)); }
@@ -1701,16 +1833,15 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await press('SELECT_FIGHTER', fighter);
       await settle(n + 1);
       const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
-      check(ft.length > 0 && (await page.locator('#fight-targets button[data-ui="fight-target"]').count()) === ft.length, `networked: attack targets from the state (${ft.join(', ')})`);
+      check(ft.length > 0 && (await page.locator('#AttackAssignmentDialog #TargetList button[data-ui="aad-target"]').count()) === ft.length, `networked: the attack dialog lists the targets from the state (${ft.join(', ')})`);
       if (ft.length) {
-        await clickUnit(ft[0]);
-        check(await has('#weapons button[data-ui="attack"]'), 'networked: melee weapons offered');
         await page.screenshot({ path: join(out, `board-net-seat1-fight-targets${SFX}.png`), fullPage: true });
         const m = await seq();
-        await page.locator('#weapons button[data-ui="attack"]').first().click();
+        await page.locator('#AttackAssignmentDialog #AllToTargetButton').click();
+        await page.locator('#AttackAssignmentDialog #ConfirmButton').click();
         await settle(m + 1);
         const last = await page.evaluate(() => { const h = (window as any).__room.room.history; return h.length ? h[h.length - 1].action : null; });
-        check(last?.type === 'ASSIGN_ATTACKS' && last?.unit_id === fighter && last?.target_id === ft[0], `the room applied seat 1's ASSIGN_ATTACKS (${JSON.stringify(last)})`);
+        check(last?.type === 'BATCH_FIGHT_ACTIONS' && last?.sub_actions?.[0]?.type === 'ASSIGN_ATTACKS' && last?.sub_actions?.[0]?.unit_id === fighter && last?.sub_actions?.[0]?.target_id === ft[0], `the room applied seat 1's BATCH_FIGHT_ACTIONS (${JSON.stringify(last)?.slice(0, 300)})`);
       }
     }
   }
