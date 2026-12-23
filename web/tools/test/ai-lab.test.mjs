@@ -11,6 +11,9 @@
 //      full-game equivalence as the remaining phases land).
 //   2. SCHEMA: the result has every AIBenchmarkRunner._collect_result key; the record
 //      passes AIGameRecord.validate; decision batches have AIPlayer's shape.
+//   1b. KICK-OFF: from the *_predeploy SAVE with the bundle's own --bench-11e /
+//      --bench-dispositions / --bench-layout (one game per save fixture), the same game as
+//      from the bundle's recorded kick-off (actions, state hashes, result, decision records).
 //   3. CONSUMERS: run_ai_benchmark.sh's own Python aggregation and the Node port write
 //      the same report JSON / MD from the same result files; tools/ai_lab/build_index.py
 //      indexes a Node-made season.
@@ -104,6 +107,51 @@ test('equivalence: from every recorded Godot benchmark kick-off, the Node runner
   assert.ok(totalMatched > 0);
 });
 
+test('equivalence: the 11e kick-off on a save fixture (Godot\'s own --bench-11e / --bench-dispositions / --bench-layout) = the recorded kick-off', () => {
+  // Every replay bundle was played by AIBenchmarkRunner from a *_predeploy save with these flags;
+  // its kick-off (_apply_bench_layout, initialize_for_game, initialize_dispositions_11e, the
+  // faction stratagem reload) now runs in the Node runner. One bundle per save fixture: the game
+  // played from the SAVE must be the game played from the bundle's recorded kick-off (Godot's
+  // state), action for action with the same state hash after each, the same result and record;
+  // and, as far as that game matches Godot's recording (the test above), Godot's hashes.
+  const seen = new Set();
+  let games = 0;
+  let godotActions = 0;
+  for (const path of BUNDLES) {
+    const bundle = readBundle(path);
+    const bargs = (bundle.bench_args ?? []).map(String);
+    const b = parseBenchArgs(bargs);
+    if (!b.bench11e || b.layout === '' || seen.has(b.fixture)) continue;
+    seen.add(b.fixture);
+    const trace = (argv) => {
+      const t = [];
+      const tap = (st, action) => t.push(`${action.type}|${stateHash(st)}`);
+      const game = playBenchGame(parseBenchArgs([...argv, '--bench-out=test_results/bench/k.json']), { observer: { actionTaken: tap, unroutedActionTaken: tap } });
+      return { t, game };
+    };
+    const flags = bargs.filter((a) => !a.startsWith('--bench-out=') && !a.startsWith('--bench-max-seconds='));
+    const fromSave = trace(flags);
+    const fromBundle = trace([`--bench-fixture=bundle:${path}`]);
+    const label = `${path.split('/').pop()} (from ${b.fixture})`;
+    assert.equal(fromSave.game.result.rules, '11e', label);
+    const k = fromSave.t.findIndex((x, n) => x !== fromBundle.t[n]);
+    assert.equal(k, -1, `${label}: first difference at action #${k}: save ${fromSave.t[k]} vs recorded kick-off ${fromBundle.t[k]}`);
+    assert.equal(fromSave.t.length, fromBundle.t.length, `${label}: actions`);
+    const strip = (r) => ({ ...r, wall_seconds: 0, fixture: '' });
+    assert.deepEqual(strip(fromSave.game.result), strip(fromBundle.game.result), `${label}: result`);
+    assert.deepEqual(fromSave.game.record.decisions, fromBundle.game.record.decisions, `${label}: decision records`);
+    // Godot's own hashes, up to where the recorded kick-off's game leaves Godot's recording.
+    const recorded = (bundle.actions ?? []).map((a) => `${a.action?.type}|${Number(a.state_hash_after)}`);
+    let n = 0;
+    while (n < recorded.length && n < fromSave.t.length && fromSave.t[n] === recorded[n]) n += 1;
+    assert.ok(n >= 100, `${label}: ${n} actions equal to Godot's recording`);
+    godotActions += n;
+    games += 1;
+  }
+  assert.ok(games >= 10, `save fixtures covered: ${games}`);
+  assert.ok(godotActions > 0);
+});
+
 test('schema: the result has every _collect_result key, the record passes AIGameRecord.validate, decision batches have AIPlayer\'s shape', () => {
   const path = BUNDLES[0];
   const ud = tmp();
@@ -147,8 +195,14 @@ test('set-up errors are fatal and named (AIBenchmarkRunner._finish_with_error)',
   assert.deepEqual([g.result.status, g.exitCode], ['error', 2]);
   assert.match(g.result.note, /fixture load failed: no_such_fixture/);
   assert.deepEqual(Object.keys(g.result), ['status', 'note', 'fixture', 'seed'], 'the minimal error dict');
-  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-11e');
-  assert.match(g.result.note, /unported kick-off .*--bench-11e/);
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-11e', '--bench-layout=take_and_hold_mirror_1');
+  assert.match(g.result.note, /--bench-layout needs a predeploy fixture; U_\S+ has placed models/, '_apply_bench_layout on placed models');
+  g = play('--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1', '--bench-layout=no_such_layout');
+  assert.match(g.result.note, /--bench-layout: unknown 11e layout 'no_such_layout'/);
+  g = play('--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1', '--bench-layout=take_and_hold_mirror_1', '--bench-deployment=no_such_deployment');
+  assert.match(g.result.note, /--bench-deployment: unknown deployment type 'no_such_deployment'/);
+  g = play('--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1', '--bench-dispositions=take_and_hold');
+  assert.match(g.result.note, /bad --bench-dispositions: take_and_hold/);
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-p1-profile=missing/profile.json');
   assert.match(g.result.note, /profile for P1 could not be resolved/);
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy');
@@ -172,6 +226,39 @@ test('a save fixture plays from its loaded state (both seats AI, profiles inline
   assert.equal(g.record.provenance.p1_profile.inline.parameters.WEIGHT_CONTESTED_OBJ, 9.0, 'the profile inline in the provenance');
   assert.equal(g.record.provenance.fixture, 'mirror_custodes_2000_predeploy');
   assert.ok(g.record.provenance.fixture_path.endsWith('mirror_custodes_2000_predeploy.w40ksave'));
+});
+
+test('plan-game.ts (the LLM commander on Node): a SNAPSHOT per commanded round, the PLAN reaches the AI, VERIFY counts it', () => {
+  const ud = tmp();
+  const plan = { name: 't', earmarks: [{ unit: 'U_CUSTODIAN_GUARD_A', verb: 'HOLD_OBJECTIVE', target: 'obj_center' }, { unit: 'U_ALLARUS_CUSTODIANS_A', verb: 'PUSH_CENTER' }] };
+  const r = spawnSync('node', [join(REPO, 'web', 'tools', 'ai-lab', 'plan-game.ts'), '--command-seat=1', '--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=5001',
+    '--bench-11e', '--bench-layout=take_and_hold_mirror_1', '--bench-dispositions=take_and_hold,take_and_hold', '--bench-out=test_results/bench/pg.json'],
+  { input: `PLAN ${JSON.stringify(plan)}\n`.repeat(6), env: { ...process.env, AI_LAB_USERDATA: ud }, encoding: 'utf8', maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.split('\n');
+  const snaps = lines.filter((l) => l.startsWith('SNAPSHOT ')).map((l) => JSON.parse(l.slice(9)));
+  assert.deepEqual(snaps.map((s) => s.round), [1, 2, 3, 4, 5], 'one snapshot per battle round');
+  for (const s of snaps) {
+    assert.deepEqual(Object.keys(s), ['round', 'phase', 'active_player', 'vp', 'cp', 'objectives', 'units'], 'snapshot.gd keys');
+    assert.equal(s.phase, 'COMMAND');
+    assert.equal(s.active_player, 1);
+    assert.ok(s.objectives.length > 0 && s.units.length > 0);
+  }
+  const verify = JSON.parse(lines.find((l) => l.startsWith('VERIFY ')).slice(7));
+  assert.ok(verify.with_earmark > 0 && verify.bias_terms > 0, `the plan's earmarks reach the movement decisions: ${JSON.stringify(verify)}`);
+  assert.deepEqual(verify.rounds_commanded, [1, 2, 3, 4, 5]);
+});
+
+test('loop_match.ts (the AI loops on Node): the GAME: line is the result file\'s', () => {
+  const ud = tmp();
+  const r = spawnSync('node', [join(REPO, 'tools', 'ai_lab', 'loop_match.ts'), '--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=5002',
+    '--bench-11e', '--bench-layout=take_and_hold_mirror_1', `--log=${join(ud, 'm.log')}`], { env: { ...process.env, AI_LAB_USERDATA: ud }, encoding: 'utf8', maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, r.stderr);
+  const game = r.stdout.trim().split('\n').pop();
+  const res = JSON.parse(readFileSync(join(ud, 'test_results', 'bench', 'loop_5002.json'), 'utf8'));
+  const w = res.winner === 1 ? 'P1' : res.winner === 2 ? 'P2' : 'DRAW';
+  assert.match(game, new RegExp(`^GAME: winner=${w} p1_vp=${res.vp.player1.total} p2_vp=${res.vp.player2.total} kills=\\d+ p1_secondaries=\\d+ p2_secondaries=\\d+$`));
+  assert.ok(readFileSync(join(ud, 'm.log'), 'utf8').trimEnd().endsWith(game), 'the log ends with the GAME line');
 });
 
 /** run_ai_benchmark.sh's embedded aggregation (its python3 heredoc), run as written. */

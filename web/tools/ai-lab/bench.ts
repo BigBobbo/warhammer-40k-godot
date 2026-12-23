@@ -34,7 +34,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { performance } from 'node:perf_hooks';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { applyStateChanges, cloneValue, dispatch, enterPipeline, exitPipeline, trackState, Tx } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
@@ -50,6 +50,11 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { validatePlan } from '@w40k/ai/plans/validate';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
+import { DEPLOYMENT_TYPES } from '@w40k/engine/data';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { setupObjectivesChanges } from '@w40k/engine/missions';
+import { initializeDispositions11e } from '@w40k/engine/missions/primary';
+import { initializeForGame, primaryCards, withSmm } from '@w40k/engine/missions/secondary';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot JSON (results, records, bundles)
 type Dict = { [key: string]: any };
@@ -252,6 +257,11 @@ export interface BenchOptions {
   engineLog?: (line: string) => void;
   /** Read-only taps on every dispatch (e.g. actionTaken: Godot's state-hash point), for equivalence checks. */
   observer?: DispatchObserver;
+  /**
+   * Called before every AI step with the live state and the driver (e.g. the LLM commander:
+   * pause at a seat's Command phase, set its plan). Not in AIBenchmarkRunner; default none.
+   */
+  beforeStep?: (state: State, driver: AiDriver) => void;
 }
 
 /**
@@ -354,11 +364,6 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
       state = r.state as State;
       state.meta = state.meta ?? {};
       state.meta.from_save = true;
-      const unported: string[] = [];
-      if (args.bench11e) unported.push('--bench-11e (SecondaryMissionManager.initialize_for_game + the 11e dispositions)');
-      if (args.dispositions !== '') unported.push('--bench-dispositions (MissionManager.initialize_dispositions_11e)');
-      if (args.layout !== '' || args.deployment !== '') unported.push('--bench-layout / --bench-deployment (AIBenchmarkRunner._apply_bench_layout)');
-      if (unported.length > 0) return setupError(`unported kick-off in the Node runner (item 2.10 missions, session Y1): ${unported.join('; ')}. Start from a recorded kick-off with --bench-fixture=bundle:<replay bundle> instead.`);
       if (seed < 0) return setupError('the Node runner needs --bench-seed (Godot plays unseeded games with randomize(); not reproducible)');
       source = { label: ref.name, format: 'w40ksave', version: 1, initialState: state, initialHash: 0, steps: [], hasRecordedDiffs: false, rng: { testModeSeed: seed, counter: 0 } } as unknown as ReplaySource;
     }
@@ -376,6 +381,17 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   if (opts.engineLog !== undefined) {
     const l = opts.engineLog;
     engine.logger = { debug: l, info: l, warn: l, error: (m: string) => l(`ERROR ${m}`) } as never;
+  }
+  // A save start: the faction stratagem lists Godot rebuilds when it loads the save
+  // (StratagemManager.load_all_faction_stratagems; a save's stored list can be stale), then
+  // _kick_off's 11e steps, in Godot's order: _apply_bench_layout, then (--bench-11e)
+  // SecondaryMissionManager.initialize_for_game, then (--bench-dispositions, or the
+  // seed-derived pair under --bench-11e) MissionManager.initialize_dispositions_11e.
+  if (ref.kind === 'save') {
+    applyStateChanges(state, loadAllFactionStratagemsDiffs(engine, state));
+    const err = kickOff11e(engine, state, args, seed);
+    if (typeof err === 'string') return setupError(err);
+    dispositions = err.dispositions;
   }
   const loadout = nodeLoadoutContext();
   const abilityEffects = (engine.data as Dict).abilityTables?.ABILITY_EFFECTS;
@@ -455,6 +471,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
         return finish(collect('completed', `horizon: stopped at the start of round ${st.meta.battle_round}`), 'completed');
       }
       if (steps >= args.maxSteps) return finish(collect('stalled', `no game end after ${steps} AI steps at ${progressSig(st, mem.driver.actionLog.length)}`), 'stalled');
+      opts.beforeStep?.(st, drv);
       const out = drv.step();
       steps += 1;
       if (out === 'game_over') continue;
@@ -467,6 +484,79 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     const err = e as Error;
     return finish(collect('error', `${err.name}: ${err.message} (at ${progressSig(st, mem.driver.actionLog.length)})`), 'error');
   }
+}
+
+/**
+ * AIBenchmarkRunner._kick_off's 11e set-up on a save fixture (AIBenchmarkRunner.gd:345-382, 507-545):
+ * the layout / deployment (_apply_bench_layout), the seed-derived dispositions under --bench-11e
+ * without --bench-dispositions, the 11e secondary reset (initialize_for_game) and the primary
+ * dispositions (initialize_dispositions_11e). Returns an error note, or the dispositions used.
+ */
+export function kickOff11e(engine: EngineContext, state: State, args: BenchArgs, seed: number): string | { dispositions: string } {
+  const data = engine.data as Dict;
+  const s = state as Dict;
+  enterPipeline(state);
+  try {
+    trackState(state);
+    const tx = new Tx(state);
+    if (args.layout !== '' || args.deployment !== '') {
+      for (const [uid, u] of Object.entries<Dict>(s.units ?? {})) {
+        for (const m of (u.models ?? []) as Dict[]) if (m.position != null) return `--bench-layout needs a predeploy fixture; ${uid} has placed models`;
+      }
+      const layouts = data.terrainLayouts;
+      const zonesData = data.deploymentZones;
+      const layout = args.layout !== '' ? args.layout : String(s.board?.terrain_layout ?? '');
+      const lmeta = layouts.getLayoutMetadata(layout) as Dict;
+      if (lmeta === undefined || lmeta === null || Object.keys(lmeta).length === 0) return `--bench-layout: unknown 11e layout '${layout}'`;
+      let dep = args.deployment;
+      if (dep === '') {
+        const recs = (lmeta.recommended_deployments ?? []) as unknown[];
+        dep = recs.length > 0 ? String(recs[0]) : String(s.meta?.deployment_type ?? '');
+      }
+      if (!DEPLOYMENT_TYPES.includes(dep)) return `--bench-deployment: unknown deployment type '${dep}'`;
+      const loaded = layouts.load(layout);
+      // TerrainManager.load_terrain_layout mirrors the pieces into state.board.terrain (issue #385).
+      // Stored as a saved / snapshotted state holds them (Vector2 -> {x, y}, PackedVector2Array ->
+      // [{x, y}], keys sorted), the form a recorded kick-off (bundle:) and a loaded save start from.
+      s.board.terrain_features = sanitizeLikeSnapshot(loaded.terrain_features);
+      s.board.terrain = sanitizeLikeSnapshot(loaded.terrain_features);
+      s.meta.deployment_type = dep;
+      s.board.deployment_zones = zonesData.getZones(dep);
+      s.board.terrain_layout = layout;
+      const { changes } = setupObjectivesChanges(s, engine as never, dep);
+      applyStateChanges(state, changes);
+    }
+    let dispositions = args.dispositions;
+    if (args.bench11e && dispositions === '') {
+      const d = primaryCards(engine as never).DISPOSITIONS;
+      const k = Math.max(seed, 0);
+      dispositions = `${d[k % d.length]},${d[Math.trunc(k / d.length) % d.length]}`;
+    }
+    if (args.bench11e) withSmm(engine, state, tx, (w) => initializeForGame(w));
+    if (dispositions !== '') {
+      const parts = dispositions.split(',');
+      if (parts.length !== 2) return `bad --bench-dispositions: ${dispositions}`;
+      initializeDispositions11e(engine, state, tx, parts[0], parts[1]);
+    }
+    return { dispositions };
+  } finally {
+    exitPipeline(state);
+  }
+}
+
+/** NetworkManager._sanitize_for_json + the snapshot writer's sorted keys: Godot value classes to plain data. */
+function sanitizeLikeSnapshot(v: unknown): any {
+  if (Array.isArray(v)) return v.map(sanitizeLikeSnapshot);
+  if (v !== null && typeof v === 'object') {
+    const o = v as Dict;
+    const name = Object.getPrototypeOf(o)?.constructor?.name ?? '';
+    if (name === 'GodotPackedVector2Array' && Array.isArray(o.data)) return (o.data as Dict[]).map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+    if (name === 'GodotVector2') return { x: Number(o.x), y: Number(o.y) };
+    const out: Dict = {};
+    for (const k of Object.keys(o).sort()) out[k] = sanitizeLikeSnapshot(o[k]);
+    return out;
+  }
+  return v;
 }
 
 /** process.version (outside the minimal Node shim's process type). */
