@@ -129,6 +129,8 @@ const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_adv
   ACROBATIC_ESCAPE: { decline: 'DECLINE_ACROBATIC_ESCAPE', kind: 'acrobatic_escape', title: 'ACROBATIC ESCAPE' },
 };
 /** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
+/** ShootingController's "instead of shooting" buttons (Perform Action, Start Action, Burn Objective). */
+const INSTEAD_OF_SHOOTING = new Set(['PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
 const IN_RESERVES = 7;
 const DEPLOYMENT = 1;
@@ -2963,6 +2965,13 @@ export class BoardUI {
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
       if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : 'consolidate'} (validated live by the engine).</div>`);
+      // SHOOTING: a unit that cannot be selected to shoot (no ranged weapon / no target: no SELECT_SHOOTER) but that the
+      // engine offers an action instead (PERFORM_SECONDARY_ACTION, START_ACTION, BURN_OBJECTIVE) gets the shooter's
+      // "Instead of shooting" buttons too. Godot shows them for the active shooter only, so a unit it cannot select never
+      // gets them (only its AI performs those); the board lets the player do what the engine offers.
+      const selActs = this.#unitActions(this.selected);
+      const insteadOnly = av.phase === F.Phase.SHOOTING && !stagePause && F.activeShooter(st) !== this.selected && !w
+        && !selActs.some((a) => a.type === 'SELECT_SHOOTER') && selActs.some((a) => INSTEAD_OF_SHOOTING.has(String(a.type)));
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
@@ -2970,7 +2979,7 @@ export class BoardUI {
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
-      }
+      } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
       if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
@@ -3062,7 +3071,7 @@ export class BoardUI {
         out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : start}</div>`);
       }
       // the unit's own actions
-      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)));
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
@@ -3095,6 +3104,11 @@ export class BoardUI {
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
     const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor, st).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+    // the sequence pause from the state, when the result that paused is not here (a networked seat, a reload)
+    if (!w && prompts && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+      const offered = new Set([...follow, ...av.actions].map((a) => String(a.type)));
+      for (const a of F.sequencePauseActions(st)) if (!offered.has(String(a.type)) && !decided.has(String(a.type)) && !shootHidden.has(String(a.type)) && s.validate(a).valid) follow.push(a);
+    }
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';

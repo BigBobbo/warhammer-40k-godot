@@ -971,6 +971,29 @@ export function resultFollowUps(result: Dict | undefined, actor: string, state?:
     : [{ type: 'CONTINUE_SEQUENCE', actor_unit_id: actor, description: `Next weapon (${remaining.length} left)` }];
 }
 
+/**
+ * The sequence pause read from the STATE (ShootingController's NextWeaponDialog, raised in Godot by
+ * next_weapon_confirmation_required): a host that has not got the dispatch result that paused (a networked seat, a
+ * reload, the other hot-seat player) still offers "Next weapon" / "Complete shooting". As ui-kit shootingRequests:
+ * sequential resolution, no saves pending; the caller keeps the ones the engine accepts.
+ */
+export function sequencePauseActions(state: Dict): Dict[] {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return [];
+  const L = state.phase_state?.shooting ?? {};
+  const rs = (L.resolution_state ?? {}) as Dict;
+  if (!String(rs.mode ?? '').startsWith('sequential') || rs.stage === 'hits_pending' || rs.stage === 'wounds_pending') return [];
+  if (Array.isArray(L.pending_save_data) && L.pending_save_data.length > 0) return [];
+  const shooter = String(L.active_shooter_id ?? '');
+  if (shooter === '') return [];
+  const player = Number(state.units?.[shooter]?.owner ?? state.meta?.active_player ?? 0);
+  const order = Array.isArray(rs.weapon_order) ? rs.weapon_order : [];
+  const left = Math.max(0, order.length - Number(rs.current_index ?? 0));
+  const out: Dict[] = [];
+  if (left > 0) out.push({ type: 'CONTINUE_SEQUENCE', player, actor_unit_id: shooter, description: `Next weapon (${left} left)` });
+  out.push({ type: 'COMPLETE_SHOOTING_FOR_UNIT', player, actor_unit_id: shooter, description: 'Complete shooting for this unit' });
+  return out;
+}
+
 export interface DiceRow {
   context: string;
   label: string;

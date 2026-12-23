@@ -1062,6 +1062,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `${c.name}: a click uses it${affected !== c.unit ? ` (on ${affected})` : ` on ${c.unit}`} (flags now ${(r.flags.match(c.flag) ?? [''])[0]})`);
   }
 
+  // Y1 (g70 active human): in the fight draft a Shift-drag of an attached CHARACTER's model moves that model (Godot's key
+  // '<CHARACTER>:<n>'). g70 #461: Custodian Guard Delta's consolidation moves only its Blade Champion (U_BLADE_CHAMPION_A:0).
+  if (!PHONE) {
+    const GU = 'U_CUSTODIAN_GUARD_D', BC = 'U_BLADE_CHAMPION_A';
+    await page.goto(`${url}?bundle=g70_ovc_take_and_hold_vs_purge_the_foe_1_4070&live=461&warm=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const rec = await page.evaluate(() => (window as any).__board.recorded(461));
+    const dest = (rec.movements ?? rec.payload?.movements ?? {})[`${BC}:0`] as { x: number; y: number };
+    await clickUnit(GU);
+    check(await has('#fight-draft-start'), `g70 #461: ${GU}'s consolidation offers "Move models one by one"`);
+    await page.locator('#fight-draft-start').click();
+    const from = await page.evaluate((u: string) => ({ ...(window as any).__board.session.state.units[u].models[0].position }), BC);
+    const toScr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y]);
+    const a = await toScr(from.x, from.y);
+    const b = await toScr(dest.x, dest.y);
+    await page.mouse.move(a.x, a.y);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    await page.keyboard.up('Shift');
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    const fd = await page.evaluate(() => ({ ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset }));
+    check(fd.moved === '1' && fd.valid === 'true', `Shift-drag of the attached Blade Champion's model: drafted (${JSON.stringify(fd)})`);
+    await page.screenshot({ path: join(out, `board-draft-attached-character${SFX}.png`), fullPage: true });
+    if (fd.valid === 'true') await page.locator('#fight-draft-confirm').click();
+    const r = await page.evaluate(([, c]: string[]) => { const s = (window as any).__board.session; const h = s.history; const x = h[h.length - 1].action; return { type: x.type, keys: Object.keys(x.movements ?? x.payload?.movements ?? {}), pos: s.state.units[c].models[0].position, hash: s.hash }; }, [GU, BC]);
+    const want = await page.evaluate(() => (window as any).__board.recordedHash(461));
+    check(r.type === 'CONSOLIDATE' && r.keys.join(',') === `${BC}:0` && Math.hypot(r.pos.x - dest.x, r.pos.y - dest.y) < 0.6, `CONSOLIDATE {${r.keys.join(',')}}: the Blade Champion moved to (${Math.round(r.pos.x)}, ${Math.round(r.pos.y)}) (recorded hash ${want === r.hash ? 'matches' : `differs: ${r.hash} vs ${want}`})`);
+  }
+
   // Z4-1 (Custodes web play-test): a readied unit dragged straight away. Godot sends BEGIN_NORMAL_MOVE on selection, so
   // the unit_selected_to_move window (CALISTUS) opens on the press, before any drag; answered, the drag moves the unit.
   {
@@ -2219,8 +2249,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate((u: string) => { const { ui } = (window as any).__board; const m = ui.session.state.units[u].meta; m.weapons = m.weapons.filter((w: any) => String(w.type).toLowerCase() !== 'ranged'); ui.render(); }, PU);
     await clickUnit(PU);
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
-    const btn = page.locator(`#actions button[data-action-type="PERFORM_SECONDARY_ACTION"][data-unit="${PU}"]`);
-    check(!(await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${PU}"]`)) && (await btn.count()) === 1, `no ranged weapon: no Select to shoot, but the unit's own panel offers Perform ("${((await btn.first().textContent().catch(() => '')) ?? '').slice(0, 50)}")`);
+    const btn = page.locator(`#shoot-actions[data-unit="${PU}"] #perform-action[data-action-type="PERFORM_SECONDARY_ACTION"]`);
+    check(!(await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${PU}"]`)) && (await btn.count()) === 1 && ((await btn.textContent()) ?? '').startsWith('Plunder ') && !(await has(`#actions button[data-action-type="PERFORM_SECONDARY_ACTION"]`)),
+      `no ranged weapon: no Select to shoot, but the selected unit gets "Instead of shooting" with Perform ("${((await btn.first().textContent().catch(() => '')) ?? '').slice(0, 50)}"), not a raw unit-action button`);
     await page.screenshot({ path: join(out, `board-perform-no-ranged${SFX}.png`), fullPage: true });
     if ((await btn.count()) === 1) {
       await btn.click();
@@ -2589,9 +2620,20 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await press('CONFIRM_TARGETS');
   await press('RESOLVE_SHOOTING', SHOOTER);
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
+  let seqChecked = false;
   for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
     await press('ALLOCATE_SAVES');
-    if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) await press('CONTINUE_SEQUENCE');
+    if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) {
+      // Y1 (networked seat): the pause's buttons come from the STATE too, not only from the result that paused
+      // (setup, not under test: the result dropped, as a networked seat / a reload has none)
+      if (!seqChecked) {
+        seqChecked = true;
+        await page.evaluate(() => { const { ui } = (window as any).__board; ui.lastResult = null; ui.render(); });
+        check(await has('#phase-actions button[data-action-type="CONTINUE_SEQUENCE"]'), 'sequence pause without its dispatch result: "Next weapon" still offered (from the state)');
+        await page.screenshot({ path: join(out, `board-continue-sequence-state${SFX}.png`), fullPage: true });
+      }
+      await press('CONTINUE_SEQUENCE');
+    }
   }
   if (await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await press('COMPLETE_SHOOTING_FOR_UNIT');
   check((await flag(SHOOTER, 'has_shot')) === true, 'shooter done (flags.has_shot)');
