@@ -763,6 +763,8 @@ function aiScore(env: HookEnv, strat: Dict, player: number, id: string, windowId
 
 export const FIGHT_GROUP: CodexStratagemGroup = {
   ...REG,
+  // Every row Godot implements is ported (dispatcher guard: a Godot-implemented row missing here raises UnportedRuleError).
+  ported: ["hit-em-harder-war-horde", "mow-em-down-war-horde", "unbridled-carnage-green-tide", "armed-to-da-teef-bully-boyz", "orks-is-never-beaten-war-horde", "too-arrogant-to-die-bully-boyz", "crazed-rampage-dread-mob", "keep-it-runnin-blitz-brigade", "instinctive-hunters-da-big-hunt"],
   eligibleTargets,
   validate,
   apply,

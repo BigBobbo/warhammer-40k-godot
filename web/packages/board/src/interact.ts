@@ -25,10 +25,26 @@ import { actionUnit, availableActionsFor, describeAction } from './actions.ts';
 import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
-import { baseShape, esc, renderBoardSvg } from './svg.ts';
+import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
+import { windowRequest } from '@w40k/ui-kit';
+import type { PromptOption } from '@w40k/ui-kit';
+import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
-import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
+import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
+import type { EngineContext } from '@w40k/engine/core';
+import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
+import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
+import type { GroupDragPreview, MovePreview } from './move-preview.ts';
+import { orks } from '@w40k/engine/codex';
+import { weaponRows } from '@w40k/engine/preview/shooting';
+import type { WeaponRow } from '@w40k/engine/preview/shooting';
+
+/** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
+const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
+const WAAAGH_TEXT_10E = 'Once per battle. All Ork units gain: Advance and Charge, +1 Strength and +1 Attack (melee), 5+ invulnerable save.';
+/** CommandController._setup_plant_waaagh_banner_subsection. */
+const BANNER_TEXT = 'Once per battle per unit. Grants Waaagh! effects, 4+ invuln, OC 5.';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -41,6 +57,15 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
+  /**
+   * A tap on a unit while a stratagem window waits answers it (default true): its only option for that unit at
+   * once, else the panel narrows to the unit's cards (Custodes ka'tah stances at fight start, ability cards).
+   */
+  windowTaps?: boolean;
+  /** Board -> host: the window was narrowed to a unit (kit: the ui-kit prompt follows it). */
+  onWindowPick?: (unitId: string) => void;
+  /** Host overlay layers drawn on every render (renderBoardSvg `layers`); change them with setLayers. */
+  layers?: readonly BoardLayer[];
   /** Called after every state change (dispatch / undo). */
   onChange?: () => void;
   /** Board -> host: the selection changed (ui-kit panels follow it). */
@@ -55,9 +80,14 @@ export interface BoardUIOptions {
    * (@w40k/ui-kit's prompt panel: windowRequest / requestFromEvent / requestFromResult).
    */
   prompts?: boolean;
+  /**
+   * The actions Godot's ShootingController makes by itself for the local human seat (default true):
+   * the auto-selected next shooter, the one-weapon RESOLVE_WEAPON_SEQUENCE (flows.shootingAutoAction).
+   */
+  autoActions?: boolean;
 }
 
-type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
+type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
 
 /** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
 export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
@@ -80,7 +110,10 @@ export interface BoardMoveSpec {
 }
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT']);
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+/** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
+const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+const IN_RESERVES = 7;
 const DEPLOYMENT = 1;
 
 interface Drag {
@@ -94,6 +127,15 @@ interface Drag {
   dy: number;
   moved: boolean;
   verdict: Verdict | null;
+  /** MOVEMENT: the grabbed model (measured for the ruler / clamp / readouts) and the move state it is measured on. */
+  grab?: { src: string; modelId: string; from: { x: number; y: number } } | null;
+  moveState?: { state: Dict; ctx: EngineContext } | null;
+  preview?: MovePreview | null;
+  /** MOVEMENT group drag (a model of the multi-selection grabbed): `only` is the group. */
+  group?: boolean;
+  groupPreview?: GroupDragPreview | null;
+  /** A group drop that is refused as a whole: the members that can be placed (partial placement), else null. */
+  placeable?: ReadonlySet<string> | null;
 }
 
 interface DiceEntry {
@@ -116,31 +158,81 @@ export class BoardUI {
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
   /** Last drag outcome. */
-  last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null } | null = null;
+  last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
   error = '';
   /** DEPLOYMENT: the unit being placed (its formation follows the pointer; a click deploys it). */
   placing = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
+  /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
+  windowPick = '';
+  #windowKey = '';
   /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
   decisions: F.Decision[] = [];
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
+  /**
+   * MOVEMENT multi-select (MovementController selected_models): group keys (`${source unit}/${model}`) of
+   * `groupUnit`'s models and its attached characters'. Ctrl/Cmd-click toggles a model, Shift-drag on empty
+   * board (or the Box select button) box-selects, Ctrl+A selects all; dragging a selected model moves the group.
+   */
+  group = new Set<string>();
+  groupUnit = '';
+  /** Touch: the next drag on empty board draws a selection box (desktop: Shift-drag). */
+  boxArmed = false;
+  /** SHOOTING: the weapon picked in the weapon tree (its next target click assigns only it), '' = quick-assign every weapon. */
+  selectedWeapon = '';
+  #weaponFor = '';
+  /** SHOOTING: the weapon tree's last note ("... is already aimed at ...", "... can't fire on ..."). */
+  shootNote: { text: string; tone: string } | null = null;
+  /** SHOOTING saves allocated by hand (AllocationGroupOverlay): the previewed batch and the defender's picks (virtual model indices). */
+  #manualSaves: { preview: F.SavesPreview; picks: Array<Set<number>> } | null = null;
+  /** Test seam: the next manual allocation's seed (default: a fresh random one, as the overlay's _fresh_seed). */
+  nextSavesSeed: number | null = null;
+  /** CHARGE: the last Snap to Contact's note, '' when none. */
+  chargeNote = '';
+  /** The last group drop's note ("Placed 3 of 5 models — ..."), '' when none. */
+  groupNote = '';
+  #box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  /** A reactive move's press on the board (ShootingController._ork11e_handle_move_input): from one of its models = drag, elsewhere = click. */
+  #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
   #drag: Drag | null = null;
-  #down: { unitId: string; x: number; y: number } | null = null;
+  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string } } | null = null;
   #raf = 0;
   #buttons: Dict[] = [];
   /** History lengths before each user step (one Undo = one step). */
   #steps: number[] = [];
   #av: AvailableActions | null = null;
+  #layers: readonly BoardLayer[] = [];
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
+    this.#layers = opts.layers ?? [];
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
+    opts.board.ownerDocument?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+      else if (e.key === 'Escape' && this.#box) this.#cancelBox();
+      else if (e.key === 'Escape' && this.#rdrag) {
+        this.#rdrag = null;
+        this.render();
+      }
+      // MovementController: Escape clears the multi-selection, select_all (Ctrl+A) selects the whole unit
+      else if (e.key === 'Escape' && this.group.size > 0) this.clearGroup();
+      else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey) && !this.#drag && this.#groupable() !== '' && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+        e.preventDefault();
+        this.selectAllModels();
+      }
+      // MovementController toggle_take_to_skies (default J)
+      else if ((e.key === 'j' || e.key === 'J') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
+        const u = F.actingUnit(this.state, this.selected);
+        if (this.canFly(u) && !F.activeMove(this.state, u)?.mode_locked) this.setTakeToSkies(u, !this.takesToSkies(u));
+      }
+    });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
     this.render();
   }
@@ -164,6 +256,13 @@ export class BoardUI {
     this.#move = null;
     this.#steps = [];
     this.decisions = [];
+    this.group.clear();
+    this.groupUnit = '';
+    this.groupNote = '';
+    this.boxArmed = false;
+    this.#shootQueue = [];
+    this.#shootAllPlan = null;
+    this.#shootAllNote = '';
     this.render();
   }
 
@@ -270,9 +369,29 @@ export class BoardUI {
     this.render();
   }
 
-  /** The verdict for deploying the placed unit's formation centred at (x, y) board px. */
+  /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
+  placingReinforcement(): boolean {
+    if (this.placing === '') return false;
+    if (F.rapidIngressPending(this.state)?.unitId === this.placing) return true;
+    return this.#unitActions(this.placing).some((a) => REINFORCE.has(String(a.type)));
+  }
+
+  /** The action that sets the placed unit up with its formation centred at (x, y): DEPLOY_UNIT, or the reserves arrival (Y3's reinforcementPlacementPreview builds it). */
+  #placeAction(x: number, y: number): Dict {
+    if (!this.placingReinforcement()) return deployAction(this.state, this.placing, x, y);
+    const pos = arrivalPositions(this.state, this.placing, x, y);
+    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) }).action;
+  }
+
+  /** The verdict for setting the placed unit up centred at (x, y) board px (a reserves arrival: the phase validator's own per-model errors). */
   placementVerdict(x: number, y: number): Verdict {
-    return this.placing ? this.session.trial([deployAction(this.state, this.placing, x, y)]) : { valid: false, reason: 'no unit being placed', failedAt: -1 };
+    if (!this.placing) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
+    if (this.placingReinforcement()) {
+      const pos = arrivalPositions(this.state, this.placing, x, y);
+      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0) });
+      return { valid: p.valid, reason: p.errors.join('; '), failedAt: p.valid ? -1 : 0 };
+    }
+    return this.session.trial([deployAction(this.state, this.placing, x, y)]);
   }
 
   /** Deploy the placed unit at (x, y) board px (a click on the board; also the e2e path). */
@@ -286,9 +405,10 @@ export class BoardUI {
       this.render();
       return v;
     }
+    const action = this.#placeAction(x, y);
     this.placing = '';
     this.#placeAt = null;
-    const out = this.runAll([deployAction(this.state, unit, x, y)]);
+    const out = this.runAll([action]);
     this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
     this.selected = '';
     this.render();
@@ -301,13 +421,29 @@ export class BoardUI {
 
   /** The fight attack choice, while its fighter is the engine's active fighter (null otherwise). */
   activeFight(): { fighter: string; targets: string[]; target: string } | null {
+    if (this.session.phase !== F.Phase.FIGHT) return null;
+    const fid = String(this.state.phase_state?.fight?.active_fighter_id ?? '');
+    if (fid === '') return null;
     const f = this.fight;
-    return f && this.session.phase === F.Phase.FIGHT && String(this.state.phase_state?.fight?.active_fighter_id ?? '') === f.fighter ? f : null;
+    if (f && f.fighter === fid) return f;
+    // No SELECT_FIGHTER result here (a networked session gets the room's state, not the result; or a reload).
+    const d = F.fightAttackTargets(this.session.ctx, this.state, this.available().actions);
+    if (!d) return null;
+    this.fight = { ...d, target: '' };
+    return this.fight;
   }
 
-  /** The engine's available actions now (cached per render). */
+  /**
+   * The engine's available actions now (cached per render). A session bound to a seat (networked)
+   * gets only that seat's: unit actions of its own units (the room refuses the others anyway).
+   */
   available(): AvailableActions {
-    return (this.#av ??= availableActionsFor(this.session.ctx, this.state));
+    if (this.#av) return this.#av;
+    const av = availableActionsFor(this.session.ctx, this.state);
+    let actions = F.seatActions(this.state, av.actions, this.session.seat);
+    // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
+    if (F.reactivePending(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
+    return (this.#av = { ...av, actions });
   }
 
   // ------------------------------------------------------------------ steps
@@ -351,7 +487,7 @@ export class BoardUI {
     }
     this.#av = null;
     if (ok) {
-      const fresh = F.decisionsFrom(this.session.lastEvents);
+      const fresh = [...F.decisionsFrom(this.session.lastEvents), ...this.#beginDecisions];
       const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
       const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
       this.decisions = [...fresh, ...keep];
@@ -359,6 +495,150 @@ export class BoardUI {
     this.render();
     if (ok) this.opts.onChange?.();
     return ok;
+  }
+
+  /** A mode lock waiting for its move to begin (a stratagem window opened on the BEGIN_*): MovementController._ork11e_deferred_mode_lock. */
+  #deferredLock: { unitId: string; mode: string } | null = null;
+  /** The decisions a BEGIN_* raised before its LOCK_MOVEMENT_MODE was sent (kept for the prompt panel). */
+  #beginDecisions: F.Decision[] = [];
+
+  /**
+   * MovementController._on_confirm_mode_pressed: BEGIN_* then LOCK_MOVEMENT_MODE {mode}, one user step;
+   * while a stratagem window the BEGIN_* opened is pending, the lock waits until the move has begun.
+   */
+  #beginLocked(begin: Dict, mode: string): void {
+    const unitId = String(begin.actor_unit_id ?? begin.unit_id ?? '');
+    this.#step(() => {
+      const r = this.session.dispatch(stripUi(begin));
+      if (!r.success) {
+        this.error = `${String(begin.type)}: ${r.error ?? 'refused'}`;
+        return false;
+      }
+      this.#record(begin, (r.result ?? {}) as Dict);
+      const beginResult = this.lastResult;
+      const beginDecisions = F.decisionsFrom((r.events ?? this.session.lastEvents) as Dict[] | undefined);
+      if (F.pendingWindow(this.state)) this.#deferredLock = { unitId, mode };
+      else if (this.#lockMode(unitId, mode)) {
+        // the BEGIN_*'s own prompts (the advance roll's Command Re-roll) stay: the lock answers nothing
+        this.lastResult = beginResult;
+        this.lastAction = begin;
+        this.#beginDecisions = beginDecisions;
+      }
+      return true;
+    });
+    this.#beginDecisions = [];
+  }
+
+  /** LOCK_MOVEMENT_MODE when the phase accepts it now (Godot sends it and the phase may refuse it). */
+  #lockMode(unitId: string, mode: string): boolean {
+    const lock = { type: 'LOCK_MOVEMENT_MODE', actor_unit_id: unitId, payload: { mode } };
+    if (!this.session.validate(lock).valid) return false;
+    const r = this.session.dispatch(lock);
+    if (r.success) this.#record(lock, (r.result ?? {}) as Dict);
+    return r.success;
+  }
+
+  #autoBusy = false;
+
+  // ------------------------------------------------------------------ Shoot All Remaining (ShootingController T5-UX3)
+
+  /** The plan awaiting the player's confirmation (the "Shoot All Remaining" dialog), or null. */
+  #shootAllPlan: F.AutoShootEntry[] | null = null;
+  /** SHOOT actions still to dispatch (_auto_shoot_queue). */
+  #shootQueue: Dict[] = [];
+  #pumping = false;
+  /** "No remaining units with valid targets." etc. */
+  #shootAllNote = '';
+
+  /** _on_shoot_all_remaining_pressed: the plan, to confirm (or a note when there is none). */
+  shootAllRemaining(): F.AutoShootEntry[] {
+    const plan = F.autoShootPlan(this.session.ctx, this.state, this.available().actions);
+    this.#shootAllPlan = plan.length ? plan : null;
+    this.#shootAllNote = plan.length ? '' : 'No remaining units with valid targets.';
+    this.render();
+    return plan;
+  }
+
+  /** _execute_auto_shoot: queue one SHOOT per unit; they go one at a time, whenever the phase is free (windows, saves answered). */
+  confirmShootAll(): void {
+    const plan = this.#shootAllPlan ?? [];
+    this.#shootAllPlan = null;
+    this.#shootQueue = plan.map((e) => ({ type: 'SHOOT', actor_unit_id: e.unitId, payload: { assignments: e.assignments } }));
+    this.#shootAllNote = plan.length ? `Auto-shooting ${plan.length} remaining unit(s)...` : '';
+    this.render();
+  }
+
+  /** _dispatch_next_auto_shoot: the next SHOOT once no window / follow-up / save waits and the phase offers shooters again. */
+  #pumpShootAll(): void {
+    if (this.#pumping || this.#shootQueue.length === 0 || this.session.pending) return;
+    this.#pumping = true;
+    try {
+      while (this.#shootQueue.length) {
+        const st = this.state;
+        if (this.session.phase !== F.Phase.SHOOTING) {
+          this.#shootQueue = [];
+          break;
+        }
+        if (F.pendingWindow(st) || F.reactivePending(st)) break;
+        const offered = availableActionsFor(this.session.ctx, st).actions;
+        if (!offered.some((a) => a.type === 'SELECT_SHOOTER' || a.type === 'END_SHOOTING')) break;
+        const a = this.#shootQueue.shift()!;
+        const v = this.session.validate(a);
+        if (!v.valid) {
+          console.warn(`[board] Shoot All: ${String(a.actor_unit_id)} skipped — ${v.reason}`);
+          continue;
+        }
+        this.run(a);
+      }
+      if (this.#shootQueue.length === 0 && this.#shootAllNote.startsWith('Auto-shooting')) this.#shootAllNote = 'Auto-shoot complete.';
+    } finally {
+      this.#pumping = false;
+    }
+  }
+
+  /** The Shoot All Remaining button / confirmation / progress (the active player's Shooting phase). */
+  #shootAllHtml(av: AvailableActions): string {
+    if (av.phase !== F.Phase.SHOOTING || F.pendingWindow(this.state) || F.reactivePending(this.state)) return this.#shootQueue.length ? `<div id="shoot-all" data-running="true" data-left="${this.#shootQueue.length}"><button disabled>Auto-shooting...</button> ${this.#shootQueue.length} unit(s) to go</div>` : '';
+    if (this.#shootQueue.length) return `<div id="shoot-all" data-running="true" data-left="${this.#shootQueue.length}"><button disabled>Auto-shooting...</button> ${this.#shootQueue.length} unit(s) to go</div>`;
+    const plan = this.#shootAllPlan;
+    if (plan) {
+      const lines = plan.map((e) => `<li data-unit="${esc(e.unitId)}" data-target="${esc(e.targetId)}">${esc(e.unitName)} (${e.assignments.length} weapon(s)) → ${esc(e.targetName)}</li>`).join('');
+      return `<div id="shoot-all-confirm" data-count="${plan.length}"><b>Shoot All Remaining</b><div>Auto-shoot the following units at their nearest targets?</div><ul>${lines}</ul><div class="hint">All weapons will be assigned to the nearest eligible target.</div><button data-ui="shoot-all-go" id="shoot-all-go">Shoot All</button> <button data-ui="shoot-all-cancel">Cancel</button></div>`;
+    }
+    if (!av.actions.some((a) => a.type === 'SELECT_SHOOTER')) return this.#shootAllNote ? `<div id="shoot-all" class="hint">${esc(this.#shootAllNote)}</div>` : '';
+    return `<div id="shoot-all"><button data-ui="shoot-all" id="shoot-all-remaining" title="Auto-shoot all remaining eligible units at their nearest targets">Shoot All Remaining</button>${this.#shootAllNote ? ` <span class="hint">${esc(this.#shootAllNote)}</span>` : ''}</div>`;
+  }
+
+  /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
+  #runAutoActions(): void {
+    if (this.opts.autoActions === false || this.#autoBusy || this.#drag || this.placing || this.session.pending) return;
+    const s = this.session;
+    const isHuman = (p: number): boolean => (s.seat ? p === s.seat : !(s.ctx.seats?.isAi?.(p) ?? false));
+    this.#autoBusy = true;
+    try {
+      // MovementController._on_unit_move_begun: the deferred mode lock, once the window is answered and the move began
+      const dl = this.#deferredLock;
+      if (dl && !F.pendingWindow(this.state)) {
+        this.#deferredLock = null;
+        if (F.activeMove(this.state, dl.unitId)) this.#lockMode(dl.unitId, dl.mode);
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = F.shootingAutoAction(s.ctx, this.state, isHuman);
+        if (!a || !s.validate(a).valid) return;
+        const r = s.dispatch(a);
+        if (!r.success) return;
+        this.#record(a, (r.result ?? {}) as Dict);
+        this.#av = null;
+        if (r.events) {
+          const fresh = F.decisionsFrom(r.events as Dict[]);
+          if (fresh.length) this.decisions = [...fresh, ...this.decisions];
+        }
+        if (String(a.type) === 'SELECT_SHOOTER') this.selected = String(a.actor_unit_id);
+        if (s.pending) return;
+      }
+    } finally {
+      this.#autoBusy = false;
+    }
   }
 
   #record(action: Dict, result: Dict): void {
@@ -382,6 +662,10 @@ export class BoardUI {
     const to = this.#steps.length ? this.#steps.pop()! : this.session.history.length - 1;
     this.session.undo(this.session.history.length - to);
     this.last = null;
+    this.groupNote = '';
+    this.#shootQueue = [];
+    this.#shootAllPlan = null;
+    this.#shootAllNote = '';
     this.lastResult = null;
     this.fight = null;
     this.error = '';
@@ -396,9 +680,20 @@ export class BoardUI {
   clickUnit(clicked: string): void {
     const st = this.state;
     const phase = this.session.phase;
+    // a stratagem / ka'tah / ability window waits: a tap on one of its units answers it (windowTap)
+    if (this.windowTap(clicked)) return;
     // SHOOTING: an eligible target of the active shooter -> quick-assign
     const shooter = F.activeShooter(st);
     if (phase === F.Phase.SHOOTING && shooter && clicked !== shooter && this.#targets().includes(clicked)) {
+      // a weapon picked in the weapon tree: only it (ShootingController._select_target_for_current_weapon)
+      if (this.selectedWeapon && this.#weaponFor === shooter) {
+        const row = weaponRows(this.session.ctx, st, shooter).find((r) => r.weapon_id === this.selectedWeapon);
+        const o = F.weaponAssign(this.session.ctx, st, shooter, this.selectedWeapon, clicked, { weapon: row?.name ?? this.selectedWeapon, target: this.#name(clicked) });
+        this.shootNote = o.message ? { text: o.message, tone: o.tone } : null;
+        if (o.action) this.run(o.action);
+        else this.render();
+        return;
+      }
       const acts = F.shootingAssignActions(this.session.ctx, st, shooter, clicked);
       if (acts.length === 0) this.#fail(`no weapon of ${shooter} can be assigned to ${clicked}`);
       else this.runAll(acts);
@@ -421,11 +716,73 @@ export class BoardUI {
     this.select(F.actingUnit(st, clicked));
   }
 
+  /**
+   * The open stratagem window's options as @w40k/ui-kit builds them for its StratagemDialog (windowRequest:
+   * per card and target, with the variant / secondary choice in the action's context — Custodes ka'tah
+   * cards, Master of Ka'tahs, Sword of the Throne's mark, …), or null when no window waits. Narrowed to
+   * `windowPick` when set.
+   */
+  windowOptions(): { key: string; player: number; title: string; options: PromptOption[]; all: PromptOption[]; decline: Dict | null } | null {
+    const req = windowRequest(this.state as never);
+    if (!req) {
+      this.#windowKey = '';
+      this.windowPick = '';
+      return null;
+    }
+    if (req.key !== this.#windowKey) {
+      this.#windowKey = req.key;
+      this.windowPick = '';
+    }
+    const pick = this.windowPick;
+    const options = pick ? req.options.filter((o) => targetOf(o) === pick) : req.options;
+    return { key: req.key, player: req.player, title: req.title, options, all: req.options, decline: (req.decline?.action ?? null) as Dict | null };
+  }
+
+  /** Units the open window lets the player tap: its targets, and once narrowed to a target its secondary picks (units). */
+  windowTapTargets(): string[] {
+    const w = this.windowOptions();
+    if (!w) return [];
+    const out = new Set<string>();
+    for (const o of w.all) if (targetOf(o)) out.add(targetOf(o));
+    if (this.windowPick) for (const o of w.options) if (secondaryOf(o) && this.state.units?.[secondaryOf(o)]) out.add(secondaryOf(o));
+    return [...out];
+  }
+
+  /**
+   * A tap on `clicked` while a stratagem window waits (true = handled). Narrowed to a target: a tap on one of
+   * its secondary units picks that option. Otherwise: the unit's options — one answers at once, several
+   * (DACATARAI / KAPTARIS on one unit, or a card with a choice to make) narrow the panel to that unit.
+   */
+  windowTap(clicked: string): boolean {
+    if (this.opts.windowTaps === false) return false;
+    const w = this.windowOptions();
+    if (!w) return false;
+    const ids = [clicked, F.actingUnit(this.state, clicked)];
+    if (this.windowPick) {
+      const m = w.options.filter((o) => ids.includes(secondaryOf(o)));
+      if (m.length === 1) {
+        this.run(m[0].action as Dict);
+        return true;
+      }
+    }
+    const mine = w.all.filter((o) => ids.includes(targetOf(o)));
+    if (mine.length === 0) return false;
+    if (mine.length === 1) {
+      this.run(mine[0].action as Dict);
+      return true;
+    }
+    this.windowPick = targetOf(mine[0]);
+    this.select(F.actingUnit(this.state, this.windowPick));
+    this.opts.onWindowPick?.(this.windowPick);
+    return true;
+  }
+
   select(unitId: string): void {
     const changed = unitId !== this.selected;
     if (changed) {
       this.chosen.clear();
       this.last = null;
+      if (this.groupUnit && F.actingUnit(this.state, unitId) !== this.groupUnit) this.clearGroup(false);
       if (this.placing && this.placing !== unitId) this.placing = '';
     }
     this.selected = unitId;
@@ -454,6 +811,323 @@ export class BoardUI {
     this.selected = unitId;
     this.render();
     return out;
+  }
+
+  // ------------------------------------------------------------------ MOVEMENT multi-select (group drag)
+
+  /** The unit a group may be made of now: the selected unit's acting unit, while it can move (MOVEMENT); '' otherwise. */
+  #groupable(): string {
+    if (this.session.phase !== F.Phase.MOVEMENT || !this.selected) return '';
+    const u = F.actingUnit(this.state, this.selected);
+    return this.#dragKind(u) === 'move' ? u : '';
+  }
+
+  /** Replace the multi-selection (keys of `unitId`'s and its attached characters' models; others are dropped). */
+  setGroup(unitId: string, keys: Iterable<string>): void {
+    const ok = new Set(F.allGroupKeys(this.state, unitId));
+    this.group = new Set([...keys].filter((k) => ok.has(k)));
+    this.groupUnit = this.group.size ? unitId : '';
+    this.groupNote = '';
+    this.render();
+  }
+
+  /** Ctrl/Cmd-click (MovementController _handle_multi_select_click): add or remove one model. */
+  toggleGroupModel(unitId: string, key: string): void {
+    const next = this.groupUnit === unitId ? new Set(this.group) : new Set<string>();
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    if (this.selected === '' || F.actingUnit(this.state, this.selected) !== unitId) this.select(unitId);
+    this.setGroup(unitId, next);
+  }
+
+  /** MovementController._select_all_unit_models (Ctrl+A). */
+  selectAllModels(): void {
+    const u = this.#groupable();
+    if (u) this.setGroup(u, F.allGroupKeys(this.state, u));
+  }
+
+  /** MovementController._select_models_in_box: the selected unit's models with their centre in the box (board px corners). */
+  selectBox(a: { x: number; y: number }, b: { x: number; y: number }): string[] {
+    const u = this.#groupable();
+    if (!u) return [];
+    const keys = F.modelsInBox(this.state, u, a, b);
+    this.setGroup(u, keys);
+    return keys;
+  }
+
+  clearGroup(render = true): void {
+    this.group.clear();
+    this.groupUnit = '';
+    this.groupNote = '';
+    if (render) this.render();
+  }
+
+  /** Touch: arm (or disarm) a selection box for the next drag on empty board. */
+  armBoxSelect(on = !this.boxArmed): void {
+    this.boxArmed = on && this.#groupable() !== '';
+    this.render();
+  }
+
+  /** The members of a refused group drop that can be placed (each alone, then together), or an empty set. */
+  #placeable(unitId: string, dx: number, dy: number, members: readonly string[]): Set<string> {
+    const ok = new Set(members.filter((k) => this.#trial('move', unitId, dx, dy, new Set([k])).valid));
+    if (ok.size === 0 || ok.size === members.length) return ok.size === members.length ? new Set() : ok;
+    return this.#trial('move', unitId, dx, dy, ok).valid ? ok : new Set();
+  }
+
+  /**
+   * Drop the group by (dx, dy) board px (MovementController._end_group_drag): the whole group if it can go;
+   * else partial placement (the members that can be placed move, the rest stay selected); else refused.
+   */
+  dragGroup(dx: number, dy: number): Verdict {
+    const unitId = this.groupUnit;
+    const members = [...this.group];
+    if (!unitId || members.length === 0) return { valid: false, reason: 'no models selected', failedAt: -1 };
+    const all = new Set(members);
+    const whole = this.#trial('move', unitId, dx, dy, all);
+    const part = whole.valid ? all : this.#placeable(unitId, dx, dy, members);
+    const out = this.dragUnit(unitId, dx, dy, part.size ? part : all);
+    if (out.valid && this.last?.dispatched && part.size && part.size < members.length) {
+      const blocked = members.filter((k) => !part.has(k));
+      this.group = new Set(blocked);
+      this.groupNote = `Placed ${part.size} of ${members.length} models — ${blocked.length} couldn't be placed there (${whole.reason})`;
+      this.render();
+    } else {
+      this.groupNote = out.valid ? '' : `No model in the group can be placed there (${out.reason})`;
+      this.render();
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ reactive move (Ork11eReactiveMovePanel)
+
+  /** The reactive move this seat makes now (a window follow-up: GRAB IT, Mobile Hunter, ...), or null (none, or the other seat's / an AI's). */
+  reactiveMove(): F.ReactiveMove | null {
+    const rm = F.reactiveMove(this.state);
+    if (!rm) return null;
+    const s = this.session;
+    if (s.seat) return rm.player === s.seat ? rm : null;
+    return s.ctx.seats?.isAi?.(rm.player) ? null : rm;
+  }
+
+  /**
+   * The phase's move info (ShootingPhase.ork11e_reactive_move_info / SMCodexAMovement.fight_move_info) for the
+   * models where they are now, or for a translation from the origin: the result of a trial STAGE.
+   */
+  reactiveInfo(t?: { x: number; y: number }): Dict | null {
+    const rm = F.reactiveMove(this.state);
+    if (!rm) return null;
+    const tr = this.session.trialState?.([t ? F.reactiveStageAction(rm, t) : F.reactiveStageCurrent(this.state, rm)]);
+    return (tr?.result?.ork11e_reactive_move as Dict | undefined) ?? null;
+  }
+
+  /** Stage the move at a translation from its origin (a drag: current translation + the drag; a click: the point - the origin's centre). */
+  reactiveStage(t: { x: number; y: number }): boolean {
+    const rm = this.reactiveMove();
+    return rm ? this.run(F.reactiveStageAction(rm, t)) : false;
+  }
+
+  /** A press on one of the moving unit's models (its base + 4px, as ShootingController tests it). */
+  #onReactiveUnit(rm: F.ReactiveMove, p: { x: number; y: number }): boolean {
+    for (const key of Object.keys(rm.origin)) {
+      const i = key.lastIndexOf(':');
+      const m = (this.state.units?.[key.slice(0, i)]?.models ?? [])[Number(key.slice(i + 1))];
+      if (!m?.position) continue;
+      const r = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4) + 4;
+      if (Math.hypot(Number(m.position.x) - p.x, Number(m.position.y) - p.y) <= r) return true;
+    }
+    return false;
+  }
+
+  /** The origin (dashed), the reach around its centre and, while dragging, the models at origin + translation (green / red + the phase's reason). */
+  #reactiveOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const rm = F.reactiveMove(this.state);
+    if (!svg || !rm) return;
+    svg.querySelector('g.reactive-move')?.remove();
+    const c = F.reactiveOriginCentre(rm);
+    const out: string[] = [`<g class="reactive-move" data-unit="${esc(rm.unitId)}" data-player="${rm.player}" data-max="${rm.maxInches}" pointer-events="none">`];
+    out.push(`<circle class="reactive-reach" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${(rm.maxInches * 40).toFixed(1)}" fill="#ffd400" fill-opacity="0.06" stroke="#ffd400" stroke-width="4" stroke-dasharray="14 8"/>`);
+    const base = (key: string): number => {
+      const i = key.lastIndexOf(':');
+      const m = (this.state.units?.[key.slice(0, i)]?.models ?? [])[Number(key.slice(i + 1))];
+      return (Number(m?.base_mm ?? 32) / 2) * (40 / 25.4);
+    };
+    // where each model started (its token's outline, dashed)
+    const token = (k: string): { tok: Element | null; at: { x: number; y: number } | null } => {
+      const i = k.lastIndexOf(':');
+      const uid = k.slice(0, i);
+      const m = (this.state.units?.[uid]?.models ?? [])[Number(k.slice(i + 1))];
+      return { tok: m ? svg.querySelector(`g.unit[data-unit="${cssEsc(uid)}"] g.model[data-model="${cssEsc(String(m.id))}"]`) : null, at: m?.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null };
+    };
+    for (const [k, o] of Object.entries(rm.origin)) {
+      const { tok, at } = token(k);
+      const shape = tok?.querySelector('circle,ellipse,rect');
+      if (!shape || !at) {
+        out.push(`<circle class="reactive-origin" data-key="${esc(k)}" cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${base(k).toFixed(1)}" fill="none" stroke="#ffd400" stroke-width="3" stroke-dasharray="6 5"/>`);
+        continue;
+      }
+      const c = shape.cloneNode(true) as Element;
+      c.setAttribute('class', 'reactive-origin');
+      c.setAttribute('data-key', k);
+      c.setAttribute('fill', 'none');
+      c.setAttribute('stroke', '#ffd400');
+      c.setAttribute('stroke-width', '3');
+      c.setAttribute('stroke-dasharray', '6 5');
+      out.push(`<g transform="translate(${(o.x - at.x).toFixed(2)} ${(o.y - at.y).toFixed(2)})"><g transform="${tok!.getAttribute('transform') ?? ''}">${c.outerHTML}</g></g>`);
+    }
+    const d = this.#rdrag;
+    if (d && d.onUnit && d.moved) {
+      const t = F.clampTranslation(rm, { x: rm.translation.x + d.dx, y: rm.translation.y + d.dy });
+      const ok = d.info ? !!d.info.valid : null;
+      const col = ok === null ? '#888' : ok ? '#1ea84a' : '#e01e1e';
+      out.push(`<g class="ghost reactive-ghost ${ok === null ? 'pending' : ok ? 'legal' : 'illegal'}" data-valid="${ok === null ? '' : String(ok)}" data-moved="${d.info ? Number(d.info.moved_inches ?? 0).toFixed(2) : ''}">`);
+      // each model's own token (oval / rectangular bases too), shifted to origin + translation
+      for (const [k, o] of Object.entries(rm.origin)) {
+        const i = k.lastIndexOf(':');
+        const uid = k.slice(0, i);
+        const m = (this.state.units?.[uid]?.models ?? [])[Number(k.slice(i + 1))];
+        const tok = m ? svg.querySelector(`g.unit[data-unit="${cssEsc(uid)}"] g.model[data-model="${cssEsc(String(m.id))}"]`) : null;
+        const dx = o.x + t.x - Number(m?.position?.x ?? o.x);
+        const dy = o.y + t.y - Number(m?.position?.y ?? o.y);
+        if (!tok) {
+          out.push(`<circle class="ghost-model" data-key="${esc(k)}" cx="${(o.x + t.x).toFixed(1)}" cy="${(o.y + t.y).toFixed(1)}" r="${base(k).toFixed(1)}" fill="${col}" fill-opacity="0.45" stroke="${col}" stroke-width="3"/>`);
+          continue;
+        }
+        const c = tok.cloneNode(true) as SVGGElement;
+        c.removeAttribute('data-model');
+        c.setAttribute('class', 'ghost-model');
+        c.setAttribute('data-key', k);
+        for (const sh of Array.from(c.querySelectorAll('circle,ellipse,rect'))) {
+          sh.setAttribute('fill', col);
+          sh.setAttribute('fill-opacity', '0.45');
+          sh.setAttribute('stroke', col);
+          sh.setAttribute('stroke-width', '3');
+          sh.removeAttribute('stroke-dasharray');
+        }
+        for (const tx of Array.from(c.querySelectorAll('text'))) tx.remove();
+        out.push(`<g transform="translate(${dx.toFixed(2)} ${dy.toFixed(2)})">${c.outerHTML}</g>`);
+      }
+      if (d.info) {
+        const txt = d.info.valid ? `${Number(d.info.moved_inches ?? 0).toFixed(1)}" of ${Number(rm.maxInches).toFixed(0)}"` : ((d.info.violations ?? []) as string[]).join('; ');
+        out.push(`<text class="ghost-reason" x="${(c.x + t.x + 30).toFixed(1)}" y="${(c.y + t.y - 50).toFixed(1)}" font-family="sans-serif" font-size="24" font-weight="700" fill="${col}" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(txt.length > 90 ? `${txt.slice(0, 88)}…` : txt)}</text>`);
+      }
+      out.push('</g>');
+    }
+    out.push('</g>');
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = out.join('');
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
+  snapToContact(unitId: string): Verdict {
+    const r = F.snapToContact(this.session.ctx, this.state, unitId);
+    if (!r.actions) {
+      this.chargeNote = 'No model can move toward the charge targets';
+      this.render();
+      return { valid: false, reason: this.chargeNote, failedAt: -1 };
+    }
+    const v = this.runAll(r.actions);
+    this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
+    this.render();
+    return v;
+  }
+
+  // ------------------------------------------------------------------ manual wound allocation (AllocationGroupOverlay)
+
+  /** Roll the pending save batches ahead (their seed goes with the ALLOCATE_SAVES) and show the pick step. */
+  startManualSaves(): F.SavesPreview | null {
+    const seed = this.nextSavesSeed ?? Math.floor(Math.random() * 0x7fffffff);
+    this.nextSavesSeed = null;
+    const preview = F.savesPreview(this.session.ctx, this.state, seed);
+    this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
+    this.render();
+    return preview;
+  }
+
+  /** The group of batch `bi` that `vi` can be picked in (a candidate, not locked), '' when none. */
+  #pickGroup(bi: number, vi: number): string {
+    const b = this.#manualSaves?.preview.batches[bi];
+    if (!b || b.step !== 'pick' || !b.candidates.includes(vi)) return '';
+    return Object.keys(b.required).find((g) => b.members[g].includes(vi) && !b.locked[g].includes(vi)) ?? '';
+  }
+
+  #picked(bi: number, gid: string): number {
+    const ms = this.#manualSaves!;
+    return [...ms.picks[bi]].filter((p) => ms.preview.batches[bi].members[gid].includes(p)).length;
+  }
+
+  /** Toggle a casualty pick in batch `bi` (a candidate of a group that still needs picks; never a locked, pre-wounded model). */
+  toggleSavePick(vi: number, bi = 0): void {
+    const ms = this.#manualSaves;
+    const gid = this.#pickGroup(bi, vi);
+    if (!ms || gid === '') return;
+    const b = ms.preview.batches[bi];
+    if (ms.picks[bi].has(vi)) ms.picks[bi].delete(vi);
+    else if (this.#picked(bi, gid) < b.required[gid] - b.locked[gid].length) ms.picks[bi].add(vi);
+    else return;
+    this.render();
+  }
+
+  /** The picks complete every group of every batch (Confirm removal enabled). */
+  #picksComplete(): boolean {
+    const ms = this.#manualSaves;
+    if (!ms) return false;
+    return ms.preview.batches.every((b, bi) => b.step !== 'pick' || Object.keys(b.required).every((g) => this.#picked(bi, g) === b.required[g] - b.locked[g].length));
+  }
+
+  /** Confirm removal (the picks) / Auto-pick (none) / Apply (no choice): ALLOCATE_SAVES with the previewed seed. */
+  confirmManualSaves(auto = false): boolean {
+    const ms = this.#manualSaves;
+    if (!ms) return false;
+    this.#manualSaves = null;
+    return this.run(F.manualSavesAction(ms.preview, ms.picks.map((set) => (auto ? null : [...set]))));
+  }
+
+  #manualSavesHtml(av: AvailableActions): string {
+    const owed = (av.phase === F.Phase.SHOOTING && av.actions.some((a) => a.type === 'APPLY_SAVES')) || (av.phase === F.Phase.FIGHT && av.actions.some((a) => a.type === 'APPLY_MELEE_SAVES'));
+    if (!owed) {
+      this.#manualSaves = null;
+      return '';
+    }
+    const ms = this.#manualSaves;
+    if (!ms) return '<div id="manual-saves"><button data-ui="manual-saves" id="allocate-manually" title="Roll the saves, then choose which models are removed (AllocationGroupOverlay)">Allocate wounds manually</button></div>';
+    const p = ms.preview;
+    const anyPick = p.batches.some((b) => b.step === 'pick');
+    const out: string[] = [`<div id="manual-saves" data-step="${anyPick ? 'pick' : 'done'}" data-seed="${p.seed}" data-batches="${p.batches.length}">`];
+    p.batches.forEach((b, bi) => {
+      out.push(`<div class="save-batch" data-batch="${bi}" data-step="${esc(b.step)}" data-target="${esc(b.targetId)}"><b>Saves for ${esc(this.#name(b.targetId))}</b> <span class="dice">${b.rolls.map((r) => `<span class="die">${r}</span>`).join('')}</span> — ${b.failed} failed, ${b.casualties} casualt${b.casualties === 1 ? 'y' : 'ies'}`);
+      if (b.step === 'pick') {
+        for (const gid of Object.keys(b.required)) {
+          const need = b.required[gid] - b.locked[gid].length;
+          const got = this.#picked(bi, gid);
+          out.push(`<div class="save-group" data-group="${esc(gid)}" data-need="${need}" data-picked="${got}">Pick ${need} to remove (${got}/${need})${b.locked[gid].length ? ` · already wounded: ${b.locked[gid].map((v) => esc(b.models[v]?.label ?? String(v))).join(', ')}` : ''}: ${b.members[gid].filter((v) => b.candidates.includes(v) && !b.locked[gid].includes(v)).map((v) => `<button data-ui="save-pick" data-batch="${bi}" data-vi="${v}" class="${ms.picks[bi].has(v) ? 'on' : ''}">${esc(b.models[v]?.label ?? String(v))}</button>`).join(' ')}</div>`);
+        }
+      }
+      out.push('</div>');
+    });
+    out.push(anyPick ? `<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>` : '<button data-ui="save-confirm" id="confirm-removal">Apply</button>');
+    out.push(' <button data-ui="save-cancel">Cancel</button></div>');
+    return out.join('');
+  }
+
+  /** The pick step on the board: candidates ringed (picked ones red). */
+  #savePickRings(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const ms = this.#manualSaves;
+    if (!svg || !ms) return;
+    const cand: string[] = [];
+    const picked: string[] = [];
+    ms.preview.batches.forEach((b, bi) => {
+      if (b.step !== 'pick') return;
+      const key = (vi: number): string => `${b.models[vi]?.unitId}/${b.models[vi]?.modelId}`;
+      for (const v of b.candidates) (ms.picks[bi].has(v) ? picked : cand).push(key(v));
+    });
+    if (cand.length + picked.length === 0) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="save-picks" data-candidates="${cand.length}" data-picked="${picked.length}" pointer-events="none">${this.#ringsSvg(cand, '#ffd400')}${this.#ringsSvg(picked, '#e01e1e')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
   }
 
   /** Back-compat (5.2): a MOVEMENT drag. */
@@ -501,11 +1175,17 @@ export class BoardUI {
     const phase = this.session.phase;
     const acts = this.#unitActions(unitId);
     if (phase === F.Phase.MOVEMENT) {
+      // a reactive normal move (SWIFT AS THE EAGLE, SCARPER!, ...): only its unit moves, by its owner — often not the active player
+      const mrm = F.movementReactiveMove(st);
+      if (mrm) return unitId === mrm.unitId && (!this.session.seat || this.session.seat === mrm.player) && F.activeMove(st, unitId) ? 'move' : null;
       if (Number(u.owner) !== Number(st.meta?.active_player)) return null;
       if (F.activeMove(st, unitId)) return 'move';
       return this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId }).valid ? 'move' : null;
     }
     if (phase === F.Phase.CHARGE && acts.some((a) => a.type === 'APPLY_CHARGE_MOVE')) return 'charge';
+    // Heroic Intervention (15.11): the defender's unit moves (its owner's seat), APPLY_HEROIC_INTERVENTION_MOVE on the drop
+    const hi = phase === F.Phase.CHARGE ? F.heroicInterventionMove(st) : null;
+    if (hi && hi.unitId === unitId && (!this.session.seat || this.session.seat === hi.player)) return 'hi';
     if (phase === F.Phase.FIGHT) {
       if (acts.some((a) => a.type === 'PILE_IN')) return 'PILE_IN';
       if (acts.some((a) => a.type === 'CONSOLIDATE')) return 'CONSOLIDATE';
@@ -516,8 +1196,49 @@ export class BoardUI {
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
     if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
+    if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
-    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only);
+    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
+  }
+
+  // ------------------------------------------------------------------ Take to the skies (21.03)
+
+  /** Ticks made before the unit's move began (MovementController folds them into the BEGIN_* payload). */
+  #skies = new Set<string>();
+
+  /** MovementController._unit_can_fly: a FLY unit at 11e. */
+  canFly(unitId: string): boolean {
+    const u = this.state.units?.[unitId];
+    if (!u || Number(this.state.meta?.edition ?? 11) < 11) return false;
+    const kw = (u.meta?.keywords ?? []) as string[];
+    return kw.includes('FLY') || kw.includes('FLYING');
+  }
+
+  /** The unit's declaration: the active move's took_to_skies, else the pending tick. */
+  takesToSkies(unitId: string): boolean {
+    const md = F.activeMove(this.state, unitId);
+    return md && !md.completed ? !!md.took_to_skies : this.#skies.has(unitId);
+  }
+
+  /** MovementController._on_take_to_skies_toggled: an active move gets SET_TAKE_TO_SKIES, else the tick rides the BEGIN_*. */
+  setTakeToSkies(unitId: string, on: boolean): void {
+    const md = F.activeMove(this.state, unitId);
+    if (md && !md.completed) {
+      if (!!md.took_to_skies !== on) this.run({ type: 'SET_TAKE_TO_SKIES', actor_unit_id: unitId, payload: { take_to_skies: on } });
+      return;
+    }
+    if (on) this.#skies.add(unitId);
+    else this.#skies.delete(unitId);
+    this.render();
+  }
+
+  /** A BEGIN_* (_on_confirm_mode_pressed / the drag's auto-begin) carries a pending tick: payload.take_to_skies. */
+  #withSkies(a: Dict): Dict {
+    const t = String(a.type);
+    if (!['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(t)) return a;
+    const u = String(a.actor_unit_id ?? a.unit_id ?? '');
+    if (!this.#skies.has(u) || !this.canFly(u)) return a;
+    return { ...a, payload: { ...(a.payload ?? {}), take_to_skies: true } };
   }
 
   #trial(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
@@ -539,19 +1260,95 @@ export class BoardUI {
     const p = this.#point(e);
     if (!p) return;
     const clicked = g?.getAttribute('data-unit') ?? '';
+    // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
+    const ms = this.#manualSaves;
+    if (ms) {
+      const mg = (e.target as Element).closest('g.model');
+      const unit = mg?.closest('g.unit')?.getAttribute('data-unit') ?? '';
+      const model = mg?.getAttribute('data-model') ?? '';
+      for (let bi = 0; bi < ms.preview.batches.length; bi++) {
+        const b = ms.preview.batches[bi];
+        const vi = Object.keys(b.models).map(Number).find((v) => b.models[v].unitId === unit && b.models[v].modelId === model);
+        if (vi === undefined) continue;
+        const gid = this.#pickGroup(bi, vi);
+        if (gid === '') continue;
+        // a batch where this model is picked, or still needs picks
+        if (!ms.picks[bi].has(vi) && this.#picked(bi, gid) >= b.required[gid] - b.locked[gid].length) continue;
+        this.#down = null;
+        e.preventDefault();
+        this.toggleSavePick(vi, bi);
+        return;
+      }
+    }
+    // a reactive move owns the board (ShootingController._ork11e_handle_move_input): drag its unit, or click where its centre goes
+    const rm = this.reactiveMove();
+    if (rm) {
+      this.#rdrag = { x0: p.x, y0: p.y, onUnit: this.#onReactiveUnit(rm, p), dx: 0, dy: 0, moved: false, info: null };
+      this.#down = null;
+      this.opts.board.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     this.#down = { unitId: clicked, x: p.x, y: p.y };
-    if (clicked === '') return;
+    if (clicked === '') {
+      // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
+      if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
+        this.#box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        this.opts.board.setPointerCapture?.(e.pointerId);
+        e.preventDefault();
+      }
+      return;
+    }
     const acting = F.actingUnit(this.state, clicked);
     const kind = this.#dragKind(acting);
     if (!kind) return;
     const mg = (e.target as Element).closest('g.model');
-    const only = e.shiftKey && mg ? new Set([`${clicked}/${mg.getAttribute('data-model') ?? ''}`]) : null;
-    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null };
+    const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
+    // Ctrl/Cmd-click a model: toggle it in the multi-selection (no drag)
+    if (kind === 'move' && mg && (e.ctrlKey || e.metaKey)) {
+      this.#down.toggle = { unit: acting, key };
+      e.preventDefault();
+      return;
+    }
+    const group = kind === 'move' && !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
+    const only = group ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
+    if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   }
 
   #pointerMove(e: PointerEvent): void {
+    const rd = this.#rdrag;
+    if (rd) {
+      const p = this.#point(e);
+      if (!p) return;
+      rd.dx = p.x - rd.x0;
+      rd.dy = p.y - rd.y0;
+      if (!rd.moved && Math.hypot(rd.dx, rd.dy) < 4) return;
+      rd.moved = true;
+      if (!rd.onUnit) return;
+      this.#reactiveOverlay();
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const cur = this.#rdrag;
+          const rm = F.reactiveMove(this.state);
+          if (!cur || !rm) return;
+          cur.info = this.reactiveInfo({ x: rm.translation.x + cur.dx, y: rm.translation.y + cur.dy });
+          this.#reactiveOverlay();
+        });
+      }
+      return;
+    }
+    if (this.#box) {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#box.x1 = p.x;
+      this.#box.y1 = p.y;
+      this.#boxOverlay();
+      return;
+    }
     const d = this.#drag;
     if (!d && this.#move?.spec.kind === 'disembark') {
       const p = this.#point(e);
@@ -594,14 +1391,19 @@ export class BoardUI {
     d.dy = p.y - d.y0;
     if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
     d.moved = true;
-    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only);
+    this.#measure(d);
+    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
+    this.#overlay(d.preview ?? null, d);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
         const cur = this.#drag;
         if (!cur) return;
         cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
-        this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only);
+        // group: per-model fate (MovementController._update_group_drag colours each ghost)
+        cur.placeable = cur.group && !cur.verdict.valid && cur.only ? this.#placeable(cur.unitId, cur.dx, cur.dy, [...cur.only]) : null;
+        this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
+        this.#overlay(cur.preview ?? null, cur);
       });
     }
   }
@@ -617,6 +1419,35 @@ export class BoardUI {
     }
     this.opts.board.releasePointerCapture?.(e.pointerId);
     const p = this.#point(e);
+    const rd = this.#rdrag;
+    if (rd) {
+      this.#rdrag = null;
+      const rm = this.reactiveMove();
+      if (rm && p) {
+        if (rd.onUnit && rd.moved) this.reactiveStage({ x: rm.translation.x + (p.x - rd.x0), y: rm.translation.y + (p.y - rd.y0) });
+        else if (!rd.onUnit && !rd.moved) {
+          const c = F.reactiveOriginCentre(rm);
+          this.reactiveStage({ x: p.x - c.x, y: p.y - c.y });
+        } else this.render();
+      } else this.render();
+      return;
+    }
+    if (this.#box) {
+      const b = this.#box;
+      if (p) {
+        b.x1 = p.x;
+        b.y1 = p.y;
+      }
+      this.#box = null;
+      this.boxArmed = false;
+      if (Math.hypot(b.x1 - b.x0, b.y1 - b.y0) < 4) this.clearGroup();
+      else this.selectBox({ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 });
+      return;
+    }
+    if (down?.toggle) {
+      this.toggleGroupModel(down.toggle.unit, down.toggle.key);
+      return;
+    }
     if (d?.kind === 'draft') {
       if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
       return;
@@ -629,8 +1460,14 @@ export class BoardUI {
       if (p) {
         d.dx = p.x - d.x0;
         d.dy = p.y - d.y0;
+        this.#measure(d);
       }
-      this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
+      else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      if (this.last && !this.last.dispatched && d.preview) {
+        this.last.preview = d.preview;
+        this.#overlay(d.preview);
+      }
       return;
     }
     if (!down) return;
@@ -656,6 +1493,41 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'box-select') this.armBoxSelect();
+    else if (ui === 'manual-saves') this.startManualSaves();
+    else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi), Number(t.dataset.batch ?? 0));
+    else if (ui === 'save-confirm') this.confirmManualSaves(false);
+    else if (ui === 'save-auto') this.confirmManualSaves(true);
+    else if (ui === 'save-cancel') {
+      this.#manualSaves = null;
+      this.render();
+    }
+    else if (ui === 'snap-contact') this.snapToContact(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
+    else if (ui === 'weapon') {
+      const w = String(t.dataset.weapon);
+      this.selectedWeapon = this.selectedWeapon === w ? '' : w;
+      this.shootNote = null;
+      this.render();
+    } else if (ui === 'clear-weapon') {
+      this.shootNote = null;
+      this.run({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: F.activeShooter(st), payload: { weapon_id: String(t.dataset.weapon) } });
+    } else if (ui === 'clear-assignments') {
+      this.shootNote = null;
+      this.run({ type: 'CLEAR_ALL_ASSIGNMENTS' });
+    }
+    else if (ui === 'shoot-all') this.shootAllRemaining();
+    else if (ui === 'shoot-all-go') this.confirmShootAll();
+    else if (ui === 'shoot-all-cancel') {
+      this.#shootAllPlan = null;
+      this.render();
+    }
+    else if (ui === 'rm') {
+      const rm = this.reactiveMove();
+      if (rm) this.run(F.reactiveMoveAction(rm, String(t.dataset.type)));
+    }
+    else if (ui === 'group-all') this.selectAllModels();
+    else if (ui === 'group-clear') this.clearGroup();
     else if (ui === 'select') this.select(String(t.dataset.unit));
     else if (ui === 'room-decide') {
       const a = this.#buttons[Number(t.dataset.idx)];
@@ -674,7 +1546,10 @@ export class BoardUI {
     }
     else if (ui === 'act') {
       const a = this.#buttons[Number(t.dataset.idx)];
-      if (a) this.run(a);
+      if (!a) return;
+      // BEGIN_ADVANCE is MovementController's "Confirm Movement Mode" (Advance): the move begins, then its mode is locked
+      if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(this.#withSkies(a), 'ADVANCE');
+      else this.run(this.#withSkies(a));
     } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
@@ -683,17 +1558,29 @@ export class BoardUI {
     else if (ui === 'use-window' || ui === 'decline-window') {
       const w = F.pendingWindow(st);
       if (!w) return;
-      this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+      if (ui === 'use-window' && t.dataset.idx !== undefined) this.run(this.#buttons[Number(t.dataset.idx)]);
+      else this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+    } else if (ui === 'window-all') {
+      this.windowPick = '';
+      this.render();
     }
   }
 
   // ------------------------------------------------------------------ drawing
 
+  /** Replace the host overlay layers and redraw (a layer kept in the options would vanish on the next render otherwise). */
+  setLayers(layers: readonly BoardLayer[]): void {
+    this.#layers = layers;
+    this.render();
+  }
+
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    this.#runAutoActions();
+    this.#pumpShootAll();
     this.#av = null;
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.() });
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
     board.dataset.history = String(this.session.history.length);
@@ -701,11 +1588,25 @@ export class BoardUI {
     const targets = this.#targets();
     board.dataset.targets = targets.join(',');
     this.#mark(targets);
+    this.#erOverlay();
+    this.#trails();
+    if (this.groupUnit && (this.session.phase !== F.Phase.MOVEMENT || this.#dragKind(this.groupUnit) !== 'move')) this.clearGroup(false);
+    if (this.group.size) {
+      const alive = new Set(F.allGroupKeys(this.state, this.groupUnit));
+      for (const k of [...this.group]) if (!alive.has(k)) this.group.delete(k);
+    }
+    this.#groupRings();
+    this.#reactiveOverlay();
+    this.#bannerRings();
+    this.#savePickRings();
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
-    if (this.last && !this.last.dispatched) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
+    if (this.last && !this.last.dispatched) {
+      this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
+      this.#overlay(this.last.preview ?? null);
+    }
     this.#panel(targets);
   }
 
@@ -727,12 +1628,173 @@ export class BoardUI {
     }
     for (const t of targets) this.#unitGroup(svg, t)?.classList.add('target');
     for (const h of this.highlights) this.#unitGroup(svg, h)?.classList.add('highlight');
+    if (this.opts.windowTaps !== false) for (const h of this.windowTapTargets()) this.#unitGroup(svg, h)?.classList.add('window-target');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
   }
 
-  #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null): void {
+  #cancelBox(): void {
+    this.#box = null;
+    this.#down = null;
+    this.render();
+  }
+
+  /** Drop the drag in progress without dispatching (Escape). */
+  cancelDrag(): void {
+    if (!this.#drag) return;
+    this.#drag = null;
+    this.#down = null;
+    if (this.#raf) {
+      cancelAnimationFrame(this.#raf);
+      this.#raf = 0;
+    }
+    this.render();
+  }
+
+  // ------------------------------------------------------------------ MOVEMENT readouts (move-preview.ts)
+
+  /** A MOVEMENT drag starts: the grabbed model and the move state it is measured on (a unit not moving yet: after its BEGIN_NORMAL_MOVE). */
+  #startMovePreview(d: Drag, clicked: string, modelId: string): void {
+    const st = this.state;
+    const src = clicked || d.unitId;
+    const models = ((st.units?.[src]?.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position);
+    const m = models.find((x) => String(x.id) === modelId) ?? models[0];
+    if (!m) return;
+    d.grab = { src, modelId: String(m.id), from: { x: Number(m.position.x), y: Number(m.position.y) } };
+    if (F.activeMove(st, d.unitId)) d.moveState = { state: st, ctx: this.session.ctx };
+    else {
+      const t = this.session.trialState?.([this.#withSkies({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: d.unitId })]);
+      d.moveState = t && t.verdict.valid ? { state: t.state, ctx: t.ctx } : null;
+    }
+  }
+
+  /** Measure the grabbed model at the pointer; clamps the drag (d.dx / d.dy) to what it can still reach. */
+  #measure(d: Drag): void {
+    if (!d.grab || !d.moveState) return;
+    const g = d.grab;
+    if (d.group && d.only) {
+      // MovementController._clamp_group_drag_vector: the formation stops at the tightest member's budget
+      d.groupPreview = groupDragPreview(d.moveState.state, d.unitId, [...d.only], d.dx, d.dy);
+      d.dx = d.groupPreview.dx;
+      d.dy = d.groupPreview.dy;
+    }
+    try {
+      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+    } catch (err) {
+      d.preview = null;
+      console.warn('[board] move preview failed', err);
+      return;
+    }
+    d.dx = d.preview.dest.x - g.from.x;
+    d.dy = d.preview.dest.y - g.from.y;
+  }
+
+  /** MovementController._show_er_overlay: while the selected unit's move is under way (begun, not confirmed), the enemy engagement-range rings. */
+  #erOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.session.phase !== F.Phase.MOVEMENT || !this.selected) return;
+    const unit = F.actingUnit(this.state, this.selected);
+    const mv = F.activeMove(this.state, unit);
+    if (!mv || mv.completed) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = engagementRingsSvg(engagementRings(this.state, unit));
+    const g = holder.firstElementChild;
+    if (!g) return;
+    // under the unit tokens, so they stay clickable and readable
+    const units = svg.querySelector('g.units');
+    if (units) units.before(g);
+    else svg.appendChild(g);
+  }
+
+  /** MovementController._show_confirmed_movement_paths: the unit whose move the last user step confirmed, original -> final positions, fading out. */
+  #trails(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.session.phase !== F.Phase.MOVEMENT) return;
+    const from = this.#steps.length ? this.#steps[this.#steps.length - 1] : -1;
+    if (from < 0) return;
+    const confirmed = this.session.history.slice(from).map((h) => h.action).filter((a) => a.type === 'CONFIRM_UNIT_MOVE');
+    const unit = String(confirmed[confirmed.length - 1]?.actor_unit_id ?? '');
+    if (unit === '') return;
+    const owner = Number(this.state.units?.[unit]?.owner ?? 0);
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = confirmedPathsSvg(confirmedPaths(this.state, unit), (DEFAULT_COLORS as Dict)[owner]?.fill ?? '#ffd24a');
+    const g = holder.firstElementChild;
+    if (g) {
+      g.setAttribute('data-unit', unit);
+      svg.appendChild(g);
+    }
+  }
+
+  /** The ruler / range circle / coherency / readout overlay (one at a time). */
+  #overlay(p: MovePreview | null, d: Drag | null = null): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.move-preview')?.remove();
+    svg.querySelector('g.group-readout')?.remove();
+    if (!p) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = movePreviewSvg(p);
+    const g = holder.firstElementChild;
+    if (g) svg.appendChild(g);
+    // group drag (MovementController._update_group_drag): Group Max Used / Min Left, "k of N models can be placed here"
+    const gp = d?.group ? d.groupPreview : null;
+    if (!gp || !d?.only) return;
+    const n = d.only.size;
+    const ok = d.verdict === null || d.verdict.valid ? n : (d.placeable?.size ?? 0);
+    const lines: Array<[string, string]> = [[`Group: ${n} models`, '#1a1a1a'], [`Group Max Used: ${gp.maxUsedInches.toFixed(1)}"`, '#1a1a1a']];
+    if (gp.minLeftInches !== null) lines.push([`Group Min Left: ${Math.max(0, gp.minLeftInches).toFixed(1)}"`, '#1a1a1a']);
+    if (ok < n) lines.push([ok === 0 ? 'No model can be placed here' : `${ok} of ${n} models can be placed here`, ok === 0 ? '#e01e1e' : '#ff8c00']);
+    const x = p.dest.x + 30;
+    let y = p.dest.y - 90 - 28 * lines.length; // above the ghost's engine reason (drawn 40px over the unit's first model)
+    const out = [`<g class="group-readout" data-count="${n}" data-placeable="${ok}" data-clamped="${gp.clamped}" data-max-used="${gp.maxUsedInches.toFixed(1)}" data-min-left="${gp.minLeftInches === null ? '' : gp.minLeftInches.toFixed(1)}" pointer-events="none" font-family="sans-serif" font-size="24" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="5">`];
+    for (const [t, c] of lines) {
+      out.push(`<text x="${x}" y="${y}" fill="${c}">${esc(t)}</text>`);
+      y += 28;
+    }
+    out.push('</g>');
+    holder.innerHTML = out.join('');
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  /** MovementController._update_drag_box_visual / _update_drag_box_preview: the box and rings on the models inside it. */
+  #boxOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const b = this.#box;
+    if (!svg) return;
+    svg.querySelector('g.select-box')?.remove();
+    if (!b) return;
+    const u = this.#groupable();
+    const keys = u ? F.modelsInBox(this.state, u, { x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }) : [];
+    const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1);
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="select-box" data-count="${keys.length}" pointer-events="none"><rect x="${x}" y="${y}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="#3399ff" fill-opacity="0.12" stroke="#3399ff" stroke-width="3" stroke-dasharray="10 6"/>${this.#ringsSvg(keys, '#3399ff')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  /** Selection rings (MovementController._create_selection_ring_indicator) around the given models. */
+  #ringsSvg(keys: readonly string[], colour: string): string {
+    const out: string[] = [];
+    for (const k of keys) {
+      const i = k.lastIndexOf('/');
+      const m = ((this.state.units?.[k.slice(0, i)]?.models ?? []) as Dict[]).find((q) => String(q.id) === k.slice(i + 1));
+      if (!m?.position) continue;
+      const r = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4) + 6;
+      out.push(`<circle class="group-ring" data-key="${esc(k)}" cx="${Number(m.position.x)}" cy="${Number(m.position.y)}" r="${r.toFixed(1)}" fill="none" stroke="${colour}" stroke-width="4"/>`);
+    }
+    return out.join('');
+  }
+
+  /** The multi-selection's rings (yellow, MovementController selection_indicators). */
+  #groupRings(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.group.size === 0) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="group-select" data-unit="${esc(this.groupUnit)}" data-count="${this.group.size}" pointer-events="none">${this.#ringsSvg([...this.group], '#ffd400')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null, placeable: ReadonlySet<string> | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.ghost')?.remove();
@@ -748,14 +1810,18 @@ export class BoardUI {
     const colour = state === 'illegal' ? '#e01e1e' : state === 'legal' ? '#1ea84a' : '#888';
     for (const src of srcs)
       for (const m of Array.from(src.querySelectorAll('g.model'))) {
-        if (only && !only.has(`${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`)) continue;
+        const key = `${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`;
+        if (only && !only.has(key)) continue;
         const c = m.cloneNode(true) as SVGGElement;
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
+        // a partial group drop: each ghost shows its own fate (green placed / red stays behind)
+        const mc = placeable && placeable.size > 0 ? (placeable.has(key) ? '#1ea84a' : '#e01e1e') : colour;
+        if (placeable && placeable.size > 0) c.setAttribute('data-placeable', String(placeable.has(key)));
         for (const s of Array.from(c.querySelectorAll('circle,ellipse,rect'))) {
-          s.setAttribute('fill', colour);
+          s.setAttribute('fill', mc);
           s.setAttribute('fill-opacity', '0.45');
-          s.setAttribute('stroke', colour);
+          s.setAttribute('stroke', mc);
           s.setAttribute('stroke-width', '3');
           s.removeAttribute('stroke-dasharray');
         }
@@ -793,8 +1859,14 @@ export class BoardUI {
     const v = at.verdict;
     const st = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
     const colour = st === 'illegal' ? '#e01e1e' : st === 'legal' ? '#1ea84a' : '#888';
-    const pos = deployAction(this.state, this.placing, at.x, at.y).model_positions as Array<{ x: number; y: number }>;
+    const pos = this.placingReinforcement() ? arrivalPositions(this.state, this.placing, at.x, at.y) : formationPositions(this.state, this.placing, at.x, at.y);
     const parts: string[] = [];
+    if (this.placingReinforcement()) {
+      // the no-go discs: 8" (edge to edge) around every enemy model, 12" around Omni-scramblers (Godot's reserves overlay)
+      for (const b of reinforcementExclusionBubbles(this.state as never, this.placing)) {
+        parts.push(`<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`);
+      }
+    }
     (unit.models as Dict[]).forEach((m, i) => {
       if (m.alive === false || !pos[i]) return;
       parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
@@ -810,6 +1882,119 @@ export class BoardUI {
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
     svg.appendChild(g);
+  }
+
+  /**
+   * Orks, COMMAND phase (CommandController._setup_waaagh_subsection / _setup_plant_waaagh_banner_subsection):
+   * WAAAGH! (the 11e text, CALL DA WAAAGH! / DA BOSS IS WATCHIN' — WAAAGH AGAIN! / WAAAGH! IS ACTIVE) and
+   * PLANT DA WAAAGH! BANNER (one button per eligible unit; the units are ringed on the board). '' when not an Ork turn.
+   */
+  #orkCommandHtml(av: AvailableActions): string {
+    const st = this.state;
+    if (av.phase !== F.Phase.COMMAND) return '';
+    const player = Number(st.meta?.active_player ?? 0);
+    if (this.session.seat && this.session.seat !== player) return '';
+    const call = av.actions.find((a) => a.type === 'CALL_WAAAGH');
+    const banners = av.actions.filter((a) => a.type === 'PLANT_WAAAGH_BANNER');
+    const active = orks.orkArmyRules.isWaaaghActive(st, player);
+    if (!call && banners.length === 0 && !active) return '';
+    const first = orks.orkArmyRules.isWaaaghAvailable(st, player);
+    const out: string[] = [`<div id="ork-waaagh" data-player="${player}" data-active="${active}" data-available="${!!call}">`];
+    out.push(`<b class="ork-head">WAAAGH!</b><div class="hint" id="waaagh-description">${esc(Number(st.meta?.edition ?? 11) >= 11 ? WAAAGH_TEXT_11E : WAAAGH_TEXT_10E)}</div>`);
+    if (active) out.push('<div id="waaagh-active" class="good"><b>WAAAGH! IS ACTIVE</b></div>');
+    else if (call) {
+      const idx = this.#buttons.push(call) - 1;
+      out.push(first
+        ? `<button data-ui="act" data-idx="${idx}" data-action-type="CALL_WAAAGH" id="call-waaagh" title="${esc(`Declare a Waaagh! — all Ork units gain ${orks.orkArmyRules.waaaghEffectsSummary()}`)}">CALL DA WAAAGH!</button>`
+        : `<button data-ui="act" data-idx="${idx}" data-action-type="CALL_WAAAGH" id="boss-watchin-waaagh" title="Bully Boyz: call a Waaagh! a second time this battle — only Warboss, Nobz and Meganobz units gain the effects">DA BOSS IS WATCHIN' — WAAAGH AGAIN!</button>`);
+    }
+    if (banners.length) {
+      out.push(`<div id="plant-banner"><b class="ork-head">PLANT DA WAAAGH! BANNER</b><div class="hint">${esc(BANNER_TEXT)}</div>`);
+      for (const a of banners) {
+        const uid = String(a.unit_id ?? '');
+        const name = String(st.units?.[uid]?.meta?.name ?? uid);
+        out.push(`<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="PLANT_WAAAGH_BANNER" data-unit="${esc(uid)}" title="${esc(`Plant the Waaagh! Banner with ${name}`)}">Plant Banner: ${esc(name)}</button> `);
+      }
+      out.push('</div>');
+    }
+    out.push('</div>');
+    return out.join('');
+  }
+
+  /**
+   * ShootingController._refresh_weapon_tree: one row per weapon (name ×count, keyword hints + stat line,
+   * "[Disabled - reason]"), its target ("→ name" / "(Click to Select)"), a per-weapon clear, and Clear for all.
+   * Clicking a row picks the weapon: the next target click aims only it. One usable weapon is picked by itself (T5-UX2).
+   */
+  #weaponTreeHtml(shooter: string, targets: string[], pend: Dict[]): string {
+    let rows: WeaponRow[] = [];
+    try {
+      rows = weaponRows(this.session.ctx, this.state, shooter);
+    } catch (err) {
+      console.warn('[board] weapon rows failed', err);
+      return '';
+    }
+    if (this.#weaponFor !== shooter) {
+      this.#weaponFor = shooter;
+      this.selectedWeapon = '';
+      this.shootNote = null;
+    }
+    const assigned = (w: string): string[] => [...new Set(pend.filter((p) => String(p.weapon_id) === w).map((p) => String(p.target_unit_id)))];
+    const usable = rows.filter((r) => !r.disabled);
+    if (this.selectedWeapon && !usable.some((r) => r.weapon_id === this.selectedWeapon)) this.selectedWeapon = '';
+    if (!this.selectedWeapon && usable.length === 1 && assigned(usable[0].weapon_id).length === 0 && targets.length > 0) this.selectedWeapon = usable[0].weapon_id;
+    const out: string[] = [`<div id="weapon-tree" data-shooter="${esc(shooter)}" data-selected="${esc(this.selectedWeapon)}"><b>Weapons</b> <span class="hint">pick one, then click a target (or click a target for every weapon)</span>`];
+    for (const r of rows) {
+      const range = r.is_melee || Number(r.range) === 0 ? 'Melee' : `${String(r.range)}"`;
+      const stat = `${r.bonus_hints.length ? `[${r.bonus_hints.join(', ')}] ` : ''}${range} A:${r.attacks_raw} ${r.is_melee ? 'WS' : 'BS'}:${String(r.skill)}+ S:${String(r.strength)} AP:${String(r.ap)} D:${r.damage_raw}`;
+      const tg = assigned(r.weapon_id);
+      const target = r.disabled ? esc(r.disable_reason) : tg.length ? `→ ${tg.map((t) => esc(this.#name(t))).join(', ')}` : targets.length ? '(Click to Select)' : '';
+      const sel = this.selectedWeapon === r.weapon_id;
+      out.push(`<div class="weapon-row${sel ? ' on' : ''}" data-weapon="${esc(r.weapon_id)}" data-disabled="${r.disabled}" data-assigned="${esc(tg.join(','))}"><button data-ui="weapon" data-weapon="${esc(r.weapon_id)}"${r.disabled ? ' disabled' : ''}${sel ? ' class="on"' : ''}>${esc(r.name)}  ×${r.count}</button> <span class="weapon-target">${target}</span>${tg.length ? ` <button data-ui="clear-weapon" data-weapon="${esc(r.weapon_id)}" title="Clear ${esc(r.name)}">✕</button>` : ''}<div class="weapon-stats hint">${esc(stat)}</div></div>`);
+    }
+    if (pend.length) out.push(`<button data-ui="clear-assignments" id="clear-assignments">Clear</button>`);
+    if (this.shootNote) out.push(`<div id="shoot-note" class="${this.shootNote.tone === 'warn' ? 'bad' : 'hint'}" data-tone="${esc(this.shootNote.tone)}">${esc(this.shootNote.text)}</div>`);
+    out.push('</div>');
+    return out.join('');
+  }
+
+  /** The active shooter gives up shooting for an action: Perform Action (secondary mission), Start Action (11e, 16.01), Burn Objective. */
+  #shootingActionsHtml(shooter: string): string {
+    let b: F.ShootingActionButtons;
+    try {
+      b = F.shootingActionButtons(this.session.ctx, this.state, shooter);
+    } catch (err) {
+      console.warn('[board] shooting action options failed', err);
+      return '';
+    }
+    const btn = (a: Dict, label: string, title: string, id: string): string => `<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}" data-unit="${esc(shooter)}" id="${id}" title="${esc(title)}">${esc(label)}</button>`;
+    const parts: string[] = [];
+    if (b.perform) parts.push(btn(b.perform.action, b.perform.label, 'Give up shooting to perform a secondary mission action', 'perform-action'));
+    b.start.forEach((s, i) => parts.push(btn(s.action, s.label, s.description || '11e Action (16.01): give up shooting to start an action. The unit cannot charge this turn; the action completes at the end of your turn.', `start-action-${i}`)));
+    if (b.burn) parts.push(btn(b.burn.action, b.burn.label, 'Give up shooting and charging to burn a controlled objective', 'burn-objective'));
+    if (parts.length === 0 && !b.blocked) return '';
+    return `<div id="shoot-actions" data-unit="${esc(shooter)}" data-blocked="${b.blocked ? 'true' : 'false'}"><b>Instead of shooting</b> ${parts.join(' ')}${b.blocked ? ` <span class="na" title="${esc(b.blocked)}">Start Action: not available yet (the engine's ActionsManager is not ported)</span>` : ''}</div>`;
+  }
+
+  /** The units the Ork player can plant the Waaagh! Banner with now: ringed (click one for its panel). */
+  #bannerRings(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.session.phase !== F.Phase.COMMAND) return;
+    const units = this.available().actions.filter((a) => a.type === 'PLANT_WAAAGH_BANNER').map((a) => String(a.unit_id ?? ''));
+    if (units.length === 0) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="banner-eligible" data-units="${esc(units.join(','))}" pointer-events="none">${units.map((u) => this.#ringsSvg(F.allGroupKeys(this.state, u), '#33cc33')).join('')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
+  /**
+   * Whether a decision answer is offered: the phase's validate, and for Heroic Intervention a trial dispatch too
+   * (a mode without a target — Leap to Defend with no charged enemy within 12" — is refused only when processed).
+   */
+  #answerCheck(a: Dict): { valid: boolean } {
+    const v = this.session.validate(a);
+    if (!v.valid || a.type !== 'USE_HEROIC_INTERVENTION' || !this.session.trial) return v;
+    return this.session.trial([a]);
   }
 
   #button(a: Dict, label?: string): string {
@@ -833,30 +2018,89 @@ export class BoardUI {
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
 
-    // stratagem window prompt
+    // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;
     const w = F.pendingWindow(st);
-    if (w && prompts) {
-      out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"><b>Stratagem window — Player ${w.player}</b> <small>${esc(w.windowId)}</small>`);
-      for (const o of w.offers) {
-        out.push(`<div class="offer" data-stratagem="${esc(o.stratagemId)}"><b>${esc(o.name)}</b> (${o.cp} CP) <div class="hint">${esc(o.text)}</div>`);
-        for (const t of o.targets) out.push(`<button data-ui="use-window" data-stratagem="${esc(o.stratagemId)}" data-target="${esc(t)}">Use on ${esc(this.#name(t))}</button>`);
+    const wo = w ? this.windowOptions() : null;
+    if (w && prompts && wo) {
+      out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
+      if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
+      else if (this.opts.windowTaps !== false && wo.all.some((o) => targetOf(o))) out.push('<div class="hint">Tap a highlighted unit on the board, or choose below.</div>');
+      const bySid = new Map<string, PromptOption[]>();
+      for (const o of wo.options) {
+        const sid = String((o.action as Dict).stratagem_id ?? '');
+        bySid.set(sid, [...(bySid.get(sid) ?? []), o]);
+      }
+      for (const [sid, opts] of bySid) {
+        const offer = w.offers.find((x) => x.stratagemId === sid);
+        out.push(`<div class="offer" data-stratagem="${esc(sid)}"><b>${esc(offer?.name ?? opts[0].group ?? sid)}</b> (${offer?.cp ?? 0} CP) <div class="hint">${esc(offer?.text ?? '')}</div>`);
+        for (const o of opts) {
+          const a = o.action as Dict;
+          out.push(`<button data-ui="use-window" data-idx="${this.#buttons.push(a) - 1}" data-stratagem="${esc(sid)}" data-target="${esc(String(a.target_unit_id ?? ''))}"${a.context?.variant_id ? ` data-variant="${esc(String(a.context.variant_id))}"` : ''}${a.context?.secondary_id ? ` data-secondary="${esc(String(a.context.secondary_id))}"` : ''}>${esc(o.label)}</button>`);
+        }
         out.push('</div>');
       }
       out.push(`<button data-ui="decline-window" id="decline-window">Decline</button></div>`);
     }
 
+    // a reactive move in progress (Ork11eReactiveMovePanel): Auto-move / Re-roll D6 / Reset / Don't move / Confirm move
+    const anyRm = F.reactiveMove(st);
+    if (anyRm) {
+      const rm = this.reactiveMove();
+      if (!rm) out.push(`<div id="reactive-move" data-unit="${esc(anyRm.unitId)}" data-player="${anyRm.player}" data-mine="false"><b>${esc(anyRm.source)} — Player ${anyRm.player}</b> <span class="na">Waiting for Player ${anyRm.player} to finish the ${esc(anyRm.kind)} move.</span></div>`);
+      else {
+        const info = this.reactiveInfo() ?? {};
+        const max = Number(info.max_inches ?? rm.maxInches);
+        const moved = Number(info.moved_inches ?? 0);
+        const violations = (info.violations ?? []) as string[];
+        const valid = !!info.valid;
+        const unitName = String(info.unit_name ?? this.#name(rm.unitId));
+        const rule = rm.kind === 'surge'
+          ? `Surge move of up to ${Math.trunc(max)}" (D6 = ${Math.trunc(Number(info.roll ?? rm.roll))}) toward the closest enemy unit, ${String(info.surge_target_name ?? '?')}: each model must end engaged with it if possible, otherwise as close as possible, and the unit cannot end engaged with any other enemy unit. Auto-move places the models; you can drag the unit to adjust, then Confirm.`
+          : `Normal move of up to ${max.toFixed(0)}"${rm.endCondition === 'within_objective_range' ? ' — it must end within range of an objective' : ''}, ending unengaged and in coherency. Drag the unit on the board (or click where its centre should go), or use Auto-move, then Confirm.`;
+        const status = valid
+          ? `Moved ${moved.toFixed(1)}" of ${max.toFixed(0)}" — legal: Confirm to finish the move.`
+          : moved < 0.05 && !violations.includes('the unit would not be in coherency')
+            ? `Not moved yet — use Auto-move or drag the unit, then Confirm (up to ${max.toFixed(0)}").`
+            : `Moved ${moved.toFixed(1)}" of ${max.toFixed(0)}" — ${violations.length ? violations.join('; ') : 'not legal yet'}`;
+        const tone = valid ? 'good' : moved < 0.05 ? '' : 'bad';
+        const btn = (type: string, label: string, disabled = false): string => `<button data-ui="rm" data-type="${type}" data-action-type="${type}"${disabled ? ' disabled' : ''}>${label}</button>`;
+        out.push(`<div id="reactive-move" data-unit="${esc(rm.unitId)}" data-player="${rm.player}" data-kind="${esc(rm.kind)}" data-source="${esc(rm.source)}" data-valid="${valid}" data-moved="${moved.toFixed(2)}" data-max="${max}" data-mine="true">`);
+        out.push(`<b>${esc(rm.source)} — Player ${rm.player}</b><div class="rm-header">${esc(rm.source)} — ${esc(unitName)}</div><div class="rm-rule hint">${esc(rule)}</div><div class="rm-status ${tone}">${esc(status)}</div>`);
+        out.push(`<div class="rm-buttons">${btn('ORK11E_REACTIVE_MOVE_AUTO', 'Auto-move')} ${rm.kind === 'surge' ? `${btn('ORK11E_REACTIVE_MOVE_REROLL', 'Re-roll D6', !info.reroll_available)} ` : ''}${btn('ORK11E_REACTIVE_MOVE_RESET', 'Reset')} ${btn('ORK11E_REACTIVE_MOVE_SKIP', "Don't move")} ${btn('ORK11E_REACTIVE_MOVE_CONFIRM', 'Confirm move', !valid)}</div></div>`);
+      }
+    }
+
+    // a Movement-phase reactive normal move: the unit's regular move (drag, confirmed on the drop; Reset in its actions)
+    const mrm = F.movementReactiveMove(st);
+    if (mrm) {
+      const mine = !s.seat || s.seat === mrm.player;
+      const left = unitMovePreview(s.ctx, st as never, mrm.unitId)?.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null) ?? [];
+      out.push(`<div id="reactive-move" data-phase="7" data-unit="${esc(mrm.unitId)}" data-player="${mrm.player}" data-source="${esc(mrm.source)}" data-max="${mrm.maxInches}" data-mine="${mine}"><b>${esc(mrm.source)} — Player ${mrm.player}</b><div class="rm-header">${esc(mrm.source)} — ${esc(this.#name(mrm.unitId))}</div>${mine ? `<div class="rm-rule hint">Normal move of up to ${mrm.maxInches.toFixed(0)}"${left.length ? ` (${Math.min(...left).toFixed(1)}" left)` : ''}: drag the unit on the board — the move is confirmed on the drop. The phase returns to Player ${String(st.meta?.active_player ?? '?')} after it.</div> <button data-ui="select" data-unit="${esc(mrm.unitId)}">Select ${esc(this.#name(mrm.unitId))}</button>` : `<span class="na">Waiting for Player ${mrm.player} to finish the move.</span>`}</div>`);
+    }
+
+    // Heroic Intervention move pending (ChargeController's HI movement tools): the unit, its roll and targets
+    const hiMove = F.heroicInterventionMove(st);
+    if (hiMove) {
+      const mine = !s.seat || s.seat === hiMove.player;
+      out.push(`<div id="hi-move" data-unit="${esc(hiMove.unitId)}" data-player="${hiMove.player}" data-mode="${esc(hiMove.mode)}" data-distance="${hiMove.distance}" data-mine="${mine}"><b>Heroic Intervention${hiMove.mode === 'into_the_fray' ? ' (Into the Fray)' : hiMove.mode === 'leap_to_defend' ? ' (Leap to Defend)' : ''} — Player ${hiMove.player}</b> <span class="hint">${mine ? `${esc(this.#name(hiMove.unitId))}: move up to ${hiMove.distance}" into engagement range of ${hiMove.targets.map((t) => esc(this.#name(t))).join(', ')} — drag the unit (the move is applied on the drop).` : `Waiting for Player ${hiMove.player}'s Heroic Intervention move.`}</span>${mine ? ` <button data-ui="select" data-unit="${esc(hiMove.unitId)}">Select ${esc(this.#name(hiMove.unitId))}</button>` : ''}</div>`);
+    }
+
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
     const room = prompts && s.openDecisions ? s.openDecisions() : [];
     for (const d of room) {
-      const cands = F.decisionAnswers((a) => s.validate(a), av.actions, { kind: d.kind, player: d.player, data: d.data }).filter((a) => d.responses.length === 0 || d.responses.includes(String(a.type)));
+      const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
+      const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
+      let cands = F.decisionAnswers((a) => this.#answerCheck(a), av.actions, dd, st).filter(ok);
+      // the room routes its decisions and is the judge: when the local copy refuses every answer (a lagging state), offer them anyway
+      if (cands.length === 0) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
       out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
     }
 
     // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
     const decided = new Set<string>();
     if (!w && prompts) {
-      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d) })).filter((x) => x.answers.length > 0);
+      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => this.#answerCheck(a), av.actions, d, st) })).filter((x) => x.answers.length > 0);
       this.decisions = open.map((x) => x.d);
       for (const { d, answers } of open) {
         const who = d.data.unit_id ?? d.data.vehicle_unit_id;
@@ -865,19 +2109,27 @@ export class BoardUI {
       }
     }
 
+    // the defender's saves, allocated by hand (AllocationGroupOverlay) — the seat that owes them
+    const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
+    if (manual) out.push(manual);
+
     // selected unit
     if (this.selected && st.units?.[this.selected]) {
       const u = st.units[this.selected];
       const chars = F.attachedCharacters(st, this.selected);
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
-      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
+      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
+        out.push(this.#weaponTreeHtml(this.selected, targets, pend));
+        out.push(this.#shootingActionsHtml(this.selected));
       }
+      // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
+      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none in range</span>'}`);
@@ -898,6 +2150,35 @@ export class BoardUI {
         const extras = deploymentExtras(s, st, this.selected);
         out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
+      // MOVEMENT: the unit's move (MovementController._update_movement_display): mode, cap, advance roll, pivot, inches left per model
+      if (av.phase === F.Phase.MOVEMENT && Number(st.units?.[this.selected]?.status) !== IN_RESERVES) {
+        const mu = F.actingUnit(st, this.selected);
+        const mp = unitMovePreview(s.ctx, st as never, mu);
+        if (mp) {
+          const f1 = (x: number): string => x.toFixed(1);
+          const pv = pivotCostPreview(st as never, mu);
+          const lefts = mp.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null);
+          const left = lefts.length ? (Math.min(...lefts) === Math.max(...lefts) ? `${f1(lefts[0])}"` : `${f1(Math.min(...lefts))}–${f1(Math.max(...lefts))}"`) : '';
+          const parts = mp.mode === null
+            ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
+            : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
+          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}</div>`);
+          // FLY (21.03): the take-to-the-skies toggle while the mode is not locked (MovementController._update_take_to_skies_visibility)
+          if (this.canFly(mu) && !mp.mode_locked && !(F.activeMove(st, mu)?.completed)) {
+            out.push(`<label id="take-to-skies" data-unit="${esc(mu)}"><input type="checkbox" data-ui="skies" data-unit="${esc(mu)}"${this.takesToSkies(mu) ? ' checked' : ''}> Take to the skies (-2" move) [J]</label>`);
+          }
+          // multi-select (MovementController selected_models): box / Ctrl-click / all; drag a ringed model to move them
+          if (this.#dragKind(mu) === 'move') {
+            const n = this.groupUnit === mu ? this.group.size : 0;
+            out.push(`<div id="group-select" data-unit="${esc(mu)}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${n ? `${n} selected — drag one to move them together` : 'Shift-drag a box or Ctrl-click models to move some of them'} <button data-ui="box-select" class="${this.boxArmed ? 'on' : ''}">Box select</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''}${this.groupNote ? `<div class="group-note">${esc(this.groupNote)}</div>` : ''}</div>`);
+          }
+        }
+      }
+      // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
+      if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {
+        const ri = this.#unitActions(this.selected).some((a) => a.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT');
+        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : ''}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`}</div>`);
+      }
       // the unit's own actions
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
@@ -907,12 +2188,36 @@ export class BoardUI {
     // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
     const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
     const off = boardView(st).offBoard.filter((o) => offActors.has(o.id));
-    if (off.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${off.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
+    // reserves tray (Godot ReservesPanel): the seat's units in reserves, which may arrive now
+    const seatP = s.seat || Number(st.meta?.active_player ?? 0);
+    const reserves = Object.entries((st.units ?? {}) as Dict).filter(([, u]) => Number(u.status) === IN_RESERVES && Number(u.owner) === seatP);
+    const tray = reserves.length > 0 && av.phase === F.Phase.MOVEMENT;
+    if (tray) {
+      out.push(`<div id="reserves"><b>Reserves</b> ${reserves
+        .map(([id, u]) => {
+          const now = av.actions.some((a) => REINFORCE.has(String(a.type)) && actionUnit(a) === id);
+          const kind = String(u.reserve_type ?? '').replace(/_/g, ' ') || 'reserves';
+          return `<button data-ui="select" data-unit="${esc(id)}" data-reserve="${esc(String(u.reserve_type ?? ''))}" data-can-arrive="${now}" class="p${u.owner}${id === this.selected ? ' on' : ''}"${now ? '' : ' disabled'}>${esc(this.#name(id))} <small>(${esc(kind)}${now ? '' : ', not now'})</small></button>`;
+        })
+        .join(' ')}</div>`);
+    }
+    const offShown = tray ? off.filter((o) => !reserves.some(([id]) => id === o.id)) : off;
+    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
+
+    // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
+    const ri = F.rapidIngressPending(st);
+    if (ri && (!s.seat || s.seat === ri.player)) {
+      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
+    }
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
     const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)));
+    const ork = w ? '' : this.#orkCommandHtml(av);
+    if (ork) out.push(ork);
+    const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
+    if (shootAll) out.push(shootAll);
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH'));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
     // dice / results
@@ -946,4 +2251,14 @@ function stripUi(a: Dict): Dict {
 
 function cssEsc(s: string): string {
   return s.replace(/["\\]/g, '\\$&');
+}
+
+/** A window option's card target (its action's target_unit_id). */
+function targetOf(o: PromptOption): string {
+  return String((o.action as Dict | undefined)?.target_unit_id ?? '');
+}
+
+/** A window option's secondary choice (context.secondary_id: a unit, an objective, …). */
+function secondaryOf(o: PromptOption): string {
+  return String((o.action as Dict | undefined)?.context?.secondary_id ?? '');
 }
