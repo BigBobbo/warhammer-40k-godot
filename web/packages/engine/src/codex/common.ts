@@ -27,7 +27,8 @@
 
 import type { HookEnv, HookName, HookSpec } from './hooks.ts';
 import { HOOK_SPECS } from './hooks.ts';
-import { cloneValue } from '../core/diff.ts';
+import { applyChanges, cloneValue, owned } from '../core/diff.ts';
+import { godotIsValidInt, godotToInt, isDict as isPlainDict, splitPath } from '../core/paths.ts';
 import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
@@ -319,13 +320,15 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
   if (isDict(before) && isDict(after)) {
     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
     for (const k of Object.keys(after)) {
-      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
+      if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: owned(cloneValue(after[k])) } as Change);
       else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
     }
     return;
   }
-  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: owned(cloneValue(after)) } as Change);
 }
+// The values diffValues / inPlaceDiffs emit are fresh copies nothing else holds: owned()
+// lets the applier store them without a second copy (C1's M3; core/diff.ts).
 
 /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
 function diffsNothing(before: unknown, after: unknown): boolean {
@@ -355,10 +358,55 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
   const out: Change[] = [];
   for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(work.units)) {
-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
+    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(work.units[uid])) } as Change);
     else if (!diffsNothing(before[uid], work.units[uid])) diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
+}
+
+/**
+ * The state after `diffs`, for reading (Godot: GameState after
+ * apply_state_changes, in place), without copying the whole state: only the
+ * dicts / arrays on each diff's path are copied (one level each, once), so the
+ * applier's writes land in the copies and everything else is shared with
+ * `state`. Reads equal applyChanges(cloneValue(state), diffs); the caller must
+ * only READ the result (a write outside the copied paths would reach `state`).
+ */
+export function stateWithApplied(state: Dict, diffs: readonly Change[]): Dict {
+  if (diffs.length === 0) return state;
+  const root: Dict = { ...state };
+  const fresh = new Set<object>([root]);
+  for (const d of diffs) {
+    const path = (d as { path?: unknown }).path;
+    if (typeof path !== 'string') continue;
+    const parts = splitPath(path);
+    // set / remove-by-key write the container that holds the last segment; add / remove-at-index the array at the path.
+    const n = d.op === 'add' || (d.op === 'remove' && has(d as unknown as Dict, 'index')) ? parts.length : parts.length - 1;
+    let cur: Dict | unknown[] = root;
+    for (let i = 0; i < n; i++) {
+      const part = parts[i];
+      let key: string | number;
+      if (Array.isArray(cur)) {
+        if (!godotIsValidInt(part)) break;
+        key = godotToInt(part);
+        if (key < 0 || key >= cur.length) break;
+      } else {
+        if (!has(cur, part)) break;
+        key = part;
+      }
+      let child = (cur as Dict)[key as string];
+      // Only the containers the applier walks into (core/diff.ts setValue: plain dicts, arrays).
+      if (!(Array.isArray(child) && Object.getPrototypeOf(child) === Array.prototype) && !isPlainDict(child)) break;
+      if (!fresh.has(child as object)) {
+        child = Array.isArray(child) ? child.slice() : { ...(child as Dict) };
+        fresh.add(child as object);
+        (cur as Dict)[key as string] = child;
+      }
+      cur = child as Dict | unknown[];
+    }
+  }
+  applyChanges(root, diffs);
+  return root;
 }
 
 /** A faction for forFaction: its faction keyword and its army names (state.factions.<p>.name). */
@@ -383,7 +431,7 @@ export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (w
   const out: Change[] = [];
   for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(wu)) {
-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
+    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: owned(cloneValue(wu[uid])) } as Change);
     else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
   }
   return out;

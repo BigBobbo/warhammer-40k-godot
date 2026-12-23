@@ -36,7 +36,7 @@
 // `setOrkDetachmentsDeps` until their owners land; an unset dependency throws
 // UnportedRuleError (orkUnported) only on the path that needs it.
 
-import { cloneValue, applyChanges } from '../../core/diff.ts';
+import { cloneValue, applyChanges, owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { gdFormat, str as gdStr } from '../../compat/format.ts';
@@ -57,6 +57,7 @@ import {
   unitDistanceInchesById,
   unitName,
   withinInches,
+  stateWithApplied,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { detKey, detachmentsOf as detsOfState, groupHas as enhGroupHas, has as enhHas, holder as enhHolder } from './enhancements.ts';
@@ -409,7 +410,7 @@ function applyGrant(wenv: HookEnv, player: number, det: string): Change[] {
     kws.push('BATTLELINE');
     if (!isDict(u.flags)) u.flags = {};
     u.flags[F_BATTLELINE_GRANT] = ruleName(det);
-    diffs.push({ op: 'set', path: `units.${uid}.meta.keywords`, value: cloneValue(kws) } as Change);
+    diffs.push({ op: 'set', path: `units.${uid}.meta.keywords`, value: owned(cloneValue(kws)) } as Change);
     diffs.push({ op: 'set', path: `units.${uid}.flags.${F_BATTLELINE_GRANT}`, value: ruleName(det) } as Change);
     log(wenv, `${ruleName(det)} — ${unitName(wenv.state, uid)} (${uid}) gains BATTLELINE`);
   }
@@ -754,7 +755,7 @@ function useTryDat(env: HookEnv, player: number, unitId: string, ctx: Dict): Dic
   const r = rollTryDat(variant === 'two', makeRng(env));
   const value = { phase: phaseName(env), stamp: stamp(env), rolls: r.rolls, rows: r.rows, a: r.a, s: r.s, ap: r.ap, two: r.two };
   const diffs: Change[] = [];
-  for (const gu of groupUnits(env, u)) diffs.push({ op: 'set', path: `units.${gstr(gu.id ?? '')}.flags.${F_TDB}`, value: cloneValue(value) } as Change);
+  for (const gu of groupUnits(env, u)) diffs.push({ op: 'set', path: `units.${gstr(gu.id ?? '')}.flags.${F_TDB}`, value: owned(cloneValue(value)) } as Change);
   const rrNote = r.rerolled.length > 0 ? ` (re-rolled duplicate ${gdStr(r.rerolled)})` : '';
   const msg = `TRY DAT BUTTON! — ${unitName(env.state, unitId)} rolled ${gdStr(r.rolls)}${rrNote}: ${r.rows.join(', ')}${r.two ? ' — one hazard roll after it has attacked' : ''}`;
   log(env, msg);
@@ -862,7 +863,7 @@ export function ugOnTargetsConfirmed(env: HookEnv, shooterId: string, assignment
   if (roll === 5) {
     const kws: unknown[] = dictOr(target.meta).keywords ?? [];
     if (!kws.includes('FLY')) {
-      diffs.push({ op: 'set', path: `units.${targetId}.meta.keywords`, value: [...cloneValue(kws), 'FLY'] } as Change);
+      diffs.push({ op: 'set', path: `units.${targetId}.meta.keywords`, value: owned([...cloneValue(kws), 'FLY']) } as Change);
       diffs.push({ op: 'set', path: `units.${targetId}.flags.${F_UG_LIFTED_BY}`, value: shooterId } as Change);
     }
   }
@@ -1331,9 +1332,7 @@ export function onUnitHasShot(env: HookEnv, unitId: string): Change[] {
   const t = finishTryDat(env, unitId, 'has shot');
   diffs.push(...t);
   // _finish_ug reads the state after Try Dat Button!'s diffs were applied (in place in Godot).
-  const after: Dict = t.length > 0 ? cloneValue(env.state) : env.state;
-  if (t.length > 0) applyChanges(after, t);
-  diffs.push(...finishUg({ ctx: env.ctx, state: after }, unitId, 'has shot'));
+  diffs.push(...finishUg({ ctx: env.ctx, state: stateWithApplied(env.state, t) }, unitId, 'has shot'));
   return diffs;
 }
 
