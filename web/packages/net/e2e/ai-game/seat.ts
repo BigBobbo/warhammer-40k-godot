@@ -13,6 +13,7 @@ import { createEngineContext } from '@w40k/engine/engine-context';
 import type { AiData } from '@w40k/ai';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import * as aiInstall from '@w40k/ai/driver/install';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import type { NetClient } from '../../src/client.ts';
@@ -55,6 +56,9 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   const deps = { mem, data: ai.aiData, abilityEffects: t.abilityTables.ABILITY_EFFECTS, loadout: t.loadout, engine: ctx };
   ctx.windowDecider = new AiWindowDecider(deps);
   ctx.decider = new AiDecider(deps);
+  // AI4's installAiServices (5b51f851f): the engine's own AI services (AIDecisionMaker.computeDisembarkPositions for
+  // READIED BRAWLERS) on the room's / replica's context; looked up by name until that export reaches this branch
+  (aiInstall as unknown as { installAiServices?: (e: EngineContext, o: Dict) => void }).installAiServices?.(ctx, { data: ai.aiData, abilityEffects: t.abilityTables.ABILITY_EFFECTS, loadout: t.loadout });
   return ctx;
 }
 
