@@ -71,7 +71,7 @@ export interface PhaseHandler {
    * BasePhase._window_blocks_phase_completion (and the Custodes phase-end
    * window, PhaseManager.gd:432-441): a reason to hold completion, or null.
    */
-  completionHold?(ctx: EngineContext, state: State): string | null;
+  completionHold?(ctx: EngineContext, state: State, tx?: Tx): string | null;
   /**
    * Replay only (Godot oracle gap): an action that completed the phase inside
    * process_action is never recorded — PhaseManager disconnects the outgoing

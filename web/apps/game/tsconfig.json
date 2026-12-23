@@ -1,0 +1,11 @@
+{
+  "//": "Strict typecheck of the game app (web/tsconfig.json references it: tsc -b): core, UI, tests and e2e. net's test support (legacy relay, cf opening) is included for the online tests.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/game.tsbuildinfo",
+    "types": [],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["../../packages/net/types/*.d.ts", "../../packages/net/test/support/cf-opening.ts", "../../packages/net/test/support/legacy-relay.ts", "src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"]
+}

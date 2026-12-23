@@ -37,6 +37,7 @@
     "./phases/shooting": "./src/phases/shooting/index.ts",
     "./phases/fight": "./src/phases/fight/index.ts",
     "./preview/charge": "./src/preview/charge.ts",
+    "./preview/movement": "./src/preview/movement.ts",
     "./rules/fight": "./src/rules/fight.ts",
     "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
     "./rules/reactive-move": "./src/rules/reactive-move.ts",
@@ -49,10 +50,10 @@
     "./engine/windows": "./src/engine/windows/index.ts",
     "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
     "./rules/state-geometry": "./src/rules/state-geometry.ts",
-    "./debug": "./src/debug/index.ts",
     "./testing/scenarios": "./test/support/scenarios/index.ts",
-    "./rules/wall-overlap": "./src/rules/wall-overlap.ts",
-    "./preview/shooting": "./src/preview/shooting.ts"
+    "./preview/shooting": "./src/preview/shooting.ts",
+    "./debug": "./src/debug/index.ts",
+    "./rules/wall-overlap": "./src/rules/wall-overlap.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
