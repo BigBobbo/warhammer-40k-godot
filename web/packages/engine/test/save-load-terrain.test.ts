@@ -47,7 +47,7 @@ test('loadSave returns the plain-JSON state: no Godot wrapper objects, equal to 
   assert.ok(plain.ok && typed.ok);
   assert.equal(godotTyped(plain.state), null);
   assert.ok(godotTyped(typed.state) !== null, 'the typed load does carry Godot types (the oracle option)');
-  assert.ok(typed.state.board.terrain_features.some((f: Obj) => f.polygon instanceof GodotPackedVector2Array), 'the save has PackedVector2Array terrain');
+  assert.ok(typed.state.board.terrain_features!.some((f: Obj) => f.polygon instanceof GodotPackedVector2Array), 'the save has PackedVector2Array terrain');
   assert.deepEqual(plain.state, sanitizeForJson(typed.state));
 });
 

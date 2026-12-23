@@ -14,18 +14,10 @@ In this mode owned values are deep-frozen when stored: a direct (non-applier) wr
 into one throws a TypeError at the writer. Engine code must have none; a producer that
 marks a value owned must keep the gate green.
 
-## Expected harness writes (not engine writers)
+## Strict
 
-Godot-port tests that write MissionManager / SecondaryMissionManager state directly
-between engine calls, as the GDScript tests do through the autoloads. They pass in
-normal mode; under the freeze gate they throw at the test line. Owner: Y1 (rewrite the
-pokes as state writes through the appliers, or re-read the dump, when convenient).
-
-| test | line | write |
-|---|---|---|
-| test/card-action-prompts-11e.test.ts | 159 | `pst().card_action_resolved_this_turn = false` (mission_manager.primary_state_11e) |
-| test/primary-missions-11e.test.ts | 178 | `mgr.mm.control_at_turn_start['1'] = []` (mission_manager) |
-| test/secondary-score.test.ts | 179 | `gs.secondary_missions.player_state['1'].mode = 'fixed'` |
-
-Any other freeze-mode failure is a real in-place writer: fix the writer (replace by key
+No expected failures: the engine suite passes in full under W40K_OWNED_FREEZE=1.
+(The Godot-port tests that used to poke MissionManager / SecondaryMissionManager
+state in place now write through the strict-op applier, Y1 f3d0ed66d.)
+Any freeze-mode failure is a real in-place writer: fix the writer (replace by key
 through the appliers), never the gate.

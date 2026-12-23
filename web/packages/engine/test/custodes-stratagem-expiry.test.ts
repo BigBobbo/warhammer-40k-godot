@@ -43,7 +43,7 @@ const isCusFlagRemoval = (c: Obj): boolean => {
 
 for (const id of BUNDLES) {
   test(`Custodes stratagem effects expire at phase end as Godot recorded: ${id}`, () => {
-    const b = readFixture(bundleUrl(`${id}.json.gz`)) as Obj;
+    const b = readFixture(bundleUrl(`${id}.json.gz`)!) as Obj;
     const ctx = makeCtx({ codex: registerCodexModules(), data: { ...DATA, loadout: loadoutCtx() } });
     const state: Obj = cloneValue(b.initial_snapshot);
     const actions: Obj[] = b.actions;

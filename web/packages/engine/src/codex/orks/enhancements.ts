@@ -24,7 +24,8 @@
 // Helpers this module needs from OrkAbilities11e that abilities.ts does not
 // export yet are private copies below (marked "Ab.<name> copy").
 
-import { applyChanges, cloneValue } from '../../core/diff.ts';
+import { gameLog } from '../../core/game-log.ts';
+import { appliedView, applyChanges, cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { add, dist, dot, lengthSq, mulS, sub, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
@@ -62,7 +63,6 @@ import {
   unit,
   unitName,
   units,
-  stateWithApplied,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { ABILITY_NAMES, ENHANCEMENT_DETACHMENT, ENHANCEMENT_NAMES } from './names.ts';
@@ -103,9 +103,9 @@ function log(env: HookEnv | null | undefined, msg: string): void {
   env?.ctx.logger.info(`OrkEnhancements11e: ${msg}`);
 }
 
-/** OrkAbilities11e._event_log (GameEventLog.add_player_entry): a UI log line; here a logger entry. */
+/** OrkAbilities11e._event_log (GameEventLog.add_player_entry): core gameLog (the logger line as before + a game_log event). */
 function event(env: HookEnv | null | undefined, player: number, text: string): void {
-  env?.ctx.logger.info(`GameEventLog P${player}: ${text}`);
+  if (env) gameLog(env.ctx, player, text, `GameEventLog P${player}: ${text}`);
 }
 
 /** Godot String.capitalize (snake_case -> "Title Case"); only reached for an unknown slug. */
@@ -980,7 +980,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
     let reoffer = REOFFER_WINDOWS.includes(windowId);
     if (!reoffer) {
       if (abWindowOffers === undefined) orkUnported('OrkEnhancements11e.use', `re-offer test needs OrkAbilities11e.window_offers (window ${windowId})`);
-      reoffer = abWindowOffers({ ctx: env.ctx, state: stateWithApplied(state, diffs) }, player, windowId, wctx).length > 0;
+      reoffer = abWindowOffers({ ctx: env.ctx, state: appliedView(state, diffs) }, player, windowId, wctx).length > 0;
     }
     if (reoffer) followup = { type: 'ork11e_reoffer', player, window_id: windowId, ctx: wctx };
   }

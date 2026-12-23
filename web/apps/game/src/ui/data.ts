@@ -9,8 +9,7 @@ import type { SetupTables } from '@w40k/board/setup';
 import releases from 'virtual:w40k-releases';
 import type { Release } from '../core/whats-new.ts';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 
 const ARMY_URLS = import.meta.glob('../../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 
@@ -49,5 +48,7 @@ export function loadAiData(): Promise<AiData> {
 
 /** The peer-local write both sides make (Godot TokenVisual loadout stamping). */
 export function localEffectFor(tables: SetupTables): (s: Dict) => void {
-  return (s) => void stampTokenLoadouts(s as never, (tables as Dict).loadout);
+  const loadout = tables.loadout;
+  if (loadout === undefined) throw new Error('data: engine tables without the loadout context (generated/loadout-*.json)');
+  return (s) => void stampTokenLoadouts(s as never, loadout);
 }
