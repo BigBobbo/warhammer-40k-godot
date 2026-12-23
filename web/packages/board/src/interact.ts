@@ -43,6 +43,7 @@ import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { specialWeaponModels } from './token-markers.ts';
+import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
 import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
@@ -2621,6 +2622,14 @@ export class BoardUI {
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
     svg.querySelector('g.objective-flashes')?.remove();
+    svg.querySelector('g.reserves-band')?.remove();
+    // parity #11 (row 53): Main._show_strategic_reserves_zone while a Strategic Reserves arrival is set up (z -4: under the tokens)
+    if (this.placing && this.placingReinforcement() && isStrategicReservesPlacement(this.state, this.placing, this.#placementTypeFor() ?? '')) {
+      const rb = document.createElementNS(SVGNS, 'g');
+      rb.innerHTML = reservesBandSvg(reservesBand(this.state, this.placing, Number(this.state.units?.[this.placing]?.owner ?? 0)));
+      const units = svg.querySelector('g.units');
+      if (rb.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rb.firstElementChild, units);
+    }
     svg.querySelector('g.ai-highlight')?.remove();
     svg.querySelector('g.ai-shots')?.remove();
     {
