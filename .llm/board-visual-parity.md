@@ -26,9 +26,9 @@
 | 6 | Model-type ring for mixed profiles (TokenVisual.gd:1684-1693) | S | missing | Boss Nob in Boyz |
 | 8 | Wound pips (TokenDrawUtils.gd:80-109) | R | yes | parity #2 (Z2) |
 | 9 | Health bar above base (TokenDrawUtils.gd:112-160; TokenVisual.gd:1383-1400) | R | yes | parity #2 (Z2) |
-| 10 | Action status tick bar: moved / shot / charged / action / fought (TokenDrawUtils.gd:163-191) | R | missing | |
-| 11 | Fought overlay: wash + green check (TokenDrawUtils.gd:194-225) | R | missing | |
-| 12 | Engaged crossed-swords badge, fights-first/last tint (TokenDrawUtils.gd:228-281) | R | missing | |
+| 10 | Action status tick bar: moved / shot / charged / action / fought (TokenDrawUtils.gd:163-191) | R | yes | parity #3 (Z2) |
+| 11 | Fought overlay: wash + green check (TokenDrawUtils.gd:194-225) | R | yes | parity #3 (Z2) |
+| 12 | Engaged crossed-swords badge, fights-first/last tint (TokenDrawUtils.gd:228-281) | R | yes | parity #3 (Z2) |
 | 13 | Secondary-action badge (TokenDrawUtils.gd:735-766) | S | missing | |
 | 14 | Selection ring, pulsing, player border colour (TokenVisual.gd:1560-1573) | R | yes | the board SVG carries its state styles (pulsing yellow outline) |
 | — | can-act / target / chosen / highlight / window-target outlines (board classes) | R | yes | target, chosen and window-target are the web equivalents of Godot rows 70, 77 and 89 |
@@ -37,7 +37,7 @@
 | 17 | Ka'tah "K" readied badge (TokenVisual.gd:2345-2362) | R | yes | d81c8f852 |
 | 18 | Special-weapon dashes (TokenVisual.gd:1526-1558) | R | missing | |
 | 19 | Colour-blind shape badge (TokenVisual.gd:2420-2462) | S | missing | opt-in setting |
-| 20 | Exhaustion dim of acted units (TokenVisual.gd:137-142, 305-310) | R | missing | |
+| 20 | Exhaustion dim of acted units (TokenVisual.gd:137-142, 305-310) | R | yes | parity #3 (Z2) |
 | 21 | Token slide animation (Main.gd:15108-15120) | R | missing | tokens jump |
 | 3, 7, 22-28 | Slot pulse, select-only number, MfD/Beacon/cracks/preview glow (non-letter styles), style art, debug, wound chip | — | n/a | not shown in Godot's default style, or Dead |
 

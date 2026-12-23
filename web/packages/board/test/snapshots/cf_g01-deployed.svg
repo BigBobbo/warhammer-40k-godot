@@ -3,6 +3,7 @@
 .w40k-board g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }
 .w40k-board circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }
 .w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }
+.w40k-board g.unit.exhausted { filter: brightness(0.6); }
 .w40k-board g.unit.target .model > :first-child { stroke: rgb(0,255,0); stroke-opacity: 0.85; stroke-width: 6; }
 .w40k-board g.unit.chosen .model > :first-child { stroke: rgb(255,255,0); stroke-opacity: 1; stroke-width: 8; }
 .w40k-board g.unit.selected .model > :first-child { stroke: var(--w40k-sel, rgb(255,212,0)); stroke-width: 6; animation: w40k-sel-pulse 1.57s ease-in-out infinite; }

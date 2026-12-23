@@ -104,6 +104,8 @@ export const BOARD_STATE_CSS = [
   '.w40k-board g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }',
   '.w40k-board circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }',
   '.w40k-board g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }',
+  // T09 exhaustion: a unit that acted this phase at modulate Color(0.6, 0.6, 0.6) (TokenVisual.gd:40, 305-310)
+  '.w40k-board g.unit.exhausted { filter: brightness(0.6); }',
   // eligible targets (shooting / charge / melee): HIGHLIGHT_COLOR_ELIGIBLE = Color.GREEN (ShootingController.gd:229,
   // ChargeController.gd:149, FightController.gd:177; the ring drawn at alpha 0.6, ShootingController.gd:1845-1846)
   '.w40k-board g.unit.target .model > :first-child { stroke: rgb(0,255,0); stroke-opacity: 0.85; stroke-width: 6; }',
@@ -199,7 +201,63 @@ function healthBar(r: number, total: number, current: number, character: boolean
   return `<g class="health-bar" data-ratio="${n(ratio)}">${out.join('')}</g>`;
 }
 
-function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false, battleShocked = false, character = false): string {
+/** TokenDrawUtils.draw_status_tick colours (TokenDrawUtils.gd:172-181). */
+const TICK_COLOURS: { [k: string]: string } = { fought: 'rgb(217,51,51)', charged: 'rgb(230,128,26)', action: 'rgb(179,77,230)', shot: 'rgb(51,153,230)', moved: 'rgb(77,204,77)' };
+
+/** TokenDrawUtils.draw_status_tick (TokenDrawUtils.gd:163-191): a short bar 3px under the base (width r * 0.5, height max(3, r * 0.08)). */
+function statusTick(r: number, kind: string): string {
+  if (!kind) return '';
+  const w = r * 0.5;
+  const h = Math.max(3, r * 0.08);
+  return `<rect class="status-tick" data-tick="${kind}" x="${n(-w / 2)}" y="${n(r + 3)}" width="${n(w)}" height="${n(h)}" fill="${TICK_COLOURS[kind]}" fill-opacity="0.9"/>`;
+}
+
+/**
+ * TokenDrawUtils.draw_fought_overlay (TokenDrawUtils.gd:194-225): a 45% black wash over the base (r - 1 for a round
+ * base, the outline inset to 95% otherwise) and a green disc with a white check mark in the lower right.
+ */
+function foughtOverlay(b: BaseView, r: number, rot: string): string {
+  const wash = b.type === 'circular' ? `<circle r="${n(r - 1)}" fill="#000" fill-opacity="0.45"/>` : baseShape(b, `fill="#000" fill-opacity="0.45" transform="${rot ? `${rot.replace(/^ transform="|"$/g, '')} ` : ''}scale(0.95)"`);
+  const cs = Math.max(5, r * 0.28);
+  const cx = r * 0.35;
+  const cy = r * 0.35;
+  const sw = Math.max(1.5, cs * 0.25);
+  const p1 = [cx - cs * 0.4, cy];
+  const p2 = [cx - cs * 0.1, cy + cs * 0.35];
+  const p3 = [cx + cs * 0.45, cy - cs * 0.35];
+  return `<g class="fought">${wash}<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(cs + 1)}" fill="#000" fill-opacity="0.6"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(cs)}" fill="rgb(38,128,38)" fill-opacity="0.9"/><polyline points="${n(p1[0])},${n(p1[1])} ${n(p2[0])},${n(p2[1])} ${n(p3[0])},${n(p3[1])}" fill="none" stroke="#fff" stroke-opacity="0.95" stroke-width="${n(sw)}"/></g>`;
+}
+
+/**
+ * TokenDrawUtils.draw_engaged_indicator (TokenDrawUtils.gd:228-281): crossed swords on a disc in the upper left — dark /
+ * white normally, red / gold for Fights First (priority 0), grey for Fights Last (2).
+ */
+function engagedBadge(r: number, priority: number): string {
+  const bs = Math.max(5, r * 0.28);
+  const cx = -r * 0.35;
+  const cy = -r * 0.35;
+  const [bg, bga, icon, icona] = priority === 0 ? ['rgb(179,38,26)', 0.9, 'rgb(255,217,77)', 0.95] : priority === 2 ? ['rgb(77,77,77)', 0.85, 'rgb(166,166,166)', 0.9] : ['rgb(38,38,38)', 0.85, 'rgb(255,255,255)', 0.95];
+  const sw = Math.max(1.5, bs * 0.22);
+  const sl = bs * 0.55;
+  const gl = bs * 0.25;
+  const go = bs * 0.15;
+  const line = (x1: number, y1: number, x2: number, y2: number, w: number): string => `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${icon}" stroke-opacity="${icona}" stroke-width="${n(w)}"/>`;
+  return `<g class="engaged" data-priority="${priority}"><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(bs + 1)}" fill="#000" fill-opacity="0.6"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(bs)}" fill="${bg}" fill-opacity="${bga}"/>`
+    + line(cx - sl, cy - sl, cx + sl, cy + sl, sw) + line(cx + sl, cy - sl, cx - sl, cy + sl, sw)
+    + line(cx - go - gl, cy - go + gl * 0.5, cx - go + gl, cy - go - gl * 0.5, sw * 0.8) + line(cx + go - gl, cy - go - gl * 0.5, cx + go + gl, cy - go + gl * 0.5, sw * 0.8) + '</g>';
+}
+
+interface UnitMarks {
+  katahReadied: boolean;
+  battleShocked: boolean;
+  character: boolean;
+  statusTick: string;
+  fought: boolean;
+  engagedPriority: number | null;
+}
+
+function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitMarks): string {
+  const { katahReadied, battleShocked, character } = um;
   // the token itself is not rotated in Godot (TokenVisual draws the base with the model's rotation and its markers
   // upright): the rotation goes on the base shape and its facing tick only
   const rot = m.rotationDeg !== 0 ? ` transform="rotate(${n(m.rotationDeg)})"` : '';
@@ -210,7 +268,8 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahRead
   const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
   const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"${rot}/>`;
   const r = tokenRadius(m.base);
-  const wound = m.alive ? woundPips(r, m.wounds, m.currentWounds) + healthBar(r, m.wounds, m.currentWounds, character) : '';
+  // TokenVisual's layer order (TokenVisual.gd:1226-1229, 1433): pips, health bar, fought wash, engaged badge, status tick
+  const wound = m.alive ? woundPips(r, m.wounds, m.currentWounds) + healthBar(r, m.wounds, m.currentWounds, character) + (um.fought ? foughtOverlay(m.base, r, rot) : '') + (um.engagedPriority !== null ? engagedBadge(r, um.engagedPriority) : '') + statusTick(r, um.statusTick) : '';
   const shock = battleShocked && m.alive ? battleShockBadge(m.base) : '';
   const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
   // the token's markers in one group (drag ghosts clone the model without it)
@@ -272,9 +331,10 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {
-    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}" style="--w40k-sel:${u.selectColor}">`);
+    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}">`);
     const character = u.keywords.includes('CHARACTER');
-    for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied, u.battleShocked, character));
+    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority };
+    for (const m of u.models) out.push(modelSvg(m, col(u.owner), um));
     out.push('</g>');
   }
   out.push('</g>');

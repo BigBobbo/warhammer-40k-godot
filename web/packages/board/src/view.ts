@@ -26,6 +26,36 @@ type Dict = { [key: string]: any };
 
 export const PX_PER_INCH = 40;
 
+/** TokenDrawUtils.draw_status_tick's flag order (TokenDrawUtils.gd:172-183). */
+function statusTickOf(f: Dict): UnitView['statusTick'] {
+  if (f.has_fought === true) return 'fought';
+  if (f.has_charged === true || f.charged_this_turn === true) return 'charged';
+  if (typeof f.performed_action === 'string' && f.performed_action !== '') return 'action';
+  if (f.has_shot === true) return 'shot';
+  if (f.moved === true || f.advanced === true || f.fell_back === true) return 'moved';
+  return '';
+}
+
+/**
+ * The running phase's has_unit_acted_this_phase (T09): MovementPhase.gd:4023 (the active player's, flags.moved),
+ * ShootingPhase.gd:6097 (the active player's, flags.has_shot), ChargePhase.gd:491 (units_that_charged /
+ * completed_charges / flags.charged_this_turn), FightPhase.gd:3884 (units_that_fought / flags.has_fought); else false.
+ */
+function actedThisPhase(state: Dict, id: string, u: Dict): boolean {
+  const m = isDict(state.meta) ? state.meta : {};
+  const f = isDict(u.flags) ? u.flags : {};
+  const mine = num(u.owner, 0) === num(m.active_player, 0);
+  const ps = isDict(state.phase_state) ? state.phase_state : {};
+  const has = (k: string, key: string): boolean => isDict(ps[k]) && Array.isArray(ps[k][key]) && (ps[k][key] as unknown[]).includes(id);
+  switch (num(m.phase, -1)) {
+    case 7: return mine && f.moved === true;
+    case 8: return mine && f.has_shot === true;
+    case 9: return has('charge', 'units_that_charged') || has('charge', 'completed_charges') || f.charged_this_turn === true;
+    case 10: return has('fight', 'units_that_fought') || f.has_fought === true;
+    default: return false;
+  }
+}
+
 /** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
 function borderColor(state: Dict, player: number): [number, number, number] {
   const name = String((isDict(state.factions) && isDict(state.factions[String(player)]) ? state.factions[String(player)].name : '') ?? '').toLowerCase();
@@ -82,6 +112,17 @@ export interface UnitView {
    * FactionPalettes.get_player_border_color (FactionPalettes.gd:205-228) lightened 0.3, as rgb().
    */
   selectColor: string;
+  /**
+   * TokenDrawUtils.draw_status_tick's state (TokenDrawUtils.gd:163-191), first match: fought, charged, action, shot,
+   * moved; '' = nothing done this turn
+   */
+  statusTick: '' | 'fought' | 'charged' | 'action' | 'shot' | 'moved';
+  /** flags.has_fought: TokenVisual._draw_fought_overlay (TokenVisual.gd:1402-1415) */
+  fought: boolean;
+  /** flags.is_engaged without has_fought: the crossed-swords badge's fight_priority (0 first, 1 normal, 2 last); null = none */
+  engagedPriority: number | null;
+  /** T09 exhaustion: BasePhase.has_unit_acted_this_phase of the running phase (TokenVisual.gd:137-154) */
+  exhausted: boolean;
   /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
   katahReadied: boolean;
   models: ModelView[];
@@ -241,7 +282,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};

@@ -1475,6 +1475,43 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-parity-2-wounds-zoom${SFX}.png`), clip: box });
   }
 
+  // parity #3: per-unit status markers (Godot TokenDrawUtils.gd:163-281, TokenVisual.gd:137-154, 1402-1443) on cf_g01
+  // live: at fight-2 the engaged units carry the crossed swords (one Fights First: red / gold); at the R3 fight the units
+  // that fought are washed with a green check, dimmed (T09 exhaustion) and ticked red; every acted unit has its tick.
+  {
+    const marks = (): Promise<any> => page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const tickOf = (f: any): string => (f.has_fought ? 'fought' : f.has_charged || f.charged_this_turn ? 'charged' : f.performed_action ? 'action' : f.has_shot ? 'shot' : f.moved || f.advanced || f.fell_back ? 'moved' : '');
+      const rows = [...document.querySelectorAll('#board svg g.unit')].filter((g) => g.querySelector('g.model:not(.dead)')).map((g) => {
+        const u = g.getAttribute('data-unit') ?? '';
+        const f = st.units[u]?.flags ?? {};
+        const first = g.querySelector('g.model:not(.dead)')!;
+        return { u, want: tickOf(f), tick: first.querySelector('g.marks rect.status-tick')?.getAttribute('data-tick') ?? '', fought: !!first.querySelector('g.marks g.fought polyline'), wantFought: f.has_fought === true, engaged: first.querySelector('g.marks g.engaged')?.getAttribute('data-priority') ?? '', wantEngaged: f.is_engaged === true && f.has_fought !== true ? String(f.fight_priority ?? 1) : '', dim: getComputedStyle(g).filter };
+      });
+      return rows;
+    });
+    await page.goto(`${url}?live=fight-2&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const a = await marks();
+    const eng = a.filter((r: any) => r.wantEngaged !== '');
+    check(eng.length > 0 && eng.every((r: any) => r.engaged === r.wantEngaged) && a.every((r: any) => r.engaged === r.wantEngaged), `status: the engaged units carry the swords by fight priority (${eng.map((r: any) => `${r.u}:${r.engaged}`).join(', ')})`);
+    check(a.every((r: any) => r.tick === r.want), `status: every unit's tick follows its flags (${a.filter((r: any) => r.tick).length} ticked)`);
+    const eu = eng.find((r: any) => r.engaged === '0') ?? eng[0];
+    const zoom = async (u: string, name: string): Promise<void> => {
+      const box = await page.evaluate((id: string) => { const g = document.querySelector(`#board svg g.unit[data-unit="${id}"]`)!; g.scrollIntoView({ block: 'center', inline: 'center' }); const r = g.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 1.1 + 40; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.width + 2 * pad, height: r.height + 2 * pad }; }, u);
+      await page.screenshot({ path: join(out, `${name}${SFX}.png`), clip: box });
+    };
+    if (eu) await zoom(eu.u, 'board-parity-3-engaged-zoom');
+    await page.goto(`${url}?live=r3-fight&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const b = await marks();
+    const fo = b.filter((r: any) => r.wantFought);
+    check(fo.length > 0 && b.every((r: any) => r.fought === r.wantFought), `status: the units that fought are washed with the green check (${fo.map((r: any) => r.u).join(', ')})`);
+    check(fo.every((r: any) => r.dim === 'brightness(0.6)' && r.tick === 'fought') && b.filter((r: any) => !r.wantFought).every((r: any) => r.dim === 'none'), `status: they are dimmed (T09) and ticked red; no one else is dimmed (${fo.map((r: any) => r.dim).join(',')})`);
+    await zoom(fo[0].u, 'board-parity-3-fought-zoom');
+    await page.screenshot({ path: join(out, `board-parity-3-status${SFX}.png`), fullPage: !PHONE });
+  }
+
   // Game over (Main._show_game_over_dialog / GameOverDialog; Z4's repro): the 5th round's last Scoring phase ends the
   // game, and the panel shows the winner, the reason and the final score instead of the raw actions the phase still
   // lists (END_SCORING / DISCARD_SECONDARY). TEST SETUP: the save put at battle round 5, Player 2's Scoring phase, Player 1 on 42 VP.
