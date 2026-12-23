@@ -34,7 +34,7 @@ const S = JSON.parse(readFileSync(sessionFile, 'utf8')) as {
   options: Choice[]; baseline: string; run: { n: number; seedBase: number | null; untilRound: number | null };
   report: BranchReport; stats: RunStats | null;
 };
-const b = JSON.parse(gunzipSync(readFileSync(S.bundle)).toString());
+const b = JSON.parse(gunzipSync(readFileSync(resolve(web, '..', S.bundle)) /* absolute, or relative to the repo root */).toString());
 const pt = bundleTimeline(b).find((p) => p.label.startsWith(S.point));
 if (!pt) throw new Error(`no timeline point "${S.point}"`);
 const root = bundleStateAt(b, pt.index);

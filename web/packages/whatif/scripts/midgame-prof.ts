@@ -31,7 +31,7 @@ const S = JSON.parse(readFileSync(resolve(arg('session', join(web, 'test-results
 };
 const n = Number(arg('n', '12'));
 const option = S.options[Number(arg('option', '0'))];
-const b = JSON.parse(gunzipSync(readFileSync(S.bundle)).toString());
+const b = JSON.parse(gunzipSync(readFileSync(resolve(web, '..', S.bundle)) /* absolute, or relative to the repo root */).toString());
 const pt = bundleTimeline(b).find((p) => p.label.startsWith(S.point));
 if (!pt) throw new Error(`no timeline point "${S.point}"`);
 const root = bundleStateAt(b, pt.index);
