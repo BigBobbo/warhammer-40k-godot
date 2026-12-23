@@ -1349,6 +1349,11 @@ function scanNewlyEligibleAfterConsolidation(rt: FightRt, cuid: string, movement
 }
 
 const posXY = (p: unknown): Dict => ({ x: Number(get(p, 'x', 0)), y: Number(get(p, 'y', 0)) });
+/**
+ * `Vector2(float(p.x), float(p.y))` then `{"x": v.x, "y": v.y}` (FightPhase._process_sweeping_advance /
+ * _process_acrobatic_escape): a Godot Vector2 is float32, so the stored position is float32-rounded.
+ */
+const posVec2 = (p: unknown): Dict => ({ x: Math.fround(Number(get(p, 'x', 0))), y: Math.fround(Number(get(p, 'y', 0))) });
 
 /** END_CONSOLIDATION */
 export function processEndConsolidation(rt: FightRt): Result {
@@ -1540,7 +1545,7 @@ export function processSweepingAdvance(rt: FightRt, action: Dict): Result {
   rt.log(() => `SWEEPING ADVANCE: ${metaName(unit, uid)} performs ${inEng ? 'Fall Back' : 'Normal Move'}`);
   const changes: Change[] = [];
   for (const k of Object.keys(movements)) {
-    const p = posXY(movements[k]);
+    const p = posVec2(movements[k]);
     changes.push({ op: 'set', path: `units.${uid}.models.${k}.position`, value: p });
   }
   if (inEng) changes.push({ op: 'set', path: `units.${uid}.flags.fell_back`, value: true });
@@ -1625,7 +1630,7 @@ export function processAcrobaticEscape(rt: FightRt, action: Dict): Result {
   const movements = (get(action, 'movements', {}) ?? {}) as Dict;
   rt.log(() => `ACROBATIC ESCAPE: ${metaName(rt.unit(uid), uid)} performs Fall Back move`);
   const changes: Change[] = [];
-  for (const k of Object.keys(movements)) changes.push({ op: 'set', path: `units.${uid}.models.${k}.position`, value: posXY(movements[k]) });
+  for (const k of Object.keys(movements)) changes.push({ op: 'set', path: `units.${uid}.models.${k}.position`, value: posVec2(movements[k]) });
   changes.push({ op: 'set', path: `units.${uid}.flags.fell_back`, value: true });
   rt.L.acrobatic_escape_pending_units = (rt.L.acrobatic_escape_pending_units as Dict[]).filter((u) => u.unit_id !== uid);
   return afterAcrobaticEscape(rt, changes);
