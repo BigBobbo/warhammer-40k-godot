@@ -175,6 +175,20 @@ export class AiDriver implements ScoutDriver {
   /** Bumped whenever the live state may change (every dispatch, phase start): snapshot staleness. */
   #epoch = 0;
 
+  /**
+   * Not in Godot (a guard against a copied stall): the current phase's validate of `action`
+   * on a deep copy of the live state that `prepare` first edits (e.g. a selection the action
+   * presupposes). The live state, the RNG and the epoch are untouched.
+   */
+  validateOnCopy(action: Dict, prepare: (s: Dict) => void): { valid: boolean; errors: unknown[] } {
+    const handler = this.engine.registry.get(Number(this.state.meta?.phase));
+    if (handler === undefined) return { valid: true, errors: [] };
+    const copy = cloneStructured(this.state) as State;
+    prepare(copy as Dict);
+    const v = handler.validate(this.engine, copy, action as Action);
+    return { valid: !!v.valid, errors: (v.errors ?? []) as unknown[] };
+  }
+
   snapshot(): Dict {
     const mode = this.o.snapshotMode ?? 'view';
     if (mode === 'view') return this.state as Dict;

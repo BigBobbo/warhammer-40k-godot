@@ -44,6 +44,8 @@ export interface ReactiveDriver {
   submit(action: Dict): { success: boolean; error?: string; errors?: string[] };
   bumpActions(): void;
   gameOver(): boolean;
+  /** The phase's validate of `action` on a copy of the live state `prepare` edits first (no writes). */
+  validateOnCopy?(action: Dict, prepare: (s: Dict) => void): { valid: boolean; errors: unknown[] };
 }
 
 export type ReactiveHandler = (drv: ReactiveDriver, player: number, data: Dict) => void;
@@ -92,6 +94,30 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   // _execute_rapid_ingress_sequence (call_deferred)
   drv.defer(() => {
     if (drv.gameOver()) return;
+    // Not in Godot (Z4-5): once USE_RAPID_INGRESS has selected the unit, DECLINE_RAPID_INGRESS
+    // is refused (not awaiting), so a placement the phase then rejects (e.g. the formation
+    // breaks coherency: evaluate_rapid_ingress never checks it) leaves the window open and the
+    // game waits forever, in Godot too (.llm/godot-defects-copied.md). The placement is checked
+    // first against the phase's own validation, as if the unit were selected; if it would be
+    // refused the AI declines instead. A placement Godot accepts is unaffected.
+    if (drv.validateOnCopy !== undefined) {
+      const unitId = String(get(placement, 'unit_id', ''));
+      const v = drv.validateOnCopy({ ...placement, player: dp }, (s) => {
+        const ps = (s.phase_state ??= {}) as Dict;
+        const ml = (ps.movement ??= {}) as Dict;
+        ml._rapid_ingress_unit_id = unitId;
+        ml._rapid_ingress_player = dp;
+        ml._awaiting_rapid_ingress = false;
+        ml._rapid_ingress_eligible_units = [];
+      });
+      if (!v.valid) {
+        const why = v.errors.map(String).join('; ');
+        drv.c.log(`AIPlayer: Rapid Ingress placement for ${unitId} would be refused (${why}) — declining instead of stalling`);
+        drv.bumpActions();
+        drv.submit({ type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: `AI declines Rapid Ingress (placement invalid: ${why})` });
+        return;
+      }
+    }
     drv.bumpActions();
     const r = drv.submit(d);
     if (!r.success) {
