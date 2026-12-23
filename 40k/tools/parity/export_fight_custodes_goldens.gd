@@ -43,6 +43,7 @@ extends SceneTree
 # is staged into user://saves/ the way the Godot tests stage it).
 
 const Lib = preload("res://tools/parity/data_goldens_lib.gd")
+var DM  # AIDecisionMaker.gd, loaded at run time (it names autoloads)
 const PHASE_COMMAND := 6
 const PHASE_FIGHT := 10
 const PHASE_SCORING := 11
@@ -196,10 +197,10 @@ func _cases() -> Array:
 	# INDOMITABLE GUARDIANS: the Orks' Fight phase; the Boyz fight Custodian Guard A (on obj_center);
 	# then it must be the next unit the Custodes select.
 	out.append({"name": "indomitable_guardians", "prep": {"detachments": {"1": "Shadowkeepers"}, "active_player": 2},
-		"targets": {"U_BOYZ_B": "U_CUSTODIAN_GUARD_A"},
+		"targets": {"U_BOYZ_B": "U_CUSTODIAN_GUARD_A"}, "ai_probe": "enemy_has_fought",
 		"use": {"enemy_has_fought": {"id": CSV_INDOM, "target": "U_CUSTODIAN_GUARD_A"}}})
 	out.append({"name": "indomitable_guardians_declined", "prep": {"detachments": {"1": "Shadowkeepers"}, "active_player": 2},
-		"targets": {"U_BOYZ_B": "U_CUSTODIAN_GUARD_A"}})
+		"targets": {"U_BOYZ_B": "U_CUSTODIAN_GUARD_A"}, "ai_probe": "enemy_has_fought"})
 	# LIGHTNING WRATH: Custodian Guard A 3.3" from the Boyz; its pile-in towards them is legal
 	# only with the D3+3" move (declined: the same move refused, 3" cap).
 	# (charged_this_turn: eligible to pile in although unengaged, 12.03.)
@@ -590,6 +591,7 @@ func _run_case(c: Dictionary) -> Dictionary:
 	var guard := 0
 	while guard < MAX_STEPS and not _phase_done:
 		guard += 1
+		_maybe_ai_probe(phase, c, rec)
 		var actions: Array = _next_actions(phase, c)
 		if actions.is_empty():
 			break
@@ -684,6 +686,32 @@ func _window_use(phase, c: Dictionary, pend: Dictionary) -> Array:
 	return []
 
 ## The next action(s) of the scripted autoplay (FightPhase members, Godot's own queries).
+## AI1's probe (INDOMITABLE GUARDIANS is offerable only in a running Fight phase): at the case's first
+## pending window `ai_probe`, Godot's offers + ctx, AIDecisionMaker.decide_window_stratagem's answer
+## (AI statics reset first) and the GameState it saw. The AI call must not touch the RNG or the state:
+## both are checked, and the case fails loudly if it did.
+func _maybe_ai_probe(phase, c: Dictionary, rec: Dictionary) -> void:
+	var want := str(c.get("ai_probe", ""))
+	if want == "" or rec.has("ai_probe") or not phase.has_pending_stratagem_window():
+		return
+	var pend: Dictionary = phase.get_pending_stratagem_window()
+	if str(pend.get("window_id", "")) != want:
+		return
+	var counter := _counter()
+	var before := JSON.stringify(GS.state)
+	if DM == null:
+		DM = load("res://scripts/AIDecisionMaker.gd")
+	DM.reset_caches()
+	DM.clear_all_plans()
+	DM.clear_all_profiles()
+	DM.reset_army_archetype_cache()
+	var d: Dictionary = DM.decide_window_stratagem(int(pend.player), want, pend.get("offers", []).duplicate(true), pend.get("ctx", {}).duplicate(true))
+	if _counter() != counter or JSON.stringify(GS.state) != before:
+		push_error("[FightCustodesGoldens] %s: the AI probe changed the RNG counter or the state" % str(c.name))
+	rec["ai_probe"] = {"step": (rec.steps as Array).size(), "player": int(pend.player), "window_id": want,
+		"offers": JSON.parse_string(JSON.stringify(pend.get("offers", []))), "ctx": JSON.parse_string(JSON.stringify(pend.get("ctx", {}))),
+		"ai_decision": JSON.parse_string(JSON.stringify(d)), "game_state": JSON.parse_string(JSON.stringify(GS.state))}
+
 func _next_actions(phase, c: Dictionary) -> Array:
 	if phase.has_pending_stratagem_window():
 		var pend: Dictionary = phase.get_pending_stratagem_window()
