@@ -509,6 +509,8 @@ export class BoardUI {
 
   /** Dispatch one action as a user step; records dice and the result. */
   run(action: Dict): boolean {
+    // ScoringController's removal button: once the removals restore coherency, the turn the player asked for is finished (#runAutoActions)
+    if (String(action.type) === 'REMOVE_MODEL_FOR_COHERENCY') this.#coherencyEndTurn = true;
     // A networked room's open decision for this seat (A Tempting Target / Marked for Death, re-rolls, ...)
     // is answered with session.decide: the room then sets the action's acting player (the opponent's
     // mission for a when-drawn interaction). A host prompt (@w40k/ui-kit, kit mode: prompts off) hands
@@ -529,7 +531,9 @@ export class BoardUI {
         return false;
       }
       this.#record(action, (r.result ?? {}) as Dict);
-      this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action));
+      // the 03.03 prompt stays open while units remain incoherent (ScoringController._recheck_coherency_removal re-opens it)
+      const stillIncoherent = this.state.phase_state?.scoring?._awaiting_coherency_removal === true;
+      this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action) || (d.kind === 'coherency_removal' && stillIncoherent));
       // an accepted Advance waits for its move (the player answers the Command Re-roll): the driver stages it on unit_move_begun
       if (this.#aiDriver && hasDeferredMove(this.#aiDriver)) observeHumanAction(this.#aiDriver, r as unknown as Dict);
       return true;
@@ -693,12 +697,35 @@ export class BoardUI {
   }
 
   /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
+  /** A 03.03 removal was sent from this board: END_TURN follows once the phase reports every unit coherent. */
+  #coherencyEndTurn = false;
+
   #runAutoActions(): void {
     if (this.opts.autoActions === false || this.#autoBusy || this.#drag || this.placing || this.session.pending) return;
     const s = this.session;
     const isHuman = (p: number): boolean => (s.seat ? p === s.seat : !(s.ctx.seats?.isAi?.(p) ?? false));
     this.#autoBusy = true;
     try {
+      // ScoringController._recheck_coherency_removal (ScoringController.gd:949-971): after the removals, while units remain
+      // incoherent the dialog stays; once the phase clears the gate, the ACTIVE player re-sends END_TURN (the turn they asked for)
+      if (this.#coherencyEndTurn) {
+        if (s.phase !== F.Phase.SCORING) this.#coherencyEndTurn = false;
+        else if (this.state.phase_state?.scoring?._awaiting_coherency_removal !== true) {
+          this.#coherencyEndTurn = false;
+          const end = { type: 'END_TURN' };
+          if ((!s.seat || s.seat === Number(this.state.meta?.active_player ?? 0)) && s.validate(end).valid) {
+            const r = s.dispatch(end);
+            if (r.success) {
+              this.#record(end, (r.result ?? {}) as Dict);
+              this.#av = null;
+              const fresh = F.decisionsFrom(r.events as Dict[] | undefined);
+              if (fresh.length) this.decisions = [...fresh, ...this.decisions];
+              this.opts.onChange?.();
+            }
+            if (s.pending) return;
+          }
+        }
+      }
       // MovementController._on_unit_move_begun: the deferred mode lock, once the window is answered and the move began
       const dl = this.#deferredLock;
       if (dl && !F.pendingWindow(this.state)) {

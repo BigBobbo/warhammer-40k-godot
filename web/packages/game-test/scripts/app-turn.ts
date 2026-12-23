@@ -128,9 +128,35 @@ try {
     if ((r.result as Dict | undefined)?.trigger_coherency_removal === true) {
       // 03.03 at the end of the turn: the owner's CoherencyRemovalDialog (a human seat here).
       entry.screenshots.push(await driver.screenshot(join(out, `${label}_coherency_removal.png`)));
-      const removed = await resolveCoherencyRemovals(driver);
-      report.coherency_removed = [...(report.coherency_removed ?? []), ...removed];
-      log(`  coherency removal: ${removed.length} model(s) removed (${removed.slice(0, 6).join(', ')}${removed.length > 6 ? ', ...' : ''}) -> ${(await driver.phase()).name}`);
+      if (process.argv.includes('--api-coherency')) {
+        const removed = await resolveCoherencyRemovals(driver);
+        report.coherency_removed = [...(report.coherency_removed ?? []), ...removed];
+        log(`  coherency removal: ${removed.length} model(s) removed (${removed.slice(0, 6).join(', ')}${removed.length > 6 ? ', ...' : ''}) -> ${(await driver.phase()).name}`);
+      } else {
+        // The player's path: CoherencyRemovalDialog's buttons, clicked with the mouse (the first, most isolated,
+        // each time), until the phase reports every unit coherent; then the board re-sends END_TURN by itself
+        // (ScoringController._recheck_coherency_removal) — no END_* is dispatched here.
+        const removed: string[] = [];
+        for (let i = 0; i < 200; i++) {
+          const sc = (await driver.path('phase_state.scoring')) as Dict | null;
+          if (sc?._awaiting_coherency_removal !== true) break;
+          const sel = '[data-uk-dialog="CoherencyRemovalDialog"] button[data-uk-action]';
+          const text = await page.evaluate((q: string) => document.querySelector(q)?.textContent ?? null, sel);
+          if (text === null) throw new Error(`03.03 pending but no CoherencyRemovalDialog button on screen (after ${removed.length} removal(s))`);
+          if (i === 1) entry.screenshots.push(await driver.screenshot(join(out, `${label}_coherency_removal_after_first.png`)));
+          await (page as unknown as { click(q: string): Promise<void> }).click(sel);
+          await driver.idle(5000);
+          removed.push(String(text));
+        }
+        report.coherency_removed = [...(report.coherency_removed ?? []), ...removed];
+        const now = await driver.phase();
+        report.coherency_auto_end_turn = now.activePlayer !== player;
+        log(`  coherency removal (dialog clicks): ${removed.length} model(s) (${removed.slice(0, 3).join(' | ')}${removed.length > 3 ? ' | ...' : ''}) -> ${now.name}, player ${now.activePlayer}`);
+        if (!report.coherency_auto_end_turn) {
+          failure = `after the 03.03 removals the turn did not end by itself (still player ${now.activePlayer}, ${now.name})`;
+          break;
+        }
+      }
     }
   }
   const after = await driver.phase();

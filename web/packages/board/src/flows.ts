@@ -39,7 +39,7 @@ import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
-export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10, SCORING: 11 } as const;
 
 /** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
 export type ModelFilter = ReadonlySet<string> | null | undefined;
@@ -1017,7 +1017,7 @@ const DECISION_LABELS: { [kind: string]: string } = {
   tank_shock: 'Tank Shock?',
   saves: 'Saves to roll',
   secondary_interaction: 'Secondary mission choice',
-  coherency_removal: 'Remove models for coherency',
+  coherency_removal: 'Out of Coherency — Remove Models (03.03)',
   acrobatic_escape: 'Acrobatic Escape?',
   end_turn_redeploy: 'Redeploy at the end of the turn?',
   card_action: 'Card action',
@@ -1129,6 +1129,7 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
   }
+  if (d.kind === 'coherency_removal') return coherencyRemovalAnswers(state ?? {}, d);
   // Marked for Death: a two-step pick (the board's #mfd panel, MarkedForDeathDialog), not one button per answer
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'marked_for_death') return [];
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'beacon' && state) {
@@ -1144,6 +1145,33 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     return objs.map((o) => ({ type: 'RESOLVE_TEMPTING_TARGET', player, objective_id: String(o.id), description: `A Tempting Target: ${String(o.name ?? o.id)}` }));
   }
   return null;
+}
+
+/**
+ * CoherencyRemovalDialog's buttons (ScoringController._show_coherency_removal_dialog, ScoringController.gd:869-947;
+ * 03.03): one REMOVE_MODEL_FOR_COHERENCY {unit_id, model_id} per offender of every unit the phase still lists —
+ * the live ScoringPhase._coherency_removal_pending (re-computed after each removal; the decision event's copy goes
+ * stale), else the event's. Most isolated model first: "Remove <model> — X.X\" from nearest", the rest
+ * "Remove <model>"; the unit's "<name> (Player N)" leads each label (Godot's per-unit row label; the board's display name, as the Boyz Alpha / Beta / Gamma rows share their datasheet name). No player: the
+ * dialog's button sends none (the host stamps the seat).
+ */
+export function coherencyRemovalAnswers(state: Dict, d?: Decision): Dict[] {
+  const sc = (state?.phase_state?.scoring ?? {}) as Dict;
+  const live = sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? (sc._coherency_removal_pending as Dict[]) : null;
+  const pending = live ?? (state?.phase_state?.scoring ? [] : ((d?.data?.pending ?? []) as Dict[]));
+  const out: Dict[] = [];
+  for (const entry of pending) {
+    const uid = String(entry.unit_id ?? '');
+    const gaps = new Map<string, number>();
+    for (const det of (entry.offender_details ?? []) as Dict[]) gaps.set(String(det.model_id ?? ''), Number(det.nearest_inches ?? -1));
+    ((entry.offenders ?? []) as unknown[]).forEach((m, i) => {
+      const mid = String(m);
+      const gap = gaps.get(mid) ?? -1;
+      const button = i === 0 && gap >= 0 ? `Remove ${mid} — ${gap.toFixed(1)}" from nearest` : `Remove ${mid}`;
+      out.push({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: uid, model_id: mid, description: `${String(state?.units?.[uid]?.meta?.display_name ?? entry.unit_name ?? uid)} (Player ${Number(entry.player ?? 0)}): ${button}` });
+    });
+  }
+  return out;
 }
 
 /**
