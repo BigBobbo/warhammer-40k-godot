@@ -47,6 +47,7 @@ import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
 import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
+import { disembarkRangePoints, disembarkRangeSvg } from './disembark-range.ts';
 import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
@@ -561,6 +562,14 @@ export class BoardUI {
     const svg = this.opts.board.querySelector('svg');
     if (!m || !svg) return;
     svg.querySelector('g.ghost.draft')?.remove();
+    svg.querySelector('g.disembark-range')?.remove();
+    // parity #11 (row 65): DisembarkController._draw_range_indicator — the transport's base + the set-up range, under the ghosts
+    if (m.spec.kind === 'disembark') {
+      const rg = document.createElementNS(SVGNS, 'g');
+      rg.innerHTML = disembarkRangeSvg(disembarkRangePoints(this.state, m.spec.unitId, m.spec.maxInches ?? 3), String(this.state.units?.[m.spec.unitId]?.embarked_in ?? ''));
+      const units = svg.querySelector('g.units');
+      if (rg.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rg.firstElementChild, units.nextSibling);
+    }
     const draft = m.live ?? m.draft;
     const keys = Object.keys(draft);
     if (keys.length === 0) return;
