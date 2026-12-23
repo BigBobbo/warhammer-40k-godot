@@ -8,7 +8,6 @@ import type { GeomModel } from '../geometry/bases.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { vec } from '../compat/f32.ts';
 import { isPipelineState, terrainVersion } from '../core/epoch.ts';
-import { ownedFreezeEnabled } from '../core/diff.ts';
 import type { Point, V } from '../compat/f32.ts';
 
 export type Dict = { [key: string]: any };
@@ -144,32 +143,30 @@ export function terrainPiecesFromPx(features: unknown): TerrainPiece[] {
 }
 
 /**
- * The converted pieces of a pipeline state, kept per terrain array and terrainVersion (the
- * appliers bump it on any write under `board` / `terrain_features` / the root; terrain is never
- * written in place: the epoch audit's terrain snapshots check it). Shared by every caller, so
- * nobody writes into them (deep-frozen under W40K_OWNED_FREEZE=1). Other states (tests, tools)
- * convert on every call, as before.
+ * The terrain features the mission core measures against: TerrainManager.terrain_features, mirrored in `state.board.terrain_features` (GameState.gd:1760).
+ * Perf (not in Godot): on a state the pipeline runs on (core/epoch.ts isPipelineState) the converted
+ * pieces are reused while the raw array object, its piece objects and the terrainVersion are the same
+ * (the rules/wall-overlap.ts terrainFeaturesMemo rule: the appliers bump terrainVersion on every write
+ * under `board`, and the terrain is never written directly). The result is shared and frozen: read-only.
  */
-const piecesByState = new WeakMap<object, { raw: unknown; version: number; pieces: TerrainPiece[] }>();
-
-function freezePieces(pieces: TerrainPiece[]): void {
-  for (const p of pieces) {
-    for (const q of p.polygon ?? []) Object.freeze(q);
-    Object.freeze(p.polygon);
-    Object.freeze(p);
-  }
-  Object.freeze(pieces);
-}
-
-/** The terrain features the mission core measures against: TerrainManager.terrain_features, mirrored in `state.board.terrain_features` (GameState.gd:1760). */
 export function stateTerrainPieces(state: Dict): TerrainPiece[] {
   const raw = get(dictOf(get(state, 'board', {})), 'terrain_features', []);
   if (!isPipelineState(state)) return terrainPiecesFromPx(raw);
   const version = terrainVersion(state);
-  const hit = piecesByState.get(state);
-  if (hit !== undefined && hit.raw === raw && hit.version === version) return hit.pieces;
-  const pieces = terrainPiecesFromPx(raw);
-  if (ownedFreezeEnabled()) freezePieces(pieces);
-  piecesByState.set(state, { raw, version, pieces });
-  return pieces;
+  const hit = terrainPiecesMemo.get(state);
+  if (hit !== undefined && hit.version === version && hit.raw === raw && samePieceObjects(raw, hit.pieces)) return hit.out;
+  const out = terrainPiecesFromPx(raw);
+  for (const piece of out) Object.freeze(Object.freeze(piece.polygon) && piece);
+  Object.freeze(out);
+  terrainPiecesMemo.set(state, { version, raw, pieces: Array.isArray(raw) ? raw.slice() : [], out });
+  return out;
+}
+
+const terrainPiecesMemo = new WeakMap<object, { version: number; raw: unknown; pieces: unknown[]; out: TerrainPiece[] }>();
+
+function samePieceObjects(raw: unknown, pieces: unknown[]): boolean {
+  if (!Array.isArray(raw)) return pieces.length === 0;
+  if (raw.length !== pieces.length) return false;
+  for (let i = 0; i < raw.length; i++) if (raw[i] !== pieces[i]) return false;
+  return true;
 }
