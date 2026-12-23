@@ -14035,9 +14035,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 62,
-  "asserts": 8,
+  "status": "converted",
+  "keptSteps": 68,
+  "asserts": 10,
   "dropped": [
    {
     "index": 6,
@@ -14063,6 +14063,16 @@
     "index": 65,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 72,
+    "act": "execute_script",
+    "why": "UI script (reaches UnitAbilityManager)"
+   },
+   {
+    "index": 75,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -14409,13 +14419,44 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 68
+   },
+   {
+    "act": "sweeping_confirm_text",
+    "_i": 70,
+    "text": "Confirm Move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 71
+   },
+   {
+    "act": "execute_script",
+    "script": "var m = GameState.get_unit(\"U_SC_JETBIKE_A\").models[0]\nprint(\"[wp-c7] sweeping advance: Shield-Captain now at \", m.position.x / 40.0, \", \", m.position.y / 40.0)\nreturn absf(float(m.position.y) / 40.0 - 34.98) < 0.4",
+    "multiline": true,
+    "comment": "it moved where it was dragged",
+    "equals": true,
+    "_i": 73
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance() == null or not PhaseManager.get_current_phase_instance().get(\"awaiting_sweeping_advance\")",
+    "comment": "the offer is resolved",
+    "equals": true,
+    "_i": 74
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 77,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 78
    }
-  ],
-  "cut": {
-   "index": 70,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "cus11e_ab_sword_of_the_throne",

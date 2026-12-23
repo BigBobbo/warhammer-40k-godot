@@ -80,6 +80,11 @@ import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
 import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
+import { add, dist, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
+import type { V } from '../../../src/compat/f32.ts';
+import { modelDistancePxState } from '../../../src/rules/state-geometry.ts';
+import { clampDragToBudget } from '../../../src/preview/movement.ts';
+import { modelOutsideBoard, modelsOverlapPx } from '../../../src/phases/setup/placement.ts';
 import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
 import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
@@ -1287,6 +1292,7 @@ export class ScenarioRun {
    */
   private dragBoard(s: ScenarioStep): StepOutcome {
     const ph = Number(this.state.meta.phase);
+    if (ph === Phase.FIGHT && this.sweepingDialog() !== null) return this.dragSweeping(s);
     if (ph !== Phase.MOVEMENT) throw new UnsupportedScript(`drag_board in phase ${ph} (only MovementController's group drag is emulated)`);
     if (s.shift) throw new UnsupportedScript('drag_board with Shift (MovementController drag-box selection)');
     if (Array.isArray(s.keys) && s.keys.length > 0) throw new UnsupportedScript('drag_board with mid-drag keys');
@@ -1843,6 +1849,146 @@ export class ScenarioRun {
     this.moveDialog = null;
     const owner = Number(((this.state.units ?? {}) as Dict)[d!.unitId]?.owner ?? this.state.meta.active_player);
     return this.windowDispatch({ type: which === 'pile_in' ? 'PILE_IN' : 'CONSOLIDATE', unit_id: d!.unitId, movements: {}, rotations: {}, player: owner }, `${which} dialog Confirm`);
+  }
+
+  /**
+   * SweepingAdvanceDialog (FightController._on_sweeping_advance_available, a human seat only: an AI seat's offer is
+   * AIDecisionMaker's) with FightController's pile-in drag mode in sweeping_advance_active (_enable_pile_in_mode): the
+   * offered unit's own models (not its attached characters) seeded by model id at their positions, models in base
+   * contact with an enemy (<= 0.1") locked, the cap the unit's M (sweeping_advance_move_inches). Keyed by the offer
+   * (round, unit) so a later offer seeds afresh.
+   */
+  private sweep: { key: string; unitId: string; player: number; inEng: boolean; cap: number; original: Map<string, V>; current: Map<string, V>; locked: Set<string> } | null = null;
+
+  private sweepingDialog(): NonNullable<ScenarioRun['sweep']> | null {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    const pend = (L?.sweeping_advance_pending_units ?? []) as Dict[];
+    if (Number(this.state.meta.phase) !== Phase.FIGHT || L?.awaiting_sweeping_advance !== true || pend.length === 0) return (this.sweep = null);
+    const offer = pend[0];
+    const player = Number(offer.player);
+    if (this.ctx.seats.isAi(player)) return null;
+    const unitId = String(offer.unit_id);
+    const key = `${String(this.state.meta.battle_round)}|${unitId}`;
+    if (this.sweep !== null && this.sweep.key === key) return this.sweep;
+    const units = (this.state.units ?? {}) as Dict;
+    const unit = (units[unitId] ?? {}) as Dict;
+    const original = new Map<string, V>();
+    const locked = new Set<string>();
+    const owner = Number(unit.owner ?? 0);
+    ((unit.models ?? []) as Dict[]).forEach((m, i) => {
+      const p = m.position;
+      if (p === null || p === undefined) return;
+      const k = String(m.id ?? `m${i + 1}`);
+      original.set(k, vec(Number(p.x ?? 0), Number(p.y ?? 0)));
+      // _detect_locked_base_contact_models (T4-5): Measurement.model_to_model_distance_inches <= 0.1 to any alive enemy model
+      if (m.alive === false) return;
+      for (const ou of Object.values(units) as Dict[]) {
+        if (Number(ou.owner ?? 0) === owner) continue;
+        if (((ou.models ?? []) as Dict[]).some((e) => e.alive !== false && modelDistancePxState(m, e) / 40 <= 0.1)) { locked.add(k); break; }
+      }
+    });
+    const cap = Number(offer.move_distance ?? 0);
+    if (!(cap > 0)) throw new UnsupportedScript('SweepingAdvanceDialog: an offer with no move distance (FightController falls back to _fight_base_move_cap)');
+    this.sweep = { key, unitId, player, inEng: offer.in_engagement === true, cap, original, current: new Map(original), locked };
+    return this.sweep;
+  }
+
+  /**
+   * drag_board while the SweepingAdvanceDialog is up: FightController._handle_pile_in_input. The press
+   * (_start_model_drag_pile_in) takes the first seeded model whose centre is < 50 px from the cursor (a locked model:
+   * no drag); every motion step (_update_model_drag_pile_in) puts it at cursor + grab offset, held to the cap
+   * (clamp_drag_to_budget, drag_clamp_to_max_range on by default) and snapped into base contact with an enemy model in
+   * the 0.6" zone (_maybe_snap_to_b2b, then clamped again), so only the last step's cursor counts; the release
+   * (_end_model_drag_pile_in) reverts an overlapping or off-board drop (no move-closer rule for a sweeping advance)
+   * and clamps a drop past cap + 0.02". Not modelled: Shift, keys (pivots), a press on no seeded model, the vehicle
+   * collision setting.
+   */
+  private dragSweeping(s: ScenarioStep): StepOutcome {
+    const sw = this.sweepingDialog()!;
+    if (s.shift) throw new UnsupportedScript('drag_board with Shift during the Sweeping Advance drag');
+    if (Array.isArray(s.keys) && s.keys.length > 0) throw new UnsupportedScript('drag_board with mid-drag keys during the Sweeping Advance drag');
+    if (this.ctx.seats.networked) throw new UnsupportedScript('drag_board in networked play');
+    if (this.ctx.settings.disableVehicleCollision) throw new UnsupportedScript('Sweeping Advance drag with the vehicle collision override (SettingsService.unit_skips_collision)');
+    const mouse = vec(Number(s.from_x), Number(s.from_y));
+    const to = vec(Number(s.to_x), Number(s.to_y));
+    let key: string | null = null;
+    for (const [k, p] of sw.current) if (dist(mouse, p) < 50.0) { key = k; break; }
+    if (key === null) throw new UnsupportedScript('drag_board: a press on no model of the Sweeping Advance unit');
+    if (sw.locked.has(key)) {
+      this.ctx.logger.info(`[scenario harness] Sweeping Advance drag ${sw.unitId}/${key}: locked (already in base contact) — no drag`);
+      return { status: 'pass' };
+    }
+    const units = (this.state.units ?? {}) as Dict;
+    const model = (((units[sw.unitId]?.models ?? []) as Dict[]).find((m) => String(m.id ?? '') === key) ?? {}) as Dict;
+    const original = sw.original.get(key)!;
+    const offset = sub(sw.current.get(key)!, mouse);
+    const clampTo = (p: V): V => clampDragToBudget(original, p, sw.cap, (q) => pxToInches(dist(original, q)));
+    let pos = clampTo(add(to, offset));
+    // _maybe_snap_to_b2b
+    const ownR = Object.keys(model).length === 0 ? 25.0 : baseRadiusPx(Number(model.base_mm ?? 32));
+    const zone = inchesToPx(0.6);
+    let best: V | null = null;
+    let bestExcess = Infinity;
+    for (const u of Object.values(units) as Dict[]) {
+      if (Number(u.owner ?? 0) === Number(units[sw.unitId]?.owner ?? 0)) continue;
+      for (const em of (u.models ?? []) as Dict[]) {
+        if (em.alive === false || em.position === null || em.position === undefined) continue;
+        const ep = vec(Number(em.position.x ?? 0), Number(em.position.y ?? 0));
+        const contact = ownR + baseRadiusPx(Number(em.base_mm ?? 32));
+        const excess = dist(pos, ep) - contact;
+        if (excess >= 0.0 && excess <= zone && excess < bestExcess) {
+          bestExcess = excess;
+          let dir = sub(pos, ep);
+          if (length(dir) < 0.01) dir = vec(1, 0);
+          best = add(ep, mulS(normalized(dir), contact + 1.0));
+        }
+      }
+    }
+    if (best !== null && !(best.x === 0 && best.y === 0)) pos = clampTo(best);
+    // _end_model_drag_pile_in
+    const checkModel = { ...model, position: { x: pos.x, y: pos.y } };
+    const overlaps = (Object.entries(units) as Array<[string, Dict]>).some(([cuid, cu]) => ((cu.models ?? []) as Dict[]).some((om) => {
+      if (cuid === sw.unitId && String(om.id ?? '') === key) return false;
+      if (om.alive === false || om.position === null || om.position === undefined) return false;
+      let other = om;
+      if (cuid === sw.unitId && sw.current.has(String(om.id ?? ''))) { const cp = sw.current.get(String(om.id ?? ''))!; other = { ...om, position: { x: cp.x, y: cp.y } }; }
+      return modelsOverlapPx(checkModel, other);
+    }));
+    const what = `${sw.unitId}/${key}`;
+    if (overlaps || modelOutsideBoard(pos, model)) {
+      this.ctx.logger.info(`[scenario harness] Sweeping Advance drag ${what}: ${overlaps ? 'overlaps a model' : 'off the board'} — reverted`);
+      sw.current.set(key, original);
+      return { status: 'pass' };
+    }
+    const d = pxToInches(dist(original, pos));
+    if (d > sw.cap + 0.02) pos = add(original, mulS(normalized(sub(pos, original)), inchesToPx(sw.cap)));
+    sw.current.set(key, pos);
+    this.ctx.logger.info(`[scenario harness] Sweeping Advance drag ${what} -> (${pos.x}, ${pos.y})`);
+    return { status: 'pass' };
+  }
+
+  /**
+   * The SweepingAdvanceDialog's Confirm Move / Confirm Fall Back by its text (_on_confirm_pressed ->
+   * FightController._on_sweeping_advance_accepted): the moved models (get_pile_in_movements) by model index,
+   * SWEEPING_ADVANCE {unit_id, movements: {str(i): pos}, player: the unit's owner}. With no such dialog up the click
+   * is not modelled (MovementController / Main's scout card also say "Confirm Move").
+   */
+  private sweepingConfirmText(text: string): StepOutcome {
+    const sw = this.sweepingDialog();
+    if (sw === null) throw new UnsupportedScript(`click_node "${text}" with no SweepingAdvanceDialog up`);
+    const want = sw.inEng ? 'Confirm Fall Back' : 'Confirm Move';
+    if (text !== want) return { status: 'fail', error: `click_node: no visible button "${text}" (the SweepingAdvanceDialog shows "${want}")` };
+    const models = ((((this.state.units ?? {}) as Dict)[sw.unitId]?.models ?? []) as Dict[]);
+    const movements: Dict = {};
+    for (const [k, p] of sw.current) {
+      const o = sw.original.get(k)!;
+      if (p.x === o.x && p.y === o.y) continue;
+      const i = models.findIndex((m) => String(m.id ?? '') === k);
+      if (i >= 0) movements[String(i)] = { x: p.x, y: p.y };
+    }
+    const owner = Number(((this.state.units ?? {}) as Dict)[sw.unitId]?.owner ?? 0);
+    this.sweep = null;
+    return this.windowDispatch({ type: 'SWEEPING_ADVANCE', unit_id: sw.unitId, movements, player: owner }, 'SweepingAdvanceDialog Confirm');
   }
 
   /** The FightPanel step's end button pressed by its text (a visible "End Pile In / End Consolidation (Player N)"), else "none". */
@@ -3174,6 +3320,8 @@ export class ScenarioRun {
           return this.declineEpicChallenge(s);
         case 'decline_counter_offensive':
           return this.declineCounterOffensive(!!s.optional);
+        case 'sweeping_confirm_text':
+          return this.sweepingConfirmText(String(s.text ?? ''));
         case 'pile_in_dialog_confirm':
         case 'consolidate_dialog_confirm':
           return this.moveDialogConfirm(s.act === 'pile_in_dialog_confirm' ? 'pile_in' : 'consolidation', !!s.optional);

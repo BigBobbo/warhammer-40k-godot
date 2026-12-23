@@ -413,6 +413,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   // (FightController sets that text: _on_end_pile_in_button_pressed / _on_end_consolidation_button_pressed).
   if (s.act === 'click_node' && !s.node && /^End Pile In \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_pile_in');
   if (s.act === 'click_node' && !s.node && /^End Consolidation \(Player [12]\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'end_consolidation');
+  // click_node {button_text: "Confirm Move" / "Confirm Fall Back"}: the SweepingAdvanceDialog's confirm (harness.ts
+  // sweepingConfirmText; any other "Confirm Move" button stays unmodelled at run time)
+  if (s.act === 'click_node' && !s.node && (s.button_text === 'Confirm Move' || s.button_text === 'Confirm Fall Back')) return r('mapped', `click_node "${String(s.button_text)}"`, 'sweeping_confirm_text', { text: s.button_text });
   // click_node {button_text: "Fast Roll ⏩" / "Fast Roll All ⏩"}: the resolution dock's DockFastButton by its text
   // (ShootingResolutionDock._on_fast_pressed; harness.ts dockFastText).
   if (s.act === 'click_node' && !s.node && (s.button_text === 'Fast Roll ⏩' || s.button_text === 'Fast Roll All ⏩')) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_fast_text', { text: s.button_text });
