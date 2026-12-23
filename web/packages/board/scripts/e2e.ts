@@ -1636,6 +1636,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const TU = 'U_WARBIKERS_A';
     await clickUnit(TU);
+    // selecting sends BEGIN_NORMAL_MOVE (Godot), which opens unit_selected_to_move (War Horde FUNGUS-FUEL INJECTION): declined
+    check(await has('#window button[data-ui="use-window"][data-stratagem="faction_ork_war_horde_fungus_fuel_injection"]'), 'selecting the Warbikers opens unit_selected_to_move (FUNGUS-FUEL INJECTION), as Godot');
+    await page.locator('#decline-window').click();
     check((await page.locator('#turbo-boost').count()) === 0, 'War Horde: no turbo toggle');
     await page.evaluate(() => { const { ui } = (window as any).__board; ui.session.state.factions['1'].detachment = 'Speedwaaagh!'; ui.render(); }); // setup, not under test
     const box = page.locator(`#turbo-boost input[data-unit="${TU}"]`);
