@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseGodotJson } from '@w40k/engine/state';
-import { warmEntryBeforeAction } from '@w40k/engine/replay';
 import { liveSessionFromBundle } from '../src/index.ts';
 import { availableActionsFor } from '../src/actions.ts';
 import type { Dict } from '../src/flows.ts';
@@ -21,9 +20,19 @@ const recorded = (i: number): Dict => {
   return a;
 };
 
+test('g28 #440 warm with human seats (the board demo\'s default): the Fight members are rebuilt with the recorded window answers, then PILE_IN is offered', () => {
+  const s = liveSessionFromBundle(G28 as never, engineTables(), 440, { warm: true, seats: 'human' });
+  assert.ok(s.state.phase_state?.fight !== undefined);
+  const types = (availableActionsFor(s.ctx, s.state).actions as Dict[]).map((a) => a.type);
+  assert.ok(types.includes('PILE_IN'), types.join(','));
+  const r = s.dispatch(recorded(439));
+  assert.ok(r.success, r.error);
+  assert.equal(s.hash, Number(G28.actions[439].state_hash_after), 'Godot hash after #440');
+});
+
 for (const k of [440, 531]) {
   test(`g28 #${k} (FIGHT PILE_IN), warm: Pile In is live and the recorded actions reproduce Godot's hashes to the end of the Fight phase`, () => {
-    const s = liveSessionFromBundle(G28 as never, engineTables(), k, { warm: warmEntryBeforeAction });
+    const s = liveSessionFromBundle(G28 as never, engineTables(), k, { warm: true });
     assert.equal(recorded(k - 1).type, 'PILE_IN');
     assert.equal(s.phase, 10);
     assert.ok(s.state.phase_state?.fight !== undefined, 'the FIGHT members are rebuilt');

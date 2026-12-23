@@ -10,3 +10,4 @@ export type { StratagemRules, SnapTarget, DamageResult, StratagemRng } from './d
 export * from './core/overwatch.ts';
 export * from './core/charge-fight.ts';
 export * from './core/shooting-command.ts';
+export { windowHeaderText, reactiveHeaderText, unitDisplayName as windowUnitDisplayName } from './window-header.ts';
