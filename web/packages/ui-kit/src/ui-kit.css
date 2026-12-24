@@ -370,3 +370,7 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-log-details[open] .uk-closed { display: none; }
 .uk-log-details[open] .uk-open { display: inline; }
 .uk-log-detail { white-space: pre-wrap; font-size: 12px; }
+/* "Pick on board": the prompt hides while the board picks (CommandController._begin_board_pick "reshow"). */
+.uk-panel.uk-board-picking { display: none !important; }
+.uk-btn.uk-board-pick { margin-top: 6px; }
+.uk-table td > .uk-btn.uk-board-pick { margin-top: 0; white-space: nowrap; }

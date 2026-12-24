@@ -51,6 +51,13 @@ export function condemnRequest(ctx: EngineContext, state: State, player: number)
     body: `CONDEMN UP TO ${max} ENEMY UNITS\n${String(pending.description ?? '')}`,
     options,
     pick: { min: 0, max, submit, selected: ((pending.current ?? []) as unknown[]).map(String), submitLabel: 'Confirm Condemned Units', valid: (ids) => engineAccepts(ctx, state, submit(ids)) },
+    // PickCondemnOnBoard (CommandController.gd:1881-1911): multi-select until Done.
+    boardPick: {
+      kind: 'unit',
+      prompt: `Click enemy units to condemn (up to ${max}), then Done`,
+      wrongMsg: "That isn't a condemnable enemy unit — click an eligible enemy unit, or Done.",
+      tooltip: `Click, then click enemy units on the battlefield to condemn them (up to ${max}); press Done when finished`,
+    },
     decline: { id: 'keep', label: 'Keep Current Picks', tone: 'decline', action: keep },
   };
 }
@@ -102,6 +109,13 @@ export function beaconRequest(ctx: EngineContext, state: State, player: number):
     title: 'Beacon — Designate Your Beacon Unit',
     body: "BEACON\nDesignate one friendly unit as your beacon unit.\nScore at the end of your opponent's turn: 3 VP if it is on the battlefield and not within your deployment zone, 5 VP if it is not within your territory.",
     options,
+    // PickBeaconOnBoard (CommandController.gd:2430-2461): the click designates the Beacon.
+    boardPick: {
+      kind: 'unit',
+      prompt: 'Click one of your units on the board to designate as your Beacon',
+      wrongMsg: "That isn't one of your eligible units — click one of your units, or Cancel.",
+      tooltip: 'Click, then click one of your units on the battlefield to designate it as your Beacon',
+    },
   };
 }
 
@@ -148,6 +162,13 @@ export function guardsRequest(ctx: EngineContext, state: State, player: number):
       },
       submit,
       submitLabel: 'Confirm Guards',
+    },
+    // PickBoard_<objective> (CommandController.gd:2592-2599, _enter_guard_board_pick :2809-2820): the row's picker takes the unit.
+    boardPick: {
+      kind: 'unit',
+      prompt: (row) => `Click one of your units on the board to guard ${objectiveLabel(row)}`,
+      wrongMsg: "That isn't one of your units on the battlefield — click one of your units, or Cancel.",
+      tooltip: (row) => `Click, then click one of your units on the board to guard ${objectiveLabel(row)}`,
     },
     decline: { id: 'keep', label: 'Keep Auto Picks', tone: 'decline', action: keep },
   };

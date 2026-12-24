@@ -88,6 +88,13 @@ export interface UiEvents {
   onExamine?(on: boolean, decision: string | null): void;
   /** A short notice (Main._show_toast: "Finish the open stratagem decision first (Player 2)"). */
   onNotice?(text: string): void;
+  /**
+   * "Pick on board" (CommandController._begin_board_pick): the prompt is hidden and the board arms a pick over
+   * `eligible` (Z2's BoardUI.beginBoardPick takes this object as is). Without it the prompts show no "Pick on board".
+   */
+  boardPick?(pick: import('./prompt.ts').BoardPickRequest): void;
+  /** Disarm a pick the prompt started (its request went away): BoardUI.endBoardPick(true). */
+  endBoardPick?(): void;
 }
 
 export interface Panel {

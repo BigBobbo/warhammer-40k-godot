@@ -58,6 +58,47 @@ export interface PromptOption {
   tag?: string;
 }
 
+/**
+ * "Pick on board" (CommandController._begin_board_pick, :2692-2800): the dialog hides, the board's banner asks for a
+ * unit / objective marker, and the click answers the dialog. choose: the picked option is sent (Beacon, A Tempting
+ * Target); multi: the pick toggles its checkbox, capped at max ("n / max selected" in the banner, Done ends it:
+ * Condemn, Marked for Death); assign: a button per row, the pick fills that row (Burden of Trust guards).
+ */
+export interface BoardPickSpec {
+  kind: 'unit' | 'objective';
+  /** The banner text (assign: per row). */
+  prompt: string | ((row: string) => string);
+  /** Shown when the click is not an eligible target. */
+  wrongMsg?: string;
+  /** The button's tooltip (assign: per row). */
+  tooltip?: string | ((row: string) => string);
+  /** The ids the board accepts (default: the enabled options' ids; assign: the row's targets). */
+  eligible?: readonly string[];
+}
+
+/** A board pick in progress, kept across prompt re-mounts (mountPrompt opts.pickState). */
+export interface PromptPickState {
+  /** The request key the board is picking for. */
+  picking: string | null;
+  /** Picks made on the board (multi: the ticked ids; assign: row -> id), re-applied over each render. */
+  held: { key: string; ticks?: Set<string>; rows?: { [row: string]: string } } | null;
+  /** The live mount (the board's callbacks act on it). */
+  live?: { el: HTMLElement; request(): DecisionRequest | null };
+}
+
+/** What the prompt hands the host for a board pick (BoardUI.beginBoardPick's argument). */
+export interface BoardPickRequest {
+  kind: 'unit' | 'objective';
+  prompt: string;
+  eligible: string[];
+  multi?: boolean;
+  wrongMsg?: string;
+  /** The picked id; multi: returns the banner's status text. */
+  onPick(id: string): string | void;
+  /** The pick ended (Done / a single pick: false; Cancel / Esc: true): the prompt shows again. */
+  onEnd?(cancelled: boolean): void;
+}
+
 export interface DecisionRequest {
   key: string;
   dialog: string;
@@ -85,6 +126,8 @@ export interface DecisionRequest {
    * decision (the GuardDialog / Condemn / relic popups sit over that panel in Godot — tutorial gap #12, T7).
    */
   panel?: boolean;
+  /** "Pick on board" (shown when the host passes UiEvents.boardPick). */
+  boardPick?: BoardPickSpec;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: {
     min: number;
@@ -472,7 +515,14 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
         const a: Action = { type: 'RESOLVE_TEMPTING_TARGET', player: p.player, objective_id: id };
         if (valid(a)) options.push({ id, label: id.replace(/_/g, ' '), action: a, tone: 'primary' });
       }
-      if (options.length) out.push({ key: `secondary:${p.mission_id}:${p.player}`, dialog: 'TemptingTargetDialog', variant: 'choose', player: p.responder, title: 'A Tempting Target', body: `Player ${p.responder}: choose an objective in No Man's Land for Player ${p.player}'s mission`, options });
+      // PickObjectiveOnBoard (TemptingTargetDialog.gd:74-82, CommandController.gd:2318-2333): the click picks the marker.
+      const boardPick: BoardPickSpec = {
+        kind: 'objective',
+        prompt: "Click an objective marker in No Man's Land to designate as the Tempting Target",
+        wrongMsg: "That isn't an eligible No Man's Land objective — click one of the NML markers, or Cancel.",
+        tooltip: "Click, then click an objective marker in No Man's Land on the battlefield",
+      };
+      if (options.length) out.push({ key: `secondary:${p.mission_id}:${p.player}`, dialog: 'TemptingTargetDialog', variant: 'choose', player: p.responder, title: 'A Tempting Target', body: `Player ${p.responder}: choose an objective in No Man's Land for Player ${p.player}'s mission`, options, boardPick });
     } else if (p.mission_id === 'beacon') {
       const r = beaconRequest(ctx, state, p.player);
       if (r !== null) out.push(r);
@@ -491,6 +541,13 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
           min: 1,
           max: Math.min(4, units.length),
           submit: (ids) => ({ type: 'RESOLVE_MARKED_FOR_DEATH', player: p.player, alpha_targets: ids.length > 1 ? ids.slice(0, -1) : ids, gamma_target: ids.length > 1 ? ids[ids.length - 1] : '' }),
+        },
+        // PickAlphaOnBoard (MarkedForDeathDialog.gd:201-210, CommandController.gd:2233-2245): toggle until Done.
+        boardPick: {
+          kind: 'unit',
+          prompt: 'Click enemy units to toggle as Alpha targets, then Done',
+          wrongMsg: "That isn't an eligible enemy unit — click an enemy unit, or Done.",
+          tooltip: 'Click, then click enemy units on the battlefield to toggle them as Alpha targets',
         },
       });
     }
@@ -831,7 +888,7 @@ export function examineLabel(req: DecisionRequest): string | null {
   }
 }
 
-export function promptHtml(req: DecisionRequest | null, viewer: number): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] }; then: { [i: number]: readonly Action[] } } {
+export function promptHtml(req: DecisionRequest | null, viewer: number, opts: { /** the host can pick on the board (UiEvents.boardPick) */ boardPick?: boolean } = {}): { html: string; actions: Action[]; highlight: { [k: string]: readonly string[] }; then: { [i: number]: readonly Action[] } } {
   const acts = new ActionList();
   const hl: { [k: string]: readonly string[] } = {};
   if (req === null) return { html: '', actions: [], highlight: hl, then: {} };
@@ -839,6 +896,13 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   const dice = req.dice?.length
     ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die${r.hit === true ? ' uk-hit' : r.hit === false ? ' uk-miss' : ''}">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
     : '';
+  // "Pick on board" (see BoardPickSpec): one button, or one per assign row.
+  const bp = !theirs && opts.boardPick === true && req.boardPick !== undefined ? req.boardPick : null;
+  const pickBtn = (row: string): string => {
+    if (bp === null) return '';
+    const tip = typeof bp.tooltip === 'function' ? bp.tooltip(row) : bp.tooltip;
+    return `<button type="button" class="uk-btn uk-board-pick" data-uk-board-pick="${esc(row)}"${tip ? ` title="${esc(tip)}"` : ''}>Pick on board</button>`;
+  };
   let body = '';
   if (theirs) body = `<div class="uk-waiting">${esc(req.waitingText ?? `Waiting for Player ${req.player}…`)}</div>`;
   else if (req.variant === 'multi' && req.pick) {
@@ -853,7 +917,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
         return `${head}<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick${on.has(o.id) ? ' checked' : ''}> ${esc(o.label)}</label>${detail}`;
       })
       .join('');
-    body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">${esc(req.pick.submitLabel ?? `Confirm (${req.pick.min}–${req.pick.max})`)}</button>`;
+    body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div>${pickBtn('')}<div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">${esc(req.pick.submitLabel ?? `Confirm (${req.pick.min}–${req.pick.max})`)}</button>`;
   } else if (req.variant === 'assign' && req.assign) {
     const a = req.assign;
     const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${(a.rowTargets?.[row] ?? a.targets).map((t) => `<option value="${esc(t.id)}"${a.selected?.[row] === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
@@ -862,12 +926,12 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
       .map((r) => {
         const head = r.section !== undefined && r.section !== section ? `<tr class="uk-assign-section"><th colspan="2">${esc(r.section)}</th></tr>` : '';
         section = r.section ?? section;
-        return `${head}<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`;
+        return `${head}<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td>${bp !== null ? `<td>${pickBtn(r.id)}</td>` : ''}</tr>`;
       })
       .join('');
     // Buttons that act at once (e.g. the formations form's codex rows) come above the form.
     body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
-  } else body = optionButtons(req, acts, hl);
+  } else body = optionButtons(req, acts, hl) + pickBtn('');
   if (!theirs && req.options.some((o) => o.board)) {
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-auto" style="display:none"></button><button type="button" class="uk-btn" data-uk-submit="board-reset" style="display:none">Reset Positions</button><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
@@ -894,7 +958,7 @@ export function shownTo(req: DecisionRequest, viewer: number): boolean {
   return req.local !== true || req.player === viewer;
 }
 
-export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null, opts: { /** carry Examine Board over a re-mount: on again (no event) if the request is still this one */ examineKey?: string | null } = {}): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null; /** Examine Board is on */ examining(): boolean; /** the request it is on for */ examineKey(): string | null } {
+export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null, opts: { /** carry Examine Board over a re-mount: on again (no event) if the request is still this one */ examineKey?: string | null; /** "Pick on board" state held by a host that re-mounts the prompt (the HUD) */ pickState?: PromptPickState } = {}): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null; /** Examine Board is on */ examining(): boolean; /** the request it is on for */ examineKey(): string | null } {
   let current: DecisionRequest | null = null;
   let active: BoardMove | null = null;
   let draft: BoardDraft | null = null;
@@ -903,7 +967,7 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     host,
     'uk-prompt-panel',
     (m) => (current = pick(m)),
-    (r) => promptHtml(r, model.viewer),
+    (r) => promptHtml(r, model.viewer, { boardPick: events.boardPick !== undefined }),
     model,
     events,
   );
@@ -985,9 +1049,98 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     if (e.key === 'Escape' && examining !== null) setExamining(false);
   };
   p.el.ownerDocument.addEventListener('keydown', onKey as EventListener);
+  // "Pick on board" (CommandController._begin_board_pick): the prompt hides while the board picks ("reshow") and
+  // shows again when the pick ends. The state outlives a re-mount (the HUD re-mounts the prompt on every update):
+  // the board's callbacks act on the live mount, and the picks made are re-applied over each render.
+  const ps: PromptPickState = opts.pickState ?? { picking: null, held: null };
+  const liveEl = (): HTMLElement => ps.live?.el ?? p.el;
+  const liveReq = (): DecisionRequest | null => (ps.live ? ps.live.request() : current);
+  const setPicking = (key: string | null): void => {
+    ps.picking = key;
+    liveEl().classList.toggle('uk-board-picking', key !== null);
+  };
+  const applyHeld = (): void => {
+    const el = liveEl();
+    const req = liveReq();
+    if (ps.held === null || req === null || ps.held.key !== req.key) return;
+    if (ps.held.ticks) for (const x of el.querySelectorAll('input[data-uk-pick]')) (x as HTMLInputElement).checked = ps.held.ticks.has((x as HTMLInputElement).value);
+    for (const [row, id] of Object.entries(ps.held.rows ?? {})) {
+      for (const sel of el.querySelectorAll('select[data-uk-assign]')) if (sel.getAttribute('data-uk-assign') === row) (sel as HTMLSelectElement).value = id;
+    }
+  };
+  const startPick = (row: string): void => {
+    const req = current;
+    const spec = req?.boardPick;
+    if (req == null || spec === undefined || events.boardPick === undefined || req.player !== model.viewer) return;
+    const key = req.key;
+    const multi = req.variant === 'multi' && req.pick !== undefined;
+    const assign = req.variant === 'assign' && req.assign !== undefined;
+    const eligible = spec.eligible !== undefined
+      ? [...spec.eligible]
+      : assign
+        ? (req.assign!.rowTargets?.[row] ?? req.assign!.targets).map((t) => t.id).filter((id) => id !== '')
+        : req.options.filter((o) => o.disabled !== true).map((o) => o.id);
+    const prompt = typeof spec.prompt === 'function' ? spec.prompt(row) : spec.prompt;
+    console.info(`[ui-kit prompt] Pick on board armed: ${req.dialog} kind=${spec.kind} multi=${multi}${assign ? ` row=${row}` : ''} eligible=${eligible.length}`);
+    setPicking(key);
+    events.boardPick({
+      kind: spec.kind,
+      prompt,
+      eligible,
+      multi,
+      ...(spec.wrongMsg !== undefined ? { wrongMsg: spec.wrongMsg } : {}),
+      onPick: (id: string): string | void => {
+        const cur = liveReq();
+        if (cur === null || cur.key !== key || !eligible.includes(id)) return;
+        const prev = ps.held?.key === key ? ps.held : null;
+        if (multi) {
+          // MarkedForDeathDialog._on_alpha_unit_toggled / Condemn's toggled cap: a pick past max is ignored.
+          const boxes = [...liveEl().querySelectorAll('input[data-uk-pick]')] as HTMLInputElement[];
+          const box = boxes.find((x) => x.value === id);
+          const max = cur.pick!.max;
+          if (box !== undefined && (box.checked || boxes.filter((x) => x.checked).length < max)) box.checked = !box.checked;
+          const ticks = new Set(boxes.filter((x) => x.checked).map((x) => x.value));
+          ps.held = { key, ticks, ...(prev?.rows ? { rows: prev.rows } : {}) };
+          console.info(`[ui-kit prompt] Pick on board: ${id} -> ${ticks.size} / ${max} selected`);
+          return `${ticks.size} / ${max} selected`;
+        }
+        if (assign) {
+          // CommandController._assign_guard_from_board: the row's picker takes the unit.
+          ps.held = { key, ...(prev?.ticks ? { ticks: prev.ticks } : {}), rows: { ...(prev?.rows ?? {}), [row]: id } };
+          applyHeld();
+          console.info(`[ui-kit prompt] Pick on board: row ${row} -> ${id}`);
+          return;
+        }
+        const o = cur.options.find((x) => x.id === id && x.disabled !== true);
+        if (o === undefined) return;
+        console.info(`[ui-kit prompt] Pick on board: ${id} -> ${String(o.action.type)}`);
+        events.onAction?.(o.action);
+        for (const f of o.then ?? []) events.onAction?.(f);
+      },
+      onEnd: (cancelled: boolean): void => {
+        console.info(`[ui-kit prompt] Pick on board ended (${cancelled ? 'cancelled' : 'done'})`);
+        if (ps.picking === key) setPicking(null);
+      },
+    });
+  };
+  /** After a render: this mount is the live one; a pick for another request is disarmed. */
+  const afterRender = (): void => {
+    ps.live = { el: p.el, request: () => current };
+    applyHeld();
+    if (ps.picking !== null && current?.key !== ps.picking) {
+      console.info(`[ui-kit prompt] Pick on board disarmed: ${ps.picking} is no longer the prompt`);
+      setPicking(null);
+      events.endBoardPick?.();
+    } else p.el.classList.toggle('uk-board-picking', ps.picking !== null);
+  };
   p.el.addEventListener('click', (e) => {
     if ((e.target as HTMLElement | null)?.closest?.('[data-uk-examine-back]')) {
       setExamining(false);
+      return;
+    }
+    const pb = (e.target as HTMLElement | null)?.closest?.('[data-uk-board-pick]') as HTMLElement | null;
+    if (pb !== null) {
+      startPick(pb.getAttribute('data-uk-board-pick') ?? '');
       return;
     }
     const bb = (e.target as HTMLElement | null)?.closest?.('[data-uk-board]') as HTMLElement | null;
@@ -1070,6 +1223,7 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     const box = p.el.querySelector('input[data-uk-examine]') as HTMLInputElement | null;
     if (box) box.checked = true;
   }
+  afterRender();
   // One board move: it is active from the start (the board can begin dragging at once).
   const boards = (current as DecisionRequest | null)?.options.filter((o) => o.board) ?? [];
   if (boards.length === 1 && current !== null && (current as DecisionRequest).player === model.viewer) activate(boards[0].board!);
@@ -1078,6 +1232,8 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     update(m) {
       p.update(m);
       p.el.hidden = current === null;
+      // The request the pick was for went away (answered, or another decision came first): disarm the board.
+      afterRender();
       status(draft && active ? active.validate(draft) : null);
       // The re-render reset the toggle: keep looking at the same request, stop for a new one.
       if (examining !== null && current?.key === examining) {
@@ -1087,6 +1243,9 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     },
     destroy() {
       if (active !== null) events.onBoardMove?.(null);
+      // A prompt of its own (no caller-held state) ends its pick; a re-mounted one hands it to the next mount.
+      if (opts.pickState === undefined && ps.picking !== null) events.endBoardPick?.();
+      if (ps.live?.el === p.el) ps.live = undefined;
       if (examining !== null) events.onExamine?.(false, null);
       p.el.ownerDocument.removeEventListener('keydown', onKey as EventListener);
       p.destroy();

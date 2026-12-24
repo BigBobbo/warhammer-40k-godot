@@ -15,7 +15,7 @@ import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipO
 import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
 import { Phase } from '@w40k/engine/state';
 import { endPhaseRequest } from './endphase.ts';
-import type { DecisionRequest } from './prompt.ts';
+import type { DecisionRequest, PromptPickState } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
 import { mountSecondaries } from './secondaries.ts';
 import { PANEL_USE, mountStratagems } from './stratagems.ts';
@@ -194,6 +194,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     console.info(`[ui-kit hud] Battle-shock auto: ${String(send.type)} ${String(send.unit_id ?? '')}`);
     queueMicrotask(() => events.onAction?.(send));
   };
+  // "Pick on board": one pick state across the prompt's re-mounts (mountPrompt opts.pickState).
+  const pickState: PromptPickState = { picking: null, held: null };
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
@@ -241,7 +243,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
     ...(opts.simulate ? { calc: mountMathhammerPanel(q('[data-uk-tabpane="calc"]'), model, { simulate: opts.simulate }) } : {}),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || skipOw || isGameOver(model) ? pickPrompt(model) : undefined),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || skipOw || isGameOver(model) ? pickPrompt(model) : undefined, { pickState }),
   };
   let promptReq: DecisionRequest | null | undefined;
   // ChargeController's status block (Charges: N completed, M eligible + FAILED CHARGES), on top of the Unit tab in the
@@ -324,7 +326,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       // a host-raised window (the app's decision event -> requestFromEvent) goes through Skip Overwatch too, for its seat
       const own = req != null ? skipOw1(req, current.viewer) : req;
       const pick = req != null && own === null ? pickPrompt(current) : (own ?? pickPrompt(current));
-      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was });
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was, pickState });
       remounting = false;
       // A new request ends the look (Godot: stop_examining on every resolution path).
       if (was !== null && !panels.prompt.examining()) {
@@ -355,6 +357,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       win?.removeEventListener('resize', onResize);
       doc.removeEventListener('keydown', onKey);
       root.removeEventListener('click', onTab);
+      if (pickState.picking !== null) events.endBoardPick?.();
       for (const p of Object.values(panels)) p.destroy();
       root.remove();
     },

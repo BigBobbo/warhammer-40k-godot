@@ -9,7 +9,7 @@ export * from './secondaries.ts';
 export * from './phase-bar.ts';
 export * from './dialogs.ts';
 export { offerCostText, examineLabel, shownTo, windowRequest, phaseRequests, interactionRequests, coherencyRemovalRequest, coherencyRemovalRequests, pendingRequests, skipOverwatch, FIRE_OVERWATCH_ID, movementRerollRequest, confirmRequest, requestFromEvent, requestFromResult, tankShockResultRequest, promptHtml, mountPrompt } from './prompt.ts';
-export type { DecisionRequest, PromptOption } from './prompt.ts';
+export type { DecisionRequest, PromptOption, BoardPickSpec, BoardPickRequest, PromptPickState } from './prompt.ts';
 export * from './hud.ts';
 export * from './forms.ts';
 export * from './shooting.ts';
