@@ -1,0 +1,46 @@
+{
+  "n": 200,
+  "workers": 4,
+  "horizon": 1,
+  "defaultHorizon": "Round 1 (fastest)",
+  "paired": [
+    {
+      "kind": "baseline",
+      "text": "baseline"
+    },
+    {
+      "kind": "worse",
+      "text": "worse: -0.5 VP (-0.7…-0.2)"
+    },
+    {
+      "kind": "worse",
+      "text": "worse: -0.7 VP (-1.1…-0.3)"
+    }
+  ],
+  "source": "calc-live-orks-vs-custodes",
+  "seconds": 30.554,
+  "playouts": 600,
+  "playoutsPerSecond": 19.637363356679977,
+  "perWorker": 4.909340839169994,
+  "rows": [
+    {
+      "id": "ai",
+      "valid": "200",
+      "win": "0.2800",
+      "margin": "-0.0450"
+    },
+    {
+      "id": "opt1",
+      "valid": "200",
+      "win": "0.1700",
+      "margin": "-0.5000"
+    },
+    {
+      "id": "opt2",
+      "valid": "200",
+      "win": "0.1700",
+      "margin": "-0.7350"
+    }
+  ],
+  "stops": []
+}

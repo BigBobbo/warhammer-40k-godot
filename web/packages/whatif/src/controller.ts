@@ -6,7 +6,7 @@
 import type { Action, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
-import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
+import type { BranchReport, Choice, Executor, JsonValue, RunStats, Scenario, ScenarioRef } from '@w40k/sim';
 import { adaptReport, luckSummary, margins } from './adapt.ts';
 import { loadStartFile } from './files.ts';
 import { isBundleSource } from './bundle.ts';
@@ -14,7 +14,7 @@ import type { CalcTableDeps } from './calc-table.ts';
 import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
 import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
-import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
+import { applyDefaultHorizon, DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
 import { stateSource } from './sources.ts';
 import { boardHtml, moveActions, movedInches, ownPlacedUnits, placedModels, svgPoint } from './board.ts';
@@ -38,6 +38,8 @@ export interface MountOptions {
   /** "Play this branch": the state after the option. Default: download it as JSON. */
   onPlayBranch?: (state: State, option: Choice) => void;
   defaultN?: number;
+  /** Default horizon of a new session: stop after this battle round (clamped to the start's round), null = the whole game. Default DEFAULT_HORIZON (1: the end of the start's round). */
+  defaultHorizon?: number | null;
   /** Loading a Combat Calc live table: the deployment-zone / terrain-layout tables (engine data). */
   calcDeps?: () => Promise<CalcTableDeps>;
   /** Display-only clock for the run time (data-ms); never reaches the sim. */
@@ -52,6 +54,8 @@ export interface MountOptions {
 
 export interface WhatIfHandle {
   readonly session: WhatIfSession;
+  /** The executor's timing split of the last run (worker compute / scenario load / idle), when it keeps one. */
+  readonly lastRunStats: RunStats | null;
   /** Resolves when the current run (if any) has finished or was cancelled. */
   idle(): Promise<void>;
   destroy(): void;
@@ -78,14 +82,15 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     point: null,
     options: [structuredClone(BASELINE) as Choice],
     baseline: BASELINE.id,
-    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: null, policy: policies[0].id },
+    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: o.defaultHorizon === undefined ? DEFAULT_HORIZON : o.defaultHorizon, policy: policies[0].id },
   });
   const FILE_ID = 'file';
   let fileSource: RootSource | null = null;
   const saved = o.storage ? loadLoadedFile(o.storage) : null;
   if (saved) fileSource = stateSource(FILE_ID, `File: ${saved.name}`, saved.state as State, saved.startPhase === true);
   const sources = (): RootSource[] => (fileSource ? [...o.sources, fileSource] : o.sources);
-  let s: WhatIfSession = (o.storage ? loadSession(o.storage) : null) ?? fresh();
+  const loaded = o.storage ? loadSession(o.storage) : null;
+  let s: WhatIfSession = loaded ? applyDefaultHorizon(loaded, o.defaultHorizon === undefined ? DEFAULT_HORIZON : o.defaultHorizon) : fresh();
   if (!sources().some((x) => x.id === s.sourceId)) s = fresh();
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
@@ -535,6 +540,7 @@ ${luck}
         break;
       case 'horizon':
         s.run.untilRound = t.value === '' ? null : Number(t.value);
+        s.run.horizonChosen = true;
         break;
       case 'policy':
         s.run.policy = t.value;
@@ -559,6 +565,9 @@ ${luck}
   return {
     get session() {
       return s;
+    },
+    get lastRunStats() {
+      return executor?.lastRunStats?.() ?? null;
     },
     idle: () => runPromise,
     destroy() {

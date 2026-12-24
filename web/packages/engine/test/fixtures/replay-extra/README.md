@@ -36,3 +36,25 @@ Engine mode (a39015a + this tree): all four FORMATIONS games pass FORMATIONS, RO
 DEPLOYMENT; g71/g72 then stop at the first CONFIRM_UNIT_MOVE after a CONFIRM_DISEMBARK
 ("No active move for unit": Godot opens a move for the disembarked unit, the engine does
 not), the rest at the unported `AIPlayer._on_secondary_requires_interaction` (AI4).
+
+## g79, g80: PURGATION SWEEP (Null Maiden Vigil Custodes vs Orks, exporter 2.1.0, from f58dfab8e)
+
+For AI1 (the stratagem cannot be reached by pokes: Godot re-stamps loadouts on load). Custodes =
+`40k/armies/adeptus_custodes.json` as a Null Maiden Vigil army
+(`40k/tools/parity/make_custodes_nmv_army_list.py`, two Witchseeker Squads with [TORRENT] flamers),
+vs Orks `recon_stomps`. Both re-exported IDENTICAL, recorded mode hash-exact, in `MANIFEST.json`.
+
+| bundle | Custodes seat | PURGATION SWEEP (AI window decisions; actions carrying `cus11e_purgation_sweep`) |
+|---|---|---|
+| g79 | P1 | 3 (actions 214, 396, 650) |
+| g80 | P2 | 1 (action 542) |
+
+## g83: Custodes Lions of the Emperor with Allarus on the table (exporter 2.1.0, from 91c18554e)
+
+For Y1's net human-game e2e (`--bundle <path> --human 1`): Custodes (`custodes_lions`, Lions of
+the Emperor) P1 vs Orks (`battlewagons`), from the predeploy fixture `custodes_orks_bw_2000_predeploy`
+(no reserves declared). U_ALLARUS_CUSTODIANS_A (3 models) is deployed at action 0; the first
+Command phase (after action 31) is P1's, so UNLEASH THE LIONS (a panel stratagem; the AI never
+uses it) is reachable by the human seat. 1075 actions, re-exported IDENTICAL. Not covered: the
+Neutronium Cascade Mine enhancement (not in the data) and Sweeping Advance (the Dawneagle
+Jetbike's, a Guardians of the Throne list: g68).

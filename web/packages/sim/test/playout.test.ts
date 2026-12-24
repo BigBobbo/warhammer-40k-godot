@@ -140,3 +140,21 @@ test('runPlayoutState: replaying a trace with the same seed reproduces the game 
   assert.equal(computeStateHash(replay.state), computeStateHash(head.state));
   assert.deepEqual(replay.state.units, head.state.units);
 });
+
+test('holdAi: called with true before the phase entry and an option\'s actions, false once they are applied; never for the baseline', () => {
+  const calls: Array<[boolean, number]> = [];
+  let dispatched = 0;
+  const spy: Scenario = {
+    ...mini,
+    holdAi: (_ctx, held) => void calls.push([held, dispatched]),
+    beforeDispatch: () => void dispatched++,
+  };
+  const opt = { id: 'o', actions: [] as Action[] };
+  const s = miniState();
+  runPlayout(spy, s, null, 5, 0, 'greedy', { startPhase: true, maxActions: 20 });
+  assert.deepEqual(calls, [], 'baseline: no hold');
+  dispatched = 0;
+  const first = runPlayout(mini, s, null, 5, 0, 'greedy', { startPhase: true, trace: true, maxActions: 2 }).trace![0].action;
+  runPlayout(spy, s, { ...opt, actions: [first] }, 5, 0, 'greedy', { startPhase: true, maxActions: 20 });
+  assert.deepEqual(calls, [[true, 0], [false, 1]], 'held before the entry and the option\'s one action, released right after it');
+});

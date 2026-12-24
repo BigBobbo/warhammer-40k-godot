@@ -22,7 +22,7 @@ import { isContentTracked, isTrackedState, stateEpoch, terrainVersion } from '..
 import { distSq, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { gdFormat, str } from '../compat/format.ts';
-import { buildPairContext, buildPairContextPx, lineClear11ePxShared, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
+import { buildPairContext, buildPairContextPx, lineClearPairPx, lineOfSight11e, lineOfSight11ePx, losShape, pieceBlocksPair11e, samplePointsPx } from '../geometry/los.ts';
 import { buildAreaGroupMap, registerStableTerrain, categoryOf, modelTerrainKey, modelTerrainPx, obscuredByDense11e, piecesModelWithin, pointInPiecePx, prepPieces } from '../geometry/terrain.ts';
 import type { ModelTerrainPx, PxPiece, TerrainPiece } from '../geometry/terrain.ts';
 import type { GeomModel, Shape } from '../geometry/bases.ts';
@@ -74,6 +74,13 @@ export interface PreparedTerrain {
    * start: x, y); null = no claim for this piece (a coordinate beyond +-1e5 px: keep it)
    */
   segs: Array<Float64Array | null>;
+  /**
+   * Perf (not in Godot): per px piece k, discs[3k..3k+2] = a disc (centre x, y, radius px) holding
+   * every vertex of its polygon (pieceDiscs), for the per-line edge reject in
+   * geometry/los.ts lineClearPairPx; radius NaN = no claim (no polygon, or a coordinate not
+   * finite or beyond +-1e5 px). null: no claim for any piece.
+   */
+  discs: Float64Array | null;
 }
 
 const REJECT_LIMIT_PX = 1.0e5;
@@ -109,7 +116,31 @@ function pieceSegments(p: PxPiece): Float64Array | null {
   return out;
 }
 
-const NO_TERRAIN: PreparedTerrain = { pieces: [], px: [], groupMap: new Map(), boxes: [], segs: [] };
+/** PreparedTerrain.discs: the centre of each polygon's box, and its farthest vertex's distance from it. */
+function pieceDiscs(px: readonly PxPiece[]): Float64Array {
+  const out = new Float64Array(px.length * 3);
+  for (let k = 0; k < px.length; k++) {
+    const poly = px[k].poly;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let ok = poly.length > 0;
+    for (const v of poly) {
+      if (!(Math.abs(v.x) <= REJECT_LIMIT_PX && Math.abs(v.y) <= REJECT_LIMIT_PX)) ok = false;
+      if (v.x < x0) x0 = v.x;
+      if (v.y < y0) y0 = v.y;
+      if (v.x > x1) x1 = v.x;
+      if (v.y > y1) y1 = v.y;
+    }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    let r = 0;
+    for (const v of poly) r = Math.max(r, Math.hypot(v.x - cx, v.y - cy));
+    out[3 * k] = cx;
+    out[3 * k + 1] = cy;
+    out[3 * k + 2] = ok ? r : NaN;
+  }
+  return out;
+}
+
+const NO_TERRAIN: PreparedTerrain = { pieces: [], px: [], groupMap: new Map(), boxes: [], segs: [], discs: null };
 
 function pieceBox(p: PxPiece): [number, number, number, number] | null {
   let x0 = Infinity;
@@ -149,7 +180,7 @@ export function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
     const pieces = (raw as Dict[]).map(terrainPieceInches);
     const px = prepPieces(pieces);
     const boxes = px.map(pieceBox);
-    const pt: PreparedTerrain = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, segs: px.map(pieceSegments) };
+    const pt: PreparedTerrain = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, segs: px.map(pieceSegments), discs: pieceDiscs(px) };
     registerStableTerrain(pt.pieces, pt.px, pt.groupMap);
     sharedPrepared.set(board, { raw, version, pt });
     return pt;
@@ -159,7 +190,7 @@ export function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
     const pieces = (raw as Dict[]).map(terrainPieceInches);
     const px = prepPieces(pieces);
     const boxes = px.map(pieceBox);
-    hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, segs: px.map(pieceSegments) };
+    hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes, segs: px.map(pieceSegments), discs: pieceDiscs(px) };
     // Built here and owned by the memo (never written): stable terrain for geometry too, so
     // callers handed `pieces` (terrainOf: the AI's terrain port) reuse these px pieces.
     registerStableTerrain(hit.pieces, hit.px, hit.groupMap);
@@ -261,22 +292,36 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
   // Point-in-piece answers of each model's sample points, kept across pairs (modelPipTable).
   const sTab = modelPipTable(pt, sampleKey(sShape, sPos, sRot, sp.density), sp.shooter.length);
   const tTab = modelPipTable(pt, sampleKey(tShape, tPos, tRot, sp.density), sp.target.length);
-  const near: PxPiece[] = [];
-  const nearIx: number[] = [];
+  // The pieces the pair's lines can touch (pieceMayBeTouched), split for lineClearPairPx: those that
+  // block a touching line under ctx (pieceBlocksPair11e), and those with walls. A piece that is
+  // neither cannot change a line's answer (lineClear11ePx: a touched piece that does not block is
+  // passed over, and it has no wall), so it is not tested at all.
+  const blk: PxPiece[] = [];
+  const blkIx: number[] = [];
+  const wallPieces: PxPiece[] = [];
   for (let i = 0; i < pt.px.length; i++) {
     if (pt.boxes[i] === null) continue;
+    const p = pt.px[i];
+    const blocks = pieceBlocksPair11e(p, ctx);
+    const walls = (p.src.walls ?? []).length > 0;
+    if (!blocks && !walls) continue;
     if (!pieceMayBeTouched(pt, i, pg, sp.shooter, sp.target, sTab, tTab)) continue;
-    near.push(pt.px[i]);
-    nearIx.push(i);
+    if (blocks) {
+      blk.push(p);
+      blkIx.push(i);
+    }
+    if (walls) wallPieces.push(p);
   }
   // The end-point tables are the models' own (slot j * P + piece index): no copy per pair.
   const P = pt.px.length;
+  // The blocker of the pair's last blocked line, tested first on the next (lineClearPairPx).
+  const hint = { k: 0 };
   // = lineClear11ePx (the centre line, sample point 0 of each model), through the shared form (same answers: los-shared-endpoints.test.ts).
-  if (lineClear11ePxShared(sPos, tPos, near, ctx, sTab, tTab, nearIx, 0, 0)) return true;
+  if (lineClearPairPx(sPos, tPos, blk, blkIx, wallPieces, sTab, tTab, 0, 0, pt.discs, hint)) return true;
   // The sample lines share their end points: one point-in-piece table row per sample point.
   for (let a = 0; a < sp.shooter.length; a++) {
     for (let j = 0; j < sp.target.length; j++) {
-      if (lineClear11ePxShared(sp.shooter[a], sp.target[j], near, ctx, sTab, tTab, nearIx, a * P, j * P)) return true;
+      if (lineClearPairPx(sp.shooter[a], sp.target[j], blk, blkIx, wallPieces, sTab, tTab, a * P, j * P, pt.discs, hint)) return true;
     }
   }
   return false;

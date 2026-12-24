@@ -5,12 +5,21 @@
 import type { BranchReport, Choice } from '@w40k/sim';
 import { parseReport } from '@w40k/sim';
 
+/**
+ * The default horizon (user decision): each play-out stops at the end of battle round 1, which
+ * effectiveHorizon clamps to the start's round for a later start (so: the end of the current round).
+ * Longer runs (round N, the whole game) are a setting of the Run row / MountOptions.defaultHorizon.
+ */
+export const DEFAULT_HORIZON = 1;
+
 export interface RunSettings {
   n: number;
   /** Seed base; null = derived from the root's state hash (same root -> same seeds). */
   seedBase: number | null;
-  /** Stop after this battle round (null = to the end of the game). */
+  /** Stop after this battle round (null = to the end of the game). Default DEFAULT_HORIZON. */
   untilRound: number | null;
+  /** The user picked the horizon in the Run row (kept on reload); else the mount's default applies. */
+  horizonChosen?: boolean;
   /** Id of a policy preset of the mount. */
   policy: string;
 }
@@ -65,6 +74,16 @@ export interface StorageLike {
 }
 
 export const STORAGE_KEY = 'w40k_whatif_session_v1';
+
+/**
+ * A saved session keeps the horizon the user picked; any other (one saved before the default
+ * horizon existed, when null = the full game was the default, or never changed) takes the mount's
+ * default, so a reload does not bring back the slow full-game runs nobody chose.
+ */
+export function applyDefaultHorizon(s: WhatIfSession, defaultHorizon: number | null): WhatIfSession {
+  if (s.run.horizonChosen !== true) s.run.untilRound = defaultHorizon;
+  return s;
+}
 
 export function saveSession(storage: StorageLike, s: WhatIfSession): void {
   storage.setItem(STORAGE_KEY, JSON.stringify(s));

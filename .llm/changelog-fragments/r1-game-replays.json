@@ -1,0 +1,8 @@
+{
+  "summary": "Game app: Replays — every game you play is recorded and can be watched again",
+  "changes": [
+    "New 'Replays' button on the main menu: the games played on this device are listed (factions, date, round, score, events; the newest 5 are kept) with Watch and delete.",
+    "Watch plays the game back on the game's own board: step back / forward, play and pause, speed 1x / 2x / 4x / 0.5x, jump to the start or end, a timeline, and each event described ('P1: Boyz moved'), as in the desktop game's replay viewer. Keys: Space, Left / Right, S, Home / End, Esc.",
+    "Open a recording file (.json / .json.gz) to watch a recorded game from a file."
+  ]
+}

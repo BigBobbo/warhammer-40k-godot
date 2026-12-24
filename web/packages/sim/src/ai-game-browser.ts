@@ -13,11 +13,12 @@ import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { createAiGameScenarioFrom } from './ai-game-core.ts';
 import type { AiGameOptions, DriverModules } from './ai-game-core.ts';
 import { loadEngineData } from './game.ts';
+import type { EngineDataUrls } from './game.ts';
 import type { Scenario } from './scenario.ts';
 
 export interface AiGameBrowserOptions extends AiGameOptions {
-  /** URL prefix serving the engine's generated data files (loadEngineData). */
-  dataUrl: string;
+  /** URL prefix serving the engine's generated data files, or one URL per file (loadEngineData). */
+  dataUrl: EngineDataUrls;
   /** URL of @w40k/ai's generated ai-data.json. */
   aiDataUrl: string;
 }
@@ -32,7 +33,11 @@ export async function createAiGameScenarioBrowser(o: AiGameBrowserOptions, fetch
       return r.json();
     }),
   ]);
-  const stamp = o.stampLoadout ? ((await import('@w40k/engine/replay')) as { applyTokenLoadoutStamping(s: unknown): unknown }).applyTokenLoadoutStamping : null;
+  // Token-loadout stamping (Godot's UI writes) reads the engine data from disk (@w40k/engine/replay's
+  // applyTokenLoadoutStamping): Node only (ai-game.ts). Importing it here also bundled the replay module's
+  // Node data loader into the app (a new URL('./generated/') the calc's check-dist rejects).
+  if (o.stampLoadout) throw new Error('ai-game-browser: stampLoadout needs the Node engine data (use @w40k/sim/ai-game in Node)');
+  const stamp = null;
   return createAiGameScenarioFrom({ ...o, data, aiData: aiDataFrom(aiJson as never), driver: DRIVER, stamp });
 }
 

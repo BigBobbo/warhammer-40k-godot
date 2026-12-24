@@ -22,6 +22,8 @@ export interface WorkerInit {
   inActionSeed: number;
   humanSeats: number[];
   started: boolean;
+  /** AiData.userPlans: the player's own plans (localStorage, which a worker cannot read). */
+  userPlans?: Record<string, unknown>;
 }
 export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'stop' };
 
@@ -45,7 +47,7 @@ function startSeat(): void {
     seat: o.seat,
     client,
     tables: tables as never,
-    aiData,
+    aiData: { ...aiData, userPlans: o.userPlans ?? {} },
     aiSeed: o.aiSeed,
     inActionSeed: o.inActionSeed,
     humanSeats: o.humanSeats,
