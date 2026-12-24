@@ -18,6 +18,10 @@ import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { loadSave, sanitizeForJson } from '../src/state/serializer.ts';
 import { applyBootMissionManager, godotBootMissionDump } from '../src/missions/init.ts';
 import { missionStateForSave } from '../src/missions/state.ts';
+import { applyBootStratagemManager, GODOT_BOOT_FACTIONS } from '../src/stratagems/boot.ts';
+import { loadAllFactionStratagemsDiffs, playerFactionStratagemIds, registry, REGISTRY_FACTIONS } from '../src/stratagems/registry.ts';
+import { withGodotDefectsFixed } from '../src/engine/defects.ts';
+import { applyChanges } from '../src/core/diff.ts';
 
 type Dict = { [k: string]: any };
 const canon = (v: unknown): string => JSON.stringify(sanitizeForJson(v));
@@ -80,7 +84,7 @@ test('faction / unit ability managers, AI turn history, measuring tape: the boot
   }
 });
 
-test('stratagem_manager: Godot keeps the BOOT armies\' faction stratagem lists for a save without the section (not copied yet: a Godot defect — the decision is with the coordinator)', () => {
+test('stratagem_manager: Godot keeps the BOOT armies\' faction stratagem lists for a save without the section (AI3-SM-BOOT)', () => {
   // GameState._load_default_armies: recon_stomps (Orks, Kult of Speed) for P1, custodes_lions (Lions of the Emperor)
   // for P2; ArmyListManager.apply_army_to_game_state -> load_faction_stratagems_for_player. No load_state runs for
   // such a save, so those lists (and definitions) stay — in all of the committed fixtures without the section the
@@ -91,4 +95,56 @@ test('stratagem_manager: Godot keeps the BOOT armies\' faction stratagem lists f
   const without = Object.entries(ALL.fixtures as Dict).filter(([, r]) => 'stratagem_manager' in r);
   assert.ok(without.length > 0);
   for (const [name, row] of without) assert.equal(canon(ALL.dumps[row.stratagem_manager]), canon(sm), `${name}: the boot lists stay`);
+});
+
+const loadFixture = (name: string): Dict => {
+  const r = loadSave(readFileSync(new URL(`${name}.w40ksave`, SAVES)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, `${name}: loads`);
+  return r.state as Dict;
+};
+const smFixtures = Object.entries(ALL.fixtures as Dict).filter(([, r]) => 'stratagem_manager' in r).map(([f]) => f);
+
+test('AI3-SM-BOOT faithful: every fixture without the section gets Godot\'s boot lists, and the registry holds the boot definitions', () => {
+  const boot = ALL.boot.stratagem_manager as Dict;
+  for (const name of smFixtures) {
+    const state = loadFixture(name);
+    const c = ctx();
+    assert.equal(applyBootStratagemManager(c, state as never), true);
+    for (const p of ['1', '2']) assert.deepEqual(state.stratagem_manager.player_faction_stratagems[p], boot.player_faction_stratagems[p], `${name}: P${p} list`);
+    assert.deepEqual(state.stratagem_manager.usage_history, { '1': [], '2': [] });
+    assert.deepEqual(state.stratagem_manager.active_effects, []);
+    const reg = registry(c, state as never).stratagems;
+    for (const p of [1, 2]) for (const id of playerFactionStratagemIds(state as never, p)) assert.ok(id in reg, `${name}: ${id} has its (boot) definition`);
+    assert.deepEqual(state.stratagem_manager[REGISTRY_FACTIONS], { '1': { ...GODOT_BOOT_FACTIONS['1'] }, '2': { ...GODOT_BOOT_FACTIONS['2'] } });
+  }
+});
+
+test('AI3-SM-BOOT fixed: the lists are load_all_faction_stratagems for the loaded factions, no registry_factions', () => {
+  for (const name of smFixtures) {
+    const state = loadFixture(name);
+    const c = withGodotDefectsFixed(ctx(), 'AI3-SM-BOOT');
+    assert.equal(applyBootStratagemManager(c, state as never), true);
+    assert.equal(REGISTRY_FACTIONS in state.stratagem_manager, false);
+    const want = structuredClone(state) as Dict;
+    applyChanges(want as never, loadAllFactionStratagemsDiffs(c, want as never) as never);
+    for (const p of ['1', '2']) assert.deepEqual(state.stratagem_manager.player_faction_stratagems[p], want.stratagem_manager.player_faction_stratagems[p], `${name}: P${p}`);
+  }
+});
+
+test('a later load_faction_stratagems_for_player puts the definitions back on the loaded factions (registry_factions cleared)', () => {
+  const state = loadFixture(smFixtures[0]);
+  const c = ctx();
+  applyBootStratagemManager(c, state as never);
+  applyChanges(state as never, loadAllFactionStratagemsDiffs(c, state as never) as never);
+  for (const p of ['1', '2']) {
+    const fname = String(state.factions?.[p]?.name ?? '');
+    if (fname === '' || fname === 'Unknown') continue; // Godot returns early: the boot entry stays
+    assert.equal(p in (state.stratagem_manager[REGISTRY_FACTIONS] ?? {}), false, `P${p} cleared`);
+  }
+});
+
+test('a save with the stratagem_manager section is left alone', () => {
+  const state = { meta: {}, factions: {}, stratagem_manager: { usage_history: { 1: ['x'] } } } as Dict;
+  assert.equal(applyBootStratagemManager(ctx(), state as never), false);
+  assert.deepEqual(state.stratagem_manager, { usage_history: { 1: ['x'] } });
 });

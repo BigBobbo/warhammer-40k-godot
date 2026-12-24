@@ -1182,6 +1182,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none for the human-only guard (AI-vs-AI unchanged). Test `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch). The y2-command branch's `engine/test/movement-rapid-ingress-stuck.test.ts` pins the engine side.
 - **Owner**: AI3. **Risk**: L. **Wave**: 1.
 
+#### AI3-SM-BOOT: a save without a stratagem_manager section keeps the BOOT armies' faction stratagems
+- **Rule**: faction stratagems belong to the army's faction / detachment (11e Core Rules, Stratagems; codex detachment rules). A Custodes Shield Host army has Shield Host stratagems, not Ork Kult of Speed ones.
+- **Class**: wrong rules state. GameState.load_from_snapshot restores StratagemManager only `if state.has("stratagem_manager")` (GameState.gd:1780-1784). GameState._ready's _load_default_armies (recon_stomps for P1, custodes_lions for P2) has registered Kult of Speed / Lions of the Emperor definitions and lists, and they stay. So the loaded armies' own faction stratagems are missing, and the boot ones are offered instead. This is the same class as Godot's F5 / LIVE-4 fix, which covers only saves WITH the section. Oracle: `40k/tools/parity/export_boot_manager_goldens.gd` (all 43 committed fixtures without the section; their armies all differ from the boot ones).
+- **Fix (web)**: `engine/src/stratagems/boot.ts applyBootStratagemManager`, called at load (game-test prepareLoadedState, the scenario harness). Faithful: the boot lists, plus `stratagem_manager.registry_factions` (TS-only, outside the extended hash) so the registry keeps the boot definitions; load_faction_stratagems_for_player clears it, as in Godot. Fixed: load_all_faction_stratagems for the loaded factions. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for recorded games (their saves have the section). Scenario rows on the 43 fixtures can change in faithful mode (the boot stratagems are offered): see AI3's report.
+- **Owner**: AI3 (load), Y2 (stratagem registry). **Risk**: M. **Wave**: 4.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.
