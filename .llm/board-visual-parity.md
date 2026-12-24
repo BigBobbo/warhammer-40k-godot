@@ -127,6 +127,11 @@ Why: all 209 recorded successful charges in the 19 replay fixtures pass with the
 Without them, 93 were refused (e.g. a led unit: 14 Boyz + Warboss + Painboss, audit_372, where
 the Godot snap breaks coherency and the characters riding the AI formation end apart).
 Only a formation the phase accepts is ever run.
+Since the staged charge (Z2, AI2 tutorial gap 10) a formation is never run by Snap itself: Snap, a fallback
+or a drop PLACES the models (ghosts; each placement passes preview chargeModelDrop, as ChargeController's
+per-model drop), and "Confirm Charge Moves" (#confirm-charge) sends the one APPLY_CHARGE_MOVE; "Undo Last
+Model" (#undo-charge-model) steps back. When nothing the board tries is accepted, Snap says "No legal charge
+move found for this roll" next to Skip Charge (G5 desktop t8: the spots in range were all taken).
 
 **Web deviation — disembark placement (Z2, AI2 tutorial gaps 7 + 11).** Godot's DisembarkController
 places one model per click (right-click undoes, Escape cancels). The web keeps its one-click squad

@@ -122,6 +122,14 @@ try {
     check(await snap.isVisible().catch(() => false), `${dev}: the board panel offers Snap to Contact`);
     await page.screenshot({ path: join(OUT, `charge-snap-before-${dev}.png`) });
     await snap.click();
+    await page.waitForTimeout(300);
+    // ChargeController's staged charge (AI2 gap 10): Snap places the models, Confirm Charge Moves makes the move
+    const confirm = page.locator('button[data-ui="charge-confirm"]').first();
+    const stagedOk = await page.evaluate(() => (document.querySelector('#board-host svg g.ghost.charge-stage')?.getAttribute('data-valid') ?? '') === 'true');
+    const confirmOn = await confirm.isEnabled().catch(() => false);
+    check(stagedOk && confirmOn, `${dev}: Snap to Contact stages the charge (green ghosts) and enables Confirm Charge Moves`);
+    await page.screenshot({ path: join(OUT, `charge-snap-staged-${dev}.png`) });
+    if (confirmOn) await confirm.click();
     await page.waitForTimeout(800);
     const after = await page.evaluate(([u, t]) => {
       const g = (window as unknown as { __game: GameApi }).__game;
