@@ -1,0 +1,40 @@
+From ecfc517e39f9745c8be2331fce3b6b5b1b47ff1e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:51:18 +0000
+Subject: [PATCH 1/2] scenarios harness (Z5): Main's AI takeover no longer
+ isolates AI-01 follow-ups (AI4 ported them, 6e2a76b43)
+
+ork11e_ai_takeover_pending_followup now plays with no cut (34 / 42 steps; the AI finishes the departed seat's GRAB IT
+follow-up as AIPlayer._answer_ai_owned_pending_window does). Needs AI4's 6e2a76b43 (claude/w40k-ai4-driver).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SfMjnn8AoFT6abrFR
+---
+ web/packages/engine/test/support/scenarios/harness.ts | 11 ++---------
+ 1 file changed, 2 insertions(+), 9 deletions(-)
+
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 70a35e471..0a271add7 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -4735,15 +4735,8 @@ export class ScenarioRun {
+             this.ai = this.aiFactory(this.ctx, this.state, this.aiHooks);
+           }
+           this.ctx.logger.info(`[scenario harness] Main: AI enabled for Player ${p} (disconnect: continuing in single-player)`);
+-          // AIPlayer AI-01 case 2 (AIPlayer.gd:1925-1980): the AI finishes a follow-up the departed seat owes (a Movement reactive
+-          // move / assault disembark, a Shooting reactive or surge move). The @w40k/ai driver answers only case 1 (a pending
+-          // window, loop.ts answerAiOwnedPendingWindow): isolate the gap instead of letting the follow-up hang.
+-          {
+-            const ps = (this.state.phase_state ?? {}) as Dict;
+-            const owed = [((ps.movement ?? {}) as Dict)._ork11e_reactive_move, ((ps.movement ?? {}) as Dict)._ork11e_assault_disembark, ((ps.shooting ?? {}) as Dict)._ork11e_followup]
+-              .some((f) => f !== null && typeof f === 'object' && Object.keys(f as Dict).length > 0 && Number((f as Dict).player ?? 0) === p);
+-            if (owed) throw new UnportedRuleError('AI4 driver: AIPlayer AI-01 follow-up', 'AIPlayer._ai01 pending follow-up (AIPlayer.gd:1925)', `player ${p}'s seat owes a follow-up move`);
+-          }
++          // AIPlayer AI-01 (AIPlayer.gd:1868-1990): the AI then answers what the departed seat owes, a pending window or a
++          // stratagem follow-up (the @w40k/ai driver's #answerAiOwnedPendingWindow, AI4 6e2a76b43).
+           return this.mappedOutcome(s, { status: 'pass' }, true);
+         }
+         case 'ai_all_human':
+-- 
+2.43.0
+

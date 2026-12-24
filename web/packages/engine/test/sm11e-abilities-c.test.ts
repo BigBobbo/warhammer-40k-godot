@@ -50,7 +50,7 @@ import { resolveShoot } from '../src/attack/ranged.ts';
 import * as SWC from '../src/codex/astartes/common.ts';
 import * as C from '../src/codex/space_marines/abilities-c.ts';
 import { CodexHooks, HOOK_SPECS } from '../src/codex/hooks.ts';
-import { applyStateChanges } from '../src/core/diff.ts';
+import { applyStateChanges, scratchState } from '../src/core/diff.ts';
 import { Tx } from '../src/core/tx.ts';
 import { getUnitFnp } from '../src/damage/fnp.ts';
 import { REPO_ROOT, GENERATED_DIR } from '../src/data/build.ts';
@@ -143,6 +143,7 @@ function fresh(phase = P_SHOOT, active = 1, round = 2): void {
 }
 
 const U = (uid: string): Obj => S.units[uid] ?? {};
+const isDictLike = (v: unknown): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
 function flags(uid: string): Obj {
   const u = U(uid);
   if (!u.flags) u.flags = {};
@@ -963,6 +964,21 @@ test('25. Aquilon Optics, Total Obliteration', () => {
   assert.ok(!(pt.hit ?? true) && pt.wound, `a spent re-roll stays spent: ${JSON.stringify(pt)}`);
   transition(P_SHOOT, P_CHG);
   assert.ok(!Object.hasOwn(flags('U_GLADIATOR_LANCER_A'), 'cus11e_prime_target'), 'expires at the end of the phase');
+  // The projection is written through the core applier on the board that holds each unit
+  // (GODOT DEFECT Z5-C1's writes, freeze-safe): a query on a scratch copy cannot reach the live board.
+  {
+    const live = JSON.stringify(S);
+    const scratch = scratchState(S) as Obj;
+    assert.ok(!Object.hasOwn(flags('U_GLADIATOR_LANCER_A'), 'cus11e_prime_target'), 'setup: no grant on the live unit');
+    ork11eAbMods({ ctx, state: scratch }, scratch.units.U_GLADIATOR_LANCER_A, scratch.units.U_DEFF_DREAD_A, { name: '', type: 'Ranged', range: 24, keywords: [] }, false, scratch);
+    assert.ok(isDictLike(scratch.units.U_GLADIATOR_LANCER_A.flags.cus11e_prime_target), 'vs a VEHICLE on the scratch: the grant is projected there');
+    assert.equal(JSON.stringify(S), live, 'a query on scratchState(S) leaves the live state untouched');
+    // A shooting-style board copy (the attacker's own unit copy): both the board unit and the live unit get the projection (Godot mirrors it).
+    const bu = structuredClone(S.units.U_GLADIATOR_LANCER_A);
+    const board = { ...S, units: { ...S.units, U_GLADIATOR_LANCER_A: bu } };
+    ork11eAbMods(env(), bu, U('U_DEFF_DREAD_A'), { name: '', type: 'Ranged', range: 24, keywords: [] }, false, board);
+    assert.ok(isDictLike(board.units.U_GLADIATOR_LANCER_A.flags.cus11e_prime_target) && isDictLike(flags('U_GLADIATOR_LANCER_A').cus11e_prime_target), 'vs a VEHICLE: the board copy and the live unit carry the grant');
+  }
   // (The 30-seed Aquilon A/B resolution check is NOT PORTED: the resolver consumes
   // cus11e_prime_target only through CustodesCodex11e.auto_single_reroll_hit /
   // _wound / _damage, the Custodes stratagem hooks of item 3.3 (session Z4).)

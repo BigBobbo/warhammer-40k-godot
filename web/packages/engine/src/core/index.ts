@@ -19,7 +19,8 @@ export type {
   Validation,
 } from './registry.ts';
 export { Tx } from './tx.ts';
-export { gameLog } from './game-log.ts';
+export { gameLog, gameLogLinesOf, gameLogLineText } from './game-log.ts';
+export type { GameLogLine } from './game-log.ts';
 export { boardShare, boardShareShared, boardSource } from './board-share.ts';
 export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, isPipelineState, isContentTracked, terrainVersion, enterPipeline, exitPipeline, withEpochCaches, setEpochAuditHooks } from './epoch.ts';
 export type { EpochAuditHooks } from './epoch.ts';

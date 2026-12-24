@@ -1,0 +1,7 @@
+{
+  "summary": "Out-of-coherency models flash red on the web board",
+  "changes": [
+    "When a unit ends the turn out of coherency, each offending model gets a flashing red ring and its dashed 2\" coherency reach; the most isolated model of each unit is labelled OUT OF COHERENCY",
+    "The board pans to the worst offenders, and the markers update after each removal and disappear once every unit is coherent"
+  ]
+}

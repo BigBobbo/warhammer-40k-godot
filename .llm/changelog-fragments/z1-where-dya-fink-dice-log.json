@@ -1,0 +1,6 @@
+{
+  "summary": "Orks: WHERE D'YA FINK YOU'RE GOING? shows its desperate-escape rolls",
+  "changes": [
+    "When WHERE D'YA FINK YOU'RE GOING? forces an enemy unit's desperate escape, its hazard rolls now appear in the dice log and the game log, as in the desktop game."
+  ]
+}

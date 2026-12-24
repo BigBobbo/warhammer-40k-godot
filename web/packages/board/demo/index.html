@@ -21,7 +21,6 @@
   [hidden] { display: none !important; }
   #board svg { touch-action: none; }
   body.live #board svg g.unit { cursor: pointer; }
-  #board svg g.unit.selected .model > :first-child { stroke: #ffd400; stroke-width: 6; }
   .where { font-weight: 600; font-size: 16px; }
   .hash code, #history code { color: #ffd98a; }
   h3 { margin: 10px 0 4px; } h3 small { color: #aaa; font-weight: 400; }
@@ -33,12 +32,10 @@
   #setup-form label { display: block; margin: 4px 0; } #setup-form select, #setup-form input { margin-left: 6px; max-width: 260px; }
   #saves { margin: 6px 0; } #saves select { max-width: 240px; }
   #offboard-units button.p1 { border-left: 4px solid #3d7bd9; } #offboard-units button.p2 { border-left: 4px solid #d9483d; }
-  #board svg g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }
   /* a stratagem window waits: the units a tap answers it for (ka'tah stances, ability cards) */
-  #board svg g.unit.window-target .model > :first-child { stroke: #ffb400; stroke-width: 6; stroke-dasharray: 10 5; }
-  #board svg circle.objective.window-target { stroke: #ffb400; stroke-width: 8; stroke-dasharray: 10 5; cursor: pointer; }
   .hud { margin: 6px 0; padding: 6px 8px; background: #2c3038; border-radius: 6px; font-size: 13px; }
   .hud-player { margin: 2px 0; padding-left: 6px; border-left: 4px solid #555; } .hud-player.p1 { border-color: #3d7bd9; } .hud-player.p2 { border-color: #d9483d; }
+  #game-over { margin: 6px 0; padding: 10px; border: 2px solid #c9a227; border-radius: 6px; background: #2a2620; text-align: center; } #game-over .game-over-title { font-size: 26px; font-weight: 800; color: #e3c158; letter-spacing: 1px; } #game-over .game-over-title.p1 { color: #3d7bd9; } #game-over .game-over-title.p2 { color: #d9483d; } #game-over .game-over-title.defeat { color: #b3261e; } #game-over .game-over-title.draw { color: #e8dcb5; } #game-over .game-over-reason { color: #b3b3bf; margin-bottom: 6px; } #game-over .game-over-vp.p1 { color: #7fa9ec; } #game-over .game-over-vp.p2 { color: #ec8a82; } #game-over .game-over-rounds { margin-top: 6px; color: #ccc; }
   .hud-player.active { background: #353a44; } .hud .vp { font-size: 16px; font-weight: 700; } .hud-missions { color: #bbb; font-size: 12px; }
   .decision { margin: 8px 0; padding: 8px; border: 2px solid #8fd3ff; border-radius: 6px; background: #1f3340; }
   #kit { height: 100vh; height: 100dvh; }
@@ -54,9 +51,6 @@
     #action { width: 100%; }
   }
   button.on { background: #ffd400; }
-  #board svg g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
-  #board svg g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }
-  #board svg g.unit.chosen .model > :first-child { stroke: #ff2d2d; stroke-width: 8; stroke-dasharray: none; }
   #error { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: #5c1d1d; }
   .cp { color: #aaa; font-weight: 400; font-size: 13px; margin-left: 8px; }
   #window { margin: 8px 0; padding: 8px; border: 2px solid #ffd400; border-radius: 6px; background: #3a3420; }

@@ -1,0 +1,392 @@
+From 0eead1a7ed9e326e4528884b069ae8ad60fa6c07 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 22:44:04 +0000
+Subject: [PATCH] engine: FightPhase's Game Log combat lines (Z1, batch 8)
+
+_emit_verbose_melee_combat_log and its helpers (phases/fight/combat-log.ts)
+at Godot's call sites: the "fights" header, the staged weapon header, hit /
+wound / save / FNP details, the Result lines (same commit as
+claude/w40k-z1-orks d49fc93e7). The harness Game Log reads them as it reads the
+shooting lines (batch 6). Pins regenerated; ork11e_ / cus11e_ counts unchanged
+(138/103/4, 85/48/0).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../engine/src/phases/fight/combat-log.ts     | 125 ++++++++++++++++++
+ web/packages/engine/src/phases/fight/flow.ts  |  26 ++++
+ .../engine/src/phases/fight/staged.ts         |  25 ++++
+ .../engine/test/fight-combat-log.test.ts      |  76 +++++++++++
+ 4 files changed, 252 insertions(+)
+ create mode 100644 web/packages/engine/src/phases/fight/combat-log.ts
+ create mode 100644 web/packages/engine/test/fight-combat-log.test.ts
+
+diff --git a/web/packages/engine/src/phases/fight/combat-log.ts b/web/packages/engine/src/phases/fight/combat-log.ts
+new file mode 100644
+index 000000000..3cf81c2fb
+--- /dev/null
++++ b/web/packages/engine/src/phases/fight/combat-log.ts
+@@ -0,0 +1,125 @@
++// FightPhase._emit_verbose_melee_combat_log and its detail helpers (FightPhase.gd:6143-6281), with the fight's combat
++// headers and Result lines (:1216, :1408, :1759, :1942-1944, :2434-2436): the Game Log lines
++// (GameEventLog.add_combat_header / add_combat_detail / add_combat_result) a melee resolution writes. UI only: the lines
++// go out as game_log_entry events (core/game-log.ts gameLogEntry), nothing is written to the state.
++
++import type { EngineContext } from '../../core/registry.ts';
++import { gameLogEntry } from '../../core/game-log.ts';
++import { str as gdStr } from '../../compat/format.ts';
++import { formatDiceRolls } from '../shooting/combat-log.ts';
++
++type Dict = { [k: string]: any };
++type Ctx = Pick<EngineContext, 'logger'>;
++
++const has = (d: Dict, k: string): boolean => d !== null && typeof d === 'object' && Object.prototype.hasOwnProperty.call(d, k);
++const get = (d: Dict, k: string, dflt: unknown): any => (has(d, k) ? d[k] : dflt);
++const int = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
++const detail = (ctx: Ctx, text: string): void => gameLogEntry(ctx, 'combat_detail', text);
++
++/** add_combat_header (the activation's "fights" line, a staged weapon's line). */
++export function meleeHeader(ctx: Ctx, text: string): void {
++  gameLogEntry(ctx, 'combat_header', text);
++}
++
++/** add_combat_result (:1216: an activation that ends with no enemy in Engagement Range). */
++export function meleeResultLine(ctx: Ctx, text: string): void {
++  gameLogEntry(ctx, 'combat_result', text);
++}
++
++/** The "  Result: N model(s) destroyed" / "  Result: No models destroyed" line (:6168-6173, :1940-1944, :2432-2436). */
++export function meleeCasualtiesResult(ctx: Ctx, casualties: number): void {
++  if (casualties > 0) meleeResultLine(ctx, `  Result: ${casualties} ${casualties === 1 ? 'model' : 'models'} destroyed`);
++  else meleeResultLine(ctx, '  Result: No models destroyed');
++}
++
++/** _emit_melee_hit_detail (:6175). */
++export function meleeHitDetail(ctx: Ctx, db: Dict): void {
++  const threshold = gdStr(get(db, 'threshold', '?'));
++  const rollsRaw = (get(db, 'rolls_raw', []) ?? []) as unknown[];
++  const successes = int(get(db, 'successes', 0));
++  const total = rollsRaw.length;
++  const weaponName = gdStr(get(db, 'weapon_name', ''));
++  if (weaponName !== '') {
++    let attacksDesc = `${total} attacks`;
++    if (get(db, 'variable_attacks', false) === true) attacksDesc = `${gdStr(get(db, 'attacks_notation', '?'))} → ${total} attacks`;
++    detail(ctx, `  Weapon: ${weaponName} — ${attacksDesc}`);
++  }
++  detail(ctx, `  To Hit: needed ${threshold} — rolled ${formatDiceRolls(rollsRaw)} — ${successes}/${total} hit`);
++  const rerolls = (get(db, 'rerolls', []) ?? []) as Dict[];
++  if (rerolls.length > 0) detail(ctx, `    Re-rolls: ${rerolls.map((rr) => `${int(get(rr, 'original', 0))}→${int(get(rr, 'rerolled_to', get(rr, 'new', 0)))}`).join(', ')}`);
++  const crits = int(get(db, 'critical_hits', 0));
++  if (crits > 0) {
++    const parts = [`${crits} critical hit(s)`];
++    if (get(db, 'lethal_hits_weapon', false) === true) parts.push('Lethal Hits (crits auto-wound)');
++    if (get(db, 'sustained_hits_weapon', false) === true) parts.push(`Sustained Hits: +${int(get(db, 'sustained_bonus_hits', 0))} bonus`);
++    detail(ctx, `    Criticals: ${parts.join(' | ')}`);
++  }
++}
++
++/** _emit_melee_wound_detail (:6205). */
++export function meleeWoundDetail(ctx: Ctx, db: Dict): void {
++  const threshold = gdStr(get(db, 'threshold', '?'));
++  const rollsRaw = (get(db, 'rolls_raw', []) ?? []) as unknown[];
++  const successes = int(get(db, 'successes', 0));
++  const total = rollsRaw.length;
++  const autoWounds = int(get(db, 'lethal_hits_auto_wounds', 0));
++  if (autoWounds > 0) detail(ctx, `  Lethal Hits: ${autoWounds} auto-wound(s)`);
++  if (total > 0) {
++    const fromRolls = int(get(db, 'wounds_from_rolls', successes - autoWounds));
++    detail(ctx, `  To Wound: needed ${threshold} — rolled ${formatDiceRolls(rollsRaw)} — ${fromRolls}/${total} wounded`);
++  }
++  const mod = int(get(db, 'wound_modifier_net', 0));
++  if (mod !== 0) detail(ctx, `    Wound modifier: ${mod >= 0 ? '+' : ''}${mod}`);
++  const wrr = (get(db, 'wound_rerolls', []) ?? []) as Dict[];
++  if (wrr.length > 0) detail(ctx, `    Re-rolls: ${wrr.map((r) => `${int(get(r, 'original', 0))}→${int(get(r, 'rerolled_to', get(r, 'new', 0)))}`).join(', ')}`);
++  if (get(db, 'anti_keyword_active', false) === true) detail(ctx, `    Anti-keyword: critical wounds on ${int(get(db, 'critical_wound_threshold', 6))}+`);
++  const dw = int(get(db, 'critical_wounds', 0));
++  if (get(db, 'devastating_wounds_weapon', false) === true && dw > 0) detail(ctx, `    DEVASTATING WOUNDS: ${dw} bypass saves`);
++  detail(ctx, `  Total wounds caused: ${successes}`);
++}
++
++/** _emit_melee_save_detail (:6247). */
++export function meleeSaveDetail(ctx: Ctx, sb: Dict): void {
++  const targetName = gdStr(get(sb, 'target_unit_name', 'Unknown'));
++  const threshold = gdStr(get(sb, 'threshold', '?'));
++  const rollsRaw = (get(sb, 'rolls_raw', []) ?? []) as unknown[];
++  const passed = int(get(sb, 'successes', 0));
++  const failed = int(get(sb, 'failed', 0));
++  const apMag = Math.abs(int(get(sb, 'ap', 0)));
++  const saveType = get(sb, 'using_invuln', false) === true ? `Invulnerable Save ${threshold}` : `Armour Save ${threshold} (AP ${apMag === 0 ? '0' : `-${apMag}`})`;
++  detail(ctx, `  ${targetName} Saves vs ${gdStr(get(sb, 'weapon_name', ''))}: ${saveType} — rolled ${formatDiceRolls(rollsRaw)} — ${passed} passed, ${failed} failed`);
++}
++
++/** _emit_melee_fnp_detail (:6273). */
++export function meleeFnpDetail(ctx: Ctx, fb: Dict): void {
++  const targetName = gdStr(get(fb, 'target_unit_name', 'Unknown'));
++  const threshold = gdStr(get(fb, 'threshold', '?'));
++  const rollsRaw = (get(fb, 'rolls_raw', []) ?? []) as unknown[];
++  detail(ctx, `  ${targetName} Feel No Pain ${threshold}: rolled ${formatDiceRolls(rollsRaw)} — ${int(get(fb, 'wounds_prevented', 0))}/${int(get(fb, 'total_wounds', 0))} prevented`);
++}
++
++/** _emit_verbose_melee_combat_log (:6143): the hit / wound blocks, the save / FNP blocks, then the Result line. */
++export function emitVerboseMeleeCombatLog(ctx: Ctx, diceData: readonly Dict[], saveBlocks: readonly Dict[], casualties: number): void {
++  for (const db of diceData) {
++    const c = gdStr(get(db, 'context', ''));
++    if (c === 'resolution_start') continue;
++    if (c === 'to_hit' || c === 'hit_roll') meleeHitDetail(ctx, db);
++    else if (c === 'auto_hit') detail(ctx, `  To Hit: Auto-hit — ${int(get(db, 'successes', get(db, 'total_attacks', 0)))} hits`);
++    else if (c === 'to_wound' || c === 'wound_roll') meleeWoundDetail(ctx, db);
++  }
++  for (const sb of saveBlocks) {
++    const c = gdStr(get(sb, 'context', ''));
++    if (c === 'save_roll' || c === 'save') meleeSaveDetail(ctx, sb);
++    else if (c === 'feel_no_pain') meleeFnpDetail(ctx, sb);
++  }
++  meleeCasualtiesResult(ctx, casualties);
++}
++
++/** The save / FNP lines of saves applied after a pause (:1931-1939, :2426-2431): save_roll_melee read as save_roll. */
++export function meleeSaveBlocksDetail(ctx: Ctx, blocks: readonly Dict[]): void {
++  for (const sb of blocks) {
++    const c = gdStr(get(sb, 'context', ''));
++    if (c === 'save_roll_melee' || c === 'save_roll' || c === 'save') meleeSaveDetail(ctx, sb);
++    else if (c === 'feel_no_pain') meleeFnpDetail(ctx, sb);
++  }
++}
+diff --git a/web/packages/engine/src/phases/fight/flow.ts b/web/packages/engine/src/phases/fight/flow.ts
+index 24fe3aacb..564299f9e 100644
+--- a/web/packages/engine/src/phases/fight/flow.ts
++++ b/web/packages/engine/src/phases/fight/flow.ts
+@@ -44,6 +44,7 @@ import { fodIntercept, fodRemove, fodRemoveAll, checkKillDiffs } from './kill.ts
+ import { unported } from '../unported.ts';
+ import { stagedFightBegin, processRollDiceInteractive } from './staged.ts';
+ import { cloneStructured } from '../../core/structured-clone.ts';
++import { emitVerboseMeleeCombatLog, meleeHeader, meleeResultLine } from './combat-log.ts';
+ 
+ export type Result = ProcessResult & Dict;
+ 
+@@ -431,6 +432,11 @@ export function requestAttackAssignment(rt: FightRt, unitId: string, result: Res
+   const targets = eligibleMeleeTargets(rt, unitId);
+   if (Object.keys(targets).length === 0) {
+     rt.log(() => `[11e] ${unitId} has no enemies within Engagement Range after its fight moves — no attacks possible, activation ends`);
++    {
++      // GameEventLog.add_combat_result (FightPhase.gd:1216)
++      const u = rt.unit(unitId);
++      meleeResultLine(rt.ctx, `P${gdInt(get(u, 'owner', rt.currentPlayer()))}: ${metaName(u, unitId)} — no enemies in engagement range, fight ends without attacks`);
++    }
+     return finishFightActivation(rt, result);
+   }
+   decision(rt, 'attack_assignment', gdInt(get(rt.unit(unitId), 'owner', 0)), { unit_id: unitId, targets });
+@@ -884,6 +890,16 @@ export function fightActivationWillStage(rt: FightRt): boolean {
+ 
+ /** ROLL_DICE */
+ export function processRollDice(rt: FightRt, action: Dict): Result {
++  // VERBOSE COMBAT LOG: the combat header before resolution (FightPhase.gd:1398-1408)
++  {
++    const names: string[] = [];
++    for (const a of rt.L.confirmed_attacks as Dict[]) {
++      const tid = String(get(a, 'target', ''));
++      const n = metaName(rt.unit(tid), tid);
++      if (!names.includes(n)) names.push(n);
++    }
++    meleeHeader(rt.ctx, `P${rt.currentPlayer()}: ${metaName(rt.unit(rt.L.active_fighter_id), rt.L.active_fighter_id)} fights ${names.join(', ')}`);
++  }
+   const meleeAction = { type: 'FIGHT', actor_unit_id: rt.L.active_fighter_id, payload: { assignments: cloneStructured(rt.L.confirmed_attacks) } };
+   const defenderHuman = isDefenderHumanPlayer(rt);
+   let autoAlloc = rt.ctx.settings.autoAllocateWounds;
+@@ -905,6 +921,16 @@ function processRollDiceAuto(rt: FightRt, meleeAction: Dict): Result {
+   }
+   if (!result.success) return createResult(false, [], String(get(result, 'log_text', 'Melee combat failed')));
+   for (const db of (result.dice ?? []) as Dict[]) rt.tx.emit({ type: 'dice_rolled', phase: FIGHT, dice: db });
++  // VERBOSE COMBAT LOG (FightPhase.gd:1565-1584): per assignment, over ALL of the result's dice.
++  // GODOT DEFECT Z1-GEL-1: an activation with N assignments writes the whole log N times (the loop does not filter the
++  // dice by assignment / target).
++  {
++    const dice = (result.dice ?? []) as Dict[];
++    const isSave = (d: Dict): boolean => ['save_roll', 'save', 'feel_no_pain'].includes(String(get(d, 'context', '')));
++    let cas = 0;
++    for (const d of diffs) if (String(d.path).endsWith('.alive') && d.value === false) cas += 1;
++    for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, dice.filter((d) => !isSave(d)), dice.filter(isSave), cas);
++  }
+   for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true } });
+   rt.L.confirmed_attacks = [];
+   rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id}`);
+diff --git a/web/packages/engine/src/phases/fight/staged.ts b/web/packages/engine/src/phases/fight/staged.ts
+index ee3b41e0f..8d678fc14 100644
+--- a/web/packages/engine/src/phases/fight/staged.ts
++++ b/web/packages/engine/src/phases/fight/staged.ts
+@@ -28,6 +28,7 @@ import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
+ import { isHazardousWeapon } from '../../weapons/keywords.ts';
+ import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
+ import { payloadRngSeed } from '../base.ts';
++import { emitVerboseMeleeCombatLog, meleeCasualtiesResult, meleeHeader, meleeHitDetail, meleeSaveBlocksDetail, meleeSaveDetail, meleeFnpDetail, meleeWoundDetail } from './combat-log.ts';
+ import type { FightRt, Dict } from './runtime.ts';
+ import { FIGHT, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, truthy } from './runtime.ts';
+ import type { Result } from './flow.ts';
+@@ -52,6 +53,12 @@ export function processRollDiceInteractive(rt: FightRt, meleeAction: Dict): Resu
+   const result = resolveMeleeAttacksInteractive(rt.attackEnv, meleeAction, rt.state, rng);
+   if (!result.success) return createResult(false, [], String(get(result, 'log_text', 'Melee combat failed')));
+   emitDice(rt, (result.dice ?? []) as unknown[]);
++  // VERBOSE COMBAT LOG: hit / wound details for interactive melee (FightPhase.gd:1490-1498); GODOT DEFECT Z1-GEL-1 (once
++  // per assignment, over all the dice)
++  {
++    const nonSave = ((result.dice ?? []) as Dict[]).filter((d) => !['save_roll', 'save', 'feel_no_pain'].includes(String(get(d, 'context', ''))));
++    for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, nonSave, [], 0);
++  }
+   const sdl = (result.save_data_list ?? []) as Dict[];
+   if (sdl.length === 0) {
+     rt.debug('[FightPhase] P0-58: No wounds caused in interactive melee — skipping saves');
+@@ -128,11 +135,14 @@ function stagedRollHits(rt: FightRt, carry: Change[]): Result {
+   let swinger = String(get(assignment, 'attacker', rt.L.active_fighter_id));
+   if (isEmpty(rt.unit(swinger))) swinger = rt.L.active_fighter_id;
+   const fighterName = metaName(rt.unit(swinger), swinger);
++  // GameEventLog.add_combat_header (FightPhase.gd:1759): the weapon this step resolves
++  meleeHeader(rt.ctx, `P${gdInt(get(rt.unit(swinger), 'owner', rt.currentPlayer()))}: ${fighterName} → ${targetName} with ${weaponName} (weapon ${idx + 1}/${assignments.length})`);
+   const meleeAction = { type: 'FIGHT', actor_unit_id: rt.L.active_fighter_id, payload: { assignments: [assignment] } };
+   const hres = resolveMeleeHits(rt.attackEnv, meleeAction, rt.state, rt.makeRng());
+   if (!truthy(hres.success)) return createResult(false, [], String(get(hres, 'log_text', 'Melee hit resolution failed')));
+   for (const db of (hres.dice ?? []) as Dict[]) rt.L.dice_log.push(db);
+   emitDice(rt, (hres.dice ?? []) as unknown[]);
++  for (const db of (hres.dice ?? []) as Dict[]) if (String(get(db, 'context', '')) === 'hit_roll_melee') meleeHitDetail(rt.ctx, db);
+   if (String(get(hres, 'log_text', '')) !== '') rt.log(String(hres.log_text));
+   if (truthy(get(hres, 'early_exit', false))) {
+     st.current_index = idx + 1;
+@@ -161,6 +171,7 @@ export function stagedContinueToWounds(rt: FightRt): Result {
+   const wres = resolveMeleeWounds(rt.attackEnv, (st.hit_context ?? {}) as Dict, rt.state, rt.makeRng());
+   for (const db of (wres.dice ?? []) as Dict[]) rt.L.dice_log.push(db);
+   emitDice(rt, (wres.dice ?? []) as unknown[]);
++  for (const db of (wres.dice ?? []) as Dict[]) if (String(get(db, 'context', '')) === 'wound_roll_melee') meleeWoundDetail(rt.ctx, db);
+   if (String(get(wres, 'log_text', '')) !== '') rt.log(String(wres.log_text));
+   st.wound_result = get(wres, 'wound_result', {});
+   st.wound_context = get(wres, 'wound_context', {});
+@@ -200,6 +211,9 @@ export function stagedContinueToSaves(rt: FightRt): Result {
+   let cas = 0;
+   for (const d of changes) if (String(d.path).endsWith('.alive') && d.value === false) cas += 1;
+   st.total_casualties = gdInt(st.total_casualties) + cas;
++  // Verbose save / FNP lines and the Result (FightPhase.gd:1931-1944)
++  meleeSaveBlocksDetail(rt.ctx, (sres.dice ?? []) as Dict[]);
++  meleeCasualtiesResult(rt.ctx, cas);
+   st.stage = '';
+   return stagedAssignmentComplete(rt, changes);
+ }
+@@ -309,6 +323,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
+   let total = 0;
+   const saveBlocks: Dict[] = [];
+   const summaryBlocks: Dict[] = []; // the overlay summaries' blocks: logged and emitted in the loop, like Godot
++  const logBlocks: Dict[] = []; // VERBOSE COMBAT LOG: the save / FNP blocks the Game Log lists (FightPhase.gd:2410-2436)
+   const godotSummaries = (get(payload, 'save_results_list', null) ?? null) as Dict[] | null;
+   if (godotSummaries !== null) {
+     for (let i = 0; i < godotSummaries.length && i < pending.length; i++) {
+@@ -333,6 +348,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
+         rt.L.dice_log.push(blk);
+         emitDice(rt, [blk]);
+         summaryBlocks.push(blk);
++        logBlocks.push(blk);
+       }
+       rt.log(() => `Melee saves for ${targetName}: ${gdInt(get(s, 'saves_passed', 0))} saved, ${gdInt(get(s, 'saves_failed', 0))} failed → ${cas} casualties (11e allocation)`);
+     }
+@@ -347,11 +363,20 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
+       allDiffs.push(...r.diffs);
+       total += gdInt(get(r.batch ?? {}, 'casualties', 0));
+       saveBlocks.push(...((get(r.batch ?? {}, 'dice', []) ?? []) as Dict[]));
++      // the Game Log reads the batch as the overlay summaries' blocks (save_roll / feel_no_pain, names filled in)
++      logBlocks.push(...normalizeAllocation11eDice(r.batch ?? {}, { target_unit_name: String(get(sd, 'target_unit_name', '')), weapon_name: String(get(sd, 'weapon_name', '')) }));
+       rt.log(() => `Melee saves for ${String(get(sd, 'target_unit_name', 'Unknown'))}: ${gdInt(get(r.batch ?? {}, 'casualties', 0))} casualties (11e allocation)`);
+     }
+   }
+   for (const b of saveBlocks) rt.L.dice_log.push(b);
+   emitDice(rt, saveBlocks);
++  // VERBOSE COMBAT LOG: save details and the Result (FightPhase.gd:2426-2436; only save_roll / feel_no_pain blocks)
++  for (const b of logBlocks) {
++    const c = String(get(b, 'context', ''));
++    if (c === 'save_roll') meleeSaveDetail(rt.ctx, b);
++    else if (c === 'feel_no_pain') meleeFnpDetail(rt.ctx, b);
++  }
++  meleeCasualtiesResult(rt.ctx, total);
+   const st = rt.L.staged_fight_state;
+   if (!isEmpty(st) && String(get(st, 'stage', '')) === 'saves_pending') {
+     rt.L.awaiting_melee_saves = false;
+diff --git a/web/packages/engine/test/fight-combat-log.test.ts b/web/packages/engine/test/fight-combat-log.test.ts
+new file mode 100644
+index 000000000..1981ea7fc
+--- /dev/null
++++ b/web/packages/engine/test/fight-combat-log.test.ts
+@@ -0,0 +1,76 @@
++// FightPhase's Game Log lines (src/phases/fight/combat-log.ts): _emit_verbose_melee_combat_log and its helpers, the
++// staged weapon header and the Result line, as game_log_entry events. Expected texts follow Godot's format strings;
++// these shapes are lines Godot wrote in scenario runs (the debug log's "GameEventLog: <text>"):
++//   "P1: Custodian Guard → Boyz with Guardian spear – Melee (weapon 1/1)"
++//   "  To Wound: needed 3+ — rolled [5, 2, 3, 1, 1, 5, 1, 5, 6, 1] — 5/10 wounded"
++//   "  Total wounds caused: 9" / "  Result: 9 models destroyed" / "  Result: No models destroyed"
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Tx } from '../src/core/tx.ts';
++import { withGameLogSink } from '../src/core/game-log.ts';
++import { emitVerboseMeleeCombatLog, meleeCasualtiesResult, meleeHeader, meleeHitDetail, meleeSaveBlocksDetail, meleeWoundDetail } from '../src/phases/fight/combat-log.ts';
++
++type Dict = { [k: string]: any };
++const ctx = { logger: { info: () => undefined, debug: () => undefined, warn: () => undefined, error: () => undefined } } as never;
++
++function run(fn: () => void): Array<[string, string]> {
++  const tx = new Tx({});
++  withGameLogSink(tx, fn);
++  return (tx.events as Dict[]).filter((e) => e.type === 'game_log_entry').map((e) => [e.entry, e.text]);
++}
++
++test('staged weapon: header, hit and wound details (Godot :1759, :6175, :6205)', () => {
++  assert.deepEqual(run(() => {
++    meleeHeader(ctx, 'P1: Custodian Guard → Boyz with Guardian spear – Melee (weapon 1/1)');
++    meleeHitDetail(ctx, { context: 'hit_roll_melee', threshold: '2+', rolls_raw: [5, 2, 1, 6], successes: 3, critical_hits: 1, lethal_hits_weapon: true, rerolls: [{ original: 1, rerolled_to: 4 }] });
++    meleeWoundDetail(ctx, { context: 'wound_roll_melee', threshold: '3+', rolls_raw: [5, 2, 3, 1, 1, 5, 1, 5, 6, 1], successes: 9, lethal_hits_auto_wounds: 4, wounds_from_rolls: 5, wound_modifier_net: -1, anti_keyword_active: true, critical_wound_threshold: 4 });
++  }), [
++    ['combat_header', 'P1: Custodian Guard → Boyz with Guardian spear – Melee (weapon 1/1)'],
++    ['combat_detail', '  To Hit: needed 2+ — rolled [5, 2, 1, 6] — 3/4 hit'],
++    ['combat_detail', '    Re-rolls: 1→4'],
++    ['combat_detail', '    Criticals: 1 critical hit(s) | Lethal Hits (crits auto-wound)'],
++    ['combat_detail', '  Lethal Hits: 4 auto-wound(s)'],
++    ['combat_detail', '  To Wound: needed 3+ — rolled [5, 2, 3, 1, 1, 5, 1, 5, 6, 1] — 5/10 wounded'],
++    ['combat_detail', '    Wound modifier: -1'],
++    ['combat_detail', '    Anti-keyword: critical wounds on 4+'],
++    ['combat_detail', '  Total wounds caused: 9'],
++  ]);
++});
++
++test('saves, FNP and the Result line (Godot :6247, :6273, :1931-1944)', () => {
++  assert.deepEqual(run(() => {
++    meleeSaveBlocksDetail(ctx, [
++      { context: 'save_roll_melee', target_unit_name: 'Boyz', weapon_name: 'Guardian spear – Melee', threshold: '5+', ap: -2, rolls_raw: [1, 6], successes: 1, failed: 1 },
++      { context: 'save', target_unit_name: 'Kill Rig', weapon_name: 'Dreadspear – Melee', threshold: '4+', using_invuln: true, rolls_raw: [], successes: 0, failed: 0 },
++      { context: 'feel_no_pain', target_unit_name: 'Kill Rig', threshold: '5+', rolls_raw: [6, 6, 5, 3], wounds_prevented: 3, total_wounds: 4 },
++      { context: 'damage_modifier' },
++    ]);
++    meleeCasualtiesResult(ctx, 9);
++    meleeCasualtiesResult(ctx, 1);
++    meleeCasualtiesResult(ctx, 0);
++  }), [
++    ['combat_detail', '  Boyz Saves vs Guardian spear – Melee: Armour Save 5+ (AP -2) — rolled [1, 6] — 1 passed, 1 failed'],
++    ['combat_detail', '  Kill Rig Saves vs Dreadspear – Melee: Invulnerable Save 4+ — rolled [] — 0 passed, 0 failed'],
++    ['combat_detail', '  Kill Rig Feel No Pain 5+: rolled [6, 6, 5, 3] — 3/4 prevented'],
++    ['combat_result', '  Result: 9 models destroyed'],
++    ['combat_result', '  Result: 1 model destroyed'],
++    ['combat_result', '  Result: No models destroyed'],
++  ]);
++});
++
++test('_emit_verbose_melee_combat_log: weapon line, auto hits, the context filter, then the Result', () => {
++  assert.deepEqual(run(() => emitVerboseMeleeCombatLog(ctx, [
++    { context: 'resolution_start' },
++    { context: 'to_hit', weapon_name: 'Big choppa', threshold: '3+', rolls_raw: [3, 4], successes: 2, variable_attacks: true, attacks_notation: 'D3' },
++    { context: 'auto_hit', successes: 3 },
++    { context: 'hit_roll_melee', threshold: '3+', rolls_raw: [6], successes: 1 },
++    { context: 'wound_roll', threshold: '4+', rolls_raw: [], successes: 0 },
++  ], [{ context: 'save_roll', target_unit_name: 'Boyz', weapon_name: 'Big choppa', threshold: '6+', ap: 0, rolls_raw: [2], successes: 0, failed: 1 }], 1)).map((x) => x[1]), [
++    '  Weapon: Big choppa — D3 → 2 attacks',
++    '  To Hit: needed 3+ — rolled [3, 4] — 2/2 hit',
++    '  To Hit: Auto-hit — 3 hits',
++    '  Total wounds caused: 0',
++    '  Boyz Saves vs Big choppa: Armour Save 6+ (AP 0) — rolled [2] — 0 passed, 1 failed',
++    '  Result: 1 model destroyed',
++  ]);
++});
+-- 
+2.43.0
+

@@ -23,6 +23,7 @@
 //   :1660-1680) is two codex hooks (ug_on_targets_confirmed, hop_splat_window_entry /
 //   hop_splat_after_window) the phase calls in that order.
 
+import { gameLog } from '../../../core/game-log.ts';
 import type { Change } from '../../../core/diff.ts';
 import type { HookEnv } from '../../hooks.ts';
 import type { DiceRng } from '../../../rules/dice.ts';
@@ -237,6 +238,11 @@ export function surgeNeededInches(state: Dict, fu: Dict, engagementRangeInches: 
  * runs the ORK11E_REACTIVE_MOVE_* actions). `rng` is RulesEngine.make_rng()
  * per roll (_ork11e_roll_d6).
  */
+/** GameEventLog.add_player_entry(player, text) (its DebugLogger line as GameEventLog._add_entry writes it). */
+function playerEntry(env: HookEnv, player: number, text: string): void {
+  gameLog(env.ctx, player, text, () => `GameEventLog: P${player}: ${text}`);
+}
+
 export function startReactiveMove(
   env: HookEnv & { readonly moveEnv: MoveEnv },
   player: number,
@@ -270,6 +276,7 @@ export function startReactiveMove(
     fu.roll = makeRng().rollD6(1)[0];
     fu.max_inches = fu.roll + gint(followup.roll_bonus ?? 0, 0);
     log.push(`${fu.source}: ${name(unitId)} rolls D6 = ${fu.roll} — surge move of up to ${Math.trunc(fu.max_inches)}" toward ${fu.surge_target !== '' ? name(fu.surge_target) : '(no enemy unit)'}`);
+    playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5542
     if (fu.surge_target === '') {
       log.push(`${fu.source}: no surge target on the battlefield — no move`);
       return { pending: null, diffs: [], log };
@@ -281,6 +288,7 @@ export function startReactiveMove(
       fu.max_inches = fu.roll;
       fu.rerolled = true;
       log.push(`${fu.source}: ${name(unitId)} is riled up — re-rolled the D6: ${fu.roll}`);
+      playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5554
     }
     const proposed = solveReactiveMove(env.moveEnv, kind, unitId, fu.origin as Positions, fu.max_inches, opts() as unknown as ReactiveOpts, state);
     if (Object.keys(proposed).length === 0) {
@@ -288,6 +296,7 @@ export function startReactiveMove(
       return { pending: null, diffs: [], log };
     }
     log.push(`${fu.source}: ${name(unitId)} made a ${kind === 'surge' ? 'surge' : 'normal'} move (up to ${Math.round(fu.max_inches)}")`);
+    playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5564
     return { pending: null, diffs: positionDiffs(proposed), log };
   }
   if (kind === 'surge') fu.reference = solveReactiveMove(env.moveEnv, 'surge', unitId, fu.origin as Positions, fu.max_inches, { surge_target: fu.surge_target } as unknown as ReactiveOpts, state);

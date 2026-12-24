@@ -1,0 +1,15 @@
+import { open, ready, GAME, phase, buttons, shot, avail, state, resume, clickAct, takeHandoff } from './lib.mjs';
+const { ctx, page } = await open();
+await page.goto(`${GAME}/`); await ready(page);
+await page.click('#btn-settings'); await page.check('#set-handoff'); await page.click('#btn-save-settings');
+await resume(page);
+console.log('seat strip:', await page.locator('#net-strip').getAttribute('data-seat').catch(() => '?'), JSON.stringify(await phase(page)));
+console.log((await buttons(page)).filter((b) => /CONFIRM_FORMATIONS|handoff/.test(b)).join('\n'));
+await clickAct(page, 'CONFIRM_FORMATIONS', 'Confirm');
+await page.waitForTimeout(800); await takeHandoff(page);
+console.log('phase', JSON.stringify(await phase(page)));
+const av = await avail(page);
+console.log('avail:', [...new Set(av.map((a) => a.type))].join(','), av.length);
+console.log((await buttons(page)).filter((b) => !b.startsWith('|')).slice(0, 30).join('\n'));
+await shot(page, 'p04-deployment-start');
+await ctx.close();

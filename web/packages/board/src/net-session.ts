@@ -16,7 +16,9 @@ import type { EngineContext } from '@w40k/engine/engine';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
-import { engineVerdict } from './session.ts';
+import { gameLogLines } from './flows.ts';
+import type { GameLogLine } from './flows.ts';
+import { engineVerdict, phaseSignals } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -28,6 +30,8 @@ export interface NetClientLike {
   readonly decisions: ReadonlyMap<string, RoomDecision>;
   submit(action: Dict, ref?: string): void;
   decide(id: string, action: Dict, ref?: string): void;
+  /** NetClient.gameOver: set by the room's `game_over` (or a snapshot's) */
+  readonly gameOver?: { winner: number; reason: string } | null;
 }
 
 /** The server messages the session reacts to (@w40k/net protocol, structurally). */
@@ -35,6 +39,16 @@ export type NetMessage =
   | { t: 'result'; seq: number; action: Dict; by: number; events?: unknown[] }
   | { t: 'rejected'; actionType: string; reason: string; ref?: string }
   | { t: 'snapshot' | 'catch_up' | string; [k: string]: unknown };
+
+/**
+ * The seeds of this page's own engine contexts: previews and trials only (the room rolls every die
+ * that counts). A trial that crosses into a phase whose onEnter seeds its RNG (the deployment-ending
+ * placement enters FIRST_TURN_ROLLOFF: initRng -> ctx.seeds.make()) needs a seed; without one the
+ * trial threw "SeedSource: no seed available" and the board refused the last unit's placement.
+ */
+function previewSeeds(): SeedSource {
+  return new SeedSource({ testModeSeed: 0n, counter: 0 });
+}
 
 export class NetBoardSession implements BoardSession {
   readonly canUndo = false;
@@ -47,6 +61,8 @@ export class NetBoardSession implements BoardSession {
   readonly tables: EngineTables;
   history: HistoryEntry[] = [];
   lastEvents: Dict[] = [];
+  /** BoardSession.gameLog: the Game Log lines of every room result (any seat's: the AI's and the opponent's too). */
+  gameLog: GameLogLine[] = [];
   /** The room's last refusal of this seat's action. */
   lastRejection: { actionType: string; reason: string } | null = null;
   #inFlight = 0;
@@ -67,7 +83,7 @@ export class NetBoardSession implements BoardSession {
   get ctx(): EngineContext {
     const st = this.state;
     if (this.#ctx === null || this.#ctxFor !== st) {
-      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
       this.#ctxFor = st;
     }
     return this.#ctx;
@@ -90,8 +106,12 @@ export class NetBoardSession implements BoardSession {
     this.#ctx = null; // the state may have changed in place
     if (msg.t === 'result') {
       const r = msg as Extract<NetMessage, { t: 'result' }>;
-      this.history.push({ action: r.action, recorded: r.action, hash: this.hash });
+      const signals = phaseSignals(r.events);
+      this.history.push({ action: r.action, recorded: r.action, hash: this.hash, by: r.by, ...(signals ? { signals } : {}) });
       this.lastEvents = (r.events ?? []) as Dict[];
+      this.gameLog.push(...gameLogLines(this.lastEvents));
+      // GameEventLog._max_entries on web (800)
+      if (this.gameLog.length > 800) this.gameLog.splice(0, this.gameLog.length - 800);
       if (r.by === this.player && this.#inFlight > 0) this.#inFlight--;
     } else if (msg.t === 'rejected') {
       const r = msg as Extract<NetMessage, { t: 'rejected' }>;
@@ -113,10 +133,7 @@ export class NetBoardSession implements BoardSession {
 
   trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
-    // A local preview: an action that ends the phase enters the next one, whose onEnter may draw a
-    // seed (FIRST_TURN_ROLLOFF after the last DEPLOY_UNIT). The room rolls for real; the preview takes
-    // a fixed seed (an unseeded SeedSource throws "no seed available").
-    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource({ freshSeed: () => 1 }) });
+    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
     let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);
@@ -143,6 +160,10 @@ export class NetBoardSession implements BoardSession {
   }
 
   undo(): void {}
+
+  gameOver(): { winner: number; reason: string } | null {
+    return this.client.gameOver ?? null;
+  }
 
   openDecisions(): RoomDecision[] {
     return [...this.client.decisions.values()].filter((d) => d.player === this.player);

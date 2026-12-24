@@ -25,6 +25,8 @@
 //   * The save broadcast id (static counter + wall clock) is a per-phase
 //     counter in phase_state (transport concern, §5.1).
 
+import { emitVerboseCombatLog } from './combat-log.ts';
+import { gameLog, gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
@@ -1538,6 +1540,7 @@ export class ShootingPhase {
         blocks.push(blk);
       }
       this.log(`AI saves (11e allocation, order ${gdStr(batch.order_used)}): ${gdStr(sd.target_unit_name ?? 'Unknown')} - ${gdInt(batch.saves_passed)} passed, ${gdInt(batch.saves_failed)} failed → ${cas} casualties`);
+      emitVerboseCombatLog(this.ctx, this.state, [], blocks, cas, 'shooting_saves'); // ShootingPhase.gd:3803
     }
     return { changes: allChanges, casualties: total, dice_blocks: blocks };
   }
@@ -1940,7 +1943,11 @@ export class ShootingPhase {
         fu.translation = vec(0, 0);
         fu.reference = solveReactiveMove(this.orkMoveEnv, 'surge', unitId, origin, Number(fu.max_inches), { surge_target: gdStr(fu.surge_target) }, this.state);
         positions = { ...origin };
-        this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`);
+        {
+          const rmsg = `${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`;
+          this.log(rmsg);
+          gameLog(this.ctx, gdInt(fu.player), rmsg, () => `GameEventLog: P${gdInt(fu.player)}: ${rmsg}`); // ShootingPhase.gd:5657
+        }
         break;
       }
       case 'ORK11E_REACTIVE_MOVE_CONFIRM': {
@@ -1963,7 +1970,11 @@ export class ShootingPhase {
   ork11eFinishReactiveMove(diffs: Change[], moved: boolean): ProcessResult {
     const fu = dictOf(this.L._ork11e_followup);
     const unitId = gdStr(fu.unit_id);
-    this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`);
+    {
+      const msg = `${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`;
+      this.log(msg);
+      gameLog(this.ctx, gdInt(fu.player), msg, () => `GameEventLog: P${gdInt(fu.player)}: ${msg}`); // ShootingPhase.gd:5676
+    }
     const ended = { player: fu.player, unit_id: unitId, source: fu.source, moved };
     this.L._ork11e_followup = {};
     this.emit('ork11e_reactive_move_ended', ended);
@@ -1988,11 +1999,15 @@ export class ShootingPhase {
     };
     const assignments = forcedShootAssignments(host, unitId, targetId, board);
     if (assignments.length === 0) {
-      this.log(`${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
+      const noneMsg = `${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`;
+      this.log(noneMsg);
+      gameLog(this.ctx, player, noneMsg, () => `GameEventLog: P${player}: ${noneMsg}`); // add_player_entry (ShootingPhase.gd:5793)
       return;
     }
     const weaponNames = assignments.map((a) => gdStr(dictOf(getWeaponProfile(gdStr(a.weapon_id), board, { legacy: loadout.legacy })).name ?? a.weapon_id));
-    this.log(`${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`);
+    const header = `${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`;
+    this.log(header);
+    gameLogEntry(this.ctx, 'combat_header', `P${player}: ${header}`); // add_combat_header (ShootingPhase.gd:5800)
     const res = resolveShoot(createAttackEnv(this.ctx, board, loadout), { type: 'SHOOT', actor_unit_id: unitId, payload: { assignments } }, board, this.ctx.seeds.make()) as Dict;
     const diffs = (res.diffs ?? []) as Change[];
     let hits = 0;

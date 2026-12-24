@@ -1,0 +1,7526 @@
+From e9fa2454ebe91ccb718da8e8aa08b8c5086a9a06 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 21:22:35 +0000
+Subject: [PATCH] scenario harness: Godot's combat lines in the Game Log; count
+ reads bound (Z1, batch 6)
+
+- Engine: ShootingPhase._emit_verbose_combat_log (shooting/combat-log.ts) and
+  the fight / movement / Ork reactive-move Game Log lines, as game_log_entry
+  and game_log events (same commit as claude/w40k-z1-orks 22497fd85).
+- game-event-log.ts: game_log_entry events (raw text) and the phase_signal
+  'game_log_entry' (P<n>) go into the harness's Game Log.
+- classify.ts: ScenarioRunner.event_log_count_containing count reads with
+  expect_min >= 1 are bound as "at least N" checks, not only the waits.
+- Pins regenerated.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../engine/src/codex/orks/phases/fight.ts     |   13 +-
+ .../engine/src/codex/orks/phases/shooting.ts  |    9 +
+ web/packages/engine/src/core/game-log.ts      |   12 +
+ web/packages/engine/src/engine/events.ts      |   10 +-
+ .../engine/src/phases/fight/codex-sites.ts    |   11 +-
+ web/packages/engine/src/phases/fight/kill.ts  |    3 +
+ .../engine/src/phases/movement/advance.ts     |   13 +
+ .../engine/src/phases/shooting/combat-log.ts  |  125 +
+ .../engine/src/phases/shooting/interactive.ts |   10 +
+ .../engine/src/phases/shooting/phase.ts       |   15 +-
+ .../test/fixtures/scenarios/REPORT-y6.md      |   10 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |   10 +-
+ .../test/fixtures/scenarios/converted.json    | 3589 +++++++++++------
+ .../test/movement-advance-game-log.test.ts    |   52 +
+ ...scenario-harness-z1-game-event-log.test.ts |   12 +-
+ .../engine/test/shooting-combat-log.test.ts   |   70 +
+ .../engine/test/support/scenarios/classify.ts |    8 +-
+ .../test/support/scenarios/game-event-log.ts  |   15 +-
+ 18 files changed, 2830 insertions(+), 1157 deletions(-)
+ create mode 100644 web/packages/engine/src/phases/shooting/combat-log.ts
+ create mode 100644 web/packages/engine/test/movement-advance-game-log.test.ts
+ create mode 100644 web/packages/engine/test/shooting-combat-log.test.ts
+
+diff --git a/web/packages/engine/src/codex/orks/phases/fight.ts b/web/packages/engine/src/codex/orks/phases/fight.ts
+index 5f0c839fb..cec312b8a 100644
+--- a/web/packages/engine/src/codex/orks/phases/fight.ts
++++ b/web/packages/engine/src/codex/orks/phases/fight.ts
+@@ -60,6 +60,8 @@ export interface FodInterceptResult {
+   phase_diffs: Change[];
+   /** log_phase_message lines, in order. */
+   log: string[];
++  /** The lines Godot also adds to the Game Log (GameEventLog.add_combat_result("  " + msg)), in order. */
++  gel: string[];
+   /** dice_log blocks (also emitted as dice_rolled). */
+   dice: Dict[];
+ }
+@@ -76,7 +78,7 @@ const ARD_SCRIPTS = ['OrkDetachments11e'];
+  * rewritten copy is returned.
+  */
+ export function fodIntercept(env: HookEnv, changes: readonly Change[], fightGroupIds: FightGroupIds, makeRng: MakeRng): FodInterceptResult {
+-  const out: FodInterceptResult = { changes: changes.map((c) => ({ ...c }) as Change), phase_diffs: [], log: [], dice: [] };
++  const out: FodInterceptResult = { changes: changes.map((c) => ({ ...c }) as Change), phase_diffs: [], log: [], gel: [], dice: [] };
+   if (changes.length === 0) return out;
+   const { ctx, state } = env;
+   const all = units(state);
+@@ -152,6 +154,7 @@ export function fodIntercept(env: HookEnv, changes: readonly Change[], fightGrou
+       kept ? 'NOT REMOVED — it stays on the battlefield until its unit has fought or the end of the phase' : 'removed'
+     }`;
+     out.log.push(msg);
++    out.gel.push(msg); // FightPhase.gd:3159 gel.add_combat_result("  " + msg)
+     ctx.logger.info(`FightPhase: [ork11e FOD] ${msg}`);
+     const rawNeeded = Math.min(Math.max(fodPass - mod, 1), 7);
+     if (kept && (ard || Object.keys(swFod).length > 0)) ardSources.set(uid, source);
+@@ -192,11 +195,13 @@ export interface FodRemoveResult {
+   /** BasePhase._ev_destroyed_by entries Godot sets (unit -> the destroyer recorded at the roll). */
+   destroyed_by: Dict;
+   log: string[];
++  /** The lines Godot also adds to the Game Log (GameEventLog.add_combat_result("  " + msg)). */
++  gel: string[];
+ }
+ 
+ /** FightPhase._ork11e_fod_remove(unit_ids, reason): removal diffs for the models Fight On Death kept. */
+ export function fodRemove(state: Dict, unitIds: readonly unknown[], reason: string): FodRemoveResult {
+-  const out: FodRemoveResult = { diffs: [], phase_diffs: [], destroyed_by: {}, log: [] };
++  const out: FodRemoveResult = { diffs: [], phase_diffs: [], destroyed_by: {}, log: [], gel: [] };
+   const all = units(state);
+   const local = fightLocal(state);
+   const rolled: Dict = { ...dictOr(local._ork11e_fod_rolled) };
+@@ -220,7 +225,9 @@ export function fodRemove(state: Dict, unitIds: readonly unknown[], reason: stri
+     out.diffs.push({ op: 'set', path: `units.${uid}.flags.${FLAG_FOD_PENDING}`, value: [] } as Change);
+     if (Object.prototype.hasOwnProperty.call(destroyer, uid)) out.destroyed_by[uid] = gstr(destroyer[uid]);
+     const source = gstr(dictOr(unit.flags)[FLAG_FOD_SOURCE] ?? 'Fight On Death');
+-    out.log.push(`${source}: ${labels.length} model(s) of ${gstr(dictOr(unit.meta).name ?? uid)} removed from the battlefield (${reason}): ${labels.join(', ')}`);
++    const removed = `${source}: ${labels.length} model(s) of ${gstr(dictOr(unit.meta).name ?? uid)} removed from the battlefield (${reason}): ${labels.join(', ')}`;
++    out.log.push(removed);
++    out.gel.push(removed); // FightPhase.gd:3206 gel.add_combat_result("  " + msg)
+   }
+   if (rolledChanged) out.phase_diffs.push({ op: 'set', path: `${FIGHT}._ork11e_fod_rolled`, value: rolled } as Change);
+   return out;
+diff --git a/web/packages/engine/src/codex/orks/phases/shooting.ts b/web/packages/engine/src/codex/orks/phases/shooting.ts
+index f50faa29d..bcded23e3 100644
+--- a/web/packages/engine/src/codex/orks/phases/shooting.ts
++++ b/web/packages/engine/src/codex/orks/phases/shooting.ts
+@@ -23,6 +23,7 @@
+ //   :1660-1680) is two codex hooks (ug_on_targets_confirmed, hop_splat_window_entry /
+ //   hop_splat_after_window) the phase calls in that order.
+ 
++import { gameLog } from '../../../core/game-log.ts';
+ import type { Change } from '../../../core/diff.ts';
+ import type { HookEnv } from '../../hooks.ts';
+ import type { DiceRng } from '../../../rules/dice.ts';
+@@ -237,6 +238,11 @@ export function surgeNeededInches(state: Dict, fu: Dict, engagementRangeInches:
+  * runs the ORK11E_REACTIVE_MOVE_* actions). `rng` is RulesEngine.make_rng()
+  * per roll (_ork11e_roll_d6).
+  */
++/** GameEventLog.add_player_entry(player, text) (its DebugLogger line as GameEventLog._add_entry writes it). */
++function playerEntry(env: HookEnv, player: number, text: string): void {
++  gameLog(env.ctx, player, text, () => `GameEventLog: P${player}: ${text}`);
++}
++
+ export function startReactiveMove(
+   env: HookEnv & { readonly moveEnv: MoveEnv },
+   player: number,
+@@ -270,6 +276,7 @@ export function startReactiveMove(
+     fu.roll = makeRng().rollD6(1)[0];
+     fu.max_inches = fu.roll + gint(followup.roll_bonus ?? 0, 0);
+     log.push(`${fu.source}: ${name(unitId)} rolls D6 = ${fu.roll} — surge move of up to ${Math.trunc(fu.max_inches)}" toward ${fu.surge_target !== '' ? name(fu.surge_target) : '(no enemy unit)'}`);
++    playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5542
+     if (fu.surge_target === '') {
+       log.push(`${fu.source}: no surge target on the battlefield — no move`);
+       return { pending: null, diffs: [], log };
+@@ -281,6 +288,7 @@ export function startReactiveMove(
+       fu.max_inches = fu.roll;
+       fu.rerolled = true;
+       log.push(`${fu.source}: ${name(unitId)} is riled up — re-rolled the D6: ${fu.roll}`);
++      playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5554
+     }
+     const proposed = solveReactiveMove(env.moveEnv, kind, unitId, fu.origin as Positions, fu.max_inches, opts() as unknown as ReactiveOpts, state);
+     if (Object.keys(proposed).length === 0) {
+@@ -288,6 +296,7 @@ export function startReactiveMove(
+       return { pending: null, diffs: [], log };
+     }
+     log.push(`${fu.source}: ${name(unitId)} made a ${kind === 'surge' ? 'surge' : 'normal'} move (up to ${Math.round(fu.max_inches)}")`);
++    playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5564
+     return { pending: null, diffs: positionDiffs(proposed), log };
+   }
+   if (kind === 'surge') fu.reference = solveReactiveMove(env.moveEnv, 'surge', unitId, fu.origin as Positions, fu.max_inches, { surge_target: fu.surge_target } as unknown as ReactiveOpts, state);
+diff --git a/web/packages/engine/src/core/game-log.ts b/web/packages/engine/src/core/game-log.ts
+index 54d01c96d..7c8a0661b 100644
+--- a/web/packages/engine/src/core/game-log.ts
++++ b/web/packages/engine/src/core/game-log.ts
+@@ -13,6 +13,7 @@
+ import type { LogMessage } from '../engine/context.ts';
+ import type { EngineContext } from './registry.ts';
+ import type { Tx } from './tx.ts';
++import type { GameLogEntryType } from '../engine/events.ts';
+ 
+ const SINKS: Tx[] = [];
+ 
+@@ -32,3 +33,14 @@ export function gameLog(ctx: Pick<EngineContext, 'logger'>, player: number, text
+   const tx = SINKS[SINKS.length - 1];
+   if (tx !== undefined) tx.emit({ type: 'game_log', player, text });
+ }
++
++/**
++ * GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry(text): a Game Log line with
++ * no player prefix (the text exactly as Godot adds it, its leading spaces included). The logger line is
++ * GameEventLog._add_entry's DebugLogger line; a game_log_entry event goes to the run in progress.
++ */
++export function gameLogEntry(ctx: Pick<EngineContext, 'logger'>, entry: GameLogEntryType, text: string): void {
++  ctx.logger.info(() => `GameEventLog: ${text}`);
++  const tx = SINKS[SINKS.length - 1];
++  if (tx !== undefined) tx.emit({ type: 'game_log_entry', entry, text });
++}
+diff --git a/web/packages/engine/src/engine/events.ts b/web/packages/engine/src/engine/events.ts
+index 679b74b4b..22debb9cd 100644
+--- a/web/packages/engine/src/engine/events.ts
++++ b/web/packages/engine/src/engine/events.ts
+@@ -33,7 +33,15 @@ export type CoreEvent =
+   /** Anything a phase handler or hook reports that has no typed event yet (e.g. PhaseManager.turn_ending). */
+   | { type: 'phase_signal'; name: string; data?: unknown }
+   /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed). */
+-  | { type: 'game_log'; player: number; text: string };
++  | { type: 'game_log'; player: number; text: string }
++  /**
++   * GameEventLog's lines without a player prefix (add_combat_header / add_combat_detail / add_combat_result /
++   * add_info_entry): the text as Godot adds it (core/game-log.ts gameLogEntry; not state, not hashed).
++   */
++  | { type: 'game_log_entry'; entry: GameLogEntryType; text: string };
++
++/** GameEventLog entry types of the lines that carry no player prefix. */
++export type GameLogEntryType = 'combat_header' | 'combat_detail' | 'combat_result' | 'info';
+ 
+ // ---------------------------------------------------------------- rules (typed for Phase 2)
+ 
+diff --git a/web/packages/engine/src/phases/fight/codex-sites.ts b/web/packages/engine/src/phases/fight/codex-sites.ts
+index 3ab91b585..f334e936d 100644
+--- a/web/packages/engine/src/phases/fight/codex-sites.ts
++++ b/web/packages/engine/src/phases/fight/codex-sites.ts
+@@ -7,6 +7,7 @@
+ // bodies in src/codex/orks/phases/fight.ts, session Z1).
+ 
+ import type { Change } from '../../core/diff.ts';
++import { gameLogEntry } from '../../core/game-log.ts';
+ import { finishWindowFollowup, windowError } from '../../engine/windows/queue.ts';
+ import type { WindowCtx } from '../../engine/windows/state.ts';
+ import { orkFightPhase as orkFight } from '../../codex/orks/phases/index.ts';
+@@ -87,7 +88,10 @@ export function executeFightFollowup(rt: FightRt, w: WindowCtx, player: number,
+       // source: the stratagem's name for the log (KEEP IT RUNNIN'; Codex: Space Marines DUTY IS NEVER DONE).
+       const r = orkFight.embarkFollowupDiffs(rt.env, String(get(followup, 'unit_id', '')), String(get(followup, 'transport_id', '')), String(get(followup, 'source', "KEEP IT RUNNIN'")));
+       if (r.error !== undefined) windowError(w, r.error);
+-      if (r.log !== undefined) rt.log(r.log);
++      if (r.log !== undefined) {
++        rt.log(r.log);
++        gameLogEntry(rt.ctx, 'combat_result', `  ${r.log}`); // FightPhase.gd:5598 / :5628 gel.add_combat_result("  " + msg)
++      }
+       diffs = r.diffs;
+       break;
+     }
+@@ -99,7 +103,10 @@ export function executeFightFollowup(rt: FightRt, w: WindowCtx, player: number,
+       // source: the stratagem's name for the log (INSTINCTIVE HUNTERS; Space Wolves CO-ORDINATED STRIKE).
+       const r = orkFight.strategicReservesFollowupDiffs(rt.env, String(get(followup, 'unit_id', '')), String(get(followup, 'source', 'INSTINCTIVE HUNTERS')));
+       if (r.error !== undefined) windowError(w, r.error);
+-      if (r.log !== undefined) rt.log(r.log);
++      if (r.log !== undefined) {
++        rt.log(r.log);
++        gameLogEntry(rt.ctx, 'combat_result', `  ${r.log}`); // FightPhase.gd:5598 / :5628 gel.add_combat_result("  " + msg)
++      }
+       diffs = r.diffs;
+       break;
+     }
+diff --git a/web/packages/engine/src/phases/fight/kill.ts b/web/packages/engine/src/phases/fight/kill.ts
+index 77a29d9a8..5855ab412 100644
+--- a/web/packages/engine/src/phases/fight/kill.ts
++++ b/web/packages/engine/src/phases/fight/kill.ts
+@@ -19,6 +19,7 @@
+ // ctx.services.SecondaryMissionManager overrides it when injected.
+ 
+ import type { Change } from '../../core/diff.ts';
++import { gameLogEntry } from '../../core/game-log.ts';
+ import { checkKillDiffs as killScan } from '../../damage/destruction.ts';
+ import type { KillScanResult } from '../../damage/destruction.ts';
+ import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
+@@ -105,6 +106,7 @@ export function fodIntercept(rt: FightRt, changes: Change[]): void {
+   changes.push(...res.changes);
+   foldPhaseDiffs(rt, res.phase_diffs);
+   for (const line of res.log) rt.log(line);
++  for (const line of res.gel) gameLogEntry(rt.ctx, 'combat_result', `  ${line}`);
+   for (const db of res.dice) {
+     rt.L.dice_log.push(db);
+     rt.tx.emit({ type: 'dice_rolled', phase: FIGHT, dice: db });
+@@ -115,6 +117,7 @@ function foldRemove(rt: FightRt, res: orkFight.FodRemoveResult): Change[] {
+   foldPhaseDiffs(rt, res.phase_diffs);
+   if (Object.keys(res.destroyed_by).length > 0 && !rt.dead) setBase(rt.w, '_ev_destroyed_by', { ...base(rt.state)._ev_destroyed_by, ...res.destroyed_by });
+   for (const line of res.log) rt.log(line);
++  for (const line of res.gel) gameLogEntry(rt.ctx, 'combat_result', `  ${line}`);
+   return res.diffs;
+ }
+ 
+diff --git a/web/packages/engine/src/phases/movement/advance.ts b/web/packages/engine/src/phases/movement/advance.ts
+index be87d312d..ed2e0a4ad 100644
+--- a/web/packages/engine/src/phases/movement/advance.ts
++++ b/web/packages/engine/src/phases/movement/advance.ts
+@@ -24,6 +24,7 @@ import { appendDiceLog, ml, mlGet, putMove, setMl } from './local.ts';
+ import type { Dict } from './local.ts';
+ import { openSelectedToMoveWindows, unitMovement } from './moves.ts';
+ import { cloneStructured } from '../../core/structured-clone.ts';
++import { gameLog } from '../../core/game-log.ts';
+ 
+ const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
+ const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
+@@ -252,6 +253,15 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
+   appendDiceLog(m.state, m.tx, { unit_id: unitId, unit_name: name, type: 'Advance', roll: advanceRoll, result: `Move cap = ${Math.trunc(totalMove)}" (M ${Math.trunc(moveInches)}" + ${advanceRoll}")` });
+   m.tx.emit({ type: 'phase_signal', name: 'unit_move_begun', data: { unit_id: unitId, mode: 'ADVANCE' } });
+   logPhase(m, () => `Advance: ${name} → D6 = ${advanceRoll} → Move cap = ${Math.trunc(totalMove)}"`);
++  // GameEventLog.add_player_entry(owner, ...) (MovementPhase.gd:1592-1605): the advance roll as the player sees it.
++  {
++    const owner = gdInt(unit.owner ?? 0);
++    const tail = `total move = ${Math.trunc(totalMove)}" (M ${Math.trunc(moveInches)}" + ${advanceRoll}")`;
++    const text = ewg !== 0 && isRoll
++      ? `${name} advances: rolled [${advanceRoll - ewg}] ${ewg >= 0 ? '+' : ''}${ewg} ('ERE WE GO) = ${advanceRoll} — ${tail}`
++      : `${name} advances: rolled [${advanceRoll}] — ${tail}`;
++    gameLog(m.ctx, owner, text, () => `GameEventLog: P${owner}: ${text}`);
++  }
+   const changes: Change[] = [
+     { op: 'set', path: `units.${unitId}.flags.advanced`, value: true },
+     { op: 'set', path: `units.${unitId}.flags.move_cap_inches`, value: totalMove },
+@@ -287,6 +297,9 @@ export function processUseCommandReroll(m: MCtx, action: Action): ProcessResult
+   const free = gdStr(data.free_ability ?? '');
+   if (free !== '') {
+     logPhase(m, () => `${free}: ${unitName} re-rolls its advance roll ${oldRoll} (free)`);
++    // GameEventLog.add_player_entry (MovementPhase.gd:1647).
++    const text = `${free}: ${unitName} re-rolls its advance roll (free) — was ${oldRoll}`;
++    gameLog(m.ctx, player, text, () => `GameEventLog: P${player}: ${text}`);
+   } else {
+     const r = executeCommandReroll(m.ctx, m.state, m.tx, player, unitId, { roll_type: 'advance_roll', original_rolls: [oldRoll], unit_name: unitName });
+     if (!r.success) {
+diff --git a/web/packages/engine/src/phases/shooting/combat-log.ts b/web/packages/engine/src/phases/shooting/combat-log.ts
+new file mode 100644
+index 000000000..79538fd83
+--- /dev/null
++++ b/web/packages/engine/src/phases/shooting/combat-log.ts
+@@ -0,0 +1,125 @@
++// ShootingPhase._emit_verbose_combat_log and its detail helpers (ShootingPhase.gd:7913-8118): the Game Log lines
++// (GameEventLog.add_combat_detail / add_combat_result) a shooting resolution writes from its dice blocks. UI only: the
++// lines go out as game_log_entry events (core/game-log.ts gameLogEntry), nothing is written to the state.
++
++import type { EngineContext, State } from '../../core/registry.ts';
++import { gameLogEntry } from '../../core/game-log.ts';
++import { str as gdStr } from '../../compat/format.ts';
++
++type Dict = { [k: string]: any };
++
++const has = (d: Dict, k: string): boolean => d !== null && typeof d === 'object' && Object.prototype.hasOwnProperty.call(d, k);
++const get = (d: Dict, k: string, dflt: unknown): any => (has(d, k) ? d[k] : dflt);
++const int = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
++const signed = (n: number): string => `${n >= 0 ? '+' : ''}${n}`;
++
++/** GameEventLog._format_dice_rolls: "[3, 5, 2, 6]", "[]" for none. */
++export function formatDiceRolls(rolls: unknown): string {
++  const a = Array.isArray(rolls) ? rolls : [];
++  return a.length === 0 ? '[]' : `[${a.map((r) => gdStr(r)).join(', ')}]`;
++}
++
++const sameRolls = (a: unknown[], b: unknown[]): boolean => a.length === b.length && a.every((v, i) => Number(v) === Number(b[i]));
++
++/** _emit_hit_detail_log (:7963). */
++function hitDetail(ctx: Pick<EngineContext, 'logger'>, db: Dict): void {
++  const weaponName = gdStr(get(db, 'weapon_name', ''));
++  const threshold = gdStr(get(db, 'threshold', '?'));
++  const rollsRaw = (get(db, 'rolls_raw', []) ?? []) as unknown[];
++  const rollsModified = (get(db, 'rolls_modified', []) ?? []) as unknown[];
++  const successes = int(get(db, 'successes', 0));
++  const totalAttacks = rollsRaw.length;
++  let attacksDesc = `${totalAttacks} attacks`;
++  if (get(db, 'variable_attacks', false)) attacksDesc = `${gdStr(get(db, 'attacks_notation', '?'))} → ${totalAttacks} attacks`;
++  const rf = int(get(db, 'rapid_fire_bonus', 0));
++  if (rf > 0) attacksDesc += ` (incl. +${rf} Rapid Fire)`;
++  const blast = int(get(db, 'blast_bonus_attacks', 0));
++  if (blast > 0) attacksDesc += ` (incl. +${blast} Blast vs ${int(get(db, 'target_model_count', 0))} models)`;
++  if (weaponName !== '') gameLogEntry(ctx, 'combat_detail', `  Weapon: ${weaponName} — ${attacksDesc}`);
++  gameLogEntry(ctx, 'combat_detail', `  To Hit: needed ${threshold} — rolled ${formatDiceRolls(rollsRaw)} — ${successes}/${totalAttacks} hit`);
++  if (rollsModified.length > 0 && !sameRolls(rollsModified, rollsRaw)) gameLogEntry(ctx, 'combat_detail', `    Modified rolls: ${formatDiceRolls(rollsModified)}`);
++  const mods: string[] = [];
++  if (get(db, 'heavy_bonus_applied', false)) mods.push('Heavy +1');
++  if (get(db, 'bgnt_penalty_applied', false)) mods.push('Big Guns Never Tire -1');
++  if (get(db, 'indirect_fire_applied', false)) mods.push('Indirect Fire -1');
++  if (get(db, 'conversion_active', false)) mods.push(`Conversion ${int(get(db, 'critical_hit_threshold', 6))}+`);
++  if (mods.length > 0) gameLogEntry(ctx, 'combat_detail', `    Hit modifiers: ${mods.join(', ')}`);
++  const rerolls = (get(db, 'rerolls', []) ?? []) as Dict[];
++  if (rerolls.length > 0) gameLogEntry(ctx, 'combat_detail', `    Re-rolls: ${rerolls.map((rr) => `${int(get(rr, 'original', 0))}→${int(get(rr, 'rerolled_to', get(rr, 'new', 0)))}`).join(', ')}`);
++  const crits = int(get(db, 'critical_hits', 0));
++  if (crits > 0) {
++    const parts = [`${crits} critical hit(s)`];
++    if (get(db, 'lethal_hits_weapon', false)) parts.push('Lethal Hits active (crits auto-wound)');
++    if (get(db, 'sustained_hits_weapon', false)) parts.push(`Sustained Hits: +${int(get(db, 'sustained_bonus_hits', 0))} bonus hit(s)`);
++    gameLogEntry(ctx, 'combat_detail', `    Criticals: ${parts.join(' | ')}`);
++  }
++}
++
++/** _emit_wound_detail_log (:8036). */
++function woundDetail(ctx: Pick<EngineContext, 'logger'>, db: Dict): void {
++  const threshold = gdStr(get(db, 'threshold', '?'));
++  const rollsRaw = (get(db, 'rolls_raw', []) ?? []) as unknown[];
++  const successes = int(get(db, 'successes', 0));
++  const total = rollsRaw.length;
++  const autoWounds = int(get(db, 'lethal_hits_auto_wounds', 0));
++  if (autoWounds > 0) gameLogEntry(ctx, 'combat_detail', `  Lethal Hits: ${autoWounds} auto-wound(s) (no roll needed)`);
++  if (total > 0) {
++    const fromRolls = int(get(db, 'wounds_from_rolls', successes - autoWounds));
++    gameLogEntry(ctx, 'combat_detail', `  To Wound: needed ${threshold} — rolled ${formatDiceRolls(rollsRaw)} — ${fromRolls}/${total} wounded`);
++  }
++  const net = int(get(db, 'wound_modifier_net', 0));
++  if (net !== 0) gameLogEntry(ctx, 'combat_detail', `    Wound modifier: ${signed(net)}`);
++  const wr = (get(db, 'wound_rerolls', []) ?? []) as Dict[];
++  if (wr.length > 0) {
++    const src = get(db, 'twin_linked_weapon', false) ? 'Twin-linked' : 'Re-roll';
++    gameLogEntry(ctx, 'combat_detail', `    ${src}: ${wr.map((r) => `${int(get(r, 'original', 0))}→${int(get(r, 'rerolled_to', get(r, 'new', 0)))}`).join(', ')}`);
++  }
++  if (get(db, 'anti_keyword_active', false)) gameLogEntry(ctx, 'combat_detail', `    Anti-keyword: critical wounds on ${int(get(db, 'critical_wound_threshold', 6))}+`);
++  const dw = int(get(db, 'critical_wounds', 0));
++  if (get(db, 'devastating_wounds_weapon', false) && dw > 0) gameLogEntry(ctx, 'combat_detail', `    DEVASTATING WOUNDS: ${dw} wound(s) bypass saves`);
++  gameLogEntry(ctx, 'combat_detail', `  Total wounds caused: ${successes}`);
++}
++
++/** _emit_save_detail_log (:8081). */
++function saveDetail(ctx: Pick<EngineContext, 'logger'>, sb: Dict): void {
++  const target = gdStr(get(sb, 'target_unit_name', 'Unknown'));
++  const threshold = gdStr(get(sb, 'threshold', '?'));
++  const ap = Math.abs(int(get(sb, 'ap', 0)));
++  const type = get(sb, 'using_invuln', false) ? `Invulnerable Save ${threshold}` : `Armour Save ${threshold} (AP ${ap === 0 ? '0' : `-${ap}`})`;
++  gameLogEntry(ctx, 'combat_detail', `  ${target} Saves vs ${gdStr(get(sb, 'weapon_name', ''))}: ${type} — rolled ${formatDiceRolls(get(sb, 'rolls_raw', []))} — ${int(get(sb, 'successes', 0))} passed, ${int(get(sb, 'failed', 0))} failed`);
++}
++
++/** _emit_fnp_detail_log (:8107). */
++function fnpDetail(ctx: Pick<EngineContext, 'logger'>, fb: Dict): void {
++  gameLogEntry(ctx, 'combat_detail', `  ${gdStr(get(fb, 'target_unit_name', 'Unknown'))} Feel No Pain ${gdStr(get(fb, 'threshold', '?'))}: rolled ${formatDiceRolls(get(fb, 'rolls_raw', []))} — ${int(get(fb, 'wounds_prevented', 0))}/${int(get(fb, 'total_wounds', 0))} wounds prevented`);
++}
++
++/**
++ * ShootingPhase._emit_verbose_combat_log(shooter_id, dice_data, save_dice_blocks, casualties, phase_type) (:7913): the
++ * hit / wound / GROT SHIELDS lines of `diceData`, the save / Feel No Pain lines of `saveBlocks`, and for
++ * "shooting_saves" the result line with the save tally.
++ */
++export function emitVerboseCombatLog(ctx: Pick<EngineContext, 'logger'>, _state: State, diceData: readonly Dict[], saveBlocks: readonly Dict[], casualties: number, phaseType: string): void {
++  for (const db of diceData) {
++    const c = gdStr(get(db, 'context', ''));
++    if (c === 'resolution_start') continue;
++    if (c === 'to_hit' || c === 'hit_roll') hitDetail(ctx, db);
++    else if (c === 'auto_hit') gameLogEntry(ctx, 'combat_detail', `  To Hit: Torrent — ${int(get(db, 'total_attacks', 0))} automatic hit(s)`);
++    else if (c === 'to_wound' || c === 'wound_roll') woundDetail(ctx, db);
++    else if (c === 'grot_shields' && gdStr(get(db, 'message', '')) !== '') gameLogEntry(ctx, 'combat_result', `  ${gdStr(get(db, 'message', ''))}`);
++  }
++  let passed = 0;
++  let rolled = 0;
++  for (const sb of saveBlocks) {
++    const c = gdStr(get(sb, 'context', ''));
++    if (c === 'save_roll' || c === 'save') {
++      saveDetail(ctx, sb);
++      passed += int(get(sb, 'successes', 0));
++      rolled += int(get(sb, 'successes', 0)) + int(get(sb, 'failed', get(sb, 'fails', 0)));
++    } else if (c === 'feel_no_pain') fnpDetail(ctx, sb);
++  }
++  if (phaseType === 'shooting_saves') {
++    const tally = rolled > 0 ? ` (${passed}/${rolled} saves passed)` : '';
++    gameLogEntry(ctx, 'combat_result', casualties > 0 ? `  Result: ${casualties} ${casualties === 1 ? 'model' : 'models'} destroyed${tally}` : `  Result: No models destroyed${tally}`);
++  }
++}
+diff --git a/web/packages/engine/src/phases/shooting/interactive.ts b/web/packages/engine/src/phases/shooting/interactive.ts
+index c7834ecb5..175ca9012 100644
+--- a/web/packages/engine/src/phases/shooting/interactive.ts
++++ b/web/packages/engine/src/phases/shooting/interactive.ts
+@@ -20,6 +20,7 @@
+ //     is_allocation_11e raises UnportedRuleError.
+ //   * NetworkManager.is_networked() is ctx.seats.networked.
+ 
++import { emitVerboseCombatLog } from './combat-log.ts';
+ import type { Change } from '../../core/diff.ts';
+ import type { Action, ProcessResult, Validation } from '../../core/registry.ts';
+ import { str as gdStr, gdFormat } from '../../compat/format.ts';
+@@ -393,6 +394,7 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
+     sp.emit('dice_rolled', db);
+   }
+   sp.log(result.log_text || 'Attack rolls complete');
++  emitVerboseCombatLog(sp.ctx, sp.state, diceData, [], 0, 'shooting_hits'); // ShootingPhase.gd:1901
+   const { hit, wound } = hitWoundData(diceData);
+   rs.last_weapon_dice_data = diceData;
+   rs.last_weapon_hit_data = hit;
+@@ -666,6 +668,7 @@ export function resolveNextWeapon(sp: ShootingPhase): ProcessResult {
+     sp.emit('dice_rolled', db);
+   }
+   sp.log(result.log_text || 'Weapon attacks complete');
++  emitVerboseCombatLog(sp.ctx, sp.state, diceData, [], 0, 'sequential_hits'); // ShootingPhase.gd:4116
+   let hitData: Dict = {};
+   let woundData: Dict = {};
+   for (const db of diceData) {
+@@ -814,6 +817,7 @@ export function stagedRollHits(sp: ShootingPhase, current: Dict, weaponId: strin
+     diceData.push(db);
+   }
+   sp.log(gdStr(hres.log_text ?? ''));
++  emitVerboseCombatLog(sp.ctx, sp.state, diceData, [], 0, 'sequential_hits'); // ShootingPhase.gd:4505
+   rs.stage = 'hits_pending';
+   rs.staged_hit_context = hres.hit_context ?? {};
+   rs.staged_assignment = current;
+@@ -862,6 +866,11 @@ export function stagedContinueToWounds(sp: ShootingPhase, pause = true): Process
+   }
+   rs.staged_dice = diceData;
+   sp.log(gdStr(wres.log_text ?? ''));
++  // GROT SHIELDS intercepts at the wound stage: the staged flow logged only the hit roll (ShootingPhase.gd:4586-4593).
++  {
++    const gs = (arrOf(wres.dice) as Dict[]).filter((db) => gdStr(db.context ?? '') === 'grot_shields');
++    if (gs.length > 0) emitVerboseCombatLog(sp.ctx, sp.state, gs, [], 0, 'sequential_wounds');
++  }
+   const saveDataList = arrOf(wres.save_data_list);
+   rs.staged_wound_context = wres.wound_context ?? {};
+   rs.staged_save_data_list = saveDataList;
+@@ -1136,6 +1145,7 @@ export function processApplySaves(sp: ShootingPhase, action: Action): ProcessRes
+   }
+   if (allDiffs.length > 0) sp.emit('shooting_damage_applied', { shooter_id: L.active_shooter_id, diffs: dup(allDiffs) });
+   const saveLogText = saveLogParts.join(', ');
++  emitVerboseCombatLog(sp.ctx, sp.state, [], saveDiceBlocks, totalCasualties, 'shooting_saves'); // ShootingPhase.gd:7389
+   for (const h of hazardLogged) logHazardToGameLog(sp, h);
+   setAttackPause(sp, null);
+   const rs = L.resolution_state as Dict;
+diff --git a/web/packages/engine/src/phases/shooting/phase.ts b/web/packages/engine/src/phases/shooting/phase.ts
+index b59aab799..040c9d5f6 100644
+--- a/web/packages/engine/src/phases/shooting/phase.ts
++++ b/web/packages/engine/src/phases/shooting/phase.ts
+@@ -25,6 +25,8 @@
+ //   * The save broadcast id (static counter + wall clock) is a per-phase
+ //     counter in phase_state (transport concern, §5.1).
+ 
++import { emitVerboseCombatLog } from './combat-log.ts';
++import { gameLog } from '../../core/game-log.ts';
+ import type { Change } from '../../core/diff.ts';
+ import { owned } from '../../core/diff.ts';
+ import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
+@@ -1536,6 +1538,7 @@ export class ShootingPhase {
+         blocks.push(blk);
+       }
+       this.log(`AI saves (11e allocation, order ${gdStr(batch.order_used)}): ${gdStr(sd.target_unit_name ?? 'Unknown')} - ${gdInt(batch.saves_passed)} passed, ${gdInt(batch.saves_failed)} failed → ${cas} casualties`);
++      emitVerboseCombatLog(this.ctx, this.state, [], blocks, cas, 'shooting_saves'); // ShootingPhase.gd:3803
+     }
+     return { changes: allChanges, casualties: total, dice_blocks: blocks };
+   }
+@@ -1937,7 +1940,11 @@ export class ShootingPhase {
+         fu.translation = vec(0, 0);
+         fu.reference = solveReactiveMove(this.orkMoveEnv, 'surge', unitId, origin, Number(fu.max_inches), { surge_target: gdStr(fu.surge_target) }, this.state);
+         positions = { ...origin };
+-        this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`);
++        {
++          const rmsg = `${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`;
++          this.log(rmsg);
++          gameLog(this.ctx, gdInt(fu.player), rmsg, () => `GameEventLog: P${gdInt(fu.player)}: ${rmsg}`); // ShootingPhase.gd:5657
++        }
+         break;
+       }
+       case 'ORK11E_REACTIVE_MOVE_CONFIRM': {
+@@ -1960,7 +1967,11 @@ export class ShootingPhase {
+   ork11eFinishReactiveMove(diffs: Change[], moved: boolean): ProcessResult {
+     const fu = dictOf(this.L._ork11e_followup);
+     const unitId = gdStr(fu.unit_id);
+-    this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`);
++    {
++      const msg = `${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`;
++      this.log(msg);
++      gameLog(this.ctx, gdInt(fu.player), msg, () => `GameEventLog: P${gdInt(fu.player)}: ${msg}`); // ShootingPhase.gd:5676
++    }
+     const ended = { player: fu.player, unit_id: unitId, source: fu.source, moved };
+     this.L._ork11e_followup = {};
+     this.emit('ork11e_reactive_move_ended', ended);
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index 2119db0e6..c9caf17fe 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -22,11 +22,11 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | yes |
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | yes |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
+-| 6 COMMAND | 60 | 71 | 24 | 753 | 2074 / 4313 | no |
+-| 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3084 / 7839 | no |
+-| 8 SHOOTING | 62 | 61 | 6 | 1000 | 3455 / 5731 | yes |
+-| 9 CHARGE | 39 | 53 | 0 | 557 | 1792 / 3858 | no |
+-| 10 FIGHT | 40 | 53 | 7 | 560 | 2089 / 3736 | yes |
++| 6 COMMAND | 60 | 71 | 24 | 753 | 2104 / 4313 | no |
++| 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3126 / 7839 | no |
++| 8 SHOOTING | 62 | 61 | 6 | 1000 | 3506 / 5731 | yes |
++| 9 CHARGE | 39 | 53 | 0 | 557 | 1804 / 3858 | no |
++| 10 FIGHT | 40 | 53 | 7 | 560 | 2115 / 3736 | yes |
+ | 11 SCORING | 1 | 10 | 15 | 23 | 77 / 324 | yes |
+ | 13 FIRST_TURN_ROLLOFF | 0 | 2 | 0 | 2 | 4 / 34 | yes |
+ 
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index ada25bec6..0ea41c4c5 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -22,11 +22,11 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | no |
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | no |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
+-| 6 COMMAND | 60 | 71 | 24 | 753 | 2074 / 4313 | yes |
+-| 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3084 / 7839 | yes |
+-| 8 SHOOTING | 62 | 61 | 6 | 1000 | 3455 / 5731 | no |
+-| 9 CHARGE | 39 | 53 | 0 | 557 | 1792 / 3858 | yes |
+-| 10 FIGHT | 40 | 53 | 7 | 560 | 2089 / 3736 | no |
++| 6 COMMAND | 60 | 71 | 24 | 753 | 2104 / 4313 | yes |
++| 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3126 / 7839 | yes |
++| 8 SHOOTING | 62 | 61 | 6 | 1000 | 3506 / 5731 | no |
++| 9 CHARGE | 39 | 53 | 0 | 557 | 1804 / 3858 | yes |
++| 10 FIGHT | 40 | 53 | 7 | 560 | 2115 / 3736 | no |
+ | 11 SCORING | 1 | 10 | 15 | 23 | 77 / 324 | no |
+ | 13 FIRST_TURN_ROLLOFF | 0 | 2 | 0 | 2 | 4 / 34 | no |
+ 
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index c3bf1a3e7..d2dcefcce 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -1760,7 +1760,7 @@
+   },
+   "phase": 10,
+   "status": "needs_ai",
+-  "keptSteps": 12,
++  "keptSteps": 13,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -1777,11 +1777,6 @@
+     "index": 13,
+     "act": "execute_script",
+     "why": "UI script (reaches UnitAbilityManager)"
+-   },
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -1851,6 +1846,19 @@
+     "equals": true,
+     "_i": 14
+    },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Moment Shackle (once per battle)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "ai_all_human",
+     "_i": 17,
+@@ -10165,7 +10173,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 31,
++  "keptSteps": 32,
+   "asserts": 16,
+   "dropped": [
+    {
+@@ -10188,11 +10196,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches UnitAbilityManager)"
+    },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 27,
+     "act": "execute_script",
+@@ -10287,6 +10290,19 @@
+     "equals": "strategic_reserves",
+     "_i": 17
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Archeotech Teleport-shunter (once per battle)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 20,
+@@ -11384,7 +11400,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 36,
++  "keptSteps": 37,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -11422,11 +11438,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 40,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 42,
+     "act": "expect_node_visible",
+@@ -11620,6 +11631,19 @@
+     "equals": 2,
+     "_i": 39
+    },
++   {
++    "act": "event_log_count",
++    "_i": 40,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Infernus Firebombs: Boyz",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var m = RulesEngine.ork11e_ab_mods(GameState.get_unit(\"U_VENATARI_VL_A\"), GameState.get_unit(\"U_BOYZ_B\"), {\"name\": \"Verutum Lance\", \"type\": \"Ranged\"}, false, GameState.state, [])\nprint(\"[wp-c7] firebombs: P2 ranged vs Boyz ignores_cover=\", m.ignores_cover)\nreturn bool(m.ignores_cover)",
+@@ -11667,7 +11691,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 59,
++  "keptSteps": 60,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -11685,11 +11709,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 55,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 56,
+     "act": "expect_node_visible",
+@@ -12008,6 +12027,19 @@
+     "equals": true,
+     "_i": 54
+    },
++   {
++    "act": "event_log_count",
++    "_i": 55,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Mobile Hunter: Pallas",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "drag_board_controller",
+     "_i": 58,
+@@ -12077,7 +12109,7 @@
+   },
+   "phase": 10,
+   "status": "prefix",
+-  "keptSteps": 50,
++  "keptSteps": 51,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -12110,11 +12142,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 18,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 19,
+     "act": "expect_node_visible",
+@@ -12211,6 +12238,19 @@
+     "equals": true,
+     "_i": 17
+    },
++   {
++    "act": "event_log_count",
++    "_i": 18,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Moment Shackle (once per battle)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -12446,7 +12486,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 21,
++  "keptSteps": 22,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -12479,11 +12519,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 21,
+     "act": "execute_script",
+@@ -12581,6 +12616,19 @@
+     "delta_from_start": 0,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Neutronium Cascade Mine:",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var n := 0\nfor m in GameState.get_unit(\"U_GRETCHIN_C\").models:\n\tif m.get(\"alive\", true):\n\t\tn += 1\nprint(\"[wp-c7] NCM: Gretchin C alive after = \", n)\nreturn n < 10",
+@@ -13037,7 +13085,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -13066,173 +13114,176 @@
+     "why": "expect_node_property"
+    },
+    {
+-    "index": 21,
++    "index": 22,
+     "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
++    "why": "UI script (reaches load)"
++   }
++  ],
++  "steps": [
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 0
+    },
+    {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches load)"
+-   }
+-  ],
+-  "steps": [
+-   {
+-    "act": "wait_seconds",
+-    "seconds": 0.8,
+-    "_i": 0
+-   },
+-   {
+-    "act": "expect_phase",
+-    "equals": 8,
+-    "_i": 1
+-   },
+-   {
+-    "act": "expect_state",
+-    "path": "meta.active_player",
+-    "equals": 1,
+-    "_i": 2
+-   },
+-   {
+-    "act": "execute_script",
+-    "script": "SettingsService.set(\"auto_allocate_wounds\", true)\nGameState.state.players[\"2\"][\"cp\"] = 0\nreturn true",
+-    "multiline": true,
+-    "comment": "setup privilege: auto wound allocation; player(s) 2 CP 0 (no paid stratagem competes with the abilities under test) (see description)",
+-    "equals": true,
+-    "_i": 3
+-   },
+-   {
+-    "act": "click_unit_board",
+-    "_i": 4,
+-    "unit_id": "U_PROSECUTORS_A",
+-    "ctrl": false,
+-    "shift": false
+-   },
+-   {
+-    "act": "wait_seconds",
+-    "seconds": 0.8,
+-    "_i": 5
+-   },
+-   {
+-    "act": "execute_script",
+-    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+-    "equals": "unit_selected_to_shoot",
+-    "_i": 7
+-   },
+-   {
+-    "act": "execute_script",
+-    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+-    "equals": 1,
+-    "_i": 8
+-   },
+-   {
+-    "act": "use_window_offer",
+-    "_i": 12,
+-    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_ab_purity_of_execution/Buttons/Use_cus11e_ab_purity_of_execution_U_PROSECUTORS_A"
+-   },
+-   {
+-    "act": "wait_seconds",
+-    "seconds": 0.6,
+-    "_i": 13
+-   },
+-   {
+-    "act": "pick_window_secondary",
+-    "_i": 17,
+-    "node": "/root/StratagemTargetDialog/Content/Pick_U_NOBZ_A"
+-   },
+-   {
+-    "act": "wait_seconds",
+-    "seconds": 0.8,
+-    "_i": 18
+-   },
+-   {
+-    "act": "expect_cp",
+-    "player": 1,
+-    "delta_from_start": 0,
+-    "_i": 19
+-   },
+-   {
+-    "act": "execute_script",
+-    "script": "int(GameState.get_unit(\"U_NOBZ_A\").flags.get(\"cus11e_ab_detected\", {}).get(\"player\", 0))",
+-    "comment": "the Nobz are detected for P1",
+-    "equals": 1,
+-    "_i": 20
+-   },
+-   {
+-    "act": "decline_pending_window",
+-    "_i": 23,
+-    "node": "/root/StratagemDialog/Content/DeclineButton",
+-    "optional": true
+-   },
+-   {
+-    "act": "wait_seconds",
+-    "seconds": 0.5,
+-    "_i": 24
+-   },
+-   {
+-    "act": "decline_pending_window",
+-    "_i": 25,
+-    "node": "/root/StratagemDialog/Content/DeclineButton",
+-    "optional": true
+-   },
+-   {
+-    "act": "wait_seconds",
+-    "seconds": 0.5,
+-    "_i": 26
+-   },
+-   {
+-    "act": "execute_script",
+-    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+-    "equals": "U_PROSECUTORS_A",
+-    "_i": 27
+-   }
+-  ]
+- },
+- {
+-  "id": "cus11e_ab_repulsor_suspensor_technology",
+-  "file": "cus11e_ab_repulsor_suspensor_technology.json",
+-  "fixture": "cus11e_c7_enemy_shoot",
+-  "totalSteps": 74,
+-  "options": {
+-   "fixture": "cus11e_c7_enemy_shoot",
+-   "rng_seed": 7,
+-   "transition_to_phase": 8,
+-   "disable_ai": true,
+-   "custodes_abilities": true,
+-   "edition": 11
+-  },
+-  "phase": 8,
+-  "status": "converted",
+-  "keptSteps": 65,
+-  "asserts": 12,
+-  "dropped": [
+-   {
+-    "index": 53,
+-    "act": "expect_node_visible",
+-    "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 56,
+-    "act": "expect_node_visible",
+-    "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 57,
+-    "act": "execute_script",
+-    "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 61,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 62,
+-    "act": "expect_node_visible",
+-    "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 72,
++    "act": "expect_phase",
++    "equals": 8,
++    "_i": 1
++   },
++   {
++    "act": "expect_state",
++    "path": "meta.active_player",
++    "equals": 1,
++    "_i": 2
++   },
++   {
++    "act": "execute_script",
++    "script": "SettingsService.set(\"auto_allocate_wounds\", true)\nGameState.state.players[\"2\"][\"cp\"] = 0\nreturn true",
++    "multiline": true,
++    "comment": "setup privilege: auto wound allocation; player(s) 2 CP 0 (no paid stratagem competes with the abilities under test) (see description)",
++    "equals": true,
++    "_i": 3
++   },
++   {
++    "act": "click_unit_board",
++    "_i": 4,
++    "unit_id": "U_PROSECUTORS_A",
++    "ctrl": false,
++    "shift": false
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 5
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
++    "equals": "unit_selected_to_shoot",
++    "_i": 7
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
++    "equals": 1,
++    "_i": 8
++   },
++   {
++    "act": "use_window_offer",
++    "_i": 12,
++    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_ab_purity_of_execution/Buttons/Use_cus11e_ab_purity_of_execution_U_PROSECUTORS_A"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 13
++   },
++   {
++    "act": "pick_window_secondary",
++    "_i": 17,
++    "node": "/root/StratagemTargetDialog/Content/Pick_U_NOBZ_A"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 18
++   },
++   {
++    "act": "expect_cp",
++    "player": 1,
++    "delta_from_start": 0,
++    "_i": 19
++   },
++   {
++    "act": "execute_script",
++    "script": "int(GameState.get_unit(\"U_NOBZ_A\").flags.get(\"cus11e_ab_detected\", {}).get(\"player\", 0))",
++    "comment": "the Nobz are detected for P1",
++    "equals": 1,
++    "_i": 20
++   },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Purity of Execution: Nobz",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 23,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 24
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 25,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 26
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
++    "equals": "U_PROSECUTORS_A",
++    "_i": 27
++   }
++  ]
++ },
++ {
++  "id": "cus11e_ab_repulsor_suspensor_technology",
++  "file": "cus11e_ab_repulsor_suspensor_technology.json",
++  "fixture": "cus11e_c7_enemy_shoot",
++  "totalSteps": 74,
++  "options": {
++   "fixture": "cus11e_c7_enemy_shoot",
++   "rng_seed": 7,
++   "transition_to_phase": 8,
++   "disable_ai": true,
++   "custodes_abilities": true,
++   "edition": 11
++  },
++  "phase": 8,
++  "status": "converted",
++  "keptSteps": 66,
++  "asserts": 12,
++  "dropped": [
++   {
++    "index": 53,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 56,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 57,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 62,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 72,
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    }
+@@ -13580,6 +13631,19 @@
+     "seconds": 0.8,
+     "_i": 60
+    },
++   {
++    "act": "event_log_count",
++    "_i": 61,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Repulsor Suspensor Technology: Coronus",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"kind\", \"\")",
+@@ -13648,7 +13712,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 56,
++  "keptSteps": 57,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -13676,11 +13740,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 58,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 59,
+     "act": "execute_script",
+@@ -13997,6 +14056,19 @@
+     "delta_from_start": 0,
+     "_i": 57
+    },
++   {
++    "act": "event_log_count",
++    "_i": 58,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Sanctified Flames: Gretchin",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 60,
+@@ -14432,7 +14504,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -14470,11 +14542,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 27,
+     "act": "click_if_visible",
+@@ -14560,6 +14627,19 @@
+     "equals": "U_DEFF_DREAD_A",
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Sword of the Throne:",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 23,
+@@ -14612,7 +14692,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 32,
++  "keptSteps": 33,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -14629,11 +14709,6 @@
+     "index": 28,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 34,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -14808,6 +14883,19 @@
+     "equals": "strategic_reserves",
+     "_i": 33
+    },
++   {
++    "act": "event_log_count",
++    "_i": 34,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Take Wing: Venatari",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 35,
+@@ -14836,7 +14924,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 65,
++  "keptSteps": 67,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -14859,16 +14947,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches UnitAbilityManager)"
+    },
+-   {
+-    "index": 62,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 63,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 64,
+     "act": "expect_node_visible",
+@@ -15218,6 +15296,32 @@
+     "seconds": 0.8,
+     "_i": 60
+    },
++   {
++    "act": "event_log_count",
++    "_i": 62,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Vengeful Surge (once per battle)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "event_log_count",
++    "_i": 63,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "D6 = ",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"kind\", \"\")",
+@@ -16858,7 +16962,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 43,
++  "keptSteps": 44,
+   "asserts": 11,
+   "dropped": [
+    {
+@@ -16881,11 +16985,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 18,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 32,
+     "act": "expect_node_visible",
+@@ -16974,6 +17073,19 @@
+     "equals": 0,
+     "_i": 17
+    },
++   {
++    "act": "event_log_count",
++    "_i": 18,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "ASSEMBLAGE OF MIGHT",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 19,
+@@ -17600,7 +17712,7 @@
+   },
+   "phase": 10,
+   "status": "prefix",
+-  "keptSteps": 27,
++  "keptSteps": 28,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -17633,11 +17745,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 26,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 27,
+     "act": "expect_node_visible",
+@@ -17755,6 +17862,19 @@
+     "equals": "lethal",
+     "_i": 25
+    },
++   {
++    "act": "event_log_count",
++    "_i": 26,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "MARTIAL MASTERY",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "aad_all",
+     "_i": 28,
+@@ -18725,7 +18845,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 17,
++  "keptSteps": 18,
+   "asserts": 4,
+   "dropped": [
+    {
+@@ -18752,11 +18872,6 @@
+     "index": 21,
+     "act": "execute_script",
+     "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -18841,6 +18956,19 @@
+     "equals": 0,
+     "_i": 20
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "-1 =",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 23,
+@@ -18867,7 +18995,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 15,
++  "keptSteps": 16,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -18884,11 +19012,6 @@
+     "index": 10,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -18975,6 +19098,19 @@
+     "path": "units.U_SHIELD_CAPTAIN_A.flags.cus11e_inspirational_round",
+     "equals": 2,
+     "_i": 18
++   },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "INSPIRATIONAL EXEMPLAR",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -18991,7 +19127,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 15,
++  "keptSteps": 16,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -19008,11 +19144,6 @@
+     "index": 9,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 18,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -19096,6 +19227,19 @@
+     "equals": true,
+     "_i": 17
+    },
++   {
++    "act": "event_log_count",
++    "_i": 18,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "PARELDOR'S CADUCATRIX",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+@@ -19118,7 +19262,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 25,
++  "keptSteps": 26,
+   "asserts": 6,
+   "dropped": [
+    {
+@@ -19135,11 +19279,6 @@
+     "index": 10,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 17,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -19215,6 +19354,19 @@
+     "equals": 0,
+     "_i": 16
+    },
++   {
++    "act": "event_log_count",
++    "_i": 17,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "SALLY FORTH",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "charge_panel",
+     "_i": 18,
+@@ -21726,7 +21878,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 30,
++  "keptSteps": 31,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -21744,11 +21896,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 21,
+     "act": "expect_node_visible",
+@@ -21867,6 +22014,19 @@
+     "equals": 0,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "uses KAPTARIS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 23,
+@@ -21964,7 +22124,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 25,
++  "keptSteps": 26,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -22002,11 +22162,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+    },
+-   {
+-    "index": 33,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 34,
+     "act": "execute_script",
+@@ -22156,6 +22311,19 @@
+     "player": 1,
+     "equals": 0,
+     "_i": 32
++   },
++   {
++    "act": "event_log_count",
++    "_i": 33,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Master of Ka'tahs",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -22220,7 +22388,7 @@
+   },
+   "phase": 10,
+   "status": "prefix",
+-  "keptSteps": 30,
++  "keptSteps": 31,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -22258,11 +22426,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 33,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 34,
+     "act": "expect_node_visible",
+@@ -22409,6 +22572,19 @@
+     "equals": false,
+     "_i": 32
+    },
++   {
++    "act": "event_log_count",
++    "_i": 33,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "uses RENDAX",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "aad_all",
+     "_i": 35,
+@@ -22465,7 +22641,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 27,
++  "keptSteps": 28,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -22478,11 +22654,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "execute_script",
+@@ -22584,6 +22755,19 @@
+     "equals": 0,
+     "_i": 18
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "uses SALVUS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "dispatch_action",
+     "action": {
+@@ -43552,7 +43736,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 29,
++  "keptSteps": 30,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -43570,11 +43754,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "expect_node_visible",
+@@ -43727,6 +43906,19 @@
+     "equals": 7,
+     "_i": 28
+    },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Aerial Manoover",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -43765,7 +43957,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 87,
++  "keptSteps": 88,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -43783,11 +43975,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 16,
+     "act": "expect_node_visible",
+@@ -43875,6 +44062,19 @@
+     "equals": true,
+     "_i": 14
+    },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "uses Ammo Runts",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -44379,7 +44579,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 6,
+   "dropped": [
+    {
+@@ -44406,11 +44606,6 @@
+     "index": 18,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -44504,6 +44699,19 @@
+     "comment": "abilities cost no CP",
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "sends a bomb squig at Custodian Guard",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "return int(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").used_in_battle(\"U_SQUIGHOG_BOYZ_A\", \"bomb_squig\"))",
+@@ -44538,7 +44746,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 20,
++  "keptSteps": 21,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -44565,11 +44773,6 @@
+     "index": 18,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -44663,6 +44866,19 @@
+     "comment": "abilities cost no CP",
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "sends a bomb squig at Witchseeker Squad",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "return int(load(\"res://scripts/codex/orks/OrkAbilities11e.gd\").used_in_battle(\"U_TANKBUSTAS_A\", \"bomb_squigs\"))",
+@@ -44705,7 +44921,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 31,
++  "keptSteps": 32,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -44733,11 +44949,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 32,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 35,
+     "act": "expect_node_visible",
+@@ -44894,6 +45105,19 @@
+     "comment": "abilities cost no CP",
+     "_i": 31
+    },
++   {
++    "act": "event_log_count",
++    "_i": 32,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Boom Bomb",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var lost := 0\nfor m in GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").models:\n\tlost += int(m.get(\"wounds\", 1)) - int(m.get(\"current_wounds\", m.get(\"wounds\", 1))) if m.get(\"alive\", true) else int(m.get(\"wounds\", 1))\nprint(\"[wp-o6] Boom Bomb wounds lost: \", lost)\nreturn lost >= 1",
+@@ -44940,7 +45164,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 89,
++  "keptSteps": 90,
+   "asserts": 16,
+   "dropped": [
+    {
+@@ -44968,11 +45192,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 20,
+     "act": "expect_node_visible",
+@@ -45072,6 +45291,19 @@
+     "equals": true,
+     "_i": 18
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "uses Boss' Ammo Runt",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -45567,7 +45799,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 30,
++  "keptSteps": 31,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -45595,11 +45827,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 32,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 33,
+     "act": "execute_script",
+@@ -45761,6 +45988,19 @@
+     "comment": "abilities cost no CP",
+     "_i": 31
+    },
++   {
++    "act": "event_log_count",
++    "_i": 32,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Burna Bomb",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -45799,7 +46039,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 88,
++  "keptSteps": 89,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -45831,11 +46071,6 @@
+     "index": 89,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 96,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -46398,6 +46633,19 @@
+     "equals": true,
+     "comment": "not SPEED FREEKS: nothing",
+     "_i": 95
++   },
++   {
++    "act": "event_log_count",
++    "_i": 96,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Bust 'Em",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -46414,7 +46662,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 18,
++  "keptSteps": 19,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -46442,11 +46690,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 22,
+     "act": "expect_node_visible",
+@@ -46533,6 +46776,19 @@
+     "equals": 1,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Catch Dat Red Bit",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -46571,7 +46827,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 17,
++  "keptSteps": 18,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -46598,11 +46854,6 @@
+     "index": 14,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -46691,6 +46942,19 @@
+     "comment": "its attacks have +1 to hit",
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Clever Know-wotz",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 21,
+@@ -46723,7 +46987,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 17,
++  "keptSteps": 18,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -46751,11 +47015,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 21,
+     "act": "expect_node_visible",
+@@ -46836,6 +47095,19 @@
+     "comment": "both destroyed Boyz returned",
+     "_i": 18
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Crude Surgery",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -46874,7 +47146,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 14,
++  "keptSteps": 15,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -46901,11 +47173,6 @@
+     "index": 16,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -46987,6 +47254,19 @@
+     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+     "equals": false,
+     "_i": 19
++   },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Da Jump",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -47004,7 +47284,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 16,
++  "keptSteps": 17,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -47031,11 +47311,6 @@
+     "index": 13,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -47114,6 +47389,19 @@
+     "equals": true,
+     "_i": 18
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Drive-by Skorchin",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 20,
+@@ -47146,7 +47434,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 17,
++  "keptSteps": 18,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -47174,11 +47462,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 21,
+     "act": "expect_node_visible",
+@@ -47259,6 +47542,19 @@
+     "comment": "all 3 wounds healed",
+     "_i": 18
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Fix Dat Armour Up",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -47297,7 +47593,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 15,
++  "keptSteps": 16,
+   "asserts": 6,
+   "dropped": [
+    {
+@@ -47329,11 +47625,6 @@
+     "index": 18,
+     "act": "execute_script",
+     "why": "UI script (reaches TerrainManager)"
+-   },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -47405,6 +47696,19 @@
+     "equals": 3,
+     "_i": 17
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Found 'Em",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 20,
+@@ -47437,7 +47741,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -47465,11 +47769,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 23,
+     "act": "expect_node_visible",
+@@ -47561,6 +47860,19 @@
+     "equals": true,
+     "_i": 20
+    },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Full Throttle",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -47599,7 +47911,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 18,
++  "keptSteps": 19,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -47631,11 +47943,6 @@
+     "index": 15,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -47719,6 +48026,19 @@
+     "equals": false,
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Get Back in da Race!",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 23,
+@@ -47759,7 +48079,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -47781,11 +48101,6 @@
+     "index": 23,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 24,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -47899,6 +48214,19 @@
+     "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_NOBZ_A\")",
+     "equals": true,
+     "_i": 22
++   },
++   {
++    "act": "event_log_count",
++    "_i": 24,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Gut Hatch",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -47916,7 +48244,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 18,
++  "keptSteps": 19,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -47943,11 +48271,6 @@
+     "index": 14,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -48031,6 +48354,19 @@
+     "equals": false,
+     "_i": 20
+    },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Intimidating Motivation",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 22,
+@@ -48071,7 +48407,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 18,
++  "keptSteps": 19,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -48103,11 +48439,6 @@
+     "index": 15,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -48191,6 +48522,19 @@
+     "equals": false,
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Keep Huntin'!",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 23,
+@@ -48231,7 +48575,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 22,
++  "keptSteps": 23,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -48258,11 +48602,6 @@
+     "index": 22,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 26,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -48399,6 +48738,19 @@
+     "comment": "abilities cost no CP",
+     "_i": 25
+    },
++   {
++    "act": "event_log_count",
++    "_i": 26,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Krushin' Impetus",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 28,
+@@ -48426,7 +48778,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 29,
++  "keptSteps": 30,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -48444,11 +48796,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "expect_node_visible",
+@@ -48601,6 +48948,19 @@
+     "equals": 7,
+     "_i": 28
+    },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Kunnin' Infiltrator",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -48639,7 +48999,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 89,
++  "keptSteps": 90,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -48671,11 +49031,6 @@
+     "index": 90,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 97,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -49243,6 +49598,19 @@
+     "multiline": true,
+     "equals": true,
+     "_i": 96
++   },
++   {
++    "act": "event_log_count",
++    "_i": 97,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Madcap Artillery",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -49260,7 +49628,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 23,
++  "keptSteps": 24,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -49347,11 +49715,6 @@
+     "index": 38,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 42,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -49483,6 +49846,19 @@
+     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+     "equals": false,
+     "_i": 41
++   },
++   {
++    "act": "event_log_count",
++    "_i": 42,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Makari",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -49702,20 +50078,9 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 14,
++  "keptSteps": 16,
+   "asserts": 6,
+-  "dropped": [
+-   {
+-    "index": 12,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 13,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   }
+-  ],
++  "dropped": [],
+   "steps": [
+    {
+     "act": "wait_seconds",
+@@ -49803,6 +50168,32 @@
+     "equals": true,
+     "_i": 11
+    },
++   {
++    "act": "event_log_count",
++    "_i": 12,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Mobbed: Contemptor",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "event_log_count",
++    "_i": 13,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "-1 =",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 15,
+@@ -49830,7 +50221,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 88,
++  "keptSteps": 89,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -49862,11 +50253,6 @@
+     "index": 15,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -49945,6 +50331,19 @@
+     "equals": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H",
+     "_i": 20
+    },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "fires a Pulsa Rokkit",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 22,
+@@ -50443,7 +50842,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -50481,11 +50880,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 23,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 25,
+     "act": "expect_node_visible",
+@@ -50575,6 +50969,19 @@
+     "equals": 10,
+     "_i": 22
+    },
++   {
++    "act": "event_log_count",
++    "_i": 23,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Push Dat Bit Back In",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -50613,7 +51020,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 86,
++  "keptSteps": 87,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -50645,11 +51052,6 @@
+     "index": 90,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 95,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -51206,6 +51608,19 @@
+     "delta_from_start": 0,
+     "comment": "abilities cost no CP",
+     "_i": 94
++   },
++   {
++    "act": "event_log_count",
++    "_i": 95,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Rokkit Barrage: Custodian Guard",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -51223,7 +51638,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 34,
++  "keptSteps": 35,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -51251,11 +51666,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 28,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 29,
+     "act": "expect_node_visible",
+@@ -51399,6 +51809,19 @@
+     "comment": "melee +1 A, +1 S",
+     "_i": 27
+    },
++   {
++    "act": "event_log_count",
++    "_i": 28,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Rokkit Charge",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "aad_all",
+     "_i": 30,
+@@ -51479,7 +51902,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 22,
++  "keptSteps": 23,
+   "asserts": 11,
+   "dropped": [
+    {
+@@ -51522,11 +51945,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 27,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 29,
+     "act": "expect_node_visible",
+@@ -51634,6 +52052,19 @@
+     "equals": 7,
+     "_i": 26
+    },
++   {
++    "act": "event_log_count",
++    "_i": 27,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Shokk Attack Engine",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+@@ -51672,7 +52103,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 24,
++  "keptSteps": 25,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -51689,11 +52120,6 @@
+     "index": 14,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -51838,6 +52264,19 @@
+     "equals": false,
+     "comment": "the boost ended with the move",
+     "_i": 28
++   },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Shokk-boosta: hazard rolls",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -51855,7 +52294,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 89,
++  "keptSteps": 90,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -51887,11 +52326,6 @@
+     "index": 90,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 97,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -52460,6 +52894,19 @@
+     "equals": true,
+     "comment": "Custodian Guard B's attacks now have -1 to hit",
+     "_i": 96
++   },
++   {
++    "act": "event_log_count",
++    "_i": 97,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Squig Barrage",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -53005,7 +53452,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 21,
++  "keptSteps": 22,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -53022,11 +53469,6 @@
+     "index": 14,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -53122,6 +53564,19 @@
+     "equals": "U_NAZDREG_A",
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Supreme Kunnin",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var u = GameState.get_unit(\"U_NAZDREG_A\")\nvar ok := true\nfor m in u.models:\n\tif not m.get(\"alive\", true) or m.get(\"position\", null) == null:\n\t\tcontinue\n\tvar p = m.position\n\tvar r = NetworkIntegration.route_action({\"type\": \"STAGE_MODEL_MOVE\", \"player\": 1, \"actor_unit_id\": \"U_NAZDREG_A\", \"payload\": {\"model_id\": str(m.id), \"dest\": [float(p.x) + 40.0, float(p.y) + 0.0], \"rotation\": float(m.get(\"rotation\", 0.0))}})\n\tif not r.get(\"success\", false):\n\t\tprint(\"[wp-o6] stage failed \", m.id, \" \", r.get(\"error\", r.get(\"errors\", \"\")))\n\t\tok = false\ntree.current_scene._recreate_unit_visuals()\nreturn ok",
+@@ -53280,7 +53735,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 34,
++  "keptSteps": 35,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -53308,11 +53763,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 28,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 29,
+     "act": "expect_node_visible",
+@@ -53454,6 +53904,19 @@
+     "comment": "re-roll wound rolls of 1 + [PSYCHIC]",
+     "_i": 27
+    },
++   {
++    "act": "event_log_count",
++    "_i": 28,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Warpath",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "aad_all",
+     "_i": 30,
+@@ -53633,23 +54096,13 @@
+   },
+   "phase": 8,
+   "status": "needs_ai",
+-  "keptSteps": 15,
++  "keptSteps": 17,
+   "asserts": 7,
+   "dropped": [
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 16,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 18,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -53748,11 +54201,37 @@
+     "seconds": 1,
+     "_i": 14
+    },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Used CLOSE-RANGE DAKKA",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "StratagemManager.get_player_cp(1)",
+     "expect_max": 6,
+     "_i": 17
++   },
++   {
++    "act": "event_log_count",
++    "_i": 18,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": " → ",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ],
+   "reason": "AIPlayer plays seat(s)  during the steps"
+@@ -54827,7 +55306,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 34,
++  "keptSteps": 35,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -54850,11 +55329,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 30,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "execute_script",
+@@ -55022,6 +55496,19 @@
+     "equals": "U_TRUKK_A",
+     "_i": 29
+    },
++   {
++    "act": "event_log_count",
++    "_i": 30,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "CLOSE-RANGE DAKKA",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "quick_assign",
+     "_i": 37,
+@@ -55093,7 +55580,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 51,
++  "keptSteps": 53,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -55131,11 +55618,6 @@
+     "act": "execute_script",
+     "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+    },
+-   {
+-    "index": 44,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 48,
+     "act": "expect_node_visible",
+@@ -55145,11 +55627,6 @@
+     "index": 53,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 63,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -55356,6 +55833,19 @@
+     "comment": "the destroyed Deff Dread rolled D6+3 and stays on the battlefield (0 wounds, pending)",
+     "_i": 43
+    },
++   {
++    "act": "event_log_count",
++    "_i": 44,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "CRAZED RAMPAGE:",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_counter_offensive",
+     "_i": 45,
+@@ -55437,6 +55927,19 @@
+     "equals": false,
+     "comment": "it has fought: now it is removed",
+     "_i": 62
++   },
++   {
++    "act": "event_log_count",
++    "_i": 63,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "removed from the battlefield (has fought)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -55536,14 +56039,9 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 158,
++  "keptSteps": 160,
+   "asserts": 29,
+   "dropped": [
+-   {
+-    "index": 11,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 15,
+     "act": "click_if_visible",
+@@ -55568,11 +56066,6 @@
+     "index": 95,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 165,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -55647,6 +56140,19 @@
+     "comment": "fixture 6 CP + 1 core Command-phase CP",
+     "_i": 10
+    },
++   {
++    "act": "event_log_count",
++    "_i": 11,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Da Boss: Warboss is your Warlord — +1 CP (start of battle round 2",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.4,
+@@ -56505,6 +57011,19 @@
+     "comment": "+1 core CP, +1 Da Boss (once per round)",
+     "_i": 164
+    },
++   {
++    "act": "event_log_count",
++    "_i": 165,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "start of battle round 3",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.4,
+@@ -56526,7 +57045,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 46,
++  "keptSteps": 47,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -56554,11 +57073,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "execute_script",
+@@ -56707,6 +57221,19 @@
+     "equals": "U_DEFFKOPTAS_A",
+     "_i": 28
+    },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "DAKKASTORM",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_DEFFKOPTAS_A.flags.ork11e_dakkastorm",
+@@ -56852,7 +57379,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 16,
++  "keptSteps": 17,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -56869,11 +57396,6 @@
+     "index": 13,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -56971,6 +57493,19 @@
+     "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
+     "equals": "U_TRUKK_A",
+     "_i": 19
++   },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "DAKKASTORM",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -57398,18 +57933,13 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 20,
++  "keptSteps": 21,
+   "asserts": 6,
+   "dropped": [
+    {
+     "index": 18,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -57529,6 +58059,19 @@
+     "equals": true,
+     "comment": "cap = M + 6",
+     "_i": 20
++   },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Unstoppable Momentum",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -58295,7 +58838,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 27,
++  "keptSteps": 29,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -58323,20 +58866,10 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 23,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 35,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -58417,6 +58950,19 @@
+     "equals": 2,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "TRY DAT BUTTON!",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 21,
+@@ -58488,6 +59034,19 @@
+     "equals": false,
+     "comment": "the effect ends when the unit has attacked",
+     "_i": 34
++   },
++   {
++    "act": "event_log_count",
++    "_i": 35,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "hazard roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -59630,7 +60189,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 34,
++  "keptSteps": 36,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -59648,16 +60207,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 18,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 24,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 38,
+     "act": "execute_script",
+@@ -59752,6 +60301,19 @@
+     "equals": "ork11e_hop_splat",
+     "_i": 15
+    },
++   {
++    "act": "event_log_count",
++    "_i": 18,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "UNPREDICTABLE GENIUS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var t = 0\nfor m in GameState.get_unit(\"U_CUSTODIAN_GUARD_D\").models:\n\tt += int(m.get(\"current_wounds\", 0))\nGameState.state.meta[\"_o34_cgd_w\"] = t\nreturn t",
+@@ -59777,6 +60339,19 @@
+     "comment": "D3 mortal wounds",
+     "_i": 23
+    },
++   {
++    "act": "event_log_count",
++    "_i": 24,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Hop Splat",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 25,
+@@ -61165,7 +61740,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 57,
++  "keptSteps": 58,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -61177,11 +61752,6 @@
+     "index": 55,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 60,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -61510,6 +62080,19 @@
+     "equals": true,
+     "_i": 59
+    },
++   {
++    "act": "event_log_count",
++    "_i": 60,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "VISIONS OF VIOLENCE",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -61581,7 +62164,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 49,
++  "keptSteps": 50,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -61609,11 +62192,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 30,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 33,
+     "act": "execute_script",
+@@ -61770,6 +62348,19 @@
+     "equals": "U_TRUKK_A",
+     "_i": 29
+    },
++   {
++    "act": "event_log_count",
++    "_i": 30,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "DRIVE-BY BUSTIN'",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_TRUKK_A.flags.ork11e_drive_by_bustin",
+@@ -61930,7 +62521,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 22,
++  "keptSteps": 23,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -61987,11 +62578,6 @@
+     "index": 32,
+     "act": "execute_script",
+     "why": "UI script (reaches MissionManager)"
+-   },
+-   {
+-    "index": 34,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -62114,6 +62700,19 @@
+     "equals": false,
+     "_i": 33
+    },
++   {
++    "act": "event_log_count",
++    "_i": 34,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "DUBIOUS RESTRAINT",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "multiline": true,
+@@ -62143,19 +62742,9 @@
+   },
+   "phase": 8,
+   "status": "needs_ai",
+-  "keptSteps": 10,
++  "keptSteps": 12,
+   "asserts": 5,
+   "dropped": [
+-   {
+-    "index": 7,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 10,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 12,
+     "act": "execute_script",
+@@ -62215,6 +62804,19 @@
+     "poll_s": 0.5,
+     "equals": true
+    },
++   {
++    "act": "event_log_count",
++    "_i": 7,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Deff Dread shoots at",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "ai_all_human",
+     "_i": 8,
+@@ -62226,6 +62828,19 @@
+     "seconds": 1,
+     "_i": 9
+    },
++   {
++    "act": "event_log_count",
++    "_i": 10,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Dreadherder — Deff Dread",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "GameState.get_unit(\"U_DEFF_DREAD_A\").get(\"flags\", {}).has(\"ork11e_enh_dreadherder\")",
+@@ -62365,14 +62980,9 @@
+   },
+   "phase": 8,
+   "status": "needs_ai",
+-  "keptSteps": 9,
++  "keptSteps": 10,
+   "asserts": 5,
+   "dropped": [
+-   {
+-    "index": 8,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 9,
+     "act": "execute_script",
+@@ -62437,6 +63047,19 @@
+     "seconds": 1,
+     "_i": 7
+    },
++   {
++    "act": "event_log_count",
++    "_i": 8,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Big Mek with Shokk Attack Gun shoots at",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "GameState.get_unit(\"U_BIG_MEK_WITH_SHOKK_ATTACK_GUN_A\").get(\"flags\", {}).get(\"ork11e_ab_uses\", {}).has(\"enh_temperamental_shokka\")",
+@@ -62718,7 +63341,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 18,
++  "keptSteps": 19,
+   "asserts": 11,
+   "dropped": [
+    {
+@@ -62741,11 +63364,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 18,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 25,
+     "act": "execute_script",
+@@ -62830,6 +63448,19 @@
+     "comment": "the Warboss (part of the Attached unit) too",
+     "_i": 16
+    },
++   {
++    "act": "event_log_count",
++    "_i": 18,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Da Boss is Watchin'",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 19,
+@@ -62949,7 +63580,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 76,
++  "keptSteps": 77,
+   "asserts": 18,
+   "dropped": [
+    {
+@@ -62972,11 +63603,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 23,
+     "act": "execute_script",
+@@ -63077,6 +63703,19 @@
+     "comment": "after: the walker re-rolls hit rolls of 1 until the end of the turn",
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Dreadherder",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 21,
+@@ -63491,7 +64130,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 91,
++  "keptSteps": 92,
+   "asserts": 15,
+   "dropped": [
+    {
+@@ -63523,11 +64162,6 @@
+     "index": 92,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 98,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -64104,6 +64738,19 @@
+     "comment": "the picked unit is infested: -1 to its Leadership (worsened by 1) until the start of P1's next turn",
+     "_i": 97
+    },
++   {
++    "act": "event_log_count",
++    "_i": 98,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Enhanced Runt-maw",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 99,
+@@ -64600,7 +65247,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 31,
++  "keptSteps": 33,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -64617,16 +65264,6 @@
+     "index": 17,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 24,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 33,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -64739,6 +65376,19 @@
+     "comment": "the D6 result is the move cap",
+     "_i": 23
+    },
++   {
++    "act": "event_log_count",
++    "_i": 24,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Morgog's Finkin' Cap",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "return true",
+@@ -64785,6 +65435,19 @@
+     "comment": "the Warboss moved as far as dragged, but never beyond the rolled cap (a 6\" drag is held to the D6 result)",
+     "_i": 32
+    },
++   {
++    "act": "event_log_count",
++    "_i": 33,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "made a normal move",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 35,
+@@ -66189,7 +66852,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 40,
++  "keptSteps": 41,
+   "asserts": 18,
+   "dropped": [
+    {
+@@ -66206,11 +66869,6 @@
+     "index": 27,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 37,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -66401,6 +67059,19 @@
+     "comment": "the mode lock deferred while the window waited landed after the resume",
+     "_i": 36
+    },
++   {
++    "act": "event_log_count",
++    "_i": 37,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "('ERE WE GO) =",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "select_all_models",
+     "_i": 39
+@@ -66463,7 +67134,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 29,
++  "keptSteps": 30,
+   "asserts": 18,
+   "dropped": [
+    {
+@@ -66515,11 +67186,6 @@
+     "index": 39,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 40,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -66688,6 +67354,19 @@
+     "equals": false,
+     "_i": 38
+    },
++   {
++    "act": "event_log_count",
++    "_i": 40,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "FLYIN' HEADBUTT",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "multiline": true,
+@@ -66870,7 +67549,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 43,
++  "keptSteps": 44,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -66907,11 +67586,6 @@
+     "index": 42,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 50,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -67147,6 +67821,19 @@
+     "equals": false,
+     "_i": 49
+    },
++   {
++    "act": "event_log_count",
++    "_i": 50,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "FLYIN' HEADBUTT",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "multiline": true,
+@@ -67175,7 +67862,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 32,
++  "keptSteps": 33,
+   "asserts": 16,
+   "dropped": [
+    {
+@@ -67192,11 +67879,6 @@
+     "index": 15,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 27,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -67338,6 +68020,19 @@
+     "read": "move_cap",
+     "equals": 14
+    },
++   {
++    "act": "event_log_count",
++    "_i": 27,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "FUNGUS-FUEL INJECTION",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "select_all_models",
+     "_i": 29
+@@ -67413,7 +68108,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 50,
++  "keptSteps": 51,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -67446,11 +68141,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 31,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 34,
+     "act": "execute_script",
+@@ -67605,6 +68295,19 @@
+     "equals": "U_GRETCHIN_D",
+     "_i": 30
+    },
++   {
++    "act": "event_log_count",
++    "_i": 31,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "GLOWIN' DAKKA",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_GRETCHIN_D.flags.ork11e_glowin_dakka",
+@@ -67773,7 +68476,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 57,
++  "keptSteps": 58,
+   "asserts": 26,
+   "dropped": [
+    {
+@@ -67820,11 +68523,6 @@
+     "index": 64,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 66,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -68161,6 +68859,19 @@
+     "equals": true,
+     "_i": 65
+    },
++   {
++    "act": "event_log_count",
++    "_i": 66,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "GOADED INTO ACTION",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 2,
+@@ -68197,7 +68908,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 58,
++  "keptSteps": 59,
+   "asserts": 24,
+   "dropped": [
+    {
+@@ -68244,11 +68955,6 @@
+     "index": 67,
+     "act": "execute_script",
+     "why": "UI script (reaches MoveTypes)"
+-   },
+-   {
+-    "index": 69,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -68598,6 +69304,19 @@
+     "equals": true,
+     "_i": 68
+    },
++   {
++    "act": "event_log_count",
++    "_i": 69,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "GRAB IT",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -68903,7 +69622,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 79,
++  "keptSteps": 81,
+   "asserts": 24,
+   "dropped": [
+    {
+@@ -68956,20 +69675,10 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 69,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 91,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 94,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -69328,6 +70037,19 @@
+     "expect_max": 9,
+     "_i": 68
+    },
++   {
++    "act": "event_log_count",
++    "_i": 69,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "hit(s) intercepted by",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "dock_primary_text",
+     "_i": 71,
+@@ -69447,6 +70169,19 @@
+     "equals": true,
+     "_i": 93
+    },
++   {
++    "act": "event_log_count",
++    "_i": 94,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "GROT SHIELDS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 2,
+@@ -69469,7 +70204,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 44,
++  "keptSteps": 45,
+   "asserts": 18,
+   "dropped": [
+    {
+@@ -69487,11 +70222,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 43,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 47,
+     "act": "execute_script",
+@@ -69740,6 +70470,19 @@
+     "equals": true,
+     "_i": 42
+    },
++   {
++    "act": "event_log_count",
++    "_i": 43,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "GUN-CRAZY SHOW-OFFS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "GameState.get_unit(\"U_TANKBUSTAS_A\").flags.get(\"has_shot\", false)",
+@@ -69788,7 +70531,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 32,
++  "keptSteps": 33,
+   "asserts": 15,
+   "dropped": [
+    {
+@@ -69831,11 +70574,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+    },
+-   {
+-    "index": 41,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 42,
+     "act": "expect_node_visible",
+@@ -70020,6 +70758,19 @@
+     "equals": false,
+     "_i": 39
+    },
++   {
++    "act": "event_log_count",
++    "_i": 41,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "HIT 'EM HARDER",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().active_fighter_id",
+@@ -70115,7 +70866,7 @@
+   },
+   "phase": 8,
+   "status": "prefix",
+-  "keptSteps": 41,
++  "keptSteps": 42,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -70173,11 +70924,6 @@
+     "act": "execute_script",
+     "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+    },
+-   {
+-    "index": 39,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 40,
+     "act": "execute_script",
+@@ -70366,6 +71112,19 @@
+     "equals": "all",
+     "_i": 38
+    },
++   {
++    "act": "event_log_count",
++    "_i": 39,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "HULKING BRUTES",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().awaiting_reactive_stratagem",
+@@ -70466,7 +71225,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 31,
++  "keptSteps": 32,
+   "asserts": 21,
+   "dropped": [
+    {
+@@ -70484,11 +71243,6 @@
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+    },
+-   {
+-    "index": 33,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 34,
+     "act": "execute_script",
+@@ -70681,6 +71435,19 @@
+     "equals": true,
+     "_i": 32
+    },
++   {
++    "act": "event_log_count",
++    "_i": 33,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "IMPENDING KRUNCH",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_tank_shock",
+     "_i": 35,
+@@ -70715,7 +71482,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 30,
++  "keptSteps": 31,
+   "asserts": 22,
+   "dropped": [
+    {
+@@ -70737,11 +71504,6 @@
+     "index": 34,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 35,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -70924,6 +71686,19 @@
+     "equals": false,
+     "_i": 33
+    },
++   {
++    "act": "event_log_count",
++    "_i": 35,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "INFESTED WAR ZONE",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.5,
+@@ -70945,7 +71720,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 43,
++  "keptSteps": 44,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -70972,11 +71747,6 @@
+     "index": 39,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 49,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -71222,6 +71992,19 @@
+     "equals": false,
+     "_i": 48
+    },
++   {
++    "act": "event_log_count",
++    "_i": 49,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "INFESTED WAR ZONE",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.5,
+@@ -71243,7 +72026,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 48,
++  "keptSteps": 49,
+   "asserts": 15,
+   "dropped": [
+    {
+@@ -71280,11 +72063,6 @@
+     "index": 47,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 55,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -71551,6 +72329,19 @@
+     "equals": false,
+     "_i": 54
+    },
++   {
++    "act": "event_log_count",
++    "_i": 55,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "INFESTED WAR ZONE",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_counter_offensive",
+     "_i": 56,
+@@ -71798,7 +72589,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 37,
++  "keptSteps": 38,
+   "asserts": 16,
+   "dropped": [
+    {
+@@ -71831,11 +72622,6 @@
+     "act": "expect_token_visible",
+     "why": "expect_token_visible"
+    },
+-   {
+-    "index": 43,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 45,
+     "act": "execute_script",
+@@ -72051,6 +72837,19 @@
+     "equals": true,
+     "_i": 42
+    },
++   {
++    "act": "event_log_count",
++    "_i": 43,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "KEEP IT RUNNIN': Boyz embarks within",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.5,
+@@ -72072,7 +72871,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 46,
++  "keptSteps": 47,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -72100,11 +72899,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "execute_script",
+@@ -72253,6 +73047,19 @@
+     "equals": "U_GRETCHIN_D",
+     "_i": 28
+    },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "KUSTOM DAKKA",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_GRETCHIN_D.flags.ork11e_kustom_dakka",
+@@ -72398,7 +73205,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 47,
++  "keptSteps": 48,
+   "asserts": 15,
+   "dropped": [
+    {
+@@ -72426,11 +73233,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 30,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 32,
+     "act": "execute_script",
+@@ -72587,6 +73389,19 @@
+     "equals": "U_DAKKAJET_A",
+     "_i": 29
+    },
++   {
++    "act": "event_log_count",
++    "_i": 30,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "LONG, UNCONTROLLED BURSTS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_DAKKAJET_A.flags.ork11e_long_uncontrolled_bursts",
+@@ -72732,7 +73547,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 36,
++  "keptSteps": 37,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -72754,11 +73569,6 @@
+     "index": 40,
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+-   },
+-   {
+-    "index": 41,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -72968,6 +73778,19 @@
+     "equals": false,
+     "comment": "the advance's 16.01 action lock is not applied",
+     "_i": 39
++   },
++   {
++    "act": "event_log_count",
++    "_i": 41,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "MIND MOSTLY ON THE MISSION",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -72984,7 +73807,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 31,
++  "keptSteps": 32,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -73042,11 +73865,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 45,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 46,
+     "act": "expect_node_visible",
+@@ -73239,6 +74057,19 @@
+     "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+     "equals": false,
+     "_i": 44
++   },
++   {
++    "act": "event_log_count",
++    "_i": 45,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "MOB MENTALITY",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ],
+   "cut": {
+@@ -73261,7 +74092,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 34,
++  "keptSteps": 35,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -73304,11 +74135,6 @@
+     "act": "execute_script",
+     "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+    },
+-   {
+-    "index": 34,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 35,
+     "act": "expect_node_visible",
+@@ -73456,6 +74282,19 @@
+     "equals": true,
+     "_i": 33
+    },
++   {
++    "act": "event_log_count",
++    "_i": 34,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "MOW 'EM DOWN",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "aad_all",
+     "_i": 36,
+@@ -73523,7 +74362,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 46,
++  "keptSteps": 47,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -73551,11 +74390,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 31,
+     "act": "execute_script",
+@@ -73704,6 +74538,19 @@
+     "equals": "U_GRETCHIN_D",
+     "_i": 28
+    },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "NEVER ENOUGH DAKKA",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_GRETCHIN_D.flags.ork11e_never_enough_dakka",
+@@ -73910,7 +74757,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 57,
++  "keptSteps": 58,
+   "asserts": 20,
+   "dropped": [
+    {
+@@ -73968,11 +74815,6 @@
+     "act": "execute_script",
+     "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+    },
+-   {
+-    "index": 54,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 58,
+     "act": "expect_node_visible",
+@@ -74227,6 +75069,19 @@
+     "comment": "one D6+1 per destroyed Boyz model; 4+ kept on the battlefield (alive, 0 wounds, pending)",
+     "_i": 53
+    },
++   {
++    "act": "event_log_count",
++    "_i": 54,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "ORKS IS NEVER BEATEN:",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_counter_offensive",
+     "_i": 55,
+@@ -74868,7 +75723,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 38,
++  "keptSteps": 39,
+   "asserts": 16,
+   "dropped": [
+    {
+@@ -74945,11 +75800,6 @@
+     "index": 54,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 55,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -75180,6 +76030,19 @@
+     "equals": 0,
+     "comment": "the Custodes player has the phase back",
+     "_i": 50
++   },
++   {
++    "act": "event_log_count",
++    "_i": 55,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "SCARPER!",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -75872,7 +76735,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 38,
++  "keptSteps": 39,
+   "asserts": 16,
+   "dropped": [
+    {
+@@ -75890,11 +76753,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+    },
+-   {
+-    "index": 30,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 38,
+     "act": "execute_script",
+@@ -76074,6 +76932,19 @@
+     "equals": false,
+     "_i": 29
+    },
++   {
++    "act": "event_log_count",
++    "_i": 30,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "SPEEDIEST FREEKS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "dock_fast_text",
+     "_i": 31,
+@@ -76239,7 +77110,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 38,
++  "keptSteps": 39,
+   "asserts": 12,
+   "dropped": [
+    {
+@@ -76276,11 +77147,6 @@
+     "index": 31,
+     "act": "execute_script",
+     "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+-   },
+-   {
+-    "index": 44,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -76487,6 +77353,19 @@
+     "comment": "one D6 (no riled-up bonus) per destroyed Nob; 4+ kept (alive, 0 wounds)",
+     "_i": 43
+    },
++   {
++    "act": "event_log_count",
++    "_i": 44,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "TOO ARROGANT TO DIE",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_counter_offensive",
+     "_i": 45,
+@@ -76832,7 +77711,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 53,
++  "keptSteps": 54,
+   "asserts": 19,
+   "dropped": [
+    {
+@@ -76900,11 +77779,6 @@
+     "act": "execute_script",
+     "why": "ScrollContainer.ensure_control_visible (scroll only): no engine effect"
+    },
+-   {
+-    "index": 39,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 40,
+     "act": "execute_script",
+@@ -77084,6 +77958,19 @@
+     "equals": "U_MEK_GUNZ_A",
+     "_i": 38
+    },
++   {
++    "act": "event_log_count",
++    "_i": 39,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "VINDICTIVE ARTILLERISTS",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_state",
+     "path": "units.U_MEK_GUNZ_A.flags.ork11e_vindictive_artillerists",
+@@ -77265,7 +78152,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 170,
++  "keptSteps": 172,
+   "asserts": 24,
+   "dropped": [
+    {
+@@ -77278,11 +78165,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 25,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 97,
+     "act": "click_if_visible",
+@@ -77293,11 +78175,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 110,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 178,
+     "act": "click_if_visible",
+@@ -77431,6 +78308,19 @@
+     "delta_from_start": 0,
+     "_i": 24
+    },
++   {
++    "act": "event_log_count",
++    "_i": 25,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Waaagh!: Kommandos re-rolls its advance roll (free)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_KOMMANDOS_A\"][\"mode\"]",
+@@ -77906,6 +78796,19 @@
+     "comment": "no CP spent (the +1 is the Custodes' Command phase CP for both players)",
+     "_i": 109
+    },
++   {
++    "act": "event_log_count",
++    "_i": 110,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "WAR CRY",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "dispatch_action",
+     "action": {
+@@ -78313,7 +79216,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 15,
++  "keptSteps": 16,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -78341,11 +79244,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+    },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 22,
+     "act": "execute_script",
+@@ -78440,6 +79338,19 @@
+     "equals": true,
+     "comment": "same seed A/B: riled-up Deff Dread melee = plain Deff Dread melee (no +1 A / +1 S)",
+     "_i": 20
++   },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "[ASSAULT]",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -78457,7 +79368,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 22,
++  "keptSteps": 23,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -78489,11 +79400,6 @@
+     "index": 27,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 30,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -78629,6 +79535,19 @@
+     "script": "PhaseManager.get_current_phase_instance()._awaiting_krump_and_run",
+     "equals": false,
+     "_i": 29
++   },
++   {
++    "act": "event_log_count",
++    "_i": 30,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "WHERE D'YA FINK",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -78646,7 +79565,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 40,
++  "keptSteps": 41,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -78673,11 +79592,6 @@
+     "index": 29,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
+-   },
+-   {
+-    "index": 48,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -78915,6 +79829,19 @@
+     "equals": 8,
+     "comment": "the Movement phase ends once the reactive move is done",
+     "_i": 47
++   },
++   {
++    "act": "event_log_count",
++    "_i": 48,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "WHILE THEIR BACKS ARE TURNED",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -78932,7 +79859,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 35,
++  "keptSteps": 36,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -78949,11 +79876,6 @@
+     "index": 19,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
+-   },
+-   {
+-    "index": 40,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -79164,6 +80086,19 @@
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+     "equals": 0,
+     "_i": 39
++   },
++   {
++    "act": "event_log_count",
++    "_i": 40,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "WHIRLIGIG EVASION",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ]
+  },
+@@ -86085,7 +87020,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 35,
++  "keptSteps": 36,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -86122,11 +87057,6 @@
+     "index": 33,
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+-   },
+-   {
+-    "index": 34,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -86273,6 +87203,19 @@
+     "equals": true,
+     "_i": 32
+    },
++   {
++    "act": "event_log_count",
++    "_i": 34,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Bladeguard (once per turn): attacks that target",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 35,
+@@ -86341,7 +87284,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 32,
++  "keptSteps": 34,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -86394,11 +87337,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 26,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 27,
+     "act": "expect_node_visible",
+@@ -86433,11 +87371,6 @@
+     "index": 39,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 44,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -86522,6 +87455,19 @@
+     "equals": 1,
+     "_i": 25
+    },
++   {
++    "act": "event_log_count",
++    "_i": 26,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Strategic Acumen (Captain): Devastator Doctrine",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 29,
+@@ -86573,6 +87519,19 @@
+     "equals": true,
+     "_i": 43
+    },
++   {
++    "act": "event_log_count",
++    "_i": 44,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Helix Gauntlet: ",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -86753,7 +87712,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 28,
++  "keptSteps": 29,
+   "asserts": 11,
+   "dropped": [
+    {
+@@ -86771,11 +87730,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 23,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 30,
+     "act": "click_if_visible",
+@@ -86899,6 +87853,19 @@
+     "seconds": 0.9,
+     "_i": 22
+    },
++   {
++    "act": "event_log_count",
++    "_i": 23,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Evade and Survive: Lieutenant with Combi-weapon rolls D3+3",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "multiline": true,
+@@ -86977,7 +87944,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 43,
++  "keptSteps": 45,
+   "asserts": 11,
+   "dropped": [
+    {
+@@ -86990,11 +87957,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 11,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 16,
+     "act": "expect_node_visible",
+@@ -87020,11 +87982,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches UnitAbilityManager)"
+    },
+-   {
+-    "index": 35,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 41,
+     "act": "expect_node_visible",
+@@ -87079,6 +88036,19 @@
+     "equals": 2,
+     "_i": 10
+    },
++   {
++    "act": "event_log_count",
++    "_i": 11,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Might of Heroes (Librarian in Terminator Armour): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 12,
+@@ -87175,6 +88145,19 @@
+     "equals": true,
+     "_i": 33
+    },
++   {
++    "act": "event_log_count",
++    "_i": 35,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Finest Hour (once per battle)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -87295,7 +88278,7 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 45,
++  "keptSteps": 47,
+   "asserts": 14,
+   "dropped": [
+    {
+@@ -87328,11 +88311,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 16,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 24,
+     "act": "expect_node_visible",
+@@ -87348,11 +88326,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 36,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 54,
+     "act": "expect_node_visible",
+@@ -87407,6 +88380,19 @@
+     "seconds": 0.8,
+     "_i": 13
+    },
++   {
++    "act": "event_log_count",
++    "_i": 16,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Author of the Codex: Assault Doctrine is active for",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 17,
+@@ -87495,6 +88481,19 @@
+     "equals": true,
+     "_i": 35
+    },
++   {
++    "act": "event_log_count",
++    "_i": 36,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Blessings of the Omnissiah (Techmarine)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 37,
+@@ -87644,7 +88643,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 26,
++  "keptSteps": 27,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -87656,11 +88655,6 @@
+     "index": 17,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 24,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -87783,6 +88777,19 @@
+     "equals": true,
+     "_i": 23
+    },
++   {
++    "act": "event_log_count",
++    "_i": 24,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Parabolic Jetleap: Inceptor Squad is placed in strategic reserves",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 25,
+@@ -87829,7 +88836,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 23,
++  "keptSteps": 24,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -87872,11 +88879,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 19,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 20,
+     "act": "expect_node_visible",
+@@ -87936,6 +88938,19 @@
+     "seconds": 0.8,
+     "_i": 15
+    },
++   {
++    "act": "event_log_count",
++    "_i": 19,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Teleport Homer: Terminator Assault Squad's token is set up",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 21,
+@@ -88076,7 +89091,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 79,
++  "keptSteps": 82,
+   "asserts": 15,
+   "dropped": [
+    {
+@@ -88109,11 +89124,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 14,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 15,
+     "act": "expect_node_visible",
+@@ -88159,11 +89169,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 48,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 87,
+     "act": "expect_node_visible",
+@@ -88178,11 +89183,6 @@
+     "index": 93,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 97,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -88225,6 +89225,19 @@
+     "seconds": 0.8,
+     "_i": 11
+    },
++   {
++    "act": "event_log_count",
++    "_i": 14,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Thunderous Force (Librarian in Terminator Armour): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 16,
+@@ -88347,6 +89360,19 @@
+     "equals": true,
+     "_i": 47
+    },
++   {
++    "act": "event_log_count",
++    "_i": 48,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Catechism of Fire: ",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 49,
+@@ -88595,6 +89621,19 @@
+     "equals": true,
+     "_i": 96
+    },
++   {
++    "act": "event_log_count",
++    "_i": 97,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Driven from Cover: friendly ADEPTUS ASTARTES",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -88648,7 +89687,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 48,
++  "keptSteps": 49,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -88660,11 +89699,6 @@
+     "index": 15,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -88769,6 +89803,19 @@
+     "equals": true,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Shrouding (Librarian in Phobos Armour): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -89056,7 +90103,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 21,
++  "keptSteps": 23,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -89093,16 +90140,6 @@
+     "index": 20,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 25,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 26,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -89189,6 +90226,32 @@
+     "equals": false,
+     "_i": 24
+    },
++   {
++    "act": "event_log_count",
++    "_i": 25,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Strategic Acumen (Captain in Gravis Armour)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "event_log_count",
++    "_i": 26,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Spiritual Leader (Chaplain)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -89242,7 +90305,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 21,
++  "keptSteps": 24,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -89274,21 +90337,6 @@
+     "index": 18,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 23,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 24,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -89379,6 +90427,45 @@
+     "equals": 2,
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Prescience (Chief Librarian Tigurius): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "event_log_count",
++    "_i": 23,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Force Dome (Librarian): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "event_log_count",
++    "_i": 24,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Rampart: Darnath Lysander has a 2+",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -89432,7 +90519,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 23,
++  "keptSteps": 24,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -89474,11 +90561,6 @@
+     "index": 23,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 29,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -89592,6 +90674,19 @@
+     "equals": "ones",
+     "_i": 28
+    },
++   {
++    "act": "event_log_count",
++    "_i": 29,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Divinator-class Auspexes (Incursor Squad)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -89634,7 +90729,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 25,
++  "keptSteps": 27,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -89686,16 +90781,6 @@
+     "index": 25,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 31,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 32,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -89803,6 +90888,32 @@
+     "equals": true,
+     "_i": 30
+    },
++   {
++    "act": "event_log_count",
++    "_i": 31,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Telepathic Assault (Chief Librarian Tigurius): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "event_log_count",
++    "_i": 32,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Haywire Mine: ",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -89856,7 +90967,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 15,
++  "keptSteps": 16,
+   "asserts": 6,
+   "dropped": [
+    {
+@@ -89873,11 +90984,6 @@
+     "index": 9,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 14,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -89930,6 +91036,19 @@
+     "equals": true,
+     "_i": 13
+    },
++   {
++    "act": "event_log_count",
++    "_i": 14,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Teleport Homer: Terminator Squad's token is set up",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -89983,7 +91102,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 20,
++  "keptSteps": 21,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -90010,11 +91129,6 @@
+     "index": 16,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 22,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -90107,6 +91221,19 @@
+     "equals": "battle",
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 22,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Banner of Macragge: Victrix Honour Guard's melee attacks have +1 A and +1 S",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -90149,7 +91276,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 18,
++  "keptSteps": 19,
+   "asserts": 5,
+   "dropped": [
+    {
+@@ -90176,11 +91303,6 @@
+     "index": 15,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+-   },
+-   {
+-    "index": 20,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -90260,6 +91382,19 @@
+     "equals": true,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 20,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Cold and Calculating: Caanok Var's attacks have [LETHAL HITS: MONSTER/VEHICLE]",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -90302,7 +91437,7 @@
+   },
+   "phase": 9,
+   "status": "converted",
+-  "keptSteps": 19,
++  "keptSteps": 20,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -90334,11 +91469,6 @@
+     "index": 22,
+     "act": "execute_script",
+     "why": "UI script (reaches MoveTypes)"
+-   },
+-   {
+-    "index": 23,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -90436,6 +91566,19 @@
+     "equals": true,
+     "_i": 21
+    },
++   {
++    "act": "event_log_count",
++    "_i": 23,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Combat Embarkation: Intercessor Squad embarks within Repulsor",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -90478,7 +91621,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 22,
++  "keptSteps": 25,
+   "asserts": 8,
+   "dropped": [
+    {
+@@ -90511,11 +91654,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 16,
+     "act": "expect_node_visible",
+@@ -90526,11 +91664,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 22,
+     "act": "expect_node_visible",
+@@ -90551,11 +91684,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 33,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 38,
+     "act": "click_if_visible",
+@@ -90609,6 +91737,19 @@
+     "equals": "tactical",
+     "_i": 13
+    },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Strategic Acumen: the Tactical Doctrine is active",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 18,
+@@ -90627,6 +91768,19 @@
+     "equals": true,
+     "_i": 20
+    },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Narthecium: Intercessor Squad",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 24,
+@@ -90653,6 +91807,19 @@
+     "delta_from_start": 0,
+     "_i": 32
+    },
++   {
++    "act": "event_log_count",
++    "_i": 33,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Master of Shadows: Assault Intercessor Squad",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 34,
+@@ -90705,14 +91872,9 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 35,
++  "keptSteps": 37,
+   "asserts": 9,
+   "dropped": [
+-   {
+-    "index": 3,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 4,
+     "act": "execute_script",
+@@ -90742,11 +91904,6 @@
+     "index": 30,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 41,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -90766,6 +91923,19 @@
+     "equals": 1,
+     "_i": 2
+    },
++   {
++    "act": "event_log_count",
++    "_i": 3,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Fearsome Assault (Reiver Squad): Boyz battle-shock roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 6,
+@@ -90929,6 +92099,19 @@
+     "comment": "when the unit has fought: Titus heals D3 (2D3 if he destroyed an enemy model)",
+     "_i": 40
+    },
++   {
++    "act": "event_log_count",
++    "_i": 41,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Righteous Fury: Captain Titus has fought",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -91028,7 +92211,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 25,
++  "keptSteps": 27,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -91056,11 +92239,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 13,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 14,
+     "act": "expect_node_visible",
+@@ -91095,11 +92273,6 @@
+     "index": 38,
+     "act": "execute_script",
+     "why": "UI script (reaches MissionManager)"
+-   },
+-   {
+-    "index": 39,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -91141,6 +92314,19 @@
+     "equals": "assault",
+     "_i": 12
+    },
++   {
++    "act": "event_log_count",
++    "_i": 13,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Master Tactician (Marneus Calgar): the Assault Doctrine is active for Intercessor Squad",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 16,
+@@ -91228,6 +92414,19 @@
+     "seconds": 0.6,
+     "_i": 37
+    },
++   {
++    "act": "event_log_count",
++    "_i": 39,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Raise the Banner: Ancient secures objective",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.4,
+@@ -91258,7 +92457,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 20,
++  "keptSteps": 22,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -91281,11 +92480,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 16,
+     "act": "expect_node_visible",
+@@ -91295,11 +92489,6 @@
+     "index": 19,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 23,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -91353,6 +92542,19 @@
+     "equals": "2,0",
+     "_i": 14
+    },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Forgefather: friendly ADEPTUS ASTARTES [MELTA]/[TORRENT] attacks that target Deff Dread",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 17,
+@@ -91381,6 +92583,19 @@
+     "equals": 6,
+     "_i": 22
+    },
++   {
++    "act": "event_log_count",
++    "_i": 23,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Overlapping Destruction: the Heavy Bolters of Eradicator Squad with Heavy Bolters that target Boyz",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -92247,7 +93462,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 6,
++  "keptSteps": 7,
+   "asserts": 3,
+   "dropped": [
+    {
+@@ -92255,11 +93470,6 @@
+     "act": "click_if_visible",
+     "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+    },
+-   {
+-    "index": 6,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 7,
+     "act": "expect_node_visible",
+@@ -92314,6 +93524,19 @@
+     "equals": 8,
+     "_i": 5
+    },
++   {
++    "act": "event_log_count",
++    "_i": 6,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Transhuman Strategist",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "wait_seconds",
+     "seconds": 0.4,
+@@ -96170,7 +97393,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 10,
++  "keptSteps": 11,
+   "asserts": 5,
+   "dropped": [
+    {
+@@ -96192,11 +97415,6 @@
+     "index": 9,
+     "act": "execute_script",
+     "why": "UI script (helper reads the Game Log / a dialog)"
+-   },
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -96257,6 +97475,19 @@
+     "comment": "healed D3+1 (2-4) wounds from 1",
+     "equals": true,
+     "_i": 14
++   },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "NARTHECIS GAUNTLET",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
+    }
+   ],
+   "cut": {
+@@ -104223,7 +105454,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 15,
++  "keptSteps": 16,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -104241,11 +105472,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 14,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 19,
+     "act": "click_if_visible",
+@@ -104323,6 +105549,19 @@
+     "delta_from_start": 0,
+     "_i": 13
+    },
++   {
++    "act": "event_log_count",
++    "_i": 14,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Healing Balms: Blood Claws Alpha + Wolf Priest heals D3+1",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 15,
+@@ -104372,7 +105611,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 117,
++  "keptSteps": 119,
+   "asserts": 17,
+   "dropped": [
+    {
+@@ -104395,11 +105634,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 26,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 110,
+     "act": "expect_node_visible",
+@@ -104410,11 +105644,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 117,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 118,
+     "act": "expect_node_visible",
+@@ -104546,6 +105775,19 @@
+     "equals": true,
+     "_i": 24
+    },
++   {
++    "act": "event_log_count",
++    "_i": 26,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Storm Caller (Njal Stormcaller): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 2,
+@@ -105026,6 +106268,19 @@
+     "seconds": 0.8,
+     "_i": 116
+    },
++   {
++    "act": "event_log_count",
++    "_i": 117,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Bestial Rage: Wulfen Dreadnought Alpha makes a surge move of up to D6+1",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "PhaseManager.get_current_phase_instance().ork11e_reactive_move_info().get(\"kind\", \"\")",
+@@ -105100,7 +106355,7 @@
+   },
+   "phase": 10,
+   "status": "converted",
+-  "keptSteps": 35,
++  "keptSteps": 36,
+   "asserts": 9,
+   "dropped": [
+    {
+@@ -105137,11 +106392,6 @@
+     "index": 33,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 39,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -105312,6 +106562,19 @@
+     "equals": true,
+     "_i": 38
+    },
++   {
++    "act": "event_log_count",
++    "_i": 39,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Hammer Blow: Deff Dread is suppressed",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 40,
+@@ -105359,7 +106622,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 34,
++  "keptSteps": 37,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -105397,11 +106660,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 22,
+     "act": "expect_node_visible",
+@@ -105422,11 +106680,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches load)"
+    },
+-   {
+-    "index": 31,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 39,
+     "act": "expect_node_visible",
+@@ -105441,11 +106694,6 @@
+     "index": 46,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 51,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -105517,6 +106765,19 @@
+     "equals": true,
+     "_i": 19
+    },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Murderous Hurricane (Njal Stormcaller): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 24,
+@@ -105537,6 +106798,19 @@
+     "seconds": 0.8,
+     "_i": 29
+    },
++   {
++    "act": "event_log_count",
++    "_i": 31,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "High King of Fenris: when",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 32,
+@@ -105625,6 +106899,19 @@
+     "equals": true,
+     "_i": 50
+    },
++   {
++    "act": "event_log_count",
++    "_i": 51,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Gift of the Iron Wolf (Iron Priest)",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 52,
+@@ -105661,7 +106948,7 @@
+   },
+   "phase": 7,
+   "status": "converted",
+-  "keptSteps": 27,
++  "keptSteps": 28,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -105679,11 +106966,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 23,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 30,
+     "act": "click_if_visible",
+@@ -105807,6 +107089,19 @@
+     "seconds": 0.9,
+     "_i": 22
+    },
++   {
++    "act": "event_log_count",
++    "_i": 23,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Predatory Instinct: Fenrisian Wolves",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var H = load(\"res://tests/helpers/cus11e_c5_scen.gd\")\nreturn str(H.phase()._ork11e_reactive_move.get(\"unit_id\", \"\"))",
+@@ -105878,7 +107173,7 @@
+   },
+   "phase": 8,
+   "status": "converted",
+-  "keptSteps": 20,
++  "keptSteps": 22,
+   "asserts": 7,
+   "dropped": [
+    {
+@@ -105901,11 +107196,6 @@
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+    },
+-   {
+-    "index": 15,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 16,
+     "act": "expect_node_visible",
+@@ -105925,11 +107215,6 @@
+     "index": 24,
+     "act": "execute_script",
+     "why": "UI script (reaches UnitAbilityManager)"
+-   },
+-   {
+-    "index": 25,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -105990,6 +107275,19 @@
+     "equals": true,
+     "_i": 14
+    },
++   {
++    "act": "event_log_count",
++    "_i": 15,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Tempest's Wrath (Njal Stormcaller): psychic roll",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "use_window_offer",
+     "_i": 17,
+@@ -106010,6 +107308,19 @@
+     "seconds": 0.8,
+     "_i": 23
+    },
++   {
++    "act": "event_log_count",
++    "_i": 25,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Haywire Mine: ",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "expect_cp",
+     "player": 1,
+@@ -106063,7 +107374,7 @@
+   },
+   "phase": 6,
+   "status": "converted",
+-  "keptSteps": 23,
++  "keptSteps": 25,
+   "asserts": 10,
+   "dropped": [
+    {
+@@ -106106,11 +107417,6 @@
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
+    },
+-   {
+-    "index": 21,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+-   },
+    {
+     "index": 23,
+     "act": "expect_node_visible",
+@@ -106125,11 +107431,6 @@
+     "index": 27,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
+-   },
+-   {
+-    "index": 36,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -106193,6 +107494,19 @@
+     "delta_from_start": 0,
+     "_i": 20
+    },
++   {
++    "act": "event_log_count",
++    "_i": 21,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Slayer's Oath:",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "script": "var m = RulesEngine.ork11e_ab_mods(GameState.get_unit(\"U_BLOOD_CLAWS_A\"), GameState.get_unit(\"U_DEFF_DREAD_A\"), {\"name\": \"Chainsword\", \"type\": \"Melee\"}, true, GameState.state)\nreturn bool(m.get(\"ignore_hit_penalties\", false)) and bool(m.get(\"wound_plus\", false))",
+@@ -106257,6 +107571,19 @@
+     "seconds": 0.5,
+     "_i": 35
+    },
++   {
++    "act": "event_log_count",
++    "_i": 36,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "Headhunters:",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "execute_script",
+     "multiline": true,
+@@ -108002,7 +109329,7 @@
+   },
+   "phase": 10,
+   "status": "prefix",
+-  "keptSteps": 11,
++  "keptSteps": 12,
+   "asserts": 4,
+   "dropped": [
+    {
+@@ -108034,11 +109361,6 @@
+     "index": 16,
+     "act": "execute_script",
+     "why": "UI script (reaches ScenarioRunner)"
+-   },
+-   {
+-    "index": 17,
+-    "act": "execute_script",
+-    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -108092,6 +109414,19 @@
+     "equals": 0,
+     "_i": 15
+    },
++   {
++    "act": "event_log_count",
++    "_i": 17,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "-1 =",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
+    {
+     "act": "decline_pending_window",
+     "_i": 18,
+diff --git a/web/packages/engine/test/movement-advance-game-log.test.ts b/web/packages/engine/test/movement-advance-game-log.test.ts
+new file mode 100644
+index 000000000..1509d4484
+--- /dev/null
++++ b/web/packages/engine/test/movement-advance-game-log.test.ts
+@@ -0,0 +1,52 @@
++// MovementPhase._process_begin_advance / USE_COMMAND_REROLL (free): the Game Log lines (GameEventLog.add_player_entry,
++// MovementPhase.gd:1592-1605 and :1647). Texts follow Godot's format strings; the ERE WE GO form matches a line from a
++// Godot scenario run's debug log ("advances: rolled [2] +2 ('ERE WE GO) = 4 — total move = 10").
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { createContext, PhaseRegistry } from '../src/core/index.ts';
++import { Tx } from '../src/core/tx.ts';
++import { withGameLogSink } from '../src/core/game-log.ts';
++import { loadSave } from '../src/state/serializer.ts';
++import { nodeGzipCodec } from '../src/state/node-codec.ts';
++import { registerCodexModules } from '../src/codex/index.ts';
++import { mctx } from '../src/phases/movement/context.ts';
++import { resolveAdvanceRoll } from '../src/phases/movement/advance.ts';
++import { FLAG_ERE_WE_GO } from '../src/codex/orks/stratagems/movement.ts';
++
++type Dict = { [k: string]: any };
++const FIXTURE = new URL('../../../../40k/tests/saves/ork11e_o34_active.w40ksave', import.meta.url);
++const ctx = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules() });
++
++function load(): Dict {
++  const r = loadSave(readFileSync(FIXTURE), { codec: nodeGzipCodec });
++  if (!r.ok) throw new Error('fixture does not load');
++  const s = r.state as unknown as Dict;
++  s.meta.phase = 7;
++  return s;
++}
++
++function advance(s: Dict, uid: string, roll: number): Dict[] {
++  const tx = new Tx(s);
++  withGameLogSink(tx, () => { resolveAdvanceRoll(mctx(ctx, s as never, tx), uid, roll); });
++  return (tx.events as Dict[]).filter((e) => e.type === 'game_log');
++}
++
++test('advance roll: P<owner> "<name> advances: rolled [N] — total move = ..."', () => {
++  const s = load();
++  const u = s.units.U_KOMMANDOS_A;
++  const name = String(u.meta.name);
++  const m = Math.trunc(Number(u.meta.stats.move));
++  const ev = advance(s, 'U_KOMMANDOS_A', 4);
++  assert.deepEqual(ev.map((e) => [e.player, e.text]), [[Number(u.owner), `${name} advances: rolled [4] — total move = ${m + 4}" (M ${m}" + 4")`]]);
++});
++
++test("'ERE WE GO: the die as rolled, then the +2 and the total", () => {
++  const s = load();
++  const u = s.units.U_KOMMANDOS_A;
++  u.flags = { ...(u.flags ?? {}), [FLAG_ERE_WE_GO]: 2 };
++  const name = String(u.meta.name);
++  const m = Math.trunc(Number(u.meta.stats.move));
++  const ev = advance(s, 'U_KOMMANDOS_A', 3);
++  assert.deepEqual(ev.map((e) => e.text), [`${name} advances: rolled [3] +2 ('ERE WE GO) = 5 — total move = ${m + 5}" (M ${m}" + 5")`]);
++});
+diff --git a/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts b/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts
+index 6405a25bf..9af2e2dcd 100644
+--- a/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts
++++ b/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts
+@@ -1,6 +1,7 @@
+ // The scenario harness's Game Log (Z1, test/support/scenarios/game-event-log.ts): GameEventLog._format_action over the
+ // recorded action, add_player_entry for the engine's game_log events, AIPlayer's add_ai_entry for an AI submission and
+-// its window uses; the classifier binds only the "at least N" waits on it (the log is a subset of Godot's).
++// its window uses, the engine's combat lines (game_log_entry); the classifier binds the "at least N" waits and count
++// reads on it (the log is a subset of Godot's: it can count low, never high).
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { formatGodotLogAction, godotAiSubmissionLines, godotLogLines } from './support/scenarios/game-event-log.ts';
+@@ -40,15 +41,18 @@ test('a dispatch: the player entries, the AI window use, then the action line; a
+   assert.deepEqual(godotAiSubmissionLines({ success: true, action: { type: 'REMAIN_STATIONARY', player: 1, _ai_description: 'x' } }), []);
+ });
+ 
+-test('classifier: only the "at least N" waits on ScenarioRunner.event_log_count_containing are bound', () => {
++test('classifier: only the "at least N" checks on ScenarioRunner.event_log_count_containing are bound', () => {
+   const wait = (script: string, extra: Record<string, unknown> = {}) => ({ act: 'wait_for_script', script, equals: true, timeout_s: 180, ...extra });
+   const a = 'return ScenarioRunner.event_log_count_containing("Deff Dread shoots at") >= 1';
+   assert.deepEqual(eventLogClauses(wait(a)), { mode: 'all', clauses: [{ needle: 'Deff Dread shoots at', min: 1 }] });
+   const both = 'return ScenarioRunner.event_log_count_containing("Used CLOSE-RANGE DAKKA") >= 1 and ScenarioRunner.event_log_count_containing(" → ") >= 2';
+   assert.deepEqual(eventLogClauses(wait(both))?.clauses, [{ needle: 'Used CLOSE-RANGE DAKKA', min: 1 }, { needle: ' → ', min: 2 }]);
+   assert.equal(classifyStep(wait(a)).map, 'event_log_count');
+-  // Not bound: a count read (an assertion), "== 0", ">= 0", a false expectation, other code around it.
+-  assert.equal(eventLogClauses({ act: 'execute_script', script: 'ScenarioRunner.event_log_count_containing("X")', expect_min: 1 }), null);
++  // A count read with expect_min >= 1 is bound too (an "at least N" assertion).
++  assert.deepEqual(eventLogClauses({ act: 'execute_script', script: 'ScenarioRunner.event_log_count_containing("X")', expect_min: 1 }), { mode: 'count', clauses: [{ needle: 'X', min: 1 }] });
++  // Not bound: expect_min 0, an upper bound, "== 0", ">= 0", a false expectation, other code around it.
++  assert.equal(eventLogClauses({ act: 'execute_script', script: 'ScenarioRunner.event_log_count_containing("X")', expect_min: 0 }), null);
++  assert.equal(eventLogClauses({ act: 'execute_script', script: 'ScenarioRunner.event_log_count_containing("X")', expect_max: 0 }), null);
+   assert.equal(eventLogClauses(wait('return ScenarioRunner.event_log_count_containing("X") == 0')), null);
+   assert.equal(eventLogClauses(wait('return ScenarioRunner.event_log_count_containing("X") >= 0')), null);
+   assert.equal(eventLogClauses(wait(a, { equals: false })), null);
+diff --git a/web/packages/engine/test/shooting-combat-log.test.ts b/web/packages/engine/test/shooting-combat-log.test.ts
+new file mode 100644
+index 000000000..6fb0c8cc2
+--- /dev/null
++++ b/web/packages/engine/test/shooting-combat-log.test.ts
+@@ -0,0 +1,70 @@
++// ShootingPhase._emit_verbose_combat_log (src/phases/shooting/combat-log.ts): the Game Log lines a shooting resolution
++// writes (GameEventLog.add_combat_detail / add_combat_result) as game_log_entry events. Expected texts are lines Godot
++// wrote in its scenario runs (the debug log's "GameEventLog: <text>"), from ork11e_grot_shields and
++// ork11e_enh_ai_dreadherder (run_scenarios.sh, 2026-12-23).
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Tx } from '../src/core/tx.ts';
++import { withGameLogSink, gameLogEntry } from '../src/core/game-log.ts';
++import { emitVerboseCombatLog, formatDiceRolls } from '../src/phases/shooting/combat-log.ts';
++
++type Dict = { [k: string]: any };
++const lines: string[] = [];
++const ctx = { logger: { info: (m: unknown) => { lines.push(typeof m === 'function' ? String((m as () => unknown)()) : String(m)); }, debug: () => undefined, warn: () => undefined, error: () => undefined } } as never;
++
++function run(fn: () => void): Dict[] {
++  const tx = new Tx({});
++  withGameLogSink(tx, fn);
++  return (tx.events as Dict[]).filter((e) => e.type === 'game_log_entry');
++}
++
++test('formatDiceRolls: GameEventLog._format_dice_rolls', () => {
++  assert.equal(formatDiceRolls([]), '[]');
++  assert.equal(formatDiceRolls([1, 3, 3]), '[1, 3, 3]');
++});
++
++test("GROT SHIELDS, saves and the result line: Godot's own text", () => {
++  const ev = run(() => emitVerboseCombatLog(ctx, {} as never, [
++    { context: 'resolution_start' },
++    { context: 'grot_shields', message: 'GROT SHIELDS: 4 hit(s) intercepted by Gretchin Alpha — 4 mortal wound(s), 4 model(s) slain' },
++  ], [
++    { context: 'save_roll', target_unit_name: 'Custodian Guard Sodality', weapon_name: 'Kustom mega-blasta', threshold: '4+', ap: -2, using_invuln: false, rolls_raw: [4], successes: 1, failed: 0 },
++  ], 0, 'shooting_saves'));
++  assert.deepEqual(ev.map((e) => [e.entry, e.text]), [
++    ['combat_result', '  GROT SHIELDS: 4 hit(s) intercepted by Gretchin Alpha — 4 mortal wound(s), 4 model(s) slain'],
++    ['combat_detail', '  Custodian Guard Sodality Saves vs Kustom mega-blasta: Armour Save 4+ (AP -2) — rolled [4] — 1 passed, 0 failed'],
++    ['combat_result', '  Result: No models destroyed (1/1 saves passed)'],
++  ]);
++  // Godot ork11e_enh_ai_dreadherder: an invulnerable save and a casualty.
++  const ev2 = run(() => emitVerboseCombatLog(ctx, {} as never, [], [
++    { context: 'save', target_unit_name: 'Custodian Guard Sodality', weapon_name: 'Big shoota', threshold: '3+', ap: -1, rolls_raw: [4], successes: 1, failed: 0 },
++    { context: 'save', target_unit_name: 'Custodian Guard Sodality', weapon_name: 'Kustom mega-blasta', threshold: '4+', using_invuln: true, rolls_raw: [1, 3, 3], successes: 0, failed: 3 },
++  ], 1, 'shooting_saves'));
++  assert.deepEqual(ev2.map((e) => e.text), [
++    '  Custodian Guard Sodality Saves vs Big shoota: Armour Save 3+ (AP -1) — rolled [4] — 1 passed, 0 failed',
++    '  Custodian Guard Sodality Saves vs Kustom mega-blasta: Invulnerable Save 4+ — rolled [1, 3, 3] — 0 passed, 3 failed',
++    '  Result: 1 model destroyed (1/4 saves passed)',
++  ]);
++});
++
++test('hit / wound detail lines; no result line before the saves; the logger line is GameEventLog._add_entry\'s', () => {
++  lines.length = 0;
++  const ev = run(() => emitVerboseCombatLog(ctx, {} as never, [
++    { context: 'to_hit', weapon_name: 'Big shoota', threshold: '5+', rolls_raw: [5, 2, 6], rolls_modified: [5, 2, 6], successes: 2, critical_hits: 1, sustained_hits_weapon: true, sustained_bonus_hits: 1, rerolls: [{ original: 1, rerolled_to: 5 }] },
++    { context: 'to_wound', threshold: '4+', rolls_raw: [4, 1, 6], successes: 2, wound_modifier_net: -1 },
++  ], [], 0, 'sequential_hits'));
++  assert.deepEqual(ev.map((e) => e.text), [
++    '  Weapon: Big shoota — 3 attacks',
++    '  To Hit: needed 5+ — rolled [5, 2, 6] — 2/3 hit',
++    '    Re-rolls: 1→5',
++    '    Criticals: 1 critical hit(s) | Sustained Hits: +1 bonus hit(s)',
++    '  To Wound: needed 4+ — rolled [4, 1, 6] — 2/3 wounded',
++    '    Wound modifier: -1',
++    '  Total wounds caused: 2',
++  ]);
++  assert.equal(lines[0], 'GameEventLog:   Weapon: Big shoota — 3 attacks');
++  // Outside a pipeline run only the logger line is written.
++  const tx = new Tx({});
++  gameLogEntry(ctx, 'combat_result', '  x');
++  assert.equal((tx.events as Dict[]).length, 0);
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 58a4d6d22..5417dc7ed 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -161,7 +161,7 @@ const DECLINE_UNLESS_CARD = /^var d = tree\.root\.get_node_or_null\("StratagemDi
+ const ENSURE_VISIBLE = /^(main\.get_node|main\.get_tree\(\)\.root\.get_node)\("([^"]+)"\)\.ensure_control_visible\(\1\("\2\/[^"]+"\)\)$/;
+ const EV_COUNT = 'ScenarioRunner\\.event_log_count_containing\\("((?:[^"\\\\]|\\\\.)*)"\\)';
+ /**
+- * The positive Game Log waits (Z1, wait_for_script only): `[return ]ScenarioRunner.event_log_count_containing("X")` with expect_min >= 1 (mode
++ * The positive Game Log checks (Z1): `[return ]ScenarioRunner.event_log_count_containing("X")` with expect_min >= 1 (mode
+  * count), or `return <count("X") >= N> [and <count("Y") >= M> ...]` expected true (mode all). Anything else (== 0,
+  * not_equals, other code) stays a UI script: the harness's log can count low, never high.
+  */
+@@ -171,9 +171,9 @@ export function eventLogClauses(s: ScenarioStep): { mode: 'count' | 'all'; claus
+   const unq = (x: string): string => x.replace(/\\(.)/g, '$1');
+   const single = new RegExp(`^(?:return )?${EV_COUNT}$`).exec(src);
+   const keys = ['equals', 'not_equals', 'exists', 'expect_min', 'expect_max'].filter((k) => Object.prototype.hasOwnProperty.call(s, k));
+-  // Only the waits are bound: a count read is an assertion the classifier drops as a UI read, and stays dropped until the
+-  // harness's log holds Godot's combat lines (add_combat_header / add_combat_result) and the phases' own entries too.
+-  if (s.act !== 'wait_for_script') return null;
++  // A count read is bound as an "at least N" check too: the harness's log holds the engine's player entries, the
++  // combat lines (add_combat_*) and AIPlayer's lines; what it still lacks (phase headers, VP / CP info lines, AI
++  // thinking) can only make it count low, so a read Godot passes can fail here, never the reverse.
+   if (single && keys.length === 1 && keys[0] === 'expect_min' && Number(s.expect_min) >= 1) return { mode: 'count', clauses: [{ needle: unq(single[1]), min: Number(s.expect_min) }] };
+   const clause = `${EV_COUNT} >= (\\d+)`;
+   if (!new RegExp(`^return ${clause}(?: and ${clause})*$`).test(src)) return null;
+diff --git a/web/packages/engine/test/support/scenarios/game-event-log.ts b/web/packages/engine/test/support/scenarios/game-event-log.ts
+index 479e95d81..51a6c34f1 100644
+--- a/web/packages/engine/test/support/scenarios/game-event-log.ts
++++ b/web/packages/engine/test/support/scenarios/game-event-log.ts
+@@ -3,9 +3,11 @@
+ // count.
+ //
+ // Kept: GameEventLog._on_action_taken (_format_action over the action PhaseManager.phase_action_taken carries: the
+-// dispatched action with the phase's _log_text and its player) and add_player_entry (the engine's game_log events,
+-// core/game-log.ts). Not kept: the phase headers, ShootingController's combat cards (add_shooting_combat_log), the
+-// add_info_entry lines (VP, CP), AIPlayer's add_ai_entry / thinking lines, player notes. So the log here is a SUBSET of
++// dispatched action with the phase's _log_text and its player), add_player_entry (the engine's game_log events,
++// core/game-log.ts, and the Shooting phase's game_log_entry signals), the combat lines the engine emits as
++// game_log_entry events (add_combat_* / add_info_entry: the Shooting phase's verbose combat log, the Fight On Death
++// and follow-up lines), and AIPlayer's add_ai_entry for its submissions and window uses. Not kept: the phase headers,
++// the info lines no engine site emits yet (VP, CP), AI thinking, player notes. So the log here is a SUBSET of
+ // Godot's: a needle found here is in Godot's log, while a count here can be lower than Godot's. The classifier
+ // (classify.ts eventLogClauses) therefore binds only "at least N" checks to it.
+ 
+@@ -196,7 +198,12 @@ export function godotLogLines(state: Dict, result: { success: boolean; action?:
+   if (!result.success) return [];
+   const out: string[] = [];
+   for (const e of result.events ?? []) {
+-    if (isDict(e) && e.type === 'game_log') out.push(`P${Math.trunc(Number(e.player ?? 0))}: ${str(e.text)}`);
++    if (!isDict(e)) continue;
++    if (e.type === 'game_log') out.push(`P${Math.trunc(Number(e.player ?? 0))}: ${str(e.text)}`);
++    // add_combat_header / _detail / _result / add_info_entry: the text as Godot adds it (core/game-log.ts gameLogEntry).
++    else if (e.type === 'game_log_entry') out.push(str(e.text));
++    // The Shooting phase's own add_player_entry lines (its 'game_log_entry' phase signal: hazard rolls, PRIME TARGET).
++    else if (e.type === 'phase_signal' && e.name === 'game_log_entry' && isDict(e.data)) out.push(`P${Math.trunc(Number(e.data.player ?? 0))}: ${str(e.data.text)}`);
+   }
+   out.push(...windowUseLines(state, result.events ?? []));
+   if (isDict(result.action)) {
+-- 
+2.43.0
+
