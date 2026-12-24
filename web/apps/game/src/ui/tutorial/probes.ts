@@ -48,7 +48,8 @@ export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   DoneButton: '.uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"] .uk-prompt-foot button',
   GuardSelectionDialog: '.uk-prompt[data-uk-dialog="GuardDialog"]',
   KeepAutoGuards: '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button',
-  DatasheetModal: '#datasheet-modal',
+  // the I-key modal (board), or the unit card's Datasheet toggle: the datasheet modal on phones (ui-kit unit-card)
+  DatasheetModal: '#datasheet-modal, .uk-unit-card.uk-open',
 };
 
 /** Godot button_text anchors -> the web control. */
@@ -114,8 +115,8 @@ type Snippet = (view: GameView, st: Dict, captured: Dict) => unknown;
  * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
  * step's on_enter resets them (Main.reset_camera_gestures). Listened for on document, capture phase.
  */
-/** T2 rotate_wagon: the facing the wagon's deploy ghost first showed (radians). */
-const WAGON_FACE: { start?: number } = {};
+/** T2: the facing the wagon's deploy ghost first showed (radians, rotate_wagon); a lift seen (nudge_wagon). */
+const WAGON_FACE: { start?: number; lifted?: boolean } = {};
 const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** The wagon's facing in the deploy draft: its placed model, else its ghost (the board renders rotate(deg)); null when neither is shown. */
 function wagonDeployRotation(v: GameView): number | null {
@@ -172,6 +173,17 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   },
   // T2 deploy_wagon: status DEPLOYED (2), or the wagon's model down in the per-model draft (get_placed_count)
   [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2 || Number(first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-placed') ?? 0) >= 1,
+  // T2 nudge_wagon: the wagon's placed model lifted (Z3's deploy lift: g.deploy-draft[data-lifted], Shift+click /
+  // tap), then dropped again (Godot is_repositioning / reposition_commits). The drop latches once a lift was seen.
+  [scriptKey('t2_musterin', 'nudge_wagon', 'checklist:lift_model')]: (v) => {
+    const lifted = (first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-lifted') ?? '') !== '';
+    if (lifted) WAGON_FACE.lifted = true;
+    return lifted;
+  },
+  [scriptKey('t2_musterin', 'nudge_wagon', 'checklist:drop_model')]: (v) => {
+    const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]');
+    return WAGON_FACE.lifted === true && g !== null && (g.getAttribute('data-lifted') ?? '') === '' && Number(g.getAttribute('data-placed') ?? 0) >= 1;
+  },
   // T2 first_turn_roll: past the deployment / roll-off phases
   [scriptKey('t2_musterin', 'first_turn_roll', 'done')]: (_v, st) => ![1, 2, 13, 3].includes(Number(walkPath(st, 'meta.phase'))),
   // T3 disembark_start: disembark placement mode (or done)
@@ -227,6 +239,7 @@ export const SNIPPETS: { [key: string]: Snippet } = {
 export function makeProbe(view: GameView, _lessonId: string, device: () => Device, voice: () => Voice, log: (l: string) => void): Probe {
   listenCamera();
   delete WAGON_FACE.start; // a new lesson run
+  delete WAGON_FACE.lifted;
   const warned = new Set<string>();
   return {
     state: () => view.state(),

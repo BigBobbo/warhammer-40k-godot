@@ -25,6 +25,22 @@ export interface StepOverride {
 
 export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
   // ── T1 ──
+  't1_basics/open_datasheet': {
+    gap: null,
+    why: 'wording (touch): the phone opens the datasheet with Datasheet on the Unit tab (ui-kit unit card), not an [Info] toolbar button',
+    prompt: {
+      touch: "Open the [b]Unit[/b] tab under the board and tap [b]Datasheet[/b] to open the unit's full datasheet.",
+      touch_orky: "Open da [b]Unit[/b] tab under da board an' tap [b]Datasheet[/b] to open da unit's full datasheet.",
+    },
+  },
+  't1_basics/close_datasheet': {
+    gap: null,
+    why: 'wording (touch): the phone closes it with Hide datasheet, not an [Esc] toolbar button',
+    prompt: {
+      touch: "Close it — tap [b]Hide datasheet[/b].",
+      touch_orky: "Shut it — tap [b]Hide datasheet[/b].",
+    },
+  },
   't1_basics/move_grots': {
     gap: 5,
     why: 'no staged move: a web drop sends BEGIN + STAGE + CONFIRM_UNIT_MOVE at once, so the confirm is allowed here and the move locks in on the drop',
@@ -198,7 +214,7 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       kbm_orky: "Da enemy deploys between yer units — dat's da alternation. Now: click [b]Gretchin[/b] under [b]Off the board[/b], den [b]Place on the board[/b], pick da [b]Tight[/b] formation an' click open ground in yer zone — five grots a click — till da whole mob's down, den [b]Confirm Deploy[/b].",
     },
   },
-  't2_musterin/nudge_wagon': { gap: 13, why: 'no picking a placed model back up on the web deployment (Godot: Shift-click repositions it); Undo takes the last model back instead', skip: true },
+  't2_musterin/nudge_wagon': { gap: 13, why: 'cp17 cannot pick a placed model back up (Godot: Shift-click repositions it); Z3 has it on its tip, and the checklist probes already read it, so this skip goes when it reaches the checkpoint', skip: true },
 };
 
 /** The lesson with its web overrides applied (steps skipped, allow extended, done / prompt / anchor replaced). */
