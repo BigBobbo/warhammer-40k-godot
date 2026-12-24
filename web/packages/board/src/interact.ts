@@ -38,7 +38,7 @@ import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import { chargeModelDrop } from '@w40k/engine/preview/charge';
-import { setupQueries } from '@w40k/engine/phases/setup';
+import { placement, setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { hoverForecast, previewEnv, weaponRows } from '@w40k/engine/preview/shooting';
@@ -1571,8 +1571,20 @@ export class BoardUI {
   /** The action that sets the placed unit up with its formation centred at (x, y): DEPLOY_UNIT, or the reserves arrival (Y3's reinforcementPlacementPreview builds it). */
   #placeAction(x: number, y: number): Dict {
     if (!this.placingReinforcement()) return deployAction(this.state, this.placing, x, y);
-    const pos = arrivalPositions(this.state, this.placing, x, y);
-    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() }).action;
+    const rot = this.#arrivalFacing();
+    const pos = arrivalPositions(this.state, this.placing, x, y, rot, this.#placementTypeFor());
+    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => rot), placementType: this.#placementTypeFor() }).action;
+  }
+
+  /**
+   * The facing a reserves arrival's formation is judged and sent at: the per-model ghost's own (the draft's last placed
+   * model, else the enemy-facing default), so a spot the whole-unit verdict calls legal is one where clicking each
+   * model of the formation is legal too (Y1 cf_g01 seq 188: 6 Deffkopta ovals at rotation 0 vs the ghost's -20°).
+   */
+  #arrivalFacing(): number {
+    const d = this.deployDraft;
+    if (d && d.unitId === this.placing) return DD.ghostRotation(this.state, d);
+    return DD.defaultFacing(this.state, Number(this.state.units?.[this.placing]?.owner ?? 1));
   }
 
   /** The placement_type the arrival carries: the DeepStrikePlacementDialog choice, for a PLACE_REINFORCEMENT only (Main's Rapid Ingress set-up sends none). */
@@ -1605,13 +1617,24 @@ export class BoardUI {
     }
   }
 
+  /** The placed unit's reserves-arrival formation centred at (x, y) board px, at the per-model ghost's facing: the spots to click one model at a time. */
+  arrivalFormation(x: number, y: number): Array<{ x: number; y: number }> {
+    return this.placing ? arrivalPositions(this.state, this.placing, x, y, this.#arrivalFacing(), this.#placementTypeFor()) : [];
+  }
+
   /** The verdict for setting the placed unit up centred at (x, y) board px (a reserves arrival: the phase validator's own per-model errors). */
   placementVerdict(x: number, y: number): Verdict {
     if (!this.placing) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
     if (this.placingReinforcement()) {
-      const pos = arrivalPositions(this.state, this.placing, x, y);
-      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() });
-      return { valid: p.valid, reason: p.errors.join('; '), failedAt: p.valid ? -1 : 0 };
+      const rot = this.#arrivalFacing();
+      const pos = arrivalPositions(this.state, this.placing, x, y, rot, this.#placementTypeFor());
+      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => rot), placementType: this.#placementTypeFor() });
+      if (!p.valid) return { valid: false, reason: p.errors.join('; '), failedAt: 0 };
+      // Confirm refuses an arrival out of coherency (DeploymentController.confirm), which the phase's validator does not
+      // check: neither does a formation the board calls legal
+      const ms = (this.state.units[this.placing].models ?? []) as Dict[];
+      const coh = placement.checkUnitCoherency(ms.map((m, i) => ({ ...m, position: pos[i], rotation: rot, alive: true })) as never);
+      return coh.coherent ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: `out of coherency: ${coh.offenders.length} model(s) not within 2" of another model or 9" of every other model`, failedAt: 0 };
     }
     return this.session.trial([deployAction(this.state, this.placing, x, y)]);
   }
@@ -5921,7 +5944,7 @@ export class BoardUI {
     const v = at.verdict;
     const st = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
     const colour = st === 'illegal' ? '#e01e1e' : st === 'legal' ? '#1ea84a' : '#888';
-    const pos = this.placingReinforcement() ? arrivalPositions(this.state, this.placing, at.x, at.y) : formationPositions(this.state, this.placing, at.x, at.y);
+    const pos = this.placingReinforcement() ? arrivalPositions(this.state, this.placing, at.x, at.y, this.#arrivalFacing(), this.#placementTypeFor()) : formationPositions(this.state, this.placing, at.x, at.y);
     const parts: string[] = [];
     if (this.placingReinforcement()) {
       // the no-go discs: 8" (edge to edge) around every enemy model, 12" around Omni-scramblers (Godot's reserves overlay)
@@ -5929,9 +5952,10 @@ export class BoardUI {
         parts.push(`<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`);
       }
     }
+    const facing = this.placingReinforcement() ? (this.#arrivalFacing() * 180) / Math.PI : 0;
     (unit.models as Dict[]).forEach((m, i) => {
       if (m.alive === false || !pos[i]) return;
-      parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+      parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})${facing ? ` rotate(${Math.round(facing * 100) / 100})` : ''}">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
     });
     if (v && !v.valid) {
       const reason = v.reason.length > 90 ? `${v.reason.slice(0, 88)}…` : v.reason;

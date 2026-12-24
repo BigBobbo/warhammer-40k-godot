@@ -99,7 +99,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -117,6 +117,11 @@ try {
   if (!ONLY || ONLY === 'disembark') {
     if (which !== 'phone') { process.stdout.write('--- disembark desktop\n'); await disembark(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- disembark phone (390x844)\n'); await disembark(phone, '-phone', true); }
+  }
+  // --only=arrival: a reserves arrival of 6 oval bases set up model by model (Y1 cf_g01 seq 188) alone
+  if (!ONLY || ONLY === 'arrival') {
+    if (which !== 'phone') { process.stdout.write('--- oval arrival desktop\n'); await ovalArrival(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- oval arrival phone (390x844)\n'); await ovalArrival(phone, '-phone', true); }
   }
   // --only=planner: BoardUI over a PlannerSession (one-board S5) alone
   if (!ONLY || ONLY === 'planner') {
@@ -283,6 +288,93 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
   }, U);
   check(!!ok.done && ok.emb === null && ok.onTable === 10, `disembark: Confirm disembarks the unit (${ok.onTable} models on the table)`);
   await page.screenshot({ path: join(out, `board-p5-disembark-done${SFX}.png`), fullPage: true });
+  await ctx.close();
+}
+
+/**
+ * A reserves arrival set up model by model (Y1 human-game, cf_g01 seq 188): the 6 Deffkoptas (75x42 mm ovals) of
+ * ?live=reserves arrive by Deep Strike. Every ghost faces the enemy as Godot's (_initial_deploy_rotation_for), so the
+ * whole-unit verdict (placementVerdict / placeAt) judges the formation (BoardUI.arrivalFormation) at that same facing and
+ * in coherency, as Confirm does: at EVERY spot it calls legal, clicking the formation's spots one model at a time places
+ * all 6 (at rotation 0 it called 4 spots legal where a model then clipped a wall or the Warbikers, and its one column of
+ * 6 spanned 16", which Confirm refused). Then real clicks (taps) at one such spot, and Confirm: ONE PLACE_REINFORCEMENT.
+ */
+async function ovalArrival(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  page.on('console', (m) => {
+    if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
+  });
+  const RU = 'U_DEFFKOPTAS_B';
+  const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+    page.evaluate((q: { x: number; y: number }) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, { x, y });
+  const tapAt = async (x: number, y: number): Promise<void> => {
+    const s = await toScreen(x, y);
+    if (PHONE) await page.touchscreen.tap(s.x, s.y);
+    else {
+      await page.mouse.move(s.x, s.y, { steps: 2 });
+      await page.mouse.down();
+      await page.mouse.up();
+    }
+  };
+  await page.goto(`${url}?live=reserves`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+  await page.locator('#reinforce #place-deep-strike').click();
+  // the formation's spots (BoardUI.arrivalFormation: setup.arrivalPositions at the ghost's facing), board px
+  const scan = await page.evaluate((u: string) => {
+    const { ui, session } = (window as any).__board;
+    const st = session.state;
+    const ms = st.units[u].models as any[];
+    const n = ms.length;
+    const W = Number(st.board.size.width) * 40;
+    const H = Number(st.board.size.height) * 40;
+    const column = (cx: number, cy: number): Array<{ x: number; y: number }> => ui.arrivalFormation(cx, cy);
+    let legal = 0;
+    const short: Array<[number, number, number]> = [];
+    const spots: Array<{ x: number; y: number }> = [];
+    for (let y = 50; y < H; y += 50) for (let x = 50; x < W; x += 50) {
+      if (!ui.placementVerdict(x, y).valid) continue;
+      legal++;
+      for (const p of column(x, y)) ui.placeModelAt(p.x, p.y);
+      const placed = ui.deployDraft.positions.filter((p: unknown) => p !== null).length;
+      if (placed !== n) short.push([x, y, placed]);
+      // the real clicks: a formation wholly on the table (IngressMove.validate_setup has no on-board check for Deep Strike)
+      else if (spots.length === 0 && column(x, y).every((p) => p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30)) spots.push(...column(x, y));
+      ui.resetDeploy();
+    }
+    return { n, legal, short, spots, oval: ms[0].base_type, facing: ui.deployDraft.lastRotation };
+  }, RU);
+  check(scan.oval === 'oval' && scan.n === 6, `oval arrival: ${RU} is ${scan.n} ${scan.oval} bases`);
+  check(scan.legal > 10 && scan.short.length === 0, `oval arrival: at every spot the whole-unit verdict calls legal (${scan.legal}), clicking each model places all ${scan.n} (short: ${JSON.stringify(scan.short.slice(0, 4))})`);
+  // real clicks (taps) at the first such spot: each ghost green, each click places the next model
+  let placed = 0;
+  for (const p of scan.spots) {
+    const s = await toScreen(p.x, p.y);
+    if (!PHONE) {
+      await page.mouse.move(s.x, s.y, { steps: 2 });
+      await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 }).catch(() => {});
+    }
+    await tapAt(p.x, p.y);
+    const now = await page.evaluate(() => Number(document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-placed') ?? -1));
+    if (now === placed + 1) placed = now;
+    else process.stdout.write(`  (tap at ${Math.round(p.x)},${Math.round(p.y)} -> screen ${Math.round(s.x)},${Math.round(s.y)} hit ${await page.evaluate(([x, y]: number[]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}#${e.id}.${e.getAttribute('class')}` : 'none'; }, [s.x, s.y])}; reason ${await page.evaluate(() => [...document.querySelectorAll('#board svg [data-reason]')].map((t) => t.getAttribute('data-reason')).join('|'))})\n`);
+  }
+  const rots = await page.evaluate(() => (window as any).__board.ui.deployDraft?.rotations as number[]);
+  check(placed === scan.n, `oval arrival: ${placed}/${scan.n} models placed by ${PHONE ? 'taps' : 'clicks'} at ${JSON.stringify(scan.spots.slice(0, 1).map((p) => [Math.round(p.x), Math.round(p.y)]))}… (facing ${rots?.map((r) => r.toFixed(2)).join(',')})`);
+  await page.screenshot({ path: join(out, `board-p5-oval-arrival${SFX}.png`), fullPage: true });
+  const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+  await page.locator('#reinforce #deploy-confirm').click();
+  const sent = await page.evaluate((h: number) => (window as any).__board.session.history.slice(h).map((x: any) => x.action), h0);
+  const st = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].status), RU);
+  const why = await page.evaluate(() => String((window as any).__board.ui.error ?? ''));
+  check(sent.length === 1 && sent[0].type === 'PLACE_REINFORCEMENT' && sent[0].model_positions.every((p: unknown) => p !== null) && st !== 7, `oval arrival: Confirm sends ONE ${sent[0]?.type} with all ${sent[0]?.model_positions?.length} models; ${RU} status ${st}${why ? ` (${why})` : ''}`);
   await ctx.close();
 }
 

@@ -17,6 +17,8 @@ import { newGameState } from '@w40k/engine/phases/setup';
 import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyStateChanges } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
+import { baseBounds } from '@w40k/engine/geometry';
+import { defaultFacing } from './deploy-draft.ts';
 import { LiveSession } from './session.ts';
 import type { EngineTables, HistoryEntry, Prologue } from './session.ts';
 
@@ -213,18 +215,60 @@ export function deploymentExtras(session: { validate(a: Dict): { valid: boolean 
 
 /** The DEPLOY_UNIT action for a formation at (cx, cy). */
 /**
- * A reserves arrival's formation centred at (cx, cy): Strategic Reserves must be set up wholly
- * within 6" of a battlefield edge, so the unit lines up along the nearest edge (one column by a
- * side edge, one row by the top / bottom edge); Deep Strike and the rest: the deployment block.
+ * A reserves arrival's formation centred at (cx, cy), every model at `rotation` (default: the enemy-facing default the
+ * per-model ghost starts at, deploy-draft.defaultFacing): a block of rows spaced by the bases' own extents at that
+ * rotation, 0.4" apart, so it is in coherency (2" to a neighbour AND 9" across the unit) once every model is down.
+ * Strategic Reserves must be set up wholly within 6" of a battlefield edge, so by the nearest edge the block is only as
+ * deep as fits in 6" (by a side edge: columns across, rows along it; by the top / bottom edge: the other way round).
+ * Deep Strike (the unit's reserve type, or `placementType`) and the rest: about square (Y1 cf_g01 seq 188: 6 Deffkopta ovals in one column spanned 16", out of the 9").
  */
-export function arrivalPositions(state: Dict, unitId: string, cx: number, cy: number): Array<{ x: number; y: number }> {
+export function arrivalPositions(state: Dict, unitId: string, cx: number, cy: number, rotation?: number, placementType?: string): Array<{ x: number; y: number }> {
   const unit = state.units?.[unitId] ?? {};
-  const n = ((unit.models ?? []) as Dict[]).length;
-  if (String(unit.reserve_type ?? '') !== 'strategic_reserves' || n === 0) return formationPositions(state, unitId, cx, cy);
+  const models: Dict[] = unit.models ?? [];
+  const n = models.length;
+  if (n === 0) return [];
+  const r = rotation ?? defaultFacing(state, Number(unit.owner ?? 1));
+  const c = Math.abs(Math.cos(r));
+  const s = Math.abs(Math.sin(r));
+  // the bases' bounding box at `rotation` (px): the unrotated box turned, an upper bound for an oval
+  let ex = 0;
+  let ey = 0;
+  for (const m of models) {
+    const b = baseBounds(m as never);
+    const w = b.w * 40;
+    const h = b.h * 40;
+    ex = Math.max(ex, w * c + h * s);
+    ey = Math.max(ey, w * s + h * c);
+  }
+  const gap = 16;
+  const band = 6 * 40;
+  let cols: number;
+  // a Deep Strike unit in Strategic Reserves that chose its Deep Strike rules (DeepStrikePlacementDialog) is not held to an edge
+  const sr = (placementType ?? String(unit.reserve_type ?? '')) === 'strategic_reserves';
   const w = Number(state.board?.size?.width ?? 44) * 40;
   const h = Number(state.board?.size?.height ?? 60) * 40;
   const side = Math.min(cx, w - cx) <= Math.min(cy, h - cy);
-  return formationPositions(state, unitId, cx, cy, side ? 1 : n);
+  if (sr) {
+    if (side) cols = Math.max(1, Math.min(n, Math.floor((band + gap) / (ex + gap))));
+    else cols = Math.ceil(n / Math.max(1, Math.min(n, Math.floor((band + gap) / (ey + gap)))));
+  } else cols = Math.min(n, Math.ceil(Math.sqrt(n)));
+  const rows = Math.ceil(n / cols);
+  if (sr) {
+    // a click inside the 6" band of the nearest edge sets the block up wholly inside it (against the edge); a click
+    // farther out is left where it is (and refused by the Strategic Reserves rules)
+    const hold = (v: number, half: number, size: number): number => {
+      if (Math.min(v, size - v) > band) return v;
+      return v < size / 2 ? Math.min(Math.max(v, half + 1), band - half - 1) : Math.max(Math.min(v, size - half - 1), size - band + half + 1);
+    };
+    if (side) cx = hold(cx, (cols * ex + (cols - 1) * gap) / 2, w);
+    else cy = hold(cy, (rows * ey + (rows - 1) * gap) / 2, h);
+  }
+  return models.map((_m, i) => {
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    const inRow = row === rows - 1 ? n - row * cols : cols;
+    return { x: cx + (col - (inRow - 1) / 2) * (ex + gap), y: cy + (row - (rows - 1) / 2) * (ey + gap) };
+  });
 }
 
 export function deployAction(state: Dict, unitId: string, cx: number, cy: number): Dict {
