@@ -118,6 +118,35 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
   - `packages/ai/src/plans/store.ts` (PlanManager files: list / save / rename / delete / slugify +
     import, localStorage or memory backed, Godot plan text). Tests: `plan-store.test.ts` (8).
 
+- **Step 2 (done):**
+  - `packages/ai/src/plans/apply.ts`: `Main._apply_configured_plans` (PM-7a) + `PlanManager.load_plan_file`
+    over the search path. `game_config.player<N>_plan` is `""` (Auto), `"none"` (suppress) or a plan path.
+    It runs after AI memory setup, on the AI seat's driver AND on every lockstep context's in-action deciders
+    (Godot keeps plans in AIDecisionMaker's static data, so the deciders see them too). Tests:
+    `plan-apply.test.ts` (5).
+  - The user plans reach the AI as `AiData.userPlans`: the page's room context reads localStorage, and the
+    worker gets the same snapshot in `WorkerInit.userPlans` (a worker has no localStorage).
+  - `apps/game/src/plans/`:
+    - `model.ts`: `PlanBrowserModel` (PlanBrowserDialog: rows, status, detail, rename, delete with a
+      confirm, plus import / export) and `planOptions` / `keepSelection` (MainMenu
+      `_refresh_plan_dropdowns`).
+    - `browser.ts`: the AI Plans screen.
+    - `storage.ts`: the `w40k.ai_plans/<slug>.json` localStorage keys.
+    - Tests: `apps/game/test/plans.test.ts` (4).
+  - Shell hooks (for Y1's review):
+    - `app.ts`: the "AI Plans" menu button and `plansScreen()`; the P2 "AI Plan" picker, shown in
+      vs-AI only, rebuilt on mode / army / deployment / disposition / terrain changes; `game_config.player1_plan` /
+      `player2_plan` written after `buildNewGame`.
+    - `play.ts`: `userPlans` passed into the room context and the worker.
+    - `ai-seat.ts` / `ai-worker.ts`: `applyConfiguredPlans`.
+  - e2e `apps/game/e2e/plans.ts` (`npm run test:e2e:plans`), 22/22 on desktop + iPhone 13:
+    - import, rename, delete-confirm and export;
+    - the picker, including the `[zone]` flag, other armies and hidden in hot-seat;
+    - the AI installs the user plan, then its formations / reserves / deployment come "from plan";
+    - each planned placement lands exactly at the plan's seat-2 mirrored position (3/3).
+    - Screenshots: `web/test-results/game-plans/`.
+  - The existing game e2e `e2e/run.ts` still passes 37/37.
+
 ## 9. Touch points and questions for the coordinator (answered in §7)
 
 - **The game app shell is Y1's** (app.ts, play.ts, settings). I would add screens and a mode there.

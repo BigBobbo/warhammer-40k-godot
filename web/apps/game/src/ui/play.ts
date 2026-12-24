@@ -22,6 +22,7 @@ import type { Settings } from '../core/settings.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
+import { browserPlanFiles, userPlansFrom, withUserPlans } from '../plans/storage.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 
@@ -54,7 +55,8 @@ const AI_SEATS = { hotseat: [], vs_ai: [2], host: [], join: [] } as const;
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
-  const ai = cfg.mode === 'vs_ai' ? await loadAiData() : null;
+  // the player's own plans join the AI's search path (the worker gets the same ones: attachAi)
+  const ai = cfg.mode === 'vs_ai' ? withUserPlans(await loadAiData(), userPlansFrom(browserPlanFiles(kv))) : null;
   return (config: Dict) => {
     const c = { ...cfg, ...config } as GameConfig;
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
@@ -172,6 +174,7 @@ export class PlayScreen {
       inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
       humanSeats: [1],
       started: room.currentSeq > 0,
+      userPlans: userPlansFrom(browserPlanFiles(this.d.kv)),
       toRoom: (msg) => room.receive(2, wire(msg) as never),
       onStatus: () => this.renderAiStatus(),
       log: (l) => this.d.log(`[ai] ${l}`),

@@ -13,6 +13,8 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import * as aiInstall from '@w40k/ai/driver/install';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
+import { createAiContext } from '@w40k/ai/context';
+import { applyConfiguredPlans } from '@w40k/ai/plans/apply';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
 
@@ -57,6 +59,9 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   loadConfigOverrides(mem, configLayers(ai.aiData));
   setAiSeed(mem, ai.seed);
   const deps = { mem, data: ai.aiData, ...aiTableInputs(tables), engine: ctx };
+  // Main._apply_configured_plans: Godot's plan store is AIDecisionMaker's static data, so the in-action deciders
+  // (earmarks in the fight / charge / shooting answers) see the menu's plan choice too, on every peer alike
+  applyConfiguredPlans(createAiContext({ mem, data: ai.aiData, abilityEffects: deps.abilityEffects, engine: ctx, state }), gameConfigOf(state));
   ctx.windowDecider = new AiWindowDecider(deps);
   ctx.decider = new AiDecider(deps);
   // AI4's installAiServices (claude/w40k-ai4-driver 5b51f851f): the engine's own AI services on this context, e.g.
@@ -65,6 +70,12 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   // until that export reaches this branch.
   (aiInstall as unknown as { installAiServices?: (e: EngineContext, o: { data: AiData; abilityEffects: unknown; loadout: unknown }) => void }).installAiServices?.(ctx, { data: ai.aiData, ...aiTableInputs(tables) });
   return ctx;
+}
+
+/** state.meta.game_config (MainMenu's), or {} . */
+function gameConfigOf(state: State): Dict {
+  const gc = (state as { meta?: { game_config?: unknown } }).meta?.game_config;
+  return gc !== null && typeof gc === 'object' && !Array.isArray(gc) ? (gc as Dict) : {};
 }
 
 export interface AiSeatOptions {
@@ -149,6 +160,8 @@ export class AiSeat {
         o.log?.(line);
       },
     });
+    // Main._apply_configured_plans after AIPlayer.configure: the seat's "AI Plan" choice (game_config.player<N>_plan)
+    for (const line of applyConfiguredPlans(this.driver.c, gameConfigOf(this.replica.state))) o.log?.(line);
     this.replica.hooks.replay = (a) => void this.driver.submit(a);
     this.replica.hooks.start = () => this.driver.start();
     this.replica.hooks.resynced = () => {
@@ -317,6 +330,8 @@ export interface WorkerAiSeatOptions {
   inActionSeed: number;
   humanSeats: number[];
   started: boolean;
+  /** The player's own plans (AiData.userPlans: the page's localStorage; a worker has none). */
+  userPlans?: Record<string, unknown>;
   /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
   toRoom: (msg: Dict) => void;
   onStatus?: (s: AiSeatStatus) => void;
@@ -356,7 +371,7 @@ export class WorkerAiSeat {
       } else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {} });
   }
 
   /** A ServerMessage the room sent the seat. */

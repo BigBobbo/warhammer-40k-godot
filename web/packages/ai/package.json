@@ -24,6 +24,7 @@
     "./plans/consume": "./src/plans/consume.ts",
     "./plans/record": "./src/plans/record.ts",
     "./plans/store": "./src/plans/store.ts",
+    "./plans/apply": "./src/plans/apply.ts",
     "./phases/deployment": "./src/phases/deployment.ts",
     "./phases/formations": "./src/phases/formations.ts",
     "./phases/scout": "./src/phases/scout.ts",

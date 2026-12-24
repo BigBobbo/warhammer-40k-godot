@@ -19,7 +19,8 @@
     "test:e2e:custodes": "node e2e/custodes.ts",
     "test:e2e:reroll": "node e2e/reroll-reload.ts",
     "test:e2e:fight": "node e2e/fight.ts",
-    "test:e2e:rolloff": "node e2e/rolloff.ts"
+    "test:e2e:rolloff": "node e2e/rolloff.ts",
+    "test:e2e:plans": "node e2e/plans.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",
