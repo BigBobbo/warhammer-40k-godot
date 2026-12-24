@@ -18,7 +18,6 @@ const PLAN = fileURLToPath(new URL('../../../../.llm/defect-fix-plan.md', import
 const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
   'AI4-REROLL-DOUBLE': 'claude/w40k-ai4-driver (ai/src/driver/movement.ts retry decline)',
   'AI4-AIRCRAFT-MOVE': 'claude/w40k-ai4-driver (entry and site pending from AI4)',
-  'Z3-4': 'claude/w40k-z3b-space-wolves dab8cb01f (codex/custodes/abilities.ts phaseStartEntries, engine/windows/phase-end.ts)',
 };
 
 function sources(dir: string, out: string[] = []): string[] {

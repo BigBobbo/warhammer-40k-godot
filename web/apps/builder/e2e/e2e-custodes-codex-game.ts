@@ -205,11 +205,9 @@ async function deployOne(page: Page, unitId: string): Promise<string> {
     if (await r.count()) { await r.click(); return 'reserves'; }
     return 'no valid spot';
   }
-  const p = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board-host svg')!.scrollIntoView({ block: 'center' }); const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
-  await page.mouse.move(p.x, p.y, { steps: 4 });
-  await page.waitForFunction(() => document.querySelector('#board-host svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 }).catch(() => undefined);
-  await page.mouse.down();
-  await page.mouse.up();
+  // the whole unit at the legal spot in one go (BoardUI.placeAt): the board sets a unit up model by model (Deploy
+  // Formation: Single, Godot's DeploymentController), which z3-deploy-per-model.ts covers; this game only needs it down
+  await page.evaluate(([bx, by]: [number, number]) => (window as any).__game.play.mounted.ui.placeAt(bx, by), [spot.x, spot.y] as [number, number]);
   return 'placed';
 }
 
