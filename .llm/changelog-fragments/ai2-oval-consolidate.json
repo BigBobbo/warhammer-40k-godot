@@ -1,0 +1,6 @@
+{
+  "summary": "AI: consolidation moves of units on oval bases are no longer refused",
+  "changes": [
+    "Fight phase: when the AI consolidates a unit on oval or long bases (such as Deffkoptas), it now checks the real base shapes and the walls before placing each model. Before, it could place two models overlapping or inside a wall, and the move was refused. Replays of Godot games still play the old way."
+  ]
+}
