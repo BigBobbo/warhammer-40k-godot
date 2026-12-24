@@ -3971,15 +3971,16 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const RU = 'U_DEFFKOPTAS_B';
     await page.locator(`#reserves button[data-unit="${RU}"]`).click();
-    if (await has('#reinforce #place-strategic-reserves')) await page.locator('#reinforce #place-strategic-reserves').click();
-    else await page.locator('#reinforce #place-reserve').click();
+    // Deep Strike rules (the Deffkoptas have Deep Strike): their 75 mm bases cannot make a coherent 6-model block wholly
+    // within 6" of an edge (two rows are 7" deep, one row of 6 breaks the 9" envelope)
+    await page.locator('#reinforce #place-deep-strike').click();
     // the ghost's facing (the default enemy-facing): hover the board once and read it off the ghost
     await page.mouse.move(200, 200);
     const q00 = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; svg.scrollIntoView({ block: 'start' }); const q = new DOMPoint(880, 1200).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; });
     await page.mouse.move(q00.x, q00.y, { steps: 2 });
     await page.waitForFunction(() => !!document.querySelector('#board svg g.deploy-draft g.ghost-model'), undefined, { timeout: 10000 });
     const rot = await page.evaluate(() => (Number(/rotate\(([-\d.]+)\)/.exec(document.querySelector('#board svg g.deploy-draft g.ghost-model')?.getAttribute('transform') ?? '')?.[1] ?? 0) * Math.PI) / 180);
-    // the spots: a compact block of rows of 3 along the top or bottom edge (bases 1" apart, so the unit is coherent —
+    // the spots: a compact block of rows of 3 (bases 1" apart, so the unit is coherent —
     // a single column of 6 breaks the 9" envelope and Confirm refuses it, as Godot's DeploymentController.confirm does),
     // each model judged by MovementPhase's own arrival validator at that facing
     const col = await page.evaluate(([u, r]: [string, number]) => {
@@ -3989,14 +3990,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const n = ms.length;
       const mm = Math.max(...ms.map((m: any) => (m.base_type === 'circular' || !m.base_dimensions ? Number(m.base_mm ?? 32) : Math.max(Number(m.base_dimensions.length ?? 0), Number(m.base_dimensions.width ?? 0)))));
       const s = (mm * 40) / 25.4 + 40;
-      const one = (i: number, p: any): boolean => session.validate({ type: 'PLACE_REINFORCEMENT', unit_id: u, player: st.meta.active_player, placement_type: 'strategic_reserves', model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => r) }).valid;
-      for (let x = 100; x < 1500; x += 20) for (const [y0, dy] of [[50 + s / 2 - 20, s], [2350 - s / 2 + 20, -s]]) {
-        const spots = Array.from({ length: n }, (_v, i) => ({ x: x + (i % 3) * s, y: y0 + Math.floor(i / 3) * dy }));
+      const one = (i: number, p: any): boolean => session.validate({ type: 'PLACE_REINFORCEMENT', unit_id: u, player: st.meta.active_player, placement_type: 'deep_strike', model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => r) }).valid;
+      const W = Number(st.board?.size?.width ?? 44) * 40;
+      const H = Number(st.board?.size?.height ?? 60) * 40;
+      // a block of rows of 3, bases 1" apart, anywhere more than 8" from the enemy (Deep Strike)
+      for (let y = 100; y < H - 2 * s; y += 20) for (let x = 100; x < W - 3 * s; x += 20) {
+        const spots = Array.from({ length: n }, (_v, i) => ({ x: x + (i % 3) * s, y: y + Math.floor(i / 3) * s }));
         if (spots.every((p, i) => one(i, p))) return spots;
       }
       return null;
     }, [RU, rot] as [string, number]);
-    check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots in rows of 3 along an edge)`);
+    check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots in a block, Deep Strike rules)`);
     if (col) {
       const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
       const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival'), discs: g?.querySelectorAll('circle.exclusion').length ?? 0, models: document.querySelector('#reinforce #deploy-models')?.textContent ?? '' }; });
