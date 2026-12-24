@@ -33,6 +33,9 @@ export interface Scenario {
   /** Web-only (no Godot scenario has it): the loaded game's meta.rules_profile ({ fixed: [defect ids] }), set before
    * the room is built, so the game plays those copied Godot defects fixed (as a new app game does). */
   rules_profile?: unknown;
+  /** Web-only: run test_setup AFTER transition_to_phase (Godot ScenarioRunner's order; the app's test host does it
+   * before by default). Also ?setup=after on the page URL. */
+  test_setup_after_transition?: boolean;
   martial_katah?: boolean;
   steps: ScenarioStep[];
   /** game-test extension: viewports the e2e runs the scenario in (default both). */

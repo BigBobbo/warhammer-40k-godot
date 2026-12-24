@@ -103,11 +103,9 @@ async function bootScenario(app: AppInside, id: string, mode: 'hotseat' | 'host'
   // result (so every seat's client gets them) before the first action. Not rules: the scenario's own set-up, as
   // Godot's scenarios do it with execute_script (detachments + StratagemManager.load_faction_stratagems_for_player,
   // CP, model positions).
-  const setup = testSetupChanges(room, sc.test_setup as TestSetup | undefined);
-  if (setup.length > 0) {
-    applyRoomSystemWrites(room, 'test_setup', setup);
-    app.log(`[test-host] scenario ${sc.id}: TEST SETUP ${setup.length} write(s) (${Object.keys(sc.test_setup as Dict).join(', ')})`);
-  }
+  // Godot's order (ScenarioRunner: the scenario's set-up runs AFTER transition_to_phase) with
+  // test_setup_after_transition: true (or ?setup=after): applied by the caller once the phase is entered.
+  if (!setupAfterTransition(sc)) applyTestSetup(app, room, sc);
   app.log(`[test-host] scenario ${sc.id}: fixture ${sc.fixture} loaded, phase ${String(room.state.meta?.phase)}`);
   return sc;
 }
@@ -117,6 +115,19 @@ interface TestSetup {
   detachments?: { [player: string]: string[] };
   cp?: { [player: string]: number };
   writes?: Array<{ path: string; value: unknown }>;
+}
+
+/** The scenario asks for Godot's order: test_setup after transition_to_phase (scenario field or ?setup=after). */
+function setupAfterTransition(sc: Scenario): boolean {
+  return sc.test_setup_after_transition === true || new URLSearchParams(window.location.search).get('setup') === 'after';
+}
+
+/** The scenario's TEST SETUP as one room system result (every seat's client gets it). */
+function applyTestSetup(app: AppInside, room: RoomLike, sc: Scenario): void {
+  const setup = testSetupChanges(room, sc.test_setup as TestSetup | undefined);
+  if (setup.length === 0) return;
+  applyRoomSystemWrites(room, 'test_setup', setup);
+  app.log(`[test-host] scenario ${sc.id}: TEST SETUP ${setup.length} write(s) (${Object.keys(sc.test_setup as Dict).join(', ')})${setupAfterTransition(sc) ? ' after transition_to_phase' : ''}`);
 }
 
 function testSetupChanges(room: RoomLike, setup: TestSetup | undefined): Array<{ op: string; path: string; value?: unknown }> {
@@ -213,6 +224,8 @@ export function installAppTestHost(app: App, win: Window = window): GameTestApi 
       if (id === null) return;
       scenario = await bootScenario(a, id, new URLSearchParams(win.location.search).get('mode') === 'host' ? 'host' : 'hotseat');
       if (typeof scenario.transition_to_phase === 'number') host.transitionToPhase!(scenario.transition_to_phase);
+      const r = room();
+      if (setupAfterTransition(scenario) && r !== null) applyTestSetup(a, r, scenario);
       (win as unknown as { __scenario: Scenario }).__scenario = scenario;
     })
     .then(
