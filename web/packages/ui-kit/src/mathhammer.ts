@@ -773,7 +773,14 @@ export function mountMathhammerPanel(host: HTMLElement, model: UiModel, deps: { 
   };
   const pick = (next: Partial<MathhammerOptions>): void => {
     if (o === null) return;
-    o = { ...(inner?.options() ?? o), ...next };
+    const prev = inner?.options() ?? o;
+    o = { ...prev, ...next };
+    // (Y5 review) the analysis panel's own choices follow the Unit Selection: the extra attackers stay the new
+    // attacker's side (never the attacker itself, never the other player's units), the custom defender stats are
+    // re-read from the new defender's datasheet
+    const owner = (id: string): number => Number(current.state.units?.[id]?.owner ?? 0);
+    if (next.attackerId !== undefined) o.attackerIds = (o.attackerIds ?? []).filter((x) => x !== o!.attackerId && owner(x) === owner(o!.attackerId));
+    if (next.defenderId !== undefined && next.defenderId !== prev.defenderId && o.defenderOverride) o.defenderOverride = defenderOverrideFrom(current.state, o.defenderId);
     inner?.destroy();
     inner = null;
     paint();
@@ -784,7 +791,8 @@ export function mountMathhammerPanel(host: HTMLElement, model: UiModel, deps: { 
     else if (t.hasAttribute?.('data-uk-mh-defender')) pick({ defenderId: t.value });
   });
   el.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest?.('[data-uk-mh-swap]') && o !== null) pick({ attackerId: o.defenderId, defenderId: o.attackerId, counts: {} });
+    // Swap: the sides change, so the extra attackers go (they were the old attacker's side)
+    if ((e.target as HTMLElement).closest?.('[data-uk-mh-swap]') && o !== null) pick({ attackerId: o.defenderId, defenderId: o.attackerId, counts: {}, attackerIds: [] });
   });
   paint();
   return {

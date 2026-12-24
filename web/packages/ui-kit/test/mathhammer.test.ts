@@ -10,7 +10,7 @@ import { Window } from 'happy-dom';
 import { cloneValue } from '@w40k/engine/core';
 import { attackSummaryFor } from '@w40k/engine/attack';
 import { generateWeaponId } from '@w40k/engine/data';
-import { MATHHAMMER_GAPS, MATHHAMMER_TOGGLES, calcKeywords, compareTargets, compareWeapons, defenderOverrideFrom, distributionLabel, mathhammerScenario, mathhammerWaaagh, mountMathhammer } from '../src/mathhammer.ts';
+import { MATHHAMMER_GAPS, MATHHAMMER_TOGGLES, calcKeywords, compareTargets, compareWeapons, defenderOverrideFrom, distributionLabel, mathhammerAttackers, mathhammerScenario, mathhammerWaaagh, mountMathhammer } from '../src/mathhammer.ts';
 import type { Simulate } from '../src/mathhammer.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
 import { G28, G68, humanContext, recordedStates } from './codex-scenarios.ts';
@@ -349,6 +349,35 @@ test('HUD Mathhammer tab (Main._setup_mathhammer_ui, H): only with the host\'s s
   (pane.querySelector('[data-uk-mh-swap]') as unknown as HTMLElement).click();
   assert.deepEqual([hud.panels.calc!.mathhammer()!.options().attackerId, hud.panels.calc!.mathhammer()!.options().defenderId], [target, attacker]);
   (pane.querySelector('[data-uk-mh-swap]') as unknown as HTMLElement).click();
+  // (Y5 review) Attackers (select multiple) follow the Unit Selection: tick an extra attacker, then change the
+  // attacker / Swap: the scenario's attackers are always one player's units, never twice the same unit.
+  const ownerOf = (id: string): number => Number(model.state.units[id].owner);
+  const oneSide = (what: string): void => {
+    const o = hud.panels.calc!.mathhammer()!.options();
+    const ids = mathhammerAttackers(model.state, o);
+    assert.equal(new Set(ids.map(ownerOf)).size, 1, `${what}: one side (${ids.join(', ')})`);
+    assert.equal(new Set(ids).size, ids.length, `${what}: no unit twice`);
+  };
+  const extra = pane.querySelector('[data-uk-mh-attackers]') as unknown as HTMLInputElement;
+  assert.ok(extra !== null, 'an extra attacker to tick');
+  const extraId = String(extra.getAttribute('data-uk-mh-attackers'));
+  extra.checked = true;
+  extra.dispatchEvent(new win.Event('change', { bubbles: true }) as never);
+  assert.deepEqual(hud.panels.calc!.mathhammer()!.options().attackerIds, [extraId]);
+  oneSide('an extra attacker ticked');
+  // the extra attacker becomes THE attacker: not counted twice
+  const att2 = pane.querySelector('[data-uk-mh-attacker]') as unknown as HTMLSelectElement;
+  att2.value = extraId;
+  att2.dispatchEvent(new win.Event('change', { bubbles: true }) as never);
+  assert.ok(!(hud.panels.calc!.mathhammer()!.options().attackerIds ?? []).includes(extraId), 'the new attacker leaves Attackers (select multiple)');
+  oneSide('the extra attacker picked as attacker');
+  (pane.querySelector('[data-uk-mh-swap]') as unknown as HTMLElement).click();
+  assert.deepEqual(hud.panels.calc!.mathhammer()!.options().attackerIds, [], 'Swap clears the extra attackers (the other side now attacks)');
+  oneSide('after Swap');
+  (pane.querySelector('[data-uk-mh-swap]') as unknown as HTMLElement).click();
+  const att3 = pane.querySelector('[data-uk-mh-attacker]') as unknown as HTMLSelectElement;
+  att3.value = attacker;
+  att3.dispatchEvent(new win.Event('change', { bubbles: true }) as never);
   // A toggle survives a game update (the pane is re-mounted on the live state).
   const tog = pane.querySelector('[data-uk-mh-toggle]') as unknown as HTMLInputElement;
   const tid = String(tog.getAttribute('data-uk-mh-toggle'));
