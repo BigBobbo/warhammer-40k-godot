@@ -11,6 +11,12 @@
 #tutorial-layer > * { pointer-events: auto; }
 .tut-card { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); width: min(588px, 94vw); background: #1f1a12f2; border: 1px solid var(--gold); border-radius: 10px; padding: 0.7em 0.9em; box-shadow: 0 6px 24px #000a; color: #efe3c2; }
 .tut-card.tut-bottom { top: auto; bottom: 132px; }
+.tut-card.tut-mid { top: 50%; transform: translate(-50%, -50%); }
+.tut-fold { display: none; margin-left: auto; min-width: 2.2em; }
+.tut-card.tut-collapsed { width: auto; max-width: 80vw; padding: 0.25em 0.5em; }
+.tut-card.tut-collapsed.tut-bottom { bottom: 8px; }
+.tut-card.tut-collapsed .tut-body, .tut-card.tut-collapsed .tut-checklist, .tut-card.tut-collapsed .tut-hint, .tut-card.tut-collapsed footer { display: none; }
+.tut-card.tut-collapsed .tut-bark { font-size: 0.95em; margin: 0; }
 .tut-card header { display: flex; align-items: center; gap: 0.6em; }
 .tut-chip { background: var(--gold); color: #1b1d22; font-weight: 700; font-size: 0.75em; padding: 0.1em 0.5em; border-radius: 4px; letter-spacing: 0.05em; }
 .tut-bark { color: var(--gold); font-size: 1.15em; margin: 0.2em 0; }
@@ -35,4 +41,5 @@
   .tut-card { top: 56px; padding: 0.5em 0.6em; font-size: 0.95em; }
   .tut-card.tut-bottom { bottom: 72px; }
   .tut-row { grid-template-columns: 1.4em 1fr auto; } .tut-min { display: none; }
+  .tut-fold { display: inline-block; }
 }

@@ -6,6 +6,11 @@
 import { bbcodeToHtml, renderTokens, type CardView, type Device, type Voice } from '@w40k/tutorial';
 import { HOTKEY_BINDINGS } from '@w40k/ui-kit';
 
+/** The game's open decisions: the ui-kit prompts and the app's roll-off dialog for the AI's step (play.ts #rolloff-ai). */
+const PROMPTS = '.uk-prompt[data-uk-dialog], #rolloff-ai';
+/** The phone layout (tutorial.css's breakpoint). */
+const isPhone = (): boolean => window.innerWidth <= 760;
+
 export interface CardHandlers {
   onContinue(): void;
   onSkip(): void;
@@ -44,6 +49,11 @@ export class TutorialCard {
   #strict = false;
   #raf = 0;
   #toastTimer = 0;
+  /** Phone: the card folded to its bark line (fold button, or the first touch outside it on a step without Continue). */
+  #collapsed = false;
+  #foldable = false;
+  /** The step key the card last folded itself on (once a step: the player can unfold it again). */
+  #autoFolded = '';
 
   constructor(parent: HTMLElement, h: CardHandlers) {
     this.h = h;
@@ -62,6 +72,12 @@ export class TutorialCard {
     this.#confirm = this.layer.querySelector('.tut-confirm') as HTMLElement;
     this.#card.addEventListener('click', (e) => this.#click(e));
     this.#confirm.addEventListener('click', (e) => this.#click(e));
+    // Phone: the card takes a third of the screen, so a touch outside it (the player getting on with the step) folds it
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.#foldable || this.#collapsed || this.#card.hidden || !isPhone()) return;
+      if (this.layer.contains(e.target as Node)) return;
+      this.#fold(true);
+    }, true);
     const tick = (): void => {
       this.#place();
       this.#raf = window.setTimeout(tick, 250);
@@ -80,7 +96,19 @@ export class TutorialCard {
       case 'stay': this.#confirm.hidden = true; return;
       case 'next': return this.h.onNext();
       case 'menu': return this.h.onMenu();
+      case 'fold': return this.#fold(!this.#collapsed);
     }
+  }
+
+  #fold(on: boolean): void {
+    this.#collapsed = on;
+    this.#card.classList.toggle('tut-collapsed', on);
+    const b = this.#card.querySelector<HTMLElement>('[data-tut-action="fold"]');
+    if (b) {
+      b.textContent = on ? '▾' : '▴';
+      b.setAttribute('aria-label', on ? 'Show the instructions' : 'Fold the instructions');
+    }
+    this.#place();
   }
 
   /** request_exit_tutorial: the confirm (never labelled "Exit Tutorial"). */
@@ -105,6 +133,8 @@ export class TutorialCard {
     this.#card.hidden = false;
     const chip = voice === 'orky' ? 'DA BOSS' : 'INSTRUCTOR';
     if (view.kind === 'summary') {
+      this.#foldable = false;
+      if (this.#collapsed) this.#fold(false);
       this.#anchor = null;
       this.#strict = false;
       window.clearTimeout(this.#hintTimer);
@@ -122,7 +152,11 @@ export class TutorialCard {
       ? `<p class="tut-checklist">${html(view.checklist.label, device)}  ${view.checklist.items.map((i) => `<span class="tut-item${i.done ? ' done' : ''}" data-item="${i.id}">${i.done ? '<b>✔</b>' : '○'} ${html(i.label, device)}</span>`).join('    ')}</p>`
       : '';
     this.#card.dataset.step = view.stepId;
-    this.#card.innerHTML = `<header><span class="tut-chip">${chip}</span><h3 class="tut-bark">${html(view.bark, device)}</h3></header>
+    const newStep = this.#shownKey !== key;
+    if (newStep) this.#collapsed = false; // every step opens unfolded
+    this.#foldable = !view.showContinue;
+    this.#card.classList.toggle('tut-collapsed', this.#collapsed);
+    this.#card.innerHTML = `<header><span class="tut-chip">${chip}</span><h3 class="tut-bark">${html(view.bark, device)}</h3><button class="tut-fold" data-tut-action="fold" aria-label="${this.#collapsed ? 'Show the instructions' : 'Fold the instructions'}">${this.#collapsed ? '▾' : '▴'}</button></header>
       <div class="tut-body">${html(view.body, device)}</div>
       ${checklist}
       <p class="tut-hint" ${this.#shownKey === key && this.#card.dataset.hint === '1' ? '' : 'hidden'}>${html(view.hint, device)}</p>
@@ -138,6 +172,7 @@ export class TutorialCard {
         this.#hintTimer = window.setTimeout(() => {
           this.#card.dataset.hint = '1';
           this.#card.querySelector<HTMLElement>('.tut-hint')?.removeAttribute('hidden');
+          if (this.#collapsed) this.#fold(false); // a stuck player gets the instructions back with the hint
         }, view.hintAfterS * 1000);
       }
     }
@@ -158,13 +193,15 @@ export class TutorialCard {
   }
 
   /**
-   * Ring + strict dimming around the anchor; the card's dock (top or bottom of the screen): the one covering the
-   * fewest of what the player must reach now, the anchor and the units that can act (TutorialOverlay moves the card
+   * Ring + strict dimming around the anchor; the card's dock (top, bottom, else middle of the screen): the one covering the
+   * fewest of what the player must reach now, the anchor, an open prompt, the deployment zone while placing and the units that can act (TutorialOverlay moves the card
    * off the spotlight; on the web the board under the card holds the tokens the steps ask for, too).
    */
   #place(): void {
     const r = this.#anchor?.() ?? null;
     const vw = window.innerWidth, vh = window.innerHeight;
+    // A prompt the anchored button opened (End's phase summary, the dice dock) is modal: Godot shows it above the overlay.
+    const promptOpen = [...document.querySelectorAll(PROMPTS)].some((p) => p.getBoundingClientRect().width > 0);
     if (r === null || r.width === 0) {
       this.#ring.hidden = true;
       for (const d of this.#dim) d.hidden = true;
@@ -177,20 +214,41 @@ export class TutorialCard {
       for (const d of this.#dim) {
         const [l, t, ww, hh] = rects[d.dataset.side!];
         Object.assign(d.style, { left: `${l}px`, top: `${t}px`, width: `${ww}px`, height: `${hh}px` });
-        d.hidden = !this.#strict;
+        d.hidden = !this.#strict || promptOpen;
       }
     }
     if (this.#card.hidden) return;
     const c = this.#card.getBoundingClientRect();
     const targets: DOMRect[] = [...document.querySelectorAll('.uk-board-slot svg.w40k-board g.units > g.unit.can-act')].map((e) => e.getBoundingClientRect());
     if (r !== null && r.width > 0) targets.push(r, r); // the spotlight counts double
+    // while a unit is being set up (Place on the board), the player's deployment zone is where they click
+    if (document.querySelector('[data-ui="cancel-place"]')) for (const z of document.querySelectorAll('.uk-board-slot svg.w40k-board polygon.zone[data-player="1"]')) { const zr = z.getBoundingClientRect(); targets.push(zr, zr); }
+    // folded (phone): a one-line pill, kept off every control as well
+    if (this.#collapsed) for (const b of document.querySelectorAll('button, select, [data-ui], .uk-tab')) { if (this.layer.contains(b)) continue; const br = b.getBoundingClientRect(); if (br.width > 0) targets.push(br); }
+    for (const p of document.querySelectorAll(PROMPTS)) { const pr = p.getBoundingClientRect(); if (pr.width > 0) targets.push(pr, pr, pr); } // an open prompt (dice, weapon order) the step waits on: triple
     const at = (top: number): number => targets.filter((t) => !(t.right < c.left || t.left > c.right || t.bottom < top || t.top > top + c.height)).length;
-    const isBottom = this.#card.classList.contains('tut-bottom');
-    const topY = vw <= 760 ? 56 : 96;
-    const bottomY = vh - (vw <= 760 ? 72 : 132) - c.height;
-    const scoreTop = at(topY), scoreBottom = at(bottomY);
-    const wantBottom = scoreBottom < scoreTop;
-    if (wantBottom !== isBottom) this.#card.classList.toggle('tut-bottom', wantBottom);
+    const phone = isPhone();
+    // Docks in preference order; the middle of the screen only when both edges cover something the player needs
+    // (the transport a disembark rings while the placement prompt holds the bottom).
+    const docks: [string, number][] = this.#collapsed
+      ? [['top', 56], ['bottom', vh - 8 - c.height], ['mid', (vh - c.height) / 2]]
+      : [['top', phone ? 56 : 96], ['bottom', vh - (phone ? 72 : 132) - c.height], ['mid', (vh - c.height) / 2]];
+    const cur = this.#card.classList.contains('tut-bottom') ? 'bottom' : this.#card.classList.contains('tut-mid') ? 'mid' : 'top';
+    const score = new Map(docks.map(([k, y]) => [k, at(y)]));
+    let best = docks[0][0];
+    for (const [k] of docks) if (score.get(k)! < score.get(best)!) best = k;
+    if (score.get(cur)! === score.get(best)!) best = cur; // no flapping between equal docks
+    this.#card.classList.toggle('tut-bottom', best === 'bottom');
+    this.#card.classList.toggle('tut-mid', best === 'mid');
+    // phone: no dock clears an open prompt (the dice dock, a save card fill the screen) -> fold, once a step
+    if (phone && this.#foldable && !this.#collapsed && this.#autoFolded !== this.#shownKey) {
+      const y = docks.find(([k]) => k === best)![1];
+      const onPrompt = [...document.querySelectorAll(PROMPTS)].some((p) => { const t = p.getBoundingClientRect(); return t.width > 0 && !(t.right < c.left || t.left > c.right || t.bottom < y || t.top > y + c.height); });
+      if (onPrompt) {
+        this.#autoFolded = this.#shownKey;
+        this.#fold(true);
+      }
+    }
   }
 
   destroy(): void {

@@ -55,6 +55,9 @@ export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
 export const BUTTON_SELECTORS: { [text: string]: string } = {
   'Keep Roll': '.uk-prompt[data-uk-dialog="CommandRerollDialog"] .uk-prompt-foot button',
   'Confirm Movement Mode': '#actions [data-action-type="BEGIN_ADVANCE"]',
+  // T2: the per-model deployment's Confirm Deploy and formation toggles (board deploy draft, Z3)
+  Confirm: '#deploy-confirm',
+  Tight: 'button[data-ui="deploy-mode"][data-mode="TIGHT"]',
   'Boyz (10 models)': 'select[data-uk-assign="embark:U_BOYZ_T"]',
 };
 
@@ -111,6 +114,16 @@ type Snippet = (view: GameView, st: Dict, captured: Dict) => unknown;
  * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
  * step's on_enter resets them (Main.reset_camera_gestures). Listened for on document, capture phase.
  */
+/** T2 rotate_wagon: the facing the wagon's deploy ghost first showed (radians). */
+const WAGON_FACE: { start?: number } = {};
+const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+/** The wagon's facing in the deploy draft: its placed model, else its ghost (the board renders rotate(deg)); null when neither is shown. */
+function wagonDeployRotation(v: GameView): number | null {
+  const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.draft-model[data-index="0"], svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.ghost-model[data-index="0"]');
+  const m = /rotate\(\s*(-?[\d.]+)/.exec(g?.getAttribute('transform') ?? '');
+  return m ? (Number(m[1]) * Math.PI) / 180 : null;
+}
+
 const CAMERA_GESTURES = new Set<string>();
 let cameraListening = false;
 function listenCamera(): void {
@@ -148,8 +161,17 @@ export const SNIPPETS: { [key: string]: Snippet } = {
     const sel = first(v.root(), 'select[data-uk-assign="embark:U_BOYZ_T"]') as HTMLSelectElement | null;
     return sel !== null && sel.value !== '';
   },
-  // T2 deploy_wagon: status DEPLOYED (2)
-  [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (_v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2,
+  // T2 rotate_wagon: the wagon's ghost (or its placed model) turned more than 0.5 rad from where it started. Godot
+  // compares with BoardState.get_default_facing_for_player; the board does not export defaultFacing, so the facing
+  // the wagon's ghost first shows (the default until Q / E is pressed) stands in for it.
+  [scriptKey('t2_musterin', 'rotate_wagon', 'done')]: (v) => {
+    const rot = wagonDeployRotation(v);
+    if (rot === null) return false;
+    WAGON_FACE.start ??= rot;
+    return Math.abs(wrapPi(rot - WAGON_FACE.start)) > 0.5;
+  },
+  // T2 deploy_wagon: status DEPLOYED (2), or the wagon's model down in the per-model draft (get_placed_count)
+  [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2 || Number(first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-placed') ?? 0) >= 1,
   // T2 first_turn_roll: past the deployment / roll-off phases
   [scriptKey('t2_musterin', 'first_turn_roll', 'done')]: (_v, st) => ![1, 2, 13, 3].includes(Number(walkPath(st, 'meta.phase'))),
   // T3 disembark_start: disembark placement mode (or done)
@@ -191,16 +213,20 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   [scriptKey('t6_krumpin', 'enemy_swings', 'done:any.1')]: (_v, st) => ((unit(st, 'U_CUSTODIAN_GUARD_T').models ?? []) as Dict[]).filter((m) => m.alive !== false).length === 0,
   // T7 review_missions: the review dialog closed
   [scriptKey('t7_runnin_da_show', 'review_missions', 'done')]: (v) => first(v.root(), '.uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]') === null,
-  // T7 mission_choice: the guard dialog closed and no pending interaction left for P1
+  // T7 mission_choice: the guard dialog closed and no pending interaction left for P1. The web keeps the guards
+  // prompt in the state (mission_data.guards_prompt_pending, pendingGuardChoice) and may queue its dialog behind
+  // another prompt, so the dialog not being on screen yet is not enough.
   [scriptKey('t7_runnin_da_show', 'mission_choice', 'done')]: (v, st) => {
     const active = (walkPath(st, 'secondary_missions.player_state.1.active') ?? []) as Dict[];
-    return first(v.root(), '.uk-prompt[data-uk-dialog="GuardDialog"]') === null && !active.some((m) => m.pending_interaction);
+    const waiting = active.some((m) => m.pending_interaction || (m.mission_data as Dict | undefined)?.guards_prompt_pending === true);
+    return first(v.root(), '.uk-prompt[data-uk-dialog="GuardDialog"]') === null && !waiting;
   },
 };
 
 /** The Probe the runner reads. */
 export function makeProbe(view: GameView, _lessonId: string, device: () => Device, voice: () => Voice, log: (l: string) => void): Probe {
   listenCamera();
+  delete WAGON_FACE.start; // a new lesson run
   const warned = new Set<string>();
   return {
     state: () => view.state(),

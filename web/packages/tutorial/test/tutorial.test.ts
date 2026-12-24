@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   bbcodeToHtml, field, lessonScriptKeys, loadProgress, markCompleted, markStarted, noteNudgeShown, parseLesson, plainGlyphs,
-  promptBody, renderTokens, shouldShowNudge, sortLessons, touchify, TutorialRunner,
+  promptBody, renderTokens, shouldShowNudge, sortLessons, touchify, TutorialRunner, GESTURE_GRACE_MS,
   type Device, type Dict, type Lesson, type Probe, type Voice,
 } from '../src/index.ts';
 
@@ -151,6 +151,32 @@ test('done: action leaves latch on a matching successful action (type + filters)
   assert.equal(r.completed, true);
   const v = r.view();
   assert.equal(v?.kind, 'summary');
+});
+
+test('gesture grace: the rest of a web gesture passes the step it finished, for GESTURE_GRACE_MS, and only its allow-list', () => {
+  const p = new FakeProbe();
+  let t = 1000;
+  const l = ok({ id: 'x', title: 'x', boot: { fixture: 'f' }, steps: [
+    { id: 'move_in', prompt: {}, allow: ['APPLY_CHARGE_MOVE', 'COMPLETE_UNIT_CHARGE'], done: { action: { type: 'APPLY_CHARGE_MOVE' } } },
+    { id: 'end_phase', prompt: {}, allow: ['END_CHARGE'], done: { action: { type: 'END_CHARGE' } } },
+  ] });
+  const r = new TutorialRunner(l, p, { now: () => t });
+  const own = (): number => 1;
+  r.start();
+  assert.equal(r.allowed({ type: 'COMPLETE_UNIT_CHARGE', player: 1 }, 1, own), true);
+  r.observe({ type: 'APPLY_CHARGE_MOVE', player: 1 }, true); // Snap to Contact's first action finishes move_in
+  assert.equal(r.step?.id, 'end_phase');
+  t += 50;
+  assert.equal(r.allowed({ type: 'COMPLETE_UNIT_CHARGE', player: 1 }, 1, own), true, "the gesture's second action");
+  assert.equal(r.allowed({ type: 'SELECT_SHOOTER', player: 1 }, 1, own), false, 'not in either allow-list');
+  assert.equal(r.allowed({ type: 'END_CHARGE', player: 1 }, 1, own), true, 'the new step');
+  t += GESTURE_GRACE_MS;
+  assert.equal(r.allowed({ type: 'COMPLETE_UNIT_CHARGE', player: 1 }, 1, own), false, 'grace over');
+  r.observe({ type: 'END_CHARGE', player: 1 }, true);
+  assert.equal(r.completed, true);
+  assert.equal(r.allowed({ type: 'END_CHARGE', player: 1 }, 1, own), true, 'the last step\'s gesture, into the summary');
+  t += GESTURE_GRACE_MS + 1;
+  assert.equal(r.allowed({ type: 'END_CHARGE', player: 1 }, 1, own), false, 'the summary keeps the board frozen');
 });
 
 test('checklist: waits for every item, latches ticks, keeps them across a device rebuild', () => {

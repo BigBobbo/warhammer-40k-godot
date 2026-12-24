@@ -37,7 +37,17 @@ export interface RunnerOptions {
   onChange?: () => void;
   onComplete?: (lessonId: string) => void;
   log?: (line: string) => void;
+  /** The clock (ms) for the gesture grace; Date.now by default. */
+  now?: () => number;
 }
+
+/**
+ * Web only: one board gesture sends several actions in a row (a drop: BEGIN + STAGE_MODEL_MOVE + CONFIRM_UNIT_MOVE;
+ * Snap to Contact: APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE), where Godot's player sends each with its own click.
+ * When an early one finishes the step, the rest of the gesture still passes the step it was made under for this
+ * long (only the action types that step allowed).
+ */
+export const GESTURE_GRACE_MS = 750;
 
 const isDict = (v: unknown): v is Dict => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -90,6 +100,8 @@ export class TutorialRunner {
   #ticks = new Map<string, boolean>();
   #captured: Dict = {};
   #bypass = false;
+  /** The allow-list of the step just finished and when (GESTURE_GRACE_MS). */
+  #left: { allow: Step['allow']; at: number } | null = null;
 
   constructor(lesson: Lesson, probe: Probe, o: RunnerOptions = {}) {
     this.lesson = lesson;
@@ -137,6 +149,8 @@ export class TutorialRunner {
 
   /** _enter_step: device filter, reset, capture, on_enter, checklist (keeping ticks when re-entered for a device swap). */
   #enter(index: number, keepTicks = false): void {
+    const prev = this.step;
+    if (prev && index > this.index) this.#left = { allow: prev.allow ?? [], at: (this.o.now ?? Date.now)() };
     if (index >= this.lesson.steps.length) return this.#complete();
     this.index = index;
     const step = this.lesson.steps[index];
@@ -297,10 +311,11 @@ export class TutorialRunner {
     const type = String(action.type ?? '');
     if (IMPLICIT_SAFE_PREFIXES.some((p) => type.startsWith(p))) return true;
     const s = this.step;
-    if (!s || this.completed) return false;
-    const allow = s.allow ?? [];
-    if (allow === '*') return true;
-    return Array.isArray(allow) && allow.includes(type);
+    const lets = (allow: Step['allow']): boolean => allow === '*' || (Array.isArray(allow) && allow.includes(type));
+    if (s && !this.completed && lets(s.allow ?? [])) return true;
+    // the rest of a gesture the step just finished (web only, GESTURE_GRACE_MS)
+    const left = this.#left;
+    return left !== null && (this.o.now ?? Date.now)() - left.at <= GESTURE_GRACE_MS && lets(left.allow);
   }
 
   /** The blocked toast's text (on_action_blocked + _blocked_instruction). */
