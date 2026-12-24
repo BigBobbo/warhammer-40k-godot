@@ -238,6 +238,8 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       const answersWindows = choice.actions.some((a) => /^(USE|DECLINE)_WINDOW_STRATAGEM$/.test(String(a.type)));
       const seats = (ctx as { seats?: { isAi?: (p: number) => boolean } }).seats;
       const aiSeat = answersWindows && seats && typeof seats.isAi === 'function' ? seats.isAi : null;
+      // the option's own player: the one active when it starts (its actor)
+      const actor = Number((state.meta as { active_player?: unknown } | undefined)?.active_player ?? 0);
       if (aiSeat && seats) seats.isAi = () => false;
       try {
         for (const a of choice.actions) {
@@ -251,11 +253,12 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       } finally {
         if (aiSeat && seats) seats.isAi = aiSeat;
       }
-      // a window the option's last action opened and left unanswered (the player stopped there): the play-out passes
-      // it (DECLINE_WINDOW_STRATAGEM, the "no" a human gives by moving on) so the AI seats can play on
+      // a window of the option's own player that its last action opened and left unanswered (the player stopped
+      // there): the play-out passes it (DECLINE_WINDOW_STRATAGEM, the "no" a human gives by moving on). Another seat's
+      // window is that seat's AI to decide, so it is left alone (SIM review of c7e4b77ee).
       for (let i = 0; aiSeat && stop !== 'choice_failed' && i < 8; i++) {
         const pend = ((state.phase_state as { base?: { _window_pending?: { window_id?: unknown; player?: unknown } } } | undefined)?.base?._window_pending) ?? null;
-        if (!pend || !pend.window_id) break;
+        if (!pend || !pend.window_id || Number(pend.player ?? 0) !== actor) break;
         if (!step({ type: 'DECLINE_WINDOW_STRATAGEM', player: Number(pend.player ?? 0), window_id: String(pend.window_id) } as Action, true, null)) break;
       }
       seeds.setBase(seed);
