@@ -349,6 +349,7 @@ Y2 / Y5 and outside this defect.
 | 4 | Z4-6 | UI-only | Z4 | L | draw the grid from state.board.size (44 × 60) | §D |
 | 4 | Z4-7 | UI-only | Z4 | L | the LoS probe skips dead models | §D |
 | 4 | Z3-5 | UI-only | Z3 | L | label the Infiltrators line with the edition's distance (8" at 11e) | §D |
+| 4 | Z3-6 | rules-validation (copied) | Z3 | L | check unit coherency on an 11e reserves arrival | §D |
 | 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
 | 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
@@ -476,7 +477,7 @@ Y2 / Y5 and outside this defect.
 | 4 | AI3 note (disembark) | port note (no action) | AI3 | L | none (String abilities read as "") | §B |
 | 4 | AI3-4 | port note (no action) | AI3 | L | none (unreachable) | §B |
 | 4 | AI4-SUGGEST-SEED | port note (no action) | AI4 | L | none (seed injectable) | §B |
-| 4 | AI4-SUPREME | already fixed / not copied | AI4 | L | none (chooseWarlord picks the Supreme Commander) | §B |
+| 10 | AI4-SUPREME | AI decision (blocks the game) | AI4 (AI3) | L | chooseWarlord designates the Supreme Commander, behind the switch (**done**: AI3 4bdb7b5bf) | §B |
 | 4 | D-CAT-6 (#17) | port note (no action) | C1 | L | none (index keys used consistently) | §A |
 | 4 | HS-O | port note (no action) | C1 | L | tracked as C1-1 | §A |
 | 4 | PN-2.1 | port note (no action) | C1 | L | none | §A |
@@ -1154,10 +1155,11 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 
 #### AI4-SUPREME: `_choose_warlord` ignores Supreme Commander, so formations never confirm
 - **Rule**: codex SUPREME COMMANDER: "If this model is in your army, it must be your WARLORD" (orks/wahapedia/Datasheets_abilities.csv:35; custodes/wahapedia/Datasheets_abilities.csv:19).
-- **Class**: already fixed / not copied. `ai/src/phases/formations.ts chooseWarlord` (:71) designates the Supreme Commander.
-- **Fix (web)**: none. It is already a deliberate departure and is not behind the switch.
-- **Re-baseline**: none. Pinned by `ai/test/formations-supreme-commander.test.ts`.
-- **Owner**: AI4. **Risk**: L. **Wave**: 4.
+- **Class**: AI decision (blocks the game). Godot's `_choose_warlord` never designates the Supreme Commander, so an army with one whose warlord the AI scored elsewhere (or that came with another warlord) can never confirm Formations (R1-7: FORMATIONS-start games loop on CONFIRM_FORMATIONS).
+- **Fix (web)**: `ai/src/phases/formations.ts chooseWarlord`. It designated the Supreme Commander unconditionally; it is now behind the switch (`!godotDefect(c.engine,'AI4-SUPREME')`), so faithful contexts reproduce Godot and R1-7's loop.
+- **Re-baseline**: faithful matches Godot. Tests: `ai/test/formations-supreme-commander.test.ts` (fixed and faithful), `web/tools/test/supreme-commander-game.test.mjs` (Trajann vs Ghazghkull, both seat orders: fixed reaches round 2 with each Supreme Commander as Warlord, faithful never leaves Formations).
+- **Owner**: AI4 (built by AI3). **Risk**: L. **Wave**: 10 (with Y1's new-game stamp 8fb077616).
+- **Done (AI3 4bdb7b5bf, `claude/w40k-ai3-movement`)**, behind the switch; the id is in FIXED_DEFECT_IDS on that branch (the merge takes the sorted union). The marker is on that branch.
 
 #### AI4-RI-PLACE: a refused Rapid Ingress placement after USE (CP spent, unit stays in reserves)
 - **Rule**: 15.07 RAPID INGRESS "Your unit makes an ingress move (20.04)" (txt:2727-2728). 03.03: a unit must "be set up and end any kind of move in coherency" (txt:519-520).
@@ -1844,6 +1846,7 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: `ai/src/move/charge-move.ts cmUnitCoherent`. With `!godotDefect(c.engine,'AI2-C1')`, check the formation with the engine's `checkUnitCoherency` over the attached group (characters included), then repair or fall back. The marker is on `claude/w40k-ai2-charge-fight` (df5897557).
 - **Re-baseline**: faithful unchanged (bit-exact on all 209 recorded charge moves). Fixed mode changes AI charges, so it needs the fixed corpus and second baselines (wave 3).
 - **Owner**: AI2. **Risk**: M. **Wave**: 3
+- **Done (AI2 9f05aa1de, `claude/w40k-ai2-charge-fight`)**, behind the switch in `computeChargeMove`: the attached CHARACTERs are placed too (after the bodyguard; their start spots stay obstacles until they move), each endpoint keeps the 9" span to every placed model, and the formation is judged by the engine's `checkUnitCoherency`. Measured faithful cost (refused AI formations, then SKIP_CHARGE, as a share of declared charges): ironhands-vs-wolves 7/90 (7.8%), orks-vs-custodes 10/88 (11.4%), g20 8/383 (2.1%); 23 of 25 were coherency. Fixed: no coherency refusals left (2 terrain-blocked paths and 1 non-target engagement remain, separate issues); g20's 8 become AI-side skips. Faithful: the 209 recorded charge moves stay bit-exact. Test: `ai/test/charge-move-fixed-ai2-c1.test.ts`. Wave-3 follow-up (C1): a fixed-mode bench baseline (bench-game's roots carry no rules_profile, so it runs faithful).
 
 #### AI4-AIRCRAFT-MOVE — AIRCRAFT units are offered BEGIN_NORMAL_MOVE / BEGIN_ADVANCE, which always fail
 - **Rule**: Godot B7 / 23.02 (an AIRCRAFT can only make ingress moves). Godot's own `_validate_begin_normal_move` / `_validate_begin_advance` (MovementPhase.gd:628, :687) refuse it with "AIRCRAFT can only make ingress moves".
@@ -1897,6 +1900,14 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: `board/src/infiltrator-line.ts`. With `!godotDefectOn(state,'Z3-5')`, label the line with the edition's distance (8" at 11e). The marker is on `claude/w40k-z3b-space-wolves` (48e082259).
 - **Re-baseline**: `board/test/infiltrator-line.test.ts` and the board e2e (`scripts/e2e.ts:3948`) stay faithful. Add a fixed-mode label test.
 - **Owner**: Z3. **Risk**: L. **Wave**: 4 (trivial; can ride any wave).
+
+#### Z3-6 — an 11e reserves arrival is never checked for unit coherency
+- **Rule**: 03.03 UNIT COHERENCY; a unit set up on the battlefield (here, arriving from Reserves) must be set up in coherency.
+- **Class**: rules validation (copied). `MovementPhase._validate_place_reinforcement`'s 11e branch hands the set-up to `IngressMove.validate_setup` (IngressMove.gd:44-110: 6" edge band, 8" stand-off, Arae, opponent's zone), which has no coherency test; the 10e branch's `_check_models_coherency` (MovementPhase.gd:4419-4436, 2" + 9" envelope) is never reached. Only the UI's Confirm (`DeploymentController.confirm` -> `_is_unit_coherent`) stops an incoherent arrival, so an AI / network / scripted PLACE_REINFORCEMENT that breaks the 9" envelope (e.g. 6 Deffkoptas in one 13.8" column) is accepted.
+- **Copied**: `phases/movement/reserves.ts validatePlaceReinforcement` (same 11e branch); the board refuses it at Confirm like Godot's UI (`board/src/deploy-draft.ts draftCoherent`). Recorded by Z3 in `.llm/godot-defects-copied.md` (`claude/w40k-z3b-space-wolves` 8258b7fe6+), which carries the marker.
+- **Fix (web)**: with `!godotDefect(ctx,'Z3-6')`, run the coherency check (bodyguard + characters) over the arriving models in the 11e branch too.
+- **Re-baseline**: faithful unchanged. Fixed-mode test: an incoherent 11e arrival is refused, a coherent one accepted. The AI's own arrivals must stay coherent (check the reserves placer before turning it on).
+- **Owner**: Z3. **Risk**: L. **Wave**: 4
 
 #### Z3-4 — online games never offer the Custodes "start / end of any phase" windows
 - **Rule**: Custodes codex: Sword of the Throne, Neutronium Cascade Mine, SUPERHUMAN FOCUS, IMPENETRABLE BASTION, … trigger at the start or end of a phase, with no exception for online play (`.llm/codex_11e_wahapedia/custodes/`).

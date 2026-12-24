@@ -21,17 +21,17 @@
 
 /** Every copied defect the switch can gate (plan §5, minus port notes / already fixed / data-only rows). */
 export const GODOT_DEFECT_IDS = [
-  'AI1-1', 'AI1-2', 'AI1-3', 'AI1-4', 'AI1-7', 'AI1-8', 'AI2-1', 'AI2-C1', 'AI2-F1', 'AI2-F2', 'AI2-F3',
-  'AI3-1', 'AI3-2', 'AI3-3', 'AI3-RI1', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE',
-  'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4',
-  'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4', 'D-KW-1', 'D-STRAT-1', 'D-STRAT-2',
-  'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'PM3', 'R1',
-  'R1-5', 'R1-6', 'R2', 'R5', 'SIM-1', 'U2', 'U3', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'Y1-1', 'Y1-2',
-  'Y1-3', 'Y1-4', 'Y1-5', 'Y1-6', 'Y1-7', 'Y1-8', 'Y2-1', 'Y2-2', 'Y2-4', 'Y2-5', 'Y3-1', 'Y3-2', 'Y3-3',
-  'Y3-4', 'Y3-5', 'Y4-10', 'Y4-12', 'Y4-13', 'Y4-15', 'Y4-16', 'Y4-17', 'Y4-2', 'Y4-3', 'Y4-4', 'Y4-5', 'Y4-6',
-  'Y4-7', 'Y4-9', 'Y5-2', 'Y5-5', 'Y6-10', 'Y6-12', 'Y6-13', 'Y6-5', 'Y6-6', 'Y6-7', 'Y6-8', 'Y6-9', 'Z1-D3',
-  'Z1-E1', 'Z1-GEL-1', 'Z1-KR1', 'Z1-M1', 'Z1-P1', 'Z3-1', 'Z3-2', 'Z3-4', 'Z3-5', 'Z4-1', 'Z4-2', 'Z4-5',
-  'Z4-6', 'Z4-7', 'Z5-A1', 'Z5-A2', 'Z5-B2', 'Z5-C1', 'Z5-C2',
+  'AI1-1', 'AI1-2', 'AI1-3', 'AI1-4', 'AI1-7', 'AI1-8', 'AI2-1', 'AI2-C1', 'AI2-F1', 'AI2-F2', 'AI2-F3', 'AI3-1',
+  'AI3-2', 'AI3-3', 'AI3-RI1', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE', 'AI4-SUGGEST-ALTS',
+  'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4', 'D-CAT-5',
+  'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4', 'D-KW-1', 'D-STRAT-1', 'D-STRAT-2', 'D-STRAT-3',
+  'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'PM3', 'R1', 'R1-5', 'R1-6',
+  'R2', 'R5', 'SIM-1', 'U2', 'U3', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'Y1-1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5',
+  'Y1-6', 'Y1-7', 'Y1-8', 'Y2-1', 'Y2-2', 'Y2-4', 'Y2-5', 'Y3-1', 'Y3-2', 'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-12',
+  'Y4-13', 'Y4-15', 'Y4-16', 'Y4-17', 'Y4-2', 'Y4-3', 'Y4-4', 'Y4-5', 'Y4-6', 'Y4-7', 'Y4-9', 'Y5-2', 'Y5-5', 'Y6-10',
+  'Y6-12', 'Y6-13', 'Y6-5', 'Y6-6', 'Y6-7', 'Y6-8', 'Y6-9', 'Z1-D3', 'Z1-E1', 'Z1-GEL-1', 'Z1-KR1', 'Z1-M1', 'Z1-P1',
+  'Z3-1', 'Z3-2', 'Z3-4', 'Z3-5', 'Z3-6', 'Z4-1', 'Z4-2', 'Z4-5', 'Z4-6', 'Z4-7', 'Z5-A1', 'Z5-A2', 'Z5-B2', 'Z5-C1',
+  'Z5-C2',
 ] as const;
 
 export type GodotDefectId = (typeof GODOT_DEFECT_IDS)[number];
