@@ -94,7 +94,31 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
 3. W4–W6 editor (sandbox, banner, save, INTENTS).
 4. W9 simulator.
 
-## 7. Touch points and questions for the coordinator
+## 7. Decisions (coordinator, 2026-12-24) and documented deviations
+
+- Plan screens and components live in `web/apps/game/src/plans/`. Y1 reviews the shell hooks (menu,
+  setup per-seat picker), Z2 the badge layer (a `@w40k/board` layer API, not a fork), Y5 the dialogs;
+  ui-kit primitives are reused where they fit.
+- User plans: local store + import / export JSON, byte-compatible `wh40k_ai_plan` v1 (Godot keeps them
+  under user://: parity).
+- **Deviation (simulator):** games run headless in workers instead of on screen. Every result row has
+  **Watch game k**, which replays that seed on screen through AI4's AI-vs-AI watch mode, so the
+  Godot-style viewing stays available per game.
+- **Deviation (plan file numbers):** a re-saved plan writes model coordinates and
+  `depth_from_zone_edge_in` as floats (`11.0`) and everything else by value. That is the recorder's own
+  output (byte-identical for `orks_recon_stomps_hammer_anvil.json`), but hand-edited integer literals in a
+  shipped file (`[11, 7.0]` in the Grip) come back as `11.0`: the content is equal, not the bytes.
+
+## 8. Progress
+
+- **Step 1 (done):**
+  - `packages/ai/src/plans/record.ts` (PlanRecorder port) is checked against Godot by
+    `40k/tools/parity/export_plan_recorder_goldens.gd`: 8 saves × 2 seats × 4 variants = 64 cases, all
+    equal at Godot's printed precision. Tests: `plan-record-goldens.test.ts` (4).
+  - `packages/ai/src/plans/store.ts` (PlanManager files: list / save / rename / delete / slugify +
+    import, localStorage or memory backed, Godot plan text). Tests: `plan-store.test.ts` (8).
+
+## 9. Touch points and questions for the coordinator (answered in §7)
 
 - **The game app shell is Y1's** (app.ts, play.ts, settings). I would add screens and a mode there.
   Board badges are a `@w40k/board` layer (Z2). The save dialog and INTENTS panel are ui-kit-style
