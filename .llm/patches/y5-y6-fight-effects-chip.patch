@@ -1,0 +1,56 @@
+From 5dcebef3f46990c981886ae0d0182304da8ba0ce Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 07:40:45 +0000
+Subject: [PATCH] game fight e2e: the unit card shows the stratagem's active
+ effect (Z2 sweep row 11)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+After ARMED TO DA TEEF (plain / riled-up) the target is selected and the HUD's
+Unit tab must show '▸ Re-roll hit 1s' / '▸ Re-roll non-critical hits'
+(ui-kit unit-card effectTags). Needs ui-kit 844f997d5 + the non_crit tag (Y5).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/e2e/fight.ts | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/web/apps/game/e2e/fight.ts b/web/apps/game/e2e/fight.ts
+index 2fe88fc20..bed914b47 100644
+--- a/web/apps/game/e2e/fight.ts
++++ b/web/apps/game/e2e/fight.ts
+@@ -724,6 +724,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+   let lastSig = '';
+   let stuck = 0;
+   let effectDone = false;
++  let chipChecked = false;
+   let afterUseDice = -1;
+   const maxSteps = Number(process.env.MAX_STEPS ?? 300);
+   for (let step = 0; step < maxSteps; step++) {
+@@ -742,6 +743,21 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+     // ── after the use: play on until the dice that show the effect ──
+     if (p.used && !p.used.failed && !effectDone) {
+       const st = await roomState(page);
++      // the unit card's "▸" effects chip (ui-kit unit-card.ts effectTags; Z2 sweep row 11): a stratagem that set the
++      // target's effect_reroll_hits (ARMED TO DA TEEF: 'ones' / 'non_crit') shows on the HUD's Unit tab once it is selected
++      const tgt = String(spec.use?.target ?? '');
++      const rr = String(st.units?.[tgt]?.flags?.effect_reroll_hits ?? '');
++      if (!chipChecked && tgt !== '' && rr !== '') {
++        chipChecked = true;
++        await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.select(u), tgt);
++        const tab = page.locator('[data-uk-hud-tab="unit"]').first();
++        if (await tab.isVisible().catch(() => false)) await tab.click();
++        await page.waitForTimeout(200);
++        const chip = ((await page.locator('[data-uk-chip="effects"]').first().textContent().catch(() => '')) ?? '').trim();
++        const want = rr === 'ones' ? 'Re-roll hit 1s' : rr === 'non_crit' ? 'Re-roll non-critical hits' : rr === 'all' ? 'Re-roll all hits' : `Re-roll ${rr}`;
++        await shot('unit-card-effects');
++        row(`${spec.row}: the unit card shows the active effect`, chip.includes(want) ? 'PASS' : 'FAIL', `${tgt} effect_reroll_hits=${rr}: chip "${chip}"`, chip.includes(want) ? undefined : 'Y5 (ui-kit unit card)');
++      }
+       const dl = (st.phase_state?.fight?.dice_log ?? []) as Obj[];
+       const fresh = dl.slice(Math.max(0, afterUseDice));
+       const wanted = spec.dice === 'none' || spec.dice === undefined || (spec.dice === 'attack' && fresh.some((d) => /hit_roll_melee|wound_roll_melee/.test(String(d.context)))) || (spec.dice === 'save' && fresh.some((d) => /save|fnp|feel/.test(String(d.context))));
+-- 
+2.43.0
+
