@@ -935,3 +935,25 @@ test('Unit card: a transport shows what it carries (Main.show_unit_card transpor
   assert.equal(unitCardView({ ...model, state: e }, 'U_BATTLEWAGON_G').carrying, 'Carrying: (empty)');
   hud.destroy();
 });
+
+test('03.03 coherency removal (Y3 G1): hot-seat / vs AI = ONE CoherencyRemovalDialog with both players\' rows, the active player\'s (ScoringController.gd:797-811); networked = one per owner', async () => {
+  const { coherencyRemovalRequests } = await import('../src/prompt.ts');
+  const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  const s = loadGodotSave('cus11e_c5_reactive');
+  // Manual set-up (the scoring phase's own pending list shape: ScoringPhase._describe_coherency_offenders): one
+  // incoherent unit per player, P1 active.
+  const u = (p: number): string => Object.keys(s.units).find((id) => Number(s.units[id].owner) === p && ((s.units[id].models ?? []) as State[]).length > 1)!;
+  const m = (id: string): string => String(((s.units[id].models as State[])[0] as State).id);
+  s.meta.active_player = 1;
+  s.phase_state = { ...(s.phase_state ?? {}), scoring: { _awaiting_coherency_removal: true, _coherency_removal_pending: [1, 2].map((p) => ({ unit_id: u(p), player: p, offenders: [m(u(p))], offender_details: [] })) } } as never;
+  const hot = coherencyRemovalRequests(s, { networked: false });
+  assert.equal(hot.length, 1, 'one dialog on the shared screen');
+  assert.equal(hot[0].player, 1, 'the active player answers it');
+  assert.deepEqual([...new Set(hot[0].options.map((o) => String(o.group).replace(/^.* \(Player (\d)\)$/, '$1')))].sort(), ['1', '2'], 'rows of both players, "(Player N)"');
+  const net = coherencyRemovalRequests(s, { networked: true });
+  assert.deepEqual(net.map((r) => r.player), [1, 2], 'networked: each seat its own units');
+  assert.deepEqual(coherencyRemovalRequests(s).map((r) => r.player), [1, 2], 'default (no opts): per owner, as before');
+  // Only P2 has a unit pending (vs AI: the human's units at the end of the AI's turn): that owner answers.
+  (s.phase_state as State).scoring._coherency_removal_pending = (s.phase_state as State).scoring._coherency_removal_pending.filter((e: State) => e.player === 2);
+  assert.equal(coherencyRemovalRequests(s, { networked: false })[0].player, 2);
+});
