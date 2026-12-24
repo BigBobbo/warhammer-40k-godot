@@ -4007,6 +4007,87 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
     // deployment by pointer placement (engine-validated), reserves when nothing fits
     const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+    // parity #11 (rows 46/49/50): per-model deployment (DeploymentController formation_mode SINGLE: a click per model into
+    // temp_positions, Q / E rotate, Ctrl+Z undo, Confirm Deploy -> one DEPLOY_UNIT), with the coherency helpers: the dashed
+    // line to the nearest placed model (GhostVisual._draw_coherency_line :176-213), its distance (DeploymentController
+    // :1535-1608) and the 2" circles (CoherencyCircleVisual.gd:47-77)
+    {
+      const pm = await page.evaluate(() => {
+        const { ui, session } = (window as any).__board;
+        const st = session.state;
+        const ids: string[] = ui.available().actions.filter((a: any) => a.type === 'DEPLOY_UNIT').map((a: any) => String(a.unit_id));
+        const U = ids.filter((u) => st.units[u].models.length >= 3 && st.units[u].models.length <= 10 && (st.units[u].models[0].base_type ?? 'circular') === 'circular').sort((a, b) => st.units[a].models.length - st.units[b].models.length)[0];
+        if (!U) return null;
+        const ms = st.units[U].models;
+        const step = (Number(ms[0].base_mm) / 25.4) * 40 + 40;
+        const one = (i: number, p: { x: number; y: number }): boolean => session.validate({ type: 'DEPLOY_UNIT', unit_id: U, model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => 0) }).valid;
+        // nearest the middle of the zone first (a readable screenshot)
+        const poly = st.board.deployment_zones.find((z: any) => z.player === st.units[U].owner).poly;
+        const cx = (poly.reduce((t: number, q: any) => t + q.x, 0) / poly.length) * 40;
+        const cy = (poly.reduce((t: number, q: any) => t + q.y, 0) / poly.length) * 40;
+        const cands: Array<{ x: number; y: number }> = [];
+        for (let y = 80; y < 2360; y += 20) for (let x = 80; x < 1700; x += 20) cands.push({ x, y });
+        cands.sort((a, b) => Math.hypot(a.x + 2 * step - cx, a.y - cy) - Math.hypot(b.x + 2 * step - cx, b.y - cy));
+        for (const { x, y } of cands) {
+          const spots = ms.map((_m: any, i: number) => ({ x: x + (i % 5) * step, y: y + Math.floor(i / 5) * step }));
+          if (spots.every((p: any, i: number) => one(i, p))) return { U, spots, step, n: ms.length, name: String(st.units[U].meta?.name ?? U) };
+        }
+        return { U, spots: null, step, n: ms.length, name: '' };
+      });
+      check(!!pm?.spots, `per-model deployment: a unit and a row of legal spots 1" apart (${pm?.U} ×${pm?.n})`);
+      if (pm?.spots) {
+        const { U, spots, n } = pm;
+        const draft = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { on: !!g, mode: g?.getAttribute('data-mode'), placed: Number(g?.getAttribute('data-placed') ?? -1), valid: g?.getAttribute('data-valid'), ghost: g?.querySelector('g.draft-ghosts g.ghost-model')?.getAttribute('transform') ?? '', line: g?.querySelector('line.coherency-line')?.getAttribute('data-in-range') ?? null, lineStroke: g?.querySelector('line.coherency-line')?.getAttribute('stroke') ?? '', label: g?.querySelector('g.coherency-distance text:last-child')?.textContent ?? null, labelIn: g?.querySelector('g.coherency-distance')?.getAttribute('data-in-range') ?? null, circles: [...(g?.querySelectorAll('g.coherency-circle') ?? [])].map((c) => c.getAttribute('data-in-range')), models: document.querySelector('#deploy-models')?.textContent ?? '' }; });
+        const hover = async (x: number, y: number, want: (d: Awaited<ReturnType<typeof draft>>) => boolean): Promise<Awaited<ReturnType<typeof draft>>> => {
+          const q = await toScreen(x, y);
+          await page.mouse.move(q.x, q.y, { steps: 3 });
+          let d = await draft();
+          for (let k = 0; k < 40 && !want(d); k++) { await new Promise((r) => setTimeout(r, 50)); d = await draft(); }
+          return d;
+        };
+        const click = async (x: number, y: number): Promise<void> => {
+          await hover(x, y, (d) => d.valid === 'true');
+          await page.mouse.down();
+          await page.mouse.up();
+        };
+        await page.locator(`#offboard-units button[data-unit="${U}"]`).click();
+        await page.locator('#place').click();
+        const modes = await page.locator('#deploy-formation button[data-ui="deploy-mode"]').allTextContents();
+        check(modes.join('|') === 'Unit|Single|Spread (2")|Tight' && (await page.locator('#deploy-formation button[aria-pressed="true"]').textContent()) === 'Unit', `"Deploy Formation:" Unit | Single | Spread (2") | Tight (Main._setup_formation_ui), the whole-unit block on (${modes.join('|')})`);
+        await page.locator('#deploy-formation button[data-mode="SINGLE"]').click();
+        let d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
+        check(d.on && d.mode === 'SINGLE' && d.placed === 0 && d.valid === 'true' && /Models: 0\/\d+/.test(d.models), `Single: one green ghost model at the pointer, "Models: 0/${n}" (${d.models.trim().slice(0, 60)})`);
+        const deg = (t: string): number => Number(/rotate\(([-\d.]+)\)/.exec(t)?.[1] ?? NaN);
+        const r0 = deg(d.ghost);
+        await page.keyboard.press('e');
+        d = await hover(spots[0].x + 1, spots[0].y, (x) => deg(x.ghost) !== r0);
+        check(Math.abs(deg(d.ghost) - r0 - 15) < 0.01, `E turns the ghost 15° (${r0} -> ${deg(d.ghost)}; the default faces the enemy zone)`);
+        await page.keyboard.press('q');
+        await click(spots[0].x, spots[0].y);
+        d = await draft();
+        check(d.placed === 1 && (await page.locator('#deploy-undo').count()) === 1 && (await page.locator('#deploy-reset').count()) === 1 && (await page.locator('#deploy-confirm').count()) === 0 && new RegExp(`Models: 1/${n}`).test(d.models), `a click places model 1 into the draft: Models: 1/${n}, Undo + Reset, no Confirm yet (nothing dispatched)`);
+        d = await hover(spots[1].x, spots[1].y, (x) => x.line !== null);
+        check(d.line === 'true' && d.lineStroke === 'rgb(51,230,51)' && d.label === '1.0"' && d.labelIn === 'true' && d.circles.join() === 'true', `ghost 1" from the placed model: green dashed line, "1.0\"" (green), its 2" circle green (${JSON.stringify({ l: d.line, t: d.label, c: d.circles })})`);
+        await page.screenshot({ path: join(out, `board-parity-11-deploy-coherency${SFX}.png`), fullPage: true });
+        d = await hover(spots[0].x + 4 * pm.step, spots[0].y + 2 * pm.step, (x) => x.line === 'false');
+        check(d.line === 'false' && d.lineStroke === 'rgb(230,51,51)' && d.labelIn === 'false' && Number(String(d.label).replace('"', '')) > 2 && d.circles.join() === 'false', `ghost far away: red line, red "${d.label}", the circle red`);
+        await page.screenshot({ path: join(out, `board-parity-11-deploy-coherency-far${SFX}.png`), fullPage: true });
+        for (let i = 1; i < n; i++) await click(spots[i].x, spots[i].y);
+        d = await draft();
+        check(d.placed === n && (await page.locator('#deploy-confirm').count()) === 1 && d.circles.every((c) => c === 'true'), `every model down: Confirm Deploy offered; the circles show the unit's coherency (all green) (${d.placed}/${n})`);
+        await page.keyboard.press('Control+z');
+        d = await draft();
+        check(d.placed === n - 1 && (await page.locator('#deploy-confirm').count()) === 0, `Ctrl+Z takes the last model back (undo_last_model): ${d.placed}/${n}, Confirm gone`);
+        await click(spots[n - 1].x, spots[n - 1].y);
+        await page.screenshot({ path: join(out, `board-parity-11-deploy-confirm${SFX}.png`), fullPage: true });
+        const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+        await page.locator('#deploy-confirm').click();
+        const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__board.session; const acts = s.history.slice(h).map((x: any) => x.action); return { acts: acts.map((a: any) => a.type), a: acts[0], status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [U, h0] as [string, number]);
+        const want = spots.map((p: any) => [Math.round(p.x), Math.round(p.y)]);
+        check(res.acts.join() === 'DEPLOY_UNIT' && res.a.unit_id === U && res.a.model_positions.length === n && res.status === 2 && JSON.stringify(res.pos) === JSON.stringify(want), `Confirm Deploy: ONE DEPLOY_UNIT with every model where it was clicked (${JSON.stringify(res.pos).slice(0, 80)})`);
+        check((await page.locator('#board svg g.deploy-draft').count()) === 0, 'the draft overlay is gone after Confirm');
+      }
+    }
     let deployed = 0, reserved = 0, shotIllegal = false;
     for (let i = 0; i < 80 && (await where()).includes('DEPLOYMENT'); i++) {
       const next = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions; const d = a.find((x: any) => x.type === 'DEPLOY_UNIT'); return d ? String(d.unit_id) : ''; });
