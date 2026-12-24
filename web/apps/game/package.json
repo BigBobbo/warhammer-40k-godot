@@ -21,6 +21,7 @@
     "test:e2e:z3-cmc": "node e2e/z3-cmc.ts",
     "test:e2e:z3-cmc-online": "node e2e/z3-cmc-online.ts",
     "test:e2e:z3-board-parity": "node e2e/z3-board-parity.ts",
+    "test:e2e:z3-deploy-per-model": "node e2e/z3-deploy-per-model.ts",
     "test:e2e:z3-vs-ai-live": "node e2e/z3-vs-ai-live.ts",
     "test:e2e:z3-full-online": "node ../../tools/e2e/ensure-built.mjs && node e2e/z3-full-online.ts"
   },

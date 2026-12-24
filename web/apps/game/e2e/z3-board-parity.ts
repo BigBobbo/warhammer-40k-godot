@@ -29,7 +29,7 @@ try {
   for (const [dev, opts] of runs) {
     const page = await (await browser.newContext(opts)).newPage();
     const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('pageerror', (e: unknown) => errors.push(String(e)));
     await page.goto(`${srv.base}/?scenario=z3_disembark_range`);
     await page.waitForSelector('#board-host svg g.unit g.model', { timeout: 90000 });
     const tab = page.locator('[data-uk-hud-tab="controls"]:visible');

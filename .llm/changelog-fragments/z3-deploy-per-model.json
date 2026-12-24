@@ -1,0 +1,10 @@
+{
+  "summary": "Deployment: place a unit model by model (Single / Spread / Tight) with coherency helpers, then Confirm Deploy",
+  "changes": [
+    "While placing a unit, \"Deploy Formation:\" offers Single, Spread (2\") and Tight as in the desktop game, next to the one-click whole-unit placement",
+    "Single places one model per click; Spread and Tight place up to 5 models per click; nothing is deployed until Confirm Deploy",
+    "Q / E rotate the next model (or the formation) 15°; Ctrl+Z or Undo takes back the last model; Reset clears the unit",
+    "While placing: a faint 2\" circle round every placed model (green / red), a dashed line from the next model to the nearest placed one, and the distance in inches",
+    "A unit out of coherency (2\" to a mate and 9\" to every model) shows a warning and cannot be confirmed"
+  ]
+}
