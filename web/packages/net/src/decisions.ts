@@ -17,6 +17,7 @@
 
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { getActiveMissions } from '@w40k/engine/missions/secondary';
+import { Phase } from '@w40k/engine/state';
 import type { Dict } from './protocol.ts';
 
 export interface Decision {
@@ -213,11 +214,38 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     responses: (data) => (INTERACTION_ACTION[String(data.interaction_type ?? '')] === undefined ? [] : [INTERACTION_ACTION[String(data.interaction_type)]]),
     decider: (p, data) => (String(data.interaction_type ?? '') === 'drawer_selects_unit' ? drawerOf(p, data) : other(drawerOf(p, data))),
     acting: drawerOf,
-    open: (state, d) => getActiveMissions(state, d.actingPlayer).some((m) => String((m as Dict).id ?? '') === String(d.data.mission_id ?? '') && (m as Dict).pending_interaction === true),
+    // Open while the card is pending AND it is the drawer's Command phase: Godot answers it only there (the
+    // CommandController dialogs; RESOLVE_* is a CommandPhase action). A card left pending at END_COMMAND (Beacon:
+    // _auto_resolve_pending_interaction has no branch for it, a turn-timer END_COMMAND) closes with the phase and
+    // reopens at the drawer's next Command phase (carriedInteractionEvents: CommandController._check_pending_interactions).
+    open: (state, d) =>
+      inDrawersCommand(state, d.actingPlayer) &&
+      getActiveMissions(state, d.actingPlayer).some((m) => String((m as Dict).id ?? '') === String(d.data.mission_id ?? '') && (m as Dict).pending_interaction === true),
     key: (data) => String(data.mission_id ?? ''),
-    timeout: () => null, // END_COMMAND auto-resolves it (CommandPhase._auto_resolve_pending_interaction)
+    timeout: () => null, // END_COMMAND auto-resolves Marked for Death / A Tempting Target (CommandPhase._auto_resolve_pending_interaction); a Beacon stays pending
   },
 };
+
+/** The Command phase of `player` (the active player): where a when-drawn card is answered. */
+function inDrawersCommand(state: Dict, player: number): boolean {
+  const meta = (state.meta ?? {}) as Dict;
+  return Number(meta.phase) === Phase.COMMAND && Math.trunc(Number(meta.active_player ?? 0)) === player;
+}
+
+/**
+ * The when-drawn cards still pending for the active player in their Command phase, as the `decision_required`
+ * events their draw raised (deck.ts): a card left pending at an earlier END_COMMAND (Beacon) is asked again —
+ * Godot CommandController._check_pending_interactions re-shows its dialog on Command phase entry. The room opens
+ * the ones it has not open already (same key).
+ */
+export function carriedInteractionEvents(state: Dict): Dict[] {
+  const meta = (state.meta ?? {}) as Dict;
+  const player = Math.trunc(Number(meta.active_player ?? 0));
+  if (!inDrawersCommand(state, player)) return [];
+  return (getActiveMissions(state, player) as Dict[])
+    .filter((m) => m.pending_interaction === true)
+    .map((m) => ({ type: 'decision_required', kind: 'secondary_interaction', player, data: { mission_id: String(m.id ?? ''), interaction_type: m.interaction_type, details: m.interaction_details ?? {} } }));
+}
 
 const GENERIC: KindSpec = { responses: () => [] };
 

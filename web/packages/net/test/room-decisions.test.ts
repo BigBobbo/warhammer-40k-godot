@@ -723,3 +723,101 @@ test('cf_g01 (live engine), both seats human: P1\'s END_SCORING raises 03.03 rem
   assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
   for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
 });
+
+test("Beacon left unpicked at END_COMMAND: the decision closes with the Command phase (no stale RESOLVE_BEACON_UNIT in Movement) and reopens at the drawer's next Command phase (Godot CommandController._check_pending_interactions)", () => {
+  // Godot: CommandPhase._auto_resolve_pending_interaction has no Beacon branch ("Unknown pending interaction type"), so the
+  // card stays pending_interaction after END_COMMAND; the BeaconUnitDialog is only shown by CommandController (on Command
+  // entry for the active player), and MovementPhase has no RESOLVE_BEACON_UNIT. The room must not hold the turn on it.
+  const drawn = (state: State): Dict => state.secondary_missions?.player_state?.['2']?.active?.[0] ?? {};
+  const command: PhaseHandler = {
+    phase: Phase.COMMAND,
+    actionTypes: new Set(['DRAW_BEACON', 'RESOLVE_BEACON_UNIT', 'END_COMMAND']),
+    validate: (_c, state, a: Action) => (a.type === 'RESOLVE_BEACON_UNIT' && drawn(state).pending_interaction !== true ? { valid: false, errors: ['No pending Beacon designation for player 2'] } : { valid: true }),
+    process: (_ctx, _state, a: Action, tx) => {
+      if (a.type === 'DRAW_BEACON') {
+        tx.emit({ type: 'decision_required', kind: 'secondary_interaction', player: 2, data: { mission_id: 'beacon', interaction_type: 'drawer_selects_unit', details: {} } });
+        return { success: true, changes: [{ op: 'set', path: 'secondary_missions', value: { player_state: { '2': { active: [{ id: 'beacon', pending_interaction: true, interaction_type: 'drawer_selects_unit', interaction_details: {} }] } } } }] };
+      }
+      if (a.type === 'END_COMMAND') return { success: true, changes: [{ op: 'set', path: 'meta.phase', value: Phase.MOVEMENT }] }; // the card stays pending
+      return { success: true, changes: [{ op: 'set', path: 'secondary_missions.player_state.2.active.0.pending_interaction', value: false }, { op: 'set', path: 'meta.beacon', value: a.unit_id }] };
+    },
+  };
+  const movement: PhaseHandler = {
+    phase: Phase.MOVEMENT,
+    actionTypes: new Set(['END_MOVEMENT']),
+    validate: () => ({ valid: true }),
+    process: (_ctx, state, _a: Action) => ({ success: true, changes: [{ op: 'set', path: 'meta.phase', value: Phase.COMMAND }, { op: 'set', path: 'meta.active_player', value: 3 - Number(state.meta.active_player) }] }),
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([command, movement]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: true } });
+  const state: State = { meta: { phase: Phase.COMMAND, active_player: 2, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  const room = Room.create({ room: 'beacon-stale', ctx, state, tokens: { '1': 'a', '2': 'b' }, spectators: {} });
+  const { b } = join(room);
+  assert.equal(room.submit(2, { type: 'DRAW_BEACON', player: 2 }).ok, true);
+  const [d] = room.openDecisions();
+  assert.equal(`${d.kind}/P${d.player}`, 'secondary_interaction/P2');
+  assert.match(String((room.submit(2, { type: 'END_COMMAND', player: 2 }) as Dict).reason), /answer your secondary_interaction decision first/, 'the drawer itself must pick first');
+  // the turn timer's END_COMMAND (TurnTimer auto_end: Room.submitSystem, no seat checks) ends the phase with the card unpicked
+  { const r = room.submitSystem({ type: 'END_COMMAND', player: 2, auto_timeout: true }); assert.equal(r.ok, true, JSON.stringify(r)); }
+  assert.equal(drawn(room.state).pending_interaction, true, 'the card is still pending after END_COMMAND (no Beacon auto-resolve)');
+  assert.deepEqual(room.openDecisions(), [], 'the Beacon decision closed with the Command phase');
+  assert.equal(b.client.decisions.size, 0, 'decision_closed reached the drawer');
+  b.client.decide(d.id, { type: 'RESOLVE_BEACON_UNIT', unit_id: 'U_A' });
+  assert.match(b.client.rejections.at(-1)!.reason, new RegExp(`no open decision ${d.id.replace('.', '\\.')}`), 'a stale answer is refused by the room, not sent to the Movement phase');
+  // P2's turn ends, P1's turn (Command: P1 active) — not the drawer's Command: still closed
+  assert.equal(room.submit(2, { type: 'END_MOVEMENT', player: 2 }).ok, true);
+  assert.equal(room.state.meta.phase, Phase.COMMAND);
+  assert.equal(room.submit(1, { type: 'END_COMMAND', player: 1 }).ok, true);
+  assert.deepEqual(room.openDecisions(), [], "not reopened in the opponent's Command phase");
+  // P1's Movement ends -> P2's Command phase: the card reopens for P2 (the dialog again)
+  assert.equal(room.submit(1, { type: 'END_MOVEMENT', player: 1 }).ok, true);
+  assert.equal(room.state.meta.active_player, 2);
+  const re = room.openDecisions();
+  assert.deepEqual(re.map((x) => `${x.kind}/P${x.player}/${String(x.data.mission_id)}`), ['secondary_interaction/P2/beacon'], "reopened at the drawer's next Command phase");
+  b.client.decide(re[0].id, { type: 'RESOLVE_BEACON_UNIT', unit_id: 'U_A' });
+  assert.equal(room.state.meta.beacon, 'U_A');
+  assert.deepEqual(room.openDecisions(), []);
+});
+
+test('cf_g01 (live engine): a Beacon drawn by a human seat and left pending at a turn-timer END_COMMAND stays pending in Movement (Godot: no Beacon auto-resolve); the room closes its decision with the Command phase and forwards no RESOLVE_BEACON_UNIT there', () => {
+  // SETUP STUB: the recorded game is AI vs AI and draws no Beacon. In P1's first Command phase the test makes both seats
+  // human, puts 'beacon' on top of P1's deck (and 1 CP in hand) and P1 replaces a drawn card (REPLACE_SECONDARY_MISSION):
+  // the real CommandPhase draw deals the Beacon (deck.ts: pending_interaction + decision_required) and the room opens
+  // P1's decision from that event.
+  const ctx = freshContext(opening.source);
+  const room = Room.create({ room: 'cf_g01_beacon', ctx, state: cloneValue(opening.source.initialState), tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', localEffect });
+  assert.ok(room.start().ok);
+  for (const e of opening.script) {
+    if (Number(room.state.meta.phase) === Phase.COMMAND) break;
+    const seq = room.currentSeq;
+    const r = room.submit(Math.trunc(Number(e.action.player ?? room.state.meta.active_player)), e.action);
+    assert.equal(room.currentSeq, seq + 1, `${String(e.action.type)}: ${JSON.stringify(r)}`);
+  }
+  assert.equal(Number(room.state.meta.phase), Phase.COMMAND);
+  assert.equal(Number(room.state.meta.active_player), 1);
+  ctx.seats = { isAi: () => false, networked: true };
+  room.state.meta.game_config = { ...room.state.meta.game_config, player1_type: 'HUMAN', player2_type: 'HUMAN' };
+  const st1 = room.state.secondary_missions.player_state['1'];
+  st1.deck = ['beacon'];
+  room.state.players['1'].cp = Math.max(2, Number(room.state.players['1'].cp ?? 0));
+  const a = new InProcessLink(room, { player: 1, token: 'a', localEffect });
+  assert.ok(a.connect());
+  a.client.submit({ type: 'REPLACE_SECONDARY_MISSION', mission_index: 0 });
+  assert.equal(a.client.rejections.length, 0, JSON.stringify(a.client.rejections));
+  const card = (): Dict | undefined => ((room.state.secondary_missions.player_state['1'].active ?? []) as Dict[]).find((m) => m.id === 'beacon');
+  assert.equal(card()?.pending_interaction, true, 'the Command phase draw dealt the Beacon to P1, pending its designation');
+  const open = room.openDecisions().filter((d) => d.kind === 'secondary_interaction');
+  assert.deepEqual(open.map((d) => `P${d.player}/${String(d.data.mission_id)}`), ['P1/beacon'], "P1's Beacon decision");
+  // the turn timer ends the Command phase with the card unpicked (Room.submitSystem, as TurnTimer auto_end)
+  const r = room.submitSystem({ type: 'END_COMMAND', player: 1, auto_timeout: true });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(Number(room.state.meta.phase), Phase.MOVEMENT);
+  assert.equal(card()?.pending_interaction, true, 'Godot: the Beacon is not auto-resolved at END_COMMAND (unknown interaction type)');
+  assert.deepEqual(room.openDecisions().filter((d) => d.kind === 'secondary_interaction'), [], 'no Beacon decision in Movement');
+  assert.equal(a.client.decisions.size, 0, 'the drawer was told it closed');
+  // the stale answer is refused by the room (no open decision), never forwarded to the Movement phase
+  const unit = Object.keys(room.state.units).find((id) => Number(room.state.units[id].owner) === 1)!;
+  const seq = room.currentSeq;
+  a.client.decide(open[0].id, { type: 'RESOLVE_BEACON_UNIT', unit_id: unit });
+  assert.equal(room.currentSeq, seq, 'refused');
+  assert.match(String(a.client.rejections.at(-1)?.reason ?? ''), /no open decision/);
+});
