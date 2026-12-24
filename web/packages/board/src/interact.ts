@@ -677,6 +677,9 @@ export class BoardUI {
    * left edge): ▾ (collapse), + / − (zoom), Fit, Board, Tape, ⟲ / ⟳, All, Multi, Undo, Info, R-tap, ?, Esc. Here a row
    * at the top of the board's panel (over the board it covered tokens near the edge: the Warboss in a board e2e):
    * +, −, Fit, Tape (T), LoS (a tap toggles the held-L overview), Info (I), Esc.
+   * WEB DEVIATION (Z4, AI1 audit row 13): Godot's phone toolbar has no button for the other keyboard-only board tools,
+   * so a phone could not reach them; they follow as toggles: Threat (Tab held: ThreatOverlay), Clear (Y), Vision
+   * (Shift+L), Probe (X held: a tap on the board moves it), Rings (A), Grid (G), Hint (K, with the AI data).
    */
   #touchToolsHtml(): string {
     if (!this.#touchToolbarOn()) return '';
@@ -688,6 +691,13 @@ export class BoardUI {
       ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
       ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
       ['esc', 'Esc', 'Back / close dialog', false, false],
+      ['threat', 'Threat', "Threat view: every enemy unit's shooting (yellow) and 12\" charge (red) reach (Tab held)", this.threatHeld, false],
+      ['clear', 'Clear', 'Clear the measurements (Y)', false, this.tape.measurements.length === 0],
+      ['vision', 'Vision', 'Vision map: what a unit can see (Shift+L)', this.visionPanel, false],
+      ['probe', 'Probe', 'Line-of-sight probe: tap the board to see which models see that point (X held)', this.probeHeld, false],
+      ['rings', 'Rings', 'Aura rings (A)', this.auraOn, false],
+      ['grid', 'Grid', '1" grid (G)', this.gridOn, false],
+      ...(this.opts.aiData ? [['hint', 'Hint', 'AI suggestion (K)', false, false] as (typeof tools)[number]] : []),
     ];
     const btn = ([id, text, tip, on, off]: (typeof tools)[number]): string =>
       `<button type="button" data-ui="touch-${id}" data-touch="${id}" title="${esc(tip)}"${on ? ' aria-pressed="true" class="on"' : ''}${off ? ' disabled' : ''} style="min-width:44px;min-height:40px;font-weight:600">${esc(text)}</button>`;
@@ -704,8 +714,29 @@ export class BoardUI {
     else if (id === 'los') this.setLosOverview(!this.losHeld);
     else if (id === 'info') this.datasheetUnit = this.datasheetUnit !== '' ? '' : this.selected && this.state.units?.[this.selected] ? this.selected : '';
     else if (id === 'esc') this.opts.board.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    else if (id === 'threat') this.setThreat(!this.threatHeld);
+    else if (id === 'clear') this.tape.clearAll();
+    else if (id === 'vision') this.toggleVisionPanel();
+    else if (id === 'probe') {
+      // X held -> a toggle: the probe starts at the middle of the board in view, a tap on the board moves it there
+      const on = !this.probeHeld;
+      this.#probeByTap = on;
+      const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
+      const r = svg?.getBoundingClientRect();
+      const m = svg?.getScreenCTM();
+      const mid = on && r && m ? new DOMPoint(r.left + r.width / 2, r.top + r.height / 2).matrixTransform(m.inverse()) : null;
+      this.setProbe(on, mid ? { x: mid.x, y: mid.y } : null);
+    } else if (id === 'rings') this.setAuraRings(!this.auraOn);
+    else if (id === 'grid') this.setGrid(!this.gridOn);
+    else if (id === 'hint') {
+      if (this.opts.aiData) void this.suggest();
+      return;
+    }
     this.render();
   }
+
+  /** The LoS probe was turned on from the touch row: a tap on the board moves it (a phone has no cursor / X key). */
+  #probeByTap = false;
 
   /** Main.fit_view_board ("Fit"): the whole board, the automatic reveal back in charge. */
   fitBoard(): void {
@@ -2633,6 +2664,13 @@ export class BoardUI {
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    // the probe turned on from the touch row: a tap puts it there (LineOfSightManager follows the cursor; a phone has none)
+    if (this.probeHeld && this.#probeByTap && e.isPrimary) {
+      this.#probeAt(p);
+      this.#down = null;
+      e.preventDefault();
+      return;
+    }
     // the armed measuring tape owns board clicks (Main: MeasuringTapeManager.handle_measure_click); right-click cancels
     if (this.tape.measureModeActive) {
       if (e.button === 2) this.tape.cancelOrExit();
