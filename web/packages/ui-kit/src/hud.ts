@@ -110,20 +110,25 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   // declined at once, once per window (a re-render before the answer lands does not send it twice).
   let skipOw = opts.skipOverwatch === true;
   const autoDeclined = new Set<string>();
+  /** Skip Overwatch on one request: the request to show (null: none), declining a FIRE OVERWATCH-only window once. */
+  const skipOw1 = (r0: DecisionRequest, viewer: number): DecisionRequest | null => {
+    // only the deciding player's screen answers (another seat's window shows as "Waiting for Player N"; a hot-seat
+    // decline sent from the mover's screen before the handoff was refused and never retried)
+    if (!skipOw || r0.player !== viewer) return r0;
+    const { req: r, decline } = skipOverwatch(r0);
+    if (decline === null) return r;
+    if (!autoDeclined.has(r0.key)) {
+      autoDeclined.add(r0.key);
+      console.info(`[ui-kit hud] Skip Overwatch is ON — FIRE OVERWATCH dropped from ${r0.key}; nothing else offered: declined for Player ${r0.player}`);
+      queueMicrotask(() => events.onAction?.(decline));
+    }
+    return null;
+  };
   const pickPrompt = (m: UiModel): DecisionRequest | null => {
     if (isGameOver(m)) return null;
     for (const r0 of pendingRequests(m.ctx, m.state, m.available)) {
       if (dismissed.has(r0.key) || skip.has(r0.dialog) || !shownTo(r0, m.viewer)) continue;
-      if (!skipOw) return r0;
-      const { req: r, decline } = skipOverwatch(r0);
-      if (decline !== null) {
-        if (!autoDeclined.has(r0.key)) {
-          autoDeclined.add(r0.key);
-          console.info(`[ui-kit hud] Skip Overwatch is ON — FIRE OVERWATCH dropped from ${r0.key}; nothing else offered: declined for Player ${r0.player}`);
-          queueMicrotask(() => events.onAction?.(decline));
-        }
-        continue;
-      }
+      const r = skipOw1(r0, m.viewer);
       if (r !== null) return r;
     }
     return null;
@@ -261,7 +266,9 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       const was = panels.prompt.examineKey();
       remounting = true;
       panels.prompt.destroy();
-      const pick = req ?? pickPrompt(current);
+      // a host-raised window (the app's decision event -> requestFromEvent) goes through Skip Overwatch too, for its seat
+      const own = req != null ? skipOw1(req, current.viewer) : req;
+      const pick = req != null && own === null ? pickPrompt(current) : (own ?? pickPrompt(current));
       panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was });
       remounting = false;
       // A new request ends the look (Godot: stop_examining on every resolution path).

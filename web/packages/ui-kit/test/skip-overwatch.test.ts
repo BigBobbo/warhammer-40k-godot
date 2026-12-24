@@ -90,3 +90,40 @@ test('HUD "Skip Overwatch": off shows the FIRE OVERWATCH window; on (the toggle 
     hud.destroy();
   }
 });
+
+test('HUD "Skip Overwatch" also covers a host-raised window (the app\'s decision event -> hud.prompt(req)): declined once, nothing shown', async () => {
+  const { host } = doc();
+  const sent: Action[] = [];
+  const hud = mountHud(host, { ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) }, { skipOverwatch: true });
+  await tick();
+  sent.length = 0;
+  const req = windowRequest(sc.state)!;
+  // a fresh HUD state: forget the start-up decline so the host-raised path is the one tested
+  const hud2 = mountHud(doc().host, { ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) }, { skipOverwatch: true, skipDialogs: ['StratagemDialog'] });
+  await tick();
+  assert.equal(sent.length, 0, 'the state path skips StratagemDialog here (skipDialogs)');
+  hud2.prompt(req);
+  await tick();
+  assert.equal(hud2.panels.prompt.request(), null, 'not shown');
+  assert.deepEqual(sent.map((a) => a.type), ['DECLINE_WINDOW_STRATAGEM']);
+  hud2.prompt(req);
+  hud2.update({ ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null });
+  await tick();
+  assert.equal(sent.length, 1, 'once');
+  hud.destroy();
+  hud2.destroy();
+});
+
+test('HUD "Skip Overwatch": another seat\'s FIRE OVERWATCH window is not declined from this screen (hot-seat: the mover\'s screen before the handoff)', async () => {
+  const { host } = doc();
+  const sent: Action[] = [];
+  const other = sc.viewer === 1 ? 2 : 1;
+  const hud = mountHud(host, { ctx, state: sc.state, viewer: other, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) }, { skipOverwatch: true });
+  await tick();
+  assert.equal(sent.length, 0, 'nothing sent from the other seat');
+  // the deciding seat's screen (after the handoff) declines it
+  hud.update({ ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null });
+  await tick();
+  assert.deepEqual(sent.map((a) => a.type), ['DECLINE_WINDOW_STRATAGEM']);
+  hud.destroy();
+});
