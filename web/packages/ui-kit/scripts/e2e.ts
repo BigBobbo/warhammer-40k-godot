@@ -415,6 +415,22 @@ try {
     for (let i = 0; i < 3 && (await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Continue' }).first().click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockSequenceDialog"]').count()) === 1, `${vp.name} Roll them now: the Battle-shock tests are the prompt`);
     await shot('battle-shock-roll-them-now');
+    // ...the player rolls the test; Godot's roll call then ends the Command phase (end_phase_after)
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: /^Battle-shock test for / }).first().click();
+    for (let i = 0; i < 5 && (await page.locator('.uk-hud-prompt [data-uk-dialog="CommandRerollDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').first().click();
+    await page.waitForTimeout(300);
+    st = await status();
+    check(st.ok === 'true' && /^END_COMMAND: ok/.test(st.text) && ((await page.locator('.uk-phase-bar .uk-step.uk-current').textContent()) ?? '').trim() !== 'Command', `${vp.name} Roll them now: after the last test the Command phase ends (${st.text})`);
+    await shot('battle-shock-roll-them-now-ended');
+    // "Roll the rest for me": every remaining test rolled, the phase left to the player
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    for (let i = 0; i < 3 && (await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Continue' }).first().click();
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Roll the rest for me' }).click();
+    await page.waitForTimeout(300);
+    st = await status();
+    check(/BATTLE_SHOCK_TEST: ok|DECLINE_COMMAND_REROLL: ok/.test(st.text) && (await page.locator('.uk-hud-prompt [data-uk-dialog="BattleShockSequenceDialog"]').count()) === 0 && ((await page.locator('.uk-phase-bar .uk-step.uk-current').textContent()) ?? '').trim() === 'Command', `${vp.name} Roll the rest for me: the tests are rolled, still the Command phase (${st.text})`);
+    await shot('battle-shock-roll-the-rest');
 
     // shooting: weapon order -> the resolution dock (staged dice, Command Re-roll), through the live engine.
     await page.goto(`${url}#shooting`);

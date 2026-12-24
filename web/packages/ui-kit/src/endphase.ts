@@ -29,8 +29,10 @@ import { getActiveMissions } from '@w40k/engine/missions/secondary';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import type { Dict, State } from './model.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
+import { BS_ROLL_NOW } from './prompt.ts';
 
 const CANCEL: Action = { type: '__UI_CANCEL__' };
+
 
 /** Main._get_phase_action_label (:12792): the phase-action button's bare label. */
 export function phaseActionLabel(state: State, end?: Action): string {
@@ -234,7 +236,7 @@ export function endPhaseRequest(ctx: EngineContext, state: State, end: Action, o
         // BattleShockConfirmationDialog.gd:84-96: "▶  Roll them now" steps into the roll call (CommandController
         // .start_battle_shock_sequence): here it closes the question and the phase's Battle-shock prompt shows (the HUD
         // raises it from the state). Second and not primary here: hosts and e2e drivers take the first / primary option as "end the phase".
-        const roll: PromptOption = { id: 'roll', label: '▶  Roll them now', detail: 'Step through each test: the dice are rolled on screen.', tone: 'neutral', action: CANCEL };
+        const roll: PromptOption = { id: 'roll', label: '▶  Roll them now', detail: 'Step through each test: the dice are rolled on screen.', tone: 'neutral', action: { type: BS_ROLL_NOW } };
         return ask('BattleShockConfirmationDialog', 'End Command Phase?', body, [yes('Auto-resolve & end', end), roll], player, 'Back');
       }
       return plainConfirm(state, end, player);

@@ -222,8 +222,30 @@ export function skipOverwatch(req: DecisionRequest): { req: DecisionRequest | nu
   return { req: { ...req, options: kept }, decline: null };
 }
 
+/**
+ * The HUD's "▶  Roll them now" (CommandController.start_battle_shock_sequence(…, end_phase_after = true)): close the
+ * question, let the player roll the tests, then END_COMMAND once the last one is rolled (hud.ts).
+ */
+export const BS_ROLL_NOW = '__UI_BS_ROLL_NOW__';
+/** BattleShockSequenceDialog's "Roll the rest for me" (CommandController._on_bs_auto_resolve_requested, hud.ts). */
+export const BS_ROLL_REST = '__UI_BS_ROLL_REST__';
+
+/**
+ * BattleShockSequenceDialog's "Roll the rest for me" (BattleShockSequenceDialog.gd:676, CommandController
+ * ._on_bs_auto_resolve_requested): the HUD rolls every remaining test back to back, declining a Command Re-roll pause
+ * so the roll stands (hud.ts).
+ */
+function withRollRest(r: DecisionRequest): DecisionRequest {
+  if (r.dialog !== 'BattleShockSequenceDialog' || !r.options.some((o) => o.action.type === 'BATTLE_SHOCK_TEST')) return r;
+  return { ...r, options: [...r.options, { id: 'roll_rest', label: 'Roll the rest for me', tone: 'neutral', action: { type: BS_ROLL_REST, player: r.player } }] };
+}
+
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
+  return phaseRequestsRaw(ctx, state, available).map(withRollRest);
+}
+
+function phaseRequestsRaw(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   // Game over: ScoringPhase still offers DISCARD_SECONDARY / END_SCORING (the engine copies it), but Godot's UI
   // asks nothing more — Main._on_phase_changed stops, the phase button returns "Game is complete, cannot advance
   // phase" and ScoringController's discard / hold / end handlers return early (ScoringController.gd:675-786).

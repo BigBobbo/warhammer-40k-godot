@@ -10,8 +10,9 @@ import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
 import { isGameOver } from './model.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
-import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
-import { mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
+import { mountArmyStrip, mountPhaseBar, phaseActions } from './phase-bar.ts';
+import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
+import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
 import { Phase } from '@w40k/engine/state';
 import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
@@ -154,12 +155,65 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       else events.onAction?.(a);
     },
   };
+  // Battle-shock roll call (CommandController): "Roll the rest for me" sends the remaining BATTLE_SHOCK_TESTs one per
+  // update (a Command Re-roll pause is declined so the roll stands, _on_bs_auto_resolve_requested); "Roll them now"
+  // ends the Command phase once no test is left and nothing else is asked (start_battle_shock_sequence end_phase_after).
+  let bsRollRest = false;
+  let bsEndAfter = false;
+  let bsLastKey = '';
+  const autoBattleShock = (m: UiModel): void => {
+    if (!bsRollRest && !bsEndAfter) return;
+    if (Number(m.state.meta?.phase) !== Phase.COMMAND || isGameOver(m)) {
+      bsRollRest = false;
+      bsEndAfter = false;
+      return;
+    }
+    const acts = phaseActions(m.ctx, m.state, m.available);
+    const mine = (a: Action): boolean => Number(a.player ?? m.state.meta?.active_player ?? 0) === m.viewer;
+    const untested = (getUntestedBattleShockUnits(m.state as never) as unknown[]).length;
+    let next: Action | null = null;
+    if (bsRollRest) {
+      next = (acts.find((a) => a.type === 'DECLINE_COMMAND_REROLL' && mine(a as Action)) ?? acts.find((a) => a.type === 'BATTLE_SHOCK_TEST' && mine(a as Action)) ?? null) as Action | null;
+      if (next === null) bsRollRest = false;
+    }
+    // Main._on_battle_shock_sequence_finished: END_COMMAND once the roll call is over (no test left, no Command Re-roll
+    // question open), whatever else the phase shows
+    if (next === null && bsEndAfter && untested === 0 && !acts.some((a) => a.type === 'DECLINE_COMMAND_REROLL')) {
+      const end = acts.find((a) => a.type === 'END_COMMAND') as Action | undefined;
+      if (end !== undefined) {
+        bsEndAfter = false;
+        next = { ...end, player: Number(end.player ?? m.state.meta?.active_player ?? m.viewer) };
+      }
+    }
+    if (next === null) return;
+    // once per state of the roll call (a re-render before the answer lands does not send it twice)
+    const key = `${String(next.type)}:${String(next.unit_id ?? next.actor_unit_id ?? '')}:${untested}`;
+    if (key === bsLastKey) return;
+    bsLastKey = key;
+    const send = next;
+    console.info(`[ui-kit hud] Battle-shock auto: ${String(send.type)} ${String(send.unit_id ?? '')}`);
+    queueMicrotask(() => events.onAction?.(send));
+  };
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
       const next = stratagemPanelNext(a);
       if (next !== null) {
         runPanel(next);
+        return;
+      }
+      if (a.type === BS_ROLL_NOW) {
+        // "▶  Roll them now": the question closes; END_COMMAND follows the last test (autoBattleShock)
+        bsEndAfter = true;
+        console.info('[ui-kit hud] Battle-shock: roll them now — End Command Phase after the last test');
+        hud.prompt(null);
+        autoBattleShock(current);
+        return;
+      }
+      if (a.type === BS_ROLL_REST) {
+        bsRollRest = true;
+        console.info('[ui-kit hud] Battle-shock: roll the rest for me');
+        autoBattleShock(current);
         return;
       }
       if (a.type === '__UI_CANCEL__') {
@@ -259,6 +313,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
       showOwToggle(m);
       paintCharge(m);
+      autoBattleShock(m);
       hud.prompt(promptReq);
     },
     prompt(req) {
