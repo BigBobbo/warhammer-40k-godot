@@ -3333,6 +3333,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(mv !== null, `IMPENDING KRUNCH case: a legal charge move for the Battlewagon (${JSON.stringify(mv)}; roll ${await page.evaluate((u: string) => (window as any).__board.session.state.phase_state.charge?.pending_charges?.[u]?.distance ?? 'done', BW)})`);
     if (mv) {
       await drag(BW, mv[0], mv[1]);
+      // the staged charge (ChargeController, AI2 gap 10): the drop places the models; Confirm Charge Moves makes the move
+      check((await page.evaluate(([n]: number[]) => (window as any).__board.session.history.length - n, [n0])) === 0 && (await page.locator('#confirm-charge:not([disabled])').count()) === 1, 'the drop stages the charge (nothing sent); Confirm Charge Moves is on');
+      await page.locator('#confirm-charge').click();
       const s1 = await page.evaluate(([n]: number[]) => { const { session, F, ui } = (window as any).__board; return { types: session.history.slice(n).map((x: any) => x.action.type), w: F.pendingWindow(session.state), err: ui.error ?? '' }; }, [n0]);
       check(JSON.stringify(s1.types) === '["APPLY_CHARGE_MOVE"]' && s1.w?.windowId === 'unit_ended_charge_move' && s1.err === '',
         `the drop sends APPLY_CHARGE_MOVE alone and the move stands; the window opens (${s1.types.join(',')}; ${s1.w?.windowId ?? 'no window'}${s1.err ? `; error ${s1.err}` : ''})`);
@@ -3361,9 +3364,19 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await press('CHARGE_ROLL', SU);
     if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
     const sb = page.locator('#snap-to-contact');
-    check((await sb.count()) === 1 && ((await sb.getAttribute('title')) ?? '').startsWith('Move all remaining models into base-to-base contact'), 'charge move awaited: Snap to Contact button');
+    check((await sb.count()) === 1 && ((await sb.getAttribute('title')) ?? '').startsWith('Place all remaining models in base-to-base contact'), 'charge move awaited: Snap to Contact button');
+    check((await page.locator('#confirm-charge[disabled]').count()) === 1, 'staged charge: Confirm Charge Moves is off until a model is placed');
     const before = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.map((m: any) => ({ ...m.position })), SU);
+    const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
     await sb.click();
+    // ChargeController (AI2 gap 10): Snap places the models (ghosts), nothing is sent until Confirm Charge Moves
+    const staged = await page.evaluate(() => ({ n: (window as any).__board.session.history.length, ghost: document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-valid') ?? '', placed: Number(document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-placed') ?? 0), note: document.querySelector('#charge-note')?.textContent ?? '' }));
+    check(staged.n === h0 && staged.ghost === 'true' && staged.placed > 0 && /Confirm Charge Moves/.test(staged.note), `Snap stages ${staged.placed} model(s) (green ghosts, nothing sent): "${staged.note}"`);
+    await page.screenshot({ path: join(out, `board-p5-charge-staged${SFX}.png`), fullPage: true });
+    await page.locator('#undo-charge-model').click();
+    check((await page.locator('#board svg g.ghost.charge-stage').count()) === 0 && (await page.locator('#confirm-charge[disabled]').count()) === 1, 'Undo Last Model takes the snapped placement back');
+    await sb.click();
+    await page.locator('#confirm-charge').click();
     const after = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { types: h.slice(-2).map((x: any) => x.action.type), ps: s.state.units[u].models.map((m: any) => ({ ...m.position })), charged: s.state.units[u].flags?.charged_this_turn }; }, SU);
     check(JSON.stringify(after.types) === '["APPLY_CHARGE_MOVE","COMPLETE_UNIT_CHARGE"]' && after.charged === true, `snapped: ${after.types.join(' + ')} accepted (charged_this_turn)`);
     check(after.ps.some((p: any, i: number) => Math.hypot(p.x - before[i].x, p.y - before[i].y) > 1), 'the models moved');
@@ -3373,7 +3386,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const t = st.units.U_WAZDAKKA_GUTSMEK_A.models.filter((m: any) => m.alive !== false);
       return st.units[u].models.filter((m: any) => t.some((x: any) => Math.hypot(x.position.x - m.position.x, x.position.y - m.position.y) - r(x) - r(m) <= 0.9 * 40 + 1)).length;
     }, SU);
-    check(contact >= 1 && ((await page.locator('#charge-note').textContent()) ?? '').startsWith('Snapped '), `${contact} model(s) in base contact (≤ 0.9"): "${await page.locator('#charge-note').textContent()}"`);
+    check(contact >= 1 && staged.note.startsWith('Snapped ') && ((await page.locator('#charge-note').textContent()) ?? '') === 'Charge move made', `${contact} model(s) in base contact (≤ 0.9"): "${staged.note}" -> "${await page.locator('#charge-note').textContent()}"`);
     await page.screenshot({ path: join(out, `board-p5-snap-contact${SFX}.png`), fullPage: true });
   }
 
@@ -4001,7 +4014,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await away.getAttribute('data-closer')) === 'false' && /^Farther \(\+\d+\.\d"\)$/.test(txt), `parity #7: dragging away from the targets — the red direction arrow, "${txt}"`);
   });
   const creason = (await page.locator('#board svg g.ghost text.ghost-reason').getAttribute('data-reason')) ?? '';
-  check(/engagement|1"/.test(creason), `charge refused with the engine reason: "${creason.slice(0, 90)}"`);
+  // the staged charge (ChargeController): a drop is judged per model at once (preview chargeModelDrop: closer, overlap,
+  // distance), the whole formation (engagement of every target) at Confirm Charge Moves
+  check(/engagement|1"|closer to at least one charge target/.test(creason), `charge drop refused with the engine's reason: "${creason.slice(0, 90)}"`);
   await page.screenshot({ path: join(out, `board-53-charge-illegal${SFX}.png`), fullPage: true });
   const cd = await legal(CU, 'charge', 'U_WAZDAKKA_GUTSMEK_A', [240, 220, 260, 200, 280]);
   check(cd !== null, `charge: a legal drag (${JSON.stringify(cd)})`);
@@ -4013,7 +4028,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.screenshot({ path: join(out, `board-parity-7-direction${SFX}.png`), fullPage: true });
     });
     check((await page.locator('#board svg g.charge-direction').count()) === 0, 'parity #7: the direction arrow goes with the drop');
-    check((await flag(CU, 'charged_this_turn')) === true, 'charge move dispatched (charged_this_turn)');
+    check((await flag(CU, 'charged_this_turn')) !== true && (await page.locator('#confirm-charge:not([disabled])').count()) === 1, 'the legal drop stages the charge (ChargeController): not charged yet, Confirm Charge Moves on');
+    await page.locator('#confirm-charge').click();
+    check((await flag(CU, 'charged_this_turn')) === true, 'Confirm Charge Moves dispatched the charge move (charged_this_turn)');
     await page.screenshot({ path: join(out, `board-53-charge-moved${SFX}.png`), fullPage: true });
   }
 

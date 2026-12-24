@@ -35,6 +35,7 @@ import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
+import { chargeModelDrop } from '@w40k/engine/preview/charge';
 import { setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
@@ -45,7 +46,8 @@ import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
-import { aiChargeMoveActions, compactChargeMoveActions } from './charge-fallback.ts';
+import { aiChargeMoveActions, compactChargeMoveActions, withInferredTargets } from './charge-fallback.ts';
+import { attachedCharacterIds } from '@w40k/engine/rules';
 import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
 import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, shootingAidsUnderSvg, shotEffectSvg, shotLines } from './shooting-aids.ts';
@@ -285,6 +287,13 @@ export class BoardUI {
   #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
   /** A placed move's (disembark / reinforcement) ghost model picked up after the click placement: its draft key and grab offset. */
   #ghostGrab: { key: string; ox: number; oy: number } | null = null;
+  /**
+   * ChargeController's staged charge move (AI2 parity gap 10): drags and Snap to Contact place the charging models
+   * (per_model_paths keys -> end point); "Confirm Charge Moves" sends ONE APPLY_CHARGE_MOVE, "Undo Last Model" steps
+   * back. Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
+   * the whole formation (coherency, every target engaged, 11.04) is judged at Confirm, as in Godot.
+   */
+  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; undo: Array<{ [k: string]: { x: number; y: number } }> } | null = null;
   /** Touch long-press (the touch twin of Shift-drag): a finger held still on a model before dragging moves that model only. */
   #holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a finger must rest on a model before its drag is a single-model drag (ms). */
@@ -1966,6 +1975,7 @@ export class BoardUI {
       this.render();
       return v;
     }
+    if (kind === 'charge') return this.#stageChargeDrag(unitId, dx, dy, only);
     const v = this.#trial(kind, unitId, dx, dy, only);
     let dispatched = false;
     let out = v;
@@ -2209,10 +2219,10 @@ export class BoardUI {
         aiMove = cc ? cc.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
       }
       if (aiMove && this.session.trial(aiMove).valid) {
-        const v = this.runAll(aiMove);
-        this.chargeNote = v.valid ? `Snapped into a legal charge formation (${Object.keys((aiMove[0].payload?.per_model_paths ?? {}) as Dict).length} model(s))` : '';
+        const n = this.#stageApplyAction(unitId, aiMove[0]);
+        this.chargeNote = `Snapped into a legal charge formation (${n} model(s)) — Confirm Charge Moves to make it`;
         this.render();
-        return v;
+        return { valid: true, reason: '', failedAt: -1 };
       }
     }
     if (!snap) {
@@ -2229,10 +2239,163 @@ export class BoardUI {
       this.render();
       return { valid: false, reason: sv.reason, failedAt: sv.failedAt };
     }
-    const v = this.runAll(snap);
-    this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
+    this.#stageApplyAction(unitId, snap[0]);
+    this.chargeNote = `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''} — Confirm Charge Moves to make it`;
     this.render();
-    return v;
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  // ------------------------------------------------------------------ staged charge move (ChargeController)
+
+  /** The charging unit's and its attached characters' models: per_model_paths key, model, its unit. */
+  #chargeRows(unitId: string): Array<{ key: string; src: string; m: Dict }> {
+    const out: Array<{ key: string; src: string; m: Dict }> = [];
+    for (const id of [unitId, ...attachedCharacterIds(unitId, this.state as never).map(String)])
+      for (const m of ((this.state.units?.[id]?.models ?? []) as Dict[])) if (m && m.alive !== false && m.position) out.push({ key: id === unitId ? String(m.id) : `${id}:${String(m.id)}`, src: id, m });
+    return out;
+  }
+
+  /** The staged end points after moving the picked models (`only`: flows group keys; null: the bodyguard) by (dx, dy). */
+  #stageEnds(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): { [k: string]: { x: number; y: number } } {
+    const st = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const out = { ...(st?.ends ?? {}) };
+    for (const { key, src, m } of this.#chargeRows(unitId)) {
+      if (only ? !only.has(`${src}/${String(m.id)}`) : src !== unitId) continue;
+      const at = out[key] ?? { x: Number(m.position.x), y: Number(m.position.y) };
+      out[key] = { x: Math.round((at.x + dx) * 100) / 100, y: Math.round((at.y + dy) * 100) / 100 };
+    }
+    return out;
+  }
+
+  /** APPLY_CHARGE_MOVE for staged end points (paths from where each model stands), with the inferred targets. */
+  #chargeApply(unitId: string, ends: { [k: string]: { x: number; y: number } }): Dict {
+    const paths: Dict = {};
+    for (const { key, m } of this.#chargeRows(unitId)) {
+      const e = ends[key];
+      if (e) paths[key] = [[Number(m.position.x), Number(m.position.y)], [e.x, e.y]];
+    }
+    return withInferredTargets(this.state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } });
+  }
+
+  /** The per-model check of a placement (staged models where they are placed), '' when every moved model passes. */
+  #stageProblem(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): string {
+    const work = structuredClone(this.state) as Dict;
+    const rows = this.#chargeRows(unitId);
+    for (const { key, src, m } of rows) {
+      const e = ends[key];
+      if (!e || moved.includes(key)) continue;
+      const wm = (work.units[src].models as Dict[]).find((x) => String(x.id) === String(m.id));
+      if (wm) wm.position = { x: e.x, y: e.y };
+    }
+    for (const key of moved) {
+      const row = rows.find((r) => r.key === key);
+      const e = ends[key];
+      if (!row || !e) continue;
+      const chk = chargeModelDrop(this.session.ctx, work as never, unitId, key, [{ x: Number(row.m.position.x), y: Number(row.m.position.y) }, e]);
+      if (!chk.ok) return chk.errors.map((x) => x.detail).join(', ');
+    }
+    return '';
+  }
+
+  /** A drop of the charging unit (or the picked models): placed when each moved model passes, else refused. */
+  #stageChargeDrag(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): Verdict {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    const why = this.#stageProblem(unitId, ends, moved);
+    if (why !== '') {
+      const v = { valid: false, reason: why, failedAt: 0 };
+      this.last = { unitId, dx, dy, verdict: v, dispatched: false, only };
+      this.selected = unitId;
+      this.render();
+      return v;
+    }
+    this.#setStage(unitId, ends);
+    this.last = null;
+    this.selected = unitId;
+    this.chargeNote = `${Object.keys(ends).length} model(s) placed — Confirm Charge Moves to make the charge`;
+    this.render();
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /** Stage a whole APPLY_CHARGE_MOVE (Snap to Contact, the fallbacks): its end points replace the staged ones. */
+  #stageApplyAction(unitId: string, apply: Dict): number {
+    const ends: { [k: string]: { x: number; y: number } } = {};
+    for (const [k, path] of Object.entries((apply.payload?.per_model_paths ?? {}) as Dict)) {
+      const e = (path as unknown[])[(path as unknown[]).length - 1] as unknown;
+      const p = Array.isArray(e) ? { x: Number(e[0]), y: Number(e[1]) } : { x: Number((e as Dict).x), y: Number((e as Dict).y) };
+      ends[k] = p;
+    }
+    this.#setStage(unitId, ends);
+    return Object.keys(ends).length;
+  }
+
+  #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }): void {
+    const cur = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const from: { [k: string]: { x: number; y: number } } = {};
+    for (const { key, m } of this.#chargeRows(unitId)) from[key] = { x: Number(m.position.x), y: Number(m.position.y) };
+    this.#chargeStage = { unitId, from, ends, undo: [...(cur?.undo ?? []), cur?.ends ?? {}] };
+  }
+
+  /** The staged charge of the selected (or any) unit, for the panel and tests: the APPLY it would send, its verdict. */
+  chargeStage(): { unitId: string; placed: number; apply: Dict; verdict: Verdict } | null {
+    const s = this.#chargeStage;
+    if (!s) return null;
+    const apply = this.#chargeApply(s.unitId, s.ends);
+    return { unitId: s.unitId, placed: Object.keys(s.ends).length, apply, verdict: this.session.trial([apply]) };
+  }
+
+  /** "Confirm Charge Moves": the staged formation as ONE APPLY_CHARGE_MOVE (the phase judges it). */
+  confirmChargeStage(): boolean {
+    const s = this.chargeStage();
+    if (!s || s.placed === 0) return false;
+    if (!s.verdict.valid) {
+      this.error = s.verdict.reason;
+      this.chargeNote = `Charge move refused: ${s.verdict.reason}`;
+      this.render();
+      return false;
+    }
+    this.#chargeStage = null;
+    const v = this.runAll([s.apply]);
+    this.chargeNote = v.valid ? 'Charge move made' : '';
+    this.render();
+    return v.valid;
+  }
+
+  /** "Undo Last Model": the staging before the last placement. */
+  undoChargeStage(): void {
+    const s = this.#chargeStage;
+    if (!s) return;
+    const prev = s.undo.pop() ?? {};
+    this.#chargeStage = Object.keys(prev).length ? { ...s, ends: prev } : null;
+    this.chargeNote = '';
+    this.render();
+  }
+
+  /** The staged models as ghosts at their placements (green: the phase would take the formation; amber: not yet). */
+  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }): void {
+    const svg = this.opts.board.querySelector('svg');
+    const s = this.#chargeStage;
+    svg?.querySelector('g.ghost.charge-stage')?.remove();
+    if (!svg || !s) return;
+    const at = ends ?? s.ends;
+    const valid = this.session.trial([this.#chargeApply(s.unitId, at)]).valid;
+    const colour = valid ? '#1ea84a' : '#f0a020';
+    const parts: string[] = [];
+    for (const { key, m } of this.#chargeRows(s.unitId)) {
+      const e = at[key];
+      if (!e) continue;
+      parts.push(`<line x1="${m.position.x}" y1="${m.position.y}" x2="${e.x}" y2="${e.y}" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
+      parts.push(`<g class="ghost-model" data-key="${esc(key)}" transform="translate(${e.x} ${e.y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
+    }
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', `ghost charge-stage ${valid ? 'legal' : 'pending'}`);
+    g.setAttribute('data-unit', s.unitId);
+    g.setAttribute('data-valid', String(valid));
+    g.setAttribute('data-placed', String(Object.keys(at).length));
+    g.setAttribute('pointer-events', 'none');
+    g.innerHTML = parts.join('');
+    svg.appendChild(g);
   }
 
   // ------------------------------------------------------------------ Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog)
@@ -2547,7 +2710,7 @@ export class BoardUI {
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
     if (kind === 'scout') return F.scoutMoveActions(st, unitId, dx, dy, !F.activeScoutMove(st, unitId), only);
-    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
+    if (kind === 'charge') return [this.#chargeApply(unitId, this.#stageEnds(unitId, dx, dy, only))];
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
@@ -3085,6 +3248,10 @@ export class BoardUI {
     this.#endHold();
     d.moved = true;
     this.#measure(d);
+    if (d.kind === 'charge' && this.#chargeStage?.unitId === d.unitId) {
+      this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      return;
+    }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
     this.#overlay(d.preview ?? null, d);
     if (!this.#raf) {
@@ -3272,8 +3439,11 @@ export class BoardUI {
       // ChargeController._on_skip_charge_pressed: SKIP_CHARGE for the charging unit (e.g. after a roll no legal move can use)
       const u = String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected);
       this.chargeNote = '';
+      this.#chargeStage = null;
       this.run({ type: 'SKIP_CHARGE', actor_unit_id: u });
     }
+    else if (ui === 'charge-confirm') this.confirmChargeStage();
+    else if (ui === 'charge-undo-model') this.undoChargeStage();
     else if (ui === 'snap-contact') this.snapToContact(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'weapon') {
       const w = String(t.dataset.weapon);
@@ -3422,6 +3592,9 @@ export class BoardUI {
     if (this.deployDraft) this.#draftOverlay();
     else if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
+    // a staged charge whose unit can no longer make its charge move (made, skipped, phase over) is dropped
+    if (this.#chargeStage && !this.#unitActions(this.#chargeStage.unitId).some((a) => a.type === 'APPLY_CHARGE_MOVE')) this.#chargeStage = null;
+    this.#chargeStageGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
     if (this.last && !this.last.dispatched) {
@@ -4813,7 +4986,7 @@ export class BoardUI {
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; return `<button data-ui="charge-confirm" id="confirm-charge"${mine && cs.placed > 0 ? '' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact" title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none in range</span>'}`);
