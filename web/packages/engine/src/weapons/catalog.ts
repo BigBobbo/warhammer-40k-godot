@@ -28,6 +28,7 @@
 //   D-CAT-6  get_unit_melee_weapons keys models as "m<index>", not by model id.
 
 import { isTrackedState, stateEpoch } from '../core/epoch.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { str as gdStr } from '../compat/format.ts';
 import { isValidInt, toInt } from '../compat/strings.ts';
 import { stripEdges, toLower, toUpper } from '../data/godot-string.ts';
@@ -121,16 +122,17 @@ function copyAbilities(v: unknown): unknown {
   return v;
 }
 
-function profileFromWeapon(weapon: Dict): WeaponProfile {
-  if (weapon === null || typeof weapon !== 'object') return profileFromWeaponUncached(weapon);
+function profileFromWeapon(weapon: Dict, freshKeywords = false): WeaponProfile {
+  if (weapon === null || typeof weapon !== 'object') return profileFromWeaponUncached(weapon, freshKeywords);
   const sig = profileSig(weapon);
+  sig.push(freshKeywords);
   const hit = PROFILE_MEMO.get(weapon);
   if (hit !== undefined && sameSig(hit.sig, sig)) {
     const p = hit.profile;
     return { ...p, keywords: hit.ownKeywords ? (weapon.keywords as unknown[]) : [...p.keywords], abilities: copyAbilities(p.abilities) as AbilityEntry[] };
   }
-  const kwBefore = sig[sig.length - 1];
-  const profile = profileFromWeaponUncached(weapon);
+  const kwBefore = sig[sig.length - 2];
+  const profile = profileFromWeaponUncached(weapon, freshKeywords);
   const ownKeywords = has(weapon, 'keywords') && profile.keywords === weapon.keywords;
   // The build appended to the weapon's own keywords: the next one reads them (no memo now).
   if (ownKeywords && JSON.stringify(weapon.keywords) !== kwBefore) {
@@ -141,7 +143,7 @@ function profileFromWeapon(weapon: Dict): WeaponProfile {
   return profile;
 }
 
-function profileFromWeaponUncached(weapon: Dict): WeaponProfile {
+function profileFromWeaponUncached(weapon: Dict, freshKeywords = false): WeaponProfile {
   const weaponName = get<unknown>(weapon, 'name', '');
   const weaponRange = get<unknown>(weapon, 'range', '0');
   const rangeValue = weaponRange === 'Melee' ? 0 : intOr(weaponRange, 0);
@@ -174,8 +176,10 @@ function profileFromWeaponUncached(weapon: Dict): WeaponProfile {
   const rawAbilities = get<unknown>(weapon, 'abilities', []);
   if (Array.isArray(rawAbilities) && rawAbilities.length > 0) specialRules = toDisplayString(abilities);
   // GODOT DEFECT D-CAT-3 (copied; fix plan .llm/defect-fix-plan.md): a query appends keywords into the weapon's own empty keywords array.
-  // D-CAT-3: the weapon's own array when it has one (appended to in place).
-  const keywords = get<unknown[]>(weapon, 'keywords', []);
+  // D-CAT-3: the weapon's own array when it has one (appended to in place). Fixed (freshKeywords): a new array,
+  // so a query never writes into the board.
+  const own = get<unknown[]>(weapon, 'keywords', []);
+  const keywords = freshKeywords && own.length === 0 ? [] : own;
   if (keywords.length === 0 && specialRules !== '') {
     for (const part of (specialRules as string).split(',')) {
       const keyword = toUpper(stripEdges(part));
@@ -218,7 +222,9 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
   const fd = weaponId.indexOf('__fd');
   if (fd > 0) return getWeaponProfile(weaponId.substring(0, fd), board, tables);
   const legacy = tables.legacy?.WEAPON_PROFILES;
-  if (legacy && has(legacy, weaponId)) {
+  // Fixed D-CAT-1 (02.04: a unit's weapons are its datasheet's): the board's datasheet weapon first, the
+  // legacy table only for an id no datasheet on the board has. GODOT DEFECT D-CAT-1 keeps the table first.
+  if (legacy && has(legacy, weaponId) && (godotDefectOn(board, 'D-CAT-1') || boardWeaponFor(weaponId, board) === null)) {
     const profile: Dict = { ...legacy[weaponId] };
     if (!has(profile, 'attacks_raw')) profile.attacks_raw = gdStr(get(profile, 'attacks', 1));
     if (!has(profile, 'damage_raw')) profile.damage_raw = gdStr(get(profile, 'damage', 1));
@@ -226,7 +232,8 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
     return profile;
   }
   const found = boardWeaponFor(weaponId, board);
-  return found === null ? {} : profileFromWeapon(found);
+  // GODOT DEFECT D-CAT-3: Godot appends the derived keywords into the weapon's own empty array (a write by a query).
+  return found === null ? {} : profileFromWeapon(found, !godotDefectOn(board, 'D-CAT-3'));
 }
 
 /**

@@ -19,6 +19,13 @@ const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
   'AI3-RI1': 'claude/w40k-ai3-movement (ai/src/driver/reactive.ts human-active Rapid Ingress guard)',
   'AI4-REROLL-DOUBLE': 'claude/w40k-ai4-driver (ai/src/driver/movement.ts retry decline)',
   'AI4-AIRCRAFT-MOVE': 'claude/w40k-ai4-driver (entry and site pending from AI4)',
+  'Y6-13': 'claude/w40k-y6-fight 9373a7169 (phases/fight/validate.ts validateRollDice)',
+  'Z1-KR1': 'claude/w40k-y4-shooting (board attack-dialog.ts, Y4-20)',
+  'Z1-GEL-1': 'claude/w40k-z1-orks (phases/fight/flow.ts, staged.ts melee log)',
+  'Z4-5': 'claude/w40k-z4-custodes-stratagems (board/src/engagement.ts pathSvg)',
+  'Z4-6': 'claude/w40k-z4-custodes-stratagems d3238ce3f (board/src/toggles.ts gridSvg)',
+  'Z4-7': 'claude/w40k-z4-custodes-stratagems d3238ce3f (board/src/toggles.ts losProbe)',
+  'Z3-5': 'claude/w40k-z3b-space-wolves 48e082259 (board/src/infiltrator-line.ts label)',
   'Z3-4': 'claude/w40k-z3b-space-wolves dab8cb01f (codex/custodes/abilities.ts phaseStartEntries, engine/windows/phase-end.ts)',
 };
 
@@ -50,9 +57,7 @@ const idRx = (id: string) => new RegExp(`(?<![A-Za-z0-9#-])${escape(id)}(?![A-Za
 test('every switch id has an entry in .llm/defect-fix-plan.md', () => {
   const headings = readFileSync(PLAN, 'utf8').split('\n').filter((l) => l.startsWith('#### '));
   const missing = GODOT_DEFECT_IDS.filter((id) => !headings.some((h) => idRx(id).test(h)));
-  // The id still waiting for its text (AI4-AIRCRAFT-MOVE) is allowed without an entry.
-  const allowed = new Set(['AI4-AIRCRAFT-MOVE']);
-  assert.deepEqual(missing.filter((id) => !allowed.has(id)), [], 'switch ids without a plan entry');
+  assert.deepEqual(missing, [], 'switch ids without a plan entry');
 });
 
 test('every switch id is marked `GODOT DEFECT <id>` at its site (or listed with its owner branch)', () => {

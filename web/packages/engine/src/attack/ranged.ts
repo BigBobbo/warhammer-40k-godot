@@ -13,6 +13,7 @@
 // Saves, allocation, FNP and damage are session Q's src/damage; eligibility,
 // LoS and half range are session O's src/rules/targeting.
 
+import { godotDefectOn } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -506,7 +507,15 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
         hitModifiers |= HitModifier.PLUS_ONE;
         ML.note(hitLedger, 'Xenos Hunter', ML.KIND_HIT, ML.PLUS_ONE, 'target lacks IMPERIUM and CHAOS');
       }
-    } else detHit(); // auto: the Ork detachment +1 / re-roll 1s sit here
+    } else {
+      detHit(); // auto: the Ork detachment +1 / re-roll 1s sit here
+      // GODOT DEFECT X1: the auto copy never applies XENOS HUNTER; a game that plays it fixed applies it here,
+      // as the staged copy does above.
+      if (!godotDefectOn(board, 'X1') && F.hasXenosHunterVsTarget(actor, target)) {
+        hitModifiers |= HitModifier.PLUS_ONE;
+        ML.note(hitLedger, 'Xenos Hunter', ML.KIND_HIT, ML.PLUS_ONE, 'target lacks IMPERIUM and CHAOS');
+      }
+    }
     hitModifiers = F.cus11eApplyHitEffects(env, hitModifiers, hitLedger, actor, target, false, board, { model_ids: modelIds });
 
     // ISS-016/053 (11e) hit-side modifier stack
