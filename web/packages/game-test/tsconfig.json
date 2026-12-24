@@ -6,5 +6,5 @@
     "tsBuildInfoFile": "../../.build/tsc/game-test.tsbuildinfo",
     "types": []
   },
-  "include": ["types/*.d.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "page/**/*.ts"]
+  "include": ["types/*.d.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "page/**/*.ts", "twins/**/*.ts"]
 }

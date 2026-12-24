@@ -1,0 +1,11 @@
+{
+  "id": "twin_handoff_pass_the_device",
+  "twin_of": "40k/tests/scenarios/sp/handoff_pass_the_device.json",
+  "description": "Twin of handoff_pass_the_device in the web game app (hot-seat): when a player turn starts (Command phase entry) the 'Pass the device' screen names the incoming player, blocks the board, and clears when that player acknowledges.",
+  "fixture": "audit_377_defender_first",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

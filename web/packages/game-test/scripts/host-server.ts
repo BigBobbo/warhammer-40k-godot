@@ -42,7 +42,9 @@ function mount(req: Req, res: Res, next: () => void): void {
     file = fixtureFile(m[1]);
     type = 'application/octet-stream';
   } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) {
+    // the Playwright twins' scenarios (Z5, twins/derive.ts) live in scenarios/twins/ so e2e.ts does not play them as ports
     file = join(SCENARIO_DIR, `${m[1]}.json`);
+    if (!existsSync(file) && m[1].startsWith('twin_')) file = join(SCENARIO_DIR, 'twins', `${m[1]}.json`);
     if (!existsSync(file)) file = join(WEB_ONLY_SCENARIO_DIR, `${m[1]}.json`);
   }
   else return next();
