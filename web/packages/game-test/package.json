@@ -12,12 +12,20 @@
     "./playwright": "./src/playwright.ts",
     "./harness-host": "./src/harness-host.ts",
     "./inprocess": "./src/inprocess.ts",
-    "./room-host": "./src/room-host.ts"
+    "./room-host": "./src/room-host.ts",
+    "./moves": "./src/moves.ts",
+    "./gaps": "./src/gaps.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
-    "test:e2e": "node scripts/e2e.ts"
+    "test:e2e": "node scripts/e2e.ts",
+    "test:e2e:turn": "node scripts/app-turn.ts",
+    "test:e2e:s-panel": "node scripts/s-panel.ts",
+    "test:e2e:suggest": "node scripts/suggest.ts",
+    "test:e2e:watch": "node scripts/watch.ts",
+    "test:e2e:setup-order": "node scripts/setup-order.ts",
+    "test:e2e:suggest-scenarios": "node scripts/suggest-scenarios.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"

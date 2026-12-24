@@ -27,7 +27,38 @@ import { UnitStatus } from '@w40k/engine/state';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
-export const PX_PER_INCH = 40;
+export { PX_PER_INCH } from './markup.ts';
+import { PX_PER_INCH } from './markup.ts';
+
+/** TokenDrawUtils.draw_status_tick's flag order (TokenDrawUtils.gd:172-183). */
+function statusTickOf(f: Dict): UnitView['statusTick'] {
+  if (f.has_fought === true) return 'fought';
+  if (f.has_charged === true || f.charged_this_turn === true) return 'charged';
+  if (typeof f.performed_action === 'string' && f.performed_action !== '') return 'action';
+  if (f.has_shot === true) return 'shot';
+  if (f.moved === true || f.advanced === true || f.fell_back === true) return 'moved';
+  return '';
+}
+
+/**
+ * The running phase's has_unit_acted_this_phase (T09): MovementPhase.gd:4023 (the active player's, flags.moved),
+ * ShootingPhase.gd:6097 (the active player's, flags.has_shot), ChargePhase.gd:491 (units_that_charged /
+ * completed_charges / flags.charged_this_turn), FightPhase.gd:3884 (units_that_fought / flags.has_fought); else false.
+ */
+function actedThisPhase(state: Dict, id: string, u: Dict): boolean {
+  const m = isDict(state.meta) ? state.meta : {};
+  const f = isDict(u.flags) ? u.flags : {};
+  const mine = num(u.owner, 0) === num(m.active_player, 0);
+  const ps = isDict(state.phase_state) ? state.phase_state : {};
+  const has = (k: string, key: string): boolean => isDict(ps[k]) && Array.isArray(ps[k][key]) && (ps[k][key] as unknown[]).includes(id);
+  switch (num(m.phase, -1)) {
+    case 7: return mine && f.moved === true;
+    case 8: return mine && f.has_shot === true;
+    case 9: return has('charge', 'units_that_charged') || has('charge', 'completed_charges') || f.charged_this_turn === true;
+    case 10: return has('fight', 'units_that_fought') || f.has_fought === true;
+    default: return false;
+  }
+}
 
 /** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
 export function borderColor(state: Dict, player: number): [number, number, number] {
@@ -89,6 +120,17 @@ export interface UnitView {
    * FactionPalettes.get_player_border_color (FactionPalettes.gd:205-228) lightened 0.3, as rgb().
    */
   selectColor: string;
+  /**
+   * TokenDrawUtils.draw_status_tick's state (TokenDrawUtils.gd:163-191), first match: fought, charged, action, shot,
+   * moved; '' = nothing done this turn
+   */
+  statusTick: '' | 'fought' | 'charged' | 'action' | 'shot' | 'moved';
+  /** flags.has_fought: TokenVisual._draw_fought_overlay (TokenVisual.gd:1402-1415) */
+  fought: boolean;
+  /** flags.is_engaged without has_fought: the crossed-swords badge's fight_priority (0 first, 1 normal, 2 last); null = none */
+  engagedPriority: number | null;
+  /** T09 exhaustion: BasePhase.has_unit_acted_this_phase of the running phase (TokenVisual.gd:137-154) */
+  exhausted: boolean;
   /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
   katahReadied: boolean;
   /** parity #9: TokenVisual._draw_unit_name_label (null: no name or no model with wounds left) */
@@ -102,6 +144,13 @@ export interface TerrainView {
   category: string;
   heightCategory: string;
   points: Array<{ x: number; y: number }>;
+  /** TerrainManager's position (the piece's centre) and size (its bounding box), px — the scatter props' footprint (#34) */
+  position: { x: number; y: number };
+  size: { x: number; y: number };
+  /** parity #33: the piece's walls (TerrainManager terrain.walls: start / end in px, type solid / window / door) */
+  walls: Array<{ a: { x: number; y: number }; b: { x: number; y: number }; type: string }>;
+  /** the layout's piece class ('area' | 'feature', terrain piece_class), when the state carries it (renderBoardSvg themes) */
+  pieceClass?: string;
 }
 
 export interface ZoneView {
@@ -128,6 +177,8 @@ export interface ObjectiveView {
   lootObjective: number;
   /** MissionManager.refresh_card_action_visuals_11e's badge lines (TRIANGULATED (P1), …) */
   cardBadges: string[];
+  /** the terrain pieces hosting it (objective source_pieces), when the state carries them (renderBoardSvg themes) */
+  hosts?: string[];
 }
 
 export interface BoardView {
@@ -207,7 +258,11 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     if (!isDict(t)) continue;
     const points = polygon(t.polygon);
     if (points.length < 3) continue;
-    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points });
+    const pt = (v: unknown): { x: number; y: number } => (Array.isArray(v) ? { x: num(v[0]), y: num(v[1]) } : isDict(v) ? { x: num(v.x), y: num(v.y) } : { x: 0, y: 0 });
+    const walls = (Array.isArray(t.walls) ? t.walls : []).filter(isDict).map((w) => ({ a: pt(w.start), b: pt(w.end), type: String(w.type ?? 'solid') }));
+    const tv: TerrainView = { id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) };
+    if (t.piece_class !== undefined && t.piece_class !== null) tv.pieceClass = String(t.piece_class);
+    terrain.push(tv);
   }
 
   const mm = isDict(state.mission_manager) ? state.mission_manager : {};
@@ -241,6 +296,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
       temptingTarget: tempting[id] ?? 0,
       lootObjective: lootOf(id),
       cardBadges: getObjectiveBadges11e(state as never, id),
+      ...(Array.isArray(o.source_pieces) ? { hosts: o.source_pieces.map(String) } : {}),
     });
   }
 
@@ -291,7 +347,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};

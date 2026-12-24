@@ -97,6 +97,7 @@ export async function startAppServer(appDir = resolve(WEB, 'apps/game')): Promis
   };
   const configFile = join(appDir, 'vite.config.mjs');
   const outDir = join(WEB, '.build', 'game-test-app');
+  process.env.VITE_W40K_TEST_HOOK = '1'; // a test build: main.ts installs window.__game (release builds leave it out)
   if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   const server = await preview({ configFile, logLevel: 'warn', plugins: [plugin], build: { outDir }, preview: { port: 0, strictPort: false, host: '127.0.0.1' } });
   const u = server.resolvedUrls.local[0];

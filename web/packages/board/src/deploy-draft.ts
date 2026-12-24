@@ -13,7 +13,7 @@
 // formationPositions) stays as the programmatic whole-unit set-up tests and tools use.
 // Pure: no DOM. The engine's own validator judges every model (DEPLOY_UNIT with that one position).
 
-import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance } from '@w40k/engine/geometry';
+import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance, shapeContains } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
 import type { Dict } from './flows.ts';
 import { baseView } from './view.ts';
@@ -28,6 +28,8 @@ export const DEPLOY_MODES: ReadonlyArray<{ mode: DeployMode; label: string }> = 
   { mode: 'SPREAD', label: 'Spread (2")' },
   { mode: 'TIGHT', label: 'Tight' },
 ];
+/** Reserves arrivals (Main._place_reinforcement_unit -> DeploymentController in reinforcement mode) set up model by model too. */
+export const ARRIVAL_PER_MODEL = true;
 /** DeploymentController.formation_size */
 export const FORMATION_SIZE = 5;
 /** GameConstants.coherency_distance_inches() */
@@ -52,15 +54,137 @@ export interface DeployDraft {
   formationRotation: number;
   /** _last_deploy_rotation: the next ghost starts at the last placed model's facing (null: the default facing) */
   lastRotation: number | null;
+  /**
+   * combined_models: the slot each position is for — the unit's own models, then (is_combined_deployment) its attached
+   * CHARACTERs' (11e 24.10: an Attached unit is set up as one), each with its model type for the picker.
+   */
+  slots: DeploySlot[];
+  /** MA-19 has_model_type_picker: more than one model type to place (a bodyguard + its leader) */
+  picker: boolean;
+  /** selected_model_type ('' = none: placement waits for a pick) */
+  pickedType: string;
+  /** a reserves arrival (is_reinforcement_mode; reinforcement_placement_type), null for deployment */
+  arrival: { placementType?: string } | null;
 }
 
-/** begin_deploy: every model unplaced, the first one next. */
+export interface DeploySlot {
+  unitId: string;
+  modelIdx: number;
+  /** model_type, or Godot's synthetic bg_<unit> / char_<unit> */
+  type: string;
+}
+
+/** The model types of a draft, in slot order, with their labels (_combined_profiles). */
+export function draftTypes(state: Dict, d: DeployDraft): Array<{ type: string; label: string; total: number; placed: number }> {
+  const out: Array<{ type: string; label: string; total: number; placed: number }> = [];
+  d.slots.forEach((sl, i) => {
+    let t = out.find((x) => x.type === sl.type);
+    if (!t) {
+      const u = state.units?.[sl.unitId] ?? {};
+      const prof = (u.meta?.model_profiles ?? {}) as Dict;
+      const label = String(prof[sl.type]?.label ?? u.meta?.name ?? sl.unitId);
+      t = { type: sl.type, label, total: 0, placed: 0 };
+      out.push(t);
+    }
+    t.total++;
+    if (d.positions[i] !== null) t.placed++;
+  });
+  return out;
+}
+
+/**
+ * begin_deploy + setup_placement_models (DeploymentController.gd:257-477): every model unplaced; with attached
+ * characters (formations declared) their models join the session after the unit's own. Two or more model types
+ * open the picker and placement waits for a pick (MA-19; _try_auto_select_model_type finds no single type).
+ */
 export function newDeployDraft(state: Dict, unitId: string, mode: DeployMode = DEFAULT_DEPLOY_MODE): DeployDraft {
-  const n = ((state.units?.[unitId]?.models ?? []) as Dict[]).length;
-  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null };
+  const u = state.units?.[unitId] ?? {};
+  const slots: DeploySlot[] = ((u.models ?? []) as Dict[]).map((m, i) => ({ unitId, modelIdx: i, type: String(m.model_type || `bg_${unitId}`) }));
+  const chars = ((u.attachment_data?.attached_characters ?? []) as unknown[]).map(String).filter((c) => state.units?.[c]);
+  const combined = chars.length > 0 && Boolean(state.meta?.formations_declared);
+  if (combined) for (const c of chars) ((state.units[c].models ?? []) as Dict[]).forEach((_m, i) => slots.push({ unitId: c, modelIdx: i, type: `char_${c}` }));
+  const n = slots.length;
+  // setup_model_type_picker: MA-19 (combined) two or more slot types; MA-15 (the unit alone) more than one model_profiles
+  // entry and more than one model_type among its models
+  const profiles = Object.keys((u.meta?.model_profiles ?? {}) as Dict).length;
+  const typed = new Set(((u.models ?? []) as Dict[]).map((m) => String(m.model_type ?? '')).filter((t) => t !== '')).size;
+  const picker = combined ? new Set(slots.map((sl) => sl.type)).size > 1 : profiles > 1 && typed > 1;
+  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '', arrival: null };
 }
 
-const models = (state: Dict, d: DeployDraft): Dict[] => (state.units?.[d.unitId]?.models ?? []) as Dict[];
+/**
+ * Main._place_reinforcement_unit (Main.gd:3127-3200): a unit arriving from reserves, set up model by model —
+ * setup_placement_models(unit, only_reserves_characters = true): its attached CHARACTERs still in reserves arrive with
+ * it (no formations condition); the picker opens on the first model's type (preselect_first_model_type), so placement
+ * is live at once. `placementType`: the DeepStrikePlacementDialog choice (P2-80).
+ */
+export function newArrivalDraft(state: Dict, unitId: string, placementType?: string): DeployDraft {
+  const u = state.units?.[unitId] ?? {};
+  const slots: DeploySlot[] = ((u.models ?? []) as Dict[]).map((m, i) => ({ unitId, modelIdx: i, type: String(m.model_type || `bg_${unitId}`) }));
+  for (const c of ((u.attachment_data?.attached_characters ?? []) as unknown[]).map(String)) {
+    const cu = state.units?.[c];
+    if (!cu || Number(cu.status ?? 0) !== 7) continue; // UnitStatus.IN_RESERVES
+    ((cu.models ?? []) as Dict[]).forEach((_m, i) => slots.push({ unitId: c, modelIdx: i, type: `char_${c}` }));
+  }
+  const n = slots.length;
+  const picker = new Set(slots.map((sl) => sl.type)).size > 1;
+  return { unitId, mode: 'SINGLE', positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: picker ? slots[0].type : '', arrival: { placementType } };
+}
+
+/**
+ * The arrival action for the slots' positions (Main._on_reinforcement_confirmed + _split_placement_positions): the
+ * unit's model_positions / rotations (null = not placed), its characters' in character_model_positions / _rotations;
+ * PLACE_RAPID_INGRESS_REINFORCEMENT while the unit is the Rapid Ingress pick (its player), else PLACE_REINFORCEMENT
+ * (the active player), with placement_type when chosen — as @w40k/engine's reinforcementPlacementPreview builds it.
+ */
+export function arrivalAction(state: Dict, d: DeployDraft, positions: Array<V | null>, rotations: number[]): Dict {
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  const ri = String(mv._rapid_ingress_unit_id ?? '') === d.unitId;
+  const own = ((state.units?.[d.unitId]?.models ?? []) as Dict[]).length;
+  const model_positions: Array<V | null> = new Array<V | null>(own).fill(null);
+  const model_rotations: number[] = new Array<number>(own).fill(0);
+  const cp: Dict = {};
+  const cr: Dict = {};
+  d.slots.forEach((sl, i) => {
+    const p = positions[i] ? { x: positions[i]!.x, y: positions[i]!.y } : null;
+    if (sl.unitId === d.unitId) {
+      model_positions[sl.modelIdx] = p;
+      model_rotations[sl.modelIdx] = rotations[i] ?? 0;
+      return;
+    }
+    const cn = ((state.units?.[sl.unitId]?.models ?? []) as Dict[]).length;
+    cp[sl.unitId] ??= new Array(cn).fill(null);
+    cr[sl.unitId] ??= new Array(cn).fill(0);
+    cp[sl.unitId][sl.modelIdx] = p;
+    cr[sl.unitId][sl.modelIdx] = rotations[i] ?? 0;
+  });
+  const a: Dict = { type: ri ? 'PLACE_RAPID_INGRESS_REINFORCEMENT' : 'PLACE_REINFORCEMENT', unit_id: d.unitId, model_positions, model_rotations, player: ri ? Number(mv._rapid_ingress_player) : Number(state.meta?.active_player ?? 0) };
+  if (Object.keys(cp).length) {
+    a.character_model_positions = cp;
+    a.character_model_rotations = cr;
+  }
+  if (d.arrival?.placementType) a.placement_type = d.arrival.placementType;
+  return a;
+}
+
+const models = (state: Dict, d: DeployDraft): Dict[] => d.slots.map((sl) => (state.units?.[sl.unitId]?.models ?? [])[sl.modelIdx] ?? {});
+
+/** _on_model_type_selected: the first unplaced model of that type is next. */
+export function pickType(d: DeployDraft, type: string): DeployDraft {
+  const i = d.slots.findIndex((sl, k) => sl.type === type && d.positions[k] === null);
+  if (i < 0) return d;
+  return { ...d, pickedType: type, modelIdx: i };
+}
+
+/** _advance_model_type_placement: the next of the same type; else the one type left; else wait for a pick. */
+function advanceType(d: DeployDraft): DeployDraft {
+  const next = d.slots.findIndex((sl, k) => sl.type === d.pickedType && d.positions[k] === null);
+  if (next >= 0) return { ...d, modelIdx: next };
+  const left = [...new Set(d.slots.filter((_sl, k) => d.positions[k] === null).map((sl) => sl.type))];
+  if (left.length === 0) return { ...d, modelIdx: d.positions.length };
+  if (left.length === 1) return pickType({ ...d, pickedType: left[0] }, left[0]);
+  return { ...d, pickedType: '', modelIdx: d.positions.length };
+}
 
 /** get_placed_count */
 export function placedCount(d: DeployDraft): number {
@@ -105,7 +229,7 @@ export function ghostRotation(state: Dict, d: DeployDraft): number {
 }
 
 /** max(bounds.size.x, bounds.size.y) of Measurement.create_base_shape(md), px */
-const extentPx = (m: Dict): number => {
+export const extentPx = (m: Dict): number => {
   const b = baseBounds(m as never);
   return Math.max(b.w, b.h) * PX;
 };
@@ -205,16 +329,38 @@ export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: strin
   let reason = '';
   const placed: Dict[] = [];
   d.positions.forEach((p, i) => {
-    if (p !== null) placed.push({ ...ms[i], position: p, rotation: d.rotations[i] });
+    // a lifted model (repositioning) is not in its own way: _would_overlap_excluding_self
+    if (p !== null && !step.indices.includes(i)) placed.push({ ...ms[i], position: p, rotation: d.rotations[i] });
   });
   step.indices.forEach((idx, k) => {
     const pos = step.positions[k];
     const rot = step.rotations[k] ?? 0;
-    const model_positions: Array<V | null> = d.positions.map(() => null);
-    const model_rotations = d.positions.map(() => 0);
-    model_positions[idx] = pos;
-    model_rotations[idx] = rot;
-    const v = validate({ type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions, model_rotations });
+    if (d.arrival) {
+      // MovementPhase's own validator (PLACE_REINFORCEMENT / Rapid Ingress) on this one model: the stand-off, the 6" edge
+      // band, overlaps, walls, the board (_validate_reinforcement_position)
+      const one: Array<V | null> = d.positions.map(() => null);
+      one[idx] = pos;
+      const rots = d.positions.map(() => 0);
+      rots[idx] = rot;
+      const v = validate(arrivalAction(state, d, one, rots));
+      let ok = v.valid;
+      if (!ok && reason === '') reason = v.reason;
+      const me = { ...ms[idx], position: pos, rotation: rot };
+      if (ok && (placed.some((o) => placement.modelsOverlapPx(me, o)) || step.indices.some((j, q) => q < k && placement.modelsOverlapPx(me, { ...ms[j], position: step.positions[q], rotation: step.rotations[q] ?? 0 })))) {
+        ok = false;
+        if (reason === '') reason = 'Cannot overlap with existing models';
+      }
+      each.push(ok);
+      return;
+    }
+    // the slot's own unit judges it (an attached CHARACTER's model by the character's unit)
+    const sl = d.slots[idx];
+    const n = ((state.units?.[sl.unitId]?.models ?? []) as Dict[]).length;
+    const model_positions: Array<V | null> = new Array<V | null>(n).fill(null);
+    const model_rotations = new Array<number>(n).fill(0);
+    model_positions[sl.modelIdx] = pos;
+    model_rotations[sl.modelIdx] = rot;
+    const v = validate({ type: 'DEPLOY_UNIT', unit_id: sl.unitId, model_positions, model_rotations });
     let ok = v.valid;
     if (!ok && reason === '') reason = v.reason;
     const me = { ...ms[idx], position: pos, rotation: rot };
@@ -240,6 +386,7 @@ export function placeStep(d: DeployDraft, step: DeployStep): DeployDraft {
   const next = { ...d, positions, rotations, order };
   if (d.mode === 'SINGLE') {
     next.lastRotation = step.rotations[0] ?? d.lastRotation;
+    if (d.picker) return advanceType(next);
     next.modelIdx = d.modelIdx + 1;
   } else {
     const rest = unplacedIndices(next);
@@ -257,7 +404,41 @@ export function undoLast(d: DeployDraft): DeployDraft | null {
   const rotations = d.rotations.slice();
   positions[last] = null;
   rotations[last] = 0;
-  return { ...d, positions, rotations, order: d.order.filter((i, k) => !(i === last && k === d.order.lastIndexOf(last))), modelIdx: last };
+  // MA-15/MA-19: the undone model's type is the picked one again
+  return { ...d, positions, rotations, order: d.order.filter((i, k) => !(i === last && k === d.order.lastIndexOf(last))), modelIdx: last, pickedType: d.picker ? d.slots[last].type : d.pickedType };
+}
+
+/** The draft with one model taken off (the lifted one, for the helpers). */
+export function withoutModel(d: DeployDraft, index: number): DeployDraft {
+  const positions = d.positions.slice();
+  positions[index] = null;
+  return { ...d, positions };
+}
+
+/** _get_deployed_model_at_position: the placed model of the draft whose base holds the point (-1: none). */
+export function placedModelAt(state: Dict, d: DeployDraft, at: V): number {
+  const ms = models(state, d);
+  for (let i = 0; i < d.positions.length; i++) {
+    const p = d.positions[i];
+    if (p === null) continue;
+    if (shapeContains(geom(ms[i], p, d.rotations[i]) as never, { x: at.x / PX, y: at.y / PX })) return i;
+  }
+  return -1;
+}
+
+/** The lifted model held at `at` (_update_model_repositioning): a one-model step, judged like a placement minus itself. */
+export function liftStep(d: DeployDraft, index: number, at: V, rotation: number): DeployStep {
+  void d;
+  return { indices: [index], positions: [{ x: at.x, y: at.y }], rotations: [rotation] };
+}
+
+/** _end_model_repositioning, a legal drop: the model's new position and facing (the facing carries over to the next model). */
+export function repositionModel(d: DeployDraft, index: number, at: V, rotation: number): DeployDraft {
+  const positions = d.positions.slice();
+  const rotations = d.rotations.slice();
+  positions[index] = { x: at.x, y: at.y };
+  rotations[index] = rotation;
+  return { ...d, positions, rotations, lastRotation: rotation };
 }
 
 /** set_formation_mode: the rotation resets; back in SINGLE, a stale model_idx moves to the first unplaced model. */
@@ -344,8 +525,20 @@ export function coherencyWarning(st: CoherencyStatus): string {
 }
 
 /** _complete_deployment: one DEPLOY_UNIT with every model's position and rotation. */
-export function draftAction(d: DeployDraft): Dict {
-  return { type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions: d.positions.map((p) => (p ? { x: p.x, y: p.y } : null)), model_rotations: d.rotations.slice() };
+export function draftAction(d: DeployDraft, state?: Dict): Dict {
+  if (d.arrival && state) return arrivalAction(state, d, d.positions, d.rotations);
+  const own = d.slots.map((sl, i) => (sl.unitId === d.unitId ? i : -1)).filter((i) => i >= 0);
+  const model_positions = own.map((i) => (d.positions[i] ? { x: d.positions[i]!.x, y: d.positions[i]!.y } : null));
+  const model_rotations = own.map((i) => d.rotations[i]);
+  if (own.length === d.slots.length) return { type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions, model_rotations };
+  // P2-43: the bodyguard and its characters in ONE atomic COMPOSITE_DEPLOY (combined_char_data: x, y, rotation, model_idx)
+  const combined_char_data: Dict = {};
+  d.slots.forEach((sl, i) => {
+    if (sl.unitId === d.unitId) return;
+    const p = d.positions[i];
+    (combined_char_data[sl.unitId] ??= []).push({ x: p?.x ?? 0, y: p?.y ?? 0, rotation: d.rotations[i], model_idx: sl.modelIdx });
+  });
+  return { type: 'COMPOSITE_DEPLOY', unit_id: d.unitId, model_positions, model_rotations, phase: 1, combined_char_data };
 }
 
 const inCoherency = (inch: number): boolean => inch <= COHERENCY_INCHES + DISTANCE_TOLERANCE_INCHES;
@@ -422,12 +615,15 @@ export function coherencyLabelSvg(ghost: V, inch: number): string {
  * The draft on the board: the placed models (preview tokens), their coherency circles, the ghost(s) of the next click
  * (green / red per model), and for a single ghost the line + distance to the nearest placed model.
  */
-export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step: DeployStep | null, verdict: StepVerdict | null): string {
+export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step: DeployStep | null, verdict: StepVerdict | null, lifted = -1): string {
   const ms = models(state, d);
-  const single = step && step.indices.length === 1 && d.mode === 'SINGLE' ? { index: step.indices[0], pos: step.positions[0], rotation: step.rotations[0] ?? 0 } : null;
-  const circles = circleStates(state, d, single).map((c) => coherencyCircleSvg(c.index, d.positions[c.index] as V, Number(ms[c.index]?.base_mm ?? 32), c.inRange));
+  const single = step && step.indices.length === 1 && (d.mode === 'SINGLE' || lifted >= 0) ? { index: step.indices[0], pos: step.positions[0], rotation: step.rotations[0] ?? 0 } : null;
+  // while a model is lifted the helpers measure against the others only (_update_coherency_distance_display skips it; its circle hides)
+  const others = lifted >= 0 ? withoutModel(d, lifted) : d;
+  const circles = circleStates(state, others, single).map((c) => coherencyCircleSvg(c.index, d.positions[c.index] as V, Number(ms[c.index]?.base_mm ?? 32), c.inRange));
   const deg = (r: number): string => r2((r * 180) / Math.PI);
-  const placed = d.positions.map((p, i) => (p === null ? '' : `<g class="draft-model" data-index="${i}" transform="translate(${r2(p.x)} ${r2(p.y)}) rotate(${deg(d.rotations[i])})">${baseShape(baseView(ms[i]), `fill="${colour}" fill-opacity="0.85" stroke="#fff" stroke-width="2"`)}</g>`));
+  // the lifted model's own token stays where it was, faded (modulate.a = 0.3)
+  const placed = d.positions.map((p, i) => (p === null ? '' : `<g class="draft-model${i === lifted ? ' lifted' : ''}" data-index="${i}"${i === lifted ? ' opacity="0.3"' : ''} transform="translate(${r2(p.x)} ${r2(p.y)}) rotate(${deg(d.rotations[i])})">${baseShape(baseView(ms[i]), `fill="${colour}" fill-opacity="0.85" stroke="#fff" stroke-width="2"`)}</g>`));
   const ghosts: string[] = [];
   if (step) {
     step.indices.forEach((idx, k) => {
@@ -444,8 +640,156 @@ export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step
     helper += `<text class="ghost-reason" data-reason="${esc(verdict.reason)}" x="${r2(a.x)}" y="${r2(a.y - 60)}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(reason)}</text>`;
   }
   if (single) {
-    const near = nearestPlaced(state, d, single);
+    const near = nearestPlaced(state, others, single);
     if (near) helper += coherencyLineSvg(single.pos, near.pos, near.inches) + coherencyLabelSvg(single.pos, near.inches);
   }
   return `<g class="coherency-circles">${circles.join('')}</g><g class="draft-models">${placed.join('')}</g><g class="draft-ghosts">${ghosts.join('')}</g>${helper}`;
+}
+
+// ------------------------------------------------------------------ exclusion-zone placement clamp
+// DeploymentController._clamped_placement_position / _clamped_formation_anchor (:2953-3170) with PlacementClamp.gd:
+// a reserves arrival / Infiltrators placement aimed inside a stand-off bubble is held on its boundary (when that spot
+// is legal), so a set-up at exactly 8" does not mean hitting an invisible line by hand. Only ever moves a position the
+// click would refuse, and only to one the validator accepts.
+
+/** PlacementClamp.make_bubble: a disc the placed model's CENTRE must stay out of (stand-off + both base radii). */
+export interface Bubble {
+  center: V;
+  radius_px: number;
+}
+
+/** EXCLUSION_CLAMP_MARGIN_INCHES */
+export const CLAMP_MARGIN_PX = 0.05 * PX;
+const CLAMP_SIDE_STEPS = [1, -1, 2, -2, 3, -3, 4, -4];
+const CLAMP_BACK_STEPS = [1, 2];
+const CLAMP_STEP_BASES = 1.05;
+const CLAMP_MAX_TESTS = 12;
+const ESCAPE_ITERATIONS = 16;
+
+/** PlacementClamp.penetration_px: how deep `pos` is inside the deepest bubble (0 = clear). */
+export function penetration(pos: V, bubbles: readonly Bubble[]): number {
+  let worst = 0;
+  for (const b of bubbles) {
+    const pen = b.radius_px - Math.hypot(pos.x - b.center.x, pos.y - b.center.y);
+    if (pen > worst) worst = pen;
+  }
+  return worst;
+}
+
+/** PlacementClamp.escape: push `pos` out of the deepest bubble, radially, until it clears all (or the iterations run out). */
+export function escape(pos: V, bubbles: readonly Bubble[], margin = 0): V {
+  let p = { x: pos.x, y: pos.y };
+  for (let it = 0; it < ESCAPE_ITERATIONS; it++) {
+    let wi = -1;
+    let wp = 0;
+    bubbles.forEach((b, j) => {
+      const pen = b.radius_px + margin - Math.hypot(p.x - b.center.x, p.y - b.center.y);
+      if (pen > wp) {
+        wp = pen;
+        wi = j;
+      }
+    });
+    if (wi < 0) return p;
+    const c = bubbles[wi].center;
+    let dx = p.x - c.x;
+    let dy = p.y - c.y;
+    if (dx * dx + dy * dy < 0.000001) {
+      dx = pos.x - c.x;
+      dy = pos.y - c.y;
+      if (dx * dx + dy * dy < 0.000001) {
+        dx = 0;
+        dy = -1; // Vector2.UP
+      }
+    }
+    const l = Math.hypot(dx, dy);
+    const r = bubbles[wi].radius_px + margin;
+    p = { x: c.x + (dx / l) * r, y: c.y + (dy / l) * r };
+  }
+  return p;
+}
+
+/**
+ * _clamped_placement_position: `pos` held outside the bubbles at the nearest legal spot — straight out, else stepped along
+ * the ring / backed away (EXCLUSION_CLAMP_SIDE_STEPS / _BACK_STEPS, re-escaped, nearest first, at most 12 tests). `pos`
+ * itself when it is already clear or nothing legal is reachable (the ghost then stays red under the pointer).
+ */
+export function clampedPosition(pos: V, bubbles: readonly Bubble[], extentPx: number, legal: (p: V) => boolean): V {
+  if (bubbles.length === 0 || penetration(pos, bubbles) <= 0) return pos;
+  const pushed = escape(pos, bubbles, CLAMP_MARGIN_PX);
+  if (legal(pushed)) return pushed;
+  const vx = pushed.x - pos.x;
+  const vy = pushed.y - pos.y;
+  const vl = Math.hypot(vx, vy);
+  if (vl * vl < 0.000001) return pos;
+  const out = { x: vx / vl, y: vy / vl };
+  const along = { x: -out.y, y: out.x };
+  const step = Math.max(extentPx * CLAMP_STEP_BASES, 12);
+  const cands: V[] = [];
+  for (const sd of CLAMP_SIDE_STEPS) cands.push({ x: pushed.x + along.x * sd * step, y: pushed.y + along.y * sd * step });
+  for (const bk of CLAMP_BACK_STEPS) cands.push({ x: pushed.x + out.x * bk * step, y: pushed.y + out.y * bk * step });
+  const escaped = cands.map((c) => escape(c, bubbles, CLAMP_MARGIN_PX));
+  escaped.sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y));
+  let tests = 0;
+  for (const c of escaped) {
+    if (tests >= CLAMP_MAX_TESTS) break;
+    tests++;
+    if (legal(c)) return c;
+  }
+  return pos;
+}
+
+/**
+ * _clamped_formation_anchor: shift a whole formation (a pure translation of its anchor) just far enough that every model
+ * clears the bubbles; all-or-nothing — the anchor itself unless the shifted block is legal in full.
+ */
+export function clampedShift(positions: readonly V[], bubblesFor: (i: number) => readonly Bubble[], legalAll: (shifted: V[]) => boolean): V {
+  let sx = 0;
+  let sy = 0;
+  for (let it = 0; it < ESCAPE_ITERATIONS; it++) {
+    let wx = 0;
+    let wy = 0;
+    let wl = 0;
+    positions.forEach((q, i) => {
+      const bs = bubblesFor(i);
+      if (bs.length === 0) return;
+      const p = { x: q.x + sx, y: q.y + sy };
+      if (penetration(p, bs) <= 0) return;
+      const e = escape(p, bs, CLAMP_MARGIN_PX);
+      const l = Math.hypot(e.x - p.x, e.y - p.y);
+      if (l > wl) {
+        wl = l;
+        wx = e.x - p.x;
+        wy = e.y - p.y;
+      }
+    });
+    if (wl <= 0) break;
+    sx += wx;
+    sy += wy;
+  }
+  if (sx === 0 && sy === 0) return { x: 0, y: 0 };
+  return legalAll(positions.map((q) => ({ x: q.x + sx, y: q.y + sy }))) ? { x: sx, y: sy } : { x: 0, y: 0 };
+}
+
+/** _placement_exclusion_bubbles for Infiltrators: one disc per enemy model, the 11e 8" (else 9") stand-off + both radii. */
+export function infiltratorBubbles(state: Dict, player: number, baseMm: number, standoffInches: number): Bubble[] {
+  const myR = baseMm / 2 / 25.4;
+  const out: Bubble[] = [];
+  for (const u of Object.values((state.units ?? {}) as Dict)) {
+    if (Number((u as Dict).owner) === player) continue;
+    for (const m of ((u as Dict).models ?? []) as Dict[]) {
+      if (m.alive === false || !m.position) continue;
+      out.push({ center: { x: Number(m.position.x), y: Number(m.position.y) }, radius_px: (standoffInches + myR + Number(m.base_mm ?? 32) / 2 / 25.4) * PX });
+    }
+  }
+  return out;
+}
+
+/** GhostVisual._draw_clamp_tether: dashed line (7 / 5, 1.5 px) from the held ghost to the pointer, a 5 px ring at the pointer, the caption ("held at 8\""). */
+export function clampTetherSvg(held: V, pointer: V, label: string): string {
+  const l = Math.hypot(pointer.x - held.x, pointer.y - held.y);
+  if (l < 2) return '';
+  const col = 'rgb(255,166,51)'; // CLAMP_TETHER_COLOR (1.0, 0.65, 0.2, 0.85)
+  const mid = { x: (held.x + pointer.x) / 2, y: (held.y + pointer.y) / 2 };
+  const w = label.length * 7 + 8;
+  return `<g class="clamp-tether" data-label="${esc(label)}"><animate attributeName="opacity" values="1;0.7;1" dur="0.4s" repeatCount="indefinite"/><line x1="${r2(held.x)}" y1="${r2(held.y)}" x2="${r2(pointer.x)}" y2="${r2(pointer.y)}" stroke="${col}" stroke-opacity="0.85" stroke-width="1.5" stroke-dasharray="7 5"/><circle cx="${r2(pointer.x)}" cy="${r2(pointer.y)}" r="5" fill="none" stroke="${col}" stroke-opacity="0.85" stroke-width="1.5"/>${label ? `<rect x="${r2(mid.x - w / 2)}" y="${r2(mid.y - 19)}" width="${w}" height="17" fill="#000" fill-opacity="0.55"/><text x="${r2(mid.x)}" y="${r2(mid.y - 6)}" font-family="sans-serif" font-size="13" fill="${col}" text-anchor="middle">${esc(label)}</text>` : ''}</g>`;
 }
