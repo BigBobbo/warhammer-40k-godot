@@ -102,6 +102,15 @@ async function tapUnit(page: Page, unitId: string): Promise<boolean> {
 }
 
 /** The game as the seat now at the device sees it. */
+/**
+ * A ui-kit prompt sheet is up (e.g. the unit-selected ability prompt, which opens at once when a tap makes a unit the
+ * shooter, Z2 row 27): it is modal, as Godot's selected-to-shoot dialogs, so it is answered before a weapon row is
+ * clicked (on the phone the sheet covers the panel).
+ */
+async function promptOpen(page: Page): Promise<boolean> {
+  return page.locator('.uk-hud-prompt .uk-prompt').first().isVisible().catch(() => false);
+}
+
 async function view(page: Page): Promise<any> {
   return page.evaluate(() => {
     const ui = (window as any).__game?.play?.mounted?.ui;
@@ -240,6 +249,7 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
   const shooterSteps = new Map<string, number>();
   let splitDone = !opts.split;
   const splitTried = new Set<string>();
+  const splitAt = new Map<string, number>();
   // step_only scenarios: every weapon resolved step by step (Resolve weapon by weapon, Next weapon), no fast roll
   let fastDone = opts.stepOnly === true;
   let rmAuto = false;
@@ -285,6 +295,7 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         if (i > 40) { check(false, `${id}: ${ac.shooter} never became the active shooter`); break; }
         continue;
       }
+      if (await promptOpen(page)) { await page.waitForTimeout(200); continue; }
       await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${ac.weapon}"]`).first().click();
       await page.waitForTimeout(200);
       await tapUnit(page, ac.target);
@@ -917,20 +928,36 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         await page.waitForTimeout(300);
         continue;
       }
+      // a prompt opened since the view was read (the unit-selected window right after the tap): answer it first
+      if (await promptOpen(page)) { await page.waitForTimeout(200); continue; }
       if (!splitDone && v.weapons.length >= 2 && v.targets.length >= 2 && !splitTried.has(v.shooter)) {
-        splitTried.add(v.shooter);
-        await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${v.weapons[0]}"]`).first().click();
-        await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${v.targets[0]}"]`).first().click();
-        await page.waitForTimeout(200);
+        // resumable: a prompt that opens on the first assignment (the deferred unit_selected_to_shoot window of a
+        // tap-selected shooter, LV-2) is answered by the loop first, then the split goes on where it stopped
+        const pendNow = (): Promise<string[]> => page.evaluate(() => (((window as any).__game.play.mounted.ui.session.state.phase_state.shooting.pending_assignments ?? []) as any[]).map((a: any) => `${a.weapon_id}->${a.target_unit_id}`));
+        const pick = async (w: string): Promise<void> => {
+          if ((await page.evaluate(() => String((window as any).__game.play.mounted.ui.selectedWeapon ?? ''))) !== w) await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${w}"]`).first().click();
+        };
+        if (!(await pendNow()).some((x) => x === `${v.weapons[0]}->${v.targets[0]}`)) {
+          await pick(v.weapons[0]);
+          await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${v.targets[0]}"]`).first().click();
+          await page.waitForTimeout(200);
+          if (await promptOpen(page)) continue;
+        }
         // the second weapon at another target it can reach (range / visibility decide which)
-        for (const t of v.targets.slice(1)) {
-          await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${v.weapons[1]}"]`).first().click();
-          await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${t}"]`).first().click();
+        let held = false;
+        const from = splitAt.get(v.shooter) ?? 1;
+        for (let ti = from; ti < v.targets.length; ti++) {
+          if (await promptOpen(page)) { held = true; break; }
+          splitAt.set(v.shooter, ti + 1);
+          await pick(v.weapons[1]);
+          await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${v.targets[ti]}"]`).first().click();
           await page.waitForTimeout(250);
           const k2 = await page.evaluate(() => new Set(((window as any).__game.play.mounted.ui.session.state.phase_state.shooting.pending_assignments ?? []).map((a: any) => a.target_unit_id)).size);
           if (k2 >= 2) break;
         }
-        const asg = await page.evaluate(() => { const L = (window as any).__game.play.mounted.ui.session.state.phase_state.shooting; return (L.pending_assignments ?? []).map((a: any) => `${a.weapon_id}->${a.target_unit_id}`); });
+        if (held) continue;
+        splitTried.add(v.shooter);
+        const asg = await pendNow();
         if (new Set(asg.map((x: string) => x.split('->')[1])).size >= 2) {
           splitDone = true;
           await shot('split-fire');
