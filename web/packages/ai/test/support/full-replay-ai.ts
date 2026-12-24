@@ -18,6 +18,7 @@ import { loadConfigOverrides } from '../../src/params.ts';
 import { setAiSeed } from '../../src/rng.ts';
 import { ABILITY_EFFECTS, loadAiData } from './setup-oracle.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped bundle / state JSON
 type Obj = { [k: string]: any };
 
 export const ENGINE_FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'engine', 'test', 'fixtures');

@@ -23,11 +23,12 @@ export interface Mounted {
   refresh(): void;
 }
 
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string): Mounted {
+/** readOnly (the replay viewer, Godot ReplayUI): the board and HUD show the state; no form, prompt or action is offered. */
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: { readOnly?: boolean } = {}): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
-  const available = (ctx: never, state: Dict) => availableActionsFor(ctx, state).actions;
+  const available = (ctx: never, state: Dict) => (opts.readOnly ? [] : availableActionsFor(ctx, state).actions);
   // dialogs BoardUI draws itself (board/attack-dialog.ts: FightController's AttackAssignmentDialog): the HUD skips its own form
   const BOARD_DIALOGS: readonly string[] = ['AttackAssignmentDialog'];
   // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
@@ -60,6 +61,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   };
   const hud = mountHud(host, model(), {
     onAction: (a) => {
+      if (opts.readOnly) return;
       if (String((a as Dict).type ?? '').startsWith('__UI_')) {
         hud.prompt(null);
         return;
@@ -81,6 +83,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     formations.assign.selected = { ...(formations.assign.selected ?? {}), [row]: t!.value };
   });
   const formationsFor = (): DecisionRequest | null => {
+    if (opts.readOnly) return null;
     if (Number(s.state.meta?.phase) !== Phase.FORMATIONS || Number(s.state.meta?.active_player) !== seat) return null;
     const req = formationsRequest(s.ctx, s.state as never, seat);
     // The form's pre-check dispatches its whole sequence on a copy; past CONFIRM_FORMATIONS the phase moves on to the
@@ -137,6 +140,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       return;
     }
     hud.update(model());
+    if (opts.readOnly) {
+      hud.prompt(null);
+      return;
+    }
     // the prompt's event: the last result's, else (after a reload / rejoin, the result long gone) the room's open
     // decision for this seat, which the room re-sends on every hello (a Command Re-roll left unanswered before a reload
     // otherwise had no prompt and the game could not go on)

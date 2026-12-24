@@ -24,6 +24,8 @@ import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
+import { ReplayRecorder, saveCapped } from '../core/replay.ts';
+import type { ReplayStore } from '../core/replay.ts';
 
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -47,6 +49,8 @@ export interface PlayDeps {
   log: (line: string) => void;
   /** Back to the main menu. */
   exit: () => void;
+  /** Where the game's replay is recorded (Godot ReplayManager; absent: not recorded). */
+  replays?: ReplayStore;
 }
 
 const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
@@ -83,6 +87,10 @@ export class PlayScreen {
   private ticker = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
+  private recorder: ReplayRecorder | null = null;
+  private replaySaving: Promise<void> | null = null;
+  private replayFresh = false;
+  private replaySavedAt = 0;
 
   constructor(d: PlayDeps, cfg: GameConfig, roomId: string) {
     this.d = d;
@@ -112,6 +120,7 @@ export class PlayScreen {
     const config = { ...this.cfg };
     const withState = (c: Dict): Dict => ({ ...c, __state: state });
     const localEffect = localEffectFor(this.d.tables);
+    await this.startRecording(false);
     if (this.cfg.mode === 'host') {
       this.hosted = HostedGame.create({ roomId: this.roomId, tokens: host!.tokens, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) }, state as never, config);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: host!.tokens[1], guestToken: host!.tokens[2], code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
@@ -133,6 +142,7 @@ export class PlayScreen {
     this.record = rec;
     const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
     const localEffect = localEffectFor(this.d.tables);
+    await this.startRecording(true);
     if (this.cfg.mode === 'host') {
       this.hosted = HostedGame.resume({ roomId: this.roomId, tokens: { 1: rec.token, 2: rec.guestToken ?? '' }, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor, localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) });
       if (this.hosted === null) return false;
@@ -152,6 +162,7 @@ export class PlayScreen {
   async join(code: string, rec: OnlineGame): Promise<void> {
     this.record = rec;
     this.code = code;
+    await this.startRecording(true);
     this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render() });
     await this.guest.join(code);
     saveLobby(this.d.kv, { ...rec, code, updatedAt: Date.now() });
@@ -199,6 +210,8 @@ export class PlayScreen {
   // ── messages ─────────────────────────────────────────────────────────
 
   private onMessage(seat: number, m: ServerMessage): void {
+    // every seat's stream: the recorder keeps each result once (hot-seat feeds both seats)
+    this.recorder?.onMessage(m, Date.now());
     if (seat === 2 && this.ai) this.ai.onMessage(m);
     if (this.mounted === null) {
       this.pendingMessages.push([seat, m]);
@@ -280,6 +293,11 @@ export class PlayScreen {
   }
 
   private tick(): void {
+    // a whole replay is written each time: at most every 5 s while playing (close() writes the rest)
+    if (Date.now() - this.replaySavedAt >= 5000) {
+      this.replaySavedAt = Date.now();
+      void this.saveReplay();
+    }
     this.hosted?.tick();
     if (graceExpired(this.disc, Date.now()) && this.hosted) {
       // DisconnectDialog: the grace ran out -> auto-claim victory
@@ -437,8 +455,46 @@ export class PlayScreen {
   }
 
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
+  // ── replay (Godot ReplayManager recording) ──────────────────────────
+
+  /** Record this game: a stored recording of the same room is continued (resume / rejoin), else a new one. */
+  private async startRecording(continueStored: boolean): Promise<void> {
+    const store = this.d.replays;
+    if (store === undefined) return;
+    const localEffect = localEffectFor(this.d.tables);
+    try {
+      const stored = continueStored ? await store.load(this.roomId) : null;
+      this.recorder = stored ? ReplayRecorder.resume(stored, localEffect) : ReplayRecorder.start(this.roomId, this.cfg.label, this.cfg.mode, Date.now(), localEffect);
+      this.replayFresh = stored === null;
+      this.d.log(`replay ${this.roomId}: ${stored ? `continuing at seq ${this.recorder.lastSeq}` : 'recording'}`);
+    } catch (e) {
+      this.d.log(`WARN replay ${this.roomId}: not recorded (${String(e)})`);
+      this.recorder = null;
+    }
+  }
+
+  /** Store the recording when it changed (the first save drops the oldest past MAX_REPLAYS). */
+  saveReplay(): Promise<void> {
+    const store = this.d.replays;
+    if (this.recorder === null || store === undefined) return Promise.resolve();
+    if (this.replaySaving !== null) return this.replaySaving;
+    if (!this.recorder.takeDirty()) return Promise.resolve();
+    const r = this.recorder.replay;
+    const fresh = this.replayFresh;
+    this.replayFresh = false;
+    this.replaySaving = (fresh ? saveCapped(store, r).then((dropped) => {
+      if (dropped.length) this.d.log(`replay: dropped the oldest ${dropped.join(', ')} (keeps the newest 5)`);
+    }) : store.save(r))
+      .catch((e) => this.d.log(`WARN replay ${this.roomId}: not saved (${String(e)})`))
+      .finally(() => {
+        this.replaySaving = null;
+      });
+    return this.replaySaving;
+  }
+
   close(): void {
     window.clearInterval(this.ticker);
+    void this.saveReplay();
     this.ai?.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
