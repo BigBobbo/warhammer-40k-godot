@@ -1,5 +1,20 @@
 # replay-coverage
 
+## g189-g236: round 5 (exporter 2.1.0; g189-g212 from 0d5f65bfd, g213-g236 from 52cf69576)
+
+Lists built for the conditions of the AI-usable stratagems round 4 did not fire
+(`make_detachment_lists.py --round5`): `40k/armies/battlewagons.json` as Wreckas / Blitz Brigade (Firing
+Deck transports, charging WAGONs), +2 Mek Gunz (Madcap Meks), +2 Beast Snagga Boyz (Da Big Hunt), +2
+Caladius (Grav-Assault Force), + a Contemptor and a Telemon (Might of the Moritoi), `orks.json` Green Tide
+/ War Horde; started at FORMATIONS (`*_preformations`: the AI declares reserves and transport embarks),
+every Supreme Commander left out (Godot's AI never makes one Warlord: R1-7 = AI4-SUPREME). 6 pairs, both
+seat orders; g213-g236 are the same fixtures with 24 more seeds. Committed: g207 GOADED INTO ACTION (Da Big
+Hunt), g209 UNBRIDLED CARNAGE (Green Tide); each re-exported IDENTICAL, recorded mode hash-exact, COMPLETE
+with the AI installed. The AI's declines over the 24 round-5 games (offered / used): ADVANCED STABILISERS
+58/0, BEARERS OF HIS LIGHT 39/0, DRIVE-BY BUSTIN' 18/0, GOLDEN LIGHT OF THE MOIRAIDES 8/0, VINDICTIVE
+ARTILLERISTS 7/0, VIGIL UNENDING 7/0, UNCEASING ONSLAUGHT 7/0, WHERE D'YA FINK 4/0, IMPENDING KRUNCH 2/0;
+MOB MENTALITY and BREAKIN' HEADS never offered.
+
 ## g153-g188: round 4 (exporter 2.1.0, from 97f465b45)
 
 Nine pairs aimed at the AI-usable stratagems no earlier round fired (`make_detachment_lists.py --round4`):
