@@ -1,0 +1,6 @@
+{
+  "summary": "Game (new games): a unit destroyed in reserves is no longer offered to arrive",
+  "changes": [
+    "A unit destroyed in reserves is no longer offered for Rapid Ingress or to arrive from reserves, and the AI no longer tries to set it up"
+  ]
+}
