@@ -146,6 +146,13 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     - each planned placement lands exactly at the plan's seat-2 mirrored position (3/3).
     - Screenshots: `web/test-results/game-plans/`.
   - The existing game e2e `e2e/run.ts` still passes 37/37.
+  - Y1 review (approved with changes), done in the follow-up commit:
+    - The picker's AI data loads in the background, only once vs-AI is picked: the form and Start never wait
+      for it, and a Start before it loads plays Auto.
+    - The play.ts / app.ts lines were placed so they auto-merge with Y1's 9a2c4d588 (aiSeat, `started:
+      this.local.started`); checked with `git merge-tree`.
+    - The picker stays on P2 (in newGame vs-AI the AI is still P2). AI4's watch mode will need a P1 row:
+      `planOptions(entries, armyId, zoneId)` is per seat.
 
 ## 9. Touch points and questions for the coordinator (answered in §7)
 

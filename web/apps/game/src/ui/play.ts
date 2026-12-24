@@ -174,10 +174,11 @@ export class PlayScreen {
       inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
       humanSeats: [1],
       started: room.currentSeq > 0,
-      userPlans: userPlansFrom(browserPlanFiles(this.d.kv)),
       toRoom: (msg) => room.receive(2, wire(msg) as never),
       onStatus: () => this.renderAiStatus(),
       log: (l) => this.d.log(`[ai] ${l}`),
+      // the player's own plans (AiData.userPlans): the worker cannot read localStorage
+      userPlans: userPlansFrom(browserPlanFiles(this.d.kv)),
     });
   }
 

@@ -129,6 +129,8 @@ async function vsAiSetup(page: Page): Promise<void> {
   const layouts = await page.locator('#terrain option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
   if (layouts.includes('take_and_hold_mirror_1')) await page.selectOption('#terrain', 'take_and_hold_mirror_1');
   await page.selectOption('#deployment', 'hammer_anvil');
+  // the picker fills once the AI data has loaded (in the background: the form never waits for it)
+  await page.waitForSelector('#p2-plan option[value="none"]', { state: 'attached', timeout: 60000 });
 }
 
 try {

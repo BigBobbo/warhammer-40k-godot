@@ -15,6 +15,7 @@ import { listPlanEntries } from '@w40k/ai/plans/store';
 import { mountPlanBrowser } from '../plans/browser.ts';
 import { keepSelection, planOptions } from '../plans/model.ts';
 import type { PlanBrowserModel } from '../plans/model.ts';
+import type { AiData } from '@w40k/ai/data';
 import { browserPlanFiles } from '../plans/storage.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig } from './play.ts';
@@ -169,28 +170,37 @@ export class App {
       const rec = (o?.dataset.deployments ?? '').split(',').filter(Boolean);
       if (rec.length && !rec.includes(v('deployment'))) ($('deployment') as HTMLSelectElement).value = rec[0];
     };
+    $('p1-disp').addEventListener('change', fillLayouts);
+    $('p2-disp').addEventListener('change', fillLayouts);
+    $('terrain').addEventListener('change', syncDeployment);
+    fillLayouts();
     // PM-7a: the "AI Plan" picker under the AI seat's army (vs AI: seat 2), rebuilt when the army or the
-    // deployment changes (MainMenu._refresh_plan_dropdowns), shown only while that seat is the AI's
-    const aiData = await loadAiData();
+    // deployment changes (MainMenu._refresh_plan_dropdowns), shown only while that seat is the AI's. The AI
+    // data loads in the background on the first vs-AI pick: the form (Start included) never waits for it,
+    // and a Start before it arrives plays Auto.
+    let planData: AiData | null = null;
+    let planLoad: Promise<void> | null = null;
     const planFiles = browserPlanFiles(localStorage);
     const fillPlans = (): void => {
-      const row = $('p2-plan-row');
-      row.style.display = v('mode') === 'vs_ai' ? '' : 'none'; // (form label's display: block beats [hidden])
-      const options = planOptions(listPlanEntries(aiData, planFiles), v('p2-army'), v('deployment'));
+      const vsAi = v('mode') === 'vs_ai';
+      $('p2-plan-row').style.display = vsAi ? '' : 'none'; // (form label's display: block beats [hidden])
+      if (!vsAi) return;
+      if (planData === null) {
+        $('p2-plan').innerHTML = '<option value="">Auto (best match) — loading plans…</option>';
+        planLoad ??= loadAiData().then((d) => {
+          planData = d;
+          if (document.getElementById('p2-plan') !== null) fillPlans();
+        }, (e: unknown) => this.log(`AI plans: could not load the AI data (${String(e)})`));
+        return;
+      }
+      const options = planOptions(listPlanEntries(planData, planFiles), v('p2-army'), v('deployment'));
       const keep = keepSelection(options, this.p2Plan);
       $('p2-plan').innerHTML = options.map((o) => `<option value="${esc(o.value)}"${o.value === keep ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
     };
-    $('p1-disp').addEventListener('change', fillLayouts);
-    $('p2-disp').addEventListener('change', fillLayouts);
-    $('terrain').addEventListener('change', () => {
-      syncDeployment();
-      fillPlans();
-    });
-    for (const id of ['mode', 'p2-army', 'deployment', 'p1-disp', 'p2-disp']) $(id).addEventListener('change', fillPlans);
+    for (const id of ['mode', 'p2-army', 'deployment', 'terrain', 'p1-disp', 'p2-disp']) $(id).addEventListener('change', fillPlans);
     $('p2-plan').addEventListener('change', () => {
       this.p2Plan = v('p2-plan');
     });
-    fillLayouts();
     fillPlans();
     $('btn-back').addEventListener('click', () => this.menu());
     $('btn-start').addEventListener('click', async () => {
@@ -203,12 +213,12 @@ export class App {
         const seed = this.settings.newGame.seed;
         const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+        const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
         // MainMenu's game_config: "player<N>_plan" = _selected_plan_value(N) ("" Auto, "none", or a plan path)
         const gc = (state.meta as { game_config: Record<string, unknown> }).game_config;
         gc.player1_plan = '';
         gc.player2_plan = mode === 'vs_ai' ? v('p2-plan') : '';
         if (mode === 'vs_ai') this.log(`MainMenu: player2_plan = '${String(gc.player2_plan)}'`);
-        const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
         const cfg: GameConfig = { mode, label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
         const roomId = `g-${randomToken(9)}`;
         this.play = new PlayScreen(this.deps(), cfg, roomId);
