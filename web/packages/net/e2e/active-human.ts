@@ -512,7 +512,13 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
       for (let b = 0; b < moreAt.spots.length && b < 8 && !done; b++) {
         if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
         const [cx, cy] = moreAt.spots[b];
-        const pos = arrivalPositions(state as unknown as { [k: string]: unknown }, unitId, cx, cy);
+        // the board's own spots to click (Z2 697caa2b3: BoardUI.arrivalFormation — the compact block at the ghost facing
+        // its verdict judges); an older board: setup.arrivalPositions
+        const fromUi = await page.evaluate(([x, y]: [number, number]) => {
+          const ui = (window as unknown as { __human: { ui: { arrivalFormation?(x: number, y: number): Array<{ x: number; y: number }> } } }).__human.ui;
+          return ui.arrivalFormation ? ui.arrivalFormation(x, y) : null;
+        }, [cx, cy] as [number, number]).catch(() => null);
+        const pos = fromUi ?? arrivalPositions(state as unknown as { [k: string]: unknown }, unitId, cx, cy);
         const r2 = await attempt(pos.map((q): [number, number] => [q.x, q.y]));
         r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
         done = (cardMove ? r.legal : r.have >= total) && (await confirm());
