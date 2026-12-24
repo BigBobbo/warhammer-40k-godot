@@ -352,6 +352,7 @@ Y2 / Y5 and outside this defect.
 | 2 | Z5-C1 | rules bug (diff-pipeline) | Z5 (+Y4) | M | Aquilon spend returned as diffs, applied by the attack pipeline | §D |
 | 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category | §A |
 | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
+| 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI offer skips units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units | §B |
 | 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
@@ -1117,6 +1118,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/driver/reactive.ts counterOffensive`. With `!godotDefect(ctx,'AI4-CO-ATTACHED')` the AI weighs only offered units whose USE_COUNTER_OFFENSIVE the phase's validation accepts (validateOnCopy); with none it declines. Engine side (offer and check agree on 19.05) is **Y6-16** (Y6, f6223d475). With Y6-16 also fixed the phase accepts the character, so the filter keeps it. The AI guard stays for the other offer-vs-validation gaps (the same fixture offers Stormboyz, which already fought; the phase refuses it).
 - **Re-baseline**: faithful: none. Bench x4 identical, replay 39/39. Fixed: `ai/test/counter-offensive-attached.test.ts` (Y1's stall state as a fixture).
 - **Owner**: AI4 (driver), with Y6 (engine). **Risk**: M. **Wave**: 3.
+
+#### AI4-RI-NULLPOS: Rapid Ingress offers, plans and accepts a unit with no models left (all-null set-up)
+- **Rule**: 20.04 INGRESS MOVE / 24.10: the arriving unit is set up (every model placed). A destroyed unit has nothing to set up. 03.03 coherency is checked over the whole unit.
+- **Class**: rules bug (engine offer + validator) plus AI decision bug (evaluator). Found by Z2's human-game --active (cf_g01, human P2, seq 439): Deffkoptas B, Warbikers C and D destroyed in reserves (status still IN_RESERVES) were offered; the AI planned six null positions and the validator accepted them.
+- **Fix (web)**, all with `!godotDefect(ctx,'AI4-RI-NULLPOS')`: `engine/src/phases/movement/end.ts rapidIngressEligibleUnits` skips units with no alive model. `engine/src/phases/movement/reserves.ts validatePlaceRapidIngressReinforcement` refuses a unit with no alive model and any alive model without a position. `ai/src/reactive/evaluators.ts evaluateRapidIngress` (and `ai/src/phases/movement-reactive.ts`) skips a unit with no alive model and requires the formation to place every alive model. PLACE_REINFORCEMENT (own-turn reserves) has the same null-skip in Godot; not in this slice.
+- **Re-baseline**: faithful: none (bench x4 identical, replay unchanged). Fixed: `ai/test/rapid-ingress-nullpos.test.ts` (Z2's state), `engine/test/movement-rapid-ingress-nullpos.test.ts`.
+- **Owner**: AI4, with Y3 (movement engine) and AI3 (evaluator). **Risk**: M. **Wave**: 3.
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).

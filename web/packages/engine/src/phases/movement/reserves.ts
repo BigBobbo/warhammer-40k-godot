@@ -20,6 +20,7 @@ import { modelOutsideBoard, modelsOverlapPx, zonePolyPx, shapeWhollyInPolygon } 
 import { unitHasDeepStrike } from '../setup/queries.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import { unported } from '../unported.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { result, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
 import { checkModelsCoherency, isTouchingWithinTolerance, keywordsOf, overlapsWallAt, posDict } from './geometry.ts';
@@ -434,6 +435,17 @@ export function validatePlaceRapidIngressReinforcement(m: MCtx, action: Action):
     return { valid: false, errors: ['Unit does not have Deep Strike ability — cannot use Deep Strike placement rules'] };
   }
   const posArr = Array.isArray(positions) ? positions : [];
+  // GODOT DEFECT AI4-RI-NULLPOS: Godot skips a null position (`if pos == null: continue`) and checks coherency over
+  // the placed models only, so a set-up that places none of the unit (every model_positions entry null) is accepted
+  // and the unit "arrives" with no model on the table (Z2 human-game, g70 seq 439: Deffkoptas B). Fixed behind the
+  // switch: every alive model of the arriving unit needs a position (20.04 / 24.10: the unit is set up).
+  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS')) {
+    const models = (unit.models ?? []) as Dict[];
+    const missing: number[] = [];
+    for (let i = 0; i < models.length; i++) if ((models[i].alive ?? true) !== false && posToVec(posArr[i]) === null) missing.push(i);
+    if (!models.some((mo) => (mo.alive ?? true) !== false)) return { valid: false, errors: [`${unitId} has no models left to set up`] };
+    if (missing.length > 0) return { valid: false, errors: [`Every model must be set up: no position for model(s) ${missing.join(', ')} of ${unitId}`] };
+  }
   const groups = collectArrivalGroups(m, unit, unitId, posArr, (action.model_rotations ?? []) as unknown[], action);
   if (Array.isArray(positions)) {
     const ov = validateSetupOverlaps(m, groups);

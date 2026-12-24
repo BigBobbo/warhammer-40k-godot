@@ -15,6 +15,7 @@ import type { Action, ProcessResult } from '../../core/registry.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
 import { openStratagemWindowBothPlayers, finishWindowFollowup, consumeWindowResultExtra, consumeWindowDiffs } from '../../engine/windows/queue.ts';
 import { base as windowBase, setBase, getPendingStratagemWindowDecider } from '../../engine/windows/state.ts';
@@ -160,6 +161,13 @@ export function rapidIngressEligibleUnits(m: MCtx, player: number): Dict[] {
     if (u.embarked_in !== null && u.embarked_in !== undefined) continue;
     if (truthy(u.flags?.battle_shocked ?? false)) {
       logPhase(m, () => `[11e 15.07] ${id} is battle-shocked — not offered RAPID INGRESS`);
+      continue;
+    }
+    // GODOT DEFECT AI4-RI-NULLPOS: Godot offers every IN_RESERVES unit, also one whose models are all dead (a reserve
+    // unit destroyed for not arriving by the end of battle round 3 keeps status IN_RESERVES). Fixed behind the switch:
+    // a unit with no alive model has nothing to set up and is not offered (Z2 g70 seq 439).
+    if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS') && !((u.models ?? []) as Dict[]).some((mo) => (mo.alive ?? true) !== false)) {
+      logPhase(m, () => `[11e 15.07] ${id} has no models left — not offered RAPID INGRESS (AI4-RI-NULLPOS fixed)`);
       continue;
     }
     let name = gdStr(u.meta?.name ?? id);
