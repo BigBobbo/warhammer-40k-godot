@@ -361,7 +361,7 @@ test('reserves arrival with a leader in reserves: one session, the picker presel
   }, 'reenter');
   assert.equal(s.state.units[U].status, 7);
   assert.equal(s.state.units[C].status, 7);
-  let d = DD.newArrivalDraft(s.state, U, 'deep_strike');
+  const d = DD.newArrivalDraft(s.state, U, 'deep_strike');
   const n = s.state.units[U].models.length;
   assert.equal(d.slots.length, n + 1);
   assert.ok(d.picker);
