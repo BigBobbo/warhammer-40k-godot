@@ -21,7 +21,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { generateWeaponId } from '@w40k/engine/data';
 import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
-import { checkConsolidationModelMove, consolidationContext, fightConsolidationDistance } from '@w40k/engine/phases/fight';
+import { checkConsolidationModelMove, consolidationContext, consolidationStepData, fightConsolidationDistance } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -689,6 +689,41 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
     options: [{ id: 'confirm', label: `${word}: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action, board: ctx ? boardMove(ctx, state, kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player, action, ['Up to 3" each; end closer to the closest enemy model']) : undefined }],
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: `SKIP_${kind}`, player, unit_id: unitId } },
   };
+}
+
+/**
+ * FightController's step-section tags and waiting note for the 11e Pile In / Consolidate step (the phone has no room for
+ * the board panel's section next to this prompt): the tag per unit (_populate_pile_in_step_panel: [Engaged] /
+ * [Charged] from the phase's pile_in_step data; _populate_consolidation_step_panel: [Ongoing] / [Engaging] /
+ * [Objective (<label>)] / [No move possible] from _build_consolidation_step_data_11e) and _show_step_panel_waiting's
+ * "Waiting for Player N to finish their … moves...". Outside the step (an overrun pile-in): no tags, no note.
+ */
+export function fightStepTags(ctx: EngineContext | undefined, state: State, kind: 'PILE_IN' | 'CONSOLIDATE', unitIds: readonly string[]): { tags: { [unitId: string]: string }; waiting: ((player: number) => string) | null } {
+  const fl = (state.phase_state?.fight ?? {}) as Dict;
+  const tags: { [unitId: string]: string } = {};
+  if (kind === 'PILE_IN') {
+    if (Number(fl.pile_in_step_11e ?? 0) !== 1) return { tags, waiting: null };
+    const eligible = ((fl._pending_pile_in_step_data as Dict | undefined)?.eligible_units ?? {}) as Dict;
+    for (const u of unitIds) if (isDict(eligible[u])) tags[u] = eligible[u].engaged === true ? 'Engaged' : 'Charged';
+    return { tags, waiting: (p) => `Waiting for Player ${p} to finish their pile-in moves...` };
+  }
+  if (Number(fl.consolidation_step_11e ?? 0) !== 1) return { tags, waiting: null };
+  if (ctx !== undefined) {
+    let eligible: Dict = {};
+    try {
+      eligible = ((consolidationStepData(ctx, state, [...unitIds]) as Dict).eligible_units ?? {}) as Dict;
+    } catch {
+      eligible = {};
+    }
+    for (const u of unitIds) {
+      const info = eligible[u];
+      if (!isDict(info)) continue;
+      const mode = String(info.mode ?? '');
+      const label = String(info.objective_label ?? '');
+      tags[u] = mode === 'ongoing' ? 'Ongoing' : mode === 'engaging' ? 'Engaging' : mode === 'objective' ? (label !== '' ? `Objective (${label})` : 'Objective') : 'No move possible';
+    }
+  }
+  return { tags, waiting: (p) => `Waiting for Player ${p} to finish their consolidation moves...` };
 }
 
 /** A BoardMove whose drafts become `movements` (pile-in / consolidate) or `payload.positions` (disembark) of `base`. */

@@ -24,7 +24,7 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests, meleeSavesRequest } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { fightStepTags, assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -51,6 +51,11 @@ export interface PromptOption {
   then?: readonly Action[];
   /** Shown but not clickable (a locked Discard with its reason in `detail`, a toggle already on). */
   disabled?: boolean;
+  /**
+   * A short status tag shown after the label as "[tag]" (FightController's step rows: Pile In [Engaged] / [Charged],
+   * Consolidate [Ongoing] / [Engaging] / [Objective (NML 1)] / [No move possible] — _add_step_unit_row).
+   */
+  tag?: string;
 }
 
 export interface DecisionRequest {
@@ -66,6 +71,8 @@ export interface DecisionRequest {
   dice?: DiceBlockView[];
   /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
   grouped?: boolean;
+  /** The other seats' text instead of "Waiting for Player N…" (FightController._show_step_panel_waiting's note). */
+  waitingText?: string;
   /**
    * A seat-local review no engine decision waits on (SecondaryMissionReviewDialog: its Continue is UI bookkeeping
    * in Godot): raised only on its own player's seat, never as the other seat's "Waiting for …" (a rejoined client
@@ -301,14 +308,15 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
     if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
       const build = spec.id === 'PileInDialog' ? pileInRequest : consolidateRequest;
-      const opts = uses.flatMap((a) => build(state, String(a.unit_id ?? ''), ctx)?.options ?? []);
+      const step = fightStepTags(ctx, state, spec.id === 'PileInDialog' ? 'PILE_IN' : 'CONSOLIDATE', uses.map((a) => String(a.unit_id ?? '')));
+      const opts = uses.flatMap((a) => (build(state, String(a.unit_id ?? ''), ctx)?.options ?? []).map((o) => (step.tags[String(a.unit_id ?? '')] ? { ...o, tag: step.tags[String(a.unit_id ?? '')] } : o)));
       if (opts.length > 0) uses = [];
       const d = decline[0];
       if (opts.length > 0) {
         // The moving unit's owner answers (Godot's FightController opens the dialog for the unit's player): in the
         // opponent's Fight phase the offered PILE_IN carries no player and `player` falls back to the active one.
         const mover = Number(opts[0].action.player ?? player);
-        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
+        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, ...(step.waiting ? { waitingText: step.waiting(mover) } : {}), options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
         continue;
       }
     }
@@ -776,7 +784,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
       const btns = opts
         .map((o) => {
           if (o.highlight?.length) hl[o.id] = o.highlight;
-          if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}>${esc(o.label)}</button>`;
+          if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}${o.tag ? ` data-uk-tag="${esc(o.tag)}"` : ''}>${esc(o.label)}${o.tag ? ` <span class="uk-step-tag">[${esc(o.tag)}]</span>` : ''}</button>`;
           return actionButton(acts.push(o.action, o.then), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : o.tone === 'neutral' ? '' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined, disabled: o.disabled });
         })
         .join('');
@@ -810,7 +818,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die${r.hit === true ? ' uk-hit' : r.hit === false ? ' uk-miss' : ''}">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
     : '';
   let body = '';
-  if (theirs) body = `<div class="uk-waiting">Waiting for Player ${req.player}…</div>`;
+  if (theirs) body = `<div class="uk-waiting">${esc(req.waitingText ?? `Waiting for Player ${req.player}…`)}</div>`;
   else if (req.variant === 'multi' && req.pick) {
     const on = new Set(req.pick.selected ?? []);
     // grouped: a heading per option group (FixedMissionSelectionDialog's categories) and each option's detail line.
