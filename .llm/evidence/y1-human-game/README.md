@@ -53,3 +53,14 @@ reproduced twice (seq 371, then 375). The room waits on P1 (AI seat) for counter
   driver memory, the replica's state.
 - (The room's own stall dump was not written in this run; the room's decisions and last results are in the run log
   lines quoted to AI4.)
+
+## cf_g01 per-model arrival refused at the board's own formation (for Z2)
+
+`z2board-arrival-clicks-gap-cf_g01-placement-seq188.json.gz` — Z2 84388d079 + Y6 ae27b2d95 + Y1 runner (this commit), `human-game.ts --active`
+(cf_g01, human P2, desktop). U_DEFFKOPTAS_B (6 Deffkoptas, 75x42 mm ovals) arriving from reserves: the runner clicks the
+AI's spots, then for each spot the whole-unit verdict calls legal clicks the board's own formation
+(`setup.arrivalPositions`) model by model, then compact blocks. Best 5/6 placed; refusals: "Model m3/m5 cannot be set up
+overlapping a wall", "... a model of U_DEFFKILLA_WARTRIKE_A/B", "Cannot overlap with existing models" (its own placed
+models). `BoardUI.placeAt` at a verdict-legal spot accepts the same unit's formation whole. Question: does the per-model
+draft orient the ovals differently from arrivalPositions / the whole-unit verdict (so a player clicking where the preview
+shows the models gets overlaps)?

@@ -16,6 +16,7 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import type { RngShare } from '../src/protocol.ts';
 import type { EngineTables, InActionAi } from './ai-game/seat.ts';
 import { lockstepContext } from './ai-game/seat.ts';
+import { arrivalPositions } from '@w40k/board/setup';
 
 /** The untyped JSON of actions and state, with the fields read here. */
 interface Dict {
@@ -329,7 +330,7 @@ async function clickInTab(page: Page, sel: string, tab: 'controls' | 'prompt'): 
  * button[data-uk-board], one board click until the card reads "Move is legal.", its Confirm move). null: the board
  * offers neither (an older board: the one-click ghost placement below).
  */
-async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean): Promise<{ ok: boolean; why: string } | null> {
+async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean, state: StateView | null = null): Promise<{ ok: boolean; why: string } | null> {
   const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
   let started = false;
   if (rapid) started = (await clickInTab(page, `${card} button[data-uk-board]`, 'prompt')) || (await clickInTab(page, '#place-rapid-ingress', 'controls'));
@@ -360,11 +361,13 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     return Array.isArray(d?.positions) ? d.positions.length : -1;
   }).catch(() => -1);
   const total = d0.total > 0 ? d0.total : draftSize > 0 ? draftSize : alive;
-  const more = await page.evaluate(([u, k]: [string, number]) => {
+  const moreAt = await page.evaluate(([u, k]: [string, number]) => {
     const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } }; session: { state: { units?: { [id: string]: { models?: Array<{ base_mm?: unknown }> } | undefined } } } } }).__human;
     const ms = ui.session.state.units?.[u]?.models ?? [];
     const step = Math.max((Math.max(32, ...ms.map((m) => Number(m.base_mm ?? 32))) * 40) / 25.4, 32) + 10;
     const pts: Array<[number, number]> = [];
+    const centres: Array<[number, number]> = [];
+    const spots: Array<[number, number]> = [];
     for (let y = 60; y < 2400 && pts.length < 40 * k; y += 40) {
       for (let x = 60; x < 1700 && pts.length < 40 * k; x += 40) {
         let ok = false;
@@ -375,11 +378,29 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
         }
         // a compact block (rows of ceil(sqrt(k))): a line of 7 models with a 40 mm base spans more than 9" (coherency)
         const cols = Math.ceil(Math.sqrt(k));
+        // spots at least 5" apart: the next block after a refused one is somewhere else, not one grid step over
+        if (ok && centres.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 200)) ok = false;
+        // (the board's own formation is judged legal there by the verdict itself: no corner check for it)
+        if (ok && spots.length < 12 && !spots.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 200)) spots.push([x, y]);
+        // the block reaches (cols - 1) / 2 steps out from its centre: its corners must be legal spots too, or its outer
+        // models land in the 9" no-go discs / terrain and the per-model draft refuses them (cf_g01 seq 406: 2/6 placed)
+        const ext = ((Math.ceil(Math.sqrt(k)) - 1) / 2) * step + step / 2;
+        for (const [dx, dy] of [[-ext, -ext], [ext, -ext], [-ext, ext], [ext, ext]]) {
+          if (!ok) break;
+          try {
+            ok = ui.ui.placementVerdict(x + dx, y + dy).valid;
+          } catch {
+            ok = false;
+          }
+        }
+        if (ok) centres.push([x, y]);
         if (ok) for (let i = 0; i < k; i++) pts.push([x + ((i % cols) - (cols - 1) / 2) * step, y + (Math.floor(i / cols) - (Math.ceil(k / cols) - 1) / 2) * step]);
       }
     }
-    return pts;
+    return { pts, centres, spots };
   }, [unitId, total] as [string, number]);
+  const more = moreAt.pts;
+  const refusals = new Set<string>();
   // one attempt: click the spots in order until every model is down (the per-model draft) or the card reads legal
   const attempt = async (cand: Array<[number, number]>): Promise<{ have: number; legal: boolean; tries: number }> => {
     let have = (await draft()).placed;
@@ -391,6 +412,11 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
       await press(page, await screenAt(page, cand[i][0], cand[i][1]));
       await page.waitForTimeout(150);
       const d = await draft();
+      if (d.placed <= have && refusals.size < 6) {
+        // what the board said about the click that placed nothing (BoardUI.error / the ghost's reason)
+        const why = await page.evaluate(() => String((window as unknown as { __human: { ui: { error?: unknown } } }).__human.ui.error ?? '') || (document.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? '')).catch(() => '');
+        if (why) refusals.add(why.slice(0, 160));
+      }
       have = Math.max(have, d.placed);
       if (cardMove && d.legal) {
         legal = true;
@@ -450,12 +476,30 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     if (usedAi) notes = `the AI's spots: ${await diag()}; `;
     if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
     usedAi = false;
-    const r2 = await attempt(more);
-    r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
-    done = (cardMove ? r.legal : r.have >= total) && (await confirm());
+    // the board's own arrival formation (setup.arrivalPositions: what its whole-unit verdict judged) at each legal spot,
+    // clicked model by model — a player clicking where the board's formation preview shows the models
+    if (state !== null) {
+      for (let b = 0; b < moreAt.spots.length && b < 8 && !done; b++) {
+        if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
+        const [cx, cy] = moreAt.spots[b];
+        const pos = arrivalPositions(state as unknown as { [k: string]: unknown }, unitId, cx, cy);
+        const r2 = await attempt(pos.map((q): [number, number] => [q.x, q.y]));
+        r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
+        done = (cardMove ? r.legal : r.have >= total) && (await confirm());
+      }
+    }
+    // one block at a time (`more` is k points per verdict-legal spot): a block that does not take every model, or whose
+    // Confirm the board refuses, is Reset before the next one — mixing models of different blocks breaks coherency
+    // (cf_g01 seq 586: 6 Warbikers down over three blocks, 3 out of coherency, Confirm refused)
+    for (let b = 0; !done && b * total < more.length && b < 12; b++) {
+      if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
+      const r2 = await attempt(more.slice(b * total, (b + 1) * total));
+      r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
+      done = (cardMove ? r.legal : r.have >= total) && (await confirm());
+    }
   }
   if (!done) {
-    const why = `${notes}${cardMove ? `the Rapid Ingress card's board move (${r.legal ? 'legal' : 'never legal'})` : `the arrival draft placed ${r.have}/${total}`} in ${r.tries} click(s), no Confirm sent — ${await diag()}${apiRefusal ? `; ui.confirmDeploy refused: ${apiRefusal.slice(0, 200)}` : ''}`;
+    const why = `${notes}${cardMove ? `the Rapid Ingress card's board move (${r.legal ? 'legal' : 'never legal'})` : `the arrival draft placed ${r.have}/${total}`} in ${r.tries} click(s), no Confirm sent — ${await diag()}${refusals.size ? `; refused clicks: ${[...refusals].join(' | ')}` : ''}${apiRefusal ? `; ui.confirmDeploy refused: ${apiRefusal.slice(0, 200)}` : ''}`;
     await clickSel(page, 'button[data-ui="cancel-place"]');
     return { ok: false, why };
   }
@@ -560,7 +604,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'USE_RAPID_INGRESS') {
     const chosen = await page.evaluate(() => document.querySelector('#rapid-ingress')?.getAttribute('data-unit') ?? '');
     if (chosen) {
-      const pl = (await arriveByClicks(page, chosen, [], true)) ?? (await placeNear(page, chosen, { x: 880, y: 1200 }));
+      const pl = (await arriveByClicks(page, chosen, [], true, state)) ?? (await placeNear(page, chosen, { x: 880, y: 1200 }));
       return pl.ok
         ? { done: true, what: `place ${chosen} (Rapid Ingress set-up${pl.why ? `, ${pl.why}` : ''})`, ...(unit !== chosen ? { gap: `rapid-ingress: the board set up ${chosen}, the policy wanted ${unit}` } : {}) }
         : { done: false, what: `place ${chosen}`, gap: `rapid-ingress placement: no legal spot for ${chosen} (${pl.why})` };
@@ -632,7 +676,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const c = c0 ?? { x: 880, y: 1200 };
     // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
     const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
-    const pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') : null) ?? (await placeNear(page, unit, c));
+    const pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state) : null) ?? (await placeNear(page, unit, c));
     if (c0 === null) {
       if (pl.ok) return { done: true, what: `place ${unit} (the AI planned no positions; ${pl.why || 'at the board centre'})`, gap: `placement: the AI's ${type} for ${unit} has no positions; set up where the board allows` };
       return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}, and no legal spot on the board (${pl.why})` };
