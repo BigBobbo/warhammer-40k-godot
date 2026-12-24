@@ -26,7 +26,8 @@ import type { GameTestApi } from '../src/api.ts';
 import { harnessHost } from '../src/harness-host.ts';
 import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
 import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
-import { snapToContact } from '@w40k/board/flows';
+import { autoShootPlan, snapToContact } from '@w40k/board/flows';
+import { availableActionsFor } from '@w40k/board/actions';
 import { stratagemPanelNext, stratagemPanelRoute } from '@w40k/ui-kit';
 import { boardView } from '@w40k/board/view';
 import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
@@ -38,6 +39,8 @@ const UI_HOOKS: ScenarioUiHooks = {
   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
   // Main._on_stratagem_panel_use_requested: the S panel's prompt chain (Y5's ui-kit port).
   stratagemPanel: { route: (ctx, state, player, sid) => stratagemPanelRoute(ctx, state, player, sid) as never, next: (a) => stratagemPanelNext(a as never) as never },
+  // ShootingController._build_auto_shoot_plan (Y4's board port, Z5): Shoot All Remaining's plan over the offered SELECT_SHOOTERs
+  autoShootPlan: (ctx, state) => autoShootPlan(ctx, state as never, availableActionsFor(ctx, state as never).actions as never),
   // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
   groupDragClamp: (state, unitId, members, dx, dy) => {
     const p = groupDragPreview(state as never, unitId, members, dx, dy, true);

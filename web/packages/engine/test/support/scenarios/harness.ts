@@ -283,6 +283,11 @@ export interface ScenarioUiHooks {
    */
   snapToContact?: (ctx: EngineContext, state: State, unitId: string) => Dict | null;
   /**
+   * ShootingController._build_auto_shoot_plan (Shoot All Remaining, T5-UX3): one entry per unit with its SHOOT
+   * assignments — Y4's board port (@w40k/board/flows autoShootPlan) over the offered actions (Z5).
+   */
+  autoShootPlan?: (ctx: EngineContext, state: State) => ReadonlyArray<{ unitId: string; assignments: Dict[] }>;
+  /**
    * Main._on_stratagem_panel_use_requested (the S panel's Use, Main.gd:15968-16300): Y5's @w40k/ui-kit stratagem-panel.ts
    * stratagemPanelRoute (the prompt chain: StratagemTargetDialog / StratagemChoiceDialog / ReviveSetupDialog, a refusal,
    * or the use) and stratagemPanelNext (a step option's next route).
@@ -3266,69 +3271,21 @@ export class ScenarioRun {
    * - _execute_auto_shoot: one SHOOT {assignments} per plan entry queued; _dispatch_next_auto_shoot at once, then on a
    *   0.3 s timer after each dispatch. A pending stratagem window or a follow-up decider (> 0) makes the timer wait
    *   (framework F8); an empty queue ends the sequence (_finish_auto_shoot: _refresh_unit_list(), auto-select).
-   * Time: the 0.3 s timers advance on wait_seconds / wait_for_script polls (autoShootTick). The controller's own
-   * weapon_assignments for the active shooter are not modelled (the harness's controller assigns through the phase).
+   * Time: the 0.3 s timers advance on wait_seconds / wait_for_script polls (autoShootTick). The plan is the board's
+   * (ui.autoShootPlan, Y4), whose busy-shooter rule reads the phase's pending assignments.
    */
   private autoShoot: { queue: Dict[]; inProgress: boolean; confirm: Dict[] | null; confirmNamed: boolean } = { queue: [], inProgress: false, confirm: null, confirmNamed: false };
   /** Nodes a scenario script renamed (`b.name = "X"`): the renamed path -> the harness's own path for that node. */
   private nodeAliases = new Map<string, string>();
 
-  /** ShootingController._build_auto_shoot_plan (ShootingController.gd:4551-4618) over the live state (create_snapshot). */
+  /**
+   * ShootingController._build_auto_shoot_plan (ShootingController.gd:4551-4618): Y4's port in the board
+   * (@w40k/board/flows autoShootPlan over the offered SELECT_SHOOTERs), as run-all injects it (ui.autoShootPlan).
+   */
   autoShootPlan(): Dict[] {
-    const sp = new ShootingPhase(this.ctx, this.state, null);
-    const board = this.state as Dict;
-    const shot = (sp.L.units_that_shot ?? []) as string[];
-    const loadout = loadoutOf(this.ctx);
-    const deps = createAttackEnv(this.ctx, board, loadout).targeting;
-    const plan: Dict[] = [];
-    for (const [unitId, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
-      if (!sp.canUnitShoot(unit) || shot.includes(unitId)) continue;
-      // 19.01: an attached CHARACTER's guns fire in its bodyguard's SHOOT.
-      if (sp.shootingActorFor(unitId) !== unitId) continue;
-      const eligible = getEligibleTargets(unitId, board, deps) as Dict;
-      if (Object.keys(eligible).length === 0) continue;
-      const nearest = this.autoShootNearest(unitId, eligible);
-      if (nearest === '') continue;
-      // MA-14: model_ids grouped per weapon; only weapons in range of the nearest target.
-      const weapons = getUnitWeapons(unitId, board, loadout) as { [mid: string]: string[] };
-      const byWeapon = new Map<string, string[]>();
-      for (const [mid, ws] of Object.entries(weapons)) {
-        for (const w of ws) {
-          const list = byWeapon.get(w) ?? [];
-          if (!list.includes(mid)) list.push(mid);
-          byWeapon.set(w, list);
-        }
-      }
-      const inRange = ((eligible[nearest] as Dict).weapons_in_range ?? []) as string[];
-      const assignments: Dict[] = [];
-      for (const [w, mids] of byWeapon) if (inRange.includes(w)) assignments.push({ weapon_id: w, target_unit_id: nearest, model_ids: mids });
-      if (assignments.length === 0) continue;
-      const meta = (unit.meta ?? {}) as Dict;
-      plan.push({ unit_id: unitId, unit_name: meta.display_name ?? meta.name ?? unitId, assignments, target_names: [(eligible[nearest] as Dict).unit_name ?? nearest], weapon_count: assignments.length });
-    }
-    return plan;
-  }
-
-  /** ShootingController._find_nearest_target: the eligible target with the least model-to-model distance (alive models; first wins ties). */
-  private autoShootNearest(unitId: string, eligible: Dict): string {
-    const units = (this.state.units ?? {}) as Dict;
-    const shooter = units[unitId] as Dict | undefined;
-    if (!shooter) return '';
-    let best = '';
-    let bestD = Infinity;
-    for (const tid of Object.keys(eligible)) {
-      const target = units[tid] as Dict | undefined;
-      if (!target) continue;
-      for (const sm of (shooter.models ?? []) as Dict[]) {
-        if (sm.alive === false) continue;
-        for (const tm of (target.models ?? []) as Dict[]) {
-          if (tm.alive === false) continue;
-          const d = modelDistance(geomModel(sm), geomModel(tm));
-          if (d < bestD) { bestD = d; best = tid; }
-        }
-      }
-    }
-    return best;
+    const hook = this.ui.autoShootPlan;
+    if (!hook) throw new UnsupportedScript('ShootingController._build_auto_shoot_plan: no plan model injected (run-all injects @w40k/board autoShootPlan)');
+    return hook(this.ctx, this.state).map((e) => ({ unit_id: e.unitId, assignments: e.assignments }));
   }
 
   /** ShootAllRemainingButton (ShootingController._on_shoot_all_remaining_pressed). */

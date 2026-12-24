@@ -178,25 +178,7 @@ test('block 7 mappings', () => {
   assert.equal(cls(id, 17).map, 'use_window_offer');
 });
 
-test('ork11e_auto_shoot_grab_it: plays with no cut (the queue waits through the GRAB IT move, then resumes)', () => {
-  const id = 'ork11e_auto_shoot_grab_it';
-  const sc = scenario(id);
-  const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
-  assert.equal(c.status, 'converted');
-  const r = runConverted(c);
-  assert.equal(r.outcome, 'pass', `${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
-  assert.equal(r.runtimeCut, undefined, `run-time cut ${JSON.stringify(r.runtimeCut)}`);
-});
-
-test('Shoot All: the OK button is not found until a script names the shown confirmation', () => {
-  const id = 'ork11e_auto_shoot_grab_it';
-  const sc = scenario(id);
-  const steps = sc.steps.filter((_, i) => i !== 9); // no naming script
-  const c = convertScenario({ ...sc, steps }, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
-  const r = runConverted(c);
-  assert.equal(r.outcome, 'fail');
-  assert.match(String(r.error ?? ''), /ShootAllOk/);
-});
+// ork11e_auto_shoot_grab_it's run (the plan is the board's autoShootPlan): game-test/test/scenario-shoot-all.test.ts.
 
 test('Unstoppable Destroyer ConsolidateDialog: mode picker reads, Objective pick, Confirm sends chosen_mode / chosen_objective', () => {
   const id = 'cus11e_enh_unstoppable_destroyer';
