@@ -488,6 +488,7 @@ export function beginPileInStep(rt: FightRt): Result {
   rt.L.pile_in_done_players_11e = {};
   rt.L.piling_in_player_11e = rt.activePlayer();
   rt.log(() => `[11e 12.02] PILE IN step begins — Player ${rt.L.piling_in_player_11e} (active) first`);
+  rt.tx.emit({ type: 'subphase_transition', from: 'START_OF_FIGHT_PHASE', to: 'PILE_IN' });
   return advancePileInStep(rt, createResult(true, []));
 }
 
@@ -522,6 +523,7 @@ function advancePileInStepIn(rt: FightRt, result: Result): Result {
     rt.L.pile_in_step_11e = STEP_DONE;
     rt.L._pending_pile_in_step_data = {};
     rt.log('[11e 12.02] PILE IN step complete — the Fight step begins (12.04)');
+    rt.tx.emit({ type: 'subphase_transition', from: 'PILE_IN', to: 'FIGHT' });
     let seq = seqOf(rt);
     if (seq !== null) {
       seq = snapshotStepStart(rt.moveEnv, seq, rt.state);
@@ -543,7 +545,7 @@ function advancePileInStepIn(rt: FightRt, result: Result): Result {
 }
 
 /** _build_pile_in_step_data_11e */
-function buildPileInStepData(rt: FightRt, eligible: string[]): Dict {
+export function buildPileInStepData(rt: FightRt, eligible: string[]): Dict {
   const units: Dict = {};
   for (const uid of eligible) {
     let engaged = false;
@@ -931,7 +933,8 @@ function processRollDiceAuto(rt: FightRt, meleeAction: Dict): Result {
     for (const d of diffs) if (String(d.path).endsWith('.alive') && d.value === false) cas += 1;
     for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, dice.filter((d) => !isSave(d)), dice.filter(isSave), cas);
   }
-  for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true } });
+  // result.diffs: the resolution's diffs, as Godot's signal carries them (FightController's Phase Damage tally reads them)
+  for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, diffs } });
   rt.L.confirmed_attacks = [];
   rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id}`);
   const final = createResult(true, diffs, '', { log_text: String(get(result, 'log_text', '')) });
@@ -1221,6 +1224,7 @@ export function beginConsolidationStep(rt: FightRt): Result {
   if (passed.length > 0) rt.apply(passed);
   rt.L.consolidating_player_11e = rt.activePlayer();
   rt.log(() => `[11e 12.07] CONSOLIDATE step begins — Player ${rt.L.consolidating_player_11e} (active) first`);
+  rt.tx.emit({ type: 'subphase_transition', from: subphaseString(rt), to: 'CONSOLIDATE' });
   return advanceConsolidationStep(rt, createResult(true, passed));
 }
 

@@ -158,7 +158,19 @@ const unitOf = (a: Dict): string => String(a.actor_unit_id ?? a.unit_id ?? a.pay
 async function screenAt(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
   return page.evaluate(([bx, by]: [number, number]) => {
     const svg = document.querySelector('#board svg') as SVGSVGElement;
-    const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+    const at = (): DOMPoint => new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+    let q = at();
+    // a panel click scrolls the page to its button (on a phone the panel is under the board): bring the point back
+    // into the viewport first, else a tap / drag there lands on nothing (Z1 play-test F1 / B4: the fight draft took
+    // 0 moves, no Select button after tapping the unit)
+    if (q.y < 0 || q.y > innerHeight || q.x < 0 || q.x > innerWidth) {
+      document.querySelector('#board')?.scrollIntoView({ block: 'start' });
+      q = at();
+      if (q.y < 0 || q.y > innerHeight) {
+        window.scrollBy(0, q.y - innerHeight / 2);
+        q = at();
+      }
+    }
     return { x: q.x, y: q.y };
   }, [x, y] as [number, number]);
 }
@@ -557,6 +569,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         if ((await draftMoved()) > before) {
           placed += 1;
           done.add(x);
+        }
+        if (onTouch) {
+          // un-pick it (Pick models, tap its token again — the token stays at the start, the draft is a ghost — Pick
+          // models): picks stay, and the next drag would move it again
+          await clickSel(page, '#pick-models');
+          await press(page, await screenAt(page, from.x, from.y));
+          await clickSel(page, '#pick-models');
         }
       }
       if (placed > 0 && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} draft ${unit}: ${placed}/${moving.length} model(s)` };

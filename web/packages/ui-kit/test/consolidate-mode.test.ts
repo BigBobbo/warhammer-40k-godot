@@ -15,7 +15,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { loadSave, Phase } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
-import { consolidateRequest } from '../src/forms.ts';
+import { consolidateRequest, fightStepTags } from '../src/forms.ts';
 import type { State } from '../src/model.ts';
 
 type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- golden JSON
@@ -90,4 +90,11 @@ test('Consolidate prompt, UNSTOPPABLE DESTROYER: one move per available 12.08 mo
   assert.ok(dispatch(ctx, cloneValue(state) as State, sent as Action).success);
   // the same move under the default (Ongoing) option is refused (12.08: end closer to the closest enemy)
   assert.equal(req.options[0].board!.validate(moves).valid, false);
+});
+
+test('fightStepTags at the Consolidate step: the unit\'s 12.08 mode tag (_populate_consolidation_step_panel) and the waiting note', () => {
+  const { ctx, state } = atConsolidate();
+  const t = fightStepTags(ctx, state, 'CONSOLIDATE', [U]);
+  assert.match(t.tags[U] ?? '', /^(Ongoing|Engaging|Objective( \(.+\))?|No move possible)$/, JSON.stringify(t.tags));
+  assert.equal(t.waiting?.(1), 'Waiting for Player 1 to finish their consolidation moves...');
 });

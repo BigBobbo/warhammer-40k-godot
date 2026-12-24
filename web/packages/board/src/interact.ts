@@ -49,7 +49,8 @@ import { explainTargetIneligibility } from '@w40k/engine/targeting';
 import { chargeTargetIneligibilityReason, chargeTargetsWithin12 } from '@w40k/engine/rules/charge';
 import type { HoverForecast, WeaponRow } from '@w40k/engine/preview/shooting';
 import { HOVER_FORECAST_STYLE, hoverForecastHtml, placeCard } from './hover-forecast.ts';
-import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+import { fightEligibleMeleeTargets, fightSequenceListData, fightStepPanelData } from '@w40k/engine/phases/fight';
+import { fightBannerHtml, fightBannerView, fightSequenceHtml, fightSequenceRows, fightStepHtml, fightStepView, PhaseDamageTally, stepFilterEmptyHint, stepListHeader, stepRowMatches, subphaseTransitionText, TRANSITION_OVERLAY_MS } from './fight-panels.ts';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
@@ -490,6 +491,13 @@ export class BoardUI {
   #aiDriver: AiDriver | null = null;
   /** The current #move is the board's own fight draft (startFightDraft), not a host-requested one. */
   #fightDraft = false;
+  /** FightController's Phase Damage tally / scoreboard (fight-panels.ts), one per Fight phase */
+  readonly #tally = new PhaseDamageTally();
+  /** the step section's filter text and the player whose half it belongs to (_configure_step_filter) */
+  #stepFilter = { player: 0, text: '' };
+  /** the last subphase_transition seen (FightPhaseStateBanner.show_subphase_transition) and the events already read */
+  #transition: { text: string; to: string; at: number } | null = null;
+  #transitionSeen: { events: unknown; n: number } = { events: null, n: 0 };
   /** FightController current_model_rotations for the fight draft: draft key -> the model's new facing (changed ones only). */
   #fightRot: { [key: string]: number } = {};
   /** FightController.pile_in_last_touched_model: the draft key Q / E turn. */
@@ -597,6 +605,7 @@ export class BoardUI {
       }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
+    opts.panel.addEventListener('input', (e) => this.#panelInput(e));
     // SplitFireSpin: every keystroke updates the value (Godot's update_on_text_changed: OK reads what was typed)
     opts.panel.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
@@ -5410,6 +5419,9 @@ export class BoardUI {
     const st = this.state;
     if (ui === 'undo') this.undo();
     else if (ui === 'fight-draft') this.startFightDraft(String(t.dataset.unit ?? ''));
+    // the step section's unit row (_on_pile_in_step_unit_chosen / _on_consolidation_unit_chosen): the unit is picked as a tap
+    // picks it (a Custodes step window first, routeStepUnit); its move is then drafted on the battlefield
+    else if (ui === 'fight-step-unit') this.select(String(t.dataset.unit ?? ''));
     else if (ui === 'fight-draft-confirm') this.confirmFightDraft();
     else if (ui === 'fight-draft-cancel') this.cancelFightDraft();
     else if (ui === 'fight-draft-reset' && this.#move) {
@@ -7614,6 +7626,85 @@ export class BoardUI {
     return true;
   }
 
+  /**
+   * FightController's step section (_on_pile_in_step_required / _on_consolidation_step_required) and the Phase Damage
+   * tally. The section is hidden for an AI seat; a networked seat whose half it is not sees the waiting note.
+   */
+  #fightPanelsHtml(): string {
+    const s = this.session;
+    const out: string[] = [];
+    // FightPhaseStateBanner (FightController._setup_fight_state_banner): subphase, who selects, units remaining; the
+    // transition overlay for TRANSITION_OVERLAY_MS after a subphase_transition event
+    const evs = (s.lastEvents ?? []) as Dict[];
+    for (let i = evs === this.#transitionSeen.events ? this.#transitionSeen.n : 0; i < evs.length; i++) {
+      const e = evs[i];
+      if (e?.type === 'subphase_transition') this.#transition = { text: subphaseTransitionText(String(e.from ?? ''), String(e.to ?? '')), to: String(e.to ?? ''), at: Date.now() };
+    }
+    this.#transitionSeen = { events: evs, n: evs.length };
+    const banner = fightBannerView(this.state);
+    if (banner) {
+      const t = this.#transition;
+      const elapsed = t ? Date.now() - t.at : Infinity;
+      out.push(fightBannerHtml(banner, t && elapsed < TRANSITION_OVERLAY_MS ? { text: t.text, to: t.to, elapsedMs: elapsed } : null));
+    }
+    let data: Dict | null = null;
+    try {
+      data = fightStepPanelData(s.ctx, this.state as never) as Dict | null;
+    } catch (err) {
+      console.warn('[board] fight step data failed', err);
+    }
+    const v = fightStepView(data);
+    if (v && !(s.ctx.seats?.isAi?.(v.player) ?? false)) {
+      if (this.#stepFilter.player !== v.player) this.#stepFilter = { player: v.player, text: '' };
+      const endType = v.step === 'PILE_IN' ? 'END_PILE_IN' : 'END_CONSOLIDATION';
+      const end: Dict = { type: endType, player: v.player };
+      const waiting = !!s.seat && s.seat !== v.player;
+      const offered = !waiting && s.validate(end).valid;
+      const label = v.step === 'PILE_IN' ? `End Pile In (Player ${v.player})` : `End Consolidation (Player ${v.player})`;
+      const endButton = offered ? `<button data-ui="act" data-idx="${this.#buttons.push(end) - 1}" data-action-type="${endType}" id="fight-step-end"${this.#move ? ' disabled' : ''}>${esc(label)}</button>` : '';
+      out.push(fightStepHtml(v, { waiting, busy: this.#move !== null, filter: this.#stepFilter.text, endButton }));
+    }
+    out.push(this.#tally.html(this.state));
+    // FIGHT SEQUENCE (_refresh_fighter_list; a row sends SELECT_FIGHTER, _on_unit_selected) and FIGHT STATUS
+    try {
+      const rows = fightSequenceRows(this.state, fightSequenceListData(s.ctx, this.state as never));
+      const picks = new Map<string, Dict>();
+      for (const a of this.available().actions) if (a.type === 'SELECT_FIGHTER') picks.set(String(a.unit_id ?? ''), a);
+      out.push(fightSequenceHtml(rows, (uid) => {
+        const a = picks.get(uid);
+        const r = rows.find((x) => x.unitId === uid)!;
+        return a ? `<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="SELECT_FIGHTER" data-unit="${esc(uid)}" data-tag="${esc(r.tag)}" class="seq-row">${esc(r.text)}</button>` : '';
+      }));
+    } catch (err) {
+      console.warn('[board] fight sequence failed', err);
+    }
+    return out.join('');
+  }
+
+  /** The step section's filter box (_on_step_filter_text_changed -> _apply_step_filter): rows hidden in place, no re-render. */
+  #panelInput(e: Event): void {
+    const t = e.target as HTMLInputElement | null;
+    if (!t || t.dataset?.ui !== 'fight-step-filter') return;
+    this.#stepFilter = { ...this.#stepFilter, text: t.value };
+    const root = this.opts.panel.querySelector('#fight-step');
+    if (!root) return;
+    const rows = [...root.querySelectorAll('button[data-ui="fight-step-unit"]')] as HTMLButtonElement[];
+    let shown = 0;
+    for (const b of rows) {
+      const on = stepRowMatches({ name: b.dataset.name ?? '', tag: b.dataset.tag ?? '' }, t.value);
+      b.hidden = !on;
+      if (on) shown += 1;
+    }
+    const step = root.getAttribute('data-step') === 'CONSOLIDATE' ? 'CONSOLIDATE' : 'PILE_IN';
+    const header = root.querySelector('#fight-step-header');
+    if (header && root.getAttribute('data-busy') !== 'true') header.textContent = stepListHeader(step, shown, rows.length);
+    const empty = root.querySelector('#fight-step-empty') as HTMLElement | null;
+    if (empty) {
+      empty.hidden = !(rows.length > 0 && shown === 0);
+      empty.textContent = empty.hidden ? '' : stepFilterEmptyHint(t.value, rows.length);
+    }
+  }
+
   #button(a: Dict, label?: string): string {
     const idx = this.#buttons.push(a) - 1;
     return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(label ?? describeAction(a))}</button>`;
@@ -7774,6 +7865,9 @@ export class BoardUI {
     // FIGHT: the melee attack assignment dialog (Godot AttackAssignmentDialog, FightController._on_attack_assignment_required)
     const aad = w ? null : this.#attackDialog();
     if (aad) out.push(attackDialogHtml(aad.model, { mine: !s.seat || s.seat === aad.player, breakdownOpen: aad.breakdown }));
+    // FIGHT: the 12.02 Pile In / 12.07 Consolidate step section and the Phase Damage tally (FightController's right panel)
+    this.#tally.observe(st, s.lastEvents as Dict[] | undefined);
+    if (av.phase === F.Phase.FIGHT) out.push(this.#fightPanelsHtml());
 
     // MovementController toasts (post-disembark) and the UnitSwitchConfirmDialog
     if (this.moveNote) out.push(`<div id="move-note" class="hint toast">${esc(this.moveNote)}</div>`);

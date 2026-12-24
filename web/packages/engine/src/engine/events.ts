@@ -127,6 +127,8 @@ export type RulesEvent =
   | { type: 'charge_resolved'; unitId: string; success: boolean; result: { [key: string]: unknown } }
   /** ShootingPhase.shooting_resolved / FightPhase.attacks_resolved (ShootingPhase.gd:17, FightPhase.gd:20) */
   | { type: 'attacks_resolved'; unitId: string; targetId: string; melee: boolean; result: { [key: string]: unknown } }
+  /** FightPhase.subphase_transition (FightPhase.gd:32): START_OF_FIGHT_PHASE -> PILE_IN -> FIGHT, <subphase> -> CONSOLIDATE */
+  | { type: 'subphase_transition'; from: string; to: string }
   /** PhaseManager.turn_ending (autoloads/PhaseManager.gd:25; today core emits it as phase_signal 'turn_ending') */
   | { type: 'turn_ending'; player: number }
   /** PhaseManager.battle_round_ending (autoloads/PhaseManager.gd:27) */
