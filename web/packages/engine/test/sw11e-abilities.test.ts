@@ -495,8 +495,15 @@ test('8. Old Greymanes / Let Loose the Wolves', () => {
   const acts = formationsAvailableActions(ctx, S).filter((a) => a.type === 'SW11E_SPLIT_UNIT');
   assert.ok(acts.length >= 2, `FormationsPhase lists the split actions ${JSON.stringify(acts.map((a) => a.unit_id))}`);
   assert.deepEqual(acts.map((a) => [a.unit_id, a.description]).filter(([id]) => id === 'U_GREY_HUNTERS_A'), [['U_GREY_HUNTERS_A', `Split ${U('U_GREY_HUNTERS_A').meta.name} (Old Greymanes)`]], 'row shape (FormationsPhase.gd:1370-1371)');
-  const pr = formationsPhase.process(ctx, S, { type: 'SW11E_SPLIT_UNIT', unit_id: 'U_GREY_HUNTERS_A', player: 1 }, new Tx(S)) as Dict;
+  const splitTx = new Tx(S);
+  const pr = withGameLogSink(splitTx, () => formationsPhase.process(ctx, S, { type: 'SW11E_SPLIT_UNIT', unit_id: 'U_GREY_HUNTERS_A', player: 1 }, splitTx)) as Dict;
   assert.ok(pr.success, `FormationsPhase processes SW11E_SPLIT_UNIT ${JSON.stringify(pr.error ?? '')}`);
+  // FormationsPhase.gd:584-586: the split's log line is also the player's Game Log entry (GameEventLog.add_player_entry)
+  const splitLogs = splitTx.events.filter((e) => (e as Dict).type === 'game_log') as Dict[];
+  assert.equal(splitLogs.length, 1, `one Game Log entry for the split ${JSON.stringify(splitLogs)}`);
+  assert.equal(splitLogs[0].player, 1);
+  assert.ok(String(splitLogs[0].text).length > 0, 'a non-empty entry');
+  assert.equal(splitLogs[0].text, String(SW.splitDiffs(cloneValue(S) as Dict, 'U_GREY_HUNTERS_A').log), "the text is split_diffs' log");
   applyChanges(S, (pr.changes ?? pr.diffs ?? []) as Change[]);
   const nid = String(U('U_GREY_HUNTERS_A').split_sibling_id ?? '');
   assert.ok(U('U_GREY_HUNTERS_A').models.length === 5 && nid !== '' && U(nid).models.length === 5, 'Old Greymanes: 10 -> 5 + 5');
