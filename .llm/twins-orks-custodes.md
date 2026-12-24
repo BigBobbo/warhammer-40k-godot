@@ -30,9 +30,9 @@ names the owner and turns into a PASS once that UI lands.
 | secondary_score_or_hold_11e | twin_secondary_score_or_hold_11e | PASS | |
 | secondary_discard_after_scoring | twin_secondary_discard_fixed / _tactical / _achieved_locked | PASS ×3 | |
 | transport_deploy_shows_embarked_units | twin_transport_deploy_shows_embarked_units | GAP | Y5 (ui-kit unit card) + Z2 (roster): a transport's contents are not shown in deployment |
-| dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons, gamelog_dice_line_height | twin_dice_log | PENDING on cp17; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4's Game Log work (dice on the entries); `requires` NEEDS_Y4_LOG. Evidence .llm/evidence/twins/y4/ |
-| game_log_ability_filter | twin_game_log_ability_filter | PENDING on cp17; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4: passive-ability entries (room-host phase change inside withGameLogSink); `requires` NEEDS_Y4_LOG |
-| game_log_long_entry_expandable | twin_game_log_long_entry | PENDING on cp17; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4: the note box wired; `requires` NEEDS_Y4_LOG |
+| dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons, gamelog_dice_line_height | twin_dice_log | PENDING on cp19; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4's Game Log work (dice on the entries); `requires` NEEDS_Y4_LOG. Evidence .llm/evidence/twins/y4/ |
+| game_log_ability_filter | twin_game_log_ability_filter | PENDING on cp19; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4: passive-ability entries (room-host phase change inside withGameLogSink); `requires` NEEDS_Y4_LOG |
+| game_log_long_entry_expandable | twin_game_log_long_entry | PENDING on cp19; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4: the note box wired; `requires` NEEDS_Y4_LOG |
 | handoff_pass_the_device | twin_handoff_pass_the_device | PASS | |
 | mission_discard_dialog_height | twin_mission_discard_dialog_height | PASS | |
 | formations_dialog_full_height | twin_formations_dialog_full_height | GAP | Y5 / Z2: the Formations prompt runs past the screen bottom |
@@ -49,13 +49,24 @@ FAIL; they were run on the owning branch.
 |---|---|---|---|
 | scroll_wheel_zoom | twin_scroll_wheel_zoom | Z2 claude/w40k-z2-ork-stratagems (zoom 25b2fb64d) | PASS: 6 notches 1.00 → 1.97, cursor drift 0.76 px, back to 1.00 |
 | wheel_zoom_ui_scoped | twin_wheel_zoom_ui_scoped | Z2 | PASS: no zoom over the End Phase button, Game Log or side panel; zoom over the board |
-| cursor_focused_zoom | twin_cursor_focused_zoom | Z2 | GAP → Z2: no keyboard '=' / '-' zoom on the desktop board, though ui-kit hotkeys.ts documents both |
+| cursor_focused_zoom | twin_cursor_focused_zoom | Z2 | PASS on cp19 (892077b5a): the keyboard zoom landed with Z2's zoom; gap marker removed |
 | regression_single_after_tight_same_unit | twin_regression_single_after_tight_same_unit | Z3 claude/w40k-z3b-space-wolves (per-model deploy 44ab9b89d) | PASS ×2 |
 | regression_single_after_partial_tight | twin_regression_single_after_partial_tight | Z3 | PASS ×2 |
 | screenshot_model_type_picker_unit_card | twin_model_type_picker_unit_card | Z3 | PASS ×2: Lootas picker Deffgun 0/8 · Kustom Mega-blasta 0/2 · Spanner 0/1; a pick plus a click counts 1/8 |
 | ork11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-orks-codex-game.mjs (builder → relay → web game, desktop + iPhone 13) | Z1 claude/w40k-z1-orks (cloud picker 549acff75) | Z1's twin, not duplicated. The `#place` timeout is fixed in Z1 ca08839e1 (the swallowed throw now fails; real breaks fixed: Kommandos Split Unit?, per-model deploy + Confirm Deploy, End-Phase gate, pre-move window, Formations on a phone); desktop + phone pass (Z1's report, not re-run here) |
 | cus11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-custodes-codex-game.ts | Z1 | Z1's twin, not duplicated. Run on Z1's tip: PASS 12/12; +1 W assert in Z1 a9f1f1ff9 |
 | multi_detachment_builder_cloud_army, w3_builder_codex_datasheets | Z1's new web/apps/builder/e2e/e2e-builder-game-twins.mjs (`npm run test:e2e:builder-twins`) | Z1 a9f1f1ff9 | Z1's twins (Z1's report, not re-run here) |
+
+### cp19 (892077b5a) full twins run
+
+PASS desktop + phone on cp19: every twin above except the GAPs (transport contents, formations height, Controls tab)
+and the three Y4 PENDINGs. The zoom twins (Z2) and the per-model deploy / model-type picker twins (Z3) now pass on the
+checkpoint itself; cursor_focused_zoom passes too (its gap marker is gone).
+
+Godot's set-up order: the four twins whose Godot scenario transitions BEFORE its set-up (score_or_hold, discard
+fixed / tactical / achieved_locked: transition_to_phase 6, the Command draws, then the hand set-up) now ask the app for
+that order (`test_setup_after_transition: true`, AI4, in cp19) instead of staying in the fixture's phase. derive.ts
+re-derives them on the post-transition state (Godot's checks still reproduced); all four PASS desktop + phone.
 
 ## Decided n/a or routed (coordinator / Y5)
 
@@ -74,7 +85,7 @@ Routing of the GAPs:
 - Settings Controls tab and the Formations prompt overflow → Y5.
 - Ability log → C1.
 - Transport contents → Y5 (1eb09971) + Z2.
-- The setup-after-transition option for the test host → AI4.
+- The setup-after-transition option for the test host → AI4 (landed in cp19; the four twins use it).
 
 ## Listed for their owners (mapping only)
 

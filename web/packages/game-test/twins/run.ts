@@ -111,7 +111,7 @@ async function wheel(c: Ctx, dir: 'up' | 'down', n: number): Promise<void> {
 
 class PendingTwin extends Error {}
 /** Z2's board camera (data-zoom, wheel / pinch / touch-toolbar zoom): claude/w40k-z2-ork-stratagems 25b2fb64d, in cp17. */
-const NEEDS_ZOOM = { what: "Z2's board zoom (claude/w40k-z2-ork-stratagems 25b2fb64d; not in cp17)", probe: async (c: Ctx): Promise<boolean> => (await c.page.locator('[data-zoom]').count()) > 0 };
+const NEEDS_ZOOM = { what: "Z2's board zoom (in cp19)", probe: async (c: Ctx): Promise<boolean> => (await c.page.locator('[data-zoom]').count()) > 0 };
 
 /** Per-model deployment (Z3's DeploymentController port): start placing `unitId` from the "Off the board" list. */
 async function startPlacing(c: Ctx, unitId: string): Promise<void> {
@@ -129,14 +129,14 @@ async function clickBoard(c: Ctx, x: number, y: number): Promise<void> {
 }
 /** DeploymentController per-model deploy: the board-side draft (Z3), probed by its Deploy Formation toggles. */
 /** Z3's MA-15 ModelTypePickerPanel (pickDeployType), after per-model deploy itself: claude/w40k-z3b-space-wolves 44ab9b89d. */
-// Y4's Game Log work (claude/w40k-y4-shooting 3c875c391; not in cp17): dice on the log entries, passive-ability entries
+// Y4's Game Log work (claude/w40k-y4-shooting 3c875c391; not in cp19): dice on the log entries, passive-ability entries
 // (room-host's phase change inside withGameLogSink, a new @w40k/engine/core/game-log export), the note box wired. The
 // export is the side-effect-free marker of that tree.
-const NEEDS_Y4_LOG = { what: "Y4's Game Log dice / ability entries / notes (claude/w40k-y4-shooting 3c875c391; not in cp17)", probe: async (): Promise<boolean> => {
+const NEEDS_Y4_LOG = { what: "Y4's Game Log dice / ability entries / notes (claude/w40k-y4-shooting 3c875c391; not in cp19)", probe: async (): Promise<boolean> => {
   const spec: string = '@w40k/engine/core/game-log'; // not exported before Y4: resolved at run time, absent = pending
   return 'withGameLogSink' in ((await import(spec).catch(() => ({}))) as object);
 } };
-const NEEDS_TYPE_PICKER = { what: "Z3's model-type picker (claude/w40k-z3b-space-wolves 44ab9b89d; not in cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.pickDeployType === 'function') };
+const NEEDS_TYPE_PICKER = { what: "Z3's model-type picker (in cp19)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.pickDeployType === 'function') };
 const NEEDS_DEPLOY_MODES = { what: "Z3's per-model deployment (claude/w40k-z3b-space-wolves, in cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.deployMode === 'string') };
 
 const TWINS: TwinDef[] = [
@@ -608,7 +608,6 @@ const TWINS: TwinDef[] = [
     id: 'twin_cursor_focused_zoom',
     devices: ['desktop'],
     requires: NEEDS_ZOOM,
-    gap: "no keyboard zoom on the desktop board: ui-kit hotkeys.ts documents '=' Zoom In / '-' Zoom Out (Godot KEY_EQUAL -> zoom_in, anchored on the cursor), the board has no key handler for them (zoom is wheel / pinch / touch-toolbar only) -> Z2 (board)",
     async run(c) {
       await c.handoff(Number((await c.state()).meta.active_player));
       await c.page.waitForSelector('[data-zoom] svg', { timeout: 15000 });

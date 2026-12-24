@@ -35,6 +35,8 @@ interface Twin {
   derive(run: ScenarioRun): { writes: Write[]; check: string };
   /** false: the Godot step's return value is its UI read (the twin's run checks that), not a set-up check. */
   compareCheck?: boolean;
+  /** Godot's order: transition_to_phase first, then the set-up (the app's test_setup_after_transition / ?setup=after, AI4). */
+  setupAfter?: boolean;
 }
 
 /** secondary_score_or_hold_11e step 1: tactical decks, P(active) holds Display of Might + Assassination, its units in No Man's Land, the enemy in its own zone. */
@@ -43,10 +45,10 @@ const scoreOrHold: Twin = {
   godot: 'secondary_score_or_hold_11e',
   setupStep: 1,
   fixture: 'audit_374_kunnin',
-  // Godot transitions to 6 (Command: its draws) BEFORE this set-up, which then clears the hand (active = []). The app
-  // applies TEST SETUP before transition_to_phase, so the Command draws would land on top of it: the twin stays in the
-  // fixture's phase and goes to Scoring itself (Godot step 2). Same hand, same NML placement.
-  phase: null,
+  // Godot transitions to 6 (Command: its draws) BEFORE this set-up, which then clears the hand (active = []): the twin
+  // asks the app for the same order (test_setup_after_transition) and goes to Scoring itself (Godot step 2).
+  phase: 6,
+  setupAfter: true,
   description: 'Twin of 40k/tests/scenarios/sp/secondary_score_or_hold_11e.json in the web game app: at the end of its turn the active player meets Display of Might; the Scoring prompt OFFERS Score 2 VP / Hold (nothing scored yet), the player clicks Hold, ends the turn (no VP, card kept), and at the end of the opponent\'s turn the held card pays 5 VP.',
   derive(run) {
     const st = run.state as Dict;
@@ -155,7 +157,9 @@ const discardFixed: Twin = {
   godot: DISCARD_GODOT,
   setupStep: 1,
   fixture: 'audit_374_kunnin',
-  phase: null,
+  // Godot's order: transition_to_phase(6) (the Command draws), then the set-up (test_setup_after_transition).
+  phase: 6,
+  setupAfter: true,
   description: "Twin of secondary_discard_after_scoring part 1 (steps 1-15) in the web game app: a FIXED Engage on All Fronts scores at the end of the turn and stays in hand; every card's discard is locked, so the end-of-turn prompt does not open and End Turn ends the turn with both cards kept.",
   derive: (run) => discardSetup(run, 'fixed', ['engage_on_all_fronts', 'assassination'], null),
 };
@@ -164,7 +168,9 @@ const discardTactical: Twin = {
   godot: DISCARD_GODOT,
   setupStep: 16,
   fixture: 'audit_374_kunnin',
-  phase: null,
+  // Godot's order: transition_to_phase(6) (the Command draws), then the set-up (test_setup_after_transition).
+  phase: 6,
+  setupAfter: true,
   description: "Twin of secondary_discard_after_scoring part 2 (steps 16-22) in the web game app: a TACTICAL Engage on All Fronts that is met is offered Score / Hold; the player leaves it on Score and ends the turn: the card is scored and discarded as achieved (in the discard pile once), Assassination stays.",
   derive: (run) => {
     const r = discardSetup(run, 'tactical', ['engage_on_all_fronts', 'assassination'], null);
@@ -178,7 +184,9 @@ const discardBackstop: Twin = {
   godot: DISCARD_GODOT,
   setupStep: 23,
   fixture: 'audit_374_kunnin',
-  phase: null,
+  // Godot's order: transition_to_phase(6) (the Command draws), then the set-up (test_setup_after_transition).
+  phase: 6,
+  setupAfter: true,
   description: "Twin of secondary_discard_after_scoring part 3 (steps 23-35) in the web game app: a Tactical card carrying a this-turn VP tally (No Prisoners, 3 VP) is listed with its Discard locked (\"Already scored 3 VP this turn ...\") while Assassination is still discardable through the real prompt; discarding it leaves only No Prisoners.",
   derive: (run) => {
     const r = discardSetup(run, 'tactical', ['assassination'], { id: 'no_prisoners', vp: 3 });
@@ -334,7 +342,7 @@ for (const t of TWINS) {
   const { writes, check } = t.derive(run);
   const expect = t.setupStep === null ? '' : String(g.steps[t.setupStep]?.equals ?? '');
   if (t.compareCheck !== false && expect !== '' && check !== '' && check !== expect) throw new Error(`${t.id}: the ported set-up does not reproduce Godot's step ${t.setupStep}: ${check} vs ${expect}`);
-  const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), disable_ai: true, edition: 11, port_note: t.setupStep === null ? 'no TEST SETUP: the fixture as is; the player path is twins/run.ts' : `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts${check !== '' ? ` (its own check reproduced: "${check}")` : ''}; the player path is twins/run.ts`, ...(writes.length > 0 ? { test_setup: { writes } } : {}), steps: [] };
+  const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), ...(t.setupAfter ? { test_setup_after_transition: true } : {}), disable_ai: true, edition: 11, port_note: t.setupStep === null ? 'no TEST SETUP: the fixture as is; the player path is twins/run.ts' : `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts${check !== '' ? ` (its own check reproduced: "${check}")` : ''}; the player path is twins/run.ts`, ...(writes.length > 0 ? { test_setup: { writes } } : {}), steps: [] };
   writeFileSync(join(OUT, `${t.id}.json`), JSON.stringify(out, null, 2) + '\n');
   process.stdout.write(`${t.id}: ${writes.length} write(s); set-up check ${check}\n`);
 }
