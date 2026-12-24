@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pressEndPhase } from './end-phase.ts';
 
 type Page = any;
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -476,10 +477,12 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     // OVERWATCH flow (Movement phase): the mover ends its Movement phase; the defender's movement_phase_end window
     // offers FIRE OVERWATCH (15.08), its snap shots and the mover's saves are answered by the prompts above
     if (opts.flow === 'overwatch') {
-      if (!ended && v.buttons.includes('END_MOVEMENT')) {
+      // the phase ends from the phase bar's End button and its End-Phase gate (Godot's Main phase-action button), not a board button
+      if (!ended && (await page.locator('.uk-phase-bar .uk-end:not([disabled])').count()) > 0 && v.window === null && v.prompt === null) {
         ended = true;
         await shot('end-movement');
-        await page.locator('#board-host button[data-action-type="END_MOVEMENT"]').first().click();
+        const label = await pressEndPhase(page);
+        if (label === '') run.notes.push('End Movement: the End-Phase gate was backed out of');
         await page.waitForTimeout(400);
         continue;
       }
@@ -608,9 +611,11 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       await page.waitForTimeout(300);
       continue;
     }
-    if (v.buttons.includes('END_SHOOTING')) {
+    // nothing left to shoot: end the phase from the phase bar's End button and its gate (ShootingPhaseSummaryDialog)
+    if ((await page.locator('.uk-phase-bar .uk-end:not([disabled])').count()) > 0) {
       await shot('end-shooting');
-      await page.locator('#board-host button[data-action-type="END_SHOOTING"]').first().click();
+      const label = await pressEndPhase(page);
+      if (label === '') run.notes.push('End Shooting: the End-Phase gate was backed out of');
       await page.waitForTimeout(400);
       continue;
     }
