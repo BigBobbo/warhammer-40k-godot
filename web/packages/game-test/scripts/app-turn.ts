@@ -21,7 +21,7 @@
 // visible buttons and a screenshot. Every gap is a place a player would be stuck.
 //
 //   node packages/game-test/scripts/app-turn.ts [--out DIR] [--url URL] [--turns N] [--viewport desktop|phone|both] [--skip-flows]
-//                                              [--strict] [--baseline gaps.json]
+//                                              [--strict] [--baseline gaps.json] [--rules-profile fixed|faithful] [--accepted FILE]
 // Every GAP gets a stable id (gapId: G1..G12 as in .llm/phase7-test-hook.md §4, HELD-* for a phase held by another
 // gap, GX-<slug> for a new one); page errors and refused offers too. OUT/gaps.json holds {viewport: {id: count}}.
 // --strict: exit 1 on any GAP, page error or refused offer (a standing gate: re-run as each fix lands).
@@ -32,6 +32,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike } from '../src/playwright.ts';
 import { declinePendingWindows, moveUnitTo, PX_PER_INCH, resolveCoherencyRemovals } from '../src/moves.ts';
@@ -47,12 +48,23 @@ const arg = (name: string, def: string): string => {
 const SKIP_FLOWS = process.argv.includes('--skip-flows');
 const STRICT = process.argv.includes('--strict');
 const BASELINE = arg('baseline', '');
+// --accepted FILE: { "<rules profile>": { "<gap id>": "why" } } — ids accepted under that profile (a copied Godot
+// defect the faithful profile reproduces on purpose): listed, not counted by --strict
+const ACCEPTED_FILE = arg('accepted', '');
 const OUT = resolve(arg('out', join(WEB, 'test-results', 'game-test-app-turn')));
 const TURNS = Number(arg('turns', SKIP_FLOWS ? '2' : '8'));
 const VIEWPORTS = arg('viewport', 'both') === 'both' ? ['desktop', 'phone'] : [arg('viewport', 'desktop')];
 const SCENARIO = 'app_turn_orks_custodes';
 // Not a Godot port, so not in scenarios/ (game-test.test.ts pins that set): served to the page by a route.
-const SCENARIO_JSON = readFileSync(new URL('./app-turn.scenario.json', import.meta.url), 'utf8');
+// --rules-profile fixed: the fixture plays the build's fixed Godot defects (FIXED_DEFECT_IDS; what a new game in
+// the app is stamped with); faithful (default): the Godot save as recorded (every copied defect)
+const RULES_PROFILE = arg('rules-profile', 'faithful');
+const SCENARIO_JSON = ((): string => {
+  const text = readFileSync(new URL('./app-turn.scenario.json', import.meta.url), 'utf8');
+  if (RULES_PROFILE === 'faithful') return text;
+  if (RULES_PROFILE !== 'fixed') throw new Error(`--rules-profile ${RULES_PROFILE}: fixed or faithful`);
+  return JSON.stringify({ ...JSON.parse(text), rules_profile: rulesProfileChange()[0].value });
+})();
 const PHASES_WITH_FLOWS = ['COMMAND', 'MOVEMENT', 'SHOOTING', 'CHARGE', 'FIGHT', 'SCORING'];
 
 type Page = PageLike & {
@@ -957,6 +969,11 @@ for (const r of reports) {
 writeFileSync(join(OUT, 'gaps.json'), JSON.stringify(ids, null, 2));
 let scriptFailed = false;
 let anyGap = false;
+function accepted(): { [id: string]: string } {
+  if (ACCEPTED_FILE === '') return {};
+  const all = JSON.parse(readFileSync(ACCEPTED_FILE, 'utf8')) as { [profile: string]: { [id: string]: string } };
+  return all[RULES_PROFILE] ?? {};
+}
 for (const r of reports) {
   // a verify FAIL that only reflects page errors is a gap (G7...), not a script failure
   const pageOnly = /^verify FAIL: (log\.no_errors|page\.no_errors)/.test(String(r.failure ?? '')) && r.end !== undefined;
@@ -967,7 +984,10 @@ for (const r of reports) {
   for (const e of (r.page_errors ?? []) as Dict[]) log(`  - ${pageErrorId(String(e.error))} T${e.turn} P${e.player} ${e.phase} after "${e.control}": ${String(e.error).slice(0, 120)}`);
   for (const o of (r.refused_offers ?? []) as Dict[]) log(`  - ${refusedOfferId(o)} T${o.turn} P${o.player} ${o.action} ${o.unit}: ${o.error}`);
   if (r.phases_without_stratagem?.length) log(`  phases with no stratagem used: ${r.phases_without_stratagem.join(', ')}`);
-  anyGap ||= Object.keys(ids[r.viewport]).length > 0;
+  const acc = accepted();
+  const open = Object.keys(ids[r.viewport]).filter((k) => !(k in acc));
+  for (const k of Object.keys(ids[r.viewport]).filter((x) => x in acc)) log(`  accepted under the ${RULES_PROFILE} profile: ${k} — ${acc[k]}`);
+  anyGap ||= open.length > 0;
 }
 if (BASELINE !== '' && existsSync(BASELINE)) {
   const base = JSON.parse(readFileSync(BASELINE, 'utf8')) as typeof ids;
