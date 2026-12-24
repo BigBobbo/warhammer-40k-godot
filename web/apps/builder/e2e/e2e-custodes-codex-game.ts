@@ -268,22 +268,51 @@ async function deployOne(page: Page, unitId: string): Promise<string> {
   const mid = z.poly.reduce((a, p) => a + p.y, 0) / z.poly.length;
   spots.sort((a, b) => (mid > 30 ? b[1] - a[1] : a[1] - b[1]) || a[0] - b[0]);
   let refusals = 0;
-  for (const [x, y] of spots) {
-    const sp = await page.evaluate(([bx, by]: [number, number]) => {
+  const clickBoard = async (bx: number, by: number): Promise<void> => {
+    const sp = await page.evaluate(([px, py]: [number, number]) => {
       const svg = document.querySelector('#board-host svg') as SVGSVGElement;
-      let q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
-      if (q.y < 40 || q.y > window.innerHeight - 40) { window.scrollBy(0, q.y - window.innerHeight / 2); q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); }
+      let q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+      if (q.y < 40 || q.y > window.innerHeight - 40) { window.scrollBy(0, q.y - window.innerHeight / 2); q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!); }
       return { x: q.x, y: q.y };
-    }, [x * 40, y * 40] as [number, number]);
+    }, [bx, by] as [number, number]);
     if (touch) await page.touchscreen.tap(sp.x, sp.y);
     else {
       await page.mouse.move(sp.x, sp.y);
       await page.mouse.click(sp.x, sp.y);
     }
     await page.waitForTimeout(80);
+  };
+  /** the models the deploy draft has placed so far (BoardUI.deployDraft.positions, board px) */
+  const placedNow = (): Promise<Array<{ x: number; y: number }>> => page.evaluate(() => ((window as any).__game.play.mounted.ui.deployDraft?.positions ?? []).filter((q: any) => q));
+  for (const [x, y] of spots) {
+    await clickBoard(x * 40, y * 40);
+    // Tight / Spread place FORMATION_SIZE (5) models per click (Godot DeploymentController.try_place_formation_at): a bigger unit
+    // needs more clicks, each right beside the blocks already down (within 2" and the whole unit inside 9") — aim one block-width
+    // beside the placed models' bounding box (right, left, below, above; 1" gap); a click that places nothing was refused
+    for (let k = 0; k < 6 && !(await confirm.count()); k++) {
+      const pl = await placedNow();
+      if (pl.length === 0) break;
+      const total = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.deployDraft?.positions ?? []).length || (window as any).__game.play.mounted.ui.session.state.units[u].models.length, unitId);
+      const left = Math.min(5, total - pl.length);
+      // the formation's spacing: the nearest pair of placed models (base + gap); the next block is centred on the click
+      let step = 52;
+      for (let i = 0; i < pl.length; i++) for (let j = i + 1; j < pl.length; j++) step = Math.min(step, Math.hypot(pl[i].x - pl[j].x, pl[i].y - pl[j].y));
+      const half = ((left - 1) / 2) * step;
+      const minX = Math.min(...pl.map((q) => q.x)), maxX = Math.max(...pl.map((q) => q.x)), minY = Math.min(...pl.map((q) => q.y)), maxY = Math.max(...pl.map((q) => q.y));
+      const cx = (minX + maxX) / 2;
+      let took = false;
+      // a row below / above centred on the block first (a 2x5 block keeps every model inside 9"), then beside the last row
+      for (const [nx, ny] of [[cx, maxY + step], [cx, minY - step], [maxX + step + half, maxY], [minX - step - half, maxY], [maxX + step + half, minY], [minX - step - half, minY]] as Array<[number, number]>) {
+        await clickBoard(nx, ny);
+        if ((await placedNow()).length > pl.length || (await confirm.count())) { took = true; break; }
+      }
+      if (!took) break;
+    }
     if (!(await confirm.count())) {
       const down = await page.evaluate((u: string) => Number((window as any).__game.play.mounted.ui.session.state.units[u]?.status ?? 0), unitId);
       if (down !== 0) return 'placed';
+      // a partial draft with no legal follow-up block: start this unit again at the next spot
+      if ((await placedNow()).length > 0 && (await reset.count())) { await reset.click(); await page.waitForTimeout(150); continue; }
       // a one-click unit not set up: the board's own verdict for that spot (Z2 asked), the first few per unit
       if (noSpot.filter((q) => q.startsWith(unitId)).length < 4) noSpot.push(`${unitId} at (${x}, ${y}): ${JSON.stringify(await page.evaluate(([bx, by]: [number, number]) => { const ui = (window as any).__game.play.mounted.ui; const v = ui.placementVerdict?.(bx, by); return { reason: v?.reason ?? v?.errors ?? v ?? null, uiError: ui.error ?? '', toast: document.getElementById('board-toast')?.textContent ?? '' }; }, [x * 40, y * 40] as [number, number])).slice(0, 300)}`);
       continue;
