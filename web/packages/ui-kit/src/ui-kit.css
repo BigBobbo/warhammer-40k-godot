@@ -312,3 +312,13 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Main._show_toast: a short notice over the board (the S panel's refusal) */
 .uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
 .uk-hud-toast[hidden] { display: none; }
+/* Game log cards (GameLogPanel._make_ai_thinking_block_card: AI Turn Summary): gold bold header, details open by default. */
+.uk-log-card { display: block; }
+.uk-log-card-head { color: #d4964a; font-weight: 700; }
+.uk-log-details summary { cursor: pointer; color: var(--uk-muted, #b8b3a6); font-size: 12px; list-style: none; white-space: pre; }
+.uk-log-details summary::-webkit-details-marker { display: none; }
+.uk-log-details .uk-closed { display: inline; }
+.uk-log-details .uk-open { display: none; }
+.uk-log-details[open] .uk-closed { display: none; }
+.uk-log-details[open] .uk-open { display: inline; }
+.uk-log-detail { white-space: pre-wrap; font-size: 12px; }

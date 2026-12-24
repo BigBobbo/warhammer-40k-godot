@@ -199,6 +199,16 @@ export function gameLogView(model: UiModel, opts: { limit?: number; hidden?: Rea
   return { groups, count: all.length, hiddenCount, viewer: model.viewer, filters: LOG_FILTERS.map((f) => ({ ...f, on: !hidden.has(f.key) })), filtersOpen: opts.filtersOpen === true };
 }
 
+/**
+ * GameLogPanel._make_ai_thinking_block_card(text, {}, "details", "[b][color=#D4964A]%s[/color][/b]", true): the header
+ * in bold gold, the lines behind a toggle that starts open — "  hide details" when open, "  N details…" when closed
+ * (the matching span shows by CSS, no script).
+ */
+function logCardHtml(e: LogEntry & { cat: string }, viewer: number): string {
+  const lines = e.details ?? [];
+  return `<li class="uk-log-entry uk-log-card uk-p${e.player}${e.player === viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"><b class="uk-log-card-head">${esc(e.text)}</b><details class="uk-log-details" open><summary><span class="uk-open">  hide details</span><span class="uk-closed">  ${lines.length} details…</span></summary>${lines.map((l) => `<div class="uk-log-detail">${esc(l)}</div>`).join('')}</details></li>`;
+}
+
 export function gameLogHtml(v: GameLogView): string {
   const chips = v.filtersOpen
     ? `<div class="uk-log-filters">${v.filters.map((f) => `<button type="button" class="uk-chip uk-log-chip${f.on ? ' uk-on' : ''}" data-uk-logfilter="${esc(f.key)}" aria-pressed="${f.on}">${esc(f.label)}</button>`).join('')}</div>`
@@ -211,7 +221,9 @@ export function gameLogHtml(v: GameLogView): string {
       (g) => `<li class="uk-log-group"><div class="uk-log-head">${esc(g.label)}</div><ol class="uk-log-list">${g.entries
         .map(
           (e) =>
-            `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <span class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</span>` : ''}</li>`,
+            e.details !== undefined && e.details.length > 0
+              ? logCardHtml(e, v.viewer)
+              : `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <span class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</span>` : ''}</li>`,
         )
         .join('')}</ol></li>`,
     )
