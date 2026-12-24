@@ -975,6 +975,13 @@ into their coded alias where the list says "=" / "extends" / "same family".
 
 ---
 
+#### Z3-8 — a Deep Strike arrival may be set up off the battlefield (bodyguard never bounds-tested)
+- **Rule**: 24.09 DEEP STRIKE "set it up anywhere on the battlefield"; 03.02 / 20.04 (set-up is on the battlefield).
+- **Class**: `rules bug` (accepts an illegal set-up). Godot: `_collect_arrival_groups` sets `check_board_bounds` for attached CHARACTERS only, and `IngressMove.validate_setup` has no on-board test. Live check: `.llm/evidence/z1-arrival-clicks/godot/result-ds-offboard.json`.
+- **Fix (web)**: `engine/src/phases/movement/reserves.ts validateSetupOverlaps`, behind `!godotDefect(ctx,'Z3-8')`: test every arriving model with `modelOutsideBoard` (the shape-aware `Measurement.model_outside_board`). This covers PLACE_REINFORCEMENT and PLACE_RAPID_INGRESS_REINFORCEMENT.
+- **Re-baseline**: none (faithful unchanged). Test `engine/test/movement-reinforcement-offboard.test.ts`.
+- **Owner**: Z3. **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
+
 #### Z3-7 — a pending Rapid Ingress pick is lost on save / load (the CP stays spent)
 - **Rule**: 15.07 RAPID INGRESS (the unit is set up at the end of the opponent's Movement phase, once the stratagem is used). Saving the game is not a rules event.
 - **Class**: `state lost on load`. Godot: `MovementPhase._on_phase_enter` (MovementPhase.gd:286-289) clears the pick when the load re-enters the phase. The use record and the CP stay, the set-up is refused and Rapid Ingress is not offered again. Live check: `.llm/evidence/z1-arrival-clicks/godot/`.

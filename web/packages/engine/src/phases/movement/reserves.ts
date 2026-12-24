@@ -32,6 +32,7 @@ import { pmOverlapsPolygonPx } from '../../geometry/polygon.ts';
 import { pxModelFromState } from '../../rules/state-geometry.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { owned } from '../../core/diff.ts';
+import { godotDefect } from '../../engine/defects.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -106,7 +107,11 @@ function validateSetupOverlaps(m: MCtx, groups: ArrivalGroup[]): Dict {
         }
       }
       if (overlapsWallAt(m.ctx, m.state, check, pv, kw.map(String))) errors.push(`Model ${label} cannot be set up overlapping a wall`);
-      if (g.check_board_bounds && modelOutsideBoard(pv, check)) errors.push(`Model ${label} cannot be set up off the battlefield`);
+      // GODOT DEFECT Z3-8 (.llm/godot-defects-copied.md): MovementPhase._collect_arrival_groups turns the board-bounds test
+      // on for the attached CHARACTERS only (check_board_bounds), and the 11e ingress template (IngressMove.validate_setup)
+      // has none, so a Deep Strike bodyguard set up partly or wholly off the battlefield is accepted (Godot live check:
+      // .llm/evidence/z1-arrival-clicks/godot/result-ds-offboard.json). Fixed: every arriving model is tested.
+      if ((g.check_board_bounds || !godotDefect(m.ctx, 'Z3-8')) && modelOutsideBoard(pv, check)) errors.push(`Model ${label} cannot be set up off the battlefield`);
       placed.push(check);
     }
   }
