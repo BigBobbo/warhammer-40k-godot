@@ -957,3 +957,51 @@ test('03.03 coherency removal (Y3 G1): hot-seat / vs AI = ONE CoherencyRemovalDi
   (s.phase_state as State).scoring._coherency_removal_pending = (s.phase_state as State).scoring._coherency_removal_pending.filter((e: State) => e.player === 2);
   assert.equal(coherencyRemovalRequests(s, { networked: false })[0].player, 2);
 });
+
+test('boardMoveCancelled (Z2 BoardUI onMoveCancel, Esc during a placed move): READIED BRAWLERS placement -> SKIP_ASSAULT_DISEMBARK (the engine accepts it); a plain disembark placement -> a local dismiss (null)', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  const { readFileSync } = await import('node:fs');
+  const { parseGodotJson } = await import('@w40k/engine/state');
+  const { mountHud, boardMoveCancelled } = await import('../src/hud.ts');
+  // READIED BRAWLERS: Godot's human pause (as the READIED BRAWLERS test), Disembark sent, its placement prompt open.
+  const g = parseGodotJson(gunzipSync(readFileSync(fileURLToPath(new URL('../../engine/test/fixtures/godot-readied-brawlers.json.gz', import.meta.url)))).toString('utf8')) as State;
+  const c = (g.cases as State[]).find((x) => x.kind === 'human')!;
+  const s = cloneValue(c.state) as State;
+  s.meta.phase = Phase.MOVEMENT;
+  const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const entered = cloneValue(s) as State;
+  startPhase(hum, entered);
+  s.phase_state = { base: { _window_followup_pending: c.members._window_followup_pending }, movement: { ...(entered.phase_state.movement as State), _ork11e_assault_disembark: cloneValue(c.members._ork11e_assault_disembark) } };
+  const player = Number(c.player);
+  const ask = pendingRequests(hum, s)[0];
+  const r1 = dispatch(hum, s, ask.options[0].action);
+  assert.equal(r1.success, true, r1.error ?? '');
+  const place = requestFromResult(s, ask.options[0].action, r1.result as State, hum)!;
+  const hud = mountHud(docHost(), { ctx: hum, state: s, viewer: player, log: [], selectedUnitId: null });
+  hud.prompt(place);
+  assert.equal(hud.panels.prompt.request()?.key, place.key);
+  const a = boardMoveCancelled(hud);
+  assert.equal(a?.type, 'SKIP_ASSAULT_DISEMBARK');
+  assert.notEqual(hud.panels.prompt.request()?.key, place.key, 'the placement prompt is gone');
+  ok(hum, s, a as Action);
+  // No board-move prompt open: nothing to do.
+  assert.equal(boardMoveCancelled(hud), null);
+  hud.destroy();
+  // A plain disembark (g25's Captain leaving the Repulsor): the placement prompt is dismissed, nothing sent.
+  const g25 = loadSource(fileURLToPath(new URL('./fixtures/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.v2.1.0.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
+  const rec = g25.steps[k].action as Action;
+  const s2 = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s2 as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s2 as never, g25.steps[i].residual!);
+  }
+  const c2 = engineContextFor(g25);
+  const placement = disembarkPlacementRequest(c2, s2, String(rec.actor_unit_id))!;
+  const hud2 = mountHud(docHost(), { ctx: c2, state: s2, viewer: Number(rec.player), log: [], selectedUnitId: null });
+  hud2.prompt(placement);
+  assert.equal(hud2.panels.prompt.request()?.key, placement.key);
+  assert.equal(boardMoveCancelled(hud2), null, 'a local dismiss');
+  assert.notEqual(hud2.panels.prompt.request()?.key, placement.key);
+  hud2.destroy();
+});

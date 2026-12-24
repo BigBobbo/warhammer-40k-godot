@@ -249,3 +249,19 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
   return hud;
 }
+
+/**
+ * The board's onMoveCancel (BoardUI: Escape during a placed move, or the host's cancelMove; DisembarkController.
+ * _cancel_disembark -> MovementController._on_disembark_canceled): the HUD's open board-move prompt is dismissed and
+ * its decline returned when it is an engine action the host must send (READIED BRAWLERS: SKIP_ASSAULT_DISEMBARK);
+ * null for a local dismiss (a plain disembark: DISEMBARK_UNIT changed no state) or when no board-move prompt is open.
+ *   ui = new BoardUI({ ..., onMoveCancel: () => { const a = boardMoveCancelled(hud); if (a) ui.run(a); } })
+ */
+export function boardMoveCancelled(hud: Hud): Action | null {
+  const req = hud.panels.prompt.request();
+  if (req === null || !req.options.some((o) => o.board)) return null;
+  const decline = req.decline?.action ?? null;
+  console.info(`[ui-kit] board move cancelled: ${req.dialog} (${req.key}) dismissed${decline && !String(decline.type).startsWith('__UI_') ? `, sends ${String(decline.type)}` : ''}`);
+  hud.prompt(null);
+  return decline !== null && !String(decline.type).startsWith('__UI_') ? decline : null;
+}
