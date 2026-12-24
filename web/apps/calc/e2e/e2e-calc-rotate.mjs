@@ -62,8 +62,9 @@ try {
 
   const shot = (n) => page.screenshot({ path: join(SHOTS, n) });
   const svgInfo = () => page.evaluate(() => {
-    const s = document.getElementById('board-svg'), r = s.getBoundingClientRect(), vb = s.viewBox.baseVal;
-    return { rot: s.dataset.rot ?? null, vb: [vb.x, vb.y, vb.width, vb.height], w: r.width, h: r.height, btn: document.getElementById('board-turn-map')?.dataset.rot };
+    // (the view in table inches: the calc's own board draws in inches, @w40k/board's BoardUI at 40 px an inch)
+    const s = document.getElementById('board-svg'), r = s.getBoundingClientRect(), vb = s.viewBox.baseVal, k = document.getElementById('board-ui-host') ? 40 : 1;
+    return { rot: s.dataset.rot ?? null, vb: [vb.x / k, vb.y / k, vb.width / k, vb.height / k], w: r.width, h: r.height, btn: document.getElementById('board-turn-map')?.dataset.rot };
   });
   const nameBox = (tk) => page.evaluate((k) => { const s = document.getElementById('board-svg').getBoundingClientRect(), t = [...document.querySelectorAll(`#board-svg [data-tok="${k}"] > text`)].pop(); const r = t.getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x + r.width / 2 - s.x, y: r.y + r.height / 2 - s.y }; }, tk);
   const tokBox = (tk) => page.evaluate((k) => { const s = document.getElementById('board-svg').getBoundingClientRect(), r = document.querySelector(`#board-svg [data-tok="${k}"] g`).getBoundingClientRect(); return { x: r.x + r.width / 2 - s.x, y: r.y + r.height / 2 - s.y }; }, tk);
@@ -86,7 +87,9 @@ try {
   // --- a quarter turn: landscape
   await page.tap('#board-turn-map');
   const s1 = await svgInfo();
-  check('one tap: turned 90°, the map wider than tall, the viewBox 61 × 45', s1.rot === '90' && s1.w > s1.h * 1.2 && Math.abs(s1.vb[2] - 61) < 0.01 && Math.abs(s1.vb[3] - 45) < 0.01, JSON.stringify(s1));
+  // the whole table turned: 60 × 44 and its margin (the calc's own board: ½" each side; BoardUI's fit: edge to edge)
+  const FULL = (await page.evaluate(() => !!document.getElementById('board-ui-host'))) ? [60, 44] : [61, 45];
+  check(`one tap: turned 90°, the map wider than tall, the viewBox ${FULL[0]} × ${FULL[1]}`, s1.rot === '90' && s1.w > s1.h * 1.2 && Math.abs(s1.vb[2] - FULL[0]) < 0.01 && Math.abs(s1.vb[3] - FULL[1]) < 0.01, JSON.stringify(s1));
   const nb = await nameBox(t0.tk), tb = await tokBox(t0.tk);
   check('turned: the unit name still reads across, and sits above its unit on screen', nb.w > nb.h * 1.5 && nb.y < tb.y, JSON.stringify({ nb, tb }));
   // on screen, the table's long edge now runs across: a drag to the right on screen is the table's y going down
@@ -101,7 +104,7 @@ try {
   // tap a unit and zoom in: the view centres on it (in the turned units)
   await page.tap('button[data-action="board-zoom"][data-z="0.7"]');
   const s2 = await svgInfo();
-  check('zoom works on the turned map (narrower view, same landscape shape)', s2.vb[2] < 61 && Math.abs(s2.vb[2] / s2.vb[3] - 61 / 45) < 0.01, JSON.stringify(s2));
+  check('zoom works on the turned map (narrower view, same landscape shape)', s2.vb[2] < FULL[0] && Math.abs(s2.vb[2] / s2.vb[3] - FULL[0] / FULL[1]) < 0.01, JSON.stringify(s2));
   await page.tap('button[data-action="board-zoom"][data-z="0"]');
   // the turn survives a reload
   await page.reload();

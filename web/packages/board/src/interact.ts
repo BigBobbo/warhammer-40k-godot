@@ -187,6 +187,22 @@ export interface BoardUIOptions {
    * state, actions, saves and sync never see it. Change it with setRotation().
    */
   rotation?: number;
+  /**
+   * Extra raw attributes on the board's root <svg> (e.g. a host's own id, as the Combat Calc's board: id="board-svg").
+   * The board owns class / viewBox / data-*: don't repeat those (a duplicate attribute is dropped by the parser).
+   */
+  svgAttrs?: string;
+  /**
+   * How far a zoomed view may go past the board's edge, as a fraction of the view (the Combat Calc's board: 0.25).
+   * 0 (the default): Godot's BoardCamera clamp, the view stays on the board (centred on an axis it is wider than).
+   */
+  panMargin?: number;
+  /** How far out the camera zooms: below 1 the whole board is in view with room round it, centred (the Combat Calc: 1 / 1.6). Default 1 (Godot: the fit view). */
+  minZoom?: number;
+  /** The map's opacity (its theme's map group), asked at each draw: the calc fades it over a table photo. Default 1. */
+  mapOpacity?: () => number;
+  /** The deployment zones drawn in every phase, as in Deployment (the Combat Calc's planner board); else Godot's (Z toggles them). */
+  zonesAlways?: boolean;
   /** Board -> host: the player turned the view (the Board button / V): the new rotation, e.g. to keep it for next time. */
   onRotate?: (deg: number) => void;
   /**
@@ -639,7 +655,7 @@ export class BoardUI {
     const H = this.#boardH;
     // zoomed (the camera): the viewBox is the board window W / z x H / z at (camX, camY); else the fit view, panned
     // (the zoomed window has the frame's aspect, so it fills the frame: no letterbox once zoomed in)
-    const zf = this.#zoom > 1 ? this.#frame() : null;
+    const zf = this.#zoom !== 1 ? this.#frame() : null;
     if (zf) svg.setAttribute('viewBox', `${this.#camX} ${this.#camY} ${zf.r.width / (zf.s0 * this.#zoom)} ${zf.r.height / (zf.s0 * this.#zoom)}`);
     else svg.setAttribute('viewBox', `0 ${this.#pan} ${W} ${H}`);
     this.opts.board.dataset.pan = String(Math.round(this.#pan));
@@ -690,6 +706,12 @@ export class BoardUI {
     return this.#keys.binding(id)?.key ?? '';
   }
 
+  /** renderBoardSvg's markup with the host's svgAttrs on its root <svg>. */
+  #withSvgAttrs(svg: string): string {
+    const a = this.opts.svgAttrs;
+    return a ? svg.replace(/^<svg\b/, `<svg ${a}`) : svg;
+  }
+
   /** Where the board is drawn (and overlays go): the turned group, or the SVG itself at rotation 0. */
   #drawRoot(svg: Element): SVGGraphicsElement {
     return ((this.#rot ? svg.querySelector('g.w40k-rot') : null) ?? svg) as SVGGraphicsElement;
@@ -705,6 +727,10 @@ export class BoardUI {
   #camX = 0;
   #camY = 0;
   static readonly MAX_ZOOM = 6;
+  /** BoardUIOptions.minZoom (at most 1). */
+  get #minZoom(): number {
+    return Math.min(1, Math.max(0.1, this.opts.minZoom ?? 1));
+  }
 
   /** The camera zoom (1 = the whole board fitted). */
   get viewZoom(): number {
@@ -729,8 +755,17 @@ export class BoardUI {
     const h = f.r.height / (f.s0 * this.#zoom);
     const W = this.#boardW;
     const H = this.#boardH + this.#maxPan;
-    this.#camX = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, this.#camX));
-    this.#camY = h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, this.#camY));
+    const m = Math.max(0, this.opts.panMargin ?? 0);
+    if (m === 0) {
+      this.#camX = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, this.#camX));
+      this.#camY = h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, this.#camY));
+      return;
+    }
+    // panMargin: the window's edge may go m of its size past the board's; on an axis the whole board is in view, it is
+    // centred (the Combat Calc's board: setView)
+    const span = (cam: number, size: number, board: number): number => (size >= board ? (board - size) / 2 : Math.max(-m * size, Math.min(board - size + m * size, cam)));
+    this.#camX = span(this.#camX, w, W);
+    this.#camY = span(this.#camY, h, H);
   }
 
   /**
@@ -743,18 +778,18 @@ export class BoardUI {
     const cx = clientX ?? f.r.left + f.r.width / 2;
     const cy = clientY ?? f.r.top + f.r.height / 2;
     const z0 = this.#zoom;
-    const zr = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
+    const zr = Math.max(this.#minZoom, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
     // back to exactly the fit view (1.25 * 0.8 rounding)
-    const z1 = zr < 1 + 1e-6 ? 1 : zr;
+    const z1 = Math.abs(zr - 1) < 1e-6 ? 1 : zr;
     if (Math.abs(z1 - z0) < 1e-6) return;
     // the board point under (cx, cy) now: the fit view is letterboxed (ox, oy), the zoomed window fills the frame
-    const bx = z0 > 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
-    const by = z0 > 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
+    const bx = z0 !== 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
+    const by = z0 !== 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
     this.#zoom = z1;
     this.#camX = bx - (cx - f.r.left) / (z1 * f.s0);
     this.#camY = by - (cy - f.r.top) / (z1 * f.s0);
     this.#clampCam();
-    if (z1 <= 1) {
+    if (z1 === 1) {
       this.#zoom = 1;
       this.#pan = Math.max(0, Math.min(this.#maxPan, this.#camY));
     }
@@ -779,7 +814,7 @@ export class BoardUI {
   panBy(dxClient: number, dyClient: number): void {
     const f = this.#frame();
     if (!f) return;
-    if (this.#zoom <= 1) {
+    if (this.#zoom === 1) {
       if (this.#maxPan <= 0) return;
       this.#pan = Math.max(0, Math.min(this.#maxPan, this.#pan - dyClient / f.s0));
     } else {
@@ -890,7 +925,7 @@ export class BoardUI {
     if (!this.#touchToolbarOn()) return '';
     const tools: Array<[string, string, string, boolean, boolean]> = [
       ['zoom-in', '+', 'Zoom in', false, this.#zoom >= BoardUI.MAX_ZOOM],
-      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= 1],
+      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= this.#minZoom],
       ['fit', 'Fit', 'Fit the whole board on screen', false, false],
       // TouchInputAdapter._build_toolbar: "Board" (rotate_board_view(PI / 2)), after Fit
       ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90° (${this.#keyName('rotate_board')})`, false, false] as (typeof tools)[number]]),
@@ -1004,7 +1039,7 @@ export class BoardUI {
     if (r.width <= 0 || r.height <= 0) return;
     const scale = Math.min(r.width / W, r.height / H);
     // the camera is the player's while zoomed (the automatic reveal waits for Fit)
-    if (this.#zoom > 1) {
+    if (this.#zoom !== 1) {
       this.#scale = scale * this.#zoom;
       return;
     }
@@ -3493,7 +3528,9 @@ export class BoardUI {
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
     if (this.#plannerPointer('down', e)) return;
-    const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
+    // (a planner host's grab area: the press is on the base PlannerHooks.grabAt names)
+    const tgt = this.#plannerTarget(e);
+    const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
     // the probe turned on from the touch row: a tap puts it there (LineOfSightManager follows the cursor; a phone has none)
@@ -3526,8 +3563,8 @@ export class BoardUI {
     }
     // an armed board pick (row 93) owns the left click: no drag, the unit / objective under it is the pick
     if (this.boardPick) {
-      const ug = (e.target as Element).closest('g.unit') as SVGGElement | null;
-      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: (e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
+      const ug = tgt.closest('g.unit') as SVGGElement | null;
+      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: tgt.closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
       e.preventDefault();
       return;
     }
@@ -3564,7 +3601,7 @@ export class BoardUI {
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
     if (ms) {
-      const mg = (e.target as Element).closest('g.model');
+      const mg = tgt.closest('g.model');
       const unit = mg?.closest('g.unit')?.getAttribute('data-unit') ?? '';
       const model = mg?.getAttribute('data-model') ?? '';
       for (let bi = 0; bi < ms.preview.batches.length; bi++) {
@@ -3602,7 +3639,7 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
+    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? (tgt.closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
       if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
@@ -3614,7 +3651,7 @@ export class BoardUI {
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
       // (and, zoomed in, the camera in both directions)
       // (the calc planner: a desktop left-drag on empty board pans too, as the calc's own board does)
-      if ((this.#maxPan > 0 || this.#zoom > 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      if ((this.#maxPan > 0 || this.#zoom !== 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -3628,7 +3665,7 @@ export class BoardUI {
     }
     const kind = this.#dragKind(acting);
     if (!kind) return;
-    const mg = (e.target as Element).closest('g.model');
+    const mg = tgt.closest('g.model');
     const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
     // touch: while Box select is armed a tap on one of the unit's models picks / unpicks it (no Ctrl / Shift on a phone)
     if (this.boxArmed && mg && acting === this.#groupable()) {
@@ -3937,7 +3974,7 @@ export class BoardUI {
   /** PlannerHooks.pointer's event: board inches and the unit / model under the pointer. */
   #plannerEvent(phase: PlannerPointerEvent['phase'], e: PointerEvent, p: { x: number; y: number }): PlannerPointerEvent {
     const pl = this.#planner()!;
-    const t = e.target as Element;
+    const t = phase === 'move' ? (e.target as Element) : this.#plannerTarget(e);
     const uid = (t.closest?.('g.unit') as Element | null)?.getAttribute('data-unit') ?? '';
     const mg = t.closest?.('g.model') as Element | null;
     const ev: PlannerPointerEvent = { phase, x: p.x / 40, y: p.y / 40, target: t };
@@ -3948,6 +3985,42 @@ export class BoardUI {
       if (i >= 0) ev.modelIndex = i;
     }
     return ev;
+  }
+
+  /**
+   * The element a press is on: the target itself on a unit's base (or with no PlannerHooks.grabAt), else the base of
+   * the unit whose grab area the host says is there (the calc's formation band), else the target.
+   */
+  #plannerTarget(e: PointerEvent): Element {
+    const t = e.target as Element;
+    const pl = this.#planner();
+    if (!pl?.hooks.grabAt || t.closest?.('g.unit')) return t;
+    const p = this.#point(e);
+    const hit = p ? pl.hooks.grabAt(p.x / 40, p.y / 40) : null;
+    if (!hit) return t;
+    const uid = pl.unitIdOf(hit.tk);
+    const ug = uid ? this.opts.board.querySelector(`g.unit[data-unit="${uid}"]`) : null;
+    if (!ug) return t;
+    const mid = String((((this.state.units?.[uid]?.models ?? []) as Dict[])[hit.i] ?? {}).id ?? '');
+    return ug.querySelector(`g.model[data-model="${mid}"]`) ?? ug.querySelector('g.model') ?? ug;
+  }
+
+  /** PlannerHooks.dragAt: the drag in progress (dx, dy board px), one base (`only` names one model) or the whole unit. */
+  #plannerDragAt(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null | undefined): void {
+    const pl = this.#planner();
+    if (!pl?.hooks.dragAt) return;
+    const models = (this.state.units?.[unitId]?.models ?? []) as Dict[];
+    // (`only` holds F.groupKey(unit, model) keys)
+    const one = only && only.size === 1 && only.size < models.length ? [...only][0]! : null;
+    const i = one === null ? -1 : models.findIndex((m) => F.groupKey(unitId, String(m.id)) === one);
+    const tk = pl.tokenOf(unitId);
+    if (i >= 0) {
+      const at = models[i]!.position as Dict;
+      pl.hooks.dragAt(tk, i, (Number(at.x) + dx) / 40, (Number(at.y) + dy) / 40);
+      return;
+    }
+    const u = pl.hooks.units().find((x) => x.tk === tk);
+    if (u) pl.hooks.dragAt(tk, null, u.x + dx / 40, u.y + dy / 40);
   }
 
   /** The host tool's gesture (PlannerHooks.pointer): true when the host took the event. */
@@ -4236,7 +4309,7 @@ export class BoardUI {
     if (pd) {
       if (!pd.moved && Math.hypot(e.clientX - pd.x0, e.clientY - pd.y0) < 6) return;
       pd.moved = true;
-      this.panBy(this.#zoom > 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
+      this.panBy(this.#zoom !== 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
       pd.lx = e.clientX;
       pd.ly = e.clientY;
       return;
@@ -4356,6 +4429,7 @@ export class BoardUI {
     }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
     this.#overlay(d.preview ?? null, d);
+    this.#plannerDragAt(d.unitId, d.dx, d.dy, d.only);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
@@ -4690,7 +4764,7 @@ export class BoardUI {
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
     const plr = this.#planner();
-    board.innerHTML = rotateBoardMarkup(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() }), this.#rot);
+    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];

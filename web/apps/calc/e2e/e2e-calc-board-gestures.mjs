@@ -1,13 +1,14 @@
 // End-to-end (one board P0, the planner -> BoardUI move): every gesture of the calc's Board, by real pointer events,
 // recorded as a path-independent trace (board inches, selections, modes) and compared with a golden trace. The golden
-// is the calc's own board today (fixtures/board-gestures.golden.json); the BoardUI path (CALC_BOARD=ui: /calc/?board=ui,
-// one board P1) must reproduce it, gesture by gesture, before the old board code can go. A gesture a path cannot do yet
+// is the calc's own board's (fixtures/board-gestures.golden.json; CALC_BOARD=legacy: /calc/?board=legacy, kept for one
+// release); the Board on BoardUI (the default since one board P5: /calc/?board=ui) must reproduce it, gesture by
+// gesture, before the old board code can go. A gesture a path cannot do yet
 // is reported as PENDING with the reason (the map rotation on the BoardUI path, parked for the user), never skipped
 // silently. Phone (Pixel 7: taps, pinch), then a desktop (mouse: wheel).
 //
-//   cd web && npm run test:e2e:calc:gestures                 (the calc's board, compared with the golden)
-//   CALC_BOARD=ui npm run test:e2e:calc:gestures             (the BoardUI path)
-//   node apps/calc/e2e/e2e-calc-board-gestures.mjs --update  (rewrite the golden from the calc's board)
+//   cd web && npm run test:e2e:calc:gestures                 (the Board on BoardUI, compared with the golden)
+//   CALC_BOARD=legacy npm run test:e2e:calc:gestures         (the calc's own board)
+//   CALC_BOARD=legacy node apps/calc/e2e/e2e-calc-board-gestures.mjs --update  (rewrite the golden from the calc's board)
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
@@ -24,12 +25,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-gestures-'));
 const SHOTS = shotDir('CALC_SHOTS', { fallback: WEB_SHOT_DIR });
 const fx = (n) => readFileSync(join(here, '..', 'fixtures', n), 'utf8');
-const PATH = process.env.CALC_BOARD === 'ui' ? 'ui' : 'calc';
+// (the URL names the board either way: ?board=legacy is the calc's own board, ?board=ui the Board on BoardUI)
+const PATH = process.env.CALC_BOARD === 'legacy' ? 'calc' : 'ui';
 // CALC_ROT=90: every gesture on the map turned a quarter (the 🔄 button first), against its own golden
 const ROT = Number(process.env.CALC_ROT ?? 0);
 const GOLDEN = join(here, '..', 'fixtures', ROT ? `board-gestures-${ROT}.golden.json` : 'board-gestures.golden.json');
 const UPDATE = process.argv.includes('--update');
-if (UPDATE && PATH !== 'calc') throw new Error('--update writes the golden from the calc\'s own board (CALC_BOARD unset)');
+if (UPDATE && PATH !== 'calc') throw new Error('--update writes the golden from the calc\'s own board (CALC_BOARD=legacy)');
 
 // What the BoardUI path cannot do yet, with the reason (each is listed as PENDING, not compared). The map rotation is
 // BoardUI's view rotation since the user's P3 decision (nothing pending there).
@@ -107,7 +109,7 @@ async function run(browser, dev, tag) {
   const dbg = () => page.evaluate(() => { const d = window.__calc.board(); return { g: d.gestures, tokens: d.tokens, units: d.units.map(u => ({ tk: u.tk, x: u.x, y: u.y, models: u.models.map(m => ({ dx: m.dx, dy: m.dy })) })), st: d.stepTokens }; });
   const out = {};
 
-  await page.goto(`${BASE}/calc/${PATH === 'ui' ? '?board=ui' : ''}`);
+  await page.goto(`${BASE}/calc/${PATH === 'ui' ? '?board=ui' : '?board=legacy'}`);
   await page.waitForSelector('textarea[data-side="A"]', { timeout: 30000 });
   await page.fill('textarea[data-side="A"]', fx('gw-space-wolves-2000.txt'));
   await tapSel('button[data-action="parse"][data-side="A"]');

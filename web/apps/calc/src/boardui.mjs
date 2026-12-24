@@ -16,11 +16,17 @@ let inst = null;   // { key, ui, session, boardEl, panelEl }
  * builds a new table. `hooks`: plannerHooks(); `table`: a CalcLiveTable of the step (its units are replaced by the
  * planner's); `theme`: the BoardTheme; `rotation`: the calc's quarter turn (0 / 90 / 180 / 270). Returns the instance.
  */
-export async function mountBoardUi({ host, key, hooks, table, theme, rotation = 0 }) {
+export async function mountBoardUi({ host, key, hooks, table, theme, rotation = 0, mapOpacity = null }) {
   if (!inst || inst.key !== key) {
     inst?.ui?.destroy?.();
     const data = await loadEngineTables();
-    const { state, warnings } = calcEngineState(table, 'calc-board-ui');
+    // (the table's map only: the units are the planner's, so no army unit is mapped onto it)
+    // (a side whose army the engine cannot take, e.g. the practice opponent, borrows the other side's: no unit is used)
+    const army = table.sides.A.army ?? table.sides.B.army ?? { units: {} };
+    const side = (X) => ({ ...table.sides[X], army: table.sides[X].army ?? army, units: [] });
+    const mapOnly = { ...table, sides: { A: side('A'), B: side('B') }, tokens: {} };
+    const { state, warnings } = calcEngineState(mapOnly, 'calc-board-ui');
+    state.units ??= {};
     for (const w of warnings) console.warn(`[board-ui] table: ${w}`);
     const ctx = createEngineContext(data, { initialState: structuredClone(state), rng: { testModeSeed: 1, counter: 0 } });
     const session = new PlannerSession(hooks, ctx, state);
@@ -30,7 +36,9 @@ export async function mountBoardUi({ host, key, hooks, table, theme, rotation = 
     const panelEl = document.createElement('div');
     panelEl.id = 'board-ui-panel';
     panelEl.hidden = true;   // the calc's own panels (selection, tools, undo) stay; BoardUI's is not shown
-    const ui = new BoardUI({ board: boardEl, panel: panelEl, session, caption: () => '', hud: false, phaseEnds: 'panel', surface: 'flat', scatter: false, prompts: false, autoActions: false, rotation, ...(theme ? { theme } : {}) });
+    const ui = new BoardUI({ board: boardEl, panel: panelEl, session, caption: () => '', hud: false, phaseEnds: 'panel', surface: 'flat', scatter: false, prompts: false, autoActions: false, rotation, svgAttrs: 'id="board-svg"', panMargin: 0.25, minZoom: 1 / 1.6, zonesAlways: true, ...(theme ? { theme } : {}), ...(mapOpacity ? { mapOpacity } : {}) });
+    // the calc writes each unit's name over its bases (with ⏩ / ⚔ / its enhancement): BoardUI's own plates start hidden (N shows them)
+    ui.setUnitLabels(false);
     inst = { key, ui, session, boardEl, panelEl };
     console.log(`[board-ui] mounted: ${hooks.units().length} units, layout ${key}`);
   }

@@ -31,7 +31,7 @@ import { CALC_VERSION } from './version.mjs';
 import { calcMapSvg, calcTheme } from './calcmap.mjs';
 import { liveTable } from './livetable.mjs';
 // one board, S4 (.llm/one-board-plan.md): the overlays drawn by @w40k/board's layer producers (the calc's own markup)
-import { rangeRingsLayer, detectRingLayer, startOutlineLayer, screenLayer, trailsLayer, shapeSvg, seeLayer, measureLayer, arriveLayer, heatLayer, dangerLayer, sightLinesLayer, sightShadeLayer, shadeBody as layerShadeBody } from '@w40k/board/layers';
+import { rangeRingsLayer, detectRingLayer, startOutlineLayer, screenLayer, trailsLayer, shapeSvg, seeLayer, measureLayer, arriveLayer, heatLayer, dangerLayer, sightLinesLayer, sightShadeLayer, shadeBody as layerShadeBody, photoLayer } from '@w40k/board/layers';
 import { objectiveSides } from '@w40k/geometry/board';
 import { autoDeploy } from './arena.mjs';
 import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore, DEFAULT_SET, setsFor, newSet, renameSet, copySet, deleteSet, exportSet, importSet, setCoverage } from './deploylib.mjs';
@@ -3703,6 +3703,45 @@ function grabPadsSvg(t, fill, isSel) {
   const band = links.length ? `<path d="${links.join('')}" fill="none" stroke="${fill}" stroke-width="${GRAB_BAND}" stroke-linecap="round"/>` : '';
   return `<g class="tok-grab" data-grab="${ms.length}" data-links="${links.length}" fill="${fill}" opacity="${isSel ? 0.12 : 0.04}">${band}${ms.map(pad).join('')}</g>`;
 }
+/**
+ * The unit whose grab area (grabPadsSvg: the pads round its bases, the band between them) is under (x, y) inches,
+ * the topmost first, with its base nearest there; null: none. A unit in models mode has none (a drag between its
+ * bases pans the map), nor where a Scout ghost's base is. For BoardUI's board (PlannerHooks.grabAt): a press there is
+ * on that unit, as on the calc's.
+ */
+function grabAt(x, y) {
+  // (a Scout ghost's base under the pointer is the ghost's: the grab area round its unit's bases does not cover it)
+  if (scoutGhostAt(x, y)) return null;
+  const b = boardState(), toks = placed();
+  const toSeg = (px, py, a, c) => {
+    const vx = c.dx - a.dx, vy = c.dy - a.dy, L = vx * vx + vy * vy;
+    const k = L ? Math.max(0, Math.min(1, ((px - a.dx) * vx + (py - a.dy) * vy) / L)) : 0;
+    return Math.hypot(px - (a.dx + k * vx), py - (a.dy + k * vy));
+  };
+  for (let n = toks.length - 1; n >= 0; n--) {
+    const t = toks[n];
+    if (t.tk === b.modelsOf) continue;
+    const lx = x - t.x, ly = y - t.y, ms = t.models;
+    const onPad = ms.some((m) => {
+      const fp = m.fp, ux = lx - m.dx, uy = ly - m.dy, a = -(m.rot ?? 0) * Math.PI / 180;
+      const px = ux * Math.cos(a) - uy * Math.sin(a), py = ux * Math.sin(a) + uy * Math.cos(a);
+      if (fp.shape === 'round') return Math.hypot(ux, uy) <= fp.r + GRAB_PAD;
+      if (fp.shape === 'oval') return (px / (fp.rx + GRAB_PAD)) ** 2 + (py / (fp.ry + GRAB_PAD)) ** 2 <= 1;
+      return Math.abs(px) <= fp.hw + GRAB_PAD && Math.abs(py) <= fp.hh + GRAB_PAD;
+    });
+    let onBand = false;
+    for (let i = 0; !onPad && !onBand && i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
+      const a = ms[i], c = ms[j], ra = halfBase(a.fp), rc = halfBase(c.fp);
+      if (Math.hypot(a.dx - c.dx, a.dy - c.dy) > Math.max(ra.hx, ra.hy) + Math.max(rc.hx, rc.hy) + GRAB_LINK) continue;
+      if (toSeg(lx, ly, a, c) <= GRAB_BAND / 2) { onBand = true; break; }
+    }
+    if (!onPad && !onBand) continue;
+    let i = 0, best = Infinity;
+    ms.forEach((m, j) => { const d = Math.hypot(m.dx - lx, m.dy - ly); if (d < best) { best = d; i = j; } });
+    return { tk: t.tk, i };
+  }
+  return null;
+}
 // shapeSvg (one base) is @w40k/board/layers' (moved there from here, unchanged)
 
 /** From how far the unit can be seen where it stands: Lone Operative (24.24), or Hidden (13.09: 15"); 0 = from anywhere. */
@@ -3846,6 +3885,20 @@ function nameAt(t, fontK, rot) {
   const u = screenUp(rot), d = Math.max(...t.models.map(m => m.dx * u.x + m.dy * u.y + rad(m))) + 0.35 * fontK + 0.5 * 0.95 * fontK;
   return `x="${f2(u.x * d)}" y="${f2(u.y * d)}" dominant-baseline="central"`;
 }
+/** The first letter of each model's datasheet name on its base (Prosecutor Squad: P; an attached Trajann: T). */
+function tokLettersSvg(t) {
+  return `<g class="tok-letters" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#ffffff">${t.models.map(m => {
+    const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
+    return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
+  }).join('')}</g>`;
+}
+/** A unit's name on the map: ⚡ shocked, its move (⏩ / ↩ …), ⚔ charged, the name, its enhancement, 🚚+n passengers
+ * (models mode: the name alone). */
+function tokNameSvg(t, fontK, rot, plain = false) {
+  const text = plain ? ctx.esc(shortName(t.u.cu.name))
+    : `${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${enhTag(t.u.cu)}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}`;
+  return `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}"${plain ? ' pointer-events="none"' : ''}>${text}</text>`;
+}
 export function boardSvg({ forExport = false } = {}) {
   const r = boardPartsOf({ forExport });
   return r ? r.svg : '';
@@ -3905,6 +3958,8 @@ function boardPartsOf({ forExport = false, view = null } = {}) {
   parts.push(scoutSvg());
   parts.push(chargeMarksSvg());
   const iTok = parts.length;
+  // BoardUI's board draws the bases: the calc's token (its grab area, its name) goes under them, its letters over them
+  const uiToks = [], uiLetters = [];
   for (const t of toks) {
     const isSel = t.tk === b.sel || t.tk === b.sel2 || (b.selMoreFor === b.sel && !!b.selMore?.includes(t.tk));
     const fill = C[t.side];
@@ -3918,7 +3973,12 @@ function boardPartsOf({ forExport = false, view = null } = {}) {
             + shapeSvg(m.fp, 0, 0, fill, C.sel, 0.22, m.rot)
             + `<text font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="700" font-family="system-ui,sans-serif" pointer-events="none">${ctx.esc(baseLetter(m.label))}</text></g>`;
         }).join('')
-        + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}" pointer-events="none">${ctx.esc(shortName(t.u.cu.name))}</text></g>`);
+        + tokNameSvg(t, fontK, rot, true) + '</g>');
+      // (BoardUI's board: each base marked as a handle, the name; the bases are BoardUI's, the letters over them)
+      uiToks.push(`<g class="tok models-mode" data-tok="${t.tk}" data-models="1" transform="translate(${f2(t.x)},${f2(t.y)})" pointer-events="none">`
+        + t.models.map((m, i) => { const h = halfBase(m.fp); return `<g data-model="${i}" transform="translate(${f2(m.dx)},${f2(m.dy)})"><circle r="${f2(Math.max(h.hx, h.hy) + 0.45)}" fill="${fill}" fill-opacity="0.001" stroke="${C.sel}" stroke-width="0.12" stroke-dasharray="0.35 0.25"/></g>`; }).join('')
+        + tokNameSvg(t, fontK, rot, true) + '</g>');
+      uiLetters.push(`<g data-tok="${t.tk}" transform="translate(${f2(t.x)},${f2(t.y)})" pointer-events="none">${tokLettersSvg(t)}</g>`);
       continue;
     }
     const dim = !forExport && b.modelsOf && toks.some(x => x.tk === b.modelsOf) ? ' opacity="0.35"' : '';
@@ -3926,11 +3986,11 @@ function boardPartsOf({ forExport = false, view = null } = {}) {
       + grabPadsSvg(t, fill, isSel)
       + `<g fill-opacity="${tokAlpha}">${t.models.map(m => shapeSvg(m.fp, m.dx, m.dy, fill, isSel ? C.sel : '#ffffff', isSel ? 0.22 : 0.08, m.rot)).join('')}</g>`
       // the first letter of each model's datasheet name on its base (Prosecutor Squad: P; an attached Trajann: T)
-      + `<g class="tok-letters" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#ffffff">${t.models.map(m => {
-        const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
-        return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
-      }).join('')}</g>`
-      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${enhTag(t.u.cu)}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
+      + tokLettersSvg(t)
+      + tokNameSvg(t, fontK, rot) + '</g>');
+    // (BoardUI's board: the grab area and the name under its bases, the letters over them)
+    uiToks.push(`<g class="tok" data-tok="${t.tk}" transform="translate(${f2(t.x)},${f2(t.y)})" pointer-events="none"${dim}>${grabPadsSvg(t, fill, isSel)}${tokNameSvg(t, fontK, rot)}</g>`);
+    uiLetters.push(`<g data-tok="${t.tk}" transform="translate(${f2(t.x)},${f2(t.y)})" pointer-events="none"${dim}>${tokLettersSvg(t)}</g>`);
   }
   const iOver = parts.length;
   if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
@@ -3965,11 +4025,11 @@ function boardPartsOf({ forExport = false, view = null } = {}) {
       + label((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, `${g.toFixed(1)}"`));
   }
   if (!forExport && b.mode === 'sight') parts.push(sightLinesSvg());
-  if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, '<g id="model-drag-layer" pointer-events="none"></g>');
+  if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, `<g id="model-drag-layer" pointer-events="none">${uiDragLabel}</g>`);
   if (!forExport && b.mode === 'meas') parts.push(`<g id="meas-layer">${measSvg(b.meas)}</g>`);
   const size = forExport ? 'width="880" height="1200"' : '';
   const svg = `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
-  return { svg, parts, under: [iUnder, iTok], tokens: [iTok, iOver], over: [iOver, parts.length] };
+  return { svg, parts, under: [iUnder, iTok], tokens: [iTok, iOver], over: [iOver, parts.length], uiToks, uiLetters };
 }
 
 // Next-turn danger from one army: where its units can shoot after a normal
@@ -4407,10 +4467,10 @@ async function loadOnDemand(load, what) {
     : `its code did not load (${err?.message ?? 'no module'}); check the connection and try again`);
 }
 /** The what-if's and the live game's board in the calc's look (calcmap.mjs calcTheme, @w40k/board BoardUIOptions.theme). */
-function whatIfTheme(l) {
-  // (no #board-map group id: the calc's own board, under the overlay, already has one)
-  const { mapGroupId: _id, ...theme } = calcTheme({ C, featureFill, zoneA: zoneOf('A'), pieces: l.pieces });
-  return theme;
+function whatIfTheme(l, { boardMap = false } = {}) {
+  // (#board-map, the group id, is the calc's own board's only: the planner's board, never the what-if's over it)
+  const { mapGroupId, ...theme } = calcTheme({ C, featureFill, zoneA: zoneOf('A'), pieces: l.pieces });
+  return boardMap ? { ...theme, mapGroupId } : theme;
 }
 // ---- One board P1 (the planner -> BoardUI move): ?board=ui hosts the Board on @w40k/board's BoardUI over a
 // PlannerSession (boardui.mjs, lazy); the calc's own board stays the default until the whole calc e2e passes there.
@@ -4430,23 +4490,44 @@ function boardHostHtml() {
 function boardUiLayers() {
   const r = boardPartsOf({ view: fullView(0) });
   if (!r) return [];
+  // 📷 the table photo under the map (the map faded over it: boardUiMapOpacity)
+  const photo = currentPhoto(), photoMode = photo ? (boardState().settings.photoMap ?? 'both') : 'map';
   return [
-    { id: 'calc-under', slot: 'under-units', units: 'in', svg: r.parts.slice(...r.under).join('') },
+    ...(photo && photoMode !== 'map' ? [photoLayer({ url: photo.url, mode: photoMode, board: BOARD })] : []),
+    // (#board-rot: an empty group in board inches - the calc's anchor for inches <-> screen, its own board's turned group)
+    { id: 'calc-under', slot: 'under-units', units: 'in', svg: '<g id="board-rot"></g>' + r.parts.slice(...r.under).join('') },
+    // each unit as the calc draws it round its bases: its grab area (seen faintly; a press there is on the unit:
+    // plannerHooks.grabAt) and its name (⏩ / ↩ / ⚔, its enhancement, passengers), in place of BoardUI's name plates
+    { id: 'calc-tok', slot: 'under-units', units: 'in', svg: `<g id="calc-toks">${r.uiToks.join('')}</g>` },
+    // the first letter of each model's datasheet on its base, then the calc's overlays
+    { id: 'calc-letters', slot: 'over-units', units: 'in', svg: `<g id="calc-letters">${r.uiLetters.join('')}</g>` },
     { id: 'calc-over', slot: 'over-units', units: 'in', svg: r.parts.slice(...r.over).join('') },
   ];
 }
-/** Flag path: mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's). */
+/** How much of the map is drawn over the table photo (#board-map's opacity, as on the calc's board): 1 with none. */
+function boardUiMapOpacity() {
+  const photoMode = currentPhoto() ? (boardState().settings.photoMap ?? 'both') : 'map';
+  return MAP_OVER_PHOTO[photoMode] ?? 1;
+}
+/** The armies for the BoardUI table (its units are replaced by the planner's): a missing side borrows the other's. */
+function tableArmies() {
+  const a = ctx.state.armies ?? {};
+  return { A: a.A ?? a.B, B: a.B ?? a.A };
+}
+/** Flag path: mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's:
+ * a side with no army loaded borrows the other's, so the board mounts with one army loaded). */
 function syncBoardUi() {
   if (!BOARD_UI) return;
   const host = document.getElementById('board-ui-host'), l = currentLayout();
-  if (!host || !l) return;
+  if (!host || !l || !(ctx.state.armies?.A || ctx.state.armies?.B)) return;
+  trackUiPointer();
   boardUiHooks ??= plannerHooks();
   const key = `${l.id}|${l.deployment}|${zoneOf('A')}`;
   // built already for this table: re-attach and redraw at once (a re-render must not leave the board out for a frame)
   if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(boardUiLayers(), boardRot()); return; }
   boardUiP = (boardUiP ?? Promise.resolve()).then(async () => {
     const M = boardUiMod = await loadOnDemand(() => import('./boardui.mjs'), 'boardui');
-    const inst = await M.mountBoardUi({ host, key, rotation: boardRot(), hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: ctx.state.armies ?? {}, placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l) });
+    const inst = await M.mountBoardUi({ host, key, rotation: boardRot(), hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: tableArmies(), placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l, { boardMap: true }), mapOpacity: boardUiMapOpacity });
     M.refreshBoardUi(boardUiLayers(), boardRot());
     return inst;
   }).catch((e) => console.error('[board-ui] could not mount:', e));
@@ -5695,6 +5776,51 @@ function planMoveModel(g, x, y) {
 // gesture's state changes as the pointer moves; the board is redrawn when it ends (a redraw in the middle would drop
 // the board's pointer capture).
 let uiGesture = null;
+/** (flag path) The label of the base being dragged (plannerHooks.dragAt), drawn in #model-drag-layer until the drop. */
+let uiDragLabel = '';
+/**
+ * A tap on the map, clear of the units (x, y inches): "place by tapping" puts the unit named in the update card there
+ * (then the next one); else the selection is let go (and the heat map's point moves there).
+ */
+function mapTapAt(p) {
+  const b = boardState();
+  if (b.placing && livePlan() && stepTokens()[b.placing] && !stepTokens()[b.placing].in) {
+    const pos = stepTokens()[b.placing], tk = b.placing;
+    pos.x = Math.max(0, Math.min(BOARD.w, p.x)); pos.y = Math.max(0, Math.min(BOARD.h, p.y));
+    const lv = livePlan(); (lv.seen ??= {})[tk] = 'same';
+    const rest = updateRows()?.todo ?? [];
+    b.placing = rest[0]?.tk ?? null; b.sel = b.placing; b.sel2 = null;
+    console.log(`[board] placed by tapping: ${tk} -> ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}; next ${b.placing ?? '-'}`);
+    persistBoard();
+    refreshBoard();
+    return;
+  }
+  b.sel = null; b.sel2 = null; b.modelsOf = null;
+  if (b.danger && b.dangerKinds?.heat) b.heatAt = { x: Math.max(0, Math.min(BOARD.w, p.x)), y: Math.max(0, Math.min(BOARD.h, p.y)) };
+  refreshBoard();
+}
+// (flag path) the pointer on screen through a gesture on BoardUI's board: its pan keeps the board point under the
+// finger, so a tap on the map is told from a pan by how far the pointer went on screen (the calc's board: 0.3")
+let uiPtr = null, uiTap = null;
+function trackUiPointer() {
+  if (trackUiPointer.on || typeof document === 'undefined') return;
+  trackUiPointer.on = true;
+  document.addEventListener('pointerdown', (e) => {
+    if (uiPtr?.down) { uiPtr.multi = true; uiPtr.down++; return; } // a second finger: a pinch, not a tap
+    uiPtr = e.target?.closest?.('#board-ui-host') ? { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0, down: 1, multi: false } : null;
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (uiPtr && e.pointerId === uiPtr.id) uiPtr.far = Math.max(uiPtr.far, Math.abs(e.clientX - uiPtr.x) + Math.abs(e.clientY - uiPtr.y)); }, true);
+  const lift = () => { if (uiPtr) uiPtr.down = Math.max(0, uiPtr.down - 1); };
+  document.addEventListener('pointerup', lift, true);
+  document.addEventListener('pointercancel', (e) => { lift(); if (uiPtr) uiPtr.multi = true; }, true);
+}
+/** The pointer went less than 0.3" on screen (at the board's scale) with one finger: a tap. */
+function uiPtrIsTap() {
+  if (!uiPtr || uiPtr.multi) return false;
+  const m = document.getElementById('board-rot')?.getScreenCTM();
+  const pxPerIn = m ? Math.hypot(m.a, m.b) : 0;
+  return pxPerIn > 0 && uiPtr.far / pxPerIn <= 0.3;
+}
 /** The Scout ghost under (x, y) inches: its unit's token key, the ghost and the base hit; null when none. */
 function scoutGhostAt(x, y) {
   if (curIndex() !== 0) return null;
@@ -5714,6 +5840,7 @@ function boardUiPointer(ev) {
   const p = { x: ev.x, y: ev.y };
   if (ev.phase === 'down') {
     uiGesture = null;
+    uiDragLabel = '';   // (a drag that never dropped: its label goes)
     console.log(`[board-ui] pointer down at ${p.x.toFixed(2)},${p.y.toFixed(2)} (unit ${ev.unitTk ?? '-'}, model ${ev.modelIndex ?? '-'}, mode ${b.mode})`);
     if (b.mode === 'sight' && ev.unitTk) {
       const t = placed().find(x => x.tk === ev.unitTk);
@@ -5747,9 +5874,18 @@ function boardUiPointer(ev) {
       uiGesture = { kind: 'scout', tk: g.tk, obj: g.sc, from: { ...g.sc }, dx: p.x - g.sc.x, dy: p.y - g.sc.y, start: p, moved: false };
       return true;
     }
+    // on the map, clear of the units: BoardUI pans; lifted where it went down, a tap on the map (mapTapAt)
+    uiTap = ev.unitTk ? null : p;
     return false;
   }
-  if (!uiGesture) return false;
+  if (!uiGesture) {
+    if (ev.phase === 'up' && uiTap) {
+      const tap = uiPtrIsTap();
+      uiTap = null;
+      if (tap && !ev.unitTk) { console.log(`[board-ui] tap on the map at ${p.x.toFixed(2)},${p.y.toFixed(2)}`); mapTapAt(p); }
+    }
+    return false;
+  }
   const g = uiGesture;
   if (ev.phase === 'move') {
     if (g.kind === 'ruler') b.ruler = { x1: g.start.x, y1: g.start.y, x2: p.x, y2: p.y };
@@ -5787,7 +5923,7 @@ function boardUiPointer(ev) {
 }
 
 export function plannerHooks() {
-  let grip = null;
+  let grip = null, dragGrip = null;
   return {
     board: { w: BOARD.w, h: BOARD.h },
     units: () => placed().map(t => ({ tk: t.tk, side: t.side, x: t.x, y: t.y, rot: t.rot, models: t.models.map(m => ({ dx: m.dx, dy: m.dy, rot: m.rot ?? 0, fp: { ...m.fp }, label: m.label })) })),
@@ -5809,8 +5945,24 @@ export function plannerHooks() {
       }
       refreshBoard();
     },
-    // the calc's own tools on the board: 📏 ruler, 📐 base to base, 👁 sight pick, the Scout ghost (boardUiPointer)
+    // the calc's own tools on the board: 📏 ruler, 📐 base to base, 👁 sight pick, the Scout ghost; a tap on the map (boardUiPointer)
     pointer: (ev) => boardUiPointer(ev),
+    // a press on a unit's grab area (the pads round its bases and the band between them) is on the unit
+    grabAt: (x, y) => grabAt(x, y),
+    // one base dragged (models mode): the calc's label (how far it has moved of its Move, ⚠ coherency) follows it,
+    // worked out on a copy (the base is moved on the drop: moveModel)
+    dragAt: (tk, i, x, y) => {
+      if (i === null) return;
+      // (a new drag - another base, or a pause since the last move - takes the board as it is now)
+      if (!dragGrip || dragGrip.tk !== tk || dragGrip.i !== i || Date.now() - dragGrip.at > 600) dragGrip = planModelGrip(tk, i);
+      if (dragGrip) dragGrip.at = Date.now();
+      const layer = document.querySelector('#board-svg #model-drag-layer');
+      if (!dragGrip || !layer) { uiDragLabel = ''; return; }
+      const g = { ...dragGrip, pos: { ...dragGrip.pos, mo: { ...(dragGrip.pos.mo ?? {}) } } };
+      planMoveModel(g, x, y);
+      // (kept until the drop: a redraw in the middle of the drag draws it again)
+      layer.innerHTML = uiDragLabel = modelDragLabel(g);
+    },
     // the calc's token keys on the board's markup (its e2e and its own lookups find them as on the calc's board)
     unitAttrs: (tk) => `data-tok="${tk}"`,
     modelAttrs: (tk, i) => `data-tok-model="${tk}:${i}"`,
@@ -5820,7 +5972,7 @@ export function plannerHooks() {
       if (!grip || grip.tk !== tk || grip.i !== i) grip = planModelGrip(tk, i);
       return grip ? planMoveModel(grip, x, y) : null;
     },
-    endModelMove: (tk) => { grip = null; autoHow(tk); persistBoard(); refreshBoard(); },
+    endModelMove: (tk) => { grip = null; dragGrip = null; uiDragLabel = ''; autoHow(tk); persistBoard(); refreshBoard(); },
     undo: () => { const ok = undoBoard(); if (ok) ctx.rerender?.(); return ok; },
     redo: () => { const ok = redoBoard(); if (ok) ctx.rerender?.(); return ok; },
     reach: (tk) => { const u = unitInfo(...tk.split(':')); return u ? { move: ringRadius(u, 'move'), advance: ringRadius(u, 'advance'), charge: ringRadius(u, 'charge') } : null; },
@@ -5919,7 +6071,8 @@ function wireBoard() {
       if (layer) layer.innerHTML = modelDragLabel(g);
     } else if (gesture.kind === 'pan') {
       const v0 = gesture.view0;
-      const scale = v0.w / gesture.rect.width;
+      // (the svg letterboxes its viewBox, preserveAspectRatio meet: the view's inches per px are the larger ratio, so the map stays under the finger)
+      const scale = Math.max(v0.w / gesture.rect.width, (v0.h ?? 0) / gesture.rect.height);
       const dx = (ev.clientX - gesture.start.x) * scale, dy = (ev.clientY - gesture.start.y) * scale;
       if (Math.abs(dx) + Math.abs(dy) > 0.3) gesture.moved = true;
       if (b.view) setView({ x: v0.x - dx, y: v0.y - dy, w: v0.w });
@@ -5990,20 +6143,8 @@ function wireBoard() {
       if (g.moved && !g.obj) planMovedUnit(g.tk);
       persistBoard();
       refreshBoard();
-    } else if (g.kind === 'pan' && !g.moved && b.placing && livePlan() && stepTokens()[b.placing] && !stepTokens()[b.placing].in) {
-      // "place by tapping": the unit named in the update card goes where the map was tapped, then the next one
-      const p = toBoard(svg, ev.clientX, ev.clientY), pos = stepTokens()[b.placing], tk = b.placing;
-      pos.x = Math.max(0, Math.min(BOARD.w, p.x)); pos.y = Math.max(0, Math.min(BOARD.h, p.y));
-      const lv = livePlan(); (lv.seen ??= {})[tk] = 'same';
-      const rest = updateRows()?.todo ?? [];
-      b.placing = rest[0]?.tk ?? null; b.sel = b.placing; b.sel2 = null;
-      console.log(`[board] placed by tapping: ${tk} -> ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}; next ${b.placing ?? '-'}`);
-      persistBoard();
-      refreshBoard();
     } else if (g.kind === 'pan' && !g.moved) {
-      b.sel = null; b.sel2 = null; b.modelsOf = null;
-      if (b.danger && b.dangerKinds?.heat) { const p = toBoard(svg, ev.clientX, ev.clientY); b.heatAt = { x: Math.max(0, Math.min(BOARD.w, p.x)), y: Math.max(0, Math.min(BOARD.h, p.y)) }; }
-      refreshBoard();
+      mapTapAt(toBoard(svg, ev.clientX, ev.clientY));
     }
   };
   svg.addEventListener('pointerup', end);
@@ -6507,7 +6648,8 @@ export function boardAction(action, el) {
     case 'board-zoom': {
       // (?board=ui: BoardUI's camera, about the selected unit when zooming in)
       const z = Number(el.dataset.z), sp = b.sel && stepTokens()[b.sel];
-      if (BOARD_UI && boardUiMod?.zoomBoardUi(z, sp ? { x: sp.x, y: sp.y } : null)) return null;
+      // (⤢ fits and redraws the board's hosts, as zoomBoard(0) on the calc's own board)
+      if (BOARD_UI && boardUiMod?.zoomBoardUi(z, sp ? { x: sp.x, y: sp.y } : null)) { if (!z) refreshBoard(); return null; }
       zoomBoard(z);
       return null;
     }
