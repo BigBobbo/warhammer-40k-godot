@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { applyChanges, applyStrictOps, cloneValue } from '@w40k/engine/core';
 import type { Action, DispatchResult, State } from '@w40k/engine/core';
 import { runPlayout } from '../src/index.ts';
-import { AiDriverMissingError, createAiGameScenario } from '../src/ai-game.ts';
+import { createAiGameScenario } from '../src/ai-game.ts';
 import type { DriveEnv, Scenario } from '../src/scenario.ts';
 import { bundleInitialState } from './support/ai-setup-policy.ts';
 
@@ -35,14 +35,9 @@ function canon(v: unknown): string {
   return JSON.stringify(v, (_k, x) => (isObj(x) && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 }
 
-test('a full AI game: every engine write is in its dispatch\'s batches (no write outside the Tx)', async (t) => {
-  let sc: Scenario;
-  try {
-    sc = await createAiGameScenario();
-  } catch (e) {
-    if (e instanceof AiDriverMissingError) return t.skip('AI4 driver not merged');
-    throw e;
-  }
+test('a full AI game: every engine write is in its dispatch\'s batches (no write outside the Tx)', async () => {
+  // AI4's driver is merged: a missing driver (AiDriverMissingError) fails this test rather than skipping it.
+  const sc: Scenario = await createAiGameScenario();
   const untracked: Array<{ n: number; type: string; paths: string[] }> = [];
   let checked = 0;
   const wrapped: Scenario = {
