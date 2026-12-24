@@ -72,3 +72,19 @@ test('uiRollsDefenderSaves: a host that emulates the save overlay (the scenario 
     assert.ok(!submitted.some((a) => a.type === 'ALLOCATE_SAVES'), `${melee ? 'melee' : 'shooting'}: left to the host's overlay`);
   }
 });
+
+test("the Fight phase: the opponent's fighter attacks in the AI's own turn, so the AI (the active player) rolls its melee saves", () => {
+  const state = pendingSaves(1, 1, true); // P1 active and defending: P2's unit is the active fighter
+  const fighter = Object.keys(state.units).find((u) => Number(state.units[u].owner) === 2)!;
+  (state.phase_state as Dict).fight.active_fighter_id = fighter;
+  const { drv, submitted } = driver(state, (p) => p === 1);
+  drv.step();
+  drv.drainDeferred();
+  assert.ok(submitted.some((a) => a.type === 'ALLOCATE_SAVES' && a.player === 1), JSON.stringify(submitted.map((a) => a.type)));
+  // and still never for the attacker's own seat: P1's fighter attacking a P2 unit in P1's turn
+  const own = pendingSaves(1, 2, true);
+  (own.phase_state as Dict).fight.active_fighter_id = Object.keys(own.units).find((u) => Number(own.units[u].owner) === 1)!;
+  const o = driver(own, (p) => p === 1);
+  o.drv.step();
+  assert.ok(!o.submitted.some((a) => a.type === 'ALLOCATE_SAVES'), 'P2 (human) owns its saves');
+});
