@@ -11,6 +11,7 @@ import { KvRoomStore, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
+import { aiSeatsOf, humanSeatsOf } from '../core/seats.ts';
 import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
@@ -38,6 +39,8 @@ export interface GameConfig {
   inActionSeed?: number;
   /** Where the game came from (a what-if branch: core/handoff.ts originNote): the game log's first line. */
   origin?: string;
+  /** vs AI: the seat the AI plays (default 2; 1 puts the human on P2, e.g. a what-if branch whose side to move is P2). */
+  aiSeat?: 1 | 2;
 }
 
 export interface PlayDeps {
@@ -51,8 +54,9 @@ export interface PlayDeps {
   exit: () => void;
 }
 
-const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
-const AI_SEATS = { hotseat: [], vs_ai: [2], host: [], join: [] } as const;
+/** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; core/seats.ts). */
+const humanSeats = (cfg: GameConfig): number[] => humanSeatsOf(cfg.mode, cfg.aiSeat);
+const aiSeats = (cfg: GameConfig): number[] => aiSeatsOf(cfg.mode, cfg.aiSeat);
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
@@ -62,7 +66,7 @@ async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roo
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
     const state = (config.__state as Dict | undefined) ?? new KvRoomStore(kv).latestSnapshot(roomId)?.state ?? {};
     const rng = { testModeSeed: String(c.seed), counter: 0 };
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, [1]);
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, humanSeats(c));
     return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' } });
   };
 }
@@ -96,6 +100,7 @@ export class PlayScreen {
   get seat(): number {
     if (this.cfg.mode === 'hotseat') return this.handoff.showing;
     if (this.cfg.mode === 'join') return this.record?.seat ?? 2;
+    if (this.cfg.mode === 'vs_ai') return humanSeats(this.cfg)[0];
     return 1;
   }
 
@@ -121,7 +126,7 @@ export class PlayScreen {
       saveLobby(this.d.kv, this.record);
       await this.openRelay();
     } else {
-      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: [...HUMAN_SEATS[this.cfg.mode]], onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config, start);
+      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config, start);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
       saveLobby(this.d.kv, this.record);
       this.local.connect();
@@ -143,7 +148,7 @@ export class PlayScreen {
       await this.openRelay();
       return true;
     }
-    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: [...HUMAN_SEATS[this.cfg.mode]], onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() });
+    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() });
     if (this.local === null) return false;
     this.local.connect();
     await this.attachAi();
@@ -167,15 +172,16 @@ export class PlayScreen {
     // sends goes to the room as seat 2, and every message the room sends seat 2 is forwarded
     // (onMessage). The page's seat-2 client stays the board's mirror.
     const room = this.local.room;
+    const seat = aiSeats(this.cfg)[0];
     this.ai = new WorkerAiSeat({
       roomId: this.roomId,
-      seat: 2,
-      token: 'local-2',
+      seat,
+      token: `local-${seat}`,
       aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1,
       inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
-      humanSeats: [1],
+      humanSeats: humanSeats(this.cfg),
       started: room.currentSeq > 0,
-      toRoom: (msg) => room.receive(2, wire(msg) as never),
+      toRoom: (msg) => room.receive(seat, wire(msg) as never),
       onStatus: () => this.renderAiStatus(),
       log: (l) => this.d.log(`[ai] ${l}`),
     });
@@ -202,7 +208,7 @@ export class PlayScreen {
   // ── messages ─────────────────────────────────────────────────────────
 
   private onMessage(seat: number, m: ServerMessage): void {
-    if (seat === 2 && this.ai) this.ai.onMessage(m);
+    if (this.ai && aiSeats(this.cfg).includes(seat)) this.ai.onMessage(m);
     if (this.mounted === null) {
       this.pendingMessages.push([seat, m]);
       return;
@@ -274,7 +280,7 @@ export class PlayScreen {
       this.d.log(`roll-off offers: ${String(e)}`);
       return null;
     }
-    return rollOffStepForAi(phase, offered, AI_SEATS[this.cfg.mode]);
+    return rollOffStepForAi(phase, offered, aiSeats(this.cfg));
   }
 
   private caption(): string {
