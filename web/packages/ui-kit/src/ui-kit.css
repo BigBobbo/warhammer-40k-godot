@@ -192,9 +192,11 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
-.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
+/* The board's minimum height is its row's (a min-height on the board itself made it overflow a shorter 1fr track,
+   over the tab bar and the board panel's first line); on a very short screen the rows push the sheet down instead. */
+.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
-.uk-hud.uk-phone .uk-hud-board { min-height: 240px; }
+.uk-hud.uk-phone .uk-hud-board { min-height: 0; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; }
 .uk-hud.uk-phone .uk-hud-side { gap: 0; overflow: hidden; }
 .uk-hud.uk-phone .uk-hud-side .uk-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
