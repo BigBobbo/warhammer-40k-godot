@@ -191,12 +191,29 @@ async function modelAt(page: Page, unitId: string): Promise<{ x: number; y: numb
 }
 
 /** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
+/**
+ * In the Movement phase the press on a unit opens its unit_selected_to_move stratagem window, and until it is answered
+ * the room offers only the window's answers (Y3 / Z1 play-test: no BEGIN_ADVANCE, REMAIN_STATIONARY timed out, no
+ * zero-move confirm): answer it the way the policy does when it moves the unit — decline (No stratagem).
+ */
+async function declineSelectWindow(page: Page): Promise<void> {
+  const phase = await page.evaluate(() => Number((window as unknown as { __human: { session: { state: { meta?: { phase?: unknown } } } } }).__human.session.state.meta?.phase ?? -1));
+  if (phase !== 7) return;
+  const sel = '#decline-window, .uk-prompt button:text-is("No stratagem")';
+  const seen = await page.waitForSelector(sel, { state: 'visible', timeout: 700 }).then(() => true, () => false);
+  if (!seen) return;
+  if (await clickSel(page, sel)) await page.waitForTimeout(300);
+}
+
 export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const at = await modelAt(page, unitId);
   if (at) await press(page, await screenAt(page, at.x, at.y));
   const sel = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected);
-  if (sel === unitId) return true;
+  if (sel === unitId) {
+    await declineSelectWindow(page);
+    return true;
+  }
   // off the board (reserves / embarked): the panel's select button for it
   const b = page.locator(`button[data-ui="select"][data-unit="${unitId}"], button[data-ui="place"][data-unit="${unitId}"]`).first();
   if (await b.count()) {
@@ -491,7 +508,9 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         : { done: false, what: `place ${chosen}`, gap: `rapid-ingress placement: no legal spot for ${chosen} (${pl.why})` };
     }
     // the unit's name as the room decision lists it (several units can share a prefix: match it exactly — Z3)
-    const name = String((state.units?.[unit] as { meta?: { name?: unknown } } | undefined)?.meta?.name ?? '');
+    // (meta.display_name: "Lootas Gamma" — the name the card and the board list; meta.name is the datasheet's)
+    const meta = (state.units?.[unit] as { meta?: { name?: unknown; display_name?: unknown } } | undefined)?.meta;
+    const name = String(meta?.display_name ?? meta?.name ?? '');
     // the prompt card (RapidIngressDialog): one fieldset per unit, legend "[DS] <name>" / "[SR] <name>", its "Arrive (1 CP)"
     const groups = page.locator('.uk-prompt[data-uk-dialog="RapidIngressDialog"] fieldset.uk-opt-group');
     const legends = (await groups.locator('legend').allTextContents()).map((t) => t.trim().replace(/^\[(DS|SR)\]\s*/, ''));
@@ -571,6 +590,9 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'SKIP_CHARGE' && unit) {
     if ((await page.locator('#skip-charge').count()) === 0) await tapUnit(page, unit);
     if (await clickSel(page, '#skip-charge, button[data-ui="skip-charge"]')) return { done: true, what: `SKIP_CHARGE ${unit} (Skip Charge)` };
+    // no per-unit Skip (Godot shows none for a unit with no target in 12"; Y5 B2): when the policy charges with no unit
+    // this step, the player's End Charge Phase skips every remaining one
+    if (!d.actions.some((x) => x.type === 'DECLARE_CHARGE') && (await clickSel(page, 'button[data-action-type="END_CHARGE"]'))) return { done: true, what: `SKIP_CHARGE ${unit} (End Charge Phase: no Skip Charge for it, no charge declared)` };
   }
 
   // charge: toggle each target, declare
