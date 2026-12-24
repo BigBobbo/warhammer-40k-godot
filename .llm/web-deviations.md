@@ -31,6 +31,14 @@ Not ported from Godot's toolbar:
 - ⟲ / ⟳, All, Multi, Undo, R-tap: the web panel has its own Pick models / Select all / Undo buttons; turning a
   model by touch is Z2's touch-rotate row.
 
+## HUD / unit card
+
+Row recorded for Y5 (y5e c16f731f7):
+
+| Web element | Godot | Deviation | Why | Tested by |
+|---|---|---|---|---|
+| Unit card effects chip ("▸ Re-roll hit 1s, +1 to Hit, Lethal Hits…") | `ShootingController._refresh_shooter_status` (:1509-1531) | The web chip shows "+1 to Hit", "+1 to Wound" and "Re-roll failed hits/wounds". Godot's readout never shows them. It tests the flags `effect_plus_one_to_hit` / `effect_plus_one_to_wound`, which nothing sets: `EffectPrimitives.gd:196/201` set `effect_plus_one_hit` / `effect_plus_one_wound`. It also ignores the 'failed' re-roll scope. | Showing the effects that are really active is what Godot's readout intends. Display only; the rules are untouched. Also listed as Y5-UI-1 in `.llm/godot-defects-copied.md`. | `ui-kit/test/unit-card-effects.test.ts` |
+
 ## Open questions for the review
 
 - Should the held views stay **toggles** on a phone? Godot's desktop behaviour is "on only while held"; a toggle can
