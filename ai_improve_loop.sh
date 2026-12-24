@@ -8,8 +8,13 @@ set -e
 
 MAX_ITERATIONS=20
 ITERATION=0
-LOG_DIR="/Users/robertocallaghan/Library/Application Support/Godot/app_userdata/40k/logs"
-PROJECT_DIR="/Users/robertocallaghan/Documents/claude/godotv2"
+LOG_DIR="${LOG_DIR:-/Users/robertocallaghan/Library/Application Support/Godot/app_userdata/40k/logs}"
+# The repo root (this script's directory; was hard-coded to the macOS checkout).
+PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+# Phase 7: AI_LOOP_RUNNER=node (default) plays the matches on the Node runner
+# (tools/ai_lab/loop_match.ts, logs /tmp/ai_match_<seed>.log): the prompt gets
+# ai_loop_node_runner.md in front. AI_LOOP_RUNNER=godot keeps the Godot launch (frozen until Phase 8).
+AI_LOOP_RUNNER="${AI_LOOP_RUNNER:-node}"
 LOOP_LOG="$PROJECT_DIR/ai_loop_log.txt"
 
 PROMPT='In the current game when AI plays AI neither army ever manages to kill any of the opponents units. This is unexpected. Think hard about how to improve the AI. For the Ork player make them more aggressive and willing to take risks in the hopes of destroying some of the enemy units.
@@ -18,6 +23,12 @@ Play an AI vs AI match and observe the outputs.
 After each match think hard about how to improve the AI, update the code and add a summary of your findings to the AI_IMPROVEMENT.md doc.
 Use the search and destroy deployment zones as they has both armies closer to each other increasing the likelihood of attacks.
 IMPORTANT: At the end of your session, grep the game log for "UNIT DESTROYED" or "Model killed" or "models destroyed" and report whether any units/models were killed. Write a one-line summary to ai_loop_status.txt with either "KILLS_FOUND: <details>" or "NO_KILLS: <summary of what you changed>".'
+
+if [ "$AI_LOOP_RUNNER" = "node" ]; then
+    PROMPT="$(cat "$PROJECT_DIR/ai_loop_node_runner.md")
+
+$PROMPT"
+fi
 
 # Colors for console output
 GREEN='\033[0;32m'
@@ -73,6 +84,7 @@ while [ $ITERATION -lt $MAX_ITERATIONS ]; do
 
     # Record the newest log file BEFORE the game runs
     BEFORE_LOG=$(ls -t "$LOG_DIR"/debug_*.log 2>/dev/null | head -1)
+    ITER_MARK=$(mktemp)  # node runner: match logs newer than this belong to this iteration
 
     # Run Claude with the prompt (output goes to log only, not console)
     print_status "Launching Claude Code session..."
@@ -120,6 +132,18 @@ while [ $ITERATION -lt $MAX_ITERATIONS ]; do
 
     # Check game logs directly
     KILL_FOUND=false
+    if [ "$AI_LOOP_RUNNER" = "node" ]; then
+        # loop_match.ts ends each match log with its GAME: line (kills = units destroyed).
+        for LOG_FILE in $(find /tmp -maxdepth 1 -name 'ai_match_*.log' -newer "$ITER_MARK" 2>/dev/null); do
+            if grep -q "^GAME: .*kills=[1-9]" "$LOG_FILE" 2>/dev/null; then
+                echo "KILL DETECTED in log: $LOG_FILE" >> "$LOOP_LOG"
+                grep "^GAME: " "$LOG_FILE" >> "$LOOP_LOG"
+                KILL_FOUND=true
+                break
+            fi
+        done
+    fi
+    rm -f "$ITER_MARK"
     for LOG_FILE in $(ls -t "$LOG_DIR"/debug_*.log 2>/dev/null | head -5); do
         if [ -n "$BEFORE_LOG" ] && [ "$LOG_FILE" = "$BEFORE_LOG" ]; then
             break

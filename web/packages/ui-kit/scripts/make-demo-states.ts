@@ -160,13 +160,15 @@ const out = [
   // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): Godot scenario ork11e_dread_power run through
   // the engine scenario harness to its StratagemPanelButton click (Dread Mob, P1's Movement phase).
   (() => {
-    const all = JSON.parse(readFileSync(`${SCENARIO_FIXTURES_DIR}converted.json`, 'utf8')) as Array<{ id: string; options: object; steps: Array<{ act: string }> }>;
+    const all = JSON.parse(readFileSync(`${SCENARIO_FIXTURES_DIR}converted.json`, 'utf8')) as Array<{ id: string; options: object; steps: unknown[] }>;
     const c = all.find((x) => x.id === 'ork11e_dread_power')!;
     const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
-    // The converted steps carry the S panel itself (s_panel_toggle / s_panel_use, played with run-all's UI hooks): stop there.
-    for (const st of c.steps) {
-      if (st.act.startsWith('s_panel_')) break;
-      if (run.step(st as never).status !== 'pass') throw new Error(`ork11e_dread_power: prefix step ${st.act} failed`);
+    // The scenario's steps up to its Stratagem panel (the first s_panel_* step: the panel is this page's
+    // to drive). The harness now converts the scenario whole (the panel steps included), so stop there
+    // instead of running every step: s_panel_use needs the ui-kit panel model injected (run-all does that).
+    for (const st of c.steps as Array<{ act?: unknown }>) {
+      if (String(st.act ?? '').startsWith('s_panel_')) break;
+      if (run.step(st as never).status !== 'pass') throw new Error('ork11e_dread_power: prefix step failed');
     }
     const s = run.state as Rec;
     return { id: 's_panel', title: 'Movement — DREAD POWER from the Stratagem panel (Godot scenario ork11e_dread_power)', step: 0, viewer: Number(s.meta.active_player), selectedUnitId: null, state: s, log: [], game: 'ork11e_dread_power' };

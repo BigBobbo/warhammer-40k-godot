@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Y5-2'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Y5-2'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
@@ -66,6 +66,15 @@ export function godotDefectsWithout(...ids: GodotDefectId[]): ReadonlySet<GodotD
   const out = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
   for (const id of ids) out.delete(id);
   return out;
+}
+
+/**
+ * Set `ctx.settings.godotDefects` to GODOT_FAITHFUL minus `ids` on an existing context and return it
+ * (a fixed-mode test's context; a host building a game context should use the state's profile instead).
+ */
+export function withGodotDefectsFixed<C extends { settings: { godotDefects?: ReadonlySet<GodotDefectId> } }>(ctx: C, ...ids: GodotDefectId[]): C {
+  ctx.settings = { ...ctx.settings, godotDefects: godotDefectsWithout(...ids) };
+  return ctx;
 }
 
 /** The stored form of a game's rules: the defects it plays fixed, sorted (meta.rules_profile). */

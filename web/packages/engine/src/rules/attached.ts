@@ -10,6 +10,8 @@
 // CharacterAttachmentManager read GameState.state; here the board is passed.
 
 import { str as gdStr } from '../compat/format.ts';
+import { attachVersion, isContentTracked } from '../core/epoch.ts';
+import { ownedFreezeEnabled } from '../core/diff.ts';
 import { bool, get, isDict } from '../data/loadout/gd.ts';
 import type { Dict } from '../data/loadout/gd.ts';
 import { attachedCharacterIds, attachedUnitComponentIds } from '../data/loadout/index.ts';
@@ -46,6 +48,17 @@ export function attachedUnitTargetId(unitId: string, board: Dict): string {
   if (!hasOwnKey(unit)) return unitId;
   const back = get<unknown>(unit, 'attached_to', null);
   if (back !== null && back !== undefined && gdStr(back) !== '' && unitHasAliveModel(dictOr(get(units, gdStr(back), EMPTY)))) return gdStr(back);
+  const index = forwardIndex(board, units);
+  if (index !== null) {
+    const found = indexedForward(index, units, unitId);
+    if (ATTACH_INDEX_CHECK && found !== scanForward(units, unitId)) throw new Error(`attached index differs from the scan for ${unitId}`);
+    return found;
+  }
+  return scanForward(units, unitId);
+}
+
+/** The forward scan: the first other unit (insertion order) listing `unitId` that still has a model. */
+function scanForward(units: Dict, unitId: string): string {
   for (const otherId in units) {
     if (!Object.prototype.hasOwnProperty.call(units, otherId) || otherId === unitId) continue;
     // = attachedChars(dictOr(units[otherId])).includes(unitId), without the default {} / [] per unit
@@ -55,6 +68,60 @@ export function attachedUnitTargetId(unitId: string, board: Dict): string {
     const ad = other.attachment_data;
     if (!isDict(ad) || !Object.prototype.hasOwnProperty.call(ad, 'attached_characters')) continue;
     if ((ad.attached_characters as unknown[]).includes(unitId) && unitHasAliveModel(other)) return otherId;
+  }
+  return unitId;
+}
+
+// Forward-list reverse index (perf, not in Godot): character id -> the units whose
+// attachment_data.attached_characters list it, in the units' insertion order (the scan's order;
+// a unit listing itself is skipped at lookup, as the scan skips it). It holds ids only: the
+// alive-model test stays live. Built for pipeline-tracked states (isContentTracked) and keyed
+// on (core/epoch attachVersion, the units object): the appliers bump the version for every write
+// that can change the unit set / order or an attachment, and nothing writes those directly on a
+// tracked state (see core/epoch.ts). A units dict with a non-array attached_characters is not
+// indexed (the scan's `.includes` is kept as is). W40K_ATTACH_INDEX_CHECK=1, and the strict suites'
+// freeze gate (W40K_OWNED_FREEZE=1, ownedFreezeEnabled), check every indexed
+// answer against the scan.
+interface ForwardIndex { version: number; units: Dict; rev: Map<string, string[]> | null }
+const forwardIndexes = new WeakMap<object, ForwardIndex>();
+const ATTACH_INDEX_CHECK = (typeof process !== 'undefined' && process.env?.W40K_ATTACH_INDEX_CHECK === '1') || ownedFreezeEnabled();
+
+/** The board's index, or null (not a tracked state, or not indexable: the caller scans). */
+function forwardIndex(board: Dict, units: Dict): ForwardIndex | null {
+  if (!isContentTracked(board)) return null;
+  const version = attachVersion(board);
+  const hit = forwardIndexes.get(board);
+  if (hit !== undefined && hit.units === units && hit.version === version) return hit.rev === null ? null : hit;
+  const rev = new Map<string, string[]>();
+  for (const otherId in units) {
+    if (!Object.prototype.hasOwnProperty.call(units, otherId)) continue;
+    const other = units[otherId];
+    if (!isDict(other) || !Object.prototype.hasOwnProperty.call(other, 'attachment_data')) continue;
+    const ad = other.attachment_data;
+    if (!isDict(ad) || !Object.prototype.hasOwnProperty.call(ad, 'attached_characters')) continue;
+    const chars = ad.attached_characters;
+    if (!Array.isArray(chars)) {
+      forwardIndexes.set(board, { version, units, rev: null });
+      return null;
+    }
+    for (const c of chars) {
+      if (typeof c !== 'string') continue;
+      const list = rev.get(c);
+      if (list === undefined) rev.set(c, [otherId]);
+      else if (list[list.length - 1] !== otherId) list.push(otherId);
+    }
+  }
+  const idx: ForwardIndex = { version, units, rev };
+  forwardIndexes.set(board, idx);
+  return idx;
+}
+
+function indexedForward(index: ForwardIndex, units: Dict, unitId: string): string {
+  const list = (index.rev as Map<string, string[]>).get(unitId);
+  if (list === undefined) return unitId;
+  for (const otherId of list) {
+    if (otherId === unitId) continue;
+    if (unitHasAliveModel(units[otherId] as Dict)) return otherId;
   }
   return unitId;
 }

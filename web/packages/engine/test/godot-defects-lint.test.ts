@@ -16,18 +16,9 @@ const PLAN = fileURLToPath(new URL('../../../../.llm/defect-fix-plan.md', import
 
 /** id -> the owner branch that carries its site (and will carry its marker). */
 const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
-  'AI3-RI1': 'claude/w40k-ai3-movement (ai/src/driver/reactive.ts human-active Rapid Ingress guard)',
-  'Y3-4': 'claude/w40k-y3-movement (movement validate during the Advance re-roll pause)',
-  'Y3-5': 'claude/w40k-y3-movement (Rapid Ingress decline after a refused set-up)',
-  'Z1-M1': 'claude/w40k-z1-orks (movement end.ts completeMovementPhase sync window diffs)',
-  'Y6-7': 'claude/w40k-y6-fight (fight flow.ts forcedFightsPending)',
-  'Y6-8': 'claude/w40k-y6-fight (fight flow.ts on_unit_has_attacked erase)',
-  'Y6-9': 'claude/w40k-y6-fight (fight validate.ts validateAssignAttacks)',
-  'Y6-10': 'claude/w40k-y6-fight (stratagems/core/charge-fight.ts counterOffensiveEligibleUnits)',
   'AI4-REROLL-DOUBLE': 'claude/w40k-ai4-driver (ai/src/driver/movement.ts retry decline)',
   'AI4-AIRCRAFT-MOVE': 'claude/w40k-ai4-driver (entry and site pending from AI4)',
   'Z3-4': 'claude/w40k-z3b-space-wolves dab8cb01f (codex/custodes/abilities.ts phaseStartEntries, engine/windows/phase-end.ts)',
-  'Y6-12': 'claude/w40k-y6-fight (phases/fight/index.ts processUseStratagem)',
 };
 
 function sources(dir: string, out: string[] = []): string[] {
@@ -58,9 +49,7 @@ const idRx = (id: string) => new RegExp(`(?<![A-Za-z0-9#-])${escape(id)}(?![A-Za
 test('every switch id has an entry in .llm/defect-fix-plan.md', () => {
   const headings = readFileSync(PLAN, 'utf8').split('\n').filter((l) => l.startsWith('#### '));
   const missing = GODOT_DEFECT_IDS.filter((id) => !headings.some((h) => idRx(id).test(h)));
-  // The id still waiting for its text (AI4-AIRCRAFT-MOVE) is allowed without an entry.
-  const allowed = new Set(['AI4-AIRCRAFT-MOVE']);
-  assert.deepEqual(missing.filter((id) => !allowed.has(id)), [], 'switch ids without a plan entry');
+  assert.deepEqual(missing, [], 'switch ids without a plan entry');
 });
 
 test('every switch id is marked `GODOT DEFECT <id>` at its site (or listed with its owner branch)', () => {
