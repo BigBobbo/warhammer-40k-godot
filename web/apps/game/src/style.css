@@ -61,5 +61,6 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 
 /* In-game ⚙ Settings (settings-screen.ts): Godot's SettingsMenu over the game. */
 #settings-screen.settings-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); padding: 8px; }
-#settings-screen.settings-overlay #settings-menu { width: min(720px, 100%); max-height: 92vh; overflow-y: auto; }
-#settings-screen #settings-menu { margin-top: 12px; }
+/* ui-kit's .uk-settings is a fixed, centred dialog (in the game, over the backdrop above); on the menu's Settings
+   screen it sits in the page under the Online fields instead. */
+#settings-screen:not(.settings-overlay) .uk-settings { position: static; transform: none; width: auto; height: auto; margin-top: 12px; }
