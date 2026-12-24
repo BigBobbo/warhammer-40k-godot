@@ -147,3 +147,47 @@ export function firstPathSegment(path: string): string {
   while (i < path.length && path[i] !== '.' && path[i] !== '[') i++;
   return path.slice(0, i);
 }
+
+// Attachment version per state (rules/attached.ts reverse index, perf, not in Godot): bumped by the
+// appliers for every write that can change which units exist (their order included) or an
+// attachment: the root, `units`, `units.<id>`, `units.<id>.attachment_data[...]`,
+// `units.<id>.attached_to[...]`. Direct writes on a tracked state never touch those (the direct
+// writes there are on copies / new clones: fight folded boards, snap boards, work boards, revived or
+// split units added through diffs); rules/attached.ts can check every lookup against the scan
+// (W40K_ATTACH_INDEX_CHECK=1).
+const attachVersions = new WeakMap<object, number>();
+
+/** The state's attachment version (see above). */
+export function attachVersion(state: object): number {
+  return attachVersions.get(state) ?? 0;
+}
+
+const ATTACH_KEYS = new Set(['attachment_data', 'attached_to']);
+
+/** Called by the appliers with each write's path segments (or its dotted path). */
+export function noteAttachWrite(state: object, path: string | ReadonlyArray<unknown>): void {
+  let s0: unknown;
+  let s1: unknown;
+  let s2: unknown;
+  if (typeof path === 'string') {
+    // the first three segments of "a.b.c" / "a[0].b" without splitting the whole path
+    const seg: string[] = [];
+    let start = 0;
+    for (let i = 0; i <= path.length && seg.length < 3; i++) {
+      const ch = i < path.length ? path[i] : '.';
+      if (ch === '.' || ch === '[' || ch === ']') {
+        if (i > start) seg.push(path.slice(start, i));
+        start = i + 1;
+      }
+    }
+    s0 = seg[0] ?? '';
+    s1 = seg[1];
+    s2 = seg[2];
+  } else {
+    s0 = path[0] ?? '';
+    s1 = path[1];
+    s2 = path[2];
+  }
+  if (s0 === '' || s0 === undefined) attachVersions.set(state, (attachVersions.get(state) ?? 0) + 1);
+  else if (s0 === 'units' && (s1 === undefined || s2 === undefined || ATTACH_KEYS.has(String(s2)))) attachVersions.set(state, (attachVersions.get(state) ?? 0) + 1);
+}
