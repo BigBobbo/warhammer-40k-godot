@@ -478,6 +478,20 @@ async function gameHalf(): Promise<void> {
       if (Date.now() - lastBeat > 20000) { lastBeat = Date.now(); say(`  .. ${sig} ${s.turn} mine=${s.mine}`); }
       if (sig === lastSig) stuck++;
       else { stuck = 0; lastSig = sig; }
+      // the pile-in / consolidation step's own end (the phase bar's "Finish Pile Ins" / "Finish Consolidation", Godot's
+      // FightController end button) when the seat's pile_in / consolidate decision stays open with nothing else to press
+      if (stuck > 0 && stuck % 10 === 0) {
+        const fin = page.locator('.uk-phase-bar button:not([disabled])', { hasText: /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/ }).first();
+        if (s.mine && (await fin.count()) && (await fin.isVisible().catch(() => false))) {
+          const label = String((await fin.textContent()) ?? '').trim();
+          await fin.click().catch(() => undefined);
+          const gate = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) .uk-primary[data-uk-action]:not([disabled])').first();
+          await gate.waitFor({ state: 'visible', timeout: 1500 }).then(() => gate.click()).catch(() => undefined);
+          await page.waitForTimeout(300);
+          note(`R${s.round} P${s.active} phase bar: pressed "${label}" -> ${(await info(page)).history > s.history ? 'sent' : 'no action'}`);
+          continue;
+        }
+      }
       if (stuck > 0 && stuck % 40 === 0) {
         // WORKAROUND (logged as a gap): a room decision for the seat to move that no prompt / button renders
         const wa = await page.evaluate((useCustodes: boolean) => {
@@ -505,7 +519,8 @@ async function gameHalf(): Promise<void> {
           return { kind: d.kind, answered: true, action: a, offered: (d.data.available_stratagems ?? []).map((x: any) => x.stratagem?.id) };
         }, true);
         if (wa) {
-          note(`GAP: room decision ${wa.kind} for the seat to move has no prompt/button — answered by session.decide: ${JSON.stringify(wa).slice(0, 400)}`);
+          const btns = await page.evaluate(() => [...document.querySelectorAll('#board-host button:not([disabled]), .uk-hud-prompt button:not([disabled]), .uk-phase-bar button:not([disabled])')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => `${(b.textContent ?? '').trim().slice(0, 40)}${(b as HTMLElement).dataset.actionType ? `[${(b as HTMLElement).dataset.actionType}]` : ''}`).slice(0, 30));
+          note(`GAP: room decision ${wa.kind} for the seat to move has no prompt/button — answered by session.decide: ${JSON.stringify(wa).slice(0, 400)} · enabled buttons: ${JSON.stringify(btns)}`);
           await shot(`gap-hidden-decision-${wa.kind}-R${s.round}`);
           continue;
         }
