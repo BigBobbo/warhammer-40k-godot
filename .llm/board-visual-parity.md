@@ -66,10 +66,10 @@
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
 | 45 | Placement ghost (GhostVisual.gd:57-132, 391-415) | R | yes | ghost placement legal/illegal |
-| 46 | Ghost → nearest-model coherency line (GhostVisual.gd:176-213) | R | missing | in deploy (move has it) |
+| 46 | Ghost → nearest-model coherency line (GhostVisual.gd:176-213) | R | yes | `deploy-draft.ts` (Z3 92a4f8149: per-model deployment, Single default ec8617fbd; reserves arrivals per model 06733a1a3 / 251bbd517); evidence `11-deploy-per-model-*` |
 | 47 | Exclusion clamp tether (GhostVisual.gd:134-168) | S | missing | |
-| 49 | Coherency distance label (DeploymentController.gd:1516-1545) | R | missing | |
-| 50 | 2" coherency circles round placed models (CoherencyCircleVisual.gd:47-77) | R | missing | |
+| 49 | Coherency distance label (DeploymentController.gd:1516-1545) | R | yes | `deploy-draft.ts` (Z3 92a4f8149: per-model deployment, Single default ec8617fbd; reserves arrivals per model 06733a1a3 / 251bbd517); evidence `11-deploy-per-model-*` |
+| 50 | 2" coherency circles round placed models (CoherencyCircleVisual.gd:47-77) | R | yes | `deploy-draft.ts` (Z3 92a4f8149: per-model deployment, Single default ec8617fbd; reserves arrivals per model 06733a1a3 / 251bbd517); evidence `11-deploy-per-model-*` |
 | 51 | Infiltrator exclusion line (InfiltratorExclusionVisual.gd:124-252) | S | yes | `infiltrator-line.ts`; GODOT DEFECT Z3-5 copied (the label reads 9" at 8") (Z3 #11); evidence `.llm/evidence/board-parity/11-*.png` |
 | 52 | Deep Strike / reserves exclusion bubbles (DeepStrikeExclusionVisual.gd:246-376) | S | yes | ca95dbd3 / e23b4447 |
 | 53 | Strategic Reserves 6" band (StrategicReservesZoneVisual.gd:199-330) | S | yes | `reserves-band.ts` (Z3 #11); evidence `.llm/evidence/board-parity/11-*.png` |
