@@ -20,7 +20,7 @@
 // Run (from web/): node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-custodes-codex-game.ts
 //   SKIP_BUILD=1 reuses the last game build; SEED fixes the game seed; ROUNDS (default 2); STUCK.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startRelay, launchOptions } from '../../../tools/e2e/harness.mjs';
@@ -41,6 +41,12 @@ const PHONE = process.env.DEVICE === 'phone';
 // P1_ARMY=<built-in list id> (e.g. adeptus_custodes): P1 plays that list from the New Game picker instead of the builder's
 // cloud army (no builder half, no cloud refresh, no checks on the cloud army's detachment / enhancement)
 const BUILTIN_P1 = process.env.P1_ARMY ?? '';
+// CLOUD_P1_FILE=<army json>: that army is saved to the relay's cloud as E2E_ARMY_NAME (no builder half) and P1 plays it
+// from Refresh Cloud Armies (e.g. a per-detachment Ork list for the reachability sweep); no Custodes-army checks
+const CLOUD_FILE = process.env.CLOUD_P1_FILE ?? '';
+// CARD_RE=<regex over stratagem / ability ids>: the cards P1 uses when offered (each once, when affordable), instead of
+// the Custodes ones — e.g. CARD_RE='^(faction_ork_|ork11e_)' with P1_ARMY=orks for the Ork UI reachability sweep
+const CARD_RE = process.env.CARD_RE ? new RegExp(process.env.CARD_RE) : null;
 // Cards left unused (declined) until a routed gap is fixed: SWIFT AS THE EAGLE's reactive normal move waits on the wrong seat
 // (the room's waitingOn lacks MovementPhase.get_pending_stratagem_window_decider's follow-up owner). SKIP_SIDS='' uses them.
 const SKIP_SIDS = (process.env.SKIP_SIDS ?? 'swift_as_the_eagle').split(',').filter(Boolean);
@@ -513,7 +519,7 @@ async function gameHalf(): Promise<void> {
     const st0 = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__game.play.mounted.ui.session.state)));
     const p1Units = Object.keys(st0.units).filter((id) => Number(st0.units[id].owner) === 1).map((id) => `${id}:${st0.units[id].meta?.name}`);
     note(`P1 units: ${p1Units.join(', ')}; seed ${st0.meta?.game_seed ?? st0.meta?.seed ?? '?'}`);
-    if (!BUILTIN_P1) {
+    if (!BUILTIN_P1 && !CLOUD_FILE) {
       check(String(st0.factions?.['1']?.detachment ?? '') === 'Guardians of the Throne', `[game] P1 detachment Guardians of the Throne (${st0.factions?.['1']?.detachment})`);
       const p1Strats: string[] = st0.stratagem_manager?.player_faction_stratagems?.['1'] ?? [];
       check(p1Strats.some((s) => s.startsWith('faction_ac_guardians_of_the_throne')), `[game] P1 faction stratagems loaded (${p1Strats.length}: ${p1Strats.join(', ').slice(0, 300)})`);
@@ -667,7 +673,7 @@ async function gameHalf(): Promise<void> {
           let a: any = null;
           if (d.kind === 'reactive_stratagem') {
             const usedIds: string[] = (window as any).__z4used ?? ((window as any).__z4used = []);
-            const o = (d.data.available_stratagems ?? []).find((x: any) => /^(faction_ac_|cus11e_)/.test(String(x.stratagem?.id ?? '')) && !usedIds.includes(String(x.stratagem.id)) && (x.eligible_units ?? []).length);
+            const o = (d.data.available_stratagems ?? []).find((x: any) => (CARD_RE ?? /^(faction_ac_|cus11e_)/).test(String(x.stratagem?.id ?? '')) && !usedIds.includes(String(x.stratagem.id)) && (x.eligible_units ?? []).length);
             if (o) usedIds.push(String(o.stratagem.id));
             if (o && useCustodes && Number(st.players[String(d.player)]?.cp ?? 0) >= Number(o.stratagem?.cp_cost ?? 1)) { const u = o.eligible_units[0]; a = { type: 'USE_REACTIVE_STRATAGEM', stratagem_id: String(o.stratagem.id), target_unit_id: typeof u === 'object' ? String(u.unit_id) : String(u), player: d.player }; }
             else a = { type: 'DECLINE_REACTIVE_STRATAGEM', player: d.player };
@@ -752,7 +758,7 @@ async function gameHalf(): Promise<void> {
           continue;
         }
         // detachment stratagem / Custodes ability not used yet, affordable
-        const card = !p1 ? undefined : offers.find((o: any) => (o.sid.startsWith('faction_ac_') || o.sid.startsWith('cus11e_ab_') || o.sid.startsWith('cus11e_')) && !usedSids.has(o.sid) && o.cp <= s.cp1 && !SKIP_SIDS.some((k) => o.sid.includes(k)));
+        const card = !p1 ? undefined : offers.find((o: any) => (CARD_RE ? CARD_RE.test(o.sid) : (o.sid.startsWith('faction_ac_') || o.sid.startsWith('cus11e_ab_') || o.sid.startsWith('cus11e_'))) && !usedSids.has(o.sid) && o.cp <= s.cp1 && !SKIP_SIDS.some((k) => o.sid.includes(k)));
         if (card) {
           usedSids.add(card.sid);
           const cp = s.cp1;
@@ -1075,8 +1081,11 @@ async function gameHalf(): Promise<void> {
     for (const u of uses) say(`  R${u.round} ${u.phase} ${u.window}: ${u.sid} -> ${u.target} CP ${u.cp} flags[${u.flags}]`);
     writeFileSync(join(SHOT_DIR, 'actions.log'), actLog.join('\n'));
     writeFileSync(join(SHOT_DIR, 'journal.json'), JSON.stringify({ windows: Object.fromEntries([...windowsSeen].map(([k, v]) => [k, [...v]])), uses, notes: journal, errors }, null, 1));
-    check(uses.some((u) => u.sid.startsWith('cus11e_katah_')), `[game] a Martial Ka'tah stance was chosen (${uses.filter((u) => u.sid.startsWith('cus11e_katah_')).length})`);
-    check(uses.some((u) => u.sid.startsWith('faction_ac_') && !u.sid.includes('NOT USED')), `[game] a Guardians of the Throne stratagem was used (${uses.filter((u) => u.sid.startsWith('faction_ac_')).map((u) => u.sid).join(', ')})`);
+    if (CARD_RE) check(uses.some((u) => CARD_RE.test(u.sid) && !u.sid.includes('NOT USED')), `[game] a card matching ${CARD_RE} was used (${uses.filter((u) => CARD_RE.test(u.sid)).map((u) => u.sid).join(', ')})`);
+    else {
+      check(uses.some((u) => u.sid.startsWith('cus11e_katah_')), `[game] a Martial Ka'tah stance was chosen (${uses.filter((u) => u.sid.startsWith('cus11e_katah_')).length})`);
+      check(uses.some((u) => u.sid.startsWith('faction_ac_') && !u.sid.includes('NOT USED')), `[game] a Guardians of the Throne stratagem was used (${uses.filter((u) => u.sid.startsWith('faction_ac_')).map((u) => u.sid).join(', ')})`);
+    }
   } catch (e) {
     check(false, `[game] threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
     await shot('threw').catch(() => undefined);
@@ -1090,7 +1099,10 @@ async function gameHalf(): Promise<void> {
 }
 
 try {
-  if (!BUILTIN_P1) await builderHalf();
+  if (CLOUD_FILE) {
+    const r = await fetch(`${BASE}/api/armies/${encodeURIComponent(ARMY_NAME)}`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-player-id': 'z1-e2e-sweep-player' }, body: JSON.stringify({ army_data: JSON.parse(readFileSync(CLOUD_FILE, 'utf8')) }) });
+    check(r.ok, `[cloud] ${CLOUD_FILE} saved to the cloud as ${ARMY_NAME} (${r.status})`);
+  } else if (!BUILTIN_P1) await builderHalf();
   await gameHalf();
 } catch (e) {
   check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
