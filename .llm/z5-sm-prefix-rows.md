@@ -29,6 +29,7 @@ run-all on that tip: SM complete 74 -> 101, SW 20 -> 23, all complete 403 -> 436
 
 Side effects / flags:
 - fire_overwatch_end_of_movement_11e now runs past the toggle (cut 8 -> run-time cut 59): the AllocationGroupOverlay over
-  the Movement phase's snap-shot saves is a run-time cut (dice-stream parity of that overlay not done) -> Y3/Y4.
+  the Movement phase's snap-shot saves is a run-time cut here. Y4 binds that overlay (removes the cut): the row plays whole,
+  53 steps, no cut — .llm/patches/y4-movement-snap-saves-on-y2-17f556c7c+z5-sm-prefix.patch on claude/w40k-y4-shooting (Y4's report, not re-run here).
 - fire_overwatch_decline_11e, fullauto_load_stats_11e, sw11e_coordinated_strike / grimnars_command / wolf_totems also gain.
 - Engine gap noted, not fixed (Z3 area): FormationsPhase SW11E_SPLIT_UNIT also lacks Godot's GameEventLog player entry (FormationsPhase.gd:584-586).
