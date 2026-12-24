@@ -267,8 +267,16 @@ export function playerZoneHalf(state: Dict, player: number): 'top' | 'bottom' {
   return cy > 30 ? 'bottom' : 'top'; // board.deployment_zones[].poly is in inches; the board is 60" tall
 }
 
-/** IntentOverlay._draw as a board host layer (board px, over the units, no pointer events). */
+/**
+ * IntentOverlay._draw as a board host layer (board px, over the units, no pointer events). The markup is a function of
+ * the BoardView so a badge is kept inside the board whatever its size (default 44" x 60" = 1760 x 2400 px).
+ */
 export function intentBadgesLayer(badges: readonly IntentBadge[]): BoardLayer {
+  return { id: 'intent-badges', slot: 'over-units', units: 'px', svg: (v: { widthPx: number; heightPx: number }) => intentBadgesSvg(badges, v.widthPx, v.heightPx) };
+}
+
+/** The badge markup for a board of `widthPx` x `heightPx`. */
+export function intentBadgesSvg(badges: readonly IntentBadge[], widthPx = 1760, heightPx = 2400): string {
   const f1 = (n: number): string => (Math.round(n * 10) / 10).toString();
   const out: string[] = ['<g id="intent-badges" pointer-events="none" font-family="system-ui,sans-serif">'];
   for (const b of badges) {
@@ -278,17 +286,19 @@ export function intentBadgesLayer(badges: readonly IntentBadge[]): BoardLayer {
       out.push(`<circle cx="${f1(b.linkTo.x)}" cy="${f1(b.linkTo.y)}" r="16" fill="rgba(255,214,89,0.75)"/>`);
     }
     // IntentOverlay draws 15 px text in a 26 px box 46 px above the centroid at the editor camera's zoom; the web board
-    // is fitted to the screen (a fifth of that scale on a laptop), so the badge is sized in board px to stay readable
+    // is fitted to the screen (a fifth of that scale on a laptop), so the badge is sized in board px to stay readable.
+    // The text is held to the box (textLength) so wide glyphs cannot spill out of it.
     const fs = 44;
     const h = 70;
-    const w = b.text.length * fs * 0.62 + 36;
-    // kept on the board (44" x 60" = 1760 x 2400 px): below the unit when above it would leave the top edge
-    const x = Math.min(Math.max(b.at.x - w / 2, 4), 1756 - w);
+    const textW = b.text.length * fs * 0.66;
+    const w = textW + 36;
+    // kept on the board: below the unit when above it would leave the top edge
+    const x = Math.min(Math.max(b.at.x - w / 2, 4), widthPx - 4 - w);
     const above = b.at.y - 110 - h / 2;
-    const y = above >= 4 ? above : Math.min(b.at.y + 110 - h / 2, 2396 - h);
+    const y = above >= 4 ? above : Math.min(b.at.y + 110 - h / 2, heightPx - 4 - h);
     out.push(`<rect x="${f1(x)}" y="${f1(y)}" width="${f1(w)}" height="${h}" rx="8" fill="rgba(26,20,10,0.92)" stroke="rgba(255,214,89,0.95)" stroke-width="5"/>`);
-    out.push(`<text x="${f1(x + w / 2)}" y="${f1(y + h / 2)}" font-size="${fs}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="rgb(255,235,184)">${esc(b.text)}</text></g>`);
+    out.push(`<text x="${f1(x + w / 2)}" y="${f1(y + h / 2)}" font-size="${fs}" font-weight="700" text-anchor="middle" dominant-baseline="central" textLength="${f1(textW)}" lengthAdjust="spacingAndGlyphs" fill="rgb(255,235,184)">${esc(b.text)}</text></g>`);
   }
   out.push('</g>');
-  return { id: 'intent-badges', slot: 'over-units', units: 'px', svg: out.join('') };
+  return out.join('');
 }

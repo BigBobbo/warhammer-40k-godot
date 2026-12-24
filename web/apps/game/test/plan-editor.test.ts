@@ -8,7 +8,7 @@ import { Phase } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai/data';
 import { memoryPlanFiles, parsePlanText } from '@w40k/ai/plans/store';
 import { IntentModel, earmarkLabel, editorAutoAction, isPlanEditor, objectiveAt, paintingReady, prepareEditorState, recordAndSave, recordPlan, unitCentroid } from '../src/plans/editor-model.ts';
-import { intentBadgesLayer, playerZoneHalf } from '../src/plans/editor.ts';
+import { intentBadgesLayer, intentBadgesSvg, playerZoneHalf } from '../src/plans/editor.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Obj = { [k: string]: any };
@@ -114,7 +114,13 @@ test('badges: centroid, HOLD linked to its objective, PUSH to the central one, n
   const layer = intentBadgesLayer(b);
   assert.equal(layer.units, 'px');
   assert.equal(layer.slot, 'over-units');
-  const svg = String(layer.svg);
+  assert.equal(typeof layer.svg, 'function', 'a function of the BoardView (Z2: no hard-coded board size)');
+  const svg = (layer.svg as (v: { widthPx: number; heightPx: number }) => string)({ widthPx: 1760, heightPx: 2400 });
+  const small = intentBadgesSvg([{ unit: 'U', text: 'HOLD obj_far', at: { x: 990, y: 20 } }], 1000, 800);
+  const rx = Number(/<rect x="([\d.]+)"/.exec(small)?.[1]);
+  const rw = Number(/width="([\d.]+)"/.exec(small)?.[1]);
+  const ry = Number(/<rect x="[\d.]+" y="([\d.]+)"/.exec(small)?.[1]);
+  assert.ok(rx + rw <= 996 && ry >= 4, `a badge stays on a 1000 x 800 board (x ${rx} + w ${rw}, y ${ry})`);
   assert.equal((svg.match(/data-intent-badge=/g) ?? []).length, 2);
   assert.equal((svg.match(/<line /g) ?? []).length, 2);
   assert.ok(svg.includes('>HOLD obj_home_1</text>'));
