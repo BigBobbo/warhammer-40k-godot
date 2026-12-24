@@ -14,10 +14,14 @@ import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resuma
 import type { OnlineGame } from '../core/lobby.ts';
 import { RELEASES, armyList, armyText, loadTables } from './data.ts';
 import { PlayScreen } from './play.ts';
-import { PHASE_NAMES } from '@w40k/engine/state';
+import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
 import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
 import type { WhatIfHandoff } from '../core/handoff.ts';
 import type { GameConfig } from './play.ts';
+import { bundleSource, isBundle, isStoredReplay, memoryReplayStore, PHASE_NAMES as REPLAY_PHASE_NAMES, replaySource } from '../core/replay.ts';
+import type { ReplayMeta, ReplaySource, ReplayStore } from '../core/replay.ts';
+import { idbReplayStore } from './replay-store.ts';
+import { ReplayViewer } from './replay-viewer.ts';
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', host: 'Host an online game', join: 'Join an online game' };
@@ -30,6 +34,9 @@ export class App {
   private cloud: CloudArmies | null = null;
   readonly lines: string[] = [];
   private installPrompt: { prompt(): Promise<void> } | null = null;
+  /** Recorded games (Godot ReplayManager's user://replays/): IndexedDB, in memory where the browser has none. */
+  readonly replays: ReplayStore = typeof indexedDB === 'undefined' ? memoryReplayStore() : idbReplayStore();
+  private viewer: ReplayViewer | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -176,6 +183,7 @@ export class App {
       <nav class="menu-buttons">
         <button id="btn-new" class="primary">New game</button>
         <button id="btn-join">Join online game</button>
+        <button id="btn-replays">Replays</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
       </nav>
@@ -189,6 +197,7 @@ export class App {
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
     on('btn-join', () => this.joinScreen());
+    on('btn-replays', () => void this.replaysScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
       this.settings.lastSeenVersion = latest?.version ?? '';
@@ -318,7 +327,7 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu() };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays };
   }
 
   // ── resume / join ────────────────────────────────────────────────────
@@ -371,6 +380,69 @@ export class App {
       this.log(`join failed: ${String(e)}`);
       this.joinScreen(`Could not join ${formatCode(c)}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  // ── replays (Godot MainMenu._show_replay_browser + ReplayUI) ─────────
+
+  async replaysScreen(msg = ''): Promise<void> {
+    this.viewer?.close();
+    this.viewer = null;
+    this.screen('replays', '<p class="loading">Loading the replays…</p>');
+    let list: ReplayMeta[] = [];
+    try {
+      list = await this.replays.list();
+    } catch (e) {
+      msg = `Could not read the replays: ${String(e)}`;
+    }
+    const when = (t: number): string => new Date(t).toLocaleString();
+    this.screen('replays', `<h2>Replays</h2>
+      <p class="hint">Every game played on this device is recorded; the newest 5 are kept.</p>
+      <div id="replay-list">${list.length ? list.map((m) => `<div class="replay-row" data-id="${esc(m.id)}">
+        <div class="replay-info"><b>${esc(m.title || m.label)}</b>
+          <small>${esc(m.label)} · ${esc(when(m.createdAt))} · Round ${m.battleRound || '?'} · Score: ${m.vp[1]}-${m.vp[2]} · ${m.steps} events${m.status === 'complete' ? ` · ${m.winner ? `P${m.winner} won` : 'ended'}` : ' · in progress'}</small></div>
+        <button class="primary" data-watch="${esc(m.id)}">Watch</button>
+        <button class="small" data-delete="${esc(m.id)}" title="Delete replay">✕</button>
+      </div>`).join('') : '<p id="no-replays">No replays yet. Play a game and it is recorded here.</p>'}</div>
+      <label class="file">Open a recording file (.json / .json.gz) <input id="replay-file" type="file" accept=".json,.gz,application/json,application/gzip"></label>
+      <div class="buttons"><button id="btn-back">Back</button></div>
+      <p id="replay-status" class="warn">${esc(msg)}</p>`);
+    document.getElementById('btn-back')!.addEventListener('click', () => this.menu());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-watch]').forEach((b) => b.addEventListener('click', () => void this.watchStored(b.dataset.watch!)));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach((b) => b.addEventListener('click', () => void this.replays.remove(b.dataset.delete!).then(() => this.replaysScreen())));
+    document.getElementById('replay-file')!.addEventListener('change', (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (f) void this.watchFile(f);
+    });
+  }
+
+  private async watchStored(id: string): Promise<void> {
+    const r = await this.replays.load(id);
+    if (r === null) return this.replaysScreen('That replay is gone.');
+    await this.watch(replaySource(r));
+  }
+
+  /** A recording file: a parity bundle (w40k-replay-bundle, .json or .json.gz) or an exported web replay. */
+  async watchFile(f: Blob & { name?: string }): Promise<void> {
+    try {
+      const gz = (f.name ?? '').endsWith('.gz') || new Uint8Array(await f.slice(0, 2).arrayBuffer()).join(',') === '31,139';
+      const text = gz ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
+      const v = parseGodotJson(text) as unknown;
+      const name = (f.name ?? 'recording').replace(/\.json(\.gz)?$/, '');
+      if (isStoredReplay(v)) return await this.watch(replaySource(v));
+      if (isBundle(v)) return await this.watch(bundleSource(v, `${name}`));
+      await this.replaysScreen(`${f.name ?? 'That file'} is not a replay or a recording bundle.`);
+    } catch (e) {
+      this.log(`replay file: ${String(e)}`);
+      await this.replaysScreen(`Could not open ${f.name ?? 'the file'}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async watch(source: ReplaySource): Promise<void> {
+    this.screen('replay-viewer', '<p class="loading">Loading the replay…</p>');
+    const tables = await this.getTables();
+    this.log(`replay: watching "${source.title}" (${source.count} events, ${REPLAY_PHASE_NAMES[Number(source.stateAt(0).meta?.phase)] ?? '?'} start)`);
+    const host = this.root.querySelector('#replay-viewer') as HTMLElement;
+    this.viewer = new ReplayViewer({ root: host, source, tables: tables as never, onExit: () => void this.replaysScreen(), log: (l) => this.log(l) });
   }
 
   // ── settings ─────────────────────────────────────────────────────────
