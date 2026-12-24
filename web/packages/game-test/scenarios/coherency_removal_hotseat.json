@@ -1,0 +1,19 @@
+{
+  "id": "coherency_removal_hotseat",
+  "covers": [
+    "scoring.coherency_removal_dialog",
+    "phases.ScoringPhase.REMOVE_MODEL_FOR_COHERENCY"
+  ],
+  "fixture": "ork11e_orks_active",
+  "transition_to_phase": 11,
+  "disable_ai": true,
+  "description": "03.03 at the end of a hot-seat turn: a unit of each player out of unit coherency. Godot (ScoringController._on_coherency_removal_required, not networked) shows ONE CoherencyRemovalDialog with both players' rows; the active player removes a model of each unit, then the turn ends.",
+  "port_note": "Web-only scenario (G1). TEST SETUP: the last model of P1's Nobz and of P2's Custodian Guard Gamma moved 10\" from their units (out of coherency).",
+  "test_setup": {
+    "writes": [
+      { "path": "units.U_NOBZ_A.models.4.position", "value": { "x": 440.787401574803, "y": 754.8031496062999 } },
+      { "path": "units.U_CUSTODIAN_GUARD_C.models.4.position", "value": { "x": 356.496062992126, "y": 2024.48818897638 } }
+    ]
+  },
+  "steps": []
+}
