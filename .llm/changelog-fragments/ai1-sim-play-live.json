@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: Battle Simulator — 'Play again live' watches a simulated game's setup play out on the board",
+  "changes": [
+    "Each Battle Simulator result row has a 'Play again live' button: the same armies, terrain, deployment, mission, seed and AI plans start as an AI-vs-AI game on the board, with the watch controls (Pause, Step, Speed). Leaving it returns to the simulator with its results."
+  ]
+}

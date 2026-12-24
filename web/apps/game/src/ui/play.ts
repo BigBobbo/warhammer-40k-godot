@@ -30,6 +30,10 @@ import { loadAiData, localEffectFor } from './data.ts';
 import { browserPlanFiles, userPlansFrom, withUserPlans } from '../plans/storage.ts';
 import { PlanEditorView } from '../plans/editor.ts';
 import { isPlanEditor } from '../plans/editor-model.ts';
+import { AiTurnsView } from './ai-turns-view.ts';
+import { AiThoughtsView } from './ai-thoughts-view.ts';
+import type { ThinkingLogBlock } from '@w40k/ai/driver/thinking-log';
+import type { BoardLayer } from '@w40k/board/svg';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 import { ReplayRecorder, saveCapped } from '../core/replay.ts';
@@ -251,6 +255,8 @@ export class PlayScreen {
         ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
         toRoom: (msg) => room.receive(seat, wire(msg) as never),
         onStatus: () => this.renderAiStatus(),
+        // AIPlayer._log_ai_thinking(_block): the decision's reasoning into the game log (ai-thoughts-view.ts)
+        onThinking: (player, blocks) => (this.aiThoughts !== null ? this.aiThoughts.add(player, blocks) : this.pendingThoughts.push([player, blocks])),
         log: (l) => this.d.log(`[ai P${seat}] ${l}`),
         // the player's own plans (AiData.userPlans): the worker cannot read localStorage
         userPlans: userPlansFrom(browserPlanFiles(this.d.kv)),
@@ -339,6 +345,9 @@ export class PlayScreen {
     }
     // the Plan Editor: the absent opponent's step and the painter, once this delivery is over
     if (this.editor !== null) queueMicrotask(() => this.editor?.update());
+    // the AI's turns (summary cards in the log, the R-key replay panel), from every seat's copy of the results
+    // (the shown seat's copy: its log already holds the result the card follows)
+    if (seat === this.seat) this.aiTurns?.onMessage(m, this.client(seat)?.state as Dict | undefined);
   }
 
   // ── drawing ──────────────────────────────────────────────────────────
@@ -422,6 +431,7 @@ export class PlayScreen {
     this.render();
     document.body.dataset.screen = 'game';
     this.mountEditor();
+    this.mountAiTurns();
   }
 
   /** vs AI: the roll-off step the AI seat owes (the human drives both roll-offs, AIPlayer._ai_suppressed_for_roll_off). */
@@ -706,6 +716,55 @@ export class PlayScreen {
     return this.guest?.link.hostGone === true;
   }
 
+  /** The AI's turns (Godot T7-19 summary cards + T7-56 replay panel; ai-turns-view.ts), in games with an AI seat. */
+  aiTurns: AiTurnsView | null = null;
+  /** The AI's thinking lines / linked cards in the game log (AIThoughtLinkVisual on hover / click). */
+  aiThoughts: AiThoughtsView | null = null;
+  /** Thinking that arrived before the log was mounted. */
+  private pendingThoughts: Array<[number, ThinkingLogBlock[]]> = [];
+  /** The board's host layers by owner (the plan editor's badges, the AI thought links), merged into BoardUI.setLayers. */
+  private layerGroups = new Map<string, readonly BoardLayer[]>();
+  private setLayerGroup(id: string, layers: readonly BoardLayer[]): void {
+    if (layers.length === 0) this.layerGroups.delete(id);
+    else this.layerGroups.set(id, layers);
+    this.mounted?.ui.setLayers([...this.layerGroups.values()].flat());
+  }
+
+  private mountAiTurns(): void {
+    const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    const st = (this.local?.room.state ?? this.client()?.state) as Dict | undefined;
+    const gc = ((st?.meta as Dict | undefined)?.game_config ?? {}) as Dict;
+    if (game === null || this.mounted === null || this.aiTurns !== null || ![1, 2].some((p) => gc[`player${p}_type`] === 'AI')) return;
+    const mounted = this.mounted;
+    const view = new AiTurnsView({
+      root: game,
+      state: () => ((this.local?.room.state ?? this.client()?.state) ?? {}) as Dict,
+      planOf: (p) => (gc[`player${p}_type`] === 'AI' ? this.ais.get(p)?.status.plan ?? '' : ''),
+      log: (l) => this.d.log(l),
+      refreshLog: () => mounted.refresh(),
+      historyLength: () => this.sessions[this.seat]?.history.length ?? 0,
+    });
+    this.aiTurns = view;
+    const thoughts = new AiThoughtsView({
+      root: game,
+      state: () => ((this.local?.room.state ?? this.client()?.state) ?? {}) as Dict,
+      historyLength: () => this.sessions[this.seat]?.history.length ?? 0,
+      setLayer: (layer) => this.setLayerGroup('ai-thoughts', layer === null ? [] : [layer]),
+      refreshLog: () => mounted.refresh(),
+      log: (l) => this.d.log(l),
+    });
+    this.aiThoughts = thoughts;
+    for (const [p, b] of this.pendingThoughts.splice(0)) thoughts.add(p, b);
+    mounted.setExtraLog(() => [...view.cards, ...thoughts.entries]);
+    // Web: a button for the panel (a phone has no R key), next to the AI's status
+    const btn = document.createElement('button');
+    btn.id = 'btn-ai-turns';
+    btn.title = 'AI Turn Replay (R)';
+    btn.textContent = 'AI turns';
+    btn.addEventListener('click', () => view.toggle());
+    game.querySelector('#topbar')?.insertBefore(btn, game.querySelector('#btn-surrender'));
+  }
+
   /** The Plan Editor session (Main.gd PM-4..6; game_config.plan_editor): banner, Save as Plan, INTENTS (plans/editor.ts). */
   editor: PlanEditorView | null = null;
 
@@ -714,7 +773,6 @@ export class PlayScreen {
     const game = this.d.root.querySelector('#game') as HTMLElement | null;
     if (this.editor !== null) return; // mounted once per screen (a re-mount would stack a second banner)
     if (local === null || game === null || this.mounted === null || !isPlanEditor(local.room.state as Dict)) return;
-    const mounted = this.mounted;
     this.editor = new PlanEditorView({
       root: game,
       roomId: this.roomId,
@@ -722,7 +780,7 @@ export class PlayScreen {
       offered: () => availableActionsFor(local.room.ctx as never, local.room.state as never).actions as unknown as Dict[],
       seq: () => local.room.currentSeq,
       submit: (seat, action) => local.client(seat).submit(action),
-      setLayers: (layers) => mounted.ui.setLayers(layers),
+      setLayers: (layers) => this.setLayerGroup('plan-editor', layers),
       aiData: () => loadAiData(),
       files: browserPlanFiles(this.d.kv),
       kv: this.d.kv,
@@ -771,6 +829,7 @@ export class PlayScreen {
 
   close(): void {
     window.clearInterval(this.ticker);
+    this.aiThoughts?.dispose();
     void this.saveReplay();
     this.hotkeyHelp?.destroy();
     this.hotkeyHelp = null;

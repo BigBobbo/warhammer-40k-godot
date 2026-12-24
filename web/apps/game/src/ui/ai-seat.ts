@@ -10,11 +10,13 @@ import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
 import type { LoadoutContext } from '@w40k/engine/data';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import { thinkingLogBlocks, type ThinkingLogBlock } from '@w40k/ai/driver/thinking-log';
 import * as aiInstall from '@w40k/ai/driver/install';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import { createAiContext } from '@w40k/ai/context';
 import { applyConfiguredPlans } from '@w40k/ai/plans/apply';
+import { getPlayerPlan } from '@w40k/ai/plans/consume';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
@@ -98,6 +100,8 @@ export interface AiSeatOptions {
   debug?: boolean;
   /** Think-time indicator: called when the seat starts / stops thinking or is paused. */
   onStatus?: (s: AiSeatStatus) => void;
+  /** AIPlayer._log_ai_thinking / _log_ai_thinking_block: each decision's game-log entries, before it is sent. */
+  onThinking?: (player: number, blocks: ThinkingLogBlock[]) => void;
   /** A clock in ms (performance.now). */
   now?: () => number;
 }
@@ -112,6 +116,8 @@ export interface AiSeatStatus {
   lastActions: number;
   steps: number;
   resyncs: number;
+  /** The plan this seat plays to (AIDecisionMaker.get_player_plan(seat).name: assigned or auto-matched), '' for none. */
+  plan?: string;
 }
 
 /** How long a seat waits on another seat before trying itself (deadlock guard; counted in `fallbacks`). */
@@ -158,6 +164,10 @@ export class AiSeat {
       // (AIPlayer._ai_suppressed_for_roll_off) must not stand aside for a "human" opponent
       aiSeats: (p) => !(o.humanSeats ?? []).includes(p),
       dispatch: (a) => this.replica.dispatch(a as Dict),
+      onDecision: o.onThinking ? (player, decision) => {
+        const blocks = thinkingLogBlocks(decision);
+        if (blocks.length > 0) o.onThinking?.(player, blocks);
+      } : undefined,
       installDecider: false,
       // GameState.create_snapshot(): the AI reads a copy (its queries resolve loadout memos in place)
       snapshotMode: 'clone',
@@ -220,8 +230,9 @@ export class AiSeat {
   }
 
   #set(patch: Partial<AiSeatStatus>): void {
-    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs };
-    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions;
+    const plan = String(getPlayerPlan(this.driver.c, this.o.seat).name ?? '');
+    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs, plan };
+    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions || next.plan !== this.#status.plan;
     this.#status = next;
     if (changed) this.o.onStatus?.({ ...next });
   }
@@ -367,6 +378,8 @@ export interface WorkerAiSeatOptions {
   /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
   toRoom: (msg: Dict) => void;
   onStatus?: (s: AiSeatStatus) => void;
+  /** The seat's decisions' game-log entries (AiSeatOptions.onThinking, posted by the worker). */
+  onThinking?: (player: number, blocks: ThinkingLogBlock[]) => void;
   log?: (line: string) => void;
   /** Tests / non-browser: the worker factory (default: the module worker ai-worker.ts). */
   makeWorker?: () => Worker;
@@ -400,7 +413,8 @@ export class WorkerAiSeat {
         this.thinkingSince = s.status === 'thinking' ? (this.status.status === 'thinking' ? this.thinkingSince : Date.now()) : null;
         this.status = s;
         o.onStatus?.(s);
-      } else if (m.t === 'log') o.log?.(String(m.line));
+      } else if (m.t === 'thinking') o.onThinking?.(Number((m as Dict).player), (m as Dict).blocks as ThinkingLogBlock[]);
+      else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
     this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}) });

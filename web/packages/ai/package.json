@@ -48,6 +48,7 @@
     "./reactive/window-decider": "./src/reactive/window-decider.ts",
     "./reactive/codex-ai": "./src/reactive/codex-ai.ts",
     "./driver/loop": "./src/driver/loop.ts",
+    "./driver/thinking-log": "./src/driver/thinking-log.ts",
     "./driver/decision-maker": "./src/driver/decision-maker.ts",
     "./driver/install": "./src/driver/install.ts",
     "./driver/secondary-responder": "./src/driver/secondary-responder.ts",

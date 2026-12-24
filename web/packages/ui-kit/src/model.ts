@@ -30,6 +30,11 @@ export interface LogEntry {
   dice?: Dict[];
   /** The Game Log filter category (log.ts LOG_FILTERS key: 'note', 'ability', ...); else derived from the text (log.ts logCategory). */
   category?: string;
+  /**
+   * A card's body lines (GameLogPanel._make_ai_thinking_block_card, e.g. GameEventLog.add_ai_turn_summary's per-phase
+   * breakdown): the entry renders as a card — its text the bold header, these lines behind a details toggle (open).
+   */
+  details?: readonly string[];
 }
 
 export interface UiModel {

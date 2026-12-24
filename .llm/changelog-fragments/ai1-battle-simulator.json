@@ -1,0 +1,8 @@
+{
+  "summary": "Web game: Battle Simulator — play the same battle again and again, AI vs AI, to compare plans",
+  "changes": [
+    "New 'Battle Simulator' on the main menu: pick two armies, an AI plan (or none) for each side, the deployment and terrain, and how many games (1–20); the games play in the background, a few seconds each.",
+    "Each game gets a row (winner, VP, battle round, how many deployments came from each side's plan, time taken), with a summary of wins, draws and the average VP margin; cancel part way and keep the games already played; download the results as a file.",
+    "'Watch game k' records exactly that game (the same dice, the same result as its row) so it can be watched step by step."
+  ]
+}

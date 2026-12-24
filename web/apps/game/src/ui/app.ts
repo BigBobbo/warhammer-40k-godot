@@ -26,7 +26,10 @@ import type { PlanBrowserModel } from '../plans/model.ts';
 import type { AiData } from '@w40k/ai/data';
 import { browserPlanFiles } from '../plans/storage.ts';
 import { prepareEditorState } from '../plans/editor-model.ts';
+import { SimulatorView } from '../plans/simulator.ts';
 import { PlayScreen } from './play.ts';
+import { startWatch } from './watch.ts';
+import type { WatchSetup } from './watch.ts';
 import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
 import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
 import type { WhatIfHandoff } from '../core/handoff.ts';
@@ -50,6 +53,8 @@ export class App {
   private cloud: CloudArmies | null = null;
   readonly lines: string[] = [];
   private installPrompt: { prompt(): Promise<void> } | null = null;
+  /** The Battle Simulator while it is open (tests read it). */
+  simulator: SimulatorView | null = null;
   /** Recorded games (Godot ReplayManager's user://replays/): IndexedDB, in memory where the browser has none. */
   readonly replays: ReplayStore = typeof indexedDB === 'undefined' ? memoryReplayStore() : idbReplayStore();
   private viewer: ReplayViewer | null = null;
@@ -207,6 +212,7 @@ export class App {
         <button id="btn-join">Join online game</button>
         <button id="btn-replays">Replays</button>
         <button id="btn-plans">AI Plans</button>
+        <button id="btn-simulator" title="Run the same battle again and again, AI vs AI, to compare plans">Battle Simulator</button>
         <button id="btn-plan-editor" title="Set an army up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done.">Plan Editor</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
@@ -226,6 +232,7 @@ export class App {
     on('btn-replays', () => void this.replaysScreen());
     on('btn-plans', () => void this.plansScreen());
     on('btn-plan-editor', () => void this.planEditorScreen());
+    on('btn-simulator', () => void this.simulatorScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
       this.settings.lastSeenVersion = latest?.version ?? '';
@@ -654,6 +661,60 @@ export class App {
   }
 
   // ── settings ─────────────────────────────────────────────────────────
+
+  // ── Battle Simulator (PlanSimulatorUI, PM-9) ────────────────────────
+
+  async simulatorScreen(): Promise<void> {
+    this.screen('simulator', '<p class="loading">Loading the game data…</p>');
+    const [tables, data] = await Promise.all([this.getTables(), loadAiData()]);
+    const host = document.getElementById('simulator');
+    if (host === null) return;
+    this.simulator = new SimulatorView({
+      host,
+      tables,
+      data,
+      files: browserPlanFiles(localStorage),
+      armies: armyList().map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' ') })),
+      armyText: (n) => armyText(n),
+      log: (l) => this.log(l),
+      close: () => {
+        void this.simulator?.dispose();
+        this.simulator = null;
+        this.menu();
+      },
+      // "Watch game k" in R1's replay viewer (App.watchReplay, claude/w40k-r1-recordings e1ca5cd7d) once it is in this
+      // build; Exit returns to this simulator with its results. Without it the recording is downloaded.
+      // "Play again live": the row's setup, seed and plans as a live AI-vs-AI watch game (AI4's startWatch); Exit
+      // returns to this simulator with its results.
+      watch: (setup) => this.playSimLive(setup),
+      ...(this.replayViewer() !== null ? { openReplay: (r) => this.replayViewer()!(r as never, { onExit: () => this.backToSimulator() }) } : {}),
+    });
+  }
+
+  /** R1's App.watchReplay when this build has it. */
+  private replayViewer(): ((r: unknown, o: { onExit?: () => void }) => Promise<void>) | null {
+    const f = (this as unknown as { watchReplay?: (r: unknown, o: { onExit?: () => void }) => Promise<void> }).watchReplay;
+    return typeof f === 'function' ? f.bind(this) : null;
+  }
+
+  /** PlanSimulatorUI "Watch": the game again, live on the board (the same armies, layout, seed and plans). */
+  private async playSimLive(setup: WatchSetup): Promise<void> {
+    const tables = await this.getTables();
+    this.play?.close();
+    const w = await startWatch({ ...this.deps(), exit: () => {
+      this.play = null;
+      this.backToSimulator();
+    } }, tables, setup);
+    this.play = w.play;
+    if (w.problems.length) this.log(`PlanSimulator: live game army problems: ${w.problems.join('; ')}`);
+  }
+
+  private backToSimulator(): void {
+    const sim = this.simulator;
+    if (sim === null) return this.menu();
+    this.screen('simulator', '');
+    sim.reattach(document.getElementById('simulator') as HTMLElement);
+  }
 
   // ── Plan Editor (MainMenu PM-4: its own army and zone pickers) ───────
 

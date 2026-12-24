@@ -25,6 +25,8 @@ export interface Mounted {
   setSession(s: BoardSession, viewer: number): void;
   /** Redraw after a server message. */
   refresh(): void;
+  /** Extra game-log entries from the host (e.g. the AI turn summary cards, ai-turns-view.ts), merged by seq. */
+  setExtraLog(f: (() => readonly LogEntry[]) | null): void;
 }
 
 /**
@@ -91,6 +93,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       return entry === null ? [] : [{ after, entry }];
     });
   };
+  let extraLog: (() => readonly LogEntry[]) | null = null;
   const syncLog = (): void => {
     log.length = 0;
     if (origin) log.push({ seq: 0, ...originAt, type: 'NOTE', text: origin });
@@ -118,6 +121,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       pushNotes(i + 1);
       before = after;
     });
+    // the host's own entries (fractional seq: after the step they follow)
+    if (extraLog !== null) {
+      log.push(...extraLog());
+      log.sort((a, b) => a.seq - b.seq);
+    }
   };
   // A step's own Game Log lines (and its stratagem use named): not the passive-ability lines, which are their own entries.
   const ownLines = (events: readonly Dict[] | undefined): boolean => (events ?? []).some((e) => e?.type === 'stratagem_used' || (e?.type === 'game_log' && e.entry_type !== 'ability'));
@@ -292,6 +300,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     },
     refresh() {
       ui.render();
+      refresh();
+    },
+    setExtraLog(f) {
+      extraLog = f;
       refresh();
     },
   };
