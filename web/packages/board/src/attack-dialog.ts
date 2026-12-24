@@ -268,6 +268,8 @@ export class AttackAssignmentModel {
   weaponCarriers: { [weaponId: string]: string[] } = {};
   weaponById: { [weaponId: string]: Dict } = {};
   extraAttacksWeapons: Dict[] = [];
+  /** regular (non-Extra-Attacks) melee weapons some eligible model carries: 0 = the unit fights with its Extra Attacks weapons alone */
+  regularWeaponCount = 0;
   groups: AadGroup[] = [];
   focusedGroup = 0;
   assignments: AadAssignment[] = [];
@@ -369,6 +371,7 @@ export class AttackAssignmentModel {
       carried.push(weapon);
     }
     regular = carried;
+    this.regularWeaponCount = regular.length;
     this.buildGroups();
     // ExtraAttacksTargetList: shown with more than one target, first selected
     if (this.extraAttacksWeapons.length > 0 && this.targetIds().length > 1) this.eaTargetIndex = 0;
@@ -1073,7 +1076,12 @@ export class AttackAssignmentModel {
       this.warning = 'No attacks assigned';
       return null;
     }
-    if (this.assignments.length === 0 && this.extraAttacksWeapons.length > 0) {
+    // GODOT DEFECT Y4-20 (fixed in the board, UI only; Godot AttackAssignmentDialog.gd:2782 _on_confirmed T3-3): Godot
+    // refuses Extra Attacks weapons alone even for a unit that has NO other melee weapon (the Kill Rig: Butcha Boyz,
+    // Savage Horns and Hooves, Saw Blades all [EXTRA ATTACKS]), so that unit can never fight from the dialog; the
+    // engine (and Godot's AI) accept those attacks. 11e Extra Attacks: made IN ADDITION to the other weapons; with
+    // none, the unit fights with them. The block stays for a unit that has a regular weapon to assign.
+    if (this.assignments.length === 0 && this.extraAttacksWeapons.length > 0 && this.regularWeaponCount > 0) {
       this.warning = 'Extra Attacks weapons must be used IN ADDITION to another weapon — assign a regular weapon first';
       return null;
     }

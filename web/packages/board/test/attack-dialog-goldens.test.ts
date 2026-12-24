@@ -107,11 +107,17 @@ for (const c of cases) {
       s.toggleSplit(Number(gi));
       same(snap(s), c.split[gi], `Split… section ${gi}`);
     }
-    const conf = open(c).model.confirmAssignments() ?? [];
-    assert.deepEqual(
-      conf.map((a) => ({ attacker: a.attacker, weapon: a.weapon, target: a.target, models: a.models ?? [], has_models: a.models !== undefined })),
-      c.confirm,
-      'confirm payload',
-    );
+    const cm = open(c).model;
+    const conf = cm.confirmAssignments() ?? [];
+    const payload = conf.map((a) => ({ attacker: a.attacker, weapon: a.weapon, target: a.target, models: a.models ?? [], has_models: a.models !== undefined }));
+    if (cm.regularWeaponCount === 0 && cm.extraAttacksWeapons.length > 0) {
+      // Y4-20 (fixed in the board): Godot's _on_confirmed refuses Extra Attacks weapons alone (T3-3), so its golden
+      // payload for a unit with ONLY Extra Attacks weapons (the Kill Rig) is empty and the unit can never fight. The
+      // board sends those weapons instead: one assignment per Extra Attacks weapon, at an eligible target.
+      assert.deepEqual(c.confirm, [], 'Godot: Extra Attacks alone refused');
+      assert.equal(cm.warning, '');
+      assert.deepEqual([...new Set(payload.map((a) => a.weapon))].length, cm.extraAttacksWeapons.length, 'every Extra Attacks weapon sent');
+      for (const a of payload) assert.ok((c.target_order as string[]).includes(a.target), `${a.weapon} -> ${a.target}`);
+    } else assert.deepEqual(payload, c.confirm, 'confirm payload');
   });
 }
