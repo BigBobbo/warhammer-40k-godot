@@ -30,6 +30,7 @@
     "Rapid Ingress: in a game that plays the Rapid Ingress fix, the set-up prompt has a \"Cancel Rapid Ingress\" button that backs out and gives the stratagem back (a standard game keeps the desktop game's rule: no way back)",
     "Stratagems panel: a Use while another player's GRAB IT / GOADED / SCARPER! move or READIED BRAWLERS disembark is in progress is refused (\"Finish the open stratagem decision first\"), as in the desktop game",
     "Consolidate: a unit that may pick its consolidation mode (e.g. UNSTOPPABLE DESTROYER) now gets Ongoing / Engaging / Objective choices, and the move reaches its full 4\"",
+    "Mathhammer in the game: a Mathhammer tab (H to toggle) with attacker / defender pickers, Swap, rule toggles and Run Simulation on the live game",
     "New game: a \"Secondary Missions\" choice per player (Tactical or Fixed); Fixed opens the mission picker and the button then shows your two missions",
     "Unit card: a transport shows what it carries (\"Carrying: Kommandos (10 models)\"), as in the desktop game",
     "Settings: the full settings menu (Audio, Visual, Gameplay, Controls with key rebinding) on the Settings screen and in a game from the ⚙ button; changes are saved straight away",
