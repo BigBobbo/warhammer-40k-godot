@@ -529,8 +529,9 @@ async function play(vp: string): Promise<Dict> {
       const end = cs.find((c) => c.end);
       if (end) {
         await press(end, 'end phase');
-        // the confirmation: "End phase" / "End turn", or (cp14's prompt "End Command Phase?") the End button's own label
-        const confirm = (await controls()).find((c) => !c.end && (/^End (phase|turn)$/i.test(c.text) || (c.prompt && c.text === end.text)));
+        // the confirmation: "End phase" / "End turn", (cp14's prompt "End Command Phase?") the End button's own label, or
+        // (cp15's battle-shock warning: units with untaken tests) "Auto-resolve & end"
+        const confirm = (await controls()).find((c) => !c.end && (/^End (phase|turn)$/i.test(c.text) || (c.prompt && (c.text === end.text || /&\s*end$/i.test(c.text)))));
         if (confirm) await press(confirm, 'end phase');
         if ((await progressKey()) !== before) return;
         await gap(`"${end.text}": nothing happened`, 'END_* through __game');

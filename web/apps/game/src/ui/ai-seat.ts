@@ -118,6 +118,10 @@ export class AiSeat {
   readonly ring: string[] = [];
   /** Paused (cancel): the seat takes no step until resume(). */
   paused = false;
+  /** Watch mode's speed: ms the seat waits after each action it took (0: at once). */
+  delayMs = 0;
+  /** Watch mode's Step: actions the paused seat may still take (then it stays paused). */
+  #stepBudget = 0;
   #status: AiSeatStatus = { status: 'waiting', since: null, lastThinkMs: 0, lastActions: 0, steps: 0, resyncs: 0 };
   #streak = 0;
 
@@ -217,7 +221,21 @@ export class AiSeat {
 
   resume(): void {
     this.paused = false;
+    this.#stepBudget = 0;
     this.#set({ status: 'waiting' });
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  /** Watch mode's Step: a paused seat takes one action, then stays paused (a running seat: no-op). */
+  step(): void {
+    if (!this.paused) return;
+    this.#stepBudget = 1;
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  /** Watch mode's speed: wait `ms` after each action (wakes a seat sleeping on the old delay). */
+  setDelay(ms: number): void {
+    this.delayMs = Math.max(0, Math.trunc(ms));
     for (const f of this.#waiters.splice(0)) f();
   }
 
@@ -247,7 +265,7 @@ export class AiSeat {
     // the room starts the game (START_GAME result): nothing to decide before it
     while (!this.stopped && (this.o.client.state === null || (!this.o.started && this.o.client.seq < 1))) await this.#next(500);
     while (!this.stopped && !this.gameEnded()) {
-      if (this.paused) {
+      if (this.paused && this.#stepBudget <= 0) {
         await this.#next(500);
         continue;
       }
@@ -271,6 +289,7 @@ export class AiSeat {
         this.#lastProgress = Date.now();
       }
       let acted = false;
+      const sent0 = this.driver.accepted;
       if (this.#status.status !== 'thinking') this.#set({ status: 'thinking', since: this.#now() });
       try {
         if (this.pendingRederive) this.reraiseOpenDecisions();
@@ -291,7 +310,13 @@ export class AiSeat {
       this.steps += 1;
       if (acted) {
         this.#streak += 1;
-        await new Promise((r) => setTimeout(r, 0));
+        if (this.paused && this.driver.accepted > sent0) {
+          // Step: one action the room took (a decision queued for later, 'deferred', is sent next time); back to paused
+          this.#stepBudget -= 1;
+          if (this.#stepBudget <= 0) this.#endThought('paused');
+        }
+        if (this.delayMs > 0 && !this.paused) await this.#next(this.delayMs);
+        else await new Promise((r) => setTimeout(r, 0));
       } else {
         this.#endThought('waiting');
         await this.#next(500);
@@ -374,6 +399,16 @@ export class WorkerAiSeat {
 
   resume(): void {
     this.worker.postMessage({ t: 'resume' });
+  }
+
+  /** AiSeat.step (watch mode). */
+  step(): void {
+    this.worker.postMessage({ t: 'step' });
+  }
+
+  /** AiSeat.setDelay (watch mode's speed). */
+  setDelay(ms: number): void {
+    this.worker.postMessage({ t: 'speed', ms });
   }
 
   stop(): void {

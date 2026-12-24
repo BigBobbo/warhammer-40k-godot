@@ -36,10 +36,15 @@ export type NetMessage =
   | { t: 'rejected'; actionType: string; reason: string; ref?: string }
   | { t: 'snapshot' | 'catch_up' | string; [k: string]: unknown };
 
+/** What a spectator session answers an action (watch mode). */
+export const SPECTATOR_REFUSAL = 'Watching: the AI plays both seats';
+
 export class NetBoardSession implements BoardSession {
   readonly canUndo = false;
   /** BoardSession.networked: false over a room on this device (hot-seat, vs AI: Godot is not networked there). */
   readonly networked: boolean;
+  /** A spectator (watch mode: the AI plays every seat): the board shows the game but sends nothing. */
+  readonly spectator: boolean;
   readonly client: NetClientLike;
   readonly player: number;
   /** BoardSession.seat: the board offers this seat's actions only. */
@@ -56,9 +61,10 @@ export class NetBoardSession implements BoardSession {
   #ctxFor: Dict | null = null;
   #ref = 0;
 
-  constructor(client: NetClientLike, tables: EngineTables, player: number, opts: { networked?: boolean } = {}) {
+  constructor(client: NetClientLike, tables: EngineTables, player: number, opts: { networked?: boolean; spectator?: boolean } = {}) {
     this.client = client;
     this.networked = opts.networked ?? true;
+    this.spectator = opts.spectator ?? false;
     this.tables = tables;
     this.player = player;
   }
@@ -132,6 +138,7 @@ export class NetBoardSession implements BoardSession {
   }
 
   dispatch(action: Dict): DispatchOutcome {
+    if (this.spectator) return { success: false, error: SPECTATOR_REFUSAL };
     this.lastRejection = null;
     this.#inFlight++;
     this.client.submit(action, `ui${++this.#ref}`);
@@ -139,6 +146,7 @@ export class NetBoardSession implements BoardSession {
   }
 
   dispatchAll(actions: Dict[]): Verdict {
+    if (this.spectator) return { valid: false, reason: SPECTATOR_REFUSAL, failedAt: 0 };
     const t = this.trial(actions);
     if (!t.valid) return t;
     for (const a of actions) this.dispatch(a);
@@ -148,10 +156,12 @@ export class NetBoardSession implements BoardSession {
   undo(): void {}
 
   openDecisions(): RoomDecision[] {
+    if (this.spectator) return [];
     return [...this.client.decisions.values()].filter((d) => d.player === this.player);
   }
 
   decide(id: string, action: Dict): void {
+    if (this.spectator) return;
     this.#inFlight++;
     this.client.decide(id, action, `ui${++this.#ref}`);
   }

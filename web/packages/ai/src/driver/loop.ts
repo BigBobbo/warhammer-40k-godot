@@ -380,6 +380,20 @@ export class AiDriver implements ScoutDriver {
       // AIPlayer never meets this case: it plays both seats).
       else if (this.o.aiSeats !== undefined && this.o.aiSeats(fp)) return 'idle';
     }
+    // Per-seat drivers (aiSeats; watch mode's two worker seats): a roll-off step the phase offers to one seat
+    // (CHOOSE_DEPLOYMENT to the roll-off winner) is that seat's to send. Godot's single AIPlayer plays both
+    // seats and submits it as the winner through _ai_player_override; a seat's client sends only as its own
+    // seat, so the active seat's override was refused (and retried) while the winner's seat idled.
+    if (!fighterStep && this.o.aiSeats !== undefined && !(this.isAi(1) && this.isAi(2))) {
+      const ph = Number(this.state.meta?.phase);
+      if (ph === Phase.ROLL_OFF || ph === Phase.FIRST_TURN_ROLLOFF) {
+        const owner = gdInt(get(this.available()[0] ?? {}, 'player', 0));
+        if (owner > 0 && owner !== acting) {
+          if (this.isAi(owner)) acting = owner;
+          else if (this.o.aiSeats(owner)) return 'idle';
+        }
+      }
+    }
     // Human seats (AIPlayer.is_ai_player over the GAME's seats): the AI idles while a human owns
     // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
     // resolves it. Never true in AI-vs-AI.

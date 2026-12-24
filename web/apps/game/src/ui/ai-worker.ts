@@ -3,7 +3,7 @@
 // that client to the Room (WorkerAiSeat in ai-seat.ts): what the client sends goes to
 // room.receive(seat), what the Room sends the seat is posted here. The page's own client for
 // the seat stays connected (the board shows it); this one is the AI's.
-//   page -> worker: init, msg (every ServerMessage for the seat), pause, resume, stop
+//   page -> worker: init, msg (every ServerMessage for the seat), pause, resume, step, speed (watch mode), stop
 //   worker -> page: send (a ClientMessage), status (AiSeatStatus), log
 import { stampTokenLoadouts } from '@w40k/engine/engine-context';
 import type { State } from '@w40k/engine/core';
@@ -23,7 +23,7 @@ export interface WorkerInit {
   humanSeats: number[];
   started: boolean;
 }
-export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'stop' };
+export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stop' };
 
 declare const self: { postMessage(m: unknown): void; addEventListener(t: 'message', f: (ev: { data: ToWorker }) => void): void };
 
@@ -37,6 +37,9 @@ const log = (line: string): void => self.postMessage({ t: 'log', line });
 let client: NetClient | null = null;
 let seat: AiSeat | null = null;
 let init: WorkerInit | null = null;
+// pause / speed sent before the seat started (watch mode starts paused or slowed): applied when it starts
+let startPaused = false;
+let startDelay = 0;
 
 function startSeat(): void {
   if (seat !== null || client === null || client.state === null || init === null) return;
@@ -55,6 +58,8 @@ function startSeat(): void {
     now: () => performance.now(),
     onStatus: (s) => self.postMessage({ t: 'status', status: s }),
   });
+  if (startDelay > 0) seat.setDelay(startDelay);
+  if (startPaused) seat.pause();
   void seat.run();
 }
 
@@ -70,8 +75,17 @@ handle = (m) => {
     client.receive(m.msg);
     if (seat === null) startSeat();
     else seat.onMessage(m.msg);
-  } else if (m.t === 'pause') seat?.pause();
-  else if (m.t === 'resume') seat?.resume();
+  } else if (m.t === 'pause') {
+    startPaused = true;
+    seat?.pause();
+  } else if (m.t === 'resume') {
+    startPaused = false;
+    seat?.resume();
+  } else if (m.t === 'step') seat?.step();
+  else if (m.t === 'speed') {
+    startDelay = m.ms;
+    seat?.setDelay(m.ms);
+  }
   else if (m.t === 'stop') seat?.stop();
 };
 for (const m of queue.splice(0)) handle(m);

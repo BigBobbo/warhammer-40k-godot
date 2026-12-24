@@ -30,7 +30,7 @@ const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.
 
 /** What a game needs to run / resume. Stored in the room record's config. */
 export interface GameConfig {
-  mode: 'hotseat' | 'vs_ai' | 'host' | 'join';
+  mode: 'hotseat' | 'vs_ai' | 'watch' | 'host' | 'join';
   label: string;
   /** RulesEngine test seed of the game (every die). */
   seed: number;
@@ -49,18 +49,24 @@ export interface PlayDeps {
   exit: () => void;
 }
 
-const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
-const AI_SEATS = { hotseat: [], vs_ai: [2], host: [], join: [] } as const;
+const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], watch: [], host: [1, 2], join: [1, 2] } as const;
+const AI_SEATS = { hotseat: [], vs_ai: [2], watch: [1, 2], host: [], join: [] } as const;
+/** Watch mode's speeds (ms each AI seat waits after an action): the topbar's Speed select. */
+export const WATCH_SPEEDS: ReadonlyArray<{ label: string; ms: number }> = [
+  { label: 'Fast', ms: 0 },
+  { label: 'Normal', ms: 400 },
+  { label: 'Slow', ms: 1200 },
+];
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
-  const ai = cfg.mode === 'vs_ai' ? await loadAiData() : null;
+  const ai = AI_SEATS[cfg.mode].length > 0 ? await loadAiData() : null;
   return (config: Dict) => {
     const c = { ...cfg, ...config } as GameConfig;
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
     const state = (config.__state as Dict | undefined) ?? new KvRoomStore(kv).latestSnapshot(roomId)?.state ?? {};
     const rng = { testModeSeed: String(c.seed), counter: 0 };
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, [1]);
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, [...HUMAN_SEATS[cfg.mode]]);
     return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' } });
   };
 }
@@ -72,7 +78,10 @@ export class PlayScreen {
   private local: LocalGame | null = null;
   private hosted: HostedGame | null = null;
   private guest: GuestGame | null = null;
-  private ai: WorkerAiSeat | null = null;
+  /** The AI seats (vs AI: seat 2; watch: both), each in its Web Worker. */
+  private ais = new Map<number, WorkerAiSeat>();
+  /** Watch mode: the speed's delay (WATCH_SPEEDS). */
+  private watchDelay = WATCH_SPEEDS[1].ms;
   private sessions: { [seat: number]: NetBoardSession } = {};
   private mounted: Mounted | null = null;
   private handoff: HandoffState = { showing: 1, pending: 0 };
@@ -92,7 +101,7 @@ export class PlayScreen {
 
   /** The seat this screen shows (hot-seat: whoever holds the device). */
   get seat(): number {
-    if (this.cfg.mode === 'hotseat') return this.handoff.showing;
+    if (this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') return this.handoff.showing;
     if (this.cfg.mode === 'join') return this.record?.seat ?? 2;
     return 1;
   }
@@ -158,24 +167,60 @@ export class PlayScreen {
     this.mount();
   }
 
+  /** vs AI: seat 2's AI; watch: seat 2's (the one the indicator shows). */
+  private get ai(): WorkerAiSeat | null {
+    return this.ais.get(2) ?? null;
+  }
+
   private async attachAi(): Promise<void> {
-    if (this.cfg.mode !== 'vs_ai' || this.local === null) return;
-    // the AI seat thinks in a Web Worker (ai-worker.ts) on its own NetClient for seat 2: what it
-    // sends goes to the room as seat 2, and every message the room sends seat 2 is forwarded
-    // (onMessage). The page's seat-2 client stays the board's mirror.
+    if (AI_SEATS[this.cfg.mode].length === 0 || this.local === null) return;
+    // each AI seat thinks in a Web Worker (ai-worker.ts) on its own NetClient for its seat: what it
+    // sends goes to the room as that seat, and every message the room sends the seat is forwarded
+    // (onMessage). The page's client for the seat stays the board's mirror.
     const room = this.local.room;
-    this.ai = new WorkerAiSeat({
-      roomId: this.roomId,
-      seat: 2,
-      token: 'local-2',
-      aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1,
-      inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
-      humanSeats: [1],
-      started: room.currentSeq > 0,
-      toRoom: (msg) => room.receive(2, wire(msg) as never),
-      onStatus: () => this.renderAiStatus(),
-      log: (l) => this.d.log(`[ai] ${l}`),
-    });
+    const aiSeed = this.cfg.aiSeed ?? this.cfg.seed + 1;
+    for (const seat of AI_SEATS[this.cfg.mode]) {
+      const ai = new WorkerAiSeat({
+        roomId: this.roomId,
+        seat,
+        token: `local-${seat}`,
+        // seat 2 keeps vs AI's seed; watch mode's seat 1 gets its own
+        aiSeed: seat === 2 ? aiSeed : aiSeed + 7919,
+        inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
+        humanSeats: [...HUMAN_SEATS[this.cfg.mode]],
+        started: room.currentSeq > 0,
+        toRoom: (msg) => room.receive(seat, wire(msg) as never),
+        onStatus: () => this.renderAiStatus(),
+        log: (l) => this.d.log(`[ai P${seat}] ${l}`),
+      });
+      if (this.cfg.mode === 'watch') ai.setDelay(this.watchDelay);
+      this.ais.set(seat, ai);
+    }
+  }
+
+  /** Watch mode: Pause / Resume both AI seats. */
+  private watchPauseToggle(): void {
+    const paused = [...this.ais.values()].some((a) => a.paused);
+    for (const a of this.ais.values()) {
+      if (paused) a.resume();
+      else a.pause();
+    }
+    this.d.log(`watch: ${paused ? 'resume' : 'pause'}`);
+  }
+
+  /** Watch mode's Step (paused): one action by the seat the room waits on (the active player when it waits on anyone). */
+  private watchStep(): void {
+    if (this.local === null) return;
+    const w = this.local.waitingOn();
+    const seat = w > 0 ? w : Math.trunc(Number((this.local.room.state.meta as Dict | undefined)?.active_player ?? 1)) || 1;
+    this.d.log(`watch: step P${seat}`);
+    this.ais.get(seat)?.step();
+  }
+
+  private watchSpeed(ms: number): void {
+    this.watchDelay = ms;
+    for (const a of this.ais.values()) a.setDelay(ms);
+    this.d.log(`watch: speed ${ms} ms`);
   }
 
   private async openRelay(): Promise<void> {
@@ -199,18 +244,18 @@ export class PlayScreen {
   // ── messages ─────────────────────────────────────────────────────────
 
   private onMessage(seat: number, m: ServerMessage): void {
-    if (seat === 2 && this.ai) this.ai.onMessage(m);
+    this.ais.get(seat)?.onMessage(m);
     if (this.mounted === null) {
       this.pendingMessages.push([seat, m]);
       return;
     }
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
-    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
+    if (m.t === 'result' && (this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     if (m.t === 'result' && this.record && seat === this.seat) {
       this.record = { ...this.record, lastSeq: m.seq, updatedAt: Date.now() };
     }
-    if (seat === this.seat || this.cfg.mode !== 'hotseat') {
+    if (seat === this.seat || (this.cfg.mode !== 'hotseat' && this.cfg.mode !== 'watch')) {
       this.mounted.refresh();
       this.render();
     }
@@ -228,7 +273,8 @@ export class PlayScreen {
         <span id="timer" hidden></span>
         <span id="presence"></span>
         ${this.cfg.mode === 'vs_ai' ? '<span id="ai-status" data-status="waiting"></span><button id="btn-ai-pause" title="Pause / resume the AI">Pause AI</button>' : ''}
-        <button id="btn-surrender">Surrender</button>
+        ${this.cfg.mode === 'watch' ? `<span id="watch-controls"><span id="ai-status" data-status="waiting"></span><button id="btn-watch-pause" title="Pause / resume both AIs">Pause</button><button id="btn-watch-step" title="Paused: the AI the game waits on takes one action" disabled>Step</button><label>Speed <select id="watch-speed">${WATCH_SPEEDS.map((s) => `<option value="${s.ms}"${s.ms === this.watchDelay ? ' selected' : ''}>${s.label}</option>`).join('')}</select></label></span>` : ''}
+        ${this.cfg.mode === 'watch' ? '' : '<button id="btn-surrender">Surrender</button>'}
       </header>
       <div id="board-host"></div>
       <div id="net-strip"></div>
@@ -236,13 +282,13 @@ export class PlayScreen {
     </div>`;
     for (const p of [1, 2]) {
       const c = this.client(p);
-      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null });
+      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch' });
     }
     this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption());
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
-    if (this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
+    if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
-    root.querySelector('#btn-surrender')!.addEventListener('click', () => {
+    root.querySelector('#btn-surrender')?.addEventListener('click', () => {
       this.confirmSurrender = true;
       this.render();
     });
@@ -251,6 +297,9 @@ export class PlayScreen {
       if (this.ai.paused) this.ai.resume();
       else this.ai.pause();
     });
+    root.querySelector('#btn-watch-pause')?.addEventListener('click', () => this.watchPauseToggle());
+    root.querySelector('#btn-watch-step')?.addEventListener('click', () => this.watchStep());
+    root.querySelector('#watch-speed')?.addEventListener('change', (e) => this.watchSpeed(Number((e.target as HTMLSelectElement).value)));
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
     this.ticker = window.setInterval(() => this.tick(), 500);
     this.mounted.refresh();
@@ -321,13 +370,17 @@ export class PlayScreen {
     // game over: no phase or seat to wait on any more (Godot stops at its game-over screen)
     const status = ended !== null
       ? `<b class="game-over">Game over — ${esc(ended.winner === 0 ? 'draw' : `Player ${ended.winner} wins`)}</b>`
-      : `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}`;
-    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">You: P${this.seat}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${status}` : 'connecting…';
-    (root.querySelector('#btn-surrender') as HTMLButtonElement).hidden = ended !== null;
+      : this.cfg.mode === 'watch'
+        ? `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting > 0 ? `P${waiting}'s move` : 'either player'}`
+        : `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}`;
+    const who = this.cfg.mode === 'watch' ? `Watching P${this.seat}` : `You: P${this.seat}`;
+    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">${who}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${status}` : 'connecting…';
+    const surrender = root.querySelector('#btn-surrender') as HTMLButtonElement | null; // none in watch mode
+    if (surrender !== null) surrender.hidden = ended !== null;
     if (ended !== null) this.confirmSurrender = false;
     const other = this.seat === 1 ? 2 : 1;
     const online = this.hosted !== null || this.guest !== null;
-    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : 'hot-seat';
+    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : this.cfg.mode === 'watch' ? 'AI vs AI' : 'hot-seat';
     this.renderTimer();
     const strip = root.querySelector('#net-strip') as HTMLElement;
     strip.dataset.mode = this.cfg.mode;
@@ -344,7 +397,7 @@ export class PlayScreen {
     const ov = root.querySelector('#overlay') as HTMLElement;
     let html = '';
     if (ended) {
-      const t = gameOverText(ended.winner, ended.reason, this.cfg.mode === 'hotseat' ? 0 : this.seat);
+      const t = gameOverText(ended.winner, ended.reason, this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch' ? 0 : this.seat);
       html = `<div class="dialog" id="game-over"><h2>${esc(t.title)}</h2><p>${esc(t.detail)}</p><button data-act="menu">Main menu</button></div>`;
       if (this.record && !this.record.ended) {
         this.record = { ...this.record, ended, updatedAt: Date.now() };
@@ -377,7 +430,8 @@ export class PlayScreen {
   private rehandoff(): void {
     if (!this.local) return;
     const before = this.handoff.showing;
-    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff);
+    // watch mode: the board follows the seat the game waits on, never covered
+    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.cfg.mode === 'watch' ? false : this.d.settings.hotseatHandoff);
     if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
   }
 
@@ -429,6 +483,18 @@ export class PlayScreen {
       btn.textContent = s.status === 'paused' ? 'Resume AI' : 'Pause AI';
       btn.disabled = s.status === 'game_over';
     }
+    const wp = this.d.root.querySelector('#btn-watch-pause') as HTMLButtonElement | null;
+    if (wp !== null) {
+      const all = [...this.ais.values()];
+      const paused = all.some((a) => a.paused);
+      const over = all.some((a) => a.status.status === 'game_over');
+      const thinking = all.find((a) => a.status.status === 'thinking');
+      el.textContent = over ? 'Game over' : paused ? 'Paused' : thinking ? aiStatusText(thinking.status, thinking.thinkingSince === null ? 0 : Date.now() - thinking.thinkingSince).replace(/^AI/, `AI P${thinking.o.seat}`) : 'AIs waiting';
+      el.dataset.status = over ? 'game_over' : paused ? 'paused' : thinking ? 'thinking' : 'waiting';
+      wp.textContent = paused ? 'Resume' : 'Pause';
+      wp.disabled = over;
+      (this.d.root.querySelector('#btn-watch-step') as HTMLButtonElement).disabled = !paused || over;
+    }
   }
 
   /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
@@ -439,7 +505,7 @@ export class PlayScreen {
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
   close(): void {
     window.clearInterval(this.ticker);
-    this.ai?.stop();
+    for (const a of this.ais.values()) a.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
     void this.hosted?.close();

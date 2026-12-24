@@ -41,6 +41,26 @@ test('aiSeats: a per-seat driver acts at a roll-off when every seat of the game 
   assert.equal(mk(cloneValue(state) as State, { isAi: own }).evaluateAndAct(), 'idle');
   // Own seat + aiSeats = every seat: the driver presses its roll-off.
   assert.notEqual(mk(cloneValue(state) as State, { isAi: own, aiSeats: () => true }).evaluateAndAct(), 'idle');
+
+  // Watch mode (two per-seat drivers): the deployment roll-off is rolled; the phase offers CHOOSE_DEPLOYMENT to
+  // the WINNER. Godot's single AIPlayer submits it as the winner (_ai_player_override); a seat's client sends only
+  // as its own seat, so the winner's seat sends it and the active seat idles (it used to send the override and be
+  // refused, while the winner's seat idled: the game stalled).
+  // this game's first roll-off is the first-turn one: the same board at the deployment roll-off's entry
+  const rolled = cloneValue(state) as State;
+  (rolled.meta as { phase: number }).phase = Phase.ROLL_OFF;
+  const roller = mk(rolled);
+  roller.start();
+  assert.ok(roller.submit({ type: 'ROLL_OFF_DEPLOYMENT', player: active }).success);
+  const choose = roller.available().find((a) => a.type === 'CHOOSE_DEPLOYMENT');
+  assert.ok(choose, `no CHOOSE_DEPLOYMENT offered after the roll (${roller.available().map((a) => a.type).join(', ')})`);
+  const winner = Number(choose.player);
+  (rolled.meta as { active_player: number }).active_player = 3 - winner; // the case: the winner is not the active player
+  const sent: Array<{ type: unknown; player: unknown }> = [];
+  const winnerSeat = mk(cloneValue(rolled) as State, { isAi: (p) => p === winner, aiSeats: () => true, onSubmit: (a: { type: unknown; player: unknown }) => void sent.push({ type: a.type, player: a.player }) } as never);
+  assert.equal(winnerSeat.evaluateAndAct(), 'acted');
+  assert.deepEqual(sent, [{ type: 'CHOOSE_DEPLOYMENT', player: winner }], 'the winner\'s seat chooses, as itself');
+  assert.equal(mk(cloneValue(rolled) as State, { isAi: (p) => p === 3 - winner, aiSeats: () => true }).evaluateAndAct(), 'idle', 'the active seat leaves it to the winner');
 });
 
 test('aiSeats: during another AI seat\'s consolidation a per-seat driver idles (never acts for the active seat)', async () => {
