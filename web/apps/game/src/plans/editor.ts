@@ -114,7 +114,7 @@ export class PlanEditorView {
     const st = this.h.state();
     const gc = ((st.meta as Dict | undefined)?.game_config ?? {}) as Dict;
     const host = this.#dialogHost();
-    host.innerHTML = `<div class="dialog" id="plan-save-dialog" role="dialog" aria-label="Save as Plan"><h2>Save as Plan</h2>
+    host.innerHTML = `<div class="dialog" id="plan-save-dialog" role="dialog" aria-modal="true" aria-label="Save as Plan"><h2>Save as Plan</h2>
       <p class="pe-blurb">Records the board as it stands: deployment order, every model's position, plus anything held in reserve, embarked or attached. Unit roles (intents) are added separately.</p>
       <label>Name <input id="plan-name" title="Used for the filename — two plans with the same name overwrite each other." value="${esc(defaultPlanName(st, 1))}"></label>
       <label>Description <input id="plan-description" title="Optional. What this plan is trying to do." value=""></label>
@@ -125,9 +125,13 @@ export class PlanEditorView {
     const dlg = host.querySelector('#plan-save-dialog') as HTMLElement;
     dlg.querySelector('#btn-plan-cancel')!.addEventListener('click', () => this.closeSave());
     dlg.querySelector('#btn-plan-save-go')!.addEventListener('click', () => void this.save());
+    // Enter saves (PlanSaveDialog: "Enter in any field saves", confirmed -> _on_save_pressed); Escape closes (AcceptDialog hide)
     dlg.addEventListener('keydown', (e) => {
-      if ((e as KeyboardEvent).key === 'Enter') void this.save();
+      const key = (e as KeyboardEvent).key;
+      if (key === 'Enter') void this.save();
+      else if (key === 'Escape') this.closeSave();
     });
+    (dlg.querySelector('#plan-name') as HTMLInputElement).focus();
   }
 
   closeSave(): void {
@@ -182,6 +186,15 @@ export class PlanEditorView {
       panel.id = 'intent-painter';
       this.h.root.appendChild(panel);
       panel.addEventListener('click', (e) => this.#onPainterClick(e));
+      // ItemList keyboard: Enter / Space on a focused row picks it
+      panel.addEventListener('keydown', (e) => {
+        const k = (e as KeyboardEvent).key;
+        if ((k === 'Enter' || k === ' ') && (e.target as HTMLElement).closest('li[data-unit]')) {
+          e.preventDefault();
+          this.#onPainterClick(e);
+          (this.h.root.querySelector(`#intent-unit-list li[data-unit="${CSS.escape(this.intents.selectedUnit)}"]`) as HTMLElement | null)?.focus();
+        }
+      });
       this.h.log(`Main: Plan Editor — intent painter created (Player 1's zone: ${playerZoneHalf(st, 1)} half; panel docked ${playerZoneHalf(st, 1) === 'bottom' ? 'top' : 'bottom'}; zones ${JSON.stringify(((st.board as Dict | undefined)?.deployment_zones as unknown[] | undefined)?.map((z) => Object.keys(z as Dict)))})`);
     }
     const m = this.intents;

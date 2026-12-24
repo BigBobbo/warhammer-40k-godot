@@ -186,6 +186,9 @@ try {
   await clickObjective(d, holdTarget);
   const s1b = String(await d.locator('#intent-status').textContent());
   check(s1b.endsWith(`HOLD_OBJECTIVE on ${holdTarget}`), `clicking ${holdTarget} binds it (${s1b})`);
+  await d.locator(`#intent-unit-list li[data-unit="${u2}"]`).focus();
+  await d.keyboard.press('Enter');
+  check(String(await d.locator('#intent-status').textContent()).includes('has no intent yet'), 'keyboard: Enter on a focused row picks the unit');
   const s2 = await paint(d, u2, 'IntentVerbPush');
   check(/: PUSH_CENTER$/.test(s2), `Push Centre (${s2})`);
   const s3 = await paint(d, u3, 'IntentVerbReserve2');
@@ -200,6 +203,11 @@ try {
   await d.click('#btn-plan-save');
   await d.waitForSelector('#plan-save-dialog', { timeout: 5000 });
   const defName = await d.inputValue('#plan-name');
+  check(await d.evaluate(() => document.activeElement?.id === 'plan-name'), 'the Name field has the focus');
+  await d.keyboard.press('Escape');
+  check((await d.locator('#plan-save-dialog').count()) === 0, 'Escape closes the dialog');
+  await d.click('#btn-plan-save');
+  await d.waitForSelector('#plan-save-dialog', { timeout: 5000 });
   check(defName.length > 0, `Save as Plan: a default name (${defName})`);
   await d.fill('#plan-name', '');
   await d.click('#btn-plan-save-go');
