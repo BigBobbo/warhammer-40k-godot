@@ -130,6 +130,7 @@ function prepRoom(spec: Spec): Prepped {
   st.players['1'].cp = 6;
   st.players['2'].cp = 6;
   st.meta.phase = Phase.COMMAND;
+  if (spec.rulesProfile !== undefined) st.meta.rules_profile = structuredClone(spec.rulesProfile);
   const mem = new Map<string, string>();
   const kv = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
   const roomId = `fe2e-${spec.id}-${Date.now().toString(36)}`;
@@ -188,6 +189,8 @@ interface Spec {
   needsChoice?: boolean;
   /** Any target of the offer will do (reactive cards: whichever unit the enemy attacks). */
   anyTarget?: boolean;
+  /** Rules fixes played (defect fix plan §1: meta.rules_profile = { fixed: [ledger ids] }), as the game app's test host. */
+  rulesProfile?: Obj;
 }
 
 function goldenUse(fam: Fam, name: string): Use {
@@ -243,7 +246,9 @@ function specs(): Spec[] {
     O('instinctive-hunters', 'INSTINCTIVE HUNTERS', 'instinctive_hunters', flag('U_BEAST_SNAGGA_BOYZ_A', 'repositioned_to_reserves'), { dice: 'none' }),
     // ── Orks fight-phase windowed abilities ──
     { ...O('rokkit-charge', 'Rokkit Charge (ability)', 'ab_fight_rokkit_charge_warpath', flag('U_STORMBOYZ_A', 'ork11e_ab_rokkit_charge')), use: { type: 'window', sid: 'ork11e_ab_rokkit_charge', window: 'unit_selected_to_fight', target: 'U_STORMBOYZ_A' } },
-    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/)),
+    // the Kill Rig's melee weapons are all [EXTRA ATTACKS]: GODOT DEFECT Z1-KR1 (ledger Y4-20) leaves it unable to fight
+    // in Godot's dialog; played FIXED so the case reaches the dice that show Warpath's effect
+    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/), { rulesProfile: { fixed: ['Z1-KR1'] } }),
     { ...O('kunnin-infiltrator', "Kunnin' Infiltrator (ability)", 'ab_fight_end_all', moved('U_BOSS_SNIKROT_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_kunnin_infiltrator', window: 'fight_phase_end', target: 'U_BOSS_SNIKROT_A' } },
     { ...O('aerial-manoover', 'Aerial Manoover (ability)', 'ab_fight_end_all', moved('U_DEFFKOPTAS_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_aerial_manoover', window: 'fight_phase_end', target: 'U_DEFFKOPTAS_A' } },
     { ...O('burna-bomb', 'Burna Bomb (ability, + target choice)', 'ab_fight_end_all', undefined, { dice: 'none', needsChoice: true }), use: { type: 'window', sid: 'ork11e_ab_burna_bomb', window: 'fight_phase_end', target: 'U_BURNA_BOMMER_A', secondary: 'U_CUSTODIAN_GUARD_B' } },
@@ -828,6 +833,41 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       }
       p.used = { failed: true };
       break;
+    }
+    // ── the attack assignment in the board's panel (Godot's AttackAssignmentDialog: the panel shows it, the HUD prompt
+    // does not since the ui-kit panel commits): the golden's target, All to Target, Fight! (one BATCH_FIGHT_ACTIONS)
+    const aad = page.locator('#board-host #AttackAssignmentDialog');
+    if (!pr && (await aad.count()) > 0 && (await aad.locator('#ConfirmButton:not([disabled])').count()) > 0) {
+      const fighter = s.fight.active;
+      const want = dd ? 'U_BATTLEWAGON_A' : p.targets[fighter];
+      const st = await roomState(page);
+      const tb = want ? aad.locator(`button[data-ui="aad-target"][data-target="${want}"]`) : null;
+      if (tb && (await tb.count()) > 0) await tb.first().click();
+      await page.waitForTimeout(150);
+      const first = core && !seen.assign;
+      if (first) await shot('attack-dialog');
+      const before = s.lastSeq;
+      const allBtn = aad.locator('#AllToTargetButton:not([disabled])');
+      if (await allBtn.count()) await allBtn.first().click();
+      await page.waitForTimeout(150);
+      await aad.locator('#ConfirmButton').first().click();
+      await page.waitForTimeout(500);
+      // refused (e.g. only [EXTRA ATTACKS] weapons assigned: "assign a regular weapon first"): Best Weapons, then Fight!
+      if ((await roomLog(page, before)).length === 0 && (await page.locator('#board-host #AttackAssignmentDialog #BestKrumpButton:not([disabled])').count()) > 0) {
+        p.notes.push(`${fighter}: Fight! refused after All to Target (${String(await page.locator('#board-host #aad-toast').textContent().catch(() => '')).trim().slice(0, 160)}); Best Weapons`);
+        await page.locator('#board-host #AttackAssignmentDialog #BestKrumpButton').first().click();
+        await page.waitForTimeout(200);
+        await page.locator('#board-host #AttackAssignmentDialog #ConfirmButton').first().click();
+        await page.waitForTimeout(500);
+      }
+      if (first) {
+        seen.assign = fighter;
+        const log = await roomLog(page, before);
+        const batch = log.find((e) => e.action.type === 'BATCH_FIGHT_ACTIONS');
+        const subs = ((batch?.action?.sub_actions ?? []) as Obj[]).map((x) => x.type);
+        row('Attack assignment: the board\'s AttackAssignmentDialog (target, All to Target), Fight!', batch && subs.includes('ASSIGN_ATTACKS') ? 'PASS' : 'FAIL', `${unitName(st, fighter)} -> ${want ? unitName(st, want) : '(the selected target)'}; recorded ${log.map((e) => e.action.type).join(', ')} [${subs.join(', ')}]`);
+      }
+      continue;
     }
     // ── the prompts ──
     let toControls = false;
