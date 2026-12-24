@@ -40,6 +40,11 @@
    "at": 22,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): no StratagemDialog / AllocationGroupOverlay opens in Godot either (steps 18-20 fail as UI reads, step 22 'no node at path /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton', then 24, 26, 30-32; 26 passed / 9 failed). Reached since the harness binds TerrainManager (Z1); before, step 8 was a cut"
   },
+  "scout_drag_then_end_phase_persists": {
+   "outcome": "fail",
+   "at": 44,
+   "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e, 48 steps passed / 5 failed). Step 41 calls Main._on_phase_action_pressed() in the Scout phase; _phase_action_needs_confirm() is true there, so Main shows the end-phase confirm and returns before routing END_SCOUT_PHASE (Main.gd _on_phase_action_pressed). The staged scout moves are never committed and the models stay at y 240 (steps 44-46, then 51-52). Traced against Main.gd, not re-run in Godot (AI3, 2026-12-24). Reached since the harness emulates the Deployment confirm and Main's scout controller (AI3); before, step 10 was a cut. Owner: scenario author (the press needs the confirm's OK)"
+  },
   "tier1_visual_polish": {
    "outcome": "unsupported",
    "at": 4,

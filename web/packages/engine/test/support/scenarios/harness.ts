@@ -89,6 +89,7 @@ import { getUnitFnp } from '../../../src/damage/fnp.ts';
 import { getModelEffectiveInvuln } from '../../../src/rules/model-stats.ts';
 import { stateTerrainPieces } from '../../../src/missions/util.ts';
 import { embarkUnit, getDisembarkGroup, isPositionWithinDisembarkRange } from '../../../src/rules/transports.ts';
+import { getAttachableCharacters } from '../../../src/rules/attachments.ts';
 import { disembarkSelectMode, disembarkSetupDistanceInches } from '../../../src/rules/disembark-move.ts';
 import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
 import { withGameLogSink } from '../../../src/core/game-log.ts';
@@ -1150,7 +1151,7 @@ export class ScenarioRun {
     }
     if (r.failure === 'unported_action' || r.failure === 'no_handler') throw new UnsupportedScript(`engine: ${r.error}`);
     // _end_phase_refusal_stands: END_FIGHT, or any END_* while a stratagem window holds the phase -> a toast, no advance.
-    if (String(action.type) === 'END_FIGHT' || this.phaseDecider() > 0) return { status: 'pass' };
+    if (String(action.type) === 'END_FIGHT' || String(action.type) === 'END_SCOUT_PHASE' || this.phaseDecider() > 0) return { status: 'pass' };
     throw new UnsupportedScript(`${what} refused (${r.error}): Main falls back to PhaseManager.advance_to_next_phase (no engine binding)`);
   }
 
@@ -1172,6 +1173,14 @@ export class ScenarioRun {
         return this.routePhaseEnd({ type: 'END_REDEPLOYMENT_PHASE', player: ap }, 'END_REDEPLOYMENT_PHASE');
       case Phase.SCOUT_MOVES:
         return this.routePhaseEnd({ type: 'END_SCOUT_MOVES', player: ap }, 'END_SCOUT_MOVES');
+      // (AI3) Main._on_phase_action_pressed, SCOUT: _scout_cleanup_after_move, then END_SCOUT_PHASE (it commits the staged
+      // scout moves; a refusal is a toast, the phase does not advance).
+      case Phase.SCOUT:
+        this.scoutCtlState();
+        this.scoutCtl.active = '';
+        this.scoutCtl.dragging = false;
+        this.scoutCtl.dragModel = '';
+        return this.routePhaseEnd({ type: 'END_SCOUT_PHASE', player: ap }, 'END_SCOUT_PHASE');
       case Phase.COMMAND:
         if (getUntestedBattleShockUnits(this.state).length > 0) throw new UnsupportedScript('PhaseActionButton: BattleShockConfirmationDialog (untested battle-shock units) is not emulated');
         return this.routePhaseEnd({ type: 'END_COMMAND', player: ap }, 'END_COMMAND');
@@ -3088,6 +3097,89 @@ export class ScenarioRun {
     return this.clickDispatch({ type: 'CONFIRM_DISEMBARK', actor_unit_id: d.unitId, payload: { positions: groups[d.unitId] ?? [], group_positions: groups, can_setup_tactical: !p.combat } }, d.unitId);
   }
 
+  // ── Main's Scout-phase controller (AI3) ────────────────────────────────────────────────────────────
+  // Main._scout_active_unit_id / _scout_dragging_model / _scout_drag_model_id / _scout_drag_start_pos /
+  // _scout_move_distance; _on_unit_stats_panel_unit_selected (BEGIN_SCOUT_MOVE), _scout_handle_mouse_motion (visuals
+  // only) / _scout_handle_mouse_release (SET_SCOUT_MODEL_DEST at the release point: the scripts pass the board point
+  // through BoardRoot.transform, which screen_to_world_position inverts), _on_scout_confirm_pressed (CONFIRM_SCOUT_MOVE).
+  // Not modelled: a reserve Scout unit (_begin_scout_reserves_placement), the right-panel list (_on_unit_selected).
+  private scoutCtl: { key: string; active: string; dragging: boolean; dragModel: string; dragStart: V | null; distance: number } = { key: '', active: '', dragging: false, dragModel: '', dragStart: null, distance: 0 };
+  private scoutCtlState(): { key: string; active: string; dragging: boolean; dragModel: string; dragStart: V | null; distance: number } {
+    const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.phase)}`;
+    if (this.scoutCtl.key !== key) this.scoutCtl = { key, active: '', dragging: false, dragModel: '', dragStart: null, distance: 0 };
+    return this.scoutCtl;
+  }
+
+  private scoutMain(s: ScenarioStep): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.SCOUT) throw new UnsupportedScript(`Main scout controller (${String(s.op)}) outside the Scout phase`);
+    const c = this.scoutCtlState();
+    const L = (((this.state.phase_state ?? {}) as Dict).scout ?? {}) as Dict;
+    const moves = (L.active_scout_moves ?? {}) as Dict;
+    switch (String(s.op)) {
+      case 'read_active': return this.mappedOutcome(s, { status: 'pass' }, c.active);
+      case 'set': {
+        const v = s.value;
+        switch (String(s.field)) {
+          case '_scout_active_unit_id': c.active = String(v ?? ''); break;
+          case '_scout_dragging_model': c.dragging = v === true; break;
+          case '_scout_drag_model_id': c.dragModel = String(v ?? ''); break;
+          case '_scout_drag_start_pos': c.dragStart = vec(Number((v as Dict).x), Number((v as Dict).y)); break;
+          case '_scout_move_distance': c.distance = Number(v); break;
+          default: throw new UnsupportedScript(`Main.set('${String(s.field)}')`);
+        }
+        return { status: 'pass' };
+      }
+      case 'select': {
+        const uid = String(s.unit_id);
+        const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict | undefined;
+        if (unit === undefined) return { status: 'pass' }; // "Unit not found": nothing happens
+        if (Number(unit.status) === UnitStatus.IN_RESERVES) throw new UnsupportedScript(`${uid}: a reserve Scout unit (_begin_scout_reserves_placement) is not modelled`);
+        // _scout_reset_previous_unit: the previous unit's active move is erased from the phase in place.
+        if (c.active !== '' && c.active !== uid && Object.prototype.hasOwnProperty.call(moves, c.active)) {
+          applyStateChanges(this.state, [{ op: 'remove', path: `phase_state.scout.active_scout_moves.${c.active}` }] as never);
+        }
+        c.active = uid;
+        const r = dispatch(this.ctx, this.state, { type: 'BEGIN_SCOUT_MOVE', unit_id: uid, player: Number(this.state.meta.active_player) } as Action);
+        this.logDispatch(r);
+        this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+        this.endOfFrame();
+        if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+        const now = ((((this.state.phase_state ?? {}) as Dict).scout ?? {}) as Dict).active_scout_moves ?? {};
+        if (!r.success && !Object.prototype.hasOwnProperty.call(now, uid)) c.active = '';
+        return { status: 'pass' };
+      }
+      case 'motion': return { status: 'pass' };
+      case 'release': {
+        if (!c.dragging) return { status: 'pass' };
+        c.dragging = false;
+        const out = this.clickDispatch({ type: 'SET_SCOUT_MODEL_DEST', unit_id: c.active, model_id: c.dragModel, destination: { x: Number(s.x), y: Number(s.y) }, player: Number(this.state.meta.active_player) }, c.active);
+        c.dragModel = '';
+        return out;
+      }
+      case 'confirm': return this.scoutConfirm();
+    }
+    throw new UnsupportedScript(`Main scout controller op ${String(s.op)}`);
+  }
+
+  /** Main._on_scout_confirm_pressed: the active unit (else the phase's first active scout move), CONFIRM_SCOUT_MOVE. */
+  private scoutConfirm(): StepOutcome {
+    const c = this.scoutCtlState();
+    let uid = c.active;
+    if (uid === '') {
+      const moves = (((((this.state.phase_state ?? {}) as Dict).scout ?? {}) as Dict).active_scout_moves ?? {}) as Dict;
+      const keys = Object.keys(moves);
+      if (keys.length > 0) uid = c.active = keys[0];
+    }
+    if (uid === '') return { status: 'pass' };
+    const r = dispatch(this.ctx, this.state, { type: 'CONFIRM_SCOUT_MOVE', unit_id: uid, player: Number(this.state.meta.active_player) } as Action);
+    this.logDispatch(r);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+    if (r.success) { c.active = ''; c.dragging = false; c.dragModel = ''; }
+    return { status: 'pass' };
+  }
+
   /** The deployment_controller reads / confirm() the scripts make (main.deployment_controller is null outside a session only before Main creates it). */
   // ── Deployment-phase DeploymentController session (Z4) ───────────────────────────────────────────────
   // begin_deploy(unit) -> try_place_at(pos) per model (temp_positions; the ghost only: no state change until the
@@ -3122,6 +3214,31 @@ export class ScenarioRun {
       // str(Vector2): "(x, y)" with Godot's float formatting (880 -> "880.0")
       const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : String(v));
       return this.mappedOutcome(s, { status: 'pass' }, p === null ? '(0.0, 0.0)' : `(${f(p.x)}, ${f(p.y)})`);
+    }
+    // (AI3) confirm() (DeploymentController.gd:971): the coherency check once every model is placed (a toast on a
+    // failure), then — formations are always declared at 11e, so no attach / embark dialog — _complete_deployment's
+    // DEPLOY_UNIT {unit_id, model_positions, model_rotations, phase} through the action system; the session ends.
+    if (op === 'confirm') {
+      if (sess === null) return { status: 'pass' };
+      const unit = units[sess.unitId] as Dict;
+      const placedIdx = sess.positions.map((p, i) => (p === null ? -1 : i)).filter((i) => i >= 0);
+      if (placedIdx.length > 1 && placedIdx.length === sess.positions.length) {
+        const coh = checkUnitCoherency(placedIdx.map((i) => ({ ...((unit.models ?? []) as Dict[])[i], position: { x: sess.positions[i]!.x, y: sess.positions[i]!.y }, rotation: sess.rotations[i], alive: true, id: `coh_${i}` })));
+        if (!coh.coherent) {
+          this.ctx.logger.info(`[scenario harness] deployment confirm ${sess.unitId}: not in coherency — a toast in Godot`);
+          return { status: 'pass' };
+        }
+      }
+      // Formations not declared (a pre-formations fixture): the attach dialog first (a non-CHARACTER unit with attachable
+      // characters), then the embark dialog (a transport); neither dialog is modelled.
+      if (this.state.meta.formations_declared !== true) {
+        const kws = ((((unit.meta ?? {}) as Dict).keywords ?? []) as unknown[]).map(String);
+        if (!kws.includes('CHARACTER') && getAttachableCharacters({ ctx: this.ctx, state: this.state }, sess.unitId, Number(unit.owner ?? 0)).length > 0) throw new UnsupportedScript('deployment_controller.confirm(): the character attach dialog (formations not declared) is not modelled');
+        if (Number(((unit.transport_data ?? {}) as Dict).capacity ?? 0) > 0) throw new UnsupportedScript('deployment_controller.confirm(): the transport embark dialog (formations not declared) is not modelled');
+      }
+      this.deploySess = null;
+      const action: Dict = { type: 'DEPLOY_UNIT', unit_id: sess.unitId, model_positions: sess.positions.map((p) => (p === null ? null : { x: p.x, y: p.y })), model_rotations: [...sess.rotations], phase: Phase.DEPLOYMENT };
+      return this.mappedOutcome(s, this.clickDispatch(action, sess.unitId), null);
     }
     if (op !== 'try_place_at') return null;
     if (sess === null || sess.modelIdx >= sess.positions.length) return { status: 'pass' };
@@ -3168,6 +3285,9 @@ export class ScenarioRun {
 
   /** UnitCard ConfirmButton (Main._on_confirm_pressed): in the Movement phase, the reinforcement placement's confirm. */
   private unitCardConfirm(): StepOutcome {
+    // (AI3) SCOUT: the card's Confirm Move is wired to Main._on_scout_confirm_pressed (_setup_scout_unit_card_buttons).
+    // With no active unit the handler recovers the phase's first active scout move (or does nothing).
+    if (Number(this.state.meta.phase) === Phase.SCOUT) return this.scoutConfirm();
     if (Number(this.state.meta.phase) !== Phase.MOVEMENT || this.reinfSession() === null) throw new UnsupportedScript('UnitCard ConfirmButton outside a reinforcement placement (Confirm Move) is not modelled');
     return this.reinforcementConfirm();
   }
@@ -5131,6 +5251,8 @@ export class ScenarioRun {
           return this.movementListSelect(s);
         case 'board_click':
           return this.boardClick(s);
+        case 'scout_main':
+          return this.scoutMain(s);
         case 'deploy_ctl':
           return this.deployCtl(s);
         case 'unit_card_confirm':

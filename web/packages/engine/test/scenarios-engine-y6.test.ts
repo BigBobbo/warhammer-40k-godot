@@ -64,5 +64,9 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
   // TerrainManager setup script (the scenario's own terrain piece) before its first assert. With TerrainManager bound
   // they play on and fail at steps 16 / 22, asserts Godot fails too (Z1 ran run_scenarios.sh 2026-12-24: Godot FAIL
   // steps 15, 16, 20, 25, 44 and 18-20, 22, 24, 26, 30-32; expected-y6.json, _known_failures.txt).
-  assert.ok(pass >= 262, `${pass} scenarios pass`);
+  // 261 (AI3): scout_drag_then_end_phase_persists's pass was false: it was cut at Main.deployment_controller.confirm()
+  // before its first scout assert. With the Deployment confirm and Main's scout controller emulated it plays on and fails
+  // at step 44 (model y 240, not 400) as Godot does: the PhaseActionButton press raises the end-phase confirm, so
+  // END_SCOUT_PHASE is never routed (Main._on_phase_action_pressed :12900-12920); _known_failures.txt lists it at 48/5.
+  assert.ok(pass >= 261, `${pass} scenarios pass`);
 });

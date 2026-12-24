@@ -97325,10 +97325,16 @@
    "disable_ai": true
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 27,
+  "asserts": 11,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "known UI script: Main._setup_scout_unit_card_buttons (the card buttons): no engine effect"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -97354,13 +97360,173 @@
     "act": "expect_phase",
     "equals": 4,
     "_i": 4
+   },
+   {
+    "act": "scout_main",
+    "_i": 5,
+    "op": "set",
+    "field": "_scout_active_unit_id",
+    "value": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "scout_main",
+    "_i": 6,
+    "op": "set",
+    "field": "_scout_move_distance",
+    "value": 6
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_SCOUT_MOVE",
+     "unit_id": "U_WITCHSEEKERS_C"
+    },
+    "_i": 7
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 8
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m1",
+     "destination": {
+      "x": 900,
+      "y": 200
+     }
+    },
+    "_i": 10
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m2",
+     "destination": {
+      "x": 960,
+      "y": 200
+     }
+    },
+    "_i": 12
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 13
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m3",
+     "destination": {
+      "x": 1020,
+      "y": 200
+     }
+    },
+    "_i": 14
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m4",
+     "destination": {
+      "x": 1080,
+      "y": 200
+     }
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_SCOUT_MOVE",
+     "unit_id": "U_WITCHSEEKERS_C"
+    },
+    "_i": 18
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 19
+   },
+   {
+    "act": "scout_main",
+    "_i": 20,
+    "op": "set",
+    "field": "_scout_active_unit_id",
+    "value": ""
+   },
+   {
+    "act": "scout_main",
+    "_i": 21,
+    "op": "read_active",
+    "equals": ""
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 22,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.x)",
+    "equals": 900,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[1].position.x)",
+    "equals": 960,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[2].position.x)",
+    "equals": 1020,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[3].position.x)",
+    "equals": 1080,
+    "_i": 27
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches get_node), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "scout_confirm_button_writes_state",
@@ -97373,9 +97539,15 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 22,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "known UI script: Main._setup_scout_unit_card_buttons (the card buttons): no engine effect"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -97401,12 +97573,146 @@
     "act": "expect_phase",
     "equals": 4,
     "_i": 4
+   },
+   {
+    "act": "scout_main",
+    "_i": 5,
+    "op": "set",
+    "field": "_scout_active_unit_id",
+    "value": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "scout_main",
+    "_i": 6,
+    "op": "set",
+    "field": "_scout_move_distance",
+    "value": 6
+   },
+   {
+    "act": "scout_main",
+    "_i": 7,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_SCOUT_MOVE",
+     "unit_id": "U_WITCHSEEKERS_C"
+    },
+    "_i": 8
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 9
+   },
+   {
+    "act": "scout_main",
+    "_i": 10,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "scout_main",
+    "_i": 12,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m1",
+     "destination": {
+      "x": 900,
+      "y": 200
+     }
+    },
+    "_i": 13
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m2",
+     "destination": {
+      "x": 960,
+      "y": 200
+     }
+    },
+    "_i": 15
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m3",
+     "destination": {
+      "x": 1020,
+      "y": 200
+     }
+    },
+    "_i": 17
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m4",
+     "destination": {
+      "x": 1080,
+      "y": 200
+     }
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.x)",
+    "equals": 850,
+    "_i": 21
+   },
+   {
+    "act": "scout_main",
+    "_i": 22,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 23,
    "act": "execute_script",
-   "why": "UI script (reaches get_node), no expectation (side effect)"
+   "why": "UI script (reaches get_node), mutates"
   }
  },
  {
@@ -97647,10 +97953,16 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 48,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 52,
+    "act": "execute_script",
+    "why": "UI script (reaches get_node)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -97709,13 +98021,244 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 9
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 10,
+    "op": "confirm"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 11
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WITCHSEEKERS_C.status",
+    "equals": 2,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({'name': 'Scouts 6\"', 'type': 'Core', 'parameter': '6\"'})",
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 15
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 16
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 17
+   },
+   {
+    "act": "scout_main",
+    "_i": 18,
+    "op": "select",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 19
+   },
+   {
+    "act": "scout_main",
+    "_i": 20,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "scout_main",
+    "_i": 21,
+    "op": "set",
+    "field": "_scout_dragging_model",
+    "value": true
+   },
+   {
+    "act": "scout_main",
+    "_i": 22,
+    "op": "set",
+    "field": "_scout_drag_model_id",
+    "value": "m1"
+   },
+   {
+    "act": "scout_main",
+    "_i": 23,
+    "op": "set",
+    "field": "_scout_drag_start_pos",
+    "value": {
+     "x": 840,
+     "y": 240
+    }
+   },
+   {
+    "act": "scout_main",
+    "_i": 24,
+    "op": "motion",
+    "x": 840,
+    "y": 400
+   },
+   {
+    "act": "scout_main",
+    "_i": 25,
+    "op": "release",
+    "x": 840,
+    "y": 400
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 26
+   },
+   {
+    "act": "scout_main",
+    "_i": 27,
+    "op": "set",
+    "field": "_scout_dragging_model",
+    "value": true
+   },
+   {
+    "act": "scout_main",
+    "_i": 28,
+    "op": "set",
+    "field": "_scout_drag_model_id",
+    "value": "m2"
+   },
+   {
+    "act": "scout_main",
+    "_i": 29,
+    "op": "set",
+    "field": "_scout_drag_start_pos",
+    "value": {
+     "x": 900,
+     "y": 240
+    }
+   },
+   {
+    "act": "scout_main",
+    "_i": 30,
+    "op": "motion",
+    "x": 900,
+    "y": 400
+   },
+   {
+    "act": "scout_main",
+    "_i": 31,
+    "op": "release",
+    "x": 900,
+    "y": 400
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 32
+   },
+   {
+    "act": "scout_main",
+    "_i": 33,
+    "op": "set",
+    "field": "_scout_dragging_model",
+    "value": true
+   },
+   {
+    "act": "scout_main",
+    "_i": 34,
+    "op": "set",
+    "field": "_scout_drag_model_id",
+    "value": "m3"
+   },
+   {
+    "act": "scout_main",
+    "_i": 35,
+    "op": "set",
+    "field": "_scout_drag_start_pos",
+    "value": {
+     "x": 960,
+     "y": 240
+    }
+   },
+   {
+    "act": "scout_main",
+    "_i": 36,
+    "op": "motion",
+    "x": 960,
+    "y": 400
+   },
+   {
+    "act": "scout_main",
+    "_i": 37,
+    "op": "release",
+    "x": 960,
+    "y": 400
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "int(PhaseManager.get_current_phase_instance().active_scout_moves['U_WITCHSEEKERS_C']['staged_positions'].size())",
+    "equals": 3,
+    "_i": 39
+   },
+   {
+    "act": "phase_action",
+    "_i": 41
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y))",
+    "equals": 400,
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[1].position.y))",
+    "equals": 400,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[2].position.y))",
+    "equals": 400,
+    "_i": 46
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(7)",
+    "_i": 47
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 3.5,
+    "_i": 48
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y))",
+    "equals": 400,
+    "_i": 51
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "scout_end_phase_action_commits_staged",
@@ -97728,10 +98271,16 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 1,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 13,
+  "dropped": [
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches get_node)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -97790,13 +98339,172 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 9
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 10,
+    "op": "confirm"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 11
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WITCHSEEKERS_C.status",
+    "equals": 2,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({'name': 'Scouts 6\"', 'type': 'Core', 'parameter': '6\"'})",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 14
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 15
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 16
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_SCOUT_MOVE",
+     "unit_id": "U_WITCHSEEKERS_C"
+    },
+    "_i": 17
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m1",
+     "destination": {
+      "x": 840,
+      "y": 400
+     }
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m2",
+     "destination": {
+      "x": 900,
+      "y": 400
+     }
+    },
+    "_i": 21
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m3",
+     "destination": {
+      "x": 960,
+      "y": 400
+     }
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "int(PhaseManager.get_current_phase_instance().active_scout_moves['U_WITCHSEEKERS_C']['staged_positions'].size())",
+    "equals": 3,
+    "_i": 25
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SCOUT_PHASE"
+    },
+    "_i": 27
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 29
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y))",
+    "equals": 400,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[1].position.y))",
+    "equals": 400,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[2].position.y))",
+    "equals": 400,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(7)",
+    "_i": 34
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 3.5,
+    "_i": 35
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 36
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "scout_end_phase_rejects_invalid_staged",
@@ -97809,9 +98517,9 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 24,
+  "asserts": 7,
   "dropped": [],
   "steps": [
    {
@@ -97871,13 +98579,95 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 9
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 10,
+    "op": "confirm"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({'name': 'Scouts 6\"', 'type': 'Core', 'parameter': '6\"'})",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 13
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 14
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_SCOUT_MOVE",
+     "unit_id": "U_WITCHSEEKERS_C"
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m1",
+     "destination": {
+      "x": 840,
+      "y": 400
+     }
+    },
+    "_i": 18
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_SCOUT_PHASE"
+    },
+    "_i": 20
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y))",
+    "equals": 240,
+    "_i": 23
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "scout_invalid_move_snaps_back_nested",
@@ -97891,9 +98681,20 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 25,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches get_node)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches get_node)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -97952,12 +98753,107 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 9
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 10,
+    "op": "confirm"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 11
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WITCHSEEKERS_C.status",
+    "equals": 2,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.x)",
+    "equals": 880,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({'name': 'Scouts 6\"', 'type': 'Core', 'parameter': '6\"'})",
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "str(GameState.unit_has_scout('U_WITCHSEEKERS_C'))",
+    "equals": "true",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 18
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 19
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 20
+   },
+   {
+    "act": "scout_main",
+    "_i": 21,
+    "op": "set",
+    "field": "_scout_active_unit_id",
+    "value": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "scout_main",
+    "_i": 22,
+    "op": "set",
+    "field": "_scout_move_distance",
+    "value": 6
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_SCOUT_MOVE",
+     "unit_id": "U_WITCHSEEKERS_C"
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m1",
+     "destination": {
+      "x": 880,
+      "y": 470
+     }
+    },
+    "_i": 25
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 26
    }
   ],
   "cut": {
-   "index": 10,
+   "index": 27,
    "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
+   "why": "UI script (reaches get_node), no expectation (side effect)"
   }
  },
  {
@@ -98150,9 +99046,9 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 50,
+  "asserts": 11,
   "dropped": [],
   "steps": [
    {
@@ -98212,13 +99108,257 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 9
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 10,
+    "op": "confirm"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 11
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WITCHSEEKERS_C.status",
+    "equals": 2,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y)",
+    "equals": 240,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units.U_WITCHSEEKERS_C.meta.abilities.append({'name': 'Scouts 6\"', 'type': 'Core', 'parameter': '6\"'})",
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(4)",
+    "_i": 16
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 17
+   },
+   {
+    "act": "expect_phase",
+    "equals": 4,
+    "_i": 18
+   },
+   {
+    "act": "scout_main",
+    "_i": 19,
+    "op": "select",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 20
+   },
+   {
+    "act": "scout_main",
+    "_i": 21,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "scout_main",
+    "_i": 23,
+    "op": "set",
+    "field": "_scout_dragging_model",
+    "value": true
+   },
+   {
+    "act": "scout_main",
+    "_i": 24,
+    "op": "set",
+    "field": "_scout_drag_model_id",
+    "value": "m1"
+   },
+   {
+    "act": "scout_main",
+    "_i": 25,
+    "op": "set",
+    "field": "_scout_drag_start_pos",
+    "value": {
+     "x": 840,
+     "y": 240
+    }
+   },
+   {
+    "act": "scout_main",
+    "_i": 26,
+    "op": "motion",
+    "x": 840,
+    "y": 400
+   },
+   {
+    "act": "scout_main",
+    "_i": 27,
+    "op": "release",
+    "x": 840,
+    "y": 400
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 28
+   },
+   {
+    "act": "scout_main",
+    "_i": 29,
+    "op": "set",
+    "field": "_scout_dragging_model",
+    "value": true
+   },
+   {
+    "act": "scout_main",
+    "_i": 30,
+    "op": "set",
+    "field": "_scout_drag_model_id",
+    "value": "m2"
+   },
+   {
+    "act": "scout_main",
+    "_i": 31,
+    "op": "set",
+    "field": "_scout_drag_start_pos",
+    "value": {
+     "x": 900,
+     "y": 240
+    }
+   },
+   {
+    "act": "scout_main",
+    "_i": 32,
+    "op": "motion",
+    "x": 900,
+    "y": 400
+   },
+   {
+    "act": "scout_main",
+    "_i": 33,
+    "op": "release",
+    "x": 900,
+    "y": 400
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 34
+   },
+   {
+    "act": "scout_main",
+    "_i": 35,
+    "op": "set",
+    "field": "_scout_dragging_model",
+    "value": true
+   },
+   {
+    "act": "scout_main",
+    "_i": 36,
+    "op": "set",
+    "field": "_scout_drag_model_id",
+    "value": "m3"
+   },
+   {
+    "act": "scout_main",
+    "_i": 37,
+    "op": "set",
+    "field": "_scout_drag_start_pos",
+    "value": {
+     "x": 960,
+     "y": 240
+    }
+   },
+   {
+    "act": "scout_main",
+    "_i": 38,
+    "op": "motion",
+    "x": 960,
+    "y": 400
+   },
+   {
+    "act": "scout_main",
+    "_i": 39,
+    "op": "release",
+    "x": 960,
+    "y": 400
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "script": "int(PhaseManager.get_current_phase_instance().active_scout_moves['U_WITCHSEEKERS_C']['staged_positions'].size())",
+    "equals": 3,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(PhaseManager.get_current_phase_instance().active_scout_moves['U_WITCHSEEKERS_C']['staged_positions']['m1']['y']))",
+    "equals": 400,
+    "_i": 42
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 44,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 45
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y))",
+    "equals": 400,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[1].position.y))",
+    "equals": 400,
+    "_i": 48
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[2].position.y))",
+    "equals": 400,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(7)",
+    "_i": 50
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 51
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "round(float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.y))",
+    "equals": 400,
+    "_i": 54
    }
-  ],
-  "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "scout_step_explains_itself",
@@ -98390,16 +99530,10 @@
    "disable_ai": true
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 1,
-  "dropped": [
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches get_node)"
-   }
-  ],
+  "status": "converted",
+  "keptSteps": 24,
+  "asserts": 7,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -98425,13 +99559,146 @@
     "act": "expect_phase",
     "equals": 4,
     "_i": 4
+   },
+   {
+    "act": "scout_main",
+    "_i": 5,
+    "op": "read_active",
+    "equals": ""
+   },
+   {
+    "act": "scout_main",
+    "_i": 6,
+    "op": "select",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "scout_main",
+    "_i": 8,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "execute_script",
+    "script": "str(PhaseManager.get_current_phase_instance().active_scout_moves.has('U_WITCHSEEKERS_C'))",
+    "equals": "true",
+    "_i": 9
+   },
+   {
+    "act": "scout_main",
+    "_i": 10,
+    "op": "select",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 11
+   },
+   {
+    "act": "scout_main",
+    "_i": 12,
+    "op": "read_active",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m1",
+     "destination": {
+      "x": 900,
+      "y": 200
+     }
+    },
+    "_i": 13
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m2",
+     "destination": {
+      "x": 960,
+      "y": 200
+     }
+    },
+    "_i": 15
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m3",
+     "destination": {
+      "x": 1020,
+      "y": 200
+     }
+    },
+    "_i": 17
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_SCOUT_MODEL_DEST",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_id": "m4",
+     "destination": {
+      "x": 1080,
+      "y": 200
+     }
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.state.units.U_WITCHSEEKERS_C.models[0].position.x)",
+    "equals": 900,
+    "_i": 23
    }
-  ],
-  "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches get_node), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "screenshot_model_type_picker_unit_card",

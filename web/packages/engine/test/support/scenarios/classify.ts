@@ -452,6 +452,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     if (new RegExp(`^(?:str\\()?${dc}unit_id\\)?$`).test(body)) return { what: 'deployment_controller unit_id', map: 'deploy_ctl', args: { op: 'unit_id' } };
     const place = new RegExp(`^${dc}try_place_at\\(Vector2\\((-?[0-9.]+), *(-?[0-9.]+)\\)\\)$`).exec(body);
     if (place) return { what: `deployment_controller try_place_at (${place[1]}, ${place[2]})`, map: 'deploy_ctl', args: { op: 'try_place_at', x: Number(place[1]), y: Number(place[2]) } };
+    // (AI3) confirm() in the Deployment phase (harness.ts deployCtlDeployment: DEPLOY_UNIT).
+    if (new RegExp(`^${dc}confirm\\(\\)$`).test(body)) return { what: 'deployment_controller confirm()', map: 'deploy_ctl', args: { op: 'confirm' } };
     const temp = new RegExp(`^str\\(${dc}temp_positions\\[(\\d+)\\]\\)$`).exec(body);
     if (temp) return { what: `deployment_controller temp_positions[${temp[1]}]`, map: 'deploy_ctl', args: { op: 'temp_position', index: Number(temp[1]) } };
     const sel = MOVEMENT_LIST_SELECT.exec(body);
@@ -545,6 +547,28 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     // (Z1) the Roll Charge button usable: always visible in the Charge phase, enabled = awaiting_roll (ChargeController._update_button_states :1386)
     if (t === 'main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled') return { what: 'ChargeController.roll_button usable', map: 'charge_panel', args: { op: 'read_can_roll' } };
     if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
+  }
+  // (AI3) Main's Scout-phase controller (harness.ts scoutMain): the selection, its fields, the drag release, Confirm.
+  {
+    const M = "(?:Main|main|get_node\\('/root/Main'\\))";
+    const t = src.trim();
+    let m: RegExpExecArray | null;
+    if ((m = new RegExp(`^${M}\\._on_unit_stats_panel_unit_selected\\(['"]([A-Za-z0-9_]+)['"], *false\\)$`).exec(t))) return { what: `Main scout select ${m[1]}`, map: 'scout_main', args: { op: 'select', unit_id: m[1] } };
+    if (new RegExp(`^(?:str\\()?${M}\\._scout_active_unit_id\\)?$`).test(t)) return { what: 'Main._scout_active_unit_id', map: 'scout_main', args: { op: 'read_active' } };
+    if ((m = new RegExp(`^${M}\\.set\\(['"](_scout_active_unit_id|_scout_dragging_model|_scout_drag_model_id|_scout_drag_start_pos|_scout_move_distance)['"], *(.+)\\)$`).exec(t))) {
+      const raw = m[2].trim();
+      let value: unknown;
+      const vec2 = /^Vector2\((-?[0-9.]+), *(-?[0-9.]+)\)$/.exec(raw);
+      if (vec2) value = { x: Number(vec2[1]), y: Number(vec2[2]) };
+      else if (raw === 'true' || raw === 'false') value = raw === 'true';
+      else if (/^-?[0-9.]+$/.test(raw)) value = Number(raw);
+      else if (/^(['"])([^'"]*)\1$/.test(raw)) value = raw.slice(1, -1);
+      if (value !== undefined) return { what: `Main.set(${m[1]})`, map: 'scout_main', args: { op: 'set', field: m[1], value } };
+    }
+    if ((m = new RegExp(`^${M}\\._scout_handle_mouse_(motion|release)\\(get_node\\('/root/Main/BoardRoot'\\)\\.transform \\* Vector2\\((-?[0-9.]+), *(-?[0-9.]+)\\)\\)$`).exec(t))) return { what: `Main._scout_handle_mouse_${m[1]}`, map: 'scout_main', args: { op: m[1], x: Number(m[2]), y: Number(m[3]) } };
+    if (new RegExp(`^${M}\\._on_scout_confirm_pressed\\(\\)$`).test(t)) return { what: 'Main._on_scout_confirm_pressed', map: 'scout_main', args: { op: 'confirm' } };
+    if (new RegExp(`^${M}\\._setup_scout_unit_card_buttons\\(['"][A-Za-z0-9_]+['"]\\)$`).test(t)) return { what: 'Main._setup_scout_unit_card_buttons (the card buttons)', map: 'noop' };
+    if (new RegExp(`^${M}\\._on_phase_action_pressed\\(\\)$`).test(t)) return { what: 'Main._on_phase_action_pressed', map: 'phase_action' };
   }
   // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
   if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
