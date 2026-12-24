@@ -1330,6 +1330,54 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/move/collision.ts tryMoveWithCollisionCheck` / `tryFormationMove`. With `!godotDefect(c.engine,'AI3-MOVE-CAP')` (and the flag off), a placement whose engine cost (`compute.ts engineMoveCapFailure` = `@w40k/engine/preview/movement legCostInches`, the validator's own distance + penalty) exceeds the planner's cap is rejected, and the caller's fraction ladder retries shorter.
 - **Re-baseline**: faithful: none. Fixed mode: the what-if refusal sweep net (`whatif/test/ai-refusal-sweep.test.ts`, seed 8 no longer refused); unit test `ai/test/move-cap-fixed-ai3.test.ts`.
 - **Owner**: AI3 (fixed at checkpoint 22). **Risk**: L. **Wave**: 3.
+#### AI3-SM-BOOT: a save without a stratagem_manager section keeps the BOOT armies' faction stratagems
+- **Rule**: faction stratagems belong to the army's faction / detachment (11e Core Rules, Stratagems; codex detachment rules). A Custodes Shield Host army has Shield Host stratagems, not Ork Kult of Speed ones.
+- **Class**: wrong rules state. GameState.load_from_snapshot restores StratagemManager only `if state.has("stratagem_manager")` (GameState.gd:1780-1784). GameState._ready's _load_default_armies (recon_stomps for P1, custodes_lions for P2) has registered Kult of Speed / Lions of the Emperor definitions and lists, and they stay. So the loaded armies' own faction stratagems are missing, and the boot ones are offered instead. This is the same class as Godot's F5 / LIVE-4 fix, which covers only saves WITH the section. Oracle: `40k/tools/parity/export_boot_manager_goldens.gd` (all 43 committed fixtures without the section; their armies all differ from the boot ones).
+- **Fix (web)**: `engine/src/stratagems/boot.ts applyBootStratagemManager`, called at load (game-test prepareLoadedState, the scenario harness). Faithful: the boot lists, plus `stratagem_manager.registry_factions` (TS-only, outside the extended hash) so the registry keeps the boot definitions; load_faction_stratagems_for_player clears it, as in Godot. Fixed: load_all_faction_stratagems for the loaded factions. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for recorded games (their saves have the section). Scenario rows on the 43 fixtures can change in faithful mode (the boot stratagems are offered): see AI3's report.
+- **Owner**: AI3 (load), Y2 (stratagem registry). **Risk**: M. **Wave**: 4.
+
+#### AI3-ADV-CAP: an Advance resolved at once stages destinations planned for M+2"
+- **Rule**: 10.05 ADVANCE: the unit's Move for the move is M + the D6 rolled. A plan made for M+2" can exceed a roll of 1.
+- **Class**: AI quality (AI-only path). AIPlayer._execute_next_action (AIPlayer.gd:2715-2727) re-plans for the rolled cap only when BEGIN_ADVANCE paused (re-roll offer / stratagem window, `_execute_pending_advance_move`). When the roll resolves at once (no CP, re-roll used this phase), `_execute_ai_movement` stages the M+2" plan: on a roll of 1 the engine refuses every model ("would exceed movement cap"), and the retries recompute at 75/50/25% of M; on a roll of 3+ the extra inches are unused. Found by AI2's AI-vs-AI refusal sweep (`.llm/evidence/ai2-sweep/ai3-stage-move-cap.json.gz`: Allarus M7, roll 1, cap 8", planned 8.55").
+- **Fix (web)**: `ai/src/driver/movement.ts afterMovementBegin`. With `!godotDefect(ctx,'AI3-ADV-CAP')`, BEGIN_ADVANCE goes through `executePendingAdvanceMove` with the phase's real cap. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful). Fixed-profile AI play changes.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-MOVE-DEAD: the movement retries continue for a unit its own move destroyed
+- **Rule**: a destroyed unit is not on the battlefield and cannot be selected to move (11e Core Rules).
+- **Class**: AI-only (refused actions, no state change). A battle-shocked unit's Fall Back takes Desperate Escape tests at BEGIN_FALL_BACK; if they destroy it, the staging fails and AIPlayer._execute_ai_movement (AIPlayer.gd:2771-2870) re-begins the move at each scale, tries Desperate Escape and REMAIN_STATIONARY: the engine refuses each ("unit not on the battlefield"). Evidence: `.llm/evidence/ai2-sweep/ai3-fall-back-not-on-board.json.gz`.
+- **Fix (web)**: `ai/src/driver/movement.ts executeAiMovement`. With `!godotDefect(ctx,'AI3-MOVE-DEAD')`, a unit with no models alive stops after a failed attempt (its movement intent is cleared). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-MOVE-TERRAIN: the Normal/Advance planner ignores the engine's terrain cost and 13.06 gate
+- **Rule**: 13.06 Terrain and Movement: climbing onto terrain costs the vertical distance; dense features block a model's path.
+- **Class**: AI quality (AI-only path). Godot already has the fix as the AI param FIX_MOVE_TERRAIN_11E (AIDecisionMaker.gd:1909-1928, _estimate_move_terrain_penalty / _move_path_blocked / _move_terrain_gate_failure), but it ships at 0: the planner prices a Normal/Advance move with the charge cost and gates it with the legacy polygon rule, so the engine refuses a destination that pays a climb ("would exceed movement cap": a Battlewagon Advance re-plan of 13.0" + 2" climb over a 14" cap) or crosses dense terrain. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-climb-*.json.gz`.
+- **Fix (web)**: `ai/src/move/compute.ts moveTerrainFixOn`. With `!godotDefect(ctx,'AI3-MOVE-TERRAIN')` the fix is on whatever the param (same seat rule). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful).
+- **Owner**: AI3. **Risk**: M (changes fixed-profile movement plans). **Wave**: 4.
+
+#### AI3-FALLBACK-GATES: the fall-back planner checks neither 13.06 dense terrain, the terrain cost nor coherency
+- **Rule**: 13.06 (dense terrain, climb cost); 05.03 unit coherency at the end of a move.
+- **Class**: AI quality. AIDecisionMaker._compute_fall_back_destinations / _try_fall_back_positions check the path with the legacy polygon rule and the cap with the straight-line distance, and never check coherency after the perpendicular collision offsets: the engine refuses the stage ("Dense terrain blocks this model's path (rule 13.06)") or the confirm ("Unit coherency broken"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-dense-terrain.json.gz`, `ai3-confirm-coherency.json.gz`; AI3's re-run `ai/test/fixtures/refusal-sweep/ai3-stage-fallback-order.json.gz` (Meganobz m1 staged onto m3).
+- **Fix (web)**: `ai/src/phases/engaged.ts computeFallBackDestinations` + `fallBackGateFailure`. With `!godotDefect(ctx,'AI3-FALLBACK-GATES')` a candidate is skipped (next fraction / direction) when a model's path fails can_move_through_11e on its own base, its distance plus the engine terrain cost exceeds M, a model would land on a mate the driver has not staged yet (the engine checks each stage against the mates at their start), or the unit would be out of coherency. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: M. **Wave**: 4.
+
+#### AI3-EDGE-MARGIN: model centres are clamped 30 px from the board edge, inside a 40 mm base
+- **Rule**: a model cannot be placed beyond the battlefield edge (engine: the base's bounds inside the board).
+- **Class**: AI quality. AIDecisionMaker.BASE_MARGIN_PX = 30 px is the centre margin at every clamp of the movement planner; a 40 mm base's radius is 31.5 px (bigger bases more), so the engine refuses the stage ("Model cannot be placed beyond the board edge"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-board-edge.json.gz`.
+- **Fix (web)**: `ai/src/move/collision.ts edgeMarginPx` (max(30 px, bounding radius + 0.5 px)), used by tryMoveWithCollisionCheck, tryFormationMove, resolveMovementCollision and the fall-back planner (`phases/engaged.ts`). Not changed: scout, reserves, reactive placements, pile-in/consolidate/charge (AI2) and the dogleg waypoint (a refused waypoint falls back to the straight line). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked against terrain only
+- **Rule**: a model cannot end a move (here: the staged waypoint) on top of another model.
+- **Class**: AI quality. AIDecisionMaker._plan_dogleg picks the waypoint around a solid feature with terrain checks only; AIPlayer stages the waypoint first and the engine refuses it when it lands on another model ("Cannot end move on top of another model"), then the straight line, which crosses the dense feature the dogleg was for. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-dogleg-waypoint.json.gz` (Telemon around catwalk-25); every movement refusal left after the other fixes (18 in 200 games) is this one.
+- **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).

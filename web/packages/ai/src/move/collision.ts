@@ -150,6 +150,7 @@ export function tryMoveWithCollisionCheck(
   const placedModels: MoveObstacle[] = [];
   const failedModels: { model: Dict; intended_dest: V }[] = [];
   const modelRadius = modelMovementRadiusPx(baseMm, baseType, baseDimensions);
+  const edgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   const unitKw = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
   let coherencyBaseMm = baseMm;
   for (const m of aliveModels) coherencyBaseMm = mini(coherencyBaseMm, gdInt(get(m, 'base_mm', baseMm)));
@@ -216,8 +217,8 @@ export function tryMoveWithCollisionCheck(
       }
     }
 
-    dest = vec(clamp(dest.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), dest.y);
-    dest = vec(dest.x, clamp(dest.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+    dest = vec(clamp(dest.x, edgeM, BOARD_WIDTH_PX - edgeM), dest.y);
+    dest = vec(dest.x, clamp(dest.y, edgeM, BOARD_HEIGHT_PX - edgeM));
 
     const allObstacles = [...deployedModels, ...placedModels, ...intraUnitObstacles];
     let needsResolve = false;
@@ -293,7 +294,7 @@ export function tryMoveWithCollisionCheck(
         const pointsInRing = maxi(8, ring * 8);
         const trig = ringTrig(pointsInRing);
         for (let pIdx = 0; pIdx < pointsInRing; pIdx++) {
-          const candidate = boardClampedPoint(anchor.x + trig.cos[pIdx] * ringRadius, anchor.y + trig.sin[pIdx] * ringRadius);
+          const candidate = boardClampedPoint(anchor.x + trig.cos[pIdx] * ringRadius, anchor.y + trig.sin[pIdx] * ringRadius, edgeM);
 
           if (origPos !== null && moveCapPx > 0.0) {
             if (dist(origPos, candidate) > moveCapPx) continue;
@@ -396,8 +397,19 @@ function ringTrig(points: number): RingTrig {
  * = vec(x, y), then vec(clamp(.x, margin, W - margin), .y), then vec(.x, clamp(.y, margin, H - margin)):
  * the same float32 values (fround is idempotent) with one Vector2 instead of three.
  */
-function boardClampedPoint(x: number, y: number): V {
-  return { x: f(clamp(f(x), BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX)), y: f(clamp(f(y), BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX)) };
+function boardClampedPoint(x: number, y: number, m: number): V {
+  return { x: f(clamp(f(x), m, BOARD_WIDTH_PX - m)), y: f(clamp(f(y), m, BOARD_HEIGHT_PX - m)) };
+}
+
+/**
+ * The board-edge margin of a model's centre (px).
+ * GODOT DEFECT AI3-EDGE-MARGIN (copied): AIDecisionMaker clamps every model centre to BASE_MARGIN_PX (30 px)
+ * from the edge, less than a 40 mm base's radius (31.5 px), so the engine refuses the stage
+ * ("Model cannot be placed beyond the board edge"). Fixed: at least the base's bounding radius (+0.5 px).
+ */
+export function edgeMarginPx(c: AiContext, baseMm: number, baseType: unknown, baseDimensions: unknown): number {
+  if (godotDefect(c.engine, 'AI3-EDGE-MARGIN')) return BASE_MARGIN_PX;
+  return Math.max(BASE_MARGIN_PX, modelBoundingRadiusPx(baseMm, baseType, baseDimensions) + 0.5);
 }
 
 // ---------------------------------------------------------------- formation move
@@ -435,6 +447,7 @@ export function tryFormationMove(
   destCentroid = vec(destCentroid.x, clamp(destCentroid.y, BASE_MARGIN_PX * 2, BOARD_HEIGHT_PX - BASE_MARGIN_PX * 2));
 
   const modelRadius = modelMovementRadiusPx(baseMm, baseType, baseDimensions);
+  const fmEdgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   const modelCount = aliveModels.length;
   let fmCoherencyBaseMm = baseMm;
   for (const m of aliveModels) fmCoherencyBaseMm = mini(fmCoherencyBaseMm, gdInt(get(m, 'base_mm', baseMm)));
@@ -482,8 +495,8 @@ export function tryFormationMove(
     }
 
     let modelDest = origPos !== null ? add(origPos, moveVector) : destCentroid;
-    modelDest = vec(clamp(modelDest.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), modelDest.y);
-    modelDest = vec(modelDest.x, clamp(modelDest.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+    modelDest = vec(clamp(modelDest.x, fmEdgeM, BOARD_WIDTH_PX - fmEdgeM), modelDest.y);
+    modelDest = vec(modelDest.x, clamp(modelDest.y, fmEdgeM, BOARD_HEIGHT_PX - fmEdgeM));
 
     const maxRings = 40;
     for (let ring = 0; ring < maxRings; ring++) {
@@ -492,8 +505,8 @@ export function tryFormationMove(
       const trig = ring === 0 ? null : ringTrig(points);
       for (let pIdx = 0; pIdx < points; pIdx++) {
         const candidate = trig === null
-          ? boardClampedPoint(modelDest.x, modelDest.y)
-          : boardClampedPoint(modelDest.x + trig.cos[pIdx] * ringRadius, modelDest.y + trig.sin[pIdx] * ringRadius);
+          ? boardClampedPoint(modelDest.x, modelDest.y, fmEdgeM)
+          : boardClampedPoint(modelDest.x + trig.cos[pIdx] * ringRadius, modelDest.y + trig.sin[pIdx] * ringRadius, fmEdgeM);
 
         if (origPos !== null && moveCapPx > 0.0) {
           if (dist(origPos, candidate) > moveCapPx) continue;
@@ -856,6 +869,7 @@ export function resolveMovementCollision(
 
   const grid = buildObstacleGrid(c, obstacles);
   const myBound = modelBoundingRadiusPx(baseMm, baseType, baseDimensions);
+  const rcEdgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   const near = (at: V): MoveObstacle[] => gridNearby(c, grid, at, myBound + 8.0);
 
   const rej: { [k: string]: number } = { board: 0, cap: 0, collide: 0, wall: 0, terrain: 0, enemy: 0, mv: 0, overlap: 0, coherency: 0, tried: 0 };
@@ -886,8 +900,8 @@ export function resolveMovementCollision(
   };
 
   const rejectReason = (candidate: V): string => {
-    if (candidate.x < BASE_MARGIN_PX || candidate.x > BOARD_WIDTH_PX - BASE_MARGIN_PX) return 'board';
-    if (candidate.y < BASE_MARGIN_PX || candidate.y > BOARD_HEIGHT_PX - BASE_MARGIN_PX) return 'board';
+    if (candidate.x < rcEdgeM || candidate.x > BOARD_WIDTH_PX - rcEdgeM) return 'board';
+    if (candidate.y < rcEdgeM || candidate.y > BOARD_HEIGHT_PX - rcEdgeM) return 'board';
     if (originalPos !== null && moveCapPx > 0.0) {
       if (dist(originalPos, candidate) > moveCapPx) return 'cap';
     }

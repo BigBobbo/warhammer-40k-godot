@@ -15,9 +15,7 @@ const PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const PLAN = fileURLToPath(new URL('../../../../.llm/defect-fix-plan.md', import.meta.url));
 
 /** id -> the owner branch that carries its site (and will carry its marker). */
-const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
-  'AI4-SUPREME': 'claude/w40k-ai3-movement 4bdb7b5bf (ai/src/phases/formations.ts chooseWarlord)',
-};
+const MARKER_ON_OWNER_BRANCH: Record<string, string> = {};
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
