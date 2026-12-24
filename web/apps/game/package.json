@@ -29,7 +29,8 @@
     "test:e2e:fight": "node e2e/fight.ts",
     "test:e2e:rolloff": "node e2e/rolloff.ts",
     "test:e2e:plans": "node e2e/plans.ts",
-    "test:e2e:plan-editor": "node e2e/plan-editor.ts"
+    "test:e2e:plan-editor": "node e2e/plan-editor.ts",
+    "test:e2e:plan-simulator": "node e2e/plan-simulator.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

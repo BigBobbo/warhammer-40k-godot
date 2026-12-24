@@ -120,6 +120,22 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     so every objective is clickable (Godot's panel can sit over one). Cancel is web-only.
   - The badges are sized in board px for the fitted board (Godot draws 15 px text at the editor camera's zoom).
 
+- **Deviation (simulator, details):**
+  - Games run headless in @w40k/sim Web Workers:
+    - one game per worker at a time, up to 4 workers;
+    - each game is a fresh engine state and AI memory, so Godot's reset-between-games list does not apply.
+  - Seeds are `seed_base + i`, as Godot. Results do not depend on the number of workers: in the e2e, seed 1000
+    gave 54–66 in all three runs, two with 2 workers and one with 1.
+  - "Plan hits" (PlanSimulator._plan_adherence) are counted from the play-out trace:
+    - per seat, the DEPLOY_UNIT / retrofit PLACE_IN_RESERVES actions whose description says "from plan '…'";
+    - these are exactly the decisions whose record has decision_type "deployment" and source "plan:…".
+  - "Seconds" is each game's wall time in its worker lane.
+  - "Show results file" becomes "Download results" (the same `{summary, games}` JSON).
+  - "Watch game k" passes the row's setup and seed to AI4's `startWatch`. That replays the same setup and
+    seed on the board, not a frame-exact replay: a live room draws dice through its own seed scheme.
+  - The button is disabled, with a title saying why, until AI4's `startWatch` is in this build. Each row
+    already carries its setup (`data-watch-setup`; the e2e checks it).
+
 ## 8. Progress
 
 - **Step 1 (done):**
@@ -201,6 +217,26 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
   `rulesProfileChange()` after `buildNewGame`, with the same two lines as `newGame()`. It is deferred because
   Y1's commit adds the same imports to `app.ts`. Y1's cp17 `armyItems()` will replace the editor's `armyList()`
   call site.
+
+- **Step 4 (done, except the Watch button's wiring): the Battle Simulator.**
+  - Main menu **Battle Simulator** (PlanSimulatorUI): two armies, a plan or None per seat, zone, layout,
+    1–20 games, seeds 1000+.
+  - Run fills a row per game (Game, Seed, Result, VP, Round, Plan hits P1/P2, Seconds) and shows the measured
+    time per game with the time left.
+  - Cancel run keeps the games already played. Then come the summary (build_summary) and Download results.
+  - Code:
+    - `apps/game/src/plans/sim-scenario.ts`: sim's AI game with `applyConfiguredPlans` on each play-out's
+      memory (PlanSimulator._install_plans; "none" = suppress);
+    - `sim-worker.ts`: registers the scenario in the worker;
+    - `simulator-model.ts`: `_normalise`, `_collect_result`, `build_summary`, the rows, the estimate;
+    - `simulator.ts`: the screen.
+  - Tests:
+    - `apps/game/test/plan-simulator.test.ts` (4), including an in-process plan-sim game where seat 2 deploys
+      from the Grip and seat 1 suppresses plans;
+    - e2e `apps/game/e2e/plan-simulator.ts` (`npm run test:e2e:plan-simulator`), 18/18 on desktop + iPhone 13
+      (2 full games at ~4 s each: plan hits 0/13; download; cancel after 1 of 3; phone 1 game).
+  - Left: wire "Watch game k" to AI4's `startWatch` (`apps/game/src/ui/watch.ts`, 3cf9fa653) once it is in a
+    checkpoint on this branch, and extend the e2e to click it.
 
 ## 9. Touch points and questions for the coordinator (answered in §7)
 

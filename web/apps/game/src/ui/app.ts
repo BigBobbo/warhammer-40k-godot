@@ -20,6 +20,7 @@ import type { PlanBrowserModel } from '../plans/model.ts';
 import type { AiData } from '@w40k/ai/data';
 import { browserPlanFiles } from '../plans/storage.ts';
 import { prepareEditorState } from '../plans/editor-model.ts';
+import { SimulatorView } from '../plans/simulator.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig } from './play.ts';
 
@@ -34,6 +35,8 @@ export class App {
   private cloud: CloudArmies | null = null;
   readonly lines: string[] = [];
   private installPrompt: { prompt(): Promise<void> } | null = null;
+  /** The Battle Simulator while it is open (tests read it). */
+  simulator: SimulatorView | null = null;
   /** The AI Plans screen's model while it is open (tests read it). */
   plans: PlanBrowserModel | null = null;
   /** The P2 AI Plan picker's last value (MainMenu keeps the previous selection across refreshes). */
@@ -118,6 +121,7 @@ export class App {
         <button id="btn-new" class="primary">New game</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-plans">AI Plans</button>
+        <button id="btn-simulator" title="Run the same battle again and again, AI vs AI, to compare plans">Battle Simulator</button>
         <button id="btn-plan-editor" title="Set an army up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done.">Plan Editor</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
@@ -134,6 +138,7 @@ export class App {
     on('btn-join', () => this.joinScreen());
     on('btn-plans', () => void this.plansScreen());
     on('btn-plan-editor', () => void this.planEditorScreen());
+    on('btn-simulator', () => void this.simulatorScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
       this.settings.lastSeenVersion = latest?.version ?? '';
@@ -352,6 +357,29 @@ export class App {
   }
 
   // ── settings ─────────────────────────────────────────────────────────
+
+  // ── Battle Simulator (PlanSimulatorUI, PM-9) ────────────────────────
+
+  async simulatorScreen(): Promise<void> {
+    this.screen('simulator', '<p class="loading">Loading the game data…</p>');
+    const [tables, data] = await Promise.all([this.getTables(), loadAiData()]);
+    const host = document.getElementById('simulator');
+    if (host === null) return;
+    this.simulator = new SimulatorView({
+      host,
+      tables,
+      data,
+      files: browserPlanFiles(localStorage),
+      armies: armyList().map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' ') })),
+      armyText: (n) => armyText(n),
+      log: (l) => this.log(l),
+      close: () => {
+        void this.simulator?.dispose();
+        this.simulator = null;
+        this.menu();
+      },
+    });
+  }
 
   // ── Plan Editor (MainMenu PM-4: its own army and zone pickers) ───────
 

@@ -1,0 +1,155 @@
+// The Battle Simulator in the game app (plan tools step 4: PlanSimulator.gd + PlanSimulatorUI.gd), end to end in
+// Chromium on desktop and on an iPhone 13, against the production build:
+//   1 main menu > Battle Simulator: two armies (Recon Stomps), a plan per seat (P1 None, P2 the shipped Grip), Hammer
+//     and Anvil, take_and_hold_mirror_1, 2 games; Run -> the games play headless in @w40k/sim Web Workers, a row per
+//     game (Game, Seed, Result, VP, Round, Plan hits P1/P2, Seconds), the summary headline (build_summary)
+//   2 the plan hits: P1 0 (no plan), P2 > 0 (deployed from the Grip, seat-2 mirrored) in every game
+//   3 Download results: the {summary, games} file
+//   4 each row's "Watch game k" carries that game's setup and seed for the board's AI-vs-AI watch mode
+//   5 Cancel run keeps the games already played (one worker, 3 games, cancelled after the first)
+//   6 phone (iPhone 13): the form and a 1-game run's row and summary
+// Screenshots: web/test-results/game-plans/sim-*.png.
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const here = fileURLToPath(new URL('.', import.meta.url));
+const app = resolve(here, '..');
+const web = resolve(app, '../..');
+const out = join(web, 'test-results', 'game-plans');
+mkdirSync(out, { recursive: true });
+const t0 = Date.now();
+const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
+const results: Array<{ ok: boolean; what: string }> = [];
+const check = (ok: boolean, what: string): void => {
+  results.push({ ok, what });
+  say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+};
+const GRIP = 'res://data/ai_plans/orks_free_grab_grip_hammer_anvil.json';
+const GAME_TIMEOUT = Number(process.env.SIM_GAME_TIMEOUT_MS ?? 600000);
+
+const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
+const outDir = join(web, '.build', 'game-e2e-plans');
+const configFile = join(app, 'vite.config.mjs');
+if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
+const srv = await preview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
+const base = srv.resolvedUrls.local[0].replace(/\/$/, '') + (srv.resolvedUrls.local[0].endsWith('/game/') ? '' : '/game');
+say(`app ${base}/`);
+
+const { chromium, devices } = await import('playwright');
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+const errors: string[] = [];
+const pages: Page[] = [];
+async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
+  const ctx = await browser.newContext({ acceptDownloads: true, ...ctxOpts });
+  const page = await ctx.newPage();
+  pages.push(page);
+  page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
+  page.on('console', (m: ConsoleMessage) => {
+    if (m.type() === 'error' && !/WebSocket|favicon|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) errors.push(`${name} console: ${m.text()}`);
+  });
+  return { ctx, page };
+}
+const ready = (page: Page): Promise<unknown> => page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+const appLines = (page: Page): Promise<string[]> => page.evaluate(() => ((window as any).__game?.lines ?? []) as string[]);
+const rowsOf = (page: Page): Promise<string[][]> => page.locator('#sim-results tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => (td.textContent ?? '').trim())));
+
+/** Menu > Battle Simulator with Recon Stomps both sides, P1 None, P2 the Grip, Hammer and Anvil, `games` games. */
+async function setup(page: Page, games: number): Promise<void> {
+  await page.click('#btn-simulator');
+  await page.waitForSelector('#btn-sim-run', { timeout: 60000 });
+  await page.selectOption('#sim-army1', 'recon_stomps');
+  await page.selectOption('#sim-army2', 'recon_stomps');
+  await page.selectOption('#sim-zone', 'hammer_anvil');
+  const layouts = await page.locator('#sim-layout option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  if (layouts.includes('take_and_hold_mirror_1')) await page.selectOption('#sim-layout', 'take_and_hold_mirror_1');
+  await page.selectOption('#sim-plan1', 'none');
+  await page.selectOption('#sim-plan2', GRIP);
+  await page.fill('#sim-games', String(games));
+  await page.locator('#sim-games').dispatchEvent('change');
+}
+async function waitDone(page: Page, timeout: number): Promise<boolean> {
+  return page.waitForFunction(() => /^(Finished|Cancelled after|The run failed)/.test(document.querySelector('#sim-progress')?.textContent ?? ''), undefined, { timeout, polling: 1000 }).then(() => true, () => false);
+}
+
+try {
+  // ── desktop ────────────────────────────────────────────────────────────
+  const desk = await newPage('desktop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const d = desk.page;
+  await d.goto(`${base}/`);
+  await ready(d);
+  await setup(d, 2);
+  const plan2Labels = await d.locator('#sim-plan2 option').allTextContents();
+  check(plan2Labels[0] === 'None (no plan)' && plan2Labels.includes('Orks — Da Free-Grab Grip'), `plan pickers: ${plan2Labels.join(' | ')}`);
+  check(/Seeds 1000–1001/.test(String(await d.locator('.sim-seeds').textContent())), 'seeds 1000–1001 (seed_base + i)');
+  await d.screenshot({ path: join(out, 'sim-desktop-1-form.png') });
+  const tRun = Date.now();
+  await d.click('#btn-sim-run');
+  check(/^Running 2 game\(s\)…/.test(String(await d.locator('#sim-progress').textContent())) && /Time left is unknown/.test(String(await d.locator('#sim-eta').textContent())), 'Run: "Running 2 game(s)…" and the time-left note');
+  const done = await waitDone(d, GAME_TIMEOUT * 2);
+  say(`  2 games in ${((Date.now() - tRun) / 1000).toFixed(0)}s`);
+  const progress = String(await d.locator('#sim-progress').textContent());
+  check(done && progress === 'Finished 2 game(s).', `the run finishes (${progress})`);
+  const rows = await rowsOf(d);
+  check(rows.length === 2 && rows[0][1] === '1000' && rows[1][1] === '1001', `a row per game: ${rows.map((r) => r.slice(0, 7).join(' · ')).join(' || ')}`);
+  check(rows.every((r) => /^(Player [12]|Draw)$/.test(r[2]) && /^\d+ - \d+$/.test(r[3]) && Number(r[4]) >= 1), 'each row: a completed result, VP and the round');
+  check(rows.every((r) => /^0 \/ [1-9]\d*$/.test(r[5])), `plan hits: P1 0 (no plan), P2 > 0 (${rows.map((r) => r[5]).join(', ')})`);
+  const headline = String(await d.locator('#sim-summary b').textContent());
+  check(/^P1 \d - \d P2 \(\d draw\(s\)\) over 2 completed game\(s\), mean margin [+-]\d+\.\d ± \d+\.\d$/.test(headline), `summary: ${headline}`);
+  check(/P1: \(no plan\) +· +P2: Orks — Da Free-Grab Grip/.test(String(await d.locator('#sim-summary').textContent())), 'summary names the plans');
+  check(/^Measured \d+s per game\.$/.test(String(await d.locator('#sim-eta').textContent())), `measured time: ${await d.locator('#sim-eta').textContent()}`);
+  await d.screenshot({ path: join(out, 'sim-desktop-2-results.png') });
+  const [dl] = await Promise.all([d.waitForEvent('download'), d.click('#btn-sim-export')]);
+  const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+  check(file.summary?.games_run === 2 && file.games?.length === 2 && file.summary?.plan2 === 'Orks — Da Free-Grab Grip' && file.games[0].seed === 1000, `results file ${dl.suggestedFilename()}: games_run ${file.summary?.games_run}, ${file.summary?.headline}`);
+  const setupJson = await d.locator('button[data-watch="1"]').getAttribute('data-watch-setup');
+  const ws = JSON.parse(setupJson ?? '{}');
+  check(ws.seed === 1000 && ws.armies?.[2] === 'recon_stomps' && ws.deployment === 'hammer_anvil' && ws.plans?.[2]?.name === 'Orks — Da Free-Grab Grip' && ws.plans?.[1] === undefined, `Watch game 1 carries its setup (seed ${ws.seed}, P2 plan ${ws.plans?.[2]?.name})`);
+  const watchEnabled = !(await d.locator('button[data-watch="1"]').isDisabled());
+  say(`  Watch game 1: ${watchEnabled ? 'enabled (startWatch present)' : `disabled: ${await d.locator('button[data-watch="1"]').getAttribute('title')}`}`);
+  const lines = await appLines(d);
+  check(lines.some((l) => /PlanSimulator: Run finished: P1 \d - \d P2/.test(l)), 'the run is logged (PlanSimulator: Run finished …)');
+
+  // Cancel run: one worker, 3 games, cancelled while the first plays
+  await d.evaluate(() => { ((window as any).__game.app.simulator.o as { workers?: number }).workers = 1; });
+  await d.fill('#sim-games', '3');
+  await d.locator('#sim-games').dispatchEvent('change');
+  await d.click('#btn-sim-run');
+  await d.waitForTimeout(500);
+  await d.click('#btn-sim-cancel');
+  check(String(await d.locator('#sim-progress').textContent()) === 'Cancelling after this game…', 'Cancel run: "Cancelling after this game…"');
+  await waitDone(d, GAME_TIMEOUT);
+  const cp = String(await d.locator('#sim-progress').textContent());
+  const crows = await rowsOf(d);
+  check(cp === 'Cancelled after 1 game(s).' && crows.length === 1, `the game in flight finishes and the run stops (${cp}, ${crows.length} row(s))`);
+  await d.screenshot({ path: join(out, 'sim-desktop-3-cancelled.png') });
+
+  // ── phone (iPhone 13) ──────────────────────────────────────────────────
+  const ph = await newPage('phone', { ...devices['iPhone 13'] });
+  const p = ph.page;
+  await p.goto(`${base}/`);
+  await ready(p);
+  await setup(p, 1);
+  await p.screenshot({ path: join(out, 'sim-phone-1-form.png') });
+  await p.click('#btn-sim-run');
+  await waitDone(p, GAME_TIMEOUT);
+  const prow = await rowsOf(p);
+  check(String(await p.locator('#sim-progress').textContent()) === 'Finished 1 game(s).' && prow.length === 1 && /^0 \/ [1-9]/.test(prow[0][5]), `phone: 1 game run (${prow[0]?.slice(0, 7).join(' · ')})`);
+  const fits = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  check(fits, 'phone: the page does not scroll sideways (the table scrolls in its box)');
+  await p.locator('#sim-summary').scrollIntoViewIfNeeded();
+  await p.screenshot({ path: join(out, 'sim-phone-2-results.png') });
+} catch (e) {
+  check(false, `e2e threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+} finally {
+  for (const pg of pages) say(`app log:\n${(await appLines(pg).catch(() => [] as string[])).filter((l) => /PlanSimulator|plan/i.test(l)).slice(-20).join('\n')}`);
+  check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 5).join(' | ')}` : ''}`);
+  await browser.close();
+  await srv.close();
+  const failed = results.filter((r) => !r.ok);
+  say(`${results.length - failed.length}/${results.length} passed; screenshots in ${out}`);
+  process.exit(failed.length === 0 ? 0 : 1);
+}
