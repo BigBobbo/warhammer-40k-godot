@@ -22,6 +22,10 @@ import { loadConfigOverrides } from '../src/params.ts';
 import { recomputeDestinationsForCap } from '../src/driver/movement.ts';
 import { computeFallBackDestinations } from '../src/phases/engaged.ts';
 import { getObjectives } from '../src/util.ts';
+import { Phase } from '@w40k/engine/state';
+import { setAiSeed } from '../src/rng.ts';
+import { decide } from '../src/decide.ts';
+import { movementAvailableActions } from './support/movement-oracle.ts';
 import { ABILITY_EFFECTS, loadAiData } from './support/setup-oracle.ts';
 
 type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- dumped state JSON
@@ -150,5 +154,42 @@ describe('AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked for other models 
   test('fixed (with AI3-MOVE-TERRAIN, as in the fixed profile): no occupied waypoint, the move is accepted', () => {
     const o = replan('ai3-stage-dogleg-waypoint', ['AI3-DOGLEG-WAYPOINT', 'AI3-MOVE-TERRAIN']);
     assertAccepted(o);
+  });
+});
+
+// Y1's human-game gap (cf_g01, P2 Stompa, 180 mm base = 141.7 px radius, 1.5 px from the bottom edge's
+// reach): decide() plans a TWO-LEG move whose destination is clamped 30 px from the edge only. Unlike the
+// dumps above, this one is the state BEFORE the BEGIN, so the decision itself is replayed (seeded with aiSeed).
+function decideStompa(fixedIds: GodotDefectId[] | null): { dest: number[]; staged: boolean; error: string } {
+  const d = JSON.parse(gunzipSync(readFileSync(join(DIR, 'y1-stompa-dogleg-offboard.json.gz'))).toString('utf8')) as Obj;
+  const state = cloneValue(d.before.state) as Obj;
+  const uid = 'U_STOMPA_A';
+  const engine = engineContextFor({ initialState: state, rng: { testModeSeed: 1, counter: 0 } } as unknown as ReplaySource, {
+    settings: { godotDefects: fixedIds === null ? GODOT_FAITHFUL : godotDefectsWithout(...fixedIds) },
+  } as never);
+  const mem = createAiMemory();
+  loadConfigOverrides(mem, configLayers(DATA));
+  setAiSeed(mem, Number(d.aiSeed));
+  const c = createAiContext({ mem, data: DATA, abilityEffects: ABILITY_EFFECTS, engine, state: state as State, log: () => {} });
+  const avail = movementAvailableActions(engine, state as State).filter((a) => (a as Obj).actor_unit_id === uid || (a as Obj).actor_unit_id === undefined);
+  const dec = decide(c, Phase.MOVEMENT, cloneValue(state) as Obj, avail, 2) as Obj;
+  assert.equal(dec.type, 'BEGIN_NORMAL_MOVE');
+  assert.ok(dispatch(engine, state as State, { ...dec, player: 2 } as Action).success);
+  const dest = dec._ai_model_destinations.m1 as number[];
+  const r = dispatch(engine, state as State, { type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player: 2, payload: { model_id: 'm1', dest, rotation: 0 } } as Action);
+  return { dest, staged: r.success, error: String(r.error ?? '') };
+}
+
+describe('AI3-EDGE-MARGIN: a big base (Stompa, 180 mm) going around terrain near the board edge', () => {
+  test('faithful: the destination leaves the base over the edge and the stage is refused', () => {
+    const o = decideStompa(null);
+    assert.ok(o.dest[1] + 141.7 > 2400, JSON.stringify(o.dest));
+    assert.equal(o.staged, false);
+    assert.equal(o.error, 'Model cannot be placed beyond the board edge');
+  });
+  test('fixed: the destination keeps the base on the board and the stage is accepted', () => {
+    const o = decideStompa(['AI3-EDGE-MARGIN']);
+    assert.ok(o.dest[1] + 141.7 <= 2400, JSON.stringify(o.dest));
+    assert.ok(o.staged, o.error);
   });
 });
