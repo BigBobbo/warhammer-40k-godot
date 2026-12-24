@@ -2700,7 +2700,7 @@ export class BoardUI {
   #probeAt(p: { x: number; y: number }): void {
     this.#probeTarget = { x: p.x, y: p.y };
     try {
-      this.#probeSights = losProbe(this.state, this.#probeTarget);
+      this.#probeSights = losProbe(this.session.ctx, this.state, this.#probeTarget);
     } catch (err) {
       this.#probeSights = [];
       console.warn('[board] LoS probe failed', err);
@@ -2895,7 +2895,7 @@ export class BoardUI {
     // board parity #12: the G grid (z 1), A aura rings (z 1), cover shields (z 2) and the held threat view (z 4) under the tokens
     {
       const parts: string[] = [];
-      if (this.gridOn) parts.push(gridSvg());
+      if (this.gridOn) parts.push(gridSvg(this.session.ctx, this.state));
       if (this.auraOn && this.#auraRings.length) parts.push(auraRingsSvg(this.#auraRings));
       if (this.coverLabels) parts.push(coverIconsSvg(coverIcons(this.state), this.#scale));
       if (this.threatHeld) {

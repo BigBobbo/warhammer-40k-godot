@@ -160,6 +160,17 @@ async function runSave(name: string): Promise<void> {
     const [dx, dy] = d.split(',').map(Number);
     for (const m of entry.units?.[uid]?.models ?? []) if (m.position) { m.position.x += dx; m.position.y += dy; }
   }
+  // &enh=UNIT:Name|Name — TEST SETUP (an army-list edit): UNIT carries these enhancements (meta.enhancements)
+  const enh = params.get('enh');
+  if (enh) {
+    const [uid, names] = enh.split(':');
+    const u = entry.units?.[uid];
+    if (u) u.meta = { ...(u.meta ?? {}), enhancements: names.split('|') };
+  }
+  // &fixed=ID,ID — the game's rules profile (meta.rules_profile.fixed): these copied Godot defects play fixed
+  // (the context takes ctx.settings.godotDefects from it); absent = Godot-faithful
+  const fixed = params.get('fixed');
+  if (fixed) entry.meta.rules_profile = { fixed: fixed.split(',').filter((x) => x !== '').sort() };
   const det = params.get('detachments');
   if (det) {
     const [p, names] = det.split(':');
@@ -167,7 +178,7 @@ async function runSave(name: string): Promise<void> {
     flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
   }
   const session = liveSessionFromRecipe(tables, recipe(entry));
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${enh ? ` · test setup: ${enh.split(':')[0]} + ${enh.split(':')[1]}` : ''}${fixed ? ` · fixed: ${fixed}` : ''}`;
   $('label').textContent = label;
   if (params.has('seat')) {
     // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so

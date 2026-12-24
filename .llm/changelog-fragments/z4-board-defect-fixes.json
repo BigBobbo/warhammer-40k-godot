@@ -1,0 +1,8 @@
+{
+  "summary": "Board fixes for games played with rules fixes: the pile-in path colour, the grid size and the line-of-sight probe",
+  "changes": [
+    "A pile-in or consolidation path is only coloured as too long past the unit's own fight-move distance (e.g. 4\" with Unstoppable Destroyer), not past 3\"",
+    "The G grid covers the whole 44\" x 60\" battlefield instead of a 60\" x 44\" area",
+    "Holding X to check line of sight no longer counts destroyed models as able to see the point"
+  ]
+}

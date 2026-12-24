@@ -27,6 +27,7 @@ import { engagementRangeInches } from '@w40k/engine/geometry';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { fightBaseMoveCap } from '@w40k/engine/rules/movement';
 import { checkConsolidationModelMove, consolidationContext } from '@w40k/engine/phases/fight';
+import { godotDefect } from '@w40k/engine/engine';
 import type { Dict } from './flows.ts';
 import { attachedCharacters } from './flows.ts';
 import { esc, n } from './svg.ts';
@@ -195,6 +196,8 @@ export interface FightMoveAids {
   kind: 'pile_in' | 'consolidate';
   /** _fight_move_base_cap (3", or the Custodes-adjusted cap). */
   capInches: number;
+  /** The path turns "over" past this many inches: 3" in Godot (GODOT DEFECT Z4-5), the cap (+ tolerance) when fixed. */
+  overInches: number;
   models: FightMoveModel[];
   /** _update_coherency_visuals: model pairs within 2" (centre to centre, + tolerance). */
   coherency: Array<[V, V]>;
@@ -262,7 +265,9 @@ export function fightMoveAids(ctx: EngineContext, state: Dict, unitId: string, k
       if (Math.hypot(a.x - b.x, a.y - b.y) / PX_PER_INCH <= 2.0 + TOLERANCE_IN) coherency.push([a, b]);
     }
   }
-  return { unitId, kind, capInches: cap, models, coherency };
+  // GODOT DEFECT Z4-5: Godot colours the path "over" past a hard-coded 3"; fixed, past the unit's own cap (as the arrow's verdict)
+  const overInches = godotDefect(ctx, 'Z4-5') ? 3.0 : cap + TOLERANCE_IN;
+  return { unitId, kind, capInches: cap, overInches, models, coherency };
 }
 
 // ------------------------------------------------------------------ SVG
@@ -308,12 +313,12 @@ function arrowSvg(from: V, to: V, valid: boolean): string {
 }
 
 /** PileInMovementVisual._draw_movement_path (+ _draw_dashed_line's marching ants, _draw_distance_label). */
-function pathSvg(m: FightMoveModel): string {
+function pathSvg(m: FightMoveModel, overInches: number): string {
   const { original: from, current: to } = m;
   const len = Math.hypot(to.x - from.x, to.y - from.y);
-  // GODOT DEFECT Z4-5 (copied as-is): distance_ok is a hard-coded 3", not the unit's fight-move cap (a 6" Custodes move
+  // GODOT DEFECT Z4-5 (copied; fixed behind the switch, see fightMoveAids): distance_ok is a hard-coded 3", not the unit's fight-move cap (a 6" Custodes move
   // past 3" is coloured "over" while the arrow / validity, which use the cap, say it is fine).
-  const ok = m.inches <= 3.0;
+  const ok = m.inches <= overInches;
   const c = m.valid && ok ? ENGAGEMENT_COLORS.pathValid : !ok ? ENGAGEMENT_COLORS.pathOver : ENGAGEMENT_COLORS.path;
   const out = [`<g class="pile-in-path" data-key="${esc(m.key)}" data-inches="${m.inches.toFixed(2)}" data-ok="${ok}">`];
   // dashes march from the start toward the model (pos starts at -offset, offset += 40 px/s)
@@ -349,7 +354,7 @@ export function fightMoveSvg(a: FightMoveAids | null): string {
   for (const [p, q] of a.coherency) out.push(`<line class="fm-coherency" x1="${n(p.x)}" y1="${n(p.y)}" x2="${n(q.x)}" y2="${n(q.y)}" stroke="${ENGAGEMENT_COLORS.coherency}" stroke-opacity="0.3" stroke-width="1"/>`);
   for (const m of a.models) {
     if (m.locked) continue;
-    if (Math.hypot(m.current.x - m.original.x, m.current.y - m.original.y) > 2.0) out.push(pathSvg(m));
+    if (Math.hypot(m.current.x - m.original.x, m.current.y - m.original.y) > 2.0) out.push(pathSvg(m, a.overInches));
     if (m.aim) out.push(arrowSvg(m.current, m.aim, m.valid));
   }
   out.push('</g>');

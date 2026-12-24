@@ -12,6 +12,7 @@ import { placement } from '@w40k/engine/phases/setup';
 import { terrainFeaturesMemo } from '@w40k/engine/rules/wall-overlap';
 import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import { liveSessionFromRecipe } from '../src/setup.ts';
+import { godotDefectsWithout } from '@w40k/engine/engine';
 import { B, engineTables } from './support/cf-g01.ts';
 import { auraRings, auraRingsSvg, boardRectPx, coverIcons, coverIconsSvg, gridSvg, longestRangedWeaponInches, losProbe, losProbeSvg, matchFaction, playerColor, threatRings, threatSvg, threatViewer, uncoveredArcs, unionOutline } from '../src/toggles.ts';
 import type { Dict } from '../src/flows.ts';
@@ -44,7 +45,7 @@ test('aura rings: ABILITY_EFFECTS aura_range (else "(Aura)" -> 6"), both players
 });
 
 test('grid: 1" lines with 6" majors and edge rulers — hard-coded 60" x 44" (GODOT DEFECT on the 44" x 60" board)', () => {
-  const svg = gridSvg();
+  const svg = gridSvg(shooting().ctx, shooting().state);
   assert.equal((svg.match(/<line /g) ?? []).length, 61 + 45);
   assert.equal((svg.match(/stroke-width="4"/g) ?? []).length, 11 + 8);
   assert.match(svg, /<line x1="2400" y1="0" x2="2400" y2="1760"/);
@@ -81,7 +82,7 @@ test('threat view: one shoot + one charge ring per enemy unit of the viewer, bas
 test('LoS probe: the models within 72" with EnhancedLineOfSight to a 1 mm point at the cursor; target cross, lines, rings, names', () => {
   const s = shooting();
   const target = { x: 880, y: 1200 };
-  const sights = losProbe(s.state, target);
+  const sights = losProbe(s.ctx, s.state, target);
   assert.ok(sights.length > 0);
   const features = terrainFeaturesMemo(s.state as never);
   const pt = placement.geomModel({ position: target, base_type: 'circular', base_mm: 1 });
@@ -108,4 +109,37 @@ test('cover shields: one per terrain piece at its area centroid, "+1" / "+2" / "
   const svg = coverIconsSvg(icons, 0.5);
   assert.equal((svg.match(/class="cover-shield"/g) ?? []).length, icons.length);
   assert.match(svg, /scale\(2\.0000\)/, 'counter-scaled to the screen');
+});
+
+// ---- the Godot defects fixed behind the switch (godotDefect(ctx, 'Z4-n'); faithful above)
+const fixedCtx = (ctx: unknown, ...ids: Parameters<typeof godotDefectsWithout>): never => {
+  const c = ctx as { settings: object };
+  return { ...c, settings: { ...c.settings, godotDefects: godotDefectsWithout(...ids) } } as never;
+};
+
+test('Z4-6 fixed: the grid is the battlefield\'s own size (44" x 60"), faithful stays 60" x 44"', () => {
+  const s = shooting();
+  const svg = gridSvg(fixedCtx(s.ctx, 'Z4-6'), s.state);
+  assert.match(svg, /data-w="44" data-h="60"/);
+  assert.equal((svg.match(/<line /g) ?? []).length, 45 + 61);
+  assert.match(svg, /<line x1="1760" y1="0" x2="1760" y2="2400"/, 'the last vertical line on the right edge, full height');
+  assert.match(gridSvg(s.ctx, s.state), /data-w="60" data-h="44"/, 'faithful unchanged');
+});
+
+test('Z4-7 fixed: the LoS probe skips destroyed models; faithful probes them', () => {
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/ork11e_ab_command.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  const s = liveSessionFromRecipe(engineTables() as never, { entry: r.state, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human', prologue: 'reenter' } as never) as unknown as Live;
+  // the cursor just beside a destroyed model that kept its position
+  let dead: Dict | null = null;
+  for (const u of Object.values(s.state.units as Dict)) for (const m of (u as Dict).models ?? []) if (!dead && m.alive === false && m.position) dead = m;
+  assert.ok(dead, 'a destroyed model with a position');
+  const target = { x: Number(dead!.position.x) + 30, y: Number(dead!.position.y) };
+  const faithful = losProbe(s.ctx, s.state, target);
+  const fixed = losProbe(fixedCtx(s.ctx, 'Z4-7'), s.state, target);
+  assert.ok(faithful.some((q) => q.dead), 'faithful: destroyed models see the cursor');
+  assert.ok(fixed.length > 0 && fixed.every((q) => !q.dead), 'fixed: only alive models');
+  assert.equal(fixed.length, faithful.filter((q) => !q.dead).length, 'the alive sights are the same');
+  assert.match(losProbeSvg(target, faithful), /data-dead="true"/);
+  assert.doesNotMatch(losProbeSvg(target, fixed), /data-dead="true"/);
 });

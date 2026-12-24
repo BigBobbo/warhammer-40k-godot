@@ -3294,6 +3294,90 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await shooterOf()) === s1 && (await tv.count()) === 0, 'parity #12: a Tab hold (> 0.2 s) shows the threat view and does not cycle');
   }
 
+  // Z4-5 / Z4-6 / Z4-7: the board's copied Godot defects, fixed behind the switch (godotDefect(ctx, 'Z4-n'); &fixed= sets
+  // the game's meta.rules_profile). Each case runs faithful (Godot's look, unchanged) then fixed, with a screenshot of each.
+  {
+    const toBoard = (bx: number, by: number): Promise<{ x: number; y: number }> => page.evaluate(([x, y]: number[]) => {
+      const ctm = (document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!;
+      const q = new DOMPoint(x, y).matrixTransform(ctm);
+      return { x: q.x, y: q.y };
+    }, [bx, by]);
+    // Z4-5: Trajann with Unstoppable Destroyer (a 4" fight move; TEST SETUP &enh) piles in 3.5" — Godot colours the path
+    // "over" (red) past a hard-coded 3"; fixed, it is green up to the unit's own cap (as the arrow / the engine say)
+    for (const fixed of [false, true]) {
+      await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0&enh=U_TRAJANN_A:Unstoppable Destroyer${fixed ? '&fixed=Z4-5' : ''}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start window
+      const prof = await page.evaluate(() => JSON.stringify((window as any).__board.session.state.meta.rules_profile ?? null));
+      await clickUnit('U_TRAJANN_A');
+      const fm = page.locator('#board svg g.fight-move[data-unit="U_TRAJANN_A"][data-kind="pile_in"]');
+      check((await fm.getAttribute('data-cap')) === '4', `Z4-5 ${fixed ? 'fixed' : 'faithful'}: Trajann (Unstoppable Destroyer) piles in up to 4" (profile ${prof})`);
+      // a legal 3.5" (140 px) pile-in — the engine's own verdict
+      const d = await page.evaluate(() => {
+        const { session, F } = (window as any).__board;
+        for (let a = 0; a < 32; a++) {
+          const dx = Math.round(140 * Math.cos((a * Math.PI) / 16));
+          const dy = Math.round(140 * Math.sin((a * Math.PI) / 16));
+          if (Math.abs(Math.hypot(dx, dy) - 140) < 0.5 && session.trial([F.fightMoveAction(session.state, 'PILE_IN', 'U_TRAJANN_A', dx, dy, null)]).valid) return [dx, dy];
+        }
+        return null;
+      });
+      check(d !== null, `Z4-5: a legal 3.5" pile-in for Trajann (${JSON.stringify(d)})`);
+      if (d) {
+        await drag('U_TRAJANN_A', d[0], d[1], async () => {
+          await page.waitForSelector('#board svg g.fight-move g.pile-in-path', { timeout: 10000 });
+          const path = fm.locator('g.pile-in-path').first();
+          const ok = await path.getAttribute('data-ok');
+          const inches = Number(await path.getAttribute('data-inches'));
+          const stroke = await path.locator('line').first().getAttribute('stroke');
+          check(inches > 3 && inches < 4 && ok === String(fixed) && stroke === (fixed ? 'rgb(77,255,128)' : 'rgb(255,102,51)'),
+            `Z4-5 ${fixed ? 'fixed: the 3.5" path is green (within the 4" cap)' : 'faithful: the 3.5" path is red (past Godot\'s hard-coded 3")'} (${inches}", data-ok ${ok}, ${stroke})`);
+          await page.screenshot({ path: join(out, `z4-fix-5-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+        });
+      }
+    }
+    // Z4-6: the G grid on a 44" x 60" battlefield — Godot draws 60" x 44"; fixed, the battlefield's own size
+    for (const fixed of [false, true]) {
+      await page.goto(`${url}?save=custodes_lions_pretrigger&seed=1&auto=0${fixed ? '&fixed=Z4-6' : ''}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      const c = await page.evaluate(() => { const r = document.querySelector('#board svg')!.getBoundingClientRect(); document.querySelector('#board')!.scrollIntoView({ block: 'start' }); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await page.mouse.move(c.x, c.y);
+      await page.keyboard.press('g');
+      const grid = page.locator('#board svg g.tactical-grid');
+      const size = await page.evaluate(() => { const b = (window as any).__board.session.state.board?.size ?? {}; return `${b.width}x${b.height}`; });
+      const wh = `${await grid.getAttribute('data-w')}x${await grid.getAttribute('data-h')}`;
+      const lastV = await grid.locator(`line[x1="${fixed ? 1760 : 2400}"][y1="0"]`).getAttribute('y2');
+      check(size === '44x60' && (await grid.locator('line').count()) === 106 && wh === (fixed ? '44x60' : '60x44') && lastV === (fixed ? '2400' : '1760'),
+        `Z4-6 ${fixed ? 'fixed: the grid is the 44" x 60" battlefield (last vertical line at 44", full height)' : 'faithful: Godot\'s 60" x 44" grid on the 44" x 60" battlefield'} (${wh}, board ${size})`);
+      await page.screenshot({ path: join(out, `z4-fix-6-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+      await page.keyboard.press('g');
+    }
+    // Z4-7: X held beside a destroyed model that kept its position — Godot's probe counts it as a viewer; fixed, only alive models
+    for (const fixed of [false, true]) {
+      await page.goto(`${url}?save=ork11e_ab_command&seed=1&auto=0${fixed ? '&fixed=Z4-7' : ''}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      const dead = await page.evaluate(() => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        for (const u of Object.values((window as any).__board.session.state.units) as any[]) for (const m of u.models ?? []) if (m.alive === false && m.position) return { x: Number(m.position.x), y: Number(m.position.y) };
+        return null;
+      });
+      check(dead !== null, 'Z4-7: the save has a destroyed model that kept its position');
+      if (!dead) continue;
+      const at = await toBoard(dead.x + 30, dead.y);
+      await page.mouse.move(at.x, at.y, { steps: 2 });
+      await page.keyboard.down('x');
+      await page.waitForSelector('#board svg g.los-probe', { timeout: 5000 });
+      const probe = page.locator('#board svg g.los-probe');
+      const nDead = await probe.locator('g.probe-model[data-dead="true"]').count();
+      const nAlive = await probe.locator('g.probe-model[data-dead="false"]').count();
+      const vis = Number(await probe.getAttribute('data-visible'));
+      check(fixed ? nDead === 0 && nAlive > 0 && vis === nAlive : nDead > 0 && vis === nDead + nAlive,
+        `Z4-7 ${fixed ? 'fixed: only alive models see the cursor' : 'faithful: destroyed models are counted as viewers'} (${vis} visible: ${nAlive} alive, ${nDead} destroyed)`);
+      await page.screenshot({ path: join(out, `z4-fix-7-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+      await page.keyboard.up('x');
+    }
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');

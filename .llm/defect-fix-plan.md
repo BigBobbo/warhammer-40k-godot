@@ -1838,16 +1838,19 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Rule**: 12.04 / 12.08: the unit's move distance. Custodes Unstoppable Destroyer / Dacatarai allow 6".
 - **Class**: UI-only. `PileInMovementVisual._draw_movement_path` (:91-110), while the arrow's verdict uses the cap. Copied at `board/src/engagement.ts pathSvg` (`claude/w40k-z4-custodes-stratagems`).
 - **Fix (web)**: colour the path against the unit's cap when fixed. **Owner**: Z4. **Risk**: L. **Wave**: 4
+- **Done (Z4, claude/w40k-z4-custodes-stratagems)**: behind the switch, in `FIXED_DEFECT_IDS`. `fightMoveAids` sets `overInches` = cap + 0.05" tolerance (the arrow's own verdict) when `!godotDefect(ctx,'Z4-5')`, else 3". Tests: board `engagement.test.ts` (Trajann + Unstoppable Destroyer, 3.5" pile-in), board e2e `z4-fix-5-*`.
 
 #### Z4-6 — the 1" grid is drawn 60" × 44" on a 44" × 60" board
 - **Rule**: n/a (display). The board is `state.board.size` 44 × 60.
 - **Class**: UI-only. `Main._toggle_grid_overlay` (Main.gd:15531-15583). Copied at `board/src/toggles.ts gridSvg` (Z4 d3238ce3f).
 - **Fix (web)**: read `state.board.size` when fixed. **Owner**: Z4. **Risk**: L. **Wave**: 4
+- **Done (Z4, claude/w40k-z4-custodes-stratagems)**: behind the switch, in `FIXED_DEFECT_IDS`. `gridSvg(ctx, state)` uses `boardRectPx(state)` when `!godotDefect(ctx,'Z4-6')`. Tests: board `toggles.test.ts`, board e2e `z4-fix-6-*`.
 
 #### Z4-7 — the LoS probe draws sight lines from destroyed models
 - **Rule**: 01 / 13: destroyed models are removed and cannot see.
 - **Class**: UI-only. `LineOfSightManager._get_all_deployed_models` (:300-322) skips only undeployed units and unpositioned models. Copied at `board/src/toggles.ts losProbe` (Z4 d3238ce3f).
 - **Fix (web)**: skip dead models when fixed. **Owner**: Z4. **Risk**: L. **Wave**: 4
+- **Done (Z4, claude/w40k-z4-custodes-stratagems)**: behind the switch, in `FIXED_DEFECT_IDS`. `losProbe(ctx, state, target)` skips `alive === false` when `!godotDefect(ctx,'Z4-7')`; probe models carry `data-dead`. Tests: board `toggles.test.ts` (ork11e_ab_command), board e2e `z4-fix-7-*`.
 
 #### Z3-5 — the Infiltrators exclusion line is labelled "9\" exclusion" while it is drawn at 8" (11e)
 - **Rule**: 24.20 INFILTRATORS: "it can be set up anywhere on the battlefield that is more than 8\" horizontally from your opponent's deployment zone and all enemy units" (txt:3759-3764). Godot draws the line from `GameConstants.infiltrators_min_enemy_distance_inches()`, which is 8 at 11e.
