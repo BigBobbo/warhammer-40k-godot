@@ -367,6 +367,76 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
     await page.keyboard.press('Equal');
     check(Number(await page.evaluate(() => (window as any).__board.ui.viewZoom)) > 1.2, 'planner: \'=\' zooms the board camera over the planner');
   }
+  // C1's planner hooks (the calc on BoardUI): a tap goes to the host (tapUnit, both taps of a double-tap) and the board
+  // shows the host's selection / target; the host's attributes are on the tokens; models mode drags one base without
+  // Shift; a host tool takes the gesture (pointer, inches); a desktop left-drag on empty board pans
+  {
+    const tapTok = async (u: string): Promise<void> => {
+      const q = await page.evaluate((id: string) => { const g = document.querySelector(`#board svg g.unit[data-unit="${id}"] g.model`)!; g.scrollIntoView({ block: 'center', inline: 'center' }); const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, u);
+      if (PHONE) await page.touchscreen.tap(q.x, q.y);
+      else {
+        await page.mouse.move(q.x, q.y);
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+    };
+    await page.evaluate(() => (window as any).__board.ui.fitBoard());
+    const n0 = (await calls()).length;
+    await tapTok(info.one);
+    await tapTok(info.one);
+    const t1 = await page.evaluate(([one, n]: [string, number]) => ({ taps: (window as any).__board.hooks.calls.slice(n).filter((c: string) => c.startsWith('tapUnit')), sel: (window as any).__board.ui.selected, cls: document.querySelector(`#board svg g.unit[data-unit="${one}"]`)?.classList.contains('selected') ?? false }), [info.one, n0] as [string, number]);
+    check(t1.taps.length === 2 && t1.taps.every((c: string) => c === `tapUnit ${info.tkOne}`) && t1.sel === info.one && t1.cls, `planner hooks: both taps of a double-tap reach the host (${t1.taps.join(' | ')}); the board shows its selection (${t1.sel})`);
+    await page.evaluate((tk: string) => { const b = (window as any).__board; b.hooks.setTarget(tk); b.ui.render(); }, info.tkTwo);
+    const t2 = await page.evaluate(([two, one, tkOne]: string[]) => ({ chosen: document.querySelector(`#board svg g.unit[data-unit="${two}"]`)?.classList.contains('chosen') ?? false, tok: !!document.querySelector(`#board svg g.unit[data-unit="${one}"][data-tok="${tkOne}"]`), model: !!document.querySelector(`#board svg g.unit[data-unit="${one}"] g.model[data-tok-model="${tkOne}:0"]`) }), [info.two, info.one, info.tkOne]);
+    check(t2.chosen && t2.tok && t2.model, `planner hooks: the host's target is drawn as chosen; its attributes are on g.unit / g.model (${JSON.stringify(t2)})`);
+    // models mode: a plain drag on model 1 of the squad moves that base alone
+    await page.evaluate((tk: string) => (window as any).__board.hooks.setModels(tk), info.tkOne);
+    const m0 = await pos(info.one);
+    const nm = (await calls()).length;
+    await drag(m0[1], { x: m0[1].x, y: m0[1].y + 60 });
+    const m1 = await pos(info.one);
+    const cm = (await calls()).slice(nm);
+    const rest = m1.every((p, i) => i === 1 || Math.hypot(p.x - m0[i].x, p.y - m0[i].y) < 0.5);
+    check(cm.some((c) => c.startsWith(`moveModel ${info.tkOne} 1 `)) && Math.abs(m1[1].y - m0[1].y - 60) < 3 && rest, `planner hooks: models mode drags one base without Shift (${cm.slice(-2).join(' | ')})`);
+    await page.evaluate(() => (window as any).__board.hooks.setModels(null));
+    // a host tool takes the gesture: down on the squad's base, move, up; the board selects / moves / pans nothing
+    await page.evaluate(() => (window as any).__board.hooks.setTool(true));
+    const before = await page.evaluate(() => ({ vb: document.querySelector('#board svg')!.getAttribute('viewBox'), n: (window as any).__board.hooks.calls.length }));
+    const a = m1[2];
+    await drag(a, { x: a.x + 160, y: a.y + 40 });
+    const tool = await page.evaluate(([b0]: [any]) => { const b = (window as any).__board; return { ev: b.hooks.toolEvents, vb: document.querySelector('#board svg')!.getAttribute('viewBox'), calls: b.hooks.calls.slice(b0.n) }; }, [before] as [any]);
+    // (the host also hears hover moves before the press: the gesture starts at its 'down')
+    const fromDown = tool.ev.slice(Math.max(0, tool.ev.findIndex((x: any) => x.phase === 'down')));
+    const phases = fromDown.map((x: any) => x.phase);
+    const down = fromDown.find((x: any) => x.phase === 'down');
+    const m2 = await pos(info.one);
+    check(phases[0] === 'down' && phases.includes('move') && phases[phases.length - 1] === 'up' && down?.unitTk === info.tkOne && down?.modelIndex === 2 && Math.abs(down.x - a.x / 40) < 0.3 && tool.calls.length === 0 && tool.vb === before.vb && Math.hypot(m2[2].x - a.x, m2[2].y - a.y) < 0.5,
+      `planner hooks: a host tool takes the gesture (${phases[0]} … ${phases[phases.length - 1]}, ${phases.length} events; down on ${down?.unitTk} model ${down?.modelIndex} at ${down?.x.toFixed(1)}",${down?.y.toFixed(1)}"); the board moved, selected and panned nothing`);
+    await page.evaluate(() => (window as any).__board.hooks.setTool(false));
+    // desktop: a left-drag on empty board pans the zoomed camera
+    if (!PHONE) {
+      await page.keyboard.press('Equal');
+      await page.keyboard.press('Equal');
+      const empty = await page.evaluate(() => {
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const r = svg.getBoundingClientRect();
+        for (let y = r.y + 40; y < Math.min(r.bottom, 860) - 40; y += 30) for (let x = r.x + 40; x < r.right - 40; x += 30) {
+          const el = document.elementFromPoint(x, y);
+          if (el && svg.contains(el) && !el.closest('g.unit') && !el.closest('[data-objective]')) return { x, y };
+        }
+        return null;
+      });
+      const vb0 = await page.evaluate(() => document.querySelector('#board svg')!.getAttribute('viewBox'));
+      if (empty) {
+        await page.mouse.move(empty.x, empty.y);
+        await page.mouse.down();
+        await page.mouse.move(empty.x + 80, empty.y + 60, { steps: 5 });
+        await page.mouse.up();
+      }
+      const vb1 = await page.evaluate(() => document.querySelector('#board svg')!.getAttribute('viewBox'));
+      check(!!empty && vb1 !== vb0, `planner hooks: a desktop left-drag on empty board pans the camera (viewBox ${vb0} -> ${vb1})`);
+    }
+  }
   await page.screenshot({ path: join(out, `board-p5-planner${SFX}.png`), fullPage: true });
   await ctx.close();
 }

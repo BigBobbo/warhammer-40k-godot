@@ -28,6 +28,7 @@ import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
+import type { PlannerHooks, PlannerPointerEvent } from './planner-session.ts';
 import { BoardKeys } from './key-bindings.ts';
 import type { BoardLayer, BoardTheme } from './svg.ts';
 import { baseView, boardView, borderColor } from './view.ts';
@@ -391,6 +392,8 @@ export class BoardUI {
   /** Main._show_unit_context_menu (row 68): the unit the open right-click menu is for ('' when closed). */
   contextMenuUnit = '';
   #cmEl: HTMLElement | null = null;
+  /** C1's planner hooks: the pointer id of a gesture the host's tool took on 'down' (its moves and up go to the host). */
+  #hostGesture: number | null = null;
   /** Row 75: the key bindings every board key goes through (Godot's defaults + BoardUIOptions.bindings). */
   #keys = new BoardKeys();
   /** Row 68: the open Change Color popup / Change Label dialog (UnitColorPickerPopup / Main._show_unit_label_dialog). */
@@ -2211,6 +2214,12 @@ export class BoardUI {
       return;
     }
     if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
+    // the calc planner owns the selection: a select is a tap on the host (PlannerHooks.tapUnit), unless already its pick
+    const pl = this.#planner();
+    if (pl?.hooks.tapUnit && pl.hooks.selected && unitId && pl.hooks.selected() !== pl.tokenOf(unitId)) {
+      pl.hooks.tapUnit(pl.tokenOf(unitId));
+      pl.refresh();
+    }
     const changed = unitId !== this.selected;
     if (changed) {
       this.chosen.clear();
@@ -3404,6 +3413,7 @@ export class BoardUI {
 
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
+    if (this.#plannerPointer('down', e)) return;
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
@@ -3524,7 +3534,8 @@ export class BoardUI {
       }
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
       // (and, zoomed in, the camera in both directions)
-      if ((this.#maxPan > 0 || this.#zoom > 1) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      // (the calc planner: a desktop left-drag on empty board pans too, as the calc's own board does)
+      if ((this.#maxPan > 0 || this.#zoom > 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -3555,7 +3566,10 @@ export class BoardUI {
     const picked = !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
     const group = kind === 'move' && picked;
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
-    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    // the calc's models mode (PlannerHooks.modelsOf): a drag on one of the named unit's bases moves that base alone
+    const pl = this.#planner();
+    const modelsMode = !!mg && !!pl?.hooks.modelsOf && pl.hooks.modelsOf() === pl.tokenOf(acting);
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : (e.shiftKey || modelsMode) && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     // touch: no Shift. A finger held on a model before it moves picks that model alone (AI2 tutorial gap 14: a phone
     // pile-in / move of one model); moving sooner drags the whole unit as before
@@ -3835,6 +3849,58 @@ export class BoardUI {
     console.info(`[board] context menu for ${unitId} (${ids.length} embarked)`);
   }
 
+  /** The calc planner behind a PlannerSession (its hooks + token ids), or null for an engine session. */
+  #planner(): { hooks: PlannerHooks; tokenOf(id: string): string; unitIdOf(tk: string): string; refresh(): void } | null {
+    const s = this.session as unknown as { hooks?: PlannerHooks; tokenOf?: (id: string) => string; unitIdOf?: (tk: string) => string; refresh?: () => void };
+    return this.session.free && s.hooks && typeof s.tokenOf === 'function' && typeof s.unitIdOf === 'function' && typeof s.refresh === 'function' ? (s as never) : null;
+  }
+
+  /** PlannerHooks.pointer's event: board inches and the unit / model under the pointer. */
+  #plannerEvent(phase: PlannerPointerEvent['phase'], e: PointerEvent, p: { x: number; y: number }): PlannerPointerEvent {
+    const pl = this.#planner()!;
+    const t = e.target as Element;
+    const uid = (t.closest?.('g.unit') as Element | null)?.getAttribute('data-unit') ?? '';
+    const mg = t.closest?.('g.model') as Element | null;
+    const ev: PlannerPointerEvent = { phase, x: p.x / 40, y: p.y / 40, target: t };
+    if (uid) {
+      ev.unitTk = pl.tokenOf(uid);
+      const mid = mg?.getAttribute('data-model') ?? '';
+      const i = ((this.state.units?.[uid]?.models ?? []) as Dict[]).findIndex((m) => String(m.id) === mid);
+      if (i >= 0) ev.modelIndex = i;
+    }
+    return ev;
+  }
+
+  /** The host tool's gesture (PlannerHooks.pointer): true when the host took the event. */
+  #plannerPointer(phase: PlannerPointerEvent['phase'], e: PointerEvent): boolean {
+    const pl = this.#planner();
+    if (!pl?.hooks.pointer) return false;
+    const p = this.#point(e);
+    if (!p) return false;
+    if (this.#hostGesture !== null && this.#hostGesture === e.pointerId) {
+      pl.hooks.pointer(this.#plannerEvent(phase, e, p));
+      if (phase === 'up') this.#hostGesture = null;
+      e.preventDefault();
+      return true;
+    }
+    if (!pl.hooks.pointer(this.#plannerEvent(phase, e, p))) return false;
+    if (phase === 'down') {
+      this.#hostGesture = e.pointerId;
+      this.opts.board.setPointerCapture?.(e.pointerId);
+      this.#down = null;
+    }
+    e.preventDefault();
+    return true;
+  }
+
+  /** The host's selection / target (PlannerHooks.selected / target) as the board's. */
+  #syncPlannerSelection(): void {
+    const pl = this.#planner();
+    if (!pl?.hooks.tapUnit || !pl.hooks.selected) return;
+    const sel = pl.hooks.selected();
+    this.selected = sel ? pl.unitIdOf(sel) : '';
+  }
+
   /** Row 75: rebind the board's keys (KeybindingManager.set_binding; Godot's defaults for actions not given). */
   setBindings(bindings: readonly HotkeyBinding[]): void {
     this.#keys = new BoardKeys(bindings);
@@ -4068,6 +4134,7 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    if (this.#plannerPointer('move', e)) return;
     this.#tokenHoverMove(e);
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
@@ -4227,6 +4294,7 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    if (this.#plannerPointer('up', e)) return;
     this.#endHold();
     delete this.opts.board.dataset.held;
     const gg = this.#ghostGrab;
@@ -4325,6 +4393,15 @@ export class BoardUI {
       this.selected = '';
       this.last = null;
       this.chosen.clear();
+      this.render();
+      return;
+    }
+    // the calc planner: a tap goes to the host (PlannerHooks.tapUnit; both taps of a double-tap), whose selection the board shows
+    const pl = this.#planner();
+    if (pl?.hooks.tapUnit) {
+      pl.hooks.tapUnit(pl.tokenOf(down.unitId));
+      pl.refresh();
+      this.#syncPlannerSelection();
       this.render();
       return;
     }
@@ -4502,6 +4579,7 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    this.#syncPlannerSelection();
     this.#endStalePlacement();
     this.#syncHostArrival();
     // _hover_forecast_still_valid: a new state (a shot assigned, the saves, the next shooter) re-checks the card
@@ -4531,7 +4609,8 @@ export class BoardUI {
     if (this.rosterStripOn) this.#rosterStrip();
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
-    board.innerHTML = renderBoardSvg(this.state, { unitVisuals: true, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
+    const plr = this.#planner();
+    board.innerHTML = renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -5508,6 +5587,10 @@ export class BoardUI {
     if (this.opts.windowTaps !== false) for (const h of this.windowTapTargets()) this.#unitGroup(svg, h)?.classList.add('window-target');
     for (const id of this.windowObjectiveTargets()) svg.querySelector(`circle.objective[data-objective="${CSS.escape(id)}"]`)?.classList.add('window-target');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
+    // the calc planner's target (PlannerHooks.target, sel2)
+    const plt = this.#planner();
+    const tg = plt?.hooks.target?.() ?? null;
+    if (plt && tg) this.#unitGroup(svg, plt.unitIdOf(tg))?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
   }
