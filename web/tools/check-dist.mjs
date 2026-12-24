@@ -257,7 +257,7 @@ export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(),
       if (!names.length) fail(`${id}: ${relative(WEB, meta40kdc)} lists no RAW_DATA chunks`);
       const bad = [];
       for (const n of names) {
-        const hits = appFiles.filter(f => f.startsWith(`./assets/${n}-`) && /^[\w-]{8,}\.json$/.test(f.slice(`./assets/${n}-`.length)));
+        const hits = appFiles.filter(f => f.startsWith(`./assets/${n}-`) && /^[\w-]{8}\.json$/.test(f.slice(`./assets/${n}-`.length)));
         if (hits.length !== 1) bad.push(`${n}: ${hits.length} assets/${n}-<hash>.json files`);
         else if (!reached.has(hits[0])) bad.push(`${hits[0]} is not reached from index.html`);
       }

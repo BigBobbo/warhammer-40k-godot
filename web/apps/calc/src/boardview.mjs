@@ -29,6 +29,7 @@ import { playOut, turnMoves } from './playout.mjs';
 import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES } from './gamelog.mjs';
 import { CALC_VERSION } from './version.mjs';
 import { calcMapSvg } from './calcmap.mjs';
+import { liveTable } from './livetable.mjs';
 // one board, S4 (.llm/one-board-plan.md): the overlays drawn by @w40k/board's layer producers (the calc's own markup)
 import { rangeRingsLayer, detectRingLayer, startOutlineLayer, screenLayer, trailsLayer, shapeSvg, seeLayer, measureLayer, arriveLayer, heatLayer, dangerLayer, sightLinesLayer, sightShadeLayer, shadeBody as layerShadeBody } from '@w40k/board/layers';
 import { objectiveSides } from '@w40k/geometry/board';
@@ -4354,6 +4355,69 @@ function copyPlanFrom(key) {
   return true;
 }
 
+// ---- 🔮 Simulate (one board, S6): the what-if on the table on screen, then "Play this branch" as an engine live game.
+// Both lazy (whatiftab.mjs / livegame.mjs): the engine, the AI and the sim only load when the player opens it.
+/** Both armies have units on the board in this step (the engine needs two sides). */
+function whatIfReady() {
+  const sides = new Set(placed().map(t => t.side));
+  return !!currentLayout() && sides.has('A') && sides.has('B') && !!ctx.state.armies?.A && !!ctx.state.armies?.B;
+}
+/** The step on screen as a CalcLiveTable (livetable.mjs): positions, embarked, and on the live table who is out / shocked. */
+function whatIfTable() {
+  const l = currentLayout(), g = gameNow(), lv = livePlan();
+  const round = Math.max(1, lv ? g.round : curIndex());
+  return liveTable({
+    layout: l.id, deployment: l.deployment, round, active: g.turn ?? 'A', firstTurn: g.first ?? undefined,
+    armies: ctx.state.armies, placed: placed(), embarked: Object.fromEntries(embarkedIn(stepTokens())),
+    out: lv ? Object.keys(lv.out ?? {}) : [], shock: lv ? Object.keys(lv.shock ?? {}).filter(tk => lv.shock[tk]) : [],
+    // a game under way: the tracker's CP and VP (a plan starts both at 0)
+    ...(lv && g.started && g.cp ? { cp: { A: g.cp.A ?? 0, B: g.cp.B ?? 0 } } : {}),
+    ...(lv && g.started && g.vp ? { vp: { A: g.vp.A ?? 0, B: g.vp.B ?? 0 } } : {}),
+  });
+}
+let whatIfOpen = null;
+async function openWhatIfOverlay() {
+  if (whatIfOpen) return;
+  const esc = ctx.esc, l = currentLayout();
+  const table = whatIfTable();
+  const label = `${curSteps()[curIndex()]?.name ?? 'This step'} · ${l.id} · battle round ${table.round}, ${table.active}'s turn`;
+  const ov = document.createElement('div');
+  ov.id = 'whatif-ov';
+  ov.className = 'whatif-ov';
+  ov.innerHTML = `<div class="whatif-ov-bar"><b id="whatif-ov-title">🔮 Simulate</b><span class="tiny muted grow">${esc(label)}</span><button class="btn ghost" id="whatif-close" aria-label="Close the simulation">✕ Close</button></div><div id="whatif-body" class="whatif-body"><p class="muted" id="whatif-loading">Loading the engine and the AI…</p></div>`;
+  document.body.appendChild(ov);
+  const state = { handle: null, live: null };
+  whatIfOpen = state;
+  const close = () => { try { state.handle?.destroy(); } catch (e) { console.warn('[whatif] close:', e); } ov.remove(); whatIfOpen = null; console.log('[whatif] closed'); };
+  ov.querySelector('#whatif-close').addEventListener('click', close);
+  const body = ov.querySelector('#whatif-body');
+  console.log(`[whatif] opening on ${label}: ${Object.keys(table.tokens).length} tokens`);
+  try {
+    const W = await import('./whatiftab.mjs');
+    if (whatIfOpen !== state) return;
+    body.innerHTML = '';
+    const r = await W.openWhatIf(body, {
+      table, label,
+      onPlayBranch: (after, option) => openLiveFromBranch(ov, body, state, after, option),
+    });
+    state.handle = r.handle;
+  } catch (e) {
+    console.error('[whatif] could not open:', e);
+    body.innerHTML = `<p class="warn" id="whatif-error">The simulation could not start: ${esc(String(e?.message ?? e))}</p>`;
+  }
+}
+/** "Play this branch": the what-if closes, the live game opens on the state after the option. */
+async function openLiveFromBranch(ov, body, state, after, option) {
+  try { state.handle?.destroy(); } catch (e) { console.warn('[whatif] destroy:', e); }
+  state.handle = null;
+  ov.querySelector('#whatif-ov-title').textContent = '▶ Live game';
+  body.innerHTML = '<p class="muted" id="whatif-loading">Loading the engine…</p>';
+  const L = await import('./livegame.mjs');
+  body.innerHTML = '<div class="calc-live"><div id="calc-live-board" class="calc-live-board"></div><div id="calc-live-panel" class="calc-live-panel"></div></div>';
+  state.live = await L.openLiveGame({ board: body.querySelector('#calc-live-board'), panel: body.querySelector('#calc-live-panel'), state: after, caption: `live game · from the what-if (${option?.label ?? option?.id ?? 'option'})` });
+  console.log(`[whatif] play this branch: ${option?.label ?? option?.id ?? '?'} -> live game`);
+}
+
 function stepsRowHtml() {
   const b = boardState(), p = plan(), esc = ctx.esc;
   // a game under review (1.226.0): "As played" is the game's record - no turn is added to it or dropped; an
@@ -4369,6 +4433,7 @@ function stepsRowHtml() {
           : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
+        ${whatIfReady() ? '<button class="chip" data-action="board-whatif" id="board-whatif" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮 Simulate</button>' : ''}
         ${layoutChipHtml()}
         <span class="grow"></span>
         <span class="row board-tools"><span class="row undo-host" id="board-undo-host">${undoButtons()}</span>${ctx.seg('board-mode', b.mode, [['move', '✋ Move'], ['ruler', '📏 Ruler'], ['meas', '📐 Bases']], 'compact')}</span>
@@ -6584,6 +6649,10 @@ export function boardAction(action, el) {
       // plan the next battle round: a new turn after the last planned one
       if (plan()) plan().cur = curSteps().length - 1;
       // falls through
+    case 'board-whatif': {
+      openWhatIfOverlay();
+      return null;
+    }
     case 'board-step-add': {
       const p = plan();
       if (!p) return null;
