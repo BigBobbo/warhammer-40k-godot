@@ -319,3 +319,8 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-secondary-modes .uk-sm-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; flex-wrap: wrap; }
 .uk-secondary-modes .uk-sm-label { min-width: 80px; }
 .uk-secondary-modes .uk-sm-dialog > .uk-prompt { margin-top: 8px; }
+
+/* A form taller than the HUD's prompt box (FormationsDeclarationDialog on a 900px desktop or a phone): the form
+   scrolls in the box and its Confirm stays in view at the box's bottom, as Godot's dialog keeps its buttons below
+   its ScrollContainer (Z5 twin: the Formations prompt ran 355-977px on a 900px viewport). */
+.uk-hud-prompt > .uk-panel [data-uk-submit="assign"], .uk-hud-prompt > .uk-panel [data-uk-submit="pick"] { position: sticky; bottom: 0; z-index: 2; display: block; width: 100%; margin-top: 6px; box-shadow: 0 6px 0 0 var(--uk-panel, #1b1e27), 0 -10px 12px -2px var(--uk-panel, #1b1e27); }
