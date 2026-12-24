@@ -157,12 +157,19 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('awaiting_reactive_stratagem'),
     timeout: decline('DECLINE_REACTIVE_STRATAGEM'),
   },
-  // 03.03: one decision per OWNER of an out-of-coherency unit (Godot ScoringController._on_coherency_removal_required
-  // shows each seat only its own entries; the engine raises one event for the active player with every entry, split by
-  // decisionEvents below), open while that owner still has a unit pending
+  // 03.03: networked, one decision per OWNER of an out-of-coherency unit (Godot ScoringController._on_coherency_removal_required
+  // shows each seat only its own entries when networked; the engine raises one event for the active player with every
+  // entry, split by decisionEvents below). Hot-seat / vs AI (not networked): ONE decision for the active player listing
+  // every entry (Godot: one CoherencyRemovalDialog with both players' rows). Open while an owner it lists still has a
+  // unit pending.
   coherency_removal: {
     responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
-    open: (state, d) => flagged('_awaiting_coherency_removal')(state) && coherencyPending(state).some((e) => Math.trunc(Number(e?.player ?? 0)) === d.player),
+    open: (state, d) => {
+      if (!flagged('_awaiting_coherency_removal')(state)) return false;
+      const listed = new Set((Array.isArray(d.data.pending) ? (d.data.pending as Dict[]) : []).map((e) => Math.trunc(Number(e?.player ?? 0))).filter((p) => p > 0));
+      if (listed.size === 0) listed.add(d.player);
+      return coherencyPending(state).some((e) => listed.has(Math.trunc(Number(e?.player ?? 0))));
+    },
     timeout: () => null, // 03.03 removals have no generic answer
   },
   acrobatic_escape: {
@@ -270,16 +277,20 @@ function coherencyPending(state: Dict): Dict[] {
 }
 
 /**
- * The decision events an engine event stands for (asDecisionEvent, then a coherency_removal split per owner: each
- * seat answers for its own units — Godot ScoringController filters the pending list by entry.player).
+ * The decision events an engine event stands for (asDecisionEvent, then — networked — a coherency_removal split per
+ * owner: each seat answers for its own units; Godot ScoringController filters the pending list by entry.player only
+ * when networked. Hot-seat / vs AI keep the one event: the active player's single dialog with every row).
  */
-export function decisionEvents(raw: Dict | null | undefined): Dict[] {
+export function decisionEvents(raw: Dict | null | undefined, networked = true): Dict[] {
   const ev = asDecisionEvent(raw);
   if (ev === null) return [];
   if (ev.kind !== 'coherency_removal') return [ev];
   const pending = (((ev.data ?? {}) as Dict).pending ?? []) as Dict[];
   const owners = [...new Set(pending.map((e) => Math.trunc(Number(e?.player ?? 0))).filter((p) => p > 0))];
   if (owners.length === 0) return [ev];
+  // not networked: one decision — the only owner's (vs AI: the human's units at the end of the AI's turn), else the
+  // active player's with both players' rows (hot-seat: one dialog on the shared screen)
+  if (!networked) return [owners.length === 1 ? { ...ev, player: owners[0] } : ev];
   return owners.map((p) => ({ ...ev, player: p, data: { ...((ev.data ?? {}) as Dict), pending: pending.filter((e) => Math.trunc(Number(e?.player ?? 0)) === p) } }));
 }
 

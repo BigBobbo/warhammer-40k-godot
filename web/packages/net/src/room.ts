@@ -608,7 +608,7 @@ export class Room {
     const opened: Decision[] = [];
     let n = 0;
     // the result's own decision events, then a when-drawn card still pending at the drawer's Command phase (carried over)
-    for (const ev of [...(r.events as Dict[]).flatMap((raw) => decisionEvents(raw)), ...carriedInteractionEvents(this.state)]) {
+    for (const ev of [...(r.events as Dict[]).flatMap((raw) => decisionEvents(raw, this.ctx.seats.networked !== false)), ...carriedInteractionEvents(this.state)]) {
       const base = decisionFromEvent(ev, r.phase, r.seq);
       const key = decisionKey(base);
       if (this.decisions.some((d) => decisionKey(d) === key)) continue;

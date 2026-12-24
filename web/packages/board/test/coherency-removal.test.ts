@@ -64,6 +64,12 @@ test('03.03 end-of-turn coherency removal: the prompt lists the pending offender
   // (Godot networked: ScoringController filters by entry.player) each owner for its own units
   const owners = [...new Set(pending.map((e) => Number(e.player)))].sort();
   assert.deepEqual(coherencyRemovalRequests(s.state as never).map((r) => r.player), owners, 'one request per owner (state only)');
+  // hot-seat / vs AI (not networked): Godot's ONE dialog for the active player listing every pending unit with its owner
+  const single = coherencyRemovalRequests(s.state as never, { networked: false });
+  assert.equal(single.length, 1, 'one CoherencyRemovalDialog');
+  assert.equal(single[0].player, owners.length === 1 ? owners[0] : Number(s.state.meta.active_player), "the only owner's, else the active player's");
+  assert.deepEqual(single[0].options.map((o) => `${(o.action as Dict).unit_id}/${(o.action as Dict).model_id}`), offenders, "every owner's rows");
+  assert.deepEqual([...new Set(single[0].options.map((o) => o.group))], pending.map((e) => `${String(s.state.units[e.unit_id].meta.display_name ?? e.unit_name)} (Player ${e.player})`), 'rows labelled "<unit> (Player N)"');
   const active = Number(s.state.meta.active_player);
   const asActive = requestFromEvent(s.ctx as never, s.state as never, { type: 'decision_required', kind: 'coherency_removal', player: active, data: { pending } })!;
   assert.equal(asActive.player, active, "the active player's decision: the active player's prompt, every entry");
