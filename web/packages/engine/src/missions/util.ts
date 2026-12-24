@@ -111,9 +111,20 @@ export function geomModel(model: Dict): GeomModel {
   return out;
 }
 
-/** A polygon as Godot holds it (PackedVector2Array, or [{x, y}] after JSON) in px -> float32 px points. */
+/**
+ * A polygon as Godot holds it in px -> float32 px points: a PackedVector2Array (GodotPackedVector2Array
+ * after loadSave / a layout load), its plain {data} once structured-cloned (the browser store, a
+ * snapshot), or [{x, y}] after JSON. The {data} form was read as no polygon at all, so every objective
+ * in an area terrain piece had an empty host area and nobody could control it (Z1 play-test).
+ */
 export function polygonPx(poly: unknown): V[] {
-  const pts = poly instanceof GodotPackedVector2Array ? poly.data : Array.isArray(poly) ? poly : [];
+  const pts = poly instanceof GodotPackedVector2Array
+    ? poly.data
+    : Array.isArray(poly)
+      ? poly
+      : poly !== null && typeof poly === 'object' && Array.isArray((poly as Dict).data)
+        ? ((poly as Dict).data as unknown[])
+        : [];
   const out: V[] = [];
   for (const pt of pts) {
     const v = posPx(pt);

@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: in hot-seat, the deployment roll-off winner gets the screen to choose",
+  "changes": [
+    "Fixed: when Player 2 won the deployment roll-off in a hot-seat game, Player 1's screen said \"your move\" with nothing to press. The board now hands over to the winner, who picks Deploy first (Defender) or Deploy second (Attacker)"
+  ]
+}

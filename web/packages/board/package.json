@@ -20,6 +20,7 @@
     "./move-preview": "./src/move-preview.ts",
     "./calc": "./src/calc.ts",
     "./layers": "./src/layers.ts",
+    "./attack-dialog": "./src/attack-dialog.ts",
     "./suggest": "./src/suggest.ts",
     "./hotkeys": "./src/hotkeys.ts"
   },

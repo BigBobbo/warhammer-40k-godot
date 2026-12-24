@@ -292,11 +292,19 @@ export class PlayScreen {
     if (disconnectView(this.disc, Date.now()).open) this.render();
   }
 
+  /** The game's end (the room's game_over message, or the state's game_ended), null while it runs. */
+  private ended(): { winner: number; reason: string } | null {
+    const c = this.client();
+    const st = c?.state;
+    return c?.gameOver ?? (st?.meta?.game_ended === true ? { winner: Number(st.meta.winner ?? 0), reason: String(st.meta.end_reason ?? 'vp') } : null);
+  }
+
   private renderTimer(): void {
     const c = this.client();
     const el = this.d.root.querySelector('#timer') as HTMLElement | null;
     if (!el || !c) return;
-    const t = (c as unknown as { timer: TimerMsg | null }).timer ?? null;
+    // game over: the turn timer stops (NetworkManager.stop_turn_timer; the room's timer stops without a notice)
+    const t = this.ended() !== null ? null : (c as unknown as { timer: TimerMsg | null }).timer ?? null;
     const v = timerView(t, this.seat, Date.now());
     el.hidden = !v.visible;
     el.className = `timer ${v.level}${v.mine ? ' mine' : ''}`;
@@ -310,8 +318,14 @@ export class PlayScreen {
     if (!c || !root.querySelector('#game')) return;
     const st = c.state;
     const waiting = this.local ? this.local.waitingOn() : c.waitingOn;
-    const ended = c.gameOver ?? (st?.meta?.game_ended === true ? { winner: Number(st.meta.winner ?? 0), reason: String(st.meta.end_reason ?? 'vp') } : null);
-    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">You: P${this.seat}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${esc(phaseName(Number(st.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}` : 'connecting…';
+    const ended = this.ended();
+    // game over: no phase or seat to wait on any more (Godot stops at its game-over screen)
+    const status = ended !== null
+      ? `<b class="game-over">Game over — ${esc(ended.winner === 0 ? 'draw' : `Player ${ended.winner} wins`)}</b>`
+      : `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}`;
+    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">You: P${this.seat}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${status}` : 'connecting…';
+    (root.querySelector('#btn-surrender') as HTMLButtonElement).hidden = ended !== null;
+    if (ended !== null) this.confirmSurrender = false;
     const other = this.seat === 1 ? 2 : 1;
     const online = this.hosted !== null || this.guest !== null;
     (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : 'hot-seat';
@@ -418,13 +432,23 @@ export class PlayScreen {
     }
   }
 
-  private leave(): void {
+  /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
+  awaitingNewCode(): boolean {
+    return this.guest?.link.hostGone === true;
+  }
+
+  /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
+  close(): void {
     window.clearInterval(this.ticker);
     this.ai?.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
     void this.hosted?.close();
     void this.guest?.close();
+  }
+
+  private leave(): void {
+    this.close();
     this.d.exit();
   }
 }

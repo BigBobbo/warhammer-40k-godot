@@ -22,7 +22,9 @@ import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { nodeLoadoutContext } from '@w40k/engine/replay';
-import type { ScenarioAi, ScenarioAiFactory } from '@w40k/engine/testing/scenarios';
+import type { ScenarioAi, ScenarioAiFactory, ScenarioAiHooks } from '@w40k/engine/testing/scenarios';
+import { dispatch } from '@w40k/engine/core';
+import type { Action } from '@w40k/engine/core';
 
 let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: AbilityEffectsTable } | null = null;
 
@@ -42,14 +44,20 @@ export type SubmitTrace = (action: { [k: string]: unknown }, result: { success: 
 
 /** An AIPlayer for the seats meta.game_config makes AI (ctx.seats), seeded with `seed`. */
 export function aiSeats(seed: number, trace?: SubmitTrace): ScenarioAiFactory {
-  return (ctx: EngineContext, state: State): ScenarioAi => {
+  return (ctx: EngineContext, state: State, hooks?: ScenarioAiHooks): ScenarioAi => {
     const { data, abilityEffects } = tables();
     const loadout = nodeLoadoutContext();
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(data));
     setAiSeed(mem, seed);
     ctx.windowDecider = new AiWindowDecider({ mem, data, abilityEffects, loadout, engine: ctx });
-    const driver = new AiDriver({ engine: ctx, state, mem, data, abilityEffects, loadout, ...(trace ? { onSubmit: (a, r) => trace(a, r as never) } : {}) });
+    // The harness's Game Log hears every AI dispatch (hooks.dispatched; Z1's AIPlayer add_ai_entry lines), as in
+    // game-test/scripts/ai-seats.ts: the driver's default dispatch, observed.
+    const driver = new AiDriver({
+      engine: ctx, state, mem, data, abilityEffects, loadout,
+      ...(trace ? { onSubmit: (a, r) => trace(a, r as never) } : {}),
+      ...(hooks ? { dispatch: (a: Action) => { const r = dispatch(ctx, state, a); hooks.dispatched(r); return r; } } : {}),
+    });
     return {
       tick(evaluations: number): void {
         for (let i = 0; i < evaluations; i++) {
