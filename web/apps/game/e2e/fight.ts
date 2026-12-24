@@ -1133,6 +1133,13 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       const before = s.lastSeq;
       await use.first().click();
       await page.waitForTimeout(500);
+      // Main._on_stratagem_panel_use: a stratagem with several eligible units opens StratagemTargetDialog ("Select your unit")
+      const pickBtn = page.locator('.uk-prompt button', { hasText: unitName(st, tu) }).first();
+      if (await pickBtn.count()) {
+        await shot('target-prompt');
+        await pickBtn.click();
+        await page.waitForTimeout(500);
+      }
       const log = await roomLog(page, before);
       const u2 = log.find((e) => e.action.type === 'USE_STRATAGEM' && e.action.stratagem_id === spec.use!.sid);
       const st2 = await roomState(page);
