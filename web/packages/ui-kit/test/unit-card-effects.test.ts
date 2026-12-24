@@ -40,3 +40,26 @@ test('unit card on a cf_g01 state: the flags the engine\'s EffectPrimitives set 
   assert.equal(chip.label, `▸ ${effectTags(flags).join(', ')}`);
   assert.equal(view(other).chips.find((c) => c.key === 'effects'), undefined);
 });
+
+test('GODOT DEFECT Y5-UI-1, both profiles: Godot-faithful shows Godot\'s readout (no "+1 to Hit", no "failed" / "non_crit" scopes); fixed shows the engine\'s effects', async () => {
+  const { engineContextFor } = await import('@w40k/engine/replay');
+  const { FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, withGodotDefectsFixed } = await import('@w40k/engine/engine');
+  assert.ok((GODOT_DEFECT_IDS as readonly string[]).includes('Y5-UI-1') && (FIXED_DEFECT_IDS as readonly string[]).includes('Y5-UI-1'));
+  const { points, source } = recordedPoints();
+  const s = cloneValue(points[Math.floor(points.length / 2)].state) as State;
+  const id = Object.keys(s.units as object).find((k) => (s.units[k].models ?? []).some((m: State) => m.alive !== false))!;
+  for (const k of Object.keys(s.units[id].flags ?? {})) if (k.startsWith('effect_')) delete s.units[id].flags[k];
+  applyStateChanges(s as never, applyEffects([{ type: PLUS_ONE_HIT }, { type: REROLL_HITS, scope: 'ones' }, { type: 'grant_keyword', keyword: 'LETHAL HITS' }], id));
+  const faithfulCtx = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const fixedCtx = withGodotDefectsFixed(engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } }), 'Y5-UI-1');
+  const chip = (ctx: typeof faithfulCtx) => unitCardView({ ctx, state: s, viewer: 1, log: [], selectedUnitId: id }, id).chips.find((c) => c.key === 'effects')?.label;
+  // Godot shows re-roll hit 1s and Lethal Hits, never "+1 to Hit" (it reads effect_plus_one_to_hit)
+  assert.equal(chip(faithfulCtx), '▸ Re-roll hit 1s, Lethal Hits');
+  assert.equal(chip(fixedCtx), '▸ Re-roll hit 1s, +1 to Hit, Lethal Hits');
+  // the 'non_crit' scope (ARMED TO DA TEEF riled up): nothing in Godot, named when fixed
+  s.units[id].flags = { [FLAG_REROLL_HITS]: 'non_crit' };
+  assert.equal(chip(faithfulCtx), undefined);
+  assert.equal(chip(fixedCtx), '▸ Re-roll non-critical hits');
+  assert.deepEqual(effectTags({ [FLAG_REROLL_HITS]: 'failed', [FLAG_PLUS_ONE_WOUND]: true }, true), []);
+  assert.deepEqual(effectTags({ effect_plus_one_to_hit: true }, true), ['+1 to Hit'], "Godot's own key, faithful");
+});
