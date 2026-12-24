@@ -37,7 +37,7 @@ import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { reactiveMoveOwner, stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
-import { carriedInteractionEvents, decisionEvents, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
+import { carriedInteractionEvents, decisionEvents, decisionFromEvent, decisionKey, kindSpec, reevaluatedByOffers, stillOpen } from './decisions.ts';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -610,6 +610,19 @@ export class Room {
       closed.push(d.id);
       return false;
     });
+    // A decision the state cannot describe (reevaluatedByOffers), left open by a result that was not its seat's own
+    // action (an opponent's, the TurnTimer's auto END_*, a system answer: by 0): closed when the engine no longer
+    // offers that seat anything — the game moved on without it, and waitingOn must follow the engine's real decider.
+    if (this.decisions.some((d) => d.player !== applied.by && reevaluatedByOffers(d.kind))) {
+      const offered = this.offeredSeats();
+      if (offered !== null && offered.size > 0) {
+        this.decisions = this.decisions.filter((d) => {
+          if (d.player === applied.by || !reevaluatedByOffers(d.kind) || offered.has(d.player)) return true;
+          closed.push(d.id);
+          return false;
+        });
+      }
+    }
     const opened: Decision[] = [];
     let n = 0;
     // the result's own decision events, then a when-drawn card still pending at the drawer's Command phase (carried over)
