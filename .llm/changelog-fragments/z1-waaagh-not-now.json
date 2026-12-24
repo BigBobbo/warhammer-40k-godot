@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: the Ork WAAAGH! and Plant Da Waaagh! Banner prompts can be put off with \"Not now\".",
-  "changes": [
-    "The WAAAGH! and banner prompts in the Command phase have a \"Not now\" button: CALL DA WAAAGH! stays in the side panel for the rest of the phase (as in the desktop game, where it is a panel button), and the prompt comes back next Command phase."
-  ]
-}

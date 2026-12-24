@@ -33,6 +33,7 @@ test('WAAAGH! (g03, P2 Command phase): Godot\'s block — heading, 11e descripti
   // Godot's block is a Command-panel button (the player who does not press it just ends the phase): here a seat-local
   // "Not now" that only closes the prompt — no engine action (the board's WAAAGH! section keeps the button).
   assert.deepEqual(r.decline, { id: 'not_now', label: 'Not now', tone: 'decline', action: { type: '__UI_CANCEL__' } });
+  assert.equal(r.panel, true, 'a Godot side-panel section: queued after the modal dialogs');
   assert.equal(r.key, `codex:ork:waaagh:2:${Number(st.meta.battle_round)}`, 'keyed per battle round: the next Command phase asks again');
   // The core no longer drops the offer silently, nor lists it elsewhere.
   assert.equal(pendingRequests(human, st).filter((x) => x.options.some((o) => o.action.type === 'CALL_WAAAGH')).length, 1);
@@ -95,7 +96,17 @@ test('Ork cards: faction_ork_* / ork11e_* ids; DAKKASTORM (no secondary pick) st
   assert.equal(res.success, true, res.error);
 });
 
-test('tutorial gap #12 (T7): a modal mission dialog (Burden of Trust GuardDialog) comes before the WAAAGH! panel prompt (Y5 aa4699365), which can be put off with "Not now"', () => {
+test('Prompt order (AI2 tutorial gap 12): the WAAAGH! block is a Command-panel button in Godot, so the phase\'s mission dialogs come first (g03 P2 Command: Punishment\'s Condemn before WAAAGH!)', () => {
+  const st = scenario('ork_waaagh');
+  const dialogs = pendingRequests(human, st).map((r) => r.dialog);
+  assert.ok(dialogs.includes('CondemnChoiceDialog') && dialogs.includes('OrkWaaaghBox'), JSON.stringify(dialogs));
+  assert.ok(dialogs.indexOf('CondemnChoiceDialog') < dialogs.indexOf('OrkWaaaghBox'), `the mission dialog first: ${JSON.stringify(dialogs)}`);
+  assert.equal(dialogs[0], 'CondemnChoiceDialog', 'the HUD raises the Condemn choice, not the WAAAGH! button');
+  // the WAAAGH! button is still offered once the dialog is answered
+  assert.ok(request(st, 'OrkWaaaghBox'));
+});
+
+test('tutorial gap #12 (T7): a modal mission dialog (Burden of Trust GuardDialog) comes before the WAAAGH! panel prompt, which can be put off', () => {
   const st = scenario('ork_waaagh');
   const p = String(st.meta.active_player);
   // P2 holds Burden of Trust with its guards prompt pending (CommandController._show_guard_dialog, a modal popup)
@@ -110,14 +121,4 @@ test('tutorial gap #12 (T7): a modal mission dialog (Burden of Trust GuardDialog
   const r = request(st, 'OrkWaaaghBox')!;
   assert.equal(r.decline?.action.type, '__UI_CANCEL__');
   assert.ok(ORKS_PROMPTS.consumes?.includes('CALL_WAAAGH'));
-});
-
-test('Prompt order (AI2 tutorial gap 12): the WAAAGH! block is a Command-panel button in Godot, so the phase\'s mission dialogs come first (g03 P2 Command: Punishment\'s Condemn before WAAAGH!)', () => {
-  const st = scenario('ork_waaagh');
-  const dialogs = pendingRequests(human, st).map((r) => r.dialog);
-  assert.ok(dialogs.includes('CondemnChoiceDialog') && dialogs.includes('OrkWaaaghBox'), JSON.stringify(dialogs));
-  assert.ok(dialogs.indexOf('CondemnChoiceDialog') < dialogs.indexOf('OrkWaaaghBox'), `the mission dialog first: ${JSON.stringify(dialogs)}`);
-  assert.equal(dialogs[0], 'CondemnChoiceDialog', 'the HUD raises the Condemn choice, not the WAAAGH! button');
-  // the WAAAGH! button is still offered once the dialog is answered
-  assert.ok(request(st, 'OrkWaaaghBox'));
 });

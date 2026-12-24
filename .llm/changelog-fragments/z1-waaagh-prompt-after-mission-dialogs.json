@@ -1,0 +1,7 @@
+{
+  "summary": "Web game: the Ork WAAAGH! prompt waits behind the mission pop-ups and can be put off with \"Not now\".",
+  "changes": [
+    "In the Command phase, mission pop-ups such as Burden of Trust's Assign Guards now come before the WAAAGH! and Plant Da Waaagh! Banner prompts, as in the desktop game.",
+    "The WAAAGH! and banner prompts have a \"Not now\" button. CALL DA WAAAGH! stays in the side panel for the rest of the phase, and the prompt comes back next Command phase."
+  ]
+}
