@@ -192,6 +192,16 @@ Custodes, Orks, Space Marines, Space Wolves: detachments, enhancements, unit and
 
 **Exit:** from a mid-game state you enter, the app compares at least 3 options × 200 play-outs each in under a minute on a laptop, with results reproducible by seed; e2e plus screenshot.
 
+**Phase 4 status (user decision, 2026-12-23): exit MET on the two defined roots.** The roots are the Combat Calc live tables Orks vs Custodes (R1) and Iron Hands vs Space Wolves (R2). Setup: 3 options × 200 AI play-outs, W=4, the default horizon (the end of the start's round; user decision the same day), a 4-core VM, cp13 plus the default horizon (claude/w40k-sim 167d2e42b).
+- Browser, the what-if page: 30.6 s (orks) and 33.4 s (ironhands). Node: 39.7 s and 38.2 s.
+- Every play-out is valid, results are reproducible by seed, and there is an e2e plus screenshot (`web/packages/whatif/docs/e2e-default-horizon/`).
+- The what-if is mounted in the Combat Calc (Play › Table › What if…). "Play this branch" opens the game app at that exact state: `web/apps/calc/e2e/e2e-calc-whatif.mjs`, `web/packages/whatif/docs/calc-whatif/`.
+
+**g20-reserves is a TRACKED target, not a gate.** It is the g20 Orks vs Custodes recording at R2 · P1 · Movement, with 6 units in reserves, run to the end of R2.
+- Browser: 122 / 116 s on cp13; 89.0 / 75.8 s on perf tree 9.4 (`web/packages/sim/perf/perf-tree-9.4.sh`); 128.9 / 118.2 s on cp15. cp15 has only 1 of tree 9.4's 7 perf commits.
+- Why it costs more: `web/packages/sim/perf/g20-cost.md`.
+- Per-checkpoint numbers: `web/packages/sim/perf/g20-by-checkpoint.md`. The exit harness runs it as `--root g20-reserves`.
+
 ### Phase 5: Playable game UI, size XL (~60–80k, written fresh rather than translated)
 Build on `ui-kit` and the calc's board. **Merge with the calc board; do not build a second one.**
 1. Board client (Pixi): tokens, sprites, terrain, objectives, zones, camera, pinch/drag (pointer events).

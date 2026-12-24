@@ -9,8 +9,11 @@
 // (today: unported rules / phases), the furthest point reached and the
 // throughput. Runs as far as the merged engine goes.
 //
-//   node scripts/exit-harness.ts [--n 200] [--policy legal|ai] [--workers 4] [--node] [--browser] [--out DIR]
-// Default: both runners, n 200, policy legal. Output: web/test-results/exit/.
+//   node scripts/exit-harness.ts [--n 200] [--policy legal|ai] [--workers 4] [--horizon default|full|N] [--node] [--browser] [--out DIR]
+// Roots: the calc tables (the exit gate) and the tracked roots (g20-reserves: a recording mid-game with
+// reserves pending, reported, not gated; --no-tracked leaves them out).
+// Default: both runners, n 200, policy legal, horizon default (the end of the root's round, as the
+// what-if UI's default). Output: web/test-results/exit/.
 
 import { availableParallelism } from 'node:os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,9 +26,13 @@ import type { RunStats } from '@w40k/sim';
 import { branch } from '@w40k/sim';
 import { createNodePool } from '@w40k/sim/node';
 import type { CalcLiveTable } from '../src/calc-table.ts';
-import { EXIT_FIXTURES, exitRoot } from './exit/roots.ts';
+import { EXIT_FIXTURES, TRACKED_ROOTS, exitRoot, trackedRoot } from './exit/roots.ts';
+import type { TrackedRootId } from './exit/roots.ts';
+import { bundleStateAt, bundleTimeline } from '../src/bundle.ts';
 import type { ExitRoot } from './exit/roots.ts';
 import { createScenario } from './exit/scenario.ts';
+import { effectiveHorizon } from '../src/render.ts';
+import { DEFAULT_HORIZON } from '../src/session.ts';
 import { furthest, markdown } from './exit/report.ts';
 import type { RootRun } from './exit/report.ts';
 
@@ -53,18 +60,39 @@ const fixture = (name: string): CalcLiveTable => JSON.parse(new TextDecoder().de
 // through a phase list's refusals; 'stuck' then means every listed action was rejected.
 const MAX_REJECTIONS = 50;
 const scenario = await createScenario({ policy });
-// --until-round N: horizon — stop each play-out once battle round N is over (stop "horizon":
-// VP and the VP leader at that point count as its outcome). Default: play to the game end.
-const untilRound = has('until-round') ? Number(arg('until-round', '')) : undefined;
-if (untilRound !== undefined && !(Number.isInteger(untilRound) && untilRound >= 1)) throw new Error('--until-round must be a round number >= 1');
-// --root <id>: run one root only (default: every EXIT_FIXTURES root).
+// --horizon default|full|N: stop each play-out once battle round N is over (stop "horizon": VP and
+// the VP leader at that point count as its outcome), clamped per root to the root's own round
+// (effectiveHorizon, as the UI). Default: the what-if default, DEFAULT_HORIZON (the end of round 1 =
+// the end of the root's own round). full: play to the game end. --until-round N is the old spelling of N.
+const horizonArg = has('horizon') ? arg('horizon', '') : has('until-round') ? arg('until-round', '') : 'default';
+const horizonRound: number | null = horizonArg === 'full' ? null : horizonArg === 'default' ? DEFAULT_HORIZON : Number(horizonArg);
+if (horizonRound !== null && !(Number.isInteger(horizonRound) && horizonRound >= 1)) throw new Error('--horizon must be default, full or a round number >= 1');
+// --root <id>: run one root only (default: every EXIT_FIXTURES root, then the tracked roots).
+// --no-tracked: leave the tracked roots out (g20-reserves: a number to watch, not a gate).
 const only = has('root') ? arg('root', '') : '';
-if (only !== '' && !(EXIT_FIXTURES as readonly string[]).includes(only)) throw new Error(`--root must be one of ${EXIT_FIXTURES.join(', ')}`);
-const roots: ExitRoot[] = EXIT_FIXTURES.filter((f) => only === '' || f === only).map((f) => exitRoot(f, fixture(f), deps, scenario));
+const rootIds = [...EXIT_FIXTURES, ...Object.keys(TRACKED_ROOTS)];
+if (only !== '' && !rootIds.includes(only)) throw new Error(`--root must be one of ${rootIds.join(', ')}`);
+// The options are built as the what-if page builds them: on the legal-actions scenario (both seats
+// human: a stratagem window or a decision at the turn start is the option's to answer). The AI
+// play-outs replay them with the seats held human until the option's actions are applied (holdAi).
+const builder = policy === 'legal' ? scenario : await createScenario({ policy: 'legal' });
+const engineRoot = join(here, '..', '..', 'engine'); // web/packages/engine (its test fixtures)
+const tracked = (Object.keys(TRACKED_ROOTS) as TrackedRootId[]).filter((id) => (only === '' && !has('no-tracked')) || only === id).map((id) => {
+  const t = TRACKED_ROOTS[id];
+  const b = JSON.parse(gunzipSync(readFileSync(join(engineRoot, t.bundle))).toString());
+  const pt = bundleTimeline(b).find((p) => p.label.startsWith(t.point));
+  if (!pt) throw new Error(`${id}: no timeline point "${t.point}" in ${t.bundle}`);
+  return trackedRoot(id, bundleStateAt(b, pt.index), pt.label, builder);
+});
+const roots: ExitRoot[] = [...EXIT_FIXTURES.filter((f) => only === '' || f === only).map((f) => exitRoot(f, fixture(f), deps, builder)), ...tracked];
+const startRound = (r: ExitRoot): number => Number((r.state as { meta?: { battle_round?: unknown } }).meta?.battle_round ?? 1) || 1;
+/** Per root: the round its play-outs stop after (undefined = the game end). */
+const untilOf = (r: ExitRoot): number | undefined => effectiveHorizon(horizonRound, startRound(r)) ?? undefined;
+const untilByRoot = Object.fromEntries(roots.map((r) => [r.id, untilOf(r) ?? null]));
 const scenarioRef = { module: new URL('./exit/scenario.ts', import.meta.url).href, options: { policy } };
 const sections: string[] = [];
-const horizonNote = untilRound !== undefined ? `, horizon: after round ${untilRound}` : '';
-const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism(), untilRound: untilRound ?? null };
+const horizonNote = horizonRound === null ? ', horizon: full game' : `, horizon: ${horizonArg === 'default' ? 'default, ' : ''}after round ${roots.map((r) => `${untilByRoot[r.id]} (${r.id})`).join(', ')}`;
+const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism(), horizon: horizonArg, untilRound: untilByRoot };
 
 interface Timing {
   root: string;
@@ -105,7 +133,7 @@ if (runNode) {
   try {
     for (const root of roots) {
       const t0 = performance.now();
-      const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: true, executor: pool, maxRejections: MAX_REJECTIONS, untilRound });
+      const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: root.startPhase, executor: pool, maxRejections: MAX_REJECTIONS, untilRound: untilOf(root) });
       const seconds = (performance.now() - t0) / 1000;
       runs.push({ root: root.id, where: root.where, report, seconds, workers });
       const st = pool.lastRunStats?.();
@@ -165,13 +193,12 @@ if (runBrowser) {
     await page.goto(server.resolvedUrls.local[0]);
     await page.waitForFunction('typeof window.__runExit === "function"');
     const runs = await page.evaluate<RootRun[]>((a) => (window as unknown as { __runExit(a: unknown): Promise<unknown> }).__runExit(a), {
-      roots: roots.map((r) => ({ id: r.id, where: r.where, state: r.state, options: r.options })),
+      roots: roots.map((r) => ({ id: r.id, where: r.where, state: r.state, options: r.options, untilRound: untilOf(r), startPhase: r.startPhase })),
       n,
       workers,
       policy,
       dataUrl: '/engine-data/',
       maxRejections: MAX_REJECTIONS,
-      untilRound,
     });
     sections.push(markdown(runs, `Chromium, ${workers} Web Workers, policy ${policy}${horizonNote}`));
     summary.browser = runs.map((r) => ({ root: r.root, seconds: r.seconds, furthest: furthest(r.report.options.flatMap((o) => o.results ?? [])) }));

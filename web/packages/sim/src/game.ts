@@ -56,11 +56,21 @@ export function createGameScenario(o: GameScenarioOptions): Scenario {
 }
 
 /** The engine's ctx.data tables from a URL that serves the generated files (browser hosts: `${base}${file}`). */
-export async function loadEngineData(base: string, fetchFn: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = (u) => fetch(u)): Promise<EngineData> {
+/** Where the engine's generated data files are served: a URL prefix (+ file name), or one URL per file (bundler-hashed assets). */
+export type EngineDataUrls = string | { readonly [file: string]: string };
+
+export async function loadEngineData(base: EngineDataUrls, fetchFn: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = (u) => fetch(u)): Promise<EngineData> {
+  const urlOf = (f: string): string => {
+    if (typeof base === 'string') return `${base}${f}`;
+    const u = base[f];
+    if (u === undefined) throw new Error(`loadEngineData: no URL for ${f}`);
+    return u;
+  };
   const files = await Promise.all(
     ENGINE_DATA_FILES.map(async (f) => {
-      const r = await fetchFn(`${base}${f}`);
-      if (!r.ok) throw new Error(`loadEngineData: ${base}${f} -> ${r.status}`);
+      const url = urlOf(f);
+      const r = await fetchFn(url);
+      if (!r.ok) throw new Error(`loadEngineData: ${url} -> ${r.status}`);
       return [f, await r.json()] as const;
     }),
   );

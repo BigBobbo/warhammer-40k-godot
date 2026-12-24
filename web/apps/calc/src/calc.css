@@ -1119,3 +1119,10 @@ details.pc-opp > summary { font-size: 13px; }
 .sc-per .mini { min-width: 38px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
 .sc-per .mini.score { border-color: var(--accent); font-weight: 700; }
 .sc-per b { min-width: 20px; text-align: center; }
+
+/* The what-if over the calc (whatif.mjs): a full-screen sheet on top of Play › Table */
+.calc-whatif { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--bg); padding: 0 12px 24px; }
+.calc-whatif-bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center; padding: 10px 0; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.calc-whatif-bar .grow { flex: 1; }
+.calc-whatif-app { max-width: 1100px; margin: 0 auto; }
+body.whatif-open { overflow: hidden; }

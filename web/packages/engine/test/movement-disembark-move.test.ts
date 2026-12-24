@@ -1,5 +1,6 @@
-// 18.04 tactical disembark, then the unit's move (R1's g71 / g72, exporter 2.1.0,
-// test/fixtures/replay-extra/, R1's bundles).
+// 18.04 tactical disembark, then the unit's move (R1's g71 / g72, exporter 2.1.0, in
+// test/fixtures/replay-extra/; the setup-offer corpus scan there allows the FORMATIONS
+// DECLARE_RESERVES offers over the 50% limit, as Godot lists them: setup-available-actions BUDGETED).
 // MovementPhase._process_confirm_disembark ends with call_deferred(
 // "_initialize_movement_for_disembarked_unit"): Godot runs it in the idle frame after
 // CONFIRM_DISEMBARK, so the AI's next action (CONFIRM_UNIT_MOVE of the disembarked unit:
