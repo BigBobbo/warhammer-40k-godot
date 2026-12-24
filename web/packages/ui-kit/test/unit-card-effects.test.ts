@@ -14,6 +14,8 @@ const { PLUS_ONE_HIT, REROLL_HITS } = vocabulary;
 test('effectTags: Godot\'s words and order', () => {
   assert.deepEqual(effectTags({ [FLAG_REROLL_HITS]: 'ones', [FLAG_REROLL_WOUNDS]: 'all', [FLAG_PLUS_ONE_HIT]: true, [FLAG_PLUS_ONE_WOUND]: true, [FLAG_LETHAL_HITS]: true, [FLAG_SUSTAINED_HITS]: true }), ['Re-roll all wounds', 'Re-roll hit 1s', '+1 to Hit', '+1 to Wound', 'Lethal Hits', 'Sustained Hits']);
   assert.deepEqual(effectTags({ [FLAG_REROLL_HITS]: 'failed' }), ['Re-roll failed hits']);
+  // Codex: Orks ARMED TO DA TEEF's riled-up variant (codex/orks/stratagems/fight.ts REROLL_SCOPE_NON_CRIT)
+  assert.deepEqual(effectTags({ [FLAG_REROLL_HITS]: 'non_crit' }), ['Re-roll non-critical hits']);
   // Godot's readout keys (never set by EffectPrimitives) are not read
   assert.deepEqual(effectTags({ effect_plus_one_to_hit: true }), []);
   assert.deepEqual(effectTags({ effect_reroll_hits: '' }), []);

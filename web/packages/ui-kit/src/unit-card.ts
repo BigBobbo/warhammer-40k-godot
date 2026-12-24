@@ -106,6 +106,7 @@ export function effectTags(flags: Dict): string[] {
   const rr = (v: unknown, what: string): void => {
     if (v === 'ones') out.push(`Re-roll ${what} 1s`);
     else if (v === 'failed') out.push(`Re-roll failed ${what}s`);
+    else if (v === 'non_crit') out.push(`Re-roll non-critical ${what}s`);
     else if (v === 'all') out.push(`Re-roll all ${what}s`);
   };
   rr(flags[FLAG_REROLL_WOUNDS], 'wound');
