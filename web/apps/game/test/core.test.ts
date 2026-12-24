@@ -163,3 +163,13 @@ test('rollOffStepForAi: the roll-off steps an AI seat owes become the human dial
   assert.equal(rollOffStepForAi(6, [{ type: 'END_COMMAND', player: 2 }], [2]), null);
   assert.equal(rollOffStepForAi(3, rollOffAvailableActions(st(3, 2, {}, 'roll_off') as never) as never, []), null);
 });
+
+test('seats: vs AI is human P1 / AI P2 unless the game says aiSeat 1 (a what-if branch with the human on P2); other modes are all human', async () => {
+  const { aiSeatsOf, humanSeatsOf } = await import('../src/core/seats.ts');
+  assert.deepEqual([humanSeatsOf('vs_ai'), aiSeatsOf('vs_ai')], [[1], [2]], 'vs AI default (as New game)');
+  assert.deepEqual([humanSeatsOf('vs_ai', 2), aiSeatsOf('vs_ai', 2)], [[1], [2]]);
+  assert.deepEqual([humanSeatsOf('vs_ai', 1), aiSeatsOf('vs_ai', 1)], [[2], [1]], 'aiSeat 1: the human plays P2');
+  for (const mode of ['hotseat', 'host', 'join'] as const) {
+    assert.deepEqual([humanSeatsOf(mode, 1), aiSeatsOf(mode, 1)], [[1, 2], []], `${mode}: no AI seat (aiSeat ignored)`);
+  }
+});
