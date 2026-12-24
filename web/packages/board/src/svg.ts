@@ -89,10 +89,8 @@ export function n(v: number): string {
   return s === '-0' ? '0' : s;
 }
 
-/** XML text / attribute escape. */
-export function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
+export { esc } from './markup.ts';
+import { esc } from './markup.ts';
 
 const pts = (ps: Array<{ x: number; y: number }>): string => ps.map((p) => `${n(p.x)},${n(p.y)}`).join(' ');
 

@@ -27,7 +27,8 @@ import { UnitStatus } from '@w40k/engine/state';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
-export const PX_PER_INCH = 40;
+export { PX_PER_INCH } from './markup.ts';
+import { PX_PER_INCH } from './markup.ts';
 
 /** TokenDrawUtils.draw_status_tick's flag order (TokenDrawUtils.gd:172-183). */
 function statusTickOf(f: Dict): UnitView['statusTick'] {
