@@ -61,7 +61,7 @@ FAIL; they were run on the owning branch.
 | Godot scenario | decision |
 |---|---|
 | dashboard_left_side_layout, phase_end_dialogs_centered | n/a: the web docks its prompts by design; these are Godot layout-only pins |
-| save_load_dialog_above_log | missing feature → Z2 (storage save / load is on Z2's list) |
+| save_load_dialog_above_log | missing feature → Z3 (Save & Load moved to Z3) |
 | save_dialog_user_dir_roundtrip | the web's save / load is Resume, covered by twin_objective_labels_survive_load |
 | T40_prospective_panel | n/a (Y5): `set_prospective`'s only caller is its own scenario; the player-facing forecast is HoverForecast (Z2 28b42d8d5) |
 | T20, T21, T23 / T27, T39 | covered (Y5): the EpicChallengeDialog prompt; the saves prompt; `.uk-phase-bar .uk-end` in every phase; the board's #datasheet-modal |

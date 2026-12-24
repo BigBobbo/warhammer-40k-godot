@@ -110,7 +110,7 @@ async function wheel(c: Ctx, dir: 'up' | 'down', n: number): Promise<void> {
 
 class PendingTwin extends Error {}
 /** Z2's board camera (data-zoom, wheel / pinch / touch-toolbar zoom): claude/w40k-z2-ork-stratagems 25b2fb64d, in cp17. */
-const NEEDS_ZOOM = { what: "Z2's board zoom (claude/w40k-z2-ork-stratagems 25b2fb64d, cp17)", probe: async (c: Ctx): Promise<boolean> => (await c.page.locator('[data-zoom]').count()) > 0 };
+const NEEDS_ZOOM = { what: "Z2's board zoom (claude/w40k-z2-ork-stratagems 25b2fb64d; not in cp17)", probe: async (c: Ctx): Promise<boolean> => (await c.page.locator('[data-zoom]').count()) > 0 };
 
 /** Per-model deployment (Z3's DeploymentController port): start placing `unitId` from the "Off the board" list. */
 async function startPlacing(c: Ctx, unitId: string): Promise<void> {
@@ -127,7 +127,9 @@ async function clickBoard(c: Ctx, x: number, y: number): Promise<void> {
   await c.page.waitForTimeout(250);
 }
 /** DeploymentController per-model deploy: the board-side draft (Z3), probed by its Deploy Formation toggles. */
-const NEEDS_DEPLOY_MODES = { what: "Z3's per-model deployment (claude/w40k-z3b-space-wolves 44ab9b89d, cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.deployMode === 'string') };
+/** Z3's MA-15 ModelTypePickerPanel (pickDeployType), after per-model deploy itself: claude/w40k-z3b-space-wolves 44ab9b89d. */
+const NEEDS_TYPE_PICKER = { what: "Z3's model-type picker (claude/w40k-z3b-space-wolves 44ab9b89d; not in cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.pickDeployType === 'function') };
+const NEEDS_DEPLOY_MODES = { what: "Z3's per-model deployment (claude/w40k-z3b-space-wolves, in cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.deployMode === 'string') };
 
 const TWINS: TwinDef[] = [
   {
@@ -701,7 +703,7 @@ const TWINS: TwinDef[] = [
   {
     // screenshot_model_type_picker_unit_card (steps 2-8)
     id: 'twin_model_type_picker_unit_card',
-    requires: NEEDS_DEPLOY_MODES,
+    requires: NEEDS_TYPE_PICKER,
     async run(c) {
       // deployment alternates: Player 1 deploys a unit (the Blade Champion), then it is Player 2's turn to deploy
       await startPlacing(c, 'U_BLADE_CHAMPION_A');
