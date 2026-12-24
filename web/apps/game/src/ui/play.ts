@@ -70,7 +70,7 @@ async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roo
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
     const state = (config.__state as Dict | undefined) ?? new KvRoomStore(kv).latestSnapshot(roomId)?.state ?? {};
     const rng = { testModeSeed: String(c.seed), counter: 0 };
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, [...HUMAN_SEATS[cfg.mode]]);
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}) }, [...HUMAN_SEATS[cfg.mode]]);
     return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' } });
   };
 }
@@ -199,6 +199,8 @@ export class PlayScreen {
         humanSeats: [...HUMAN_SEATS[this.cfg.mode]],
         started: room.currentSeq > 0,
         ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
+        // the room's lockstepContext has every seat's plan: the seat's replica must build the same context
+        ...(this.cfg.plans !== undefined ? { plans: this.cfg.plans } : {}),
         toRoom: (msg) => room.receive(seat, wire(msg) as never),
         onStatus: () => this.renderAiStatus(),
         log: (l) => this.d.log(`[ai P${seat}] ${l}`),

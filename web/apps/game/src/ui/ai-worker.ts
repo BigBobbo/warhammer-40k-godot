@@ -24,6 +24,8 @@ export interface WorkerInit {
   started: boolean;
   /** The seat's AI plan (set_player_plan; watch mode's per-seat plans). */
   plan?: Dict;
+  /** Every AI seat's plan (the lockstep context's in-action deciders). */
+  plans?: { [seat: number]: Dict };
 }
 export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stepmode'; on: boolean } | { t: 'continue' } | { t: 'stop' };
 
@@ -57,6 +59,7 @@ function startSeat(): void {
     humanSeats: o.humanSeats,
     started: o.started,
     plan: o.plan,
+    plans: o.plans,
     localEffect: (s: State) => void stampTokenLoadouts(s as never, (tables as Dict).loadout as never),
     log,
     now: () => performance.now(),

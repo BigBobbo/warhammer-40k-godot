@@ -16,6 +16,7 @@ import { AiDecider } from '@w40k/ai/reactive/decider';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
+import { createAiContext } from '@w40k/ai/context';
 
 type Dict = { [key: string]: unknown };
 export type EngineTables = Parameters<typeof createEngineContext>[0];
@@ -41,6 +42,24 @@ export interface InActionAi {
   aiData: AiData;
   /** Seed of the in-action deciders' AI memory: the same in the room and every replica. */
   seed: number;
+  /**
+   * The AI seats' explicit plans (AIPlayer.set_player_plan per seat: GameConfig.plans): the in-action deciders
+   * see them too, in the room and every replica alike. Godot's plan store is AIDecisionMaker's static data,
+   * read by whatever decides for the seat (its turn, and the fight / charge / shooting answers inside actions).
+   */
+  plans?: { [seat: number]: Dict };
+}
+
+/** AIPlayer.set_player_plan for each seat that has an explicit plan, on an AI context's memory. */
+export function setSeatPlans(set: (seat: number, plan: Dict) => void, plans: { [seat: number]: Dict } | undefined): number[] {
+  const out: number[] = [];
+  for (const [k, plan] of Object.entries(plans ?? {})) {
+    const seat = Math.trunc(Number(k));
+    if ((seat !== 1 && seat !== 2) || plan === null || typeof plan !== 'object' || Object.keys(plan).length === 0) continue;
+    set(seat, plan);
+    out.push(seat);
+  }
+  return out;
 }
 
 /**
@@ -58,6 +77,11 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   loadConfigOverrides(mem, configLayers(ai.aiData));
   setAiSeed(mem, ai.seed);
   const deps = { mem, data: ai.aiData, ...aiTableInputs(tables), engine: ctx };
+  // the seats' explicit plans on the in-action deciders' memory (an explicit plan: no auto-match there either)
+  if (ai.plans !== undefined) {
+    const c = createAiContext({ mem, data: ai.aiData, abilityEffects: deps.abilityEffects, engine: ctx, state });
+    setSeatPlans((seat, plan) => setPlayerPlan(c, seat, plan as never), ai.plans);
+  }
   ctx.windowDecider = new AiWindowDecider(deps);
   ctx.decider = new AiDecider(deps);
   // AI4's installAiServices (claude/w40k-ai4-driver 5b51f851f): the engine's own AI services on this context, e.g.
@@ -82,6 +106,8 @@ export interface AiSeatOptions {
   started?: boolean;
   /** The seat's AI plan (AIPlayer.set_player_plan): placements, earmarks, profile fragment. */
   plan?: Dict;
+  /** Every AI seat's explicit plan (the room's lockstepContext plans: the replica's context must match it). */
+  plans?: { [seat: number]: Dict };
   localEffect: (s: State) => void;
   log?: (line: string) => void;
   debug?: boolean;
@@ -138,7 +164,7 @@ export class AiSeat {
 
   constructor(o: AiSeatOptions) {
     this.o = o;
-    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed }, o.humanSeats ?? []), localEffect: o.localEffect, debug: o.debug });
+    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed, ...(o.plans !== undefined ? { plans: o.plans } : {}) }, o.humanSeats ?? []), localEffect: o.localEffect, debug: o.debug });
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(o.aiData));
     setAiSeed(mem, o.aiSeed);
@@ -396,6 +422,8 @@ export interface WorkerAiSeatOptions {
   started: boolean;
   /** The seat's AI plan (AiSeatOptions.plan). */
   plan?: Dict;
+  /** Every AI seat's plan (AiSeatOptions.plans: the lockstep context's). */
+  plans?: { [seat: number]: Dict };
   /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
   toRoom: (msg: Dict) => void;
   onStatus?: (s: AiSeatStatus) => void;
@@ -435,7 +463,7 @@ export class WorkerAiSeat {
       } else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, ...(o.plan !== undefined ? { plan: o.plan } : {}) });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}) });
   }
 
   /** A ServerMessage the room sent the seat. */
