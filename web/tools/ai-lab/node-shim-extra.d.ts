@@ -3,6 +3,7 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
   export function readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null): number;
   export function statSync(path: string): { isDirectory(): boolean };
+  export function appendFileSync(path: string, data: string): void;
 }
 declare module 'node:module' {
   export function createRequire(url: string): (id: string) => unknown;

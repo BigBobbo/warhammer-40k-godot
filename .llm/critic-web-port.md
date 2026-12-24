@@ -1,4 +1,4 @@
-# LLM critic → web / Node (Phase 7 port of collect + verify)
+# LLM critic → web / Node (Phase 7 port of collect + verify) — built
 
 `40k/tools/llm_critic/critic.py` has six stages. `review`, `synthesize`, `report`, `value` and
 `promote` only read and write run files (bundles.jsonl, reviews.jsonl, proposals.md, verify.json, the
