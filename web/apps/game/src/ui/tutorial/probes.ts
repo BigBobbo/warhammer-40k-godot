@@ -107,10 +107,30 @@ const phaseState = (st: Dict, section: string): Dict => (((st.phase_state ?? {})
 type Snippet = (view: GameView, st: Dict, captured: Dict) => unknown;
 
 /**
+ * Main.camera_gesture_used: the board camera's gestures from REAL input (Z2's w40k-camera CustomEvent, emitted
+ * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
+ * step's on_enter resets them (Main.reset_camera_gestures). Listened for on document, capture phase.
+ */
+const CAMERA_GESTURES = new Set<string>();
+let cameraListening = false;
+function listenCamera(): void {
+  if (cameraListening || typeof document === 'undefined') return;
+  cameraListening = true;
+  document.addEventListener('w40k-camera', (e) => {
+    const g = String(((e as CustomEvent).detail as Dict | undefined)?.gesture ?? '');
+    if (g !== '') CAMERA_GESTURES.add(g);
+  }, true);
+}
+const cameraUsed = (g: string): Snippet => () => CAMERA_GESTURES.has(g);
+
+/**
  * The lessons' GDScript snippets, by scriptKey, re-implemented for the web game. A key missing here answers
  * undefined (false); the app's test checks every lesson snippet has an answer or a web override that drops it.
  */
 export const SNIPPETS: { [key: string]: Snippet } = {
+  // T1 camera: reset on entry, then each gesture latches (Godot latches from input, not from the view moving)
+  [scriptKey('t1_basics', 'camera', 'on_enter')]: () => { listenCamera(); CAMERA_GESTURES.clear(); return null; },
+  ...Object.fromEntries(['pan_up', 'pan_down', 'pan_left', 'pan_right', 'zoom_in', 'zoom_out'].map((g) => [scriptKey('t1_basics', 'camera', `checklist:${g}`), cameraUsed(g)])),
   // T1 select_wagon: movement_controller.active_unit_id == "U_BATTLEWAGON_T" -> BoardUI's selection
   [scriptKey('t1_basics', 'select_wagon', 'done')]: (v) => v.selectedUnit() === 'U_BATTLEWAGON_T',
   // T1 move_grots: a staged move of the Grots (the web drop confirms at once: active_moves or the flag)
@@ -180,6 +200,7 @@ export const SNIPPETS: { [key: string]: Snippet } = {
 
 /** The Probe the runner reads. */
 export function makeProbe(view: GameView, _lessonId: string, device: () => Device, voice: () => Voice, log: (l: string) => void): Probe {
+  listenCamera();
   const warned = new Set<string>();
   return {
     state: () => view.state(),
