@@ -29,6 +29,7 @@
     "./driver/deploy-fallback": "./src/driver/deploy-fallback.ts",
     "./phases/shooting": "./src/phases/shooting.ts",
     "./move/charge-move": "./src/move/charge-move.ts",
+    "./move/auto-fight-move": "./src/move/auto-fight-move.ts",
     "./phases/shooting-actions": "./src/phases/shooting-actions.ts",
     "./eval/shooting": "./src/eval/shooting.ts",
     "./eval/stratagems": "./src/eval/stratagems.ts",
