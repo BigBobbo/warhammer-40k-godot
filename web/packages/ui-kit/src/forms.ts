@@ -28,6 +28,8 @@ import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import { unitCapacityCost } from '@w40k/engine/rules/transports';
 import { setupQueries } from '@w40k/engine/phases/setup';
+import { engagementRangeInches } from '@w40k/engine/geometry';
+import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { phaseActions } from './phase-bar.ts';
 import { codexFormationOptions } from './codex/index.ts';
 import { gameOverView } from './game-over.ts';
@@ -176,13 +178,63 @@ function stayEmbarked(state: State, unitId: string, player: number): PromptOptio
   return { id: 'cancel', label: 'Stay Embarked', tone: 'decline', action };
 }
 
-/** DisembarkDialog (MovementController): disembark `unitId` (DISEMBARK_UNIT); the board then places it (CONFIRM_DISEMBARK). Godot's texts. */
+/**
+ * DisembarkDialog._combat_disembark_could_apply (DisembarkDialog.gd:151-185): an enemy model (not embarked) is within
+ * 3" + Engagement Range + the unit's largest base (inches) of the transport, edge to edge — only then can the 3"
+ * Tactical set-up be blocked by Engagement Range, so Combat Disembark (18.04) can be the mandatory mode.
+ */
+export function combatDisembarkCouldApply(state: State, unitId: string): boolean {
+  const u = state.units?.[unitId] as Dict | undefined;
+  const t = state.units?.[String(u?.embarked_in ?? '')] as Dict | undefined;
+  if (!isDict(u) || !isDict(t)) return false;
+  let maxBase = 0;
+  for (const m of (u.models ?? []) as Dict[]) {
+    if (m.alive === false) continue;
+    let mm = Number(m.base_mm ?? 32);
+    const d = m.base_dimensions as Dict | undefined;
+    if (isDict(d) && Object.keys(d).length > 0) mm = Math.max(mm, Number(d.length ?? mm), Number(d.width ?? mm));
+    maxBase = Math.max(maxBase, mm / 25.4);
+  }
+  const threshold = 3 + engagementRangeInches() + maxBase;
+  const foe = 3 - Number(u.owner ?? 1);
+  for (const [eid, e] of Object.entries((state.units ?? {}) as Dict) as [string, Dict][]) {
+    if (Number(e.owner ?? 0) !== foe || (e.embarked_in ?? null) !== null) continue;
+    for (const em of (e.models ?? []) as Dict[]) {
+      if (em.alive === false || em.position == null) continue;
+      for (const tm of (t.models ?? []) as Dict[]) {
+        if (tm.alive === false || tm.position == null) continue;
+        if (modelDistancePxState(tm, em) / 40 <= threshold) {
+          console.debug(`[ui-kit disembark] Combat Disembark offered — enemy ${eid} within ${threshold.toFixed(1)}" of transport`);
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** DisembarkDialog's Combat Disembark tick (DisembarkDialog.gd:135-136), as its own answer. */
+const COMBAT_DISEMBARK_DETAIL = 'Only if the unit cannot be set up within 3" outside Engagement Range: 6" set-up, may be placed engaged with the transport\'s foes; hazard roll per model, battle-shocked, no charge';
+
+/**
+ * DisembarkDialog (MovementController): disembark `unitId` (DISEMBARK_UNIT); the board then places it (CONFIRM_DISEMBARK). Godot's texts.
+ * Godot's "Use Combat Disembark (18.04)" tick (shown when the transport has not moved / advanced / fallen back and a
+ * foe is near enough: combatDisembarkCouldApply) is a second answer here: DISEMBARK_UNIT with payload
+ * can_setup_tactical=false, which the placement (disembarkPlacementRequest) carries into CONFIRM_DISEMBARK
+ * (MovementController._on_disembark_confirmed, :3337-3354, :3399).
+ */
 export function disembarkRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
   const player = Number(u.owner ?? 0);
   const a: Action = { type: 'DISEMBARK_UNIT', player, actor_unit_id: unitId };
   if (!engineAccepts(ctx, state, a)) return null;
+  const options: PromptOption[] = [{ id: 'disembark', label: 'Disembark', tone: 'primary', action: a, highlight: [unitId] }];
+  const tf = (state.units?.[String(u.embarked_in)]?.flags ?? {}) as Dict;
+  // (READIED BRAWLERS: the engine's mode is Assault Disembark whatever the tick says — no combat answer then)
+  if (tf.advanced !== true && tf.fell_back !== true && tf.moved !== true && !assaultDisembarkPending(state, unitId) && combatDisembarkCouldApply(state, unitId)) {
+    options.push({ id: 'combat', label: 'Use Combat Disembark (18.04)', detail: COMBAT_DISEMBARK_DETAIL, action: { ...a, payload: { can_setup_tactical: false } }, highlight: [unitId] });
+  }
   return {
     key: `disembark:${unitId}`,
     dialog: 'DisembarkDialog',
@@ -190,7 +242,7 @@ export function disembarkRequest(ctx: EngineContext, state: State, unitId: strin
     player,
     title: 'Disembark Unit',
     body: disembarkDialogText(state, unitId),
-    options: [{ id: 'disembark', label: 'Disembark', tone: 'primary', action: a, highlight: [unitId] }],
+    options,
     decline: stayEmbarked(state, unitId, player),
   };
 }
@@ -218,15 +270,21 @@ export function assaultDisembarkRequest(ctx: EngineContext, state: State): Decis
  * transport, not in engagement range...). Cancelling a READIED BRAWLERS placement
  * is Stay Embarked (SKIP_ASSAULT_DISEMBARK), as in Godot.
  */
-export function disembarkPlacementRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
+export function disembarkPlacementRequest(ctx: EngineContext, state: State, unitId: string, opts: { /** Combat Disembark (18.04): the dialog's tick */ combat?: boolean } = {}): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
   const player = Number(u.owner ?? 0);
-  const base: Action = { type: 'CONFIRM_DISEMBARK', player, actor_unit_id: unitId, payload: { positions: [] } };
+  const combat = opts.combat === true;
+  // DisembarkController: the 18.04 mode's set-up range (6" Combat Disembark, else 3"), echoed to the phase as
+  // payload.can_setup_tactical=false (MovementController.gd:3399)
+  const base: Action = { type: 'CONFIRM_DISEMBARK', player, actor_unit_id: unitId, payload: combat ? { positions: [], can_setup_tactical: false } : { positions: [] } };
   const assault = assaultDisembarkPending(state, unitId);
-  const notes = [`Set up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}`, 'Not within Engagement Range of enemy models'];
+  const transport = unitLabel(state, String(u.embarked_in));
+  const notes = combat
+    ? [`Combat Disembark (18.04): set up wholly within 6" of ${transport}`, "May be set up engaged only with enemy units the transport is engaged with", 'Battle-shocked, cannot charge; hazard roll per model']
+    : [`Set up wholly within 3" of ${transport}`, 'Not within Engagement Range of enemy models'];
   if (assault) notes.push('READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still charge');
-  const board = boardMove(ctx, state, 'disembark', unitId, player, base, notes);
+  const board = boardMove(ctx, state, 'disembark', unitId, player, base, notes, undefined, combat ? 6 : 3);
   return {
     key: `disembark-place:${unitId}`,
     dialog: 'DisembarkDialog',
@@ -629,7 +687,7 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
 }
 
 /** A BoardMove whose drafts become `movements` (pile-in / consolidate) or `payload.positions` (disembark) of `base`. */
-function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], unitId: string, player: number, base: Action, notes: string[], objective?: string): BoardMove {
+function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], unitId: string, player: number, base: Action, notes: string[], objective?: string, maxInches = 3): BoardMove {
   const action = (draft: BoardDraft): Action => {
     if (kind === 'disembark') {
       const models = (state.units?.[unitId]?.models ?? []) as unknown[];
@@ -643,7 +701,7 @@ function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], un
     }
     return { ...base, movements: { ...draft } };
   };
-  return { kind, unitId, player, maxInches: 3, notes, objective, action, validate: (draft) => engineValidate(ctx, state, action(draft)) };
+  return { kind, unitId, player, maxInches, notes, objective, action, validate: (draft) => engineValidate(ctx, state, action(draft)) };
 }
 
 /** PileInDialog (FightController): the unit may pile in (rules/fight canUnitPileIn). */

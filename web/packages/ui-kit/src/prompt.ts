@@ -616,7 +616,7 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
   }
   // DISEMBARK_UNIT accepted (MovementPhase emits disembark_dialog_requested): the placement half of DisembarkDialog.
   if (ctx !== undefined && action.type === 'DISEMBARK_UNIT' && result.success !== false) {
-    const place = disembarkPlacementRequest(ctx, state, String(action.actor_unit_id ?? ''));
+    const place = disembarkPlacementRequest(ctx, state, String(action.actor_unit_id ?? ''), { combat: (action.payload as Dict | undefined)?.can_setup_tactical === false });
     if (place !== null) return place;
   }
   if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);

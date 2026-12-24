@@ -20,6 +20,7 @@ import {
   characterAttachRequest,
   consolidateRequest,
   disembarkPlacementRequest,
+  combatDisembarkCouldApply,
   disembarkRequest,
   firingDeckRequest,
   formationsRequest,
@@ -160,6 +161,66 @@ test('DisembarkDialog on a real recording (g25, R1 SM/SW 2.1.0): the Captain lea
   const after = ok(c, cloneValue(s) as State, sent[0]);
   assert.equal(after.units[unit].embarked_in ?? null, null);
   assert.equal(disembarkRequest(c, after, unit), null, 'not embarked any more: no dialog');
+});
+
+test('DisembarkDialog "Use Combat Disembark (18.04)" (DisembarkDialog.gd:126-185, Z2 sweep row 7): offered only with a foe near the transport; 6" set-up sent as can_setup_tactical=false', () => {
+  const g25 = loadSource(fileURLToPath(new URL('./fixtures/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.v2.1.0.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
+  const rec = g25.steps[k].action as Action & { payload: { positions: Array<{ x: number; y: number }> } };
+  const s0 = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s0 as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s0 as never, g25.steps[i].residual!);
+  }
+  const c = engineContextFor(g25);
+  const unit = String(rec.actor_unit_id);
+  const tid = String(s0.units[unit].embarked_in);
+  const t = s0.units[tid];
+  const player = Number(s0.units[unit].owner);
+  // Godot's dialog shows the tick only for a transport that has not moved / advanced / fallen back
+  const s = cloneValue(s0) as State;
+  s.units[tid].flags = { ...(s.units[tid].flags ?? {}), moved: false, advanced: false, fell_back: false };
+  // No foe near the transport: one answer (Disembark), as Godot shows no tick.
+  for (const e of Object.values(s.units) as State[]) if (Number(e.owner) !== player && e.embarked_in == null) for (const m of e.models ?? []) if (m.position) m.position = { x: 40 * 60 + m.position.x % 40, y: m.position.y };
+  assert.equal(combatDisembarkCouldApply(s, unit), false);
+  assert.deepEqual(disembarkRequest(c, s, unit)!.options.map((o) => o.id), ['disembark']);
+  // A foe beside the hull, on the side away from Godot's set-up: Combat Disembark is offered.
+  const hull = (t.models as State[])[0].position as { x: number; y: number };
+  const cx = rec.payload.positions.reduce((a, p) => a + p.x, 0) / rec.payload.positions.length;
+  const cy = rec.payload.positions.reduce((a, p) => a + p.y, 0) / rec.payload.positions.length;
+  const len = Math.hypot(hull.x - cx, hull.y - cy) || 1;
+  const foeId = Object.keys(s.units).find((id) => Number(s.units[id].owner) !== player && s.units[id].embarked_in == null && (s.units[id].models ?? []).some((m: State) => m.alive !== false && m.position))!;
+  const foe = (s.units[foeId].models as State[]).find((m) => m.alive !== false && m.position)!;
+  foe.position = { x: hull.x + ((hull.x - cx) / len) * 40 * 5, y: hull.y + ((hull.y - cy) / len) * 40 * 5 };
+  assert.equal(combatDisembarkCouldApply(s, unit), true);
+  const ask = disembarkRequest(c, s, unit)!;
+  assert.deepEqual(ask.options.map((o) => o.id), ['disembark', 'combat']);
+  const combat = ask.options[1];
+  assert.equal(combat.label, 'Use Combat Disembark (18.04)');
+  assert.deepEqual(combat.action.payload, { can_setup_tactical: false });
+  // The engine accepts it; the placement it leads to is the 6" Combat Disembark (the board's ring follows maxInches).
+  const r1 = dispatch(c, cloneValue(s) as State, combat.action);
+  assert.equal(r1.success, true, String(r1.error));
+  const place = requestFromResult(s, combat.action, r1.result as State, c)!;
+  const move = place.options[0].board!;
+  assert.equal(move.kind, 'disembark');
+  assert.equal(move.maxInches, 6);
+  assert.match(move.notes.join(' '), /Combat Disembark \(18\.04\): set up wholly within 6"/);
+  const tactical = requestFromResult(s, ask.options[0].action, dispatch(c, cloneValue(s) as State, ask.options[0].action).result as State, c)!;
+  assert.equal(tactical.options[0].board!.maxInches, 3);
+  // The engine judges the draft at 6": too far says 6" (3" for the plain disembark).
+  const draft = Object.fromEntries(rec.payload.positions.map((pos, i) => [String(i), pos]));
+  const far = { ...draft, '0': { x: rec.payload.positions[0].x + 600, y: rec.payload.positions[0].y } };
+  assert.match(move.validate(far).errors.join(), /wholly within 6"/);
+  assert.match(tactical.options[0].board!.validate(far).errors.join(), /wholly within 3"/);
+  // Confirm sends CONFIRM_DISEMBARK with can_setup_tactical=false; the engine applies the combat mode (battle-shocked, no charge).
+  assert.equal(move.validate(draft).valid, true, move.validate(draft).errors.join());
+  const sent = move.action(draft);
+  assert.equal((sent.payload as State).can_setup_tactical, false);
+  const after = ok(c, cloneValue(s) as State, sent);
+  assert.equal(after.units[unit].embarked_in ?? null, null);
+  assert.equal(after.units[unit].flags?.battle_shocked, true);
+  assert.equal(after.units[unit].flags?.cannot_charge, true);
 });
 
 // ── fight from Godot's recorded states (the request offers the recorded action) ──
