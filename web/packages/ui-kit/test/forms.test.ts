@@ -909,3 +909,29 @@ test('AttackAssignmentDialog is not raised again once the attacks are confirmed 
   assert.ok(av().some((a) => a.type === 'ASSIGN_ATTACKS_UI'), 'the engine still offers the template');
   assert.equal(pendingRequests(hum, s).find((q) => q.dialog === 'AttackAssignmentDialog'), undefined, 'no second attack form');
 });
+
+test('Unit card: a transport shows what it carries (Main.show_unit_card transport_contents_label; Godot scenario transport_deploy_shows_embarked_units on audit_374_kunnin): "Carrying:\\n  • Kommandos (10 models)"; the passengers\' own card shows none', async () => {
+  const { loadGodotSave, humanContextFor } = await import('./codex-astartes-scenarios.ts');
+  const { unitCardView } = await import('../src/unit-card.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const s = loadGodotSave('audit_374_kunnin');
+  // The scenario's set-up: the Battlewagon back in its owner's undeployed list, in Deployment.
+  s.units.U_BATTLEWAGON_G.status = UnitStatus.UNDEPLOYED;
+  s.meta.phase = Phase.DEPLOYMENT;
+  s.meta.active_player = Number(s.units.U_BATTLEWAGON_G.owner);
+  const ctx = humanContextFor(s);
+  const model = { ctx, state: s, viewer: Number(s.meta.active_player), log: [], selectedUnitId: 'U_BATTLEWAGON_G' };
+  assert.equal(unitCardView(model, 'U_BATTLEWAGON_G').carrying, 'Carrying:\n  • Kommandos (10 models)');
+  assert.equal(unitCardView(model, 'U_KOMMANDOS_H').carrying, null, 'not a transport: no label');
+  const hud = mountHud(docHost(), model);
+  const el = hud.panels.unit.el.querySelector('[data-uk-carrying]') as unknown as HTMLElement;
+  assert.ok(el, 'on the card');
+  assert.equal(el.textContent, 'Carrying:\n  • Kommandos (10 models)');
+  hud.update({ ...model, selectedUnitId: 'U_KOMMANDOS_H' });
+  assert.equal(hud.panels.unit.el.querySelector('[data-uk-carrying]'), null);
+  // An empty transport: "Carrying: (empty)".
+  const e = JSON.parse(JSON.stringify(s)) as State;
+  e.units.U_BATTLEWAGON_G.transport_data.embarked_units = [];
+  assert.equal(unitCardView({ ...model, state: e }, 'U_BATTLEWAGON_G').carrying, 'Carrying: (empty)');
+  hud.destroy();
+});
