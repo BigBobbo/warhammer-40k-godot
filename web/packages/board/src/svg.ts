@@ -10,7 +10,7 @@
 // data-terrain) for the Phase 5 controllers and the e2e tests.
 
 import { boardView, PX_PER_INCH } from './view.ts';
-import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
+import type { BaseView, BoardView, ModelView, ObjectiveView, TerrainView, ViewOptions, ZoneView } from './view.ts';
 import { objectiveLabelsSvg } from './objective-markers.ts';
 import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
@@ -38,6 +38,47 @@ export interface BoardLayer {
   svg: string | ((v: BoardView) => string);
   units?: 'px' | 'in';
   interactive?: boolean;
+}
+
+/**
+ * One element's paint under a theme: SVG presentation attributes (board px). `r` overrides a circle's radius (an
+ * objective's ring / marker); `attrs` is extra raw markup appended to the element (e.g. a data-* attribute).
+ */
+export interface ThemePaint {
+  fill: string;
+  fillOpacity?: number;
+  stroke: string;
+  strokeOpacity?: number;
+  strokeWidth: number;
+  dash?: string;
+  r?: number;
+  attrs?: string;
+}
+
+/**
+ * A board theme (one board, decision D3: the Combat Calc draws its map with renderBoardSvg). Every field is optional;
+ * a field left out draws as without a theme, so `{}` (or no theme) is byte-identical to the default output.
+ *   battlefield  the battlefield rectangle's fill (and an edge)
+ *   grid         false: no 6" grid
+ *   mapGroupId   the map (grid, zones, terrain, objectives) in `<g class="map" id=…>` (opacity: mapOpacity, default 1)
+ *   zone         each deployment zone's paint
+ *   terrain      each terrain piece's paint
+ *   objective    per objective, drawn in order (outlines / ring, then the marker): `hostOutline` outlines each piece
+ *                in `hosts` (the terrain listed in its hosts, area pieces when the view knows the class), `ring` the
+ *                range circle, `marker` the marker; null = not drawn. `hosts` is what the callback gets to choose from.
+ */
+export interface BoardTheme {
+  battlefield?: { fill: string; stroke?: string; strokeWidth?: number };
+  grid?: boolean;
+  mapGroupId?: string;
+  zone?: (z: ZoneView) => ThemePaint;
+  terrain?: (t: TerrainView) => ThemePaint;
+  objective?: (o: ObjectiveView, hosts: TerrainView[]) => { hostOutline?: ThemePaint | null; ring?: ThemePaint | null; marker?: ThemePaint | null };
+}
+
+/** A ThemePaint as attributes (leading space). */
+export function paintAttrs(p: ThemePaint): string {
+  return ` fill="${esc(p.fill)}"${p.fillOpacity !== undefined ? ` fill-opacity="${n(p.fillOpacity)}"` : ''} stroke="${esc(p.stroke)}"${p.strokeOpacity !== undefined ? ` stroke-opacity="${n(p.strokeOpacity)}"` : ''} stroke-width="${n(p.strokeWidth)}"${p.dash ? ` stroke-dasharray="${esc(p.dash)}"` : ''}${p.attrs ? ` ${p.attrs}` : ''}`;
 }
 
 export interface SvgOptions extends ViewOptions {
@@ -71,6 +112,8 @@ export interface SvgOptions extends ViewOptions {
   width?: number;
   /** Player colours. */
   colors?: { [player: number]: { fill: string; stroke: string; zone: string } };
+  /** The map's look (BoardTheme; D3). Default: none, the output unchanged. */
+  theme?: BoardTheme;
 }
 
 export const DEFAULT_COLORS: { [player: number]: { fill: string; stroke: string; zone: string } } = {
@@ -330,22 +373,34 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
   out.push(silhouetteDefs(v.units.filter((u) => u.models.some((m) => m.alive)).map(glyphOf).filter((c): c is SilhouetteCategory => c !== '')));
   const grass = opts.surface === 'grass';
-  out.push(grass ? grassSurfaceSvg(v.widthPx, v.heightPx) : `<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
+  const th = opts.theme ?? {};
+  const bf = th.battlefield;
+  out.push(grass ? grassSurfaceSvg(v.widthPx, v.heightPx) : `<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="${bf ? esc(bf.fill) : '#c9c2a6'}"${bf?.stroke ? ` stroke="${esc(bf.stroke)}" stroke-width="${n(bf.strokeWidth ?? 1)}"` : ''}/>`);
   slot('under-map');
   const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
-  if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
-  // 1" grid every 6" (BoardVisual: Color(0.2, 0.45, 0.2, 0.2) on the grass)
-  out.push(grass ? '<g class="grid" stroke="rgb(51,115,51)" stroke-opacity="0.2" stroke-width="1">' : '<g class="grid" stroke="#b5ae92" stroke-width="1">');
-  for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
-  for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
-  out.push('</g>');
+  if (th.mapGroupId !== undefined) out.push(`<g class="map" id="${esc(th.mapGroupId)}" opacity="${n(opts.mapOpacity ?? 1)}">`);
+  else if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
+  if (th.grid !== false) {
+    // 1" grid every 6" (BoardVisual: Color(0.2, 0.45, 0.2, 0.2) on the grass)
+    out.push(grass ? '<g class="grid" stroke="rgb(51,115,51)" stroke-opacity="0.2" stroke-width="1">' : '<g class="grid" stroke="#b5ae92" stroke-width="1">');
+    for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
+    for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
+    out.push('</g>');
+  }
   if (grass) out.push(boardFrameSvg(v.widthPx, v.heightPx));
   out.push('<g class="zones">');
-  for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
+  for (const z of v.zones) {
+    if (th.zone) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}"${paintAttrs(th.zone(z))}/>`);
+    else out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
+  }
   out.push('</g>');
   slot('under-terrain');
   out.push('<g class="terrain">');
   for (const t of v.terrain) {
+    if (th.terrain) {
+      out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}"${paintAttrs(th.terrain(t))}/>`);
+      continue;
+    }
     const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
     const op = t.category === 'dense' || t.heightCategory === 'tall' ? 0.75 : 0.5;
     out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
@@ -365,18 +420,27 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   out.push('</g>');
   slot('under-objectives');
   out.push('<g class="objectives">');
-  for (const o of v.objectives) {
+  if (th.objective) {
+    // themed: per objective, its host outlines / ring, then its marker (the calc's order)
+    for (const o of v.objectives) {
+      const hosts = v.terrain.filter((t) => (o.hosts ?? []).includes(t.id) && (t.pieceClass === undefined || t.pieceClass === 'area'));
+      const p = th.objective(o, hosts);
+      if (p.hostOutline) for (const h of hosts) out.push(`<polygon class="objective-host" data-objective="${esc(o.id)}" data-terrain="${esc(h.id)}" points="${pts(h.points)}"${paintAttrs(p.hostOutline)}/>`);
+      if (p.ring) out.push(`<circle class="objective-range" data-objective="${esc(o.id)}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(p.ring.r ?? o.controlR)}"${paintAttrs(p.ring)}/>`);
+      if (p.marker) out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(p.marker.r ?? o.markerR)}"${paintAttrs(p.marker)}/>`);
+    }
+  } else for (const o of v.objectives) {
     const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
     out.push(`<circle class="objective-range" data-objective="${esc(o.id)}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.controlR)}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="6 6"/>`);
   }
-  for (const o of v.objectives) {
+  if (!th.objective) for (const o of v.objectives) {
     const c = o.controller > 0 ? col(o.controller).fill : '#f2e6b8';
     out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
   }
   // parity #8: ObjectiveVisual's id / control-state labels and badges (z 2: over the circles, under the tokens' z 10)
   if ((opts.objectiveLabels ?? opts.labels) !== false) for (const o of v.objectives) out.push(objectiveLabelsSvg(o));
   out.push('</g>');
-  if (faded) out.push('</g>');
+  if (th.mapGroupId !== undefined || faded) out.push('</g>');
   slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {
