@@ -139,12 +139,43 @@ async function clickGroup(page: Page, re: RegExp, nth = 0): Promise<string> {
   return '';
 }
 
-/** The board's phase-moving buttons: confirm / end / decline, in order. */
+// Ending a phase as a player does (Y5): ui-kit's phase bar End button (Main's phase-action button), then Godot's
+// End-Phase gate when it asks (ui-kit endphase.ts: its primary option; the first footer option, "Go Back", when that
+// option is off). Godot ends phases only from the phase bar; the board lists no END_* under the app's HUD. The same
+// helper as apps/game/e2e/end-phase.ts (pressEndPhase, Y5) — copied, not imported: an app's e2e may not import
+// another app's (check-boundaries rules 1 / 4). Returns the End button's label, '' if none.
+const END_PHASE_GATES = ['PhaseEndConfirm', 'BattleShockConfirmationDialog', 'ChargeConfirmFirstDialog', 'DeploymentSummaryDialog', 'EndFightConfirmationDialog', 'ShootingPhaseSummaryDialog'];
+async function pressEndPhase(page: Page): Promise<string> {
+  const end = page.locator('.uk-phase-bar .uk-end:not([disabled])').first();
+  if (!(await end.count())) return '';
+  const label = String((await end.textContent()) ?? '').trim() || 'End phase';
+  await end.click({ timeout: 3000 }).catch(() => undefined);
+  const gate = page.locator(END_PHASE_GATES.map((d) => `.uk-hud-prompt [data-uk-dialog="${d}"]`).join(', ')).first();
+  await gate.waitFor({ state: 'visible', timeout: 1500 }).catch(() => undefined);
+  if (!(await gate.count())) return label;
+  const yes = gate.locator('.uk-primary[data-uk-action]:not([disabled])').first();
+  if (await yes.count()) {
+    await yes.click({ timeout: 3000 }).catch(() => undefined);
+    return label;
+  }
+  await gate.locator('.uk-prompt-foot [data-uk-action]').first().click({ timeout: 3000 }).catch(() => undefined);
+  return '';
+}
+
+/** The board's phase-moving buttons: confirm / end (the phase bar) / decline, in order. */
 async function advance(page: Page): Promise<string> {
   // vs AI: Main.gd's roll-off dialog for the AI seat's roll-off step (the human clicks it, game app core/rolloff.ts)
   const ro = page.locator('#rolloff-ai button[data-act="rolloff-ai"]').first();
   if (await ro.count()) { await ro.click({ timeout: 3000 }).catch(() => undefined); return 'rolloff-ai'; }
-  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', 'END', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+    // END_*: the ui-kit phase bar's End (and its End-Phase gate), as a player ends a phase — not a board button:
+    // Godot ends phases only from the phase bar, and the board lists no END_* under the app's HUD (Y5;
+    // apps/game/e2e/custodes.ts advance() does the same).
+    if (sel === 'END') {
+      const label = await pressEndPhase(page);
+      if (label !== '') { note(`phase bar: pressed "${label}"`); return label; }
+      continue;
+    }
     const b = page.locator(`#board-host ${sel}`).first();
     if (await b.count()) {
       const t = (await b.getAttribute('data-action-type')) ?? sel;
