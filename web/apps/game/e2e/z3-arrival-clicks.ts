@@ -184,15 +184,21 @@ async function backout(c: Case, dev: string, page: Page, tag: string, s0: Dict, 
   if ((await tab.count()) > 0 && (await tab.first().getAttribute('aria-selected')) !== 'true') await tab.first().click({ force: true });
   const ci = await info(page);
   check(ci.prompt?.dialog === 'RapidIngressDialog' && ci.prompt?.theirs === false && /You: P2/.test(String(ci.turn)), `${tag}: after the load P${p}'s screen shows its Rapid Ingress set-up card (${JSON.stringify(ci.prompt?.title)}; ${ci.turn})`);
-  const cancel = card.locator('button:visible', { hasText: /Cancel Rapid Ingress/ });
+  // BACKOUT_VIA=board: the board panel's own Cancel (#rapid-ingress #cancel-rapid-ingress, Controls tab on the phone)
+  const via = process.env.BACKOUT_VIA === 'board' ? 'board' : 'card';
+  if (via === 'board') {
+    const ctl = page.locator('[data-uk-hud-tab="controls"]:visible');
+    if ((await ctl.count()) > 0) await ctl.first().click({ force: true });
+  }
+  const cancel = via === 'board' ? page.locator('#board-host #rapid-ingress #cancel-rapid-ingress:visible') : card.locator('button:visible', { hasText: /Cancel Rapid Ingress/ });
   const n = await cancel.count();
   if (!fixed) {
-    check(n === 0, `${tag}: faithful (Godot): the card has no way back out (${n} Cancel button(s); buttons ${JSON.stringify(ci.prompt?.buttons ?? [])})`);
+    check(n === 0, `${tag}: faithful (Godot): the ${via === 'board' ? 'board panel' : 'card'} has no way back out (${n} Cancel button(s); buttons ${JSON.stringify(ci.prompt?.buttons ?? [])})`);
     await page.screenshot({ path: join(OUT, `${c.id}-${dev}-1-placed.png`) });
     copyEvidence(c, dev, ['1-placed']);
     return;
   }
-  check(n === 1, `${tag}: the card offers "Cancel Rapid Ingress (keep in reserves, CP refunded)" (${JSON.stringify(ci.prompt?.buttons ?? [])})`);
+  check(n === 1, `${tag}: the ${via === 'board' ? 'board panel' : 'card'} offers "Cancel Rapid Ingress" (${JSON.stringify(ci.prompt?.buttons ?? [])})`);
   await page.screenshot({ path: join(OUT, `${c.id}-${dev}-1-placed.png`) });
   if (n === 0) return;
   const h0 = (await st(page)).history;
