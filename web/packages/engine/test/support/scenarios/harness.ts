@@ -133,7 +133,7 @@ import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/m
 import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
 import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
-import { ml as movementLocal, movementDefaults } from '../../../src/phases/movement/local.ts';
+import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
 import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
 import { HitModifier, WoundModifier } from '../../../src/rules/modifiers.ts';
@@ -2111,12 +2111,6 @@ export class ScenarioRun {
       case 'read_units':
       case 'read_targets': {
         const rows = op === 'read_units' ? this.chargeUnitRows() : c.targets;
-        // one row's metadata (ItemList.get_item_metadata(i); out of range is an error in Godot)
-        if (s.index !== undefined) {
-          const i = Number(s.index);
-          if (!(i >= 0 && i < rows.length)) return { status: 'fail', error: `item index ${i} out of range (count ${rows.length})` };
-          return this.mappedOutcome(s, { status: 'pass' }, rows[i]);
-        }
         if (s.find === undefined) return this.mappedOutcome(s, { status: 'pass' }, rows.join(','));
         const at = rows.indexOf(String(s.find));
         return this.mappedOutcome(s, { status: 'pass' }, s.bool ? at >= 0 : at);
