@@ -15,8 +15,8 @@ export type { WhatIfSession, RunSettings, StorageLike, LoadedFile } from './sess
 export { esc, luckHtml, statsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, errorsHtml } from './render.ts';
 export { calcTableToState, calcTableSource, longAxisTurn } from './calc-table.ts';
 export type { CalcLiveTable, CalcLiveSide, CalcToken, CalcTokenModel, CalcTableDeps, CalcTableResult } from './calc-table.ts';
-export { boardHtml, moveActions, movedInches, actionKind, mentionsUnit, ownPlacedUnits, placedModels, KIND_LABEL, KIND_ORDER } from './board.ts';
-export type { BoardOptions, MoveMode, ActionKind, Pt } from './board.ts';
+export { actionKind, hasBoardUnits, mentionsUnit, KIND_LABEL, KIND_ORDER } from './legal.ts';
+export type { ActionKind } from './legal.ts';
 export { bundleSource, bundleStateAt, bundleTimeline, isReplayBundle, isBundleSource } from './bundle.ts';
 export type { BundleSource, ReplayBundle } from './bundle.ts';
 export { loadStartFile, isCalcLiveTable } from './files.ts';
