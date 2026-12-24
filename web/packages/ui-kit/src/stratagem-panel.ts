@@ -145,13 +145,23 @@ export function reviveSetupSpots(ctx: EngineContext, state: State, buggiesId: st
 // The preview simulates heals on its own copy, as Godot's does; a JSON copy keeps a caller's state untouched.
 const cloneish = (s: State): State => JSON.parse(JSON.stringify(s)) as State;
 
+/** PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider(): the phase's hook, else the base. */
+function phaseWindowDecider(ctx: EngineContext, state: State): number {
+  const h = ctx.registry.get(Number(state.meta?.phase)) as { pendingStratagemWindowDecider?: (c: EngineContext, s: State) => number } | undefined;
+  return typeof h?.pendingStratagemWindowDecider === 'function' ? h.pendingStratagemWindowDecider(ctx, state as never) : getPendingStratagemWindowDecider(state);
+}
+
 /**
  * Main._on_stratagem_panel_use_requested for `player` (Main._stratagem_panel_player: the active player, or the human
  * seat while the AI takes its turn) clicking Use on `stratagemId`.
  */
 export function stratagemPanelRoute(ctx: EngineContext, state: State, player: number, stratagemId: string): StratagemPanelRoute {
   // A stratagem window / its follow-up owns the phase: the panel must not slip a use past the window's gate.
-  const decider = getPendingStratagemWindowDecider(state);
+  // Main asks the PHASE's get_pending_stratagem_window_decider (Main.gd:15978): the Movement / Shooting overrides
+  // also name the owner of a GRAB IT / GOADED / SCARPER! move or a READIED BRAWLERS disembark in progress (F14).
+  // Here: the phase handler's duck-typed pendingStratagemWindowDecider hook (as the room / AI read it), else the
+  // base decider (Z5: ork11e_grab_it_last_shooter step 44).
+  const decider = phaseWindowDecider(ctx, state);
   if (decider > 0) {
     // Main logs which ("a stratagem window" / "a stratagem follow-up move"); the toast names the decider.
     const what = hasPendingStratagemWindow(state) ? 'a stratagem window' : 'a stratagem follow-up move';

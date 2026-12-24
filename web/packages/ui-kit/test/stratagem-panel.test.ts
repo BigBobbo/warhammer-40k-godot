@@ -13,6 +13,8 @@ import { Tx, cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { useStratagem } from '@w40k/engine/stratagems';
 import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
+import { shootingPendingWindowDecider } from '@w40k/engine/phases/shooting';
+import { Phase } from '@w40k/engine/state';
 import { mountHud } from '../src/hud.ts';
 import { stratagemPanelNext, stratagemPanelRoute } from '../src/stratagem-panel.ts';
 import type { State } from '../src/model.ts';
@@ -27,12 +29,12 @@ const raw = (id: string): Step[] => JSON.parse(readFileSync(new URL(`../../../..
  * s_panel_use / pick_window_secondary, the engine harness's S panel classes), so the prefix stops at the first
  * s_panel_use: from there this test drives the HUD's own Stratagems pane instead.
  */
-function atPanel(id: string): { ctx: EngineContext; state: State } {
+function atPanel(id: string, stopAt: (act: string) => boolean = () => false): { ctx: EngineContext; state: State } {
   const c = converted.find((x) => x.id === id)!;
   const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
   // The harness now maps the panel (s_panel_* acts, played with the run-all hook): stop where the panel click is.
   for (const s of c.steps) {
-    if (s.act.startsWith('s_panel_')) break;
+    if (s.act.startsWith('s_panel_') || stopAt(s.act)) break;
     assert.equal(run.step(s as never).status, 'pass', `${id} step ${String(s._i)}`);
   }
   return { ctx: run.ctx, state: run.state as State };
@@ -100,6 +102,21 @@ for (const c of CASES) {
   });
 }
 
+test('S panel while a stratagem follow-up move owns the phase (no window open): refused, as Main asks the phase\'s decider (F14, Main.gd:15978; Z5: GRAB IT in Shooting)', () => {
+  const { ctx } = scenarios();
+  const sc = scenarios().scenarios.find((x) => Number(x.state.meta?.phase) === Phase.SHOOTING && getPendingStratagemWindowDecider(x.state) === 0)!;
+  assert.ok(sc, 'a Shooting state with no window');
+  const s = JSON.parse(JSON.stringify(sc.state)) as State;
+  const P = Number(s.meta.active_player);
+  const other = P === 1 ? 2 : 1;
+  assert.notEqual(stratagemPanelRoute(ctx, s, P, 'command_re_roll_11e').kind, 'refused', 'nothing pending: not refused');
+  // A reactive move in progress for the other player (ShootingPhase._ork11e_followup, e.g. GRAB IT): the phase's decider.
+  (s.phase_state.shooting as State)._ork11e_followup = { player: other, unit_id: Object.keys(s.units).find((u) => Number(s.units[u].owner) === other) };
+  assert.equal(getPendingStratagemWindowDecider(s), 0, 'no window: the base decider sees nothing');
+  assert.equal(shootingPendingWindowDecider(ctx, s), other);
+  assert.deepEqual(stratagemPanelRoute(ctx, s, P, 'command_re_roll_11e'), { kind: 'refused', text: `Finish the open stratagem decision first (Player ${other})` });
+});
+
 test('S panel while a stratagem window is open: refused with Godot\'s toast, nothing sent (Main: "Finish the open stratagem decision first (Player N)")', () => {
   const sc = scenarios().scenarios.find((s) => s.id === 'movement_window')!;
   const { ctx } = scenarios();
@@ -142,8 +159,10 @@ test('step options carry the next prompt, not an action to send', () => {
 });
 
 test('S panel: nothing to pick is not a toast (Main only print()s "no eligible friendly unit / enemy target"); only the pending-window refusal is', () => {
-  // ork11e_delicious_eating_squigs_after_move at its harness stop: no Rukkatrukk Squigbuggies has an ORKS INFANTRY unit within 3".
-  const { ctx, state } = atPanel('ork11e_delicious_eating_squigs_after_move');
+  // ork11e_delicious_eating_squigs_after_move before its first group drag (drag_board_controller needs the board's
+  // group-drag clamp, which run-all injects and ui-kit cannot import): no Rukkatrukk Squigbuggies has an ORKS
+  // INFANTRY unit within 3", so the route has nothing to pick.
+  const { ctx, state } = atPanel('ork11e_delicious_eating_squigs_after_move', (act) => act === 'drag_board_controller');
   const sid = 'faction_ork_kult_of_speed_delicious_eating_squigs';
   const route = stratagemPanelRoute(ctx, state, Number(state.meta.active_player), sid);
   assert.deepEqual(route, { kind: 'none', text: 'DELICIOUS EATING SQUIGS — no eligible friendly unit' });
