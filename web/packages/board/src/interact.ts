@@ -1627,7 +1627,7 @@ export class BoardUI {
   /**
    * The Rapid Ingress back-out (GODOT DEFECT Y3-5, fixed): the chosen unit stays in reserves, the CP is refunded and the
    * phase ends as after a plain decline. Offered only where the engine accepts DECLINE_RAPID_INGRESS once a unit has been
-   * picked (Godot-faithful games refuse it: no button).
+   * picked (Godot-faithful games refuse it: no button), whether the board or a host's move owns the set-up.
    */
   #riBackOut(player: number): boolean {
     try {
@@ -1641,6 +1641,8 @@ export class BoardUI {
   cancelRapidIngress(): Verdict {
     const ri = F.rapidIngressPending(this.state);
     if (!ri || !this.#riBackOut(ri.player)) return { valid: false, reason: 'no Rapid Ingress to cancel', failedAt: -1 };
+    // the back-out is phase-level: a host's set-up move of the unit (the RapidIngressDialog card's) ends first (onMoveCancel)
+    if (this.#move?.spec.unitId === ri.unitId) this.cancelMove();
     if (this.placing === ri.unitId) {
       this.placing = '';
       this.#placeAt = null;
@@ -6495,7 +6497,7 @@ export class BoardUI {
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);
     if (ri && (!s.seat || s.seat === ri.player)) {
-      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}${this.#move?.spec.unitId !== ri.unitId && this.#riBackOut(ri.player) ? ` <button data-ui="cancel-rapid-ingress" data-player="${ri.player}" id="cancel-rapid-ingress">Cancel Rapid Ingress (keep in reserves, CP refunded)</button>` : ''}</div>`);
+      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}${this.#riBackOut(ri.player) ? ` <button data-ui="cancel-rapid-ingress" data-player="${ri.player}" id="cancel-rapid-ingress">Cancel Rapid Ingress (keep in reserves, CP refunded)</button>` : ''}</div>`);
     }
 
     // a disembark (the host's 'disembark' board move): DisembarkController's placement, one model per click

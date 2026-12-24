@@ -5407,6 +5407,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       return null;
     }, RIU);
     check(spot !== null, `'reinforcement' BoardMove: legal per-model set-up spots for ${RIU} (${JSON.stringify(spot?.slice(0, 2))} …)`);
+    // the Rapid Ingress back-out is phase-level: under the host's set-up move too it shows exactly when the engine accepts it
+    const riBackHost = await page.evaluate(() => (window as any).__board.session.validate({ type: 'DECLINE_RAPID_INGRESS', player: 2 }).valid as boolean);
+    check((await page.locator('#rapid-ingress #cancel-rapid-ingress').count()) === (riBackHost ? 1 : 0), `'reinforcement' BoardMove: Cancel Rapid Ingress shown under the host's move only when the engine accepts the back-out (accepted: ${riBackHost})`);
     if (spot) {
       // Godot's reinforcement mode: the board's per-model arrival draft (Main._begin_rapid_ingress_placement), not a formation
       const p0 = await page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { arrival: g?.getAttribute('data-arrival') ?? '', models: document.querySelector('#rapid-ingress #deploy-models')?.textContent ?? '' }; });
