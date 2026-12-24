@@ -25,7 +25,7 @@ const FIX = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/y1-co-attache
 const data = loadAiData();
 const tables = nodeEngineData();
 
-function answer(fixed: boolean): { sent: Array<{ type: string; unit: string; ok: boolean; error: string }>; logs: string[] } {
+function answer(fixed: boolean, noFilter = false): { sent: Array<{ type: string; unit: string; ok: boolean; error: string }>; logs: string[] } {
   const s = cloneValue(FIX.replicaState) as State & Dict;
   const ctx = createEngineContext(tables, { initialState: s }, {
     seeds: new SeedSource({ testModeSeed: 4070n, counter: 0 }),
@@ -43,6 +43,8 @@ function answer(fixed: boolean): { sent: Array<{ type: string; unit: string; ok:
       return r;
     },
   });
+  // noFilter: the phase check unavailable to the handler (the filter is skipped), so its USE can still be refused
+  if (noFilter) (drv as unknown as { validateOnCopy?: unknown }).validateOnCopy = undefined;
   const dec = FIX.decisions[0] as Dict;
   drv.observe({ success: true, events: [{ type: 'decision_required', kind: dec.kind, player: dec.player, data: dec.data }], changes: [] } as unknown as DispatchResult);
   drv.drainDeferred();
@@ -76,4 +78,10 @@ test('fixed: the AI weighs only the units the phase accepts, and its answer is a
 
 test('new games play it fixed: FIXED_DEFECT_IDS has AI4-CO-ATTACHED', () => {
   assert.ok(FIXED_DEFECT_IDS.includes('AI4-CO-ATTACHED'));
+});
+
+test('fixed: a refused USE (here the filter skipped) is followed by DECLINE_COUNTER_OFFENSIVE, so the offer closes (Y6-18)', () => {
+  const { sent, logs } = answer(true, true);
+  assert.deepEqual(sent.map((a) => [a.type, a.unit, a.ok]), [['USE_COUNTER_OFFENSIVE', 'U_BIG_MEK_A', false], ['DECLINE_COUNTER_OFFENSIVE', '', true]], JSON.stringify(sent));
+  assert.ok(logs.some((l) => l.includes('Counter-Offensive USE refused') && l.includes('declining the offer (AI4-CO-ATTACHED fixed)')));
 });

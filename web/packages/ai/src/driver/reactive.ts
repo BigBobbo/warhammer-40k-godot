@@ -175,7 +175,25 @@ const counterOffensive: ReactiveHandler = (drv, _p, data) => {
   }
   const d = dmc.dm.evaluateCounterOffensive(dmc.c, p, eligible, drv.snapshot());
   flush(drv, p, 'Counteroffensive window (enemy just fought)');
-  drv.submitReactive(p, d);
+  // GODOT DEFECT AI4-CO-ATTACHED (copied): a refused USE leaves the offer open; fixed: decline it (below).
+  if (godotDefect(drv.c.engine, 'AI4-CO-ATTACHED') || String(get(d, 'type', '')) !== 'USE_COUNTER_OFFENSIVE') {
+    drv.submitReactive(p, d);
+    return;
+  }
+  // AI4-CO-ATTACHED fixed (Y6's advice): a refused USE must not leave the offer open (Godot's AI then selects a fighter
+  // under it, Y6-18): it is answered with DECLINE_COUNTER_OFFENSIVE at once.
+  drv.defer(() => {
+    if (drv.gameOver()) return;
+    drv.logAction?.(p, 'USE_COUNTER_OFFENSIVE', String(get(d, '_ai_description', 'AI uses Counter-Offensive')));
+    drv.c.log(`AIPlayer: Reactive stratagem — Player ${p} executing: USE_COUNTER_OFFENSIVE (${String(get(d, '_ai_description', ''))})`);
+    drv.bumpActions();
+    const r = drv.submit(d);
+    if (r.success) return;
+    const why = String(r.error ?? r.errors ?? 'refused');
+    drv.c.log(`AIPlayer: Counter-Offensive USE refused (${why}) — declining the offer (AI4-CO-ATTACHED fixed)`);
+    drv.bumpActions();
+    drv.submit({ type: 'DECLINE_COUNTER_OFFENSIVE', player: p, _ai_description: `AI declines Counter-Offensive (USE refused: ${why})` });
+  });
 };
 
 const epicChallenge: ReactiveHandler = (drv, _p, data) => {
