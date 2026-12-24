@@ -913,7 +913,7 @@ export class BoardUI {
     this.placementType = placementType;
     this.selected = unitId;
     this.#placeAt = null;
-    this.#draft = DD.newDeployDraft(this.state, unitId);
+    this.#draft = null;
     this.#draftStep = null;
     this.#lift = null;
     this.error = '';
@@ -922,14 +922,21 @@ export class BoardUI {
 
   /** The per-model draft while a unit is being deployed (null: none, or a reserves arrival, still set up as a formation). */
   get deployDraft(): DD.DeployDraft | null {
-    if (!this.placing || this.placingReinforcement()) return null;
+    if (!this.placing) return null;
+    const arriving = this.placingReinforcement();
+    if (arriving && !DD.ARRIVAL_PER_MODEL) return null;
     // a placement started elsewhere than startPlacing ("Deploy as 10", a host setting placing): a fresh draft
-    if (!this.#draft || this.#draft.unitId !== this.placing) {
-      this.#draft = DD.newDeployDraft(this.state, this.placing);
+    if (!this.#draft || this.#draft.unitId !== this.placing || !!this.#draft.arrival !== arriving) {
+      this.#draft = this.#freshDraft();
       this.#draftStep = null;
       this.#lift = null;
     }
     return this.#draft;
+  }
+
+  /** begin_deploy / Main._place_reinforcement_unit: the empty draft for the unit being placed. */
+  #freshDraft(): DD.DeployDraft {
+    return this.placingReinforcement() ? DD.newArrivalDraft(this.state, this.placing, this.#placementTypeFor()) : DD.newDeployDraft(this.state, this.placing);
   }
 
   /** The deploy formation of the unit being placed (Main._on_formation_mode_changed -> set_formation_mode). */
@@ -939,7 +946,8 @@ export class BoardUI {
 
   setDeployMode(mode: DD.DeployMode): void {
     if (!this.placing) return;
-    const d = this.#draft && this.#draft.unitId === this.placing ? this.#draft : DD.newDeployDraft(this.state, this.placing);
+    const d = this.deployDraft;
+    if (!d) return;
     this.#draft = DD.withMode(d, mode);
     this.#draftStep = null;
     this.#lift = null;
@@ -980,8 +988,8 @@ export class BoardUI {
 
   /** reset_unit (Reset): every placed model comes back; the unit stays picked, the formation back to the default. */
   resetDeploy(): void {
-    if (!this.placing) return;
-    this.#draft = DD.newDeployDraft(this.state, this.placing);
+    if (!this.deployDraft) return;
+    this.#draft = this.#freshDraft();
     this.#draftStep = null;
     this.#lift = null;
     this.error = '';
@@ -1011,7 +1019,7 @@ export class BoardUI {
       return { valid: false, reason: this.error, failedAt: 0 };
     }
     const unit = d.unitId;
-    const out = this.runAll([DD.draftAction(d)]);
+    const out = this.runAll([DD.draftAction(d, this.state)]);
     if (out.valid) {
       this.placing = '';
       this.#placeAt = null;
@@ -1157,7 +1165,10 @@ export class BoardUI {
     g.setAttribute('pointer-events', 'none');
     const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
     g.setAttribute('data-lifted', this.#lift ? String(this.#lift.index) : '');
-    g.innerHTML = DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
+    g.setAttribute('data-arrival', String(!!d.arrival));
+    // a reserves arrival: the no-go discs (DeploymentController._placement_exclusion_bubbles), as the formation ghost shows them
+    const discs = d.arrival ? reinforcementExclusionBubbles(this.state as never, d.unitId).map((b) => `<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`).join('') : '';
+    g.innerHTML = discs + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
     svg.appendChild(g);
   }
 
@@ -4635,7 +4646,7 @@ export class BoardUI {
         const start = ds
           ? `<span class="hint">Deep Strike unit in Strategic Reserves — choose which placement rules to use:</span> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="deep_strike" id="place-deep-strike">Deep Strike (anywhere more than 8" from enemies)</button> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="strategic_reserves" id="place-strategic-reserves">Strategic Reserves (within 6" of board edge)</button>`
           : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`;
-        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : start}</div>`);
+        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? (this.deployDraft ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : start}</div>`);
       }
       // the unit's own actions
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));

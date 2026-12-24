@@ -293,3 +293,82 @@ test('combined: a bodyguard + its attached leader are one set-up (picker, char v
   const u = DD.undoLast(d)!;
   assert.equal(u.pickedType, `bg_${U}`);
 });
+
+async function savedSession(name: string, edit: (st: Dict) => void, prologue: 'start' | 'reenter' = 'start'): Promise<LiveSession> {
+  const { readFileSync } = await import('node:fs');
+  const { loadSave } = await import('@w40k/engine/state');
+  const { nodeGzipCodec } = await import('@w40k/engine/state/node');
+  const { liveSessionFromRecipe } = await import('../src/setup.ts');
+  const { engineTables } = await import('./support/cf-g01.ts');
+  const r = loadSave(readFileSync(new URL(`../../../../40k/tests/saves/${name}.w40ksave`, import.meta.url)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  edit(r.state);
+  return liveSessionFromRecipe(engineTables() as never, { entry: r.state, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human', prologue } as never);
+}
+
+test('reserves arrival model by model: judged by MovementPhase one model at a time, Confirm -> ONE PLACE_REINFORCEMENT', async () => {
+  // TEST SETUP: cus11e_c5_active at MOVEMENT (round 2), the Custodian Wardens put in Strategic Reserves
+  const U = 'U_CUSTODIAN_WARDENS_A';
+  const s = await savedSession('cus11e_c5_active', (st) => {
+    st.meta.phase = 7;
+    st.units[U].status = 7;
+    st.units[U].reserve_type = 'strategic_reserves';
+    for (const m of st.units[U].models) m.position = null;
+  });
+  const n = s.state.units[U].models.length;
+  let d = DD.newArrivalDraft(s.state, U);
+  assert.ok(d.arrival);
+  assert.equal(d.slots.length, n);
+  assert.equal(d.picker, false);
+  assert.equal(d.modelIdx, 0, 'placement live at once');
+  // mid-board: refused by the Strategic Reserves rules (wholly within 6" of a battlefield edge)
+  const mid = DD.judgeStep(judge(s), s.state, d, DD.nextStep(s.state, d, { x: 880, y: 1200 }));
+  assert.equal(mid.valid, false);
+  assert.ok(mid.reason.length > 5, mid.reason);
+  // along the left edge, 1" apart
+  const step = (Number(s.state.units[U].models[0].base_mm) / 25.4) * 40 + 40;
+  let spots: Array<{ x: number; y: number }> | null = null;
+  for (let y = 100; y < 2200 && !spots; y += 20) {
+    const c = Array.from({ length: n }, (_v, i) => ({ x: 60, y: y + i * step }));
+    if (c.every((p, i) => DD.judgeStep(judge(s), s.state, d, { indices: [i], positions: [p], rotations: [0] }).valid)) spots = c;
+  }
+  assert.ok(spots, 'legal edge spots');
+  for (const p of spots!) d = DD.placeStep(d, DD.nextStep(s.state, d, p));
+  assert.equal(DD.placedCount(d), n);
+  const a = DD.draftAction(d, s.state);
+  assert.equal(a.type, 'PLACE_REINFORCEMENT');
+  assert.equal(a.player, s.state.meta.active_player);
+  assert.equal(a.character_model_positions, undefined);
+  assert.ok(s.trial([a]).valid, s.trial([a]).reason);
+  assert.ok(s.dispatch(a).success);
+  assert.equal(s.state.units[U].status, 2);
+  assert.deepEqual(s.state.units[U].models.map((m: Dict) => [Math.round(m.position.x), Math.round(m.position.y)]), spots!.map((p) => [Math.round(p.x), Math.round(p.y)]));
+});
+
+test('reserves arrival with a leader in reserves: one session, the picker preselected, character_model_positions', async () => {
+  // TEST SETUP: bw_load_deploy_pretrigger's Lootas Gamma (in reserves) + its Big Mek Alpha put in reserves too, P2's MOVEMENT, round 2
+  const U = 'U_LOOTAS_C';
+  const C = 'U_BIG_MEK_A';
+  const s = await savedSession('bw_load_deploy_pretrigger', (st) => {
+    st.meta.phase = 7;
+    st.meta.battle_round = 2;
+    st.meta.active_player = 2;
+    for (const id of Object.keys(st.units)) if (st.units[id].status === 0 && id !== C) st.units[id].status = 2;
+    // the Big Mek (UNDEPLOYED in the save) in reserves with its Lootas, as PLACE_IN_RESERVES puts an attached leader
+    st.units[C].status = 7;
+    st.units[C].reserve_type = 'strategic_reserves';
+    for (const m of st.units[C].models) m.position = null;
+  }, 'reenter');
+  assert.equal(s.state.units[U].status, 7);
+  assert.equal(s.state.units[C].status, 7);
+  let d = DD.newArrivalDraft(s.state, U, 'deep_strike');
+  const n = s.state.units[U].models.length;
+  assert.equal(d.slots.length, n + 1);
+  assert.ok(d.picker);
+  assert.equal(d.pickedType, `bg_${U}`, 'preselect_first_model_type');
+  assert.equal(d.modelIdx, 0);
+  const one = DD.arrivalAction(s.state, d, d.slots.map((_s, i) => (i === n ? { x: 1, y: 2 } : null)), d.slots.map(() => 0));
+  assert.deepEqual(one.character_model_positions, { [C]: [{ x: 1, y: 2 }] });
+  assert.equal(one.placement_type, 'deep_strike');
+  assert.ok(one.model_positions.every((p: unknown) => p === null));
+});
