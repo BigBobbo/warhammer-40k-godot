@@ -20,7 +20,7 @@ const kase = (id: string, sc: Omit<Sc, 'id'>, steps: Step[]): void => {
   CASES.push({ id, sc: full, steps });
 };
 /** A placement (disembark / set-up) tried at each board point in turn until the HUD shows no placement problem. */
-const placeTry = (pts: Array<[number, number]>, label: string, gap = ''): Step => ({ placeTry: pts, label, gap }) as unknown as Step;
+const placeTry = (pts: Array<[number, number]>, label: string, gap = '', perModel: Array<[number, number]> = []): Step => ({ placeTry: pts, label, gap, perModel }) as unknown as Step;
 const PLACE_PROBLEM = /Model must|overlaps|[Cc]annot|beyond the board|base reaches/;
 const offered = (sid: string): string => `!!i.window && i.window.offers.includes('${sid}')`;
 const END_MOVE: Step = { click: "End This Unit's Move", optional: true, label: "End This Unit's Move" };
@@ -161,7 +161,8 @@ kase('gut_hatch', { fixture: 'ork11e_ab_move', transition_to_phase: PH.MOVEMENT,
   { click: 'Disembark', in: 'prompt', label: 'Disembark' },
   { dump: 'placing' },
   placeTry([[40, 19.2], [40, 19.3], [40, 19.4], [40, 19.5], [40, 19.6], [40, 12.0], [40, 12.1], [40, 11.9], [36.4, 15.7], [43.2, 15.7]], 'click a spot next to the Morkanaut (the formation is placed there)',
-    "GAP (Z2 board, disembark placement): the board places the Nobz only as formationPositions' fixed 5-wide row (setup.ts), no per-model placement or drag (placedKind: no 'draft' drag) — next to the Morkanaut's 109x170 mm oval at the table edge no click is legal (overlaps / not wholly within 3\"); Godot's DisembarkController places the models one by one (ork11e_readied_brawlers clicks a column)"),
+    "GAP (Z2 board, disembark placement): the board places the Nobz only as formationPositions' fixed 5-wide row (setup.ts), no per-model placement or drag (placedKind: no 'draft' drag) — next to the Morkanaut's 109x170 mm oval at the table edge no click is legal (overlaps / not wholly within 3\"); Godot's DisembarkController places the models one by one (ork11e_readied_brawlers clicks a column)",
+    [[37.05, 15.5], [37.05, 14.1], [37.05, 16.9], [37.05, 12.7], [37.05, 18.3], [37.3, 13.4], [37.3, 17.6], [37.6, 12.2], [37.6, 18.8], [38.4, 11.6], [38.4, 19.4], [36.2, 15.5], [36.2, 14.1], [36.2, 16.9]]),
   { click: 'Confirm move', in: 'prompt', label: 'Confirm move' },
   { expect: "st.units.U_NOBZ_A.embarked_in == null && st.units.U_NOBZ_A.models.every((m) => m.position) && st.units.U_NOBZ_A.flags.disembarked === true", what: 'Gut Hatch: the Nobz disembarked from the moved Morkanaut' },
 ]);
@@ -271,6 +272,33 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
     if ('diff' in st) continue;
     const label = st.label ?? ('expect' in st ? st.what : JSON.stringify(st).slice(1, 50));
     if ('placeTry' in st) {
+      // the board's per-model disembark (Z2 f4534911a, Godot DisembarkController: one model per tap): tap each spot, the
+      // host verdict turns valid, the prompt's Confirm sends it — used when the board offers it, else the formation path
+      const perModel = (st as unknown as { perModel?: Array<[number, number]> }).perModel ?? [];
+      if (perModel.length && (await page.locator('#disembark-place').count())) {
+        // candidate spots in order: a tap that does not raise "Models: N/M" was refused — try the next one
+        const count = async (): Promise<[number, number]> => { const m = /Models: (\d+)\/(\d+)/.exec(String(await page.locator('#disembark-place').textContent())); return m ? [Number(m[1]), Number(m[2])] : [0, 0]; };
+        const [n0, total] = await count();
+        let n = n0;
+        for (const [x, y] of perModel) {
+          if (total > 0 && n >= total) break;
+          await tapAt(page, x, y);
+          await settle(page);
+          const [n2] = await count();
+          if (n2 <= n) say(`     per-model ${x},${y}: refused`);
+          n = n2;
+        }
+        const valid = await page.locator('#disembark-place #deploy-host-verdict[data-valid="true"]').count();
+        check(valid > 0, `[${dev}] ${c.id}: ${label} — per-model: ${n}/${total} models placed round the hull, the draft is legal${valid ? '' : ` (${String(await page.locator('#disembark-place').textContent()).slice(0, 200)})`}`);
+        await snap(`${label} (per model)`, valid > 0);
+        if (!valid) break;
+        await runStep(page, { click: 'Confirm move', in: 'prompt', label: 'Confirm move' });
+        await settle(page);
+        const ok = await page.evaluate(() => { const u = (window as any).__game.play.local.room.state.units.U_NOBZ_A; return u.embarked_in == null && u.models.every((m: any) => m.position); });
+        check(ok, `[${dev}] ${c.id}: Gut Hatch: the Nobz disembarked next to the moved Morkanaut, model by model (was GAP: fixed formation only)`);
+        await snap('disembarked', ok);
+        break;
+      }
       let placed = '';
       for (const [x, y] of (st as unknown as { placeTry: Array<[number, number]> }).placeTry) {
         await tapAt(page, x, y);
