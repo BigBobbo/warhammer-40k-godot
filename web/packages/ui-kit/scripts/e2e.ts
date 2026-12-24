@@ -441,6 +441,10 @@ try {
     const condRows = page.locator('[data-uk-tabpane="missions"] .uk-mission-conds li');
     const firstCond = ((await condRows.first().textContent().catch(() => '')) ?? '').trim();
     check((await condRows.count()) > 0 && /^[+-]\d+VP {2}\S/.test(firstCond) && (await condRows.first().isVisible()), `${vp.name} missions tab: condition progress rows ("${firstCond}")`);
+    // Objective control (ScoringController, Z2 sweep row 95): one line per objective, then the counts.
+    const objLines = page.locator('[data-uk-tabpane="missions"] .uk-obj-control [data-uk-objective]');
+    const objSum = ((await page.locator('[data-uk-tabpane="missions"] .uk-obj-sum').first().textContent().catch(() => '')) ?? '').trim();
+    check((await objLines.count()) > 0 && /^[A-Z0-9 ]+ \[(P1|P2|NML|[a-z_]+)\]: \S/.test(((await objLines.first().textContent()) ?? '').trim()) && /^P1: \d+ P2: \d+/.test(objSum), `${vp.name} missions tab: objective control lines + counts ("${objSum}")`);
     await shot('command-missions-progress');
     await page.locator('[data-uk-hud-tab="dice"]').click();
     check(await page.locator('.uk-dice-log').first().isVisible(), `${vp.name} dice tab shows the dice log`);

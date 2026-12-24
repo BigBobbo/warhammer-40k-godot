@@ -62,3 +62,41 @@ test('Missions tab on cf_g01: every active card carries the engine\'s progress; 
   assert.ok(shown > 0, 'cf_g01 has active missions');
   assert.equal(withVp, 1, 'a state with VP available now was rendered');
 });
+
+test('Missions tab "Objective control" (ScoringController._build_objective_control_section, Z2 sweep row 95) on cf_g01: one line per objective with its controller, the P1 / P2 / contested counts', async () => {
+  const { missionState, isObjectiveContested } = await import('@w40k/engine/missions');
+  const { objectiveControlView } = await import('../src/secondaries.ts');
+  const { points } = recordedPoints();
+  let held = 0;
+  for (const pt of points) {
+    const s = pt.state as State;
+    const objs = (s.board?.objectives ?? []) as Array<{ id: string; zone: string }>;
+    const control = missionState(s).objective_control_state as { [k: string]: number };
+    if (!Object.values(control).some((c) => c === 1 || c === 2)) continue;
+    const v = objectiveControlView(s);
+    assert.equal(v.rows.length, objs.length);
+    for (const [i, o] of objs.entries()) {
+      const c = Number(control[o.id] ?? 0);
+      assert.equal(v.rows[i].controller, c === 1 || c === 2 ? c : 0);
+      assert.equal(v.rows[i].label, o.id.replace('obj_', '').toUpperCase().replace(/_/g, ' '));
+      if (c === 0) assert.equal(v.rows[i].text, isObjectiveContested(s, o.id) ? 'Contested' : 'Uncontrolled');
+    }
+    assert.equal(v.p1, objs.filter((o) => control[o.id] === 1).length);
+    assert.equal(v.p2, objs.filter((o) => control[o.id] === 2).length);
+    if (held++ > 0) continue;
+    // Rendered in the tab, before the secondaries.
+    const win = new Window({ width: 1200, height: 900 });
+    const host = win.document.createElement('div');
+    win.document.body.appendChild(host);
+    const panel = mountSecondaries(host as unknown as HTMLElement, { ctx: undefined as never, state: s, viewer: 1, log: [], selectedUnitId: null });
+    const sec = panel.el.querySelector('.uk-obj-control')!;
+    assert.ok(sec, 'the section');
+    assert.equal(sec.querySelectorAll('[data-uk-objective]').length, objs.length);
+    assert.match(sec.querySelector('.uk-obj-sum')?.textContent ?? '', new RegExp(`P1: ${v.p1} P2: ${v.p2}`));
+    const first = v.rows.find((r) => r.controller !== 0)!;
+    assert.equal(sec.querySelector(`[data-uk-objective="${first.id}"]`)?.textContent, `${first.label} [${first.zone}]: ${first.text}`);
+    assert.ok(panel.el.innerHTML.indexOf('uk-obj-control') < panel.el.innerHTML.indexOf('uk-sec-player'), 'before the secondaries (Godot order)');
+    panel.destroy();
+  }
+  assert.ok(held > 0, 'cf_g01 has controlled objectives');
+});

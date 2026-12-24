@@ -342,3 +342,13 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-mission-conds .uk-cond-mark { width: 12px; flex: none; font-weight: 700; }
 .uk-mission-conds .uk-met { color: #4dff4d; }
 .uk-mission-conds .uk-unmet { color: #9a7a7a; }
+
+/* Objective control (ScoringController._build_objective_control_section): per-objective controller, the counts, markers. */
+.uk-obj-control { margin-bottom: 8px; }
+.uk-objs { list-style: none; margin: 4px 0; padding: 0; font-size: 13px; }
+.uk-objs .uk-p1, .uk-obj-sum .uk-p1 { color: var(--uk-p1, #6fa0ff); }
+.uk-objs .uk-p2, .uk-obj-sum .uk-p2 { color: var(--uk-p2, #ff6b6b); }
+.uk-objs .uk-contested, .uk-obj-sum .uk-contested { color: #cccc4d; }
+.uk-objs .uk-uncontrolled { color: #9e9985; }
+.uk-obj-sum { font-weight: 700; font-size: 13px; display: flex; gap: 8px; }
+.uk-obj-markers { color: #8ce6ff; margin-top: 2px; }
