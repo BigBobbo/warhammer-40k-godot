@@ -173,6 +173,13 @@ test('SaveLoadDialog: Godot layout (title, Create New Save, 5 slots, filter, sor
   assert.deepEqual([...dlg.el.querySelectorAll('.uk-sl-slot-info')].map((e) => e.textContent), Array(5).fill('[Empty]'));
   for (const id of ['#sl-load', '#sl-delete', '#sl-export']) assert.ok($(id).hasAttribute('disabled'), id);
   for (const id of ['#sl-import', '#sl-menu', '#sl-close']) assert.ok(!$(id).hasAttribute('disabled'), id);
+  // the Import file input is not redrawn (a file picked while the stored list arrives must not land on a detached input)
+  const file = $('#sl-import-file');
+  assert.equal(file.getAttribute('type'), 'file');
+  await dlg.refresh();
+  await dlg.show();
+  assert.equal($('#sl-import-file'), file);
+  assert.equal(dlg.el.querySelectorAll('#sl-import-file').length, 1);
 });
 
 test('SaveLoadDialog: named save, overwrite confirmation, select -> preview, load confirmation -> host load with the same state hash; delete confirmation', async () => {

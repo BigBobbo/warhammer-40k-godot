@@ -417,6 +417,9 @@ export const UI_MODAL_Z = 2000;
  */
 export class SaveLoadDialog {
   readonly el: HTMLElement;
+  /** what #render redraws; the file input stays outside it (a file picked during a redraw would land on a detached input) */
+  #body: HTMLElement;
+  #file: HTMLInputElement;
   #h: SaveLoadHooks;
   #all: SaveEntry[] = [];
   #shown: SaveEntry[] = [];
@@ -436,6 +439,13 @@ export class SaveLoadDialog {
     this.el.setAttribute('aria-label', 'Save & Load Game');
     this.el.style.zIndex = String(UI_MODAL_Z);
     this.el.hidden = true;
+    this.#body = doc.createElement('div');
+    this.#file = doc.createElement('input');
+    this.#file.id = 'sl-import-file';
+    this.#file.type = 'file';
+    this.#file.accept = '.w40ksave,application/json';
+    this.#file.hidden = true;
+    this.el.append(this.#body, this.#file);
     this.el.addEventListener('click', (e) => void this.#click(e));
     this.el.addEventListener('input', (e) => this.#input(e));
     this.el.addEventListener('change', (e) => this.#input(e));
@@ -619,7 +629,7 @@ export class SaveLoadDialog {
     else if (act === 'export' && sel) {
       const rec = await this.#h.store.get(sel.name);
       if (rec) (this.#h.download ?? defaultDownload(this.el.ownerDocument))(`${rec.name}.w40ksave`, rec.text);
-    } else if (act === 'import') (this.el.querySelector('#sl-import-file') as HTMLInputElement | null)?.click();
+    } else if (act === 'import') this.#file.click();
     else if (act === 'refresh') await this.refresh();
     else if (act === 'menu') this.#ask('Return to the Main Menu?\nAny unsaved progress will be lost.', () => {
       this.hide();
@@ -642,6 +652,7 @@ export class SaveLoadDialog {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       void f.text().then((text) => {
+        this.#file.value = ''; // the same file can be picked again
         this.#ask(`Importing a save will replace your current game.\nAny unsaved progress will be lost.\n\nImport from:\n${f.name}`, async () => {
           const r = await loadText(text);
           if (!r.ok) return this.#notify(`Import failed: ${r.error}`, 'error');
@@ -674,7 +685,7 @@ export class SaveLoadDialog {
       ? this.#shown.map((e, i) => `<button class="uk-sl-row${i === this.#selected ? ' on' : ''}" data-sl="select" data-index="${i}" data-name="${esc(e.name)}" aria-pressed="${i === this.#selected}" title="${esc(saveTooltip(e))}">${esc(saveDisplayName(e))}</button>`).join('')
       : `<div class="uk-sl-empty">${esc(this.#filter.trim() ? `No saves match "${this.#filter.trim()}".` : 'No saved games yet.')}</div>`;
     const confirm = this.#confirm ? `<div class="uk-sl-confirm" role="alertdialog"><p>${esc(this.#confirm.text).replace(/\n/g, '<br>')}</p><button data-sl="confirm-yes" class="uk-sl-primary">OK</button> <button data-sl="confirm-no">Cancel</button></div>` : '';
-    this.el.innerHTML = `<h3 class="uk-sl-title">SAVE &amp; LOAD GAME</h3>
+    this.#body.innerHTML = `<h3 class="uk-sl-title">SAVE &amp; LOAD GAME</h3>
 <div class="uk-h">Create New Save</div>
 <div class="uk-sl-new"><input id="sl-name" type="text" placeholder="Enter save name (leave empty for timestamp)" maxlength="200"${canSave ? '' : ' disabled'}> <button data-sl="save" id="sl-save" class="uk-sl-primary"${saveOff}>Save</button></div>
 <div class="uk-h">Save Slots (Ctrl+1..5 save, Shift+1..5 load)</div>
@@ -682,7 +693,7 @@ export class SaveLoadDialog {
 <div class="uk-h">Existing Saves</div>
 <div class="uk-sl-tools"><label>Filter: <input id="sl-filter" type="text" placeholder="Search by name..." value="${esc(this.#filter)}"></label> <label>Sort: <select id="sl-sort">${SORT_MODES.map((m) => `<option value="${m.id}"${m.id === this.#sort ? ' selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label> <button data-sl="refresh" title="Reload the list of saved games">⟳ Refresh</button></div>
 <div class="uk-sl-body"><div class="uk-sl-list" id="sl-list">${rows}</div><div class="uk-sl-preview" id="sl-preview">${sel ? previewHtml(sel.metadata) : '<div class="uk-sl-pv-none">Select a save file<br>to see preview</div>'}</div></div>
-<div class="uk-sl-actions">${canLoad ? `<button data-sl="load" id="sl-load"${sel ? '' : ' disabled'}>Load</button> ` : ''}<button data-sl="delete" id="sl-delete"${sel ? '' : ' disabled'}>Delete</button> <button data-sl="export" id="sl-export"${sel ? '' : ' disabled'}>Export</button> <button data-sl="import" id="sl-import">Import</button><input id="sl-import-file" type="file" accept=".w40ksave,application/json" hidden></div>
+<div class="uk-sl-actions">${canLoad ? `<button data-sl="load" id="sl-load"${sel ? '' : ' disabled'}>Load</button> ` : ''}<button data-sl="delete" id="sl-delete"${sel ? '' : ' disabled'}>Delete</button> <button data-sl="export" id="sl-export"${sel ? '' : ' disabled'}>Export</button> <button data-sl="import" id="sl-import">Import</button></div>
 <div class="uk-sl-actions">${this.#h.mainMenu ? '<button data-sl="menu" id="sl-menu">Main Menu</button> ' : ''}<button data-sl="close" id="sl-close">Close</button></div>
 ${this.#message ? `<div class="uk-sl-msg" role="status">${esc(this.#message)}</div>` : ''}${confirm}`;
     if (keepFilterFocus) {

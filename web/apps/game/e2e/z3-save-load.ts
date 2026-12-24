@@ -14,14 +14,16 @@
 //   4. in the game "[" quick saves (Godot's "Game saved!"), a step is played, "]" quick loads: the state handed over
 //      is the quick save's;
 //   5. slots: Ctrl+1 (when the browser hands it to the page), the dialog's Slot 2 Save (Godot's slot label),
-//      Shift+2 loads slot 2: the state handed over is the slot's.
+//      Shift+2 loads slot 2: the state handed over is the slot's;
+//   6. Export (a real download) -> delete -> Import of that file (the file input) -> the saved state again; Import of
+//      a Godot desktop save (compressed) -> the engine's own load of that file.
 // Real clicks and keys only (the hashes are computed Node-side from the room's state, and read from the app's log).
 //
 //   node apps/game/e2e/z3-save-load.ts [--device desktop|phone]   (both by default; SKIP_BUILD=1 reuses the build)
 //
 // Screenshots: web/test-results/game-z3-save-load/, copied to .llm/evidence/save-load/.
 /* eslint-disable @typescript-eslint/no-explicit-any -- page-side reads of the app's untyped state */
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { computeExtendedStateHash, computeStateHash, loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
@@ -93,7 +95,6 @@ async function endPhase(page: Page, dev: string): Promise<void> {
   throw new Error(`the phase did not end (phase ${start.phase})`);
 }
 
-const dlg = (page: Page) => page.locator('#save-load-dialog');
 const notice = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.uk-hud-toast, #save-load-toast')].map((t) => ((t as HTMLElement).hidden ? '' : t.textContent ?? '')).filter(Boolean).join(' | '));
 const roomLog = (page: Page) => page.evaluate(() => ((window as any).__game.play.local?.room?.log ?? []).map((e: any) => String(e.action?.type)));
 const waitLoaded = async (page: Page, n: number): Promise<void> => {
@@ -235,8 +236,55 @@ async function run(dev: string, opts: object): Promise<void> {
   await waitLoaded(page, 4);
   const hos = (await handOvers(page)).at(-1);
   check(/^Adeptus Custodes vs Orks {2}Round 2 - \w+/.test(slotText) && hx.phase !== hs.phase && hos?.name === 'slot_2' && hos.hash === hs.hash && hos.ext === hs.ext, `${dev}: Slot 2 "${slotText}"; Shift+2 hands its state over (${hos?.hash} == ${hs.hash})`);
+  // 6. Export -> a real browser download of the .w40ksave; delete the save; Import that file back (the dialog's file
+  //    input) -> Godot's import confirm -> a new game from it; then Import a Godot desktop save (compressed, gzip+base64)
+  await cover(page);
+  await page.locator('#btn-save-load').click();
+  await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  await page.locator('.uk-sl-row[data-name="Z3 mid-game"]').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#sl-export').click()]);
+  const exported = join(OUT, `export-${dev}-${download.suggestedFilename()}`);
+  await download.saveAs(exported);
+  const exText = readFileSync(exported, 'utf8');
+  const exLoad = loadSave(exText, { codec: nodeGzipCodec });
+  check(download.suggestedFilename() === 'Z3 mid-game.w40ksave' && exText === stored && exLoad.ok && computeStateHash(exLoad.state as never) === h1.hash, `${dev}: Export downloads "${download.suggestedFilename()}" (${exText.length} chars) == the stored text; it loads to the saved hash ${h1.hash}`);
+  await page.locator('.uk-sl-row[data-name="Z3 mid-game"]').click();
+  await page.locator('#sl-delete').click();
+  await page.locator('[data-sl="confirm-yes"]').click();
+  await page.waitForFunction(() => !document.querySelector('.uk-sl-row[data-name="Z3 mid-game"]'));
+  await page.locator('#sl-import-file').setInputFiles(exported);
+  await page.locator('.uk-sl-confirm').waitFor();
+  const impConfirm = ((await page.locator('.uk-sl-confirm').textContent()) ?? '').replace(/\s+/g, ' ');
+  await page.screenshot({ path: join(OUT, `save-load-import-${dev}.png`) });
+  await page.locator('[data-sl="confirm-yes"]').click();
+  await waitLoaded(page, 5);
+  const hoi = (await handOvers(page)).at(-1);
+  const relisted = await page.evaluate(() => new Promise<string[]>((res) => {
+    const r = indexedDB.open('w40k-game-saves', 1);
+    r.onsuccess = () => {
+      const g = r.result.transaction('saves').objectStore('saves').getAllKeys();
+      g.onsuccess = () => res((g.result as IDBValidKey[]).map(String));
+      g.onerror = () => res([]);
+    };
+    r.onerror = () => res([]);
+  }));
+  check(/Importing a save will replace your current game\..*Import from:\s*export-/.test(impConfirm) && !!hoi && hoi.hash === h1.hash && hoi.ext === h1.ext && relisted.some((k) => k.startsWith('export-')), `${dev}: Import of the exported file: Godot's confirm, the state handed over == the saved one (${hoi?.hash}), and it is listed again (${relisted.filter((k) => k.startsWith('export-')).join(', ')})`);
+  await cover(page);
+  // a Godot desktop save: compressed (gzip + base64), inflated in the browser (DecompressionStream)
+  const godotSave = resolve(web, '..', '40k', 'tests', 'saves', 'cus11e_c5_active.w40ksave');
+  const gs = loadSave(readFileSync(godotSave, 'utf8'), { codec: nodeGzipCodec });
+  await page.locator('#btn-save-load').click();
+  await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  await page.locator('#sl-import-file').setInputFiles(godotSave);
+  const gconf = await page.locator('[data-sl="confirm-yes"]').waitFor({ timeout: 10000 }).then(() => true, () => false);
+  if (!gconf) say(`  ${dev}: no import confirm: ${JSON.stringify(await page.evaluate(() => ({ visible: !(document.getElementById('save-load-dialog') as HTMLElement | null)?.hidden, msg: document.querySelector('.uk-sl-msg')?.textContent ?? '', notice: document.querySelector('#board-host .uk-hud-toast')?.textContent ?? '', handoff: !!document.querySelector('#handoff'), files: (document.getElementById('sl-import-file') as HTMLInputElement | null)?.files?.length ?? -1 })))}`);
+  await page.locator('[data-sl="confirm-yes"]').click();
+  await waitLoaded(page, 6);
+  const hog = (await handOvers(page)).at(-1);
+  const g1 = await snap(page);
+  check(gs.ok && hog?.name === 'cus11e_c5_active' && hog.hash === computeStateHash(gs.state as never) && g1.round === 2, `${dev}: Import of a Godot desktop save (compressed): handed over == the engine's load of the file (${hog?.hash}); the game runs at R${g1.round} phase ${g1.phase}`);
   check(errors.length === 0, `${dev}: no page errors (${errors.slice(0, 2).join(' | ')})`);
-  for (const k of ['dialog', 'menu', 'loaded', 'slots']) copyFileSync(join(OUT, `save-load-${k}-${dev}.png`), join(EVIDENCE, `save-load-${k}-${dev}.png`));
+  for (const k of ['dialog', 'menu', 'loaded', 'slots', 'import']) copyFileSync(join(OUT, `save-load-${k}-${dev}.png`), join(EVIDENCE, `save-load-${k}-${dev}.png`));
   await ctx.close();
 }
 
