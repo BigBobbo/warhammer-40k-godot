@@ -357,6 +357,32 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   const unit = unitOf(a);
   const same = (b: Dict): boolean => unitOf(b) === unit;
 
+  // Rapid Ingress as a player does it on the board (Z1 play-test, g70 R2 Movement: the board offers it as room-decision
+  // buttons "Rapid Ingress: <unit>", which the per-unit USE_RAPID_INGRESS lookup missed, so the passive fallback took the
+  // first unit and the policy kept asking for USE): a unit already chosen (the board's "#rapid-ingress" set-up panel is
+  // up) -> set THAT unit up; else the room decision's button for the policy's unit (by unit id, else by its name)
+  if (type === 'USE_RAPID_INGRESS') {
+    const chosen = await page.evaluate(() => document.querySelector('#rapid-ingress')?.getAttribute('data-unit') ?? '');
+    if (chosen) {
+      const pl = await placeNear(page, chosen, { x: 880, y: 1200 });
+      return pl.ok
+        ? { done: true, what: `place ${chosen} (Rapid Ingress set-up${pl.why ? `, ${pl.why}` : ''})`, ...(unit !== chosen ? { gap: `rapid-ingress: the board set up ${chosen}, the policy wanted ${unit}` } : {}) }
+        : { done: false, what: `place ${chosen}`, gap: `rapid-ingress placement: no legal spot for ${chosen} (${pl.why})` };
+    }
+    const name = String((state.units?.[unit] as { meta?: { name?: unknown } } | undefined)?.meta?.name ?? '');
+    const btns = page.locator('.decision.room button[data-ui="room-decide"]');
+    const n = await btns.count();
+    for (let i = 0; i < n; i++) {
+      const b = btns.nth(i);
+      const t = String(await b.textContent());
+      const id = (await b.getAttribute('data-unit')) ?? (await b.getAttribute('data-unit-id')) ?? '';
+      if (/Rapid Ingress/i.test(t) && (id === unit || (id === '' && name !== '' && t.includes(name)))) {
+        await b.click();
+        return { done: true, what: `USE_RAPID_INGRESS ${unit} (room decision "${t.trim()}")` };
+      }
+    }
+  }
+
   // a unit's move: one drag (the board begins a normal move itself and confirms on the drop)
   if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {
     const dest = new Map<string, { x: number; y: number }>();
