@@ -94,7 +94,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'pivot') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -122,6 +122,11 @@ try {
   if ((!ONLY || ONLY === 'longpress') && which !== 'desktop') {
     process.stdout.write('--- long-press phone (390x844)\n');
     await longPress(phone, '-phone');
+  }
+  // --only=pivot: the PileInDialog board move's pivots (ui-kit's prompt in the kit HUD, FightController parity)
+  if (!ONLY || ONLY === 'pivot') {
+    if (which !== 'phone') { process.stdout.write('--- pile-in pivots (kit) desktop\n'); await pilePivots(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- pile-in pivots (kit) phone (390x844)\n'); await pilePivots(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -351,6 +356,78 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
  * moving at once still drags the whole unit. Real touch events (CDP Input.dispatchTouchEvent) on the host-requested
  * pile-in draft (the ui-kit 'board' prompt, as the game app shows it), cf_g01 live at the fight.
  */
+/**
+ * Godot's PileInDialog pivots (FightController _rotate_pile_in_model_by_angle / _start_model_rotation_pile_in ..
+ * _end_model_rotation_pile_in / _enforce_effective_cap_after_pivot), through the game app's composition: the save
+ * sm11e_m3a_active in @w40k/ui-kit's HUD (&kit), FIGHT pile-in step, P1. Checked against live Godot on the same save
+ * (2026-12-24): a drag of bike m2 0.98" toward the enemy, E E (+30°) and a right-drag (+48°) -> Confirm Move sends
+ * PILE_IN {movements: {"1": …}, rotations: {"1": 1.368}}. Here: ui-kit's "Pile in: Outrider Squad" board move, bike m2
+ * Shift-dragged 2.5", E E pulls it back to 1" (3" less the 2" pivot cost), a right-drag turns it 45° more, ui-kit's
+ * Confirm move sends PILE_IN with `rotations`, and the bike ends turned.
+ */
+async function pilePivots(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  await page.goto(`${url}?save=sm11e_m3a_active&phase=10&seed=1&auto=0&kit`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const FU = 'U_OUTRIDER_SQUAD_A', K = '1';
+  const svgSel = '.uk-board-slot svg.w40k-board';
+  check((await page.locator('[data-uk-dialog="PileInDialog"]').count()) === 1, 'kit: ui-kit\'s PileInDialog is up for P1\'s pile-in step');
+  await page.locator('[data-uk-dialog="PileInDialog"] button', { hasText: 'Pile in: Outrider Squad' }).click();
+  check((await page.evaluate(() => (window as any).__board.ui.draft() !== null)), '"Pile in: Outrider Squad" starts the board move');
+  const scr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([px, py, sel]: [number, number, string]) => {
+    const svg = document.querySelector(sel) as SVGSVGElement;
+    svg.scrollIntoView({ block: 'center' });
+    const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+    return { x: q.x, y: q.y };
+  }, [x, y, svgSel] as [number, number, string]);
+  const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
+  const a = await scr(m0.x, m0.y);
+  const b = await scr(m0.x, m0.y - 100);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  const ghost = () => page.evaluate(([u, k, sel]: [string, string, string]) => {
+    const g = document.querySelector(`${sel} g.ghost.draft g.ghost-model[data-key="${k}"]`);
+    const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(g?.getAttribute('transform') ?? '');
+    const m = (window as any).__board.session.state.units[u].models[Number(k)];
+    const st = document.querySelector('[data-uk-board-status]');
+    return { d: t ? Math.hypot(Number(t[1]) - m.position.x, Number(t[2]) - m.position.y) / 40 : -1, x: Number(t?.[1]), y: Number(t?.[2]), rot: g?.getAttribute('data-rot') ?? '', status: st?.textContent ?? '', valid: st?.getAttribute('data-uk-valid') ?? '', confirm: !(document.querySelector('[data-uk-submit="board"]') as HTMLButtonElement | null)?.disabled };
+  }, [FU, K, svgSel] as [string, string, string]);
+  const g1 = await ghost();
+  check(g1.d > 1.5, `bike m2 (${m0.base}) dragged ${g1.d.toFixed(2)}" toward the enemy in the PileInDialog move`);
+  await page.keyboard.press('e');
+  await page.keyboard.press('e');
+  const g2 = await ghost();
+  check(g2.rot === String(Math.round((m0.rot * 180) / Math.PI + 30)) && Math.abs(g2.d - 1) < 0.03, `E E turn the last-touched bike 30° (data-rot ${g2.rot}); the 2" pivot cost pulls it back to ${g2.d.toFixed(2)}"`);
+  check(g2.valid === 'true' && g2.confirm, `ui-kit re-validates with the turn: "${g2.status}", Confirm move on`);
+  await page.screenshot({ path: join(out, `kit-pile-pivot-qe${SFX}.png`), fullPage: true });
+  const r0 = Math.hypot(m0.x - g2.x, m0.y - g2.y);
+  const ang0 = Math.atan2(m0.y - g2.y, m0.x - g2.x);
+  const p0 = await scr(m0.x, m0.y);
+  const p1 = await scr(g2.x + Math.cos(ang0 + Math.PI / 4) * r0, g2.y + Math.sin(ang0 + Math.PI / 4) * r0);
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(p1.x, p1.y, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  const g3 = await ghost();
+  check(g3.rot === String(Math.round((m0.rot * 180) / Math.PI + 75)) && Math.abs(g3.d - 1) < 0.03 && g3.valid === 'true', `right-drag turns the bike 45° more round its drafted centre (data-rot ${g3.rot}); "${g3.status}"`);
+  await page.screenshot({ path: join(out, `kit-pile-pivot-rdrag${SFX}.png`), fullPage: true });
+  const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+  await page.locator('[data-uk-submit="board"]').click();
+  const r = await page.evaluate(([u, k, n]: [string, string, number]) => { const s = (window as any).__board.session; const h = s.history; const m = s.state.units[u].models[Number(k)]; return { n: h.length - n, last: h[h.length - 1]?.action ?? null, rot: Number(m.rotation ?? 0), d: 0 }; }, [FU, K, n0] as [string, string, number]);
+  const want = m0.rot + (75 * Math.PI) / 180;
+  check(r.n === 1 && r.last?.type === 'PILE_IN' && Math.abs(Number(r.last.rotations?.[K]) - r.rot) < 1e-9 && Math.abs(r.rot - want) < 0.02 && Object.keys(r.last.movements ?? {}).join() === K,
+    `Confirm move: PILE_IN {movements: {${Object.keys(r.last?.movements ?? {}).join()}}, rotations: {${K}: ${((r.rot * 180) / Math.PI).toFixed(1)}°}} (Godot's shape); the bike ends turned`);
+  await page.screenshot({ path: join(out, `kit-pile-pivot-done${SFX}.png`), fullPage: true });
+  void PHONE;
+  await ctx.close();
+}
+
 async function longPress(device: object, SFX: string): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();

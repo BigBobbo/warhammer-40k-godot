@@ -165,3 +165,21 @@ export function clampAfterPivot(ctx: EngineContext, state: Dict, unitId: string,
   console.info(`[board] FightController: Pivot cost clamped ${key} move to ${cap.toFixed(1)}"`);
   return { ...draft, [key]: c };
 }
+
+/**
+ * FightController get_pile_in_movements / get_pile_in_rotations from a draft whose entries may carry the model's new
+ * facing (`rotation`): `movements` holds the placed models (a model only turned where it stands is not a movement),
+ * `rotations` the turned ones — the PILE_IN / CONSOLIDATE payload Godot's Confirm sends.
+ */
+export function splitFightDraft(state: Dict, unitId: string, draft: { readonly [key: string]: { x: number; y: number; rotation?: number } }): { movements: Dict; rotations: Dict } {
+  const movements: Dict = {};
+  const rotations: Dict = {};
+  for (const [key, e] of Object.entries(draft)) {
+    const turned = typeof e.rotation === 'number';
+    if (turned) rotations[key] = e.rotation;
+    const p = fightDraftModel(state, unitId, key)?.model.position;
+    const still = !!p && Math.hypot(Number(e.x) - Number(p.x), Number(e.y) - Number(p.y)) <= 0.01;
+    if (!(turned && still)) movements[key] = { x: Number(e.x), y: Number(e.y) };
+  }
+  return { movements, rotations };
+}

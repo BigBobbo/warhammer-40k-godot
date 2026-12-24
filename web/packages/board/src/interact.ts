@@ -60,7 +60,7 @@ import type { FightMoveDraft } from './engagement.ts';
 import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
-import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts } from './fight-drag.ts';
+import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts, splitFightDraft } from './fight-drag.ts';
 import type { FightDragAdjust } from './fight-drag.ts';
 import * as DD from './deploy-draft.ts';
 import { specialWeaponModels } from './token-markers.ts';
@@ -168,7 +168,8 @@ export interface BoardUIOptions {
 type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft' | 'scout';
 
 /** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
-export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
+/** `rotation`: a pile-in / consolidate model's new facing (FightController current_model_rotations), when it was turned. */
+export type BoardDraft = { [modelKey: string]: { x: number; y: number; rotation?: number } };
 
 /**
  * A move the HOST asks the board for (ui-kit 'board' DecisionRequest.board,
@@ -494,7 +495,7 @@ export class BoardUI {
         this.selectAllModels();
       }
       // MovementController rotate_left / rotate_right (Q / E, 15°)
-      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge' || this.#fightDraft) && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge' || this.#fightMove()) && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
         if (this.rotate(e.key.toLowerCase() === 'q' ? -1 : 1)) e.preventDefault();
       }
       // MovementController toggle_take_to_skies (default J)
@@ -958,6 +959,9 @@ export class BoardUI {
   /** Start (spec) or end (null) a host-requested move: drags / placement then only draft positions (onDraft), nothing is dispatched. */
   beginMove(spec: BoardMoveSpec | null): void {
     this.#move = spec ? { spec, draft: {}, live: null } : null;
+    this.#fightRot = {};
+    this.#fightLast = '';
+    this.#frot = null;
     if (spec) this.selected = spec.unitId;
     this.placing = '';
     this.render();
@@ -992,8 +996,8 @@ export class BoardUI {
     m.draft = { ...draft };
     m.live = null;
     this.render();
-    this.opts.onDraft?.({ ...m.draft });
-    return m.spec.validate(m.draft);
+    this.opts.onDraft?.(this.#out(m));
+    return m.spec.validate(this.#out(m));
   }
 
   /** Draft a move by (dx, dy) of the unit (or `only` its models) — the drag path, also for tests. */
@@ -1003,8 +1007,8 @@ export class BoardUI {
     m.draft = this.#draftWith(dx, dy, only);
     m.live = null;
     this.render();
-    this.opts.onDraft?.({ ...m.draft });
-    return m.spec.validate(m.draft);
+    this.opts.onDraft?.(this.#out(m));
+    return m.spec.validate(this.#out(m));
   }
 
   /** Disembark / reserves set-up ('reinforcement'): place the formation centred at (x, y). */
@@ -1014,8 +1018,8 @@ export class BoardUI {
     m.draft = this.#placeDraft(x, y);
     m.live = null;
     this.render();
-    this.opts.onDraft?.({ ...m.draft });
-    return m.spec.validate(m.draft);
+    this.opts.onDraft?.(this.#out(m));
+    return m.spec.validate(this.#out(m));
   }
 
   /** Stop waiting for a long-press (the finger moved or lifted first). */
@@ -1042,8 +1046,8 @@ export class BoardUI {
     m.draft = { ...m.draft, [key]: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 } };
     m.live = null;
     this.render();
-    this.opts.onDraft?.({ ...m.draft });
-    return m.spec.validate(m.draft);
+    this.opts.onDraft?.(this.#out(m));
+    return m.spec.validate(this.#out(m));
   }
 
   #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
@@ -1051,7 +1055,7 @@ export class BoardUI {
     const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
     if (m.spec.kind === 'pile_in' || m.spec.kind === 'consolidate') {
       // gap sweep rows 60 / 61 (FightController): locked models stay, the drag holds inside the cap, a single model snaps
-      const pc = this.#fightDraft ? fightPivotCosts(this.session.ctx, this.state, m.spec.unitId, this.#fightRot) : null;
+      const pc = this.#fightMove() ? fightPivotCosts(this.session.ctx, this.state, m.spec.unitId, this.#fightRot) : null;
       const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only, pc);
       dx = adj.dx;
       dy = adj.dy;
@@ -1088,7 +1092,7 @@ export class BoardUI {
     }
     const draft0 = m.live ?? m.draft;
     // the fight draft: a model turned where it stands is drawn too (FightController._apply_pile_in_rotation redraws its token)
-    const turned = this.#fightDraft ? this.#fightRot : {};
+    const turned = this.#fightMove() ? this.#fightRot : {};
     const draft: BoardDraft = { ...draft0 };
     for (const k of Object.keys(turned)) {
       if (draft[k]) continue;
@@ -1097,7 +1101,7 @@ export class BoardUI {
     }
     const keys = Object.keys(draft);
     if (keys.length === 0) return;
-    const v = m.spec.validate(draft0);
+    const v = m.spec.validate(this.#out(m, draft0));
     const colour = v.valid ? '#1ea84a' : '#e01e1e';
     const parts: string[] = [];
     // a reserves set-up (Main._begin_rapid_ingress_placement -> _show_deep_strike_exclusion): the no-go discs, as the board's own reserves placement
@@ -2805,7 +2809,10 @@ export class BoardUI {
     const kind = this.#dragKind(unitId);
     if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
     // FightController: the confirm sends the movements and (get_pile_in_rotations) the changed facings
-    const action = (d: BoardDraft): Dict => ({ type: kind, actor_unit_id: unitId, unit_id: unitId, movements: { ...d }, ...(Object.keys(this.#fightRot).length > 0 ? { rotations: { ...this.#fightRot } } : {}) });
+    const action = (d: BoardDraft): Dict => {
+      const { movements, rotations } = splitFightDraft(this.state, unitId, d);
+      return { type: kind, actor_unit_id: unitId, unit_id: unitId, movements, ...(Object.keys(rotations).length > 0 ? { rotations } : {}) };
+    };
     this.#fightRot = {};
     this.#fightLast = '';
     this.#frot = null;
@@ -2831,7 +2838,7 @@ export class BoardUI {
   confirmFightDraft(): boolean {
     const m = this.#move;
     if (!m || !this.#fightDraft) return false;
-    const ok = this.run(m.spec.action(m.draft));
+    const ok = this.run(m.spec.action(this.#out(m)));
     if (ok) this.cancelFightDraft(false);
     this.render();
     return ok;
@@ -2870,7 +2877,7 @@ export class BoardUI {
       : engaged
         ? `${esc(name)} is within Engagement Range of enemy units. This unit may make a Fall Back move (up to ${dist}").`
         : `${esc(name)} is not within Engagement Range of any enemy. This unit may make a Normal Move (up to ${dist}").`;
-    const v = m.spec.validate(m.draft);
+    const v = m.spec.validate(this.#out(m));
     const moved = Object.keys(m.draft).length;
     const verb = e.kind === 'sweeping_advance' && engaged ? 'Fall Back' : 'Move';
     return `<div id="escape-move" data-type="${esc(String(offer.type))}" data-unit="${esc(uid)}" data-max="${dist}" data-moved="${moved}" data-valid="${v.valid}"><b>${e.title}: ${esc(name)}</b>${e.kind === 'sweeping_advance' ? ' <small>[ ONCE PER BATTLE ]</small>' : ''}<div>${line}</div>`
@@ -3216,10 +3223,33 @@ export class BoardUI {
     this.render();
   }
 
+  /** A pile-in / consolidate move is open on the board (the host's PileInDialog / ConsolidateDialog move or the board's own draft). */
+  #fightMove(): boolean {
+    const k = this.#move?.spec.kind;
+    return k === 'pile_in' || k === 'consolidate';
+  }
+
+  /**
+   * The draft as handed to the spec / host: for a pile-in / consolidate move each turned model carries its `rotation`
+   * (a model turned where it stands is added at its position), so the action sends `rotations` (get_pile_in_rotations).
+   */
+  #out(m: { spec: BoardMoveSpec; draft: BoardDraft }, draft: BoardDraft = m.draft): BoardDraft {
+    if ((m.spec.kind !== 'pile_in' && m.spec.kind !== 'consolidate') || Object.keys(this.#fightRot).length === 0) return { ...draft };
+    const out: BoardDraft = { ...draft };
+    for (const [k, rot] of Object.entries(this.#fightRot)) {
+      const at = out[k] ?? (() => {
+        const p = fightDraftModel(this.state, m.spec.unitId, k)?.model.position;
+        return p ? { x: Number(p.x), y: Number(p.y) } : null;
+      })();
+      if (at) out[k] = { x: at.x, y: at.y, rotation: rot };
+    }
+    return out;
+  }
+
   /** _model_can_pivot for a fight-draft key, and not locked in base contact (_rotate_pile_in_model_by_angle). */
   #fightCanPivot(key: string): boolean {
     const m = this.#move;
-    if (!m || !this.#fightDraft) return false;
+    if (!m || !this.#fightMove()) return false;
     const r = fightDraftModel(this.state, m.spec.unitId, key);
     if (!r || !F.modelCanPivot(r.model)) return false;
     const aids = fightMoveAids(this.session.ctx, this.state, m.spec.unitId, m.spec.kind === 'consolidate' ? 'consolidate' : 'pile_in', null);
@@ -3240,7 +3270,7 @@ export class BoardUI {
       this.#fightRot = rest;
     }
     m.draft = clampAfterPivot(this.session.ctx, this.state, m.spec.unitId, m.spec.kind === 'consolidate' ? 'consolidate' : 'pile_in', m.draft, this.#fightRot, key);
-    const v = m.spec.validate(m.draft);
+    const v = m.spec.validate(this.#out(m));
     if (!v.valid && v.errors.some((x) => /overlap/i.test(x))) {
       console.info(`[board] FightController: Pivot causes overlap — reverting rotation for ${key}`);
       this.#fightRot = was;
@@ -3251,6 +3281,8 @@ export class BoardUI {
       return false;
     }
     this.render();
+    // the host's PileInDialog / ConsolidateDialog re-validates (update_rotations): the turn is in the draft it gets
+    this.opts.onDraft?.(this.#out(m));
     return true;
   }
 
@@ -3258,7 +3290,7 @@ export class BoardUI {
   rotateFightModel(dir: -1 | 1): boolean {
     const m = this.#move;
     const key = this.#fightLast;
-    if (!m || !this.#fightDraft || key === '' || !this.#fightCanPivot(key)) return false;
+    if (!m || !this.#fightMove() || key === '' || !this.#fightCanPivot(key)) return false;
     const r = fightDraftModel(this.state, m.spec.unitId, key)!;
     const cur = this.#fightRot[key] ?? Number(r.model.rotation ?? 0);
     console.info(`[board] FightController: rotate ${key} ${dir > 0 ? '+' : '-'}15° (Q / E)`);
@@ -3299,7 +3331,7 @@ export class BoardUI {
       this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
       return true;
     }
-    if (this.#fightDraft && (!d || d.kind === 'draft')) return this.rotateFightModel(dir);
+    if (this.#fightMove() && (!d || d.kind === 'draft')) return this.rotateFightModel(dir);
     if (d && d.kind === 'charge') {
       // ChargeController._rotate_dragging_model: Q / E turn the dragged model 15° (non-circular bases only)
       const row = this.#chargeRows(d.unitId).find((r) => r.key === d.chargeKey);
@@ -3569,7 +3601,7 @@ export class BoardUI {
     }
     // FightController._start_model_rotation_pile_in: a right-press on a pivotable (unlocked) model of the fight draft
     // turns it with the mouse round its drafted centre; the release pays the pivot cost (_end_model_rotation_pile_in)
-    if (e.button === 2 && this.#fightDraft && this.#move && clicked !== '') {
+    if (e.button === 2 && this.#fightMove() && this.#move && clicked !== '') {
       const fu = this.#move.spec.unitId;
       const modelId = (e.target as Element).closest('g.model')?.getAttribute('data-model') ?? '';
       const key = F.actingUnit(this.state, clicked) === fu && modelId !== '' ? fightDraftKeyOf(this.state, fu, clicked, modelId) : '';
@@ -3670,7 +3702,7 @@ export class BoardUI {
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
     const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
-    if (kind === 'draft' && this.#fightDraft && mg) this.#fightLast = fightDraftKeyOf(this.state, acting, clicked, mg.getAttribute('data-model') ?? '') || this.#fightLast;
+    if (kind === 'draft' && this.#fightMove() && mg) this.#fightLast = fightDraftKeyOf(this.state, acting, clicked, mg.getAttribute('data-model') ?? '') || this.#fightLast;
     this.#dragTurn.clear();
     this.#dragLegs = [];
     this.#dragLegState = null;
@@ -6171,7 +6203,7 @@ export class BoardUI {
         const fk = this.#dragKind(fu);
         const fm = this.#move;
         if (this.#fightDraft && fm && fm.spec.unitId === fu) {
-          const v = fm.spec.validate(fm.draft);
+          const v = fm.spec.validate(this.#out(fm));
           const turnedN = Object.keys(this.#fightRot).length;
           const moved = Object.keys(fm.draft).length;
           const verb = fm.spec.kind === 'pile_in' ? 'Pile In' : 'Consolidate';

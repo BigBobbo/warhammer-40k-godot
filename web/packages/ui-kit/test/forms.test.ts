@@ -206,6 +206,23 @@ test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / 
   assert.ok(seen.PILE_IN > 0 && seen.CONSOLIDATE > 0);
 });
 
+test('PileInDialog board move (Y3, FightController pivots): a draft entry\'s `rotation` goes in `rotations`; a model only turned where it stands is no movement', () => {
+  const i = source.steps.findIndex((st) => st.action?.type === 'PILE_IN');
+  const a = source.steps[i].action!;
+  const s = before(i);
+  const req = pileInRequest(s, String(a.unit_id), ctx)!;
+  const bm = req.options[0].board!;
+  const models = (s.units[String(a.unit_id)].models as Array<{ position: { x: number; y: number } }>);
+  const moved = { x: models[0].position.x, y: models[0].position.y - 20, rotation: 0.5 };
+  const still = { x: models[1].position.x, y: models[1].position.y, rotation: -0.25 };
+  const act = bm.action({ '0': moved, '1': still }) as Action & { movements: Record<string, unknown>; rotations?: Record<string, number> };
+  assert.deepEqual(act.movements, { '0': { x: moved.x, y: moved.y } });
+  assert.deepEqual(act.rotations, { '0': 0.5, '1': -0.25 });
+  const plain = bm.action({ '0': { x: moved.x, y: moved.y } }) as Action & { movements: Record<string, unknown>; rotations?: unknown };
+  assert.deepEqual(plain.movements, { '0': { x: moved.x, y: moved.y } });
+  assert.equal(plain.rotations, undefined, 'no turn, no rotations key');
+});
+
 // ── formations / game over / save-load ──────────────────────────────────
 
 test('GameOverDialog: from the final recorded state (meta.game_ended, winner); nothing mid-game', () => {
