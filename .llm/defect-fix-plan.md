@@ -113,7 +113,14 @@ Wave 1 owner items reported done, each behind its switch and gated (bench --chec
 - AI3-RI1 lands with or after Y1's rules_profile stamping.
 - Y3-5's fixed mode still needs a "back out" button in the Rapid Ingress placement prompt (ui-kit, Y5).
 
-Still open in wave 1: Y1-2..5, Y4-10 / Y4-13, Z1-E1, AI2-F3, AI4-AIRCRAFT-MOVE (Y3). U2 and I-6 move to wave 4 (approved).
+Also done:
+- Y4-10 / Y4-13 (Y4 33c56771b);
+- Z1-E1 (Z1 9723be3dc);
+- AI2-F3 (AI2 9045a76e8);
+- Y1-2..5 and PM1 (Y1 a7b50e99f);
+- **rules_profile stamping on every new game** (Y1 8fb077616: hot-seat, online host and phone, asserted by the app e2e). AI3-RI1 can now land in the same wave.
+
+Still open in wave 1: AI4-AIRCRAFT-MOVE (Y3). U2 and I-6 move to wave 4 (approved).
 
 Wave 1 owner items were sent to their owners on 2026-12-23:
 - Y1: Y1-2..5
@@ -223,7 +230,7 @@ Each goes into the next defect wave behind the switch, with the usual gates.
 | D-STRAT-1 | keep Godot (01.07 bars it); delete the dead exemption (no behaviour change, no switch needed). **Done**: Y2 3ea301bf | Y2 |
 | D-VS-1 | keep the 24.07 exclusivity; in fixed mode count [CLOSE-QUARTERS] (incl. codex grants) as the pistol category (24.27); skip it in close-quarters shooting | Y4 |
 | Y4-7 | fixed: every model costs 1 firing-deck slot (24.14) | Y4 |
-| PM1 | fixed: no home-made HOLD POSITION (16.01: actions come from mission packs) | Y1 |
+| PM1 | fixed: no home-made HOLD POSITION (16.01: actions come from mission packs). **Done**: Y1 a7b50e99f | Y1 |
 | Z1-P1 | fixed: Big Booms as the 11e text below | Z1 |
 | Y2-4 | **revised**: Razgit's Magik Map is not 11e content (below). (a) fixed: no BEGIN_REDEPLOY offer for Razgit-marked units (**done**: Y2 ab31fceb); (b) the Army Builder does not offer it for 11e rosters (web-only, builder tests + e2e) | (a) Y2, (b) Z1 |
 
@@ -1328,21 +1335,25 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug` (latent: unreachable on the 11e deck; `events.ts:73` while-active path also has no owner filter).
 - **Fix (web)**: `src/missions/secondary/conditions.ts` `checkEnemyUnitDestroyedThisTurn` (:416): skip `d.owner === player` when `!godotDefect(ctx,'Y1-2')` (needs ctx threaded into the SmmView).
 - **Re-baseline**: none pins it; add a fixed-mode unit test. **Owner**: Y1. **Risk**: L. **Wave**: 1.
+- **Done (Y1 a7b50e99f, on `claude/w40k-y1-missions-scoring` 03d0da479)**: behind the switch, with a fixed-mode test.
 
 #### Y1-3 — `_check_infantry_horde_destroyed` has no owner filter
 - **Rule**: missionCards.json "a-grievous-blow": "Score per enemy unit with a Starting Strength of 13 or more destroyed". Not on the 11e deck.
 - **Class**: `rules bug` (latent). **Fix (web)**: `conditions.ts` `checkInfantryHordeDestroyed` (:424): owner filter behind `!godotDefect(ctx,'Y1-3')`.
 - **Re-baseline**: none; add fixed-mode unit test. **Owner**: Y1. **Risk**: L. **Wave**: 1.
+- **Done (Y1 a7b50e99f, on `claude/w40k-y1-missions-scoring` 03d0da479)**: behind the switch, with a fixed-mode test.
 
 #### Y1-4 — `_check_monster_vehicle_destroyed` has no owner filter
 - **Rule**: missionCards.json "bring-it-down": "Score per enemy model with a Wounds characteristic of 10 or more destroyed". Not on the 11e deck.
 - **Class**: `rules bug` (latent). **Fix (web)**: `conditions.ts` `checkMonsterVehicleDestroyed` (:435): owner filter behind `!godotDefect(ctx,'Y1-4')`.
 - **Re-baseline**: none; add fixed-mode unit test. **Owner**: Y1. **Risk**: L. **Wave**: 1.
+- **Done (Y1 a7b50e99f, on `claude/w40k-y1-missions-scoring` 03d0da479)**: behind the switch, with a fixed-mode test.
 
 #### Y1-5 — `_check_overwhelming_force` has no owner filter
 - **Rule**: missionCards.json "overwhelming-force": "Score per enemy unit that started the turn within range of one or more objectives and was destroyed". The 11e card scores via the counter.
 - **Class**: `rules bug` (latent for the boolean check; `events.ts:75` while-active branch has the same gap). **Fix (web)**: `conditions.ts` `checkOverwhelmingForce` (:467) and `events.ts` :73-75: owner filter behind `!godotDefect(ctx,'Y1-5')`.
 - **Re-baseline**: `test/secondary-deck-11e.test.ts:104` reads the scoring row only (unchanged); add fixed-mode test. **Owner**: Y1. **Risk**: L. **Wave**: 1.
+- **Done (Y1 a7b50e99f, on `claude/w40k-y1-missions-scoring` 03d0da479)**: behind the switch, with a fixed-mode test.
 
 #### Y1-6 — Outflank edge / territory test uses model centres (suspected)
 - **Rule**: 01.04 "measure to or from the closest part of that model's base" (txt:166-169); missionCards.json "outflank": "within 6 inches of one or more battlefield edges and not within your territory".
@@ -1371,6 +1382,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `src/missions/primary/actions.ts` `definitionsFor` (:168): behind `!godotDefect(ctx,'PM1')` always include `hold_position` alongside the derived `mission_*` actions.
 - **Re-baseline**: faithful unchanged (`test/actions-iss057-11e.test.ts`, `test/shooting-actions-11e.test.ts`, board `test/shoot-all.test.ts`); fixed mode changes AI action choices in Sabotage / Vanguard Operation / Gather Intel games -> AI-vs-AI recordings re-record; add fixed-mode test.
 - **Owner**: Y1. **Risk**: M. **Wave**: 3.
+- **Done (Y1 a7b50e99f, on `claude/w40k-y1-missions-scoring` 03d0da479)**: behind the switch, with a fixed-mode test.
 
 #### PM2 — `get_pending_relic_setup_11e` query clears the prompt flag
 - **Rule**: n/a — implementation side effect; the outcome ("a consumed marker (sweep) closes the setup window") is Godot's tested intent.
