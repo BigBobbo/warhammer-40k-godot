@@ -21,7 +21,8 @@
     "test:e2e:fight": "node e2e/fight.ts",
     "test:e2e:rolloff": "node e2e/rolloff.ts",
     "test:e2e:opponent-deciding": "node e2e/opponent-deciding.ts",
-    "test:e2e:hud-extras": "node e2e/hud-extras.ts"
+    "test:e2e:hud-extras": "node e2e/hud-extras.ts",
+    "test:e2e:new-game": "node e2e/new-game.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

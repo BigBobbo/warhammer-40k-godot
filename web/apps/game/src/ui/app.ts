@@ -155,20 +155,22 @@ export class App {
       </form>`);
     const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
     const v = (id: string): string => ($(id) as HTMLInputElement | HTMLSelectElement).value;
-    const fillLayouts = (): void => {
+    // a disposition / layout change snaps the deployment to the layout's recommended one; opening the form keeps
+    // the last game's deployment (picked by hand or not) unless its layout is not offered any more
+    const fillLayouts = (initial = false): void => {
       const ls = opts.layoutsFor(v('p1-disp'), v('p2-disp'));
       $('terrain').innerHTML = ls.map((l) => `<option value="${esc(l.id)}" data-deployments="${esc(l.deployments.join(','))}"${l.id === ng.terrain ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
-      syncDeployment();
+      if (!initial || !ls.some((l) => l.id === ng.terrain)) syncDeployment();
     };
     const syncDeployment = (): void => {
       const o = ($('terrain') as HTMLSelectElement).selectedOptions[0];
       const rec = (o?.dataset.deployments ?? '').split(',').filter(Boolean);
       if (rec.length && !rec.includes(v('deployment'))) ($('deployment') as HTMLSelectElement).value = rec[0];
     };
-    $('p1-disp').addEventListener('change', fillLayouts);
-    $('p2-disp').addEventListener('change', fillLayouts);
+    $('p1-disp').addEventListener('change', () => fillLayouts());
+    $('p2-disp').addEventListener('change', () => fillLayouts());
     $('terrain').addEventListener('change', syncDeployment);
-    fillLayouts();
+    fillLayouts(true);
     // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
     // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
     const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
