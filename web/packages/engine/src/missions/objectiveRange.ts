@@ -7,12 +7,13 @@
 // module adapts Godot's px dicts to it and hoists the host-area lookup the way
 // Godot does (once per objective, not per model).
 
-import { OBJECTIVE_CONTROL_RADIUS_INCHES, distanceToObjectivePxOf, gapToObjectiveRangePx, objectiveHostAreas, withinOfObjective } from '../geometry/objectives.ts';
+import { OBJECTIVE_CONTROL_RADIUS_INCHES, distanceToObjectivePxHosts, gapToObjectiveRangePxHosts, objectiveHostAreas, withinOfObjectiveHosts } from '../geometry/objectives.ts';
 import type { Objective } from '../geometry/objectives.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { edgeToPointDistancePx } from '../geometry/measure.ts';
 import { baseOverlapsPolygonPx } from '../geometry/polygon.ts';
 import { polyToPx } from '../compat/f32.ts';
+import { toPx } from '../geometry/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { geomModel, get, gdStr, posPx, pxToInPoint } from './util.ts';
 import { ownedFreezeEnabled } from '../core/diff.ts';
@@ -109,7 +110,18 @@ export function modelInObjectiveRange(model: Dict, objective: Dict, features: re
 
 /** MissionManager.model_within_inches_of_objective (11e). */
 export function modelWithinInchesOfObjective(model: Dict, objective: Dict, inches: number, features: readonly TerrainPiece[]): boolean {
-  return withinOfObjective(geomModel(model), geomObjective(objective), inches, features, 11);
+  // = withinOfObjective(geomModel(model), geomObjective(objective), inches, features, 11) over the cached host areas
+  return withinOfObjectiveHosts(geomModel(model), geomObjectivePx(objective), inches, hostPolys(objective, features));
+}
+
+/** The marker centre as geometry/objectives.ts reads it (toPx of geomObjective's inches: Godot's px -> in -> px path). */
+function geomObjectivePx(objective: Dict): V {
+  return toPx(geomObjective(objective).position);
+}
+
+/** The objective's host polygons (px), from the objectiveHostAreas11e cache. */
+function hostPolys(objective: Dict, features: readonly TerrainPiece[]): V[][] {
+  return objectiveHostAreas11e(objective, features).map((h) => h.poly);
 }
 
 // Both computed in px end to end, as Godot does: the earlier inches * 40 (a /40
@@ -118,12 +130,14 @@ export function modelWithinInchesOfObjective(model: Dict, objective: Dict, inche
 
 /** MissionManager.model_distance_to_objective_px (11e). */
 export function modelDistanceToObjectivePx(model: Dict, objective: Dict, features: readonly TerrainPiece[]): number {
-  return distanceToObjectivePxOf(geomModel(model), geomObjective(objective), features, 11);
+  // = distanceToObjectivePxOf(geomModel(model), geomObjective(objective), features, 11) over the cached host areas
+  return distanceToObjectivePxHosts(geomModel(model), geomObjectivePx(objective), hostPolys(objective, features));
 }
 
 /** MissionManager.model_gap_to_objective_range_px (11e). */
 export function modelGapToObjectiveRangePx(model: Dict, objective: Dict, features: readonly TerrainPiece[]): number {
-  return gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features, 11);
+  // = gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features, 11) over the cached host areas
+  return gapToObjectiveRangePxHosts(geomModel(model), geomObjectivePx(objective), hostPolys(objective, features));
 }
 
 /** Measurement.model_edge_to_point_distance_px for a state model and a px point. */
