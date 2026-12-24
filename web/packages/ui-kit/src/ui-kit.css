@@ -357,3 +357,14 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-charge-status { margin-bottom: 8px; }
 .uk-charge-fails { list-style: none; margin: 4px 0; padding: 0; }
 .uk-charge-fail { background: rgba(38, 26, 26, 0.9); border: 1px solid rgba(153, 51, 51, 0.8); border-radius: 3px; padding: 6px; margin-bottom: 4px; font-size: 13px; }
+
+/* Game log cards (GameLogPanel._make_ai_thinking_block_card: AI Turn Summary): gold bold header, details open by default. */
+.uk-log-card { display: block; }
+.uk-log-card-head { color: #d4964a; font-weight: 700; }
+.uk-log-details summary { cursor: pointer; color: var(--uk-muted, #b8b3a6); font-size: 12px; list-style: none; white-space: pre; }
+.uk-log-details summary::-webkit-details-marker { display: none; }
+.uk-log-details .uk-closed { display: inline; }
+.uk-log-details .uk-open { display: none; }
+.uk-log-details[open] .uk-closed { display: none; }
+.uk-log-details[open] .uk-open { display: inline; }
+.uk-log-detail { white-space: pre-wrap; font-size: 12px; }
