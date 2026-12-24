@@ -317,6 +317,7 @@ export function aiScore(env: HookEnv, strat: Dict, player: number, targetUnitId:
         if (objectiveController(s, oid) !== player && groupWithinInchesOfObjective(s, uid, obj, 3.0 + 3.0)) return 1.6;
       }
       return 0.0;
+    // GODOT DEFECT AI1-8 (copied; fix plan .llm/defect-fix-plan.md): the proactive AI never uses HONOURED INTERRED (max score 1.5 < threshold 2.0).
     case 'honoured-interred-might-of-the-moritoi': {
       let near = 0;
       for (const fid of friendlyHeads(s, player)) {

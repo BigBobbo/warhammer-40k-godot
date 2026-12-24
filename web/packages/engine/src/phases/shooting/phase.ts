@@ -1253,6 +1253,7 @@ export class ShootingPhase {
     this.log(`AI: Confirmed ${L.confirmed_assignments.length} weapon assignments for ${unitId}`);
     const ug = this.ork11eUgOnTargetsConfirmed(unitId, psSeed, true);
     const reactive = this.checkReactiveStratagems();
+    // GODOT DEFECT R1-6 (copied; fix plan .llm/defect-fix-plan.md): the shooting reactive window opens only for a human defender (AI defenders never get it).
     if (truthy(reactive.has_opportunities) && this.isPlayerHuman(gdInt(reactive.defending_player))) {
       L.awaiting_reactive_stratagem = true;
       L.resolution_state = { phase: 'awaiting_reactive_stratagem', ai_atomic: true, ai_action: dup(action), assignments: dup(L.confirmed_assignments) };
@@ -1524,6 +1525,7 @@ export class ShootingPhase {
       total += cas;
       if (cas > 0 && targetUnitId !== '') {
         // CharacterAttachmentManager.check_bodyguard_destroyed reads the LIVE state (the batch is not applied yet).
+        // GODOT DEFECT Y4-5 (copied; fix plan .llm/defect-fix-plan.md): AI auto-saves detach a wiped bodyguard on the LIVE state, not the working board.
         const r = checkBodyguardDestroyed(hook, targetUnitId);
         // The work board must keep reading the units as they were (a copy): copy the units it
         // still shares before the live state changes.
@@ -1778,6 +1780,7 @@ export class ShootingPhase {
   }
 
   /** _ork11e_run_post_shot_windows (ShootingPhase.gd:5417). */
+  // GODOT DEFECT Z5-B2 (copied; fix plan .llm/defect-fix-plan.md): SPECIAL-ISSUE OPTICS cover flag re-set by the re-applied USE diffs after "until this unit has shot".
   ork11eRunPostShotWindows(result: ProcessResult): ProcessResult {
     const L = this.L;
     if (L._ork11e_post_shot_queue.length === 0) return result;

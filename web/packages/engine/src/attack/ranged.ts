@@ -13,6 +13,7 @@
 // Saves, allocation, FNP and damage are session Q's src/damage; eligibility,
 // LoS and half range are session O's src/rules/targeting.
 
+import { godotDefectOn } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -131,6 +132,8 @@ export interface HitStageResult {
  * _resolve_assignment_hits (staged). Returns the hit_context the wound stage
  * reads (both paths; Godot's auto body keeps the same values in locals).
  */
+// GODOT DEFECT Y4-17 (copied; fix plan .llm/defect-fix-plan.md): PRIME TARGET's free hit re-roll is never applied on the atomic SHOOT path.
+// GODOT DEFECT B-8 (copied; fix plan .llm/defect-fix-plan.md): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
 export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
   const staged = path === 'staged';
   const result: HitStageResult = { dice: [], log_text: '', diffs: [], no_hits: true, hit_context: {} };
@@ -197,6 +200,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
     let modelAttacks = attacksResult.value;
     // staged: `if int(ork6.attacks) > 0:` guard around the same add.
     modelAttacks += gdIntOf(get(ork6, 'attacks', 0));
+    // GODOT DEFECT I-2 (copied; fix plan .llm/defect-fix-plan.md): the 9e Blast minimum (3 attacks vs 6+ models) at 11e (#2).
     let effective = calculateBlastMinimum(weaponId, modelAttacks, target, board, tables);
     if (deckFraggersBlast) {
       if (countAliveModels(target) >= 6 && modelAttacks < 3) effective = Math.max(effective, 3);
@@ -503,7 +507,15 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
         hitModifiers |= HitModifier.PLUS_ONE;
         ML.note(hitLedger, 'Xenos Hunter', ML.KIND_HIT, ML.PLUS_ONE, 'target lacks IMPERIUM and CHAOS');
       }
-    } else detHit(); // auto: the Ork detachment +1 / re-roll 1s sit here
+    } else {
+      detHit(); // auto: the Ork detachment +1 / re-roll 1s sit here
+      // GODOT DEFECT X1: the auto copy never applies XENOS HUNTER; a game that plays it fixed applies it here,
+      // as the staged copy does above.
+      if (!godotDefectOn(board, 'X1') && F.hasXenosHunterVsTarget(actor, target)) {
+        hitModifiers |= HitModifier.PLUS_ONE;
+        ML.note(hitLedger, 'Xenos Hunter', ML.KIND_HIT, ML.PLUS_ONE, 'target lacks IMPERIUM and CHAOS');
+      }
+    }
     hitModifiers = F.cus11eApplyHitEffects(env, hitModifiers, hitLedger, actor, target, false, board, { model_ids: modelIds });
 
     // ISS-016/053 (11e) hit-side modifier stack

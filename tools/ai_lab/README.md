@@ -32,6 +32,29 @@ nothing could learn from them.
 | — | `tunability_audit.py` | Finds scoring no profile can reach |
 | — | `audit_extract.py` | Builds expressiveness-audit dossiers from records |
 
+### Who plays the games: the Node runner (Phase 7)
+
+Every lab script that plays games goes through `run_lanes.run_one`, which now launches the
+**Node runner** by default: `web/tools/ai-lab/bench-game.ts`, the TS port of
+`AIBenchmarkRunner` on `@w40k/engine` + `@w40k/ai`. It takes the same `--bench-*` flags and
+writes the same result and record files, so everything downstream (build_index,
+determinism_check, run_paired, bench_merge, ...) reads them unchanged. A game takes
+seconds instead of minutes, and from the same seed it is the same game Godot plays:
+
+| | Godot | Node |
+|---|---|---|
+| select | `AI_LAB_RUNNER=godot` or `--runner godot` (`run_lanes.py`, `run_paired.py`) | default (`AI_LAB_RUNNER=node`) |
+| 11e rules | `--bench-11e --layout <11e layout> [--dispositions a,b]` on a `*_predeploy` fixture | same flags, same kick-off |
+| legacy rules (no 11e flags) | 10e `hold_objectives` primary scoring | **not comparable**: that scoring is not ported (0 primary VP); run_lanes prints a NOTE |
+| `rollout.py` (`--bench-override`), `ai_versions.py` (AB-SEAT, `--bench-pN-ai`) | default | refused, named (not ported): these two stay on Godot unless AI_LAB_RUNNER is set |
+| user data | Godot's user-data dir | the same dir; `AI_LAB_USERDATA` overrides it for both |
+
+Proof (2026-12-23, `mirror_custodes_2000_predeploy`, 11e, `take_and_hold_mirror_1`, seeds
+9001-9004, a paired M1/M2 A/B): see `results/2026-12-23_node_runner/README.md`.
+
+`bench_shard.py` turns a paired season (arms M1 / M2) into the `BENCH_SHARD` /
+`BENCH_RESULT` lines `bench_merge.py` reads, whichever runner played it.
+
 ### The pipeline, end to end
 
 ```
