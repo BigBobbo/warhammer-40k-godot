@@ -20,11 +20,8 @@ import { PANEL_USE, mountStratagems } from './stratagems.ts';
 import { stratagemPanelNext, stratagemPanelRoute } from './stratagem-panel.ts';
 import type { StratagemPanelRoute } from './stratagem-panel.ts';
 import { mountUnitCard } from './unit-card.ts';
-import { mountMathhammerPanel } from './mathhammer.ts';
-import type { Simulate } from './mathhammer.ts';
-import { hotkeyActions } from './hotkeys.ts';
 
-export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
+export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice'] as const;
 export type HudTab = (typeof HUD_TABS)[number];
 
 export interface Hud {
@@ -41,8 +38,6 @@ export interface Hud {
     secondaries: Panel;
     log: Panel;
     dice: Panel;
-    /** With opts.simulate: the Mathhammer pane. */
-    calc?: ReturnType<typeof mountMathhammerPanel>;
     prompt: ReturnType<typeof mountPrompt>;
   };
   update(model: UiModel): void;
@@ -56,9 +51,9 @@ export interface Hud {
   destroy(): void;
 }
 
-const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
+const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -67,7 +62,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
 <aside class="uk-hud-left" data-uk-tabpane="army"></aside>
 <main class="uk-hud-board"></main>
 <aside class="uk-hud-side">
-  <nav class="uk-tabs" role="tablist">${HUD_TABS.filter((t) => (t !== 'controls' || opts.boardPanel) && (t !== 'calc' || opts.simulate)).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
+  <nav class="uk-tabs" role="tablist">${HUD_TABS.filter((t) => t !== 'controls' || opts.boardPanel).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
   ${opts.boardPanel ? '<div class="uk-hud-pane uk-hud-controls" data-uk-tabpane="controls"></div>' : ''}
   <div class="uk-hud-pane" data-uk-tabpane="unit"></div>
   <div class="uk-hud-pane uk-hud-army-sheet" data-uk-tabpane="army"></div>
@@ -75,7 +70,6 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   <div class="uk-hud-pane" data-uk-tabpane="missions"></div>
   <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="log"></div>
   <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="dice"></div>
-  ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
 </aside>
 <div class="uk-hud-prompt"></div>
 <div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
@@ -158,7 +152,6 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
-    ...(opts.simulate ? { calc: mountMathhammerPanel(q('[data-uk-tabpane="calc"]'), model, { simulate: opts.simulate }) } : {}),
     prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || isGameOver(model) ? pickPrompt(model) : undefined),
   };
   let promptReq: DecisionRequest | null | undefined;
@@ -175,21 +168,6 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   };
   root.addEventListener('click', onTab);
   const win = doc.defaultView;
-  // Main._unhandled_input "toggle_mathhammer" (H): show / hide the Mathhammer pane (back to the tab before it).
-  let beforeCalc: HudTab = opts.tab ?? 'unit';
-  const onKey = (e: KeyboardEvent): void => {
-    if (!opts.simulate || e.defaultPrevented) return;
-    const t = e.target as HTMLElement | null;
-    if (t !== null && /^(INPUT|SELECT|TEXTAREA)$/.test(String(t.tagName))) return;
-    if (!hotkeyActions(e).includes('toggle_mathhammer')) return;
-    const now = root.getAttribute('data-uk-tab-active') as HudTab;
-    if (now === 'calc') hud.tab(beforeCalc);
-    else {
-      beforeCalc = now;
-      hud.tab('calc');
-    }
-  };
-  doc.addEventListener('keydown', onKey);
   const onResize = (): void => placeArmy();
   win?.addEventListener('resize', onResize);
   placeArmy();
@@ -239,7 +217,6 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     destroy() {
       if (toastTimer !== null) clearTimeout(toastTimer);
       win?.removeEventListener('resize', onResize);
-      doc.removeEventListener('keydown', onKey);
       root.removeEventListener('click', onTab);
       for (const p of Object.values(panels)) p.destroy();
       root.remove();
