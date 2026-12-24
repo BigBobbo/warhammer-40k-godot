@@ -783,12 +783,19 @@ async function play(vp: string): Promise<Dict> {
         // Jetbike, every reachable engagement spot taken, .llm/repro/g5-oval-desktop-t8.*): the board says so in
         // #charge-note and offers #skip-charge beside it. That is the player's path, not a gap: Skip Charge.
         const impossible = await page.evaluate(() => /No legal charge move found/i.test(document.querySelector('#charge-note')?.textContent ?? ''));
-        const skipBtn = (await controls()).find((c) => c.id === 'skip-charge');
+        const skipBtn = (await controls()).find((c) => c.id === 'skip-charge' || c.ui === 'skip-charge');
         if (impossible && skipBtn) {
           await press(skipBtn, 'charge impossible for this roll: Skip Charge');
           await settle();
           await screenshot(`charge_${u}_impossible_skipped`);
           continue;
+        }
+        // Z2 79a0f60eb (Godot ChargeController): Snap / a drag only STAGE the models (ghosts); "Confirm Charge Moves"
+        // makes the charge. Older builds charged on Snap and have no such button.
+        const confirmCharge = (await controls()).find((c) => c.id === 'confirm-charge' || c.ui === 'charge-confirm');
+        if (confirmCharge && err === '') {
+          await press(confirmCharge, 'confirm charge moves');
+          err = await panelError();
         }
         if (err !== '' && enemy !== null) {
           await gap(`Snap to Contact refused: ${err.slice(0, 140)}`, 'a real drag of the unit toward the target');
