@@ -4904,9 +4904,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 46,
+  "asserts": 12,
   "dropped": [
    {
     "index": 2,
@@ -4930,6 +4930,16 @@
    },
    {
     "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches self)"
+   },
+   {
+    "index": 47,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 55,
     "act": "execute_script",
     "why": "UI script (reaches self)"
    }
@@ -4998,13 +5008,243 @@
     "path": "success",
     "equals": true,
     "_i": 16
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "op": "set_active",
+    "unit_id": "U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "set_selected",
+    "targets": [
+     "U_ENEMY_BOYZ_X"
+    ]
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CHARGE_ROLL",
+     "actor_unit_id": "U_CUSTODIAN_GUARD_B"
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 21
+   },
+   {
+    "act": "keep_roll",
+    "_i": 22
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 23
+   },
+   {
+    "act": "charge_panel",
+    "_i": 24,
+    "op": "set_selected",
+    "targets": [
+     "U_ENEMY_BOYZ_X"
+    ]
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges[\"U_CUSTODIAN_GUARD_B\"].merge({\"distance\": 9, \"dice_rolls\": [4, 5]}, true)",
+    "_i": 26
+   },
+   {
+    "act": "charge_panel",
+    "_i": 27,
+    "op": "set_distance",
+    "value": 9
+   },
+   {
+    "act": "charge_panel",
+    "_i": 28,
+    "op": "read",
+    "field": "models_to_move_has",
+    "key": "U_BLADE_CHAMPION_A:m1",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 29,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 4
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 31,
+    "from_x": 600,
+    "from_y": 880,
+    "to_x": 600,
+    "to_y": 656,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 32
+   },
+   {
+    "act": "charge_panel",
+    "_i": 33,
+    "op": "read",
+    "field": "moved_has",
+    "key": "U_BLADE_CHAMPION_A:m1",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "Vector2(GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0].position[\"x\"], GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0].position[\"y\"]).distance_to(Vector2(600, 656))",
+    "expect_max": 8,
+    "_i": 34
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 36,
+    "from_x": 600,
+    "from_y": 800,
+    "to_x": 662,
+    "to_y": 622,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 37
+   },
+   {
+    "act": "charge_panel",
+    "_i": 38,
+    "op": "read",
+    "field": "moved_has",
+    "key": "m3",
+    "equals": true
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 39,
+    "from_x": 520,
+    "from_y": 880,
+    "to_x": 538,
+    "to_y": 614,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 40
+   },
+   {
+    "act": "charge_panel",
+    "_i": 41,
+    "op": "read",
+    "field": "moved_has",
+    "key": "m1",
+    "equals": true
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 42,
+    "from_x": 680,
+    "from_y": 880,
+    "to_x": 672,
+    "to_y": 550,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 43
+   },
+   {
+    "act": "charge_panel",
+    "_i": 44,
+    "op": "read",
+    "field": "moved_has",
+    "key": "m2",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 45,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 48,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 10,
+    "_i": 49
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CUSTODIAN_GUARD_B.flags.charged_this_turn",
+    "equals": true,
+    "_i": 50
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BLADE_CHAMPION_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 51
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BLADE_CHAMPION_A.flags.fights_first",
+    "equals": true,
+    "_i": 52
+   },
+   {
+    "act": "execute_script",
+    "script": "Vector2(GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0].position[\"x\"], GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0].position[\"y\"]).distance_to(Vector2(600, 656))",
+    "expect_max": 8,
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "script": "Vector2(GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0].position[\"x\"], GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0].position[\"y\"]).distance_to(Vector2(618, 614))",
+    "expect_min": 20,
+    "_i": 54
+   },
+   {
+    "act": "execute_script",
+    "script": "int(Measurement.models_overlap(GameState.get_unit(\"U_BLADE_CHAMPION_A\").models[0], GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").models[0])) + int(Measurement.models_overlap(GameState.get_unit(\"U_BLADE_CHAMPION_A\").models[0], GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").models[1])) + int(Measurement.models_overlap(GameState.get_unit(\"U_BLADE_CHAMPION_A\").models[0], GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").models[2]))",
+    "equals": 0,
+    "_i": 56
    }
-  ],
-  "cut": {
-   "index": 17,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "attached_char_charge_no_overlap",
@@ -7211,8 +7451,8 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 2,
+  "status": "converted",
+  "keptSteps": 12,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -7226,13 +7466,79 @@
     "path": "meta.phase",
     "equals": 9,
     "_i": 1
+   },
+   {
+    "act": "charge_panel",
+    "_i": 2,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 3,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 4,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "read",
+    "field": "target_count",
+    "equals": 2
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+    "op": "target_row",
+    "index": 0,
+    "ctrl": false
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "read",
+    "field": "selected_targets_size",
+    "equals": 1
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+    "op": "target_row",
+    "index": 1,
+    "ctrl": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "read",
+    "field": "selected_targets_size",
+    "equals": 2
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "read",
+    "field": "selected_has",
+    "key": "U_TARGET_SC",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "read",
+    "field": "selected_has",
+    "key": "U_TARGET_SC2",
+    "equals": true
    }
-  ],
-  "cut": {
-   "index": 2,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "charge_drag_clamps_to_roll",
@@ -7247,7 +7553,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 16,
+  "keptSteps": 19,
   "asserts": 6,
   "dropped": [
    {
@@ -7366,12 +7672,33 @@
     "act": "wait_frames",
     "frames": 6,
     "_i": 18
+   },
+   {
+    "act": "charge_panel",
+    "_i": 19,
+    "op": "set_active",
+    "unit_id": "U_WARBOSS_B"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "op": "set_selected",
+    "targets": [
+     "U_BLADE_CHAMPION_A"
+    ]
+   },
+   {
+    "act": "charge_panel",
+    "_i": 21,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 19,
+   "index": 22,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -7388,13 +7715,38 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
+  "keptSteps": 24,
+  "asserts": 3,
   "dropped": [
    {
     "index": 5,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -7424,12 +7776,124 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "target_list_select",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "target_sync",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 13
+   },
+   {
+    "act": "charge_panel",
+    "_i": 15,
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_CHARGER_0\")",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges[\"U_CHARGER_0\"].merge({\"distance\": 12}, true)",
+    "_i": 18
+   },
+   {
+    "act": "charge_panel",
+    "_i": 19,
+    "op": "set_distance",
+    "value": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 21,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 23,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 26
+   },
+   {
+    "act": "charge_panel",
+    "_i": 27,
+    "op": "read",
+    "field": "moved_size",
+    "expect_min": 1
+   },
+   {
+    "act": "charge_panel",
+    "_i": 28,
+    "op": "read",
+    "field": "has_unconfirmed_charge_move",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 6,
+   "index": 31,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -7445,7 +7909,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 14,
+  "keptSteps": 24,
   "asserts": 4,
   "dropped": [
    {
@@ -7540,12 +8004,81 @@
     "act": "wait_frames",
     "frames": 6,
     "_i": 15
+   },
+   {
+    "act": "charge_panel",
+    "_i": 16,
+    "op": "set_active",
+    "unit_id": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "op": "set_selected",
+    "targets": [
+     "U_TARGET_SC"
+    ]
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 19,
+    "op": "read",
+    "field": "charge_distance",
+    "expect_min": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 21,
+    "op": "read",
+    "field": "selected_models_size",
+    "equals": 0
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 22
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 24,
+    "from_x": 1040,
+    "from_y": 705,
+    "to_x": 905,
+    "to_y": 895,
+    "shift": true,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 25
+   },
+   {
+    "act": "charge_panel",
+    "_i": 26,
+    "op": "read",
+    "field": "selected_models_size",
+    "equals": 3
    }
   ],
   "cut": {
-   "index": 16,
+   "index": 27,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -7562,7 +8095,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 15,
+  "keptSteps": 18,
   "asserts": 4,
   "dropped": [
    {
@@ -7672,12 +8205,33 @@
     "act": "wait_frames",
     "frames": 6,
     "_i": 17
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "set_active",
+    "unit_id": "U_WARBOSS_B"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 19,
+    "op": "set_selected",
+    "targets": [
+     "U_BLADE_CHAMPION_A"
+    ]
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 18,
+   "index": 21,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches node), mutates"
   }
  },
  {
@@ -7694,7 +8248,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 18,
+  "keptSteps": 22,
   "asserts": 6,
   "dropped": [
    {
@@ -7837,12 +8391,41 @@
     "script": "PhaseManager.get_current_phase_instance().get_charge_distance(\"U_WARBOSS_C\")",
     "expect_min": 7,
     "_i": 24
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "op": "set_active",
+    "unit_id": "U_WARBOSS_C"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 26,
+    "op": "set_selected",
+    "targets": [
+     "U_SHIELD_CAPTAIN_A"
+    ]
+   },
+   {
+    "act": "charge_panel",
+    "_i": 27,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 28,
+    "op": "read",
+    "field": "models_to_move_has",
+    "key": "m1",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 25,
+   "index": 29,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -7983,7 +8566,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 7,
   "asserts": 1,
   "dropped": [
    {
@@ -8022,10 +8605,22 @@
     "act": "wait_frames",
     "frames": 8,
     "_i": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "set_active",
+    "unit_id": "U_DEFFKOPTAS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "scroll",
+    "returns": null
    }
   ],
   "cut": {
-   "index": 8,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches main), no expectation (side effect)"
   }
@@ -8044,8 +8639,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 5,
+  "keptSteps": 26,
+  "asserts": 6,
   "dropped": [
    {
     "index": 7,
@@ -8165,12 +8760,82 @@
     "act": "wait_frames",
     "frames": 6,
     "_i": 20
+   },
+   {
+    "act": "charge_panel",
+    "_i": 21,
+    "op": "set_active",
+    "unit_id": "U_WARBOSS_B"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 22,
+    "op": "set_selected",
+    "targets": [
+     "U_BLADE_CHAMPION_A"
+    ]
+   },
+   {
+    "act": "charge_panel",
+    "_i": 23,
+    "op": "read",
+    "field": "charge_distance",
+    "equals": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 24,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "op": "read",
+    "field": "models_to_move_has",
+    "key": "m1",
+    "equals": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 26
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 28,
+    "from_x": 300,
+    "from_y": 1880,
+    "to_x": 420,
+    "to_y": 2020,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "Vector2(GameState.state.units[\"U_WARBOSS_B\"].models[0].position[\"x\"], GameState.state.units[\"U_WARBOSS_B\"].models[0].position[\"y\"]).distance_to(Vector2(420, 2020))",
+    "expect_max": 12,
+    "_i": 30
+   },
+   {
+    "act": "charge_panel",
+    "_i": 31,
+    "op": "read",
+    "field": "moved_has",
+    "key": "m1",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 21,
+   "index": 32,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -8430,7 +9095,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 9,
+  "keptSteps": 12,
   "asserts": 2,
   "dropped": [
    {
@@ -8495,12 +9160,29 @@
     "act": "wait_frames",
     "frames": 6,
     "_i": 11
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "unit_call",
+    "find": "U_CHARGER_0"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 13
+   },
+   {
+    "act": "charge_panel",
+    "_i": 14,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
    }
   ],
   "cut": {
-   "index": 12,
+   "index": 15,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -8516,16 +9198,21 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 5,
   "asserts": 1,
   "dropped": [
    {
-    "index": 2,
+    "index": 3,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    },
    {
-    "index": 3,
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 7,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    }
@@ -8541,10 +9228,28 @@
     "path": "meta.phase",
     "equals": 9,
     "_i": 1
+   },
+   {
+    "act": "charge_panel",
+    "_i": 2,
+    "op": "read",
+    "field": "unit_count",
+    "equals": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 4,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 5
    }
   ],
   "cut": {
-   "index": 4,
+   "index": 8,
    "act": "execute_script",
    "why": "UI script (reaches main), no expectation (side effect)"
   }
@@ -8563,7 +9268,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 6,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -8592,12 +9297,19 @@
     "act": "execute_script",
     "script": "GameState.state.units[\"U_SHIELD_CAPTAIN_A\"].models[0].merge({\"position\": {\"x\": 1240.0, \"y\": 2150.0}}, true)",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "read",
+    "field": "valid",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 6,
    "act": "execute_script",
-   "why": "UI script (reaches is_instance_valid, main), mutates"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -8772,7 +9484,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 11,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -8802,10 +9514,53 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "read_unit_meta",
+    "index": 0,
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "read",
+    "field": "target_count",
+    "equals": 2
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "read",
+    "field": "target_meta",
+    "index": 0,
+    "equals": "U_TARGET_SC"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "read",
+    "field": "target_meta",
+    "index": 1,
+    "equals": "U_TARGET_SC2"
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 11,
    "act": "execute_script",
    "why": "UI script (reaches main), mutates"
   }
@@ -8824,7 +9579,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 15,
   "asserts": 4,
   "dropped": [
    {
@@ -8905,10 +9660,63 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 9
+   },
+   {
+    "act": "charge_panel",
+    "_i": 14,
+    "op": "read",
+    "field": "unit_count",
+    "equals": 2
+   },
+   {
+    "act": "charge_panel",
+    "_i": 15,
+    "op": "read_unit_meta",
+    "index": 0,
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "read",
+    "field": "target_meta",
+    "index": 0,
+    "equals": "U_TARGET_SC"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 19,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+    "op": "target_row",
+    "index": 0,
+    "ctrl": false
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "op": "read",
+    "field": "selected_eq",
+    "targets": [
+     "U_TARGET_SC"
+    ],
+    "equals": true
    }
   ],
   "cut": {
-   "index": 14,
+   "index": 21,
    "act": "execute_script",
    "why": "UI script (reaches main), mutates"
   }
@@ -8927,8 +9735,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
+  "keptSteps": 18,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -8957,10 +9765,84 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "target_list_select",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "target_sync",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.2,
+    "_i": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_CHARGER_0\")",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges[\"U_CHARGER_0\"].merge({\"distance\": 12}, true)",
+    "_i": 16
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "op": "set_distance",
+    "value": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 3
    }
   ],
   "cut": {
-   "index": 6,
+   "index": 20,
    "act": "execute_script",
    "why": "UI script (reaches main), no expectation (side effect)"
   }
@@ -8979,7 +9861,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 3,
+  "keptSteps": 4,
   "asserts": 2,
   "dropped": [],
   "steps": [
@@ -8999,12 +9881,19 @@
     "path": "meta.active_player",
     "equals": 2,
     "_i": 2
+   },
+   {
+    "act": "charge_panel",
+    "_i": 3,
+    "op": "read",
+    "field": "valid",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 4,
    "act": "execute_script",
-   "why": "UI script (reaches is_instance_valid, main), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -92472,7 +93361,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 10,
+  "keptSteps": 11,
   "asserts": 3,
   "dropped": [
    {
@@ -92535,12 +93424,19 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 9
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "read",
+    "field": "unit_count",
+    "expect_min": 2
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
+   "index": 12,
+   "act": "simulate_joy_button",
+   "why": "simulate_joy_button"
   }
  },
  {
@@ -92628,7 +93524,7 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 9,
+  "keptSteps": 10,
   "asserts": 2,
   "dropped": [
    {
@@ -92684,12 +93580,19 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 8
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "read",
+    "field": "unit_count",
+    "expect_min": 2
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
+   "index": 11,
+   "act": "simulate_joy_button",
+   "why": "simulate_joy_button"
   }
  },
  {
@@ -121029,9 +121932,20 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 21,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 18,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -121059,12 +121973,104 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 5,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "target_list_select",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "target_sync",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.2,
+    "_i": 11
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_CHARGER_0\")",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges[\"U_CHARGER_0\"].merge({\"distance\": 12}, true)",
+    "_i": 15
+   },
+   {
+    "act": "charge_panel",
+    "_i": 16,
+    "op": "set_distance",
+    "value": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 21
+   },
+   {
+    "act": "charge_panel",
+    "_i": 22,
+    "op": "read",
+    "field": "models_to_move_empty",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 24,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -121080,10 +122086,21 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 33,
+  "asserts": 8,
+  "dropped": [
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -121111,13 +122128,176 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 4
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "target_list_select",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "target_sync",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.2,
+    "_i": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_CHARGER_0\")",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges[\"U_CHARGER_0\"].merge({\"distance\": 12}, true)",
+    "_i": 16
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "op": "set_distance",
+    "value": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 18,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 22
+   },
+   {
+    "act": "charge_panel",
+    "_i": 23,
+    "op": "read",
+    "field": "models_to_move_empty",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[0], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_max": 0.05,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[1], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_max": 0.05,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[2], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_max": 0.05,
+    "_i": 26
+   },
+   {
+    "act": "charge_panel",
+    "_i": 30,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 31
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CHARGER_0.flags.charged_this_turn",
+    "equals": true,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CHARGER_0\" in PhaseManager.get_current_phase_instance().get_completed_charges()",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "charge_panel",
+    "_i": 35,
+    "op": "read",
+    "field": "models_to_move_empty",
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 36,
+    "op": "read",
+    "field": "awaiting_movement",
+    "equals": false
+   },
+   {
+    "act": "charge_panel",
+    "_i": 37,
+    "op": "read",
+    "field": "confirm_button_visible",
+    "equals": false
+   },
+   {
+    "act": "charge_panel",
+    "_i": 38,
+    "op": "read",
+    "field": "auto_path_charge_button_visible",
+    "equals": false
+   },
+   {
+    "act": "charge_panel",
+    "_i": 39,
+    "op": "read",
+    "field": "undo_charge_model_button_visible",
+    "equals": false
    }
-  ],
-  "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "snap_to_contact_out_of_reach",
@@ -121133,9 +122313,15 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 4,
-  "dropped": [],
+  "keptSteps": 29,
+  "asserts": 11,
+  "dropped": [
+   {
+    "index": 22,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -121175,12 +122361,140 @@
     "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[0], GameState.get_unit(\"U_TARGET_SC\").models[0])",
     "expect_max": 6,
     "_i": 7
+   },
+   {
+    "act": "charge_panel",
+    "_i": 8,
+    "op": "scroll",
+    "returns": null
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "unit_call",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "read_active",
+    "equals": "U_CHARGER_0"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "target_list_select",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "target_sync",
+    "index": 0
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.2,
+    "_i": 14
+   },
+   {
+    "act": "charge_panel",
+    "_i": 15,
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_CHARGER_0\")",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().pending_charges[\"U_CHARGER_0\"].merge({\"distance\": 5}, true)",
+    "_i": 18
+   },
+   {
+    "act": "charge_panel",
+    "_i": 19,
+    "op": "set_distance",
+    "value": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "op": "read",
+    "field": "models_to_move_size",
+    "equals": 3
+   },
+   {
+    "act": "charge_panel",
+    "_i": 23,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "charge_panel",
+    "_i": 25,
+    "op": "read",
+    "field": "models_to_move_empty",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[0], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_min": 0.9,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[0], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_max": 1,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[1], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_min": 2.4,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[1], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_max": 2.6,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[2], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_min": 3.4,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.get_unit(\"U_CHARGER_0\").models[2], GameState.get_unit(\"U_TARGET_SC\").models[0])",
+    "expect_max": 3.6,
+    "_i": 31
    }
   ],
   "cut": {
-   "index": 8,
+   "index": 32,
    "act": "execute_script",
-   "why": "UI script (reaches main), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {

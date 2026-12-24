@@ -547,6 +547,48 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     // (Z1) the Roll Charge button usable: always visible in the Charge phase, enabled = awaiting_roll (ChargeController._update_button_states :1386)
     if (t === 'main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled') return { what: 'ChargeController.roll_button usable', map: 'charge_panel', args: { op: 'read_can_roll' } };
     if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
+    // (AI3) the controller's script surface, by either node path: set() of its plain vars (active_unit_id,
+    // selected_targets, charge_distance; dragging_model only matters mid-drag), _on_unit_selected(i) (out of range does
+    // nothing), unit_selector.select(i) (ItemList.select emits nothing), target_list.select(i) + _on_target_selected(i)
+    // (the list's selection, then the resync), the Declare / Roll handlers, and reads of its state and lists.
+    const CCX = String.raw`(?:main\.charge_controller|main\.get_node\("ChargeController"\))`;
+    const ID = String.raw`"([A-Za-z0-9_\-]+)"`;
+    const IDS = String.raw`\[((?:"[A-Za-z0-9_\-]+"(?:, )?)*)\]`;
+    const KEY = String.raw`"([A-Za-z0-9_\-:]+)"`; // a models_to_move key ("m1", "<char unit>:m1")
+    const ids = (x: string) => [...x.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const cc = (re: string) => new RegExp(`^${re.replaceAll('CCX', CCX)}$`).exec(t);
+    const panel = (what: string, args: Record<string, unknown>) => ({ what: `ChargeController.${what}`, map: 'charge_panel', args });
+    let m: RegExpExecArray | null;
+    if ((m = cc(`CCX\\.set\\("active_unit_id", ${ID}\\)`))) return panel('active_unit_id =', { op: 'set_active', unit_id: m[1] });
+    if ((m = cc(`CCX\\.set\\("selected_targets", ${IDS}\\)`))) return panel('selected_targets =', { op: 'set_selected', targets: ids(m[1]) });
+    if ((m = cc(`CCX\\.set\\("charge_distance", (\\d+)\\)`))) return panel('charge_distance =', { op: 'set_distance', value: Number(m[1]) });
+    if (cc(`CCX\\.set\\("dragging_model", null\\)`)) return panel('dragging_model = null', { op: 'scroll', returns: null });
+    if (cc(`CCX\\.unit_selector\\.select\\(\\d+\\)`)) return panel('unit_selector.select (no signal)', { op: 'scroll', returns: null });
+    if ((m = cc(`CCX\\._on_unit_selected\\((\\d+)\\)`))) return panel('_on_unit_selected', { op: 'unit_call', index: Number(m[1]) });
+    if ((m = cc(`CCX\\._on_unit_selected\\(CCX\\.get_displayed_charge_unit_ids\\(\\)\\.find\\(${ID}\\)\\)`))) return panel('_on_unit_selected', { op: 'unit_call', find: m[1] });
+    if ((m = cc(`CCX\\.target_list\\.select\\((\\d+)\\)`))) return panel('target_list.select', { op: 'target_list_select', index: Number(m[1]) });
+    if ((m = cc(`CCX\\._on_target_selected\\((\\d+)\\)`))) return panel('_on_target_selected', { op: 'target_sync', index: Number(m[1]) });
+    if (cc(`CCX\\._on_declare_charge_pressed\\(\\)`)) return panel('_on_declare_charge_pressed', { op: 'declare' });
+    if (cc(`CCX\\._on_roll_charge_pressed\\(\\)`)) return panel('_on_roll_charge_pressed', { op: 'roll' });
+    if ((m = cc(`CCX\\.(awaiting_movement|awaiting_roll|charge_distance)`))) return panel(m[1], { op: 'read', field: m[1] });
+    if ((m = cc(`CCX\\.(eligible_targets|selected_targets|models_to_move|selected_models)\\.size\\(\\)`))) return panel(`${m[1]}.size()`, { op: 'read', field: `${m[1]}_size` });
+    if (cc(`CCX\\.models_to_move\\.is_empty\\(\\)`)) return panel('models_to_move.is_empty()', { op: 'read', field: 'models_to_move_empty' });
+    if ((m = cc(`CCX\\.models_to_move\\.has\\(${KEY}\\)`))) return panel('models_to_move.has', { op: 'read', field: 'models_to_move_has', key: m[1] });
+    if ((m = cc(`CCX\\.selected_targets == ${IDS}`))) return panel('selected_targets ==', { op: 'read', field: 'selected_eq', targets: ids(m[1]) });
+    if ((m = cc(`str\\(CCX\\.selected_targets\\[(\\d+)\\]\\)`))) return panel('selected_targets[i]', { op: 'read', field: 'selected_at', index: Number(m[1]) });
+    if (cc(`CCX\\.target_list\\.get_item_count\\(\\)`)) return panel('target_list.get_item_count()', { op: 'read', field: 'target_count' });
+    if (cc(`CCX\\.unit_selector\\.(?:get_item_count\\(\\)|item_count)`)) return panel('unit_selector.get_item_count()', { op: 'read', field: 'unit_count' });
+    if ((m = cc(`CCX\\.target_list\\.get_item_metadata\\((\\d+)\\)`))) return panel('target_list.get_item_metadata', { op: 'read', field: 'target_meta', index: Number(m[1]) });
+    if ((m = cc(`CCX\\.target_list\\.is_selected\\((\\d+)\\)`))) return panel('target_list.is_selected', { op: 'read', field: 'target_is_selected', index: Number(m[1]) });
+    if ((m = cc(`CCX\\.unit_selector\\.get_item_metadata\\((\\d+)\\)`))) return panel('unit_selector.get_item_metadata', { op: 'read_unit_meta', index: Number(m[1]) });
+    if ((m = cc(`CCX\\.get_displayed_charge_unit_ids\\(\\)\\.has\\(${ID}\\)`))) return panel('get_displayed_charge_unit_ids().has', { op: 'read_units', find: m[1], bool: true });
+    if ((m = cc(`${ID} in CCX\\.selected_targets`))) return panel('selected_targets has', { op: 'read', field: 'selected_has', key: m[1] });
+    if ((m = cc(`CCX\\.(confirm_button|auto_path_charge_button|undo_charge_model_button)\\.visible`))) return panel(`${m[1]}.visible`, { op: 'read', field: `${m[1]}_visible` });
+    if (cc(`CCX\\.moved_models\\.size\\(\\)`)) return panel('moved_models.size()', { op: 'read', field: 'moved_size' });
+    if ((m = cc(`CCX\\.moved_models\\.has\\(${KEY}\\)`))) return panel('moved_models.has', { op: 'read', field: 'moved_has', key: m[1] });
+    if ((m = cc(`CCX\\.(has_unconfirmed_charge_move|is_charge_move_in_progress)\\(\\)`))) return panel(`${m[1]}()`, { op: 'read', field: m[1] });
+    if (cc(`CCX\\._update_button_states\\(\\)`)) return panel('_update_button_states (the buttons follow the state)', { op: 'scroll', returns: null });
+    if (t === 'is_instance_valid(main.charge_controller)') return panel('is_instance_valid', { op: 'read', field: 'valid' });
   }
   // (AI3) Main's Scout-phase controller (harness.ts scoutMain): the selection, its fields, the drag release, Confirm.
   {
@@ -630,7 +672,7 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     const CP = '/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/';
     if (s.act === 'click_item_list' && s.node === '/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section1_UnitList/MovementUnitList' && !s.empty && !s.ctrl) return r('mapped', 'MovementUnitList row', 'movement_list_select', { index: s.index });
     if (s.act === 'click_item_list' && s.node === `${CP}ChargeUnitSelector` && !s.empty) return r('mapped', 'ChargeUnitSelector row', 'charge_panel', { op: 'unit_row', index: s.index });
-    if (s.act === 'click_item_list' && s.node === `${CP}ChargeTargetList` && !s.empty) return r('mapped', 'ChargeTargetList row', 'charge_panel', { op: 'target_row', index: s.index, ctrl: !!s.ctrl });
+    if (s.act === 'click_item_list' && s.node === `${CP}ChargeTargetList` && !s.empty) return r('mapped', 'ChargeTargetList row', 'charge_panel', { op: 'target_row', index: s.index, ctrl: !!s.ctrl || !!s.ctrl_via_key }); // ctrl_via_key: Input.is_key_pressed(KEY_CTRL) (_on_target_list_gui_input)
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/DeclareChargeButton`) return r('mapped', 'DeclareChargeButton', 'charge_panel', { op: 'declare' });
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/MainButtons/RollChargeButton`) return r('mapped', 'RollChargeButton', 'charge_panel', { op: 'roll' });
     if (s.act === 'click_node' && s.node === `${CP}ChargeActionButtons/ConfirmRow/SnapToContactButton`) return r('mapped', 'SnapToContactButton', 'charge_panel', { op: 'snap' });

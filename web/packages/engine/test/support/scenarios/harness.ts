@@ -2117,10 +2117,14 @@ export class ScenarioRun {
    * active_unit_id, the ELIGIBLE TARGETS rows (RulesEngine.charge_targets_within_12 at _on_unit_selected), the
    * selected rows (selected_targets, in row order), awaiting_roll / awaiting_movement.
    */
-  private chargeCtl: { key: string; active: string; targets: string[]; selected: string[]; awaitingRoll: boolean; awaitingMovement: boolean; staged: Dict; pendingComplete: string } = { key: '', active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false, staged: {}, pendingComplete: '' };
+  private chargeCtl: { key: string; active: string; targets: string[]; selected: string[]; listSel: string[]; awaitingRoll: boolean; awaitingMovement: boolean; staged: Dict; origins: Record<string, { x: number; y: number }>; confirmVisible: boolean; pendingComplete: string; distance: number; toMove: string[] } = ScenarioRun.freshChargeCtl('');
+  /** ChargeController as Main creates it (charge_distance 0, nothing to move); listSel is target_list's own selection. */
+  private static freshChargeCtl(key: string): ScenarioRun['chargeCtl'] {
+    return { key, active: '', targets: [], selected: [], listSel: [], awaitingRoll: false, awaitingMovement: false, staged: {}, origins: {}, confirmVisible: false, pendingComplete: '', distance: 0, toMove: [] };
+  }
   private chargeCtlState(): ScenarioRun['chargeCtl'] {
     const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
-    if (this.chargeCtl.key !== key) this.chargeCtl = { key, active: '', targets: [], selected: [], awaitingRoll: false, awaitingMovement: false, staged: {}, pendingComplete: '' };
+    if (this.chargeCtl.key !== key) this.chargeCtl = ScenarioRun.freshChargeCtl(key);
     return this.chargeCtl;
   }
 
@@ -2135,10 +2139,11 @@ export class ScenarioRun {
   /** ChargeController.select_target_by_id: a plain pick selects only that row, an additive one toggles it; selected_targets follow the rows' order. */
   private chargeSelectTarget(tid: string, additive: boolean): void {
     const c = this.chargeCtlState();
-    const on = new Set(additive ? c.selected : []);
+    const on = new Set(additive ? c.listSel : []);
     if (additive && on.has(tid)) on.delete(tid);
     else on.add(tid);
-    c.selected = c.targets.filter((t) => on.has(t));
+    c.listSel = c.targets.filter((t) => on.has(t));
+    c.selected = [...c.listSel]; // _sync_selected_targets_from_list
   }
 
   /**
@@ -2150,11 +2155,33 @@ export class ScenarioRun {
     if (Number(this.state.meta.phase) !== Phase.CHARGE || this.ctx.seats.networked) return;
     const c = this.chargeCtlState();
     for (const e of events) {
-      if (e.type === 'phase_signal' && e.name === 'charge_path_tools_enabled' && c.active !== '' && String((e.data as Dict | undefined)?.unit_id ?? '') === c.active) {
-        c.awaitingRoll = false;
-        c.awaitingMovement = true;
-        c.staged = {};
+      // _on_charge_roll_made / _on_dice_rolled: charge_distance is the 2D6 total (a failed roll too)
+      const dice = (e as Dict).dice as Dict | undefined;
+      if (e.type === 'dice_rolled' && dice?.context === 'charge_roll') c.distance = Math.trunc(Number(dice.total ?? 0));
+      if (e.type !== 'phase_signal' || e.name !== 'charge_path_tools_enabled') continue;
+      const d = (e.data ?? {}) as Dict;
+      const uid = String(d.unit_id ?? '');
+      const charge = ((this.state.phase_state as Dict | undefined)?.charge ?? {}) as Dict;
+      if (String(charge.heroic_intervention_unit_id ?? '') === uid) {
+        // _on_charge_path_tools_enabled (a Heroic Intervention): the defender's unit becomes the charger, its targets the HI's
+        if (uid === '') continue;
+        c.active = uid;
+        c.selected = (((charge.heroic_intervention_pending_charge ?? {}) as Dict).targets as unknown[] ?? []).map(String);
+      } else if (c.active !== uid) {
+        // _on_charge_roll_made (a normal charge the phase still holds) never checks active_unit_id: awaiting_movement and
+        // _enable_charge_movement(unit_id) follow the roll whichever unit the panel shows (a dispatched DECLARE/ROLL)
+        this.ctx.logger.info(`[scenario harness] ChargeController: ${uid}'s roll arms movement while the panel shows '${c.active}'`);
       }
+      c.distance = Math.trunc(Number(d.rolled_distance ?? c.distance));
+      c.awaitingRoll = false;
+      c.awaitingMovement = true;
+      c.staged = {};
+      c.origins = {}; // _enable_charge_movement re-caches the origins
+      c.confirmVisible = true;
+      // _enable_charge_movement: every alive model of the unit, then each attached character's ("<char>:<model>")
+      const units = (this.state.units ?? {}) as Dict;
+      const alive = (u: string) => ((units[u]?.models ?? []) as Dict[]).filter((m) => m.alive !== false).map((m) => String(m.id ?? ''));
+      c.toMove = [...alive(uid), ...attachedUnitComponentIds(uid, this.state as Dict).filter((x) => x !== uid).flatMap((ch) => alive(ch).map((m) => `${ch}:${m}`))];
     }
     const resolved = events.find((e) => e.type === 'charge_resolved');
     if (!resolved) return;
@@ -2165,9 +2192,11 @@ export class ScenarioRun {
     c.active = '';
     c.targets = [];
     c.selected = [];
+    c.listSel = [];
     c.awaitingRoll = false;
     c.awaitingMovement = false;
     c.staged = {};
+    c.origins = {};
     if (complete !== '') this.clickDispatch({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: complete }, complete);
   }
 
@@ -2201,7 +2230,7 @@ export class ScenarioRun {
         if (!(i >= 0 && i < rows.length)) throw new UnsupportedScript(`ChargeUnitSelector.get_item_metadata(${i}) out of range (count ${rows.length})`);
         return this.mappedOutcome(s, { status: 'pass' }, rows[i]);
       }
-      case 'read_selected': return this.mappedOutcome(s, { status: 'pass' }, c.selected.join(','));
+      case 'read_selected': return this.mappedOutcome(s, { status: 'pass' }, c.listSel.join(',')); // target_list.get_selected_items()
       case 'read_active': return this.mappedOutcome(s, { status: 'pass' }, c.active);
       case 'read_can_roll': return this.mappedOutcome(s, { status: 'pass' }, c.awaitingRoll);
       case 'pending_check': {
@@ -2212,17 +2241,38 @@ export class ScenarioRun {
         const same = targets.length === want.length && targets.every((t, i) => t === want[i]);
         return this.mappedOutcome(s, { status: 'pass' }, Math.trunc(Number(pc.distance)) === Number(s.distance) && same && c.awaitingMovement);
       }
-      case 'unit_row': {
+      case 'unit_row':
+      case 'unit_call': {
+        // _on_unit_selected(index): a direct call with an index out of range (or find() -> -1) does nothing; a click
+        // on a row that is not there is the step's failure
         const rows = this.chargeUnitRows();
-        const i = Number(s.index);
-        if (!(i >= 0 && i < rows.length)) return { status: 'fail', error: `item index ${i} out of range (count ${rows.length})` };
+        const i = s.find !== undefined ? rows.indexOf(String(s.find)) : Number(s.index);
+        if (!(i >= 0 && i < rows.length)) return op === 'unit_call' ? { status: 'pass' } : { status: 'fail', error: `item index ${i} out of range (count ${rows.length})` };
         c.active = rows[i];
         c.awaitingRoll = false;
         c.awaitingMovement = false;
         c.selected = [];
+        c.listSel = []; // _refresh_target_list rebuilds the rows
         c.targets = Object.keys(chargeTargetsWithin12(c.active, this.state as Dict));
         return { status: 'pass' };
       }
+      case 'set_active': c.active = String(s.unit_id); return { status: 'pass' };
+      case 'set_selected': c.selected = ((s.targets ?? []) as unknown[]).map(String); return { status: 'pass' };
+      case 'set_distance': c.distance = Number(s.value); return { status: 'pass' };
+      case 'target_list_select': {
+        // ItemList.select(i) (single): the list's selection only; selected_targets waits for the resync
+        const i = Number(s.index);
+        if (!(i >= 0 && i < c.targets.length)) throw new UnsupportedScript(`ChargeTargetList.select(${i}) out of range (count ${c.targets.length})`);
+        c.listSel = [c.targets[i]];
+        return { status: 'pass' };
+      }
+      case 'target_sync': {
+        // _on_target_selected(i): an index outside the rows returns; otherwise _sync_selected_targets_from_list
+        const i = Number(s.index);
+        if (i >= 0 && i < c.targets.length) c.selected = [...c.listSel];
+        return { status: 'pass' };
+      }
+      case 'read': return this.mappedOutcome(s, { status: 'pass' }, this.chargeRead(s));
       case 'target_row': {
         const i = Number(s.index);
         if (!(i >= 0 && i < c.targets.length)) return { status: 'fail', error: `item index ${i} out of range (count ${c.targets.length})` };
@@ -2246,12 +2296,75 @@ export class ScenarioRun {
         if (!this.ui.snapToContact) throw new UnsupportedScript('SnapToContactButton: no snap model injected (run-all injects @w40k/board/flows snapToContact)');
         // (the staged models are only ever snapped ones, so a second press re-tries the unplaced: the same answer)
         const paths = this.ui.snapToContact(this.ctx, this.state, c.active) ?? {};
-        for (const [k, v] of Object.entries(paths)) if (!(k in c.staged)) c.staged[k] = v;
+        for (const [k, v] of Object.entries(paths)) {
+          if (k in c.staged) continue;
+          c.staged[k] = v;
+          // _stage_auto_path_placement -> _update_model_position_in_gamestate: the placement is written to GameState
+          // (the origin kept for Confirm to restore, _model_origin_positions)
+          const m = this.chargeModel(c.active, k);
+          const end = (v as unknown[][] | undefined)?.at(-1);
+          if (m && Array.isArray(end)) {
+            const pos = (m.position ?? {}) as Dict;
+            c.origins[k] = { x: Number(pos.x), y: Number(pos.y) };
+            m.position = { x: Number(end[0]), y: Number(end[1]) };
+          }
+        }
         return { status: 'pass' };
       }
       case 'confirm': return this.chargeConfirm();
     }
     throw new Error(`chargePanel: ${op}`);
+  }
+
+  /** A read of ChargeController's own state (chargeCtl) or its lists. */
+  private chargeRead(s: ScenarioStep): unknown {
+    const c = this.chargeCtlState();
+    const toMove = c.toMove.filter((k) => !(k in c.staged)); // a snapped / staged model left models_to_move
+    switch (String(s.field)) {
+      case 'valid': return true; // Main builds it for the Charge phase (_setup_phase_controllers)
+      case 'awaiting_movement': return c.awaitingMovement;
+      case 'awaiting_roll': return c.awaitingRoll;
+      case 'charge_distance': return c.distance;
+      case 'eligible_targets_size': return c.targets.length;
+      case 'selected_targets_size': return c.selected.length;
+      case 'models_to_move_size': return toMove.length;
+      case 'models_to_move_empty': return toMove.length === 0;
+      case 'models_to_move_has': return toMove.includes(String(s.key));
+      case 'selected_has': return c.selected.includes(String(s.key));
+      // moved_models: the staged placements (Snap; per-model drags are not modelled), until the APPLY lands / is refused
+      case 'moved_size': return Object.keys(c.staged).length;
+      case 'moved_has': return String(s.key) in c.staged;
+      case 'has_unconfirmed_charge_move': return c.awaitingMovement && Object.keys(c.staged).length > 0;
+      case 'is_charge_move_in_progress': return c.awaitingMovement;
+      // _enable_charge_movement shows Confirm; a landed APPLY hides it (a refused one keeps it); Snap / Undo follow
+      // awaiting_movement (_update_button_states)
+      case 'confirm_button_visible': return c.confirmVisible;
+      case 'auto_path_charge_button_visible':
+      case 'undo_charge_model_button_visible': return c.awaitingMovement;
+      case 'selected_models_size': return 0; // only a box-select / Shift-click drag fills it (not modelled)
+      case 'selected_eq': {
+        const want = ((s.targets ?? []) as unknown[]).map(String);
+        return want.length === c.selected.length && want.every((t, i) => t === c.selected[i]);
+      }
+      case 'selected_at': {
+        const i = Number(s.index);
+        if (!(i >= 0 && i < c.selected.length)) throw new UnsupportedScript(`selected_targets[${i}] out of range (size ${c.selected.length})`);
+        return c.selected[i];
+      }
+      case 'target_count': return c.targets.length;
+      case 'unit_count': return this.chargeUnitRows().length;
+      case 'target_meta': {
+        const i = Number(s.index);
+        if (!(i >= 0 && i < c.targets.length)) throw new UnsupportedScript(`ChargeTargetList.get_item_metadata(${i}) out of range (count ${c.targets.length})`);
+        return c.targets[i];
+      }
+      case 'target_is_selected': {
+        const i = Number(s.index);
+        if (!(i >= 0 && i < c.targets.length)) throw new UnsupportedScript(`ChargeTargetList.is_selected(${i}) out of range (count ${c.targets.length})`);
+        return c.listSel.includes(c.targets[i]);
+      }
+    }
+    throw new Error(`chargeRead: ${String(s.field)}`);
   }
 
   /**
@@ -2267,6 +2380,12 @@ export class ScenarioRun {
     const l = ((this.state.phase_state as Dict | undefined)?.charge ?? {}) as Dict;
     if (String(l.heroic_intervention_unit_id ?? '') === c.active) throw new UnsupportedScript('ConfirmChargeButton: a Heroic Intervention move');
     const paths = { ...c.staged };
+    // The APPLY is the authoritative mutation: the staged placements go back to their origins first
+    for (const [k, o] of Object.entries(c.origins)) {
+      const m = this.chargeModel(c.active, k);
+      if (m) m.position = { ...o };
+    }
+    c.origins = {};
     const rotations: Dict = {};
     for (const k of Object.keys(paths)) rotations[k] = this.chargeModelRotation(c.active, k);
     const payload: Dict = { per_model_paths: paths, per_model_rotations: rotations };
@@ -2286,15 +2405,22 @@ export class ScenarioRun {
       return { status: 'pass' };
     }
     if (c.active === uid) c.staged = {};
+    c.toMove = []; // _on_confirm_charge_moves: the move landed — models_to_move.clear(), Confirm hidden
+    c.confirmVisible = false;
     this.shootingControllerFrame(r.events);
     return { status: 'pass' };
   }
 
   /** The rotation a charge path key's model has now (`${model}` of the charger, `${attached unit}:${model}`). */
   private chargeModelRotation(unitId: string, key: string): number {
+    return Number(this.chargeModel(unitId, key)?.rotation ?? 0);
+  }
+
+  /** A charge path key's model in GameState (`${model}` of the charger, `${attached unit}:${model}`). */
+  private chargeModel(unitId: string, key: string): Dict | undefined {
     const [src, mid] = key.includes(':') ? key.split(':', 2) : [unitId, key];
     const models = (((this.state.units ?? {}) as Dict)[src]?.models ?? []) as Dict[];
-    return Number(models.find((m) => String(m.id) === mid)?.rotation ?? 0);
+    return models.find((m) => String(m.id) === mid);
   }
 
   /**
