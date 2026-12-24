@@ -77,8 +77,10 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
   const unitOwner = gdInt(get(unit, 'owner', player));
 
-  // FIX_PILEIN_TARGETS_11E (11e rules audit CH-09): aim at the engine's 12.03 pile-in targets only.
-  let pileinFix = getParam(c.mem, 'FIX_PILEIN_TARGETS_11E') >= 0.5;
+  // FIX_PILEIN_TARGETS_11E (11e rules audit CH-09): aim at the engine's 12.03 pile-in targets only. Godot ships it
+  // off (0.0), so a model drawn toward a non-target unit fails the whole PILE_IN.
+  // GODOT DEFECT AI2-PILEIN-TARGETS: the fixed AI always aims at the 12.03 targets (the param still reads first).
+  let pileinFix = getParam(c.mem, 'FIX_PILEIN_TARGETS_11E') >= 0.5 || !godotDefect(c.engine, 'AI2-PILEIN-TARGETS');
   const pileinTargets = new Set<string>();
   if (pileinFix) {
     const t = pileInTargets11e(c, snapshot, unitId);

@@ -1,0 +1,6 @@
+{
+  "summary": "AI: pile-in moves are no longer refused for heading to the wrong enemy unit",
+  "changes": [
+    "Fight phase: when the AI piles in, every model now heads toward the enemy units it may pile in toward (the units it is fighting, or units within 5\"). Before, a model could head for another nearby enemy unit, and the whole pile-in was refused. Replays of Godot games still play the old way."
+  ]
+}

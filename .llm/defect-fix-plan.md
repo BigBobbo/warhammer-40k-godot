@@ -1077,6 +1077,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none (goldens and oracles unchanged). Fixed-mode test: `ai/test/fight-move-fixed-ai2-oval.test.ts` (the two dumps, consolidate seq 846 and pile-in seq 814: faithful = the refused move; fixed = accepted).
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
+#### AI2-PILEIN-TARGETS: the AI's pile-in aims at the closest enemy of any unit, not the 12.03 pile-in targets
+- **Rule**: 12.03 PILE IN: "If your unit is engaged, select every enemy unit it is engaged with. Otherwise, select one or more enemy units within 5\" of your unit." Each moved model must end closer to the closest pile-in target (FightPhase / PileInMove.model_move_allowed).
+- **Class**: AI decision quality: the AI's PILE_IN is refused. Found by Y1 in the human game, fixed profile, phone run: cf_g01 seq 597, U_STORMBOYZ_B engaged with U_CUSTODIAN_GUARD_D; its m5 aims at U_CUSTODIAN_GUARD_B ("Model 4: each moved model must end closer to the closest pile-in target (12.03)").
+- **Godot**: the same. Godot documents it and ships the fix switched off: `FIX_PILEIN_TARGETS_11E` (11e rules audit CH-09, AIDecisionMaker.gd:1997-2010, default 0.0; :21436). The TS port has the parameterised fix and reproduces the refused move exactly.
+- **Fix (web)**: `ai/src/move/pile-in.ts computePileInMovements`. With `!godotDefect(c.engine,'AI2-PILEIN-TARGETS')`, the CH-09 path is on whatever the parameter says (it is still read first, so decision records keep it).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/pile-in-fixed-ai2-targets.test.ts` (the dump: faithful = the recorded refused move; fixed = accepted).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.
