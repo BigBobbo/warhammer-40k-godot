@@ -73,3 +73,25 @@ The first state-changing step the harness does not play (the rest of each is a w
 ## Regenerate
 
 `cd web/packages/game-test && node scripts/run-all.ts --md <out.md> --json <out.json>` (73 s here; needs `npm ci` in web/). Per-scenario rows: the `--md` report.
+
+## Update: the 80 "no fixture" scenarios (R1 patch for Y2, 2026-12-24)
+
+Patch `.llm/patches/r1-menu-start-on-y2-417e65bf3.patch` (on claude/w40k-y2-command 417e65bf3): run-all plays a scenario without a fixture from Godot's MainMenu — a MainMenu model (`web/packages/game-test/src/menu-start.ts`: army options, the disposition -> terrain -> deployment cascades, the dropdowns, ArmyListManager, GameState's default state) runs the steps up to Start through the harness's GDScript interpreter, and Start builds the game with `buildNewGame` (Main._initialize_game_with_config) and plays on from it like a fixture. The default menu's Start config equals the one Godot 4.4.1 prints (pinned in `test/menu-start.test.ts`).
+
+Finding first: a start state alone moves almost none of them. With a stubbed start, Y3b's convertScenario classifies 74 of the 80 UI-only (the first state-changing step is a menu / tutorial / Plan Editor / builder UI action before any game assert), 4 builder end-to-end, 1 converted with no assert, 1 prefix. Only the menu-to-game scenarios (menu choices, Start, then asserts on the started game) become engine tests.
+
+| | before | after |
+|---|---|---|
+| all scenarios: pass (engine-tested) | 684 | **690** |
+| complete (every state-changing step) | 400 | **402** |
+| fail | 11 | 13 (+2 that fail in Godot too: main_menu_defaults, terrain_11e_menu_matchup — R1 ran both in Godot: same step, same value) |
+| unsupported | 187 | 170 |
+| decision cut (gamepad / camera) | 74 | 83 (+9 pad tutorials, now reached and recognised as pad) |
+| Custodes engine-tested / complete | 88 / 87 | **90** / 87 |
+| Orks | 138 / 138 | 138 / 138 |
+| core rules engine-tested / complete | 325 / 81 | 332 / 83 |
+| engine-side pins (Y3b) agree | 442/442 | 442/442 |
+
+New engine-tested rows: custodes_lions_vs_recon (30 / 38 steps: every game assert after Start), custodes_custodian_guard_deep_strike (unit_has_deep_strike), recon_stomps_base_army (whole), o1b_codex_kits (13 / 40), search_and_destroy_orientation_11e (21 / 39: deployment zones / objectives after a terrain-variant pick), army_dropdown_allowlist (4 / 19); and iss059b_support_attach_11e went from a prefix to whole (GameState.get_units_for_player / get_eligible_bodyguards_for_character bound).
+
+The 80 now: unsupported 63, decision_cut 9, pass 6, fail 2. The rest are UI by subject and are relabelled to their web owners: tutorials -> AI2 (the web tutorial e2e), Plan Editor / Simulator -> AI3, builder flows -> the builder e2e, visuals -> Y1 (Playwright screenshots), other menu UI -> MainMenu model (R1) / app shell (Y1).
