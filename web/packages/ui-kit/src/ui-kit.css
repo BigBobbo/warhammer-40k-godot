@@ -359,7 +359,9 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-charge-fail { background: rgba(38, 26, 26, 0.9); border: 1px solid rgba(153, 51, 51, 0.8); border-radius: 3px; padding: 6px; margin-bottom: 4px; font-size: 13px; }
 
 /* Game log cards (GameLogPanel._make_ai_thinking_block_card: AI Turn Summary): gold bold header, details open by default. */
-.uk-log-card { display: block; }
+/* (beats `.uk-log-list > li { display: flex }`: the body sits under the header, as Godot's card) */
+.uk-log-list > li.uk-log-card { display: block; }
+.uk-log-card .uk-log-details { margin-top: 2px; }
 .uk-log-card-head { color: #d4964a; font-weight: 700; }
 .uk-log-details summary { cursor: pointer; color: var(--uk-muted, #b8b3a6); font-size: 12px; list-style: none; white-space: pre; }
 .uk-log-details summary::-webkit-details-marker { display: none; }
