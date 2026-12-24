@@ -318,16 +318,6 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
  * Only the modes the engine accepts are offered: Godot shows both buttons for every unit, and an
  * Into the Fray with no enemy within 6" is refused after the dialog has closed (GODOT DEFECT, UI).
  */
-/** dispatch(...).success on a copy; a SeedSource without a seed (a networked seat's context) past the action's own roll is a yes. */
-function dryRunAccepts(ctx: EngineContext, state: State, action: Action): boolean {
-  try {
-    return dispatch(ctx, cloneValue(state) as State, action).success;
-  } catch (e) {
-    if (/SeedSource: no seed available/.test(String((e as Error)?.message ?? e))) return true;
-    throw e;
-  }
-}
-
 function heroicInterventionRequest(ctx: EngineContext, state: State, player: number, uses: readonly Dict[], d: Dict | undefined): DecisionRequest | null {
   if (uses.length === 0) return null;
   const base = 1; // hi_cost at 11e (HeroicInterventionDialog.gd:89)
@@ -339,13 +329,8 @@ function heroicInterventionRequest(ctx: EngineContext, state: State, player: num
     const cost = previewCpCost(ctx, state, player, 'heroic_intervention', uid);
     if (cost < base) cheaper = true;
     for (const [mode, label] of [['leap_to_defend', 'Leap to Defend'], ['into_the_fray', 'Into the Fray']] as const) {
-      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate. The copy
-      // rolls with its own payload.rng_seed: a networked / vs-AI seat's context has no seed source of its own (the
-      // room seeds the real action), and its SeedSource throws without one.
-      // A seedless context can still throw later in the same dry run (the phase it completes into rolls: a codex
-      // phase-start hook); that is past the Into the Fray gate, so it counts as accepted.
-      const trial = { ...a, mode, payload: { ...((a.payload as Dict | undefined) ?? {}), rng_seed: 1 } } as unknown as Action;
-      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dryRunAccepts(ctx, state, trial)) continue;
+      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate.
+      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dispatch(ctx, cloneValue(state) as State, { ...a, mode } as unknown as Action).success) continue;
       options.push({
         id: `HeroicInterventionDialog:${uid}:${mode}`,
         label: `${label} (${cost} CP)`,
