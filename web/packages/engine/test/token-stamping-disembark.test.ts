@@ -90,20 +90,11 @@ test('g71 / g72: the plain refresh stamps the disembarked Burna Boyz ahead of Go
   assert.ok(s71.lazy.includes('65:U_BURNA_BOYZ_A'), `g71 lazy stamps: ${s71.lazy.join(', ')}`);
 });
 
-// Full engine replay of g71 / g72 with the stamper (as the replay CLI runs it). In this tree the
-// movement phase cannot yet move a unit that just disembarked (Y3 cfe46b41, "No active move for
-// unit"). With Y3 cfe46b41 (R1 measured, 2026-12-22): g71 replays 94/753 actions and stops at the
-// unported Orks rule MovementPhase._ork11e_begin_assault_disembark (action 94); g72 replays
-// 106/753 and stops at AI4's AIPlayer._on_secondary_requires_interaction (action 106), both past
-// their lazy stamps (g71 action 65, g72 the CHARGE entry after action 93). Update EXPECTED then.
-// With the AI installed on the context (AI4 web/packages/ai/scripts/replay-with-ai.ts, 687889fbd:
-// installAi, recorded window decisions, this stamper) g72 reaches 365/753 and stops at the same
-// Orks rule (action 365, Z1/Z2): the engine cannot import the AI, so that pin belongs in the ai
-// package once Y3 and AI4 land.
-// Measured on epic-bell after Y3 + Z1 + AI4 + R1 (2026-12-23): g71 replays 94/753 and stops at
-// action 94 on the AI decider's READIED BRAWLERS placement (unported_rule: inject
-// ctx.services.AIDecisionMaker.computeDisembarkPositions; Z1 ported the movement-side rule);
-// g72 replays 106/753 and stops at AIPlayer._on_secondary_requires_interaction (beacon, P2).
+// Full engine replay of g71 / g72 with the stamper (as the replay CLI runs it), past their lazy
+// stamps (g71 action 65, g72 the CHARGE entry after action 93). The engine has no AI, so each
+// stops where Godot's AI answered: g71 action 94, AIDecisionMaker._compute_disembark_positions
+// (READIED BRAWLERS set-up); g72 action 106, AIPlayer._on_secondary_requires_interaction (Beacon).
+// With the AI installed both replay COMPLETE: ai test/ork-custodes-full-replay-extra.test.ts.
 const EXPECTED: { [id: string]: { actions: number; reason: string } } = {
   g71: { actions: 94, reason: 'unported_rule' },
   g72: { actions: 106, reason: 'unported_rule' },

@@ -9,10 +9,8 @@ import type { WireBatch } from '@w40k/net';
 
 type Dict = { [key: string]: unknown };
 
-export const REPLAY_FORMAT = 'w40k-web-replay';
-export const REPLAY_VERSION = 1;
-/** Godot ReplayManager.FILTERED_ACTIONS (not replay steps): R1's core/replay.ts constant, imported from there once it is in this build. */
-export const FILTERED_ACTIONS: readonly string[] = ['STAGE_MODEL_MOVE', 'UNDO_MODEL_MOVE', 'RESET_UNIT_MOVE', 'SELECT_UNIT', 'DESELECT_UNIT'];
+import { FILTERED_ACTIONS, REPLAY_FORMAT, REPLAY_VERSION } from '../core/replay.ts';
+export { FILTERED_ACTIONS, REPLAY_FORMAT, REPLAY_VERSION };
 
 export interface RecordedEntry {
   kind: 'result';

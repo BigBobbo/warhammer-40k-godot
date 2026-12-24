@@ -157,7 +157,7 @@ export async function branch(state: State, choices: readonly Choice[], o: Branch
   const perspective: 1 | 2 = o.perspective ?? (ap === 2 ? 2 : 1);
   const seeds = resolveSeeds(o.seeds ?? { base: 0 }, o.n);
   const meta = { ...metaOf(state, o, seeds), perspective, baseline: baselineId };
-  const metrics: PairedMetric[] = ['score', 'vpMargin', 'kills', 'losses', 'pointsMargin', 'pointsLost', 'pointsKilled'];
+  const metrics: PairedMetric[] = ['win', 'score', 'vpMargin', 'kills', 'losses', 'pointsMargin', 'pointsLost', 'pointsKilled'];
   const build = (all: PlayoutResult[][]): BranchReport => {
     const options: OptionReport[] = choices.map((c, i) => {
       const summary = summarize(all[i]);

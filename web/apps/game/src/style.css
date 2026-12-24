@@ -46,6 +46,26 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 #overlay .panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0.8em; background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; padding: 0.6em 0.9em; z-index: 40; max-width: 96vw; }
 #lobby-code { font-size: 1.3em; color: var(--gold); letter-spacing: 0.08em; }
 #invite-link { width: 22em; }
+/* Replays (Godot MainMenu replay browser + ReplayUI) */
+#replays .replay-row { display: flex; align-items: center; gap: 0.6em; background: var(--panel); border-bottom: 1px solid #3a3d48; border-radius: 6px; padding: 0.5em 0.7em; margin: 0.4em 0; }
+#replays .replay-info { flex: 1; min-width: 0; }
+#replays .replay-info b { display: block; font-size: 1.15em; }
+#replays .replay-info small { color: var(--muted); }
+#replays .hint { color: var(--muted); }
+#replays label.file { display: block; margin-top: 1em; }
+#replay-viewer.screen { max-width: none; margin: 0; padding: 0; }
+#replay { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+#replay-top { display: flex; align-items: center; gap: 0.8em; padding: 0.3em 0.6em; background: #121317; flex-wrap: wrap; }
+#replay-top #rp-title { color: var(--muted); max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#replay-top #rp-round, #replay-top #rp-phase { color: var(--gold); }
+#rp-event { padding: 0.25em 0.8em; background: #17191e; min-height: 1.9em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#replay-board { flex: 1; min-height: 0; overflow: hidden; }
+/* read-only board (Godot ReplayUI): BoardUI's action buttons are not offered */
+#replay-board #phase-actions, #replay-board button[data-action-type], #replay-board button[data-uk-action] { display: none; }
+#replay-bar { display: flex; align-items: center; gap: 0.4em; padding: 0.35em 0.6em; background: #121317; }
+#replay-bar button { min-width: 44px; }
+#replay-bar #rp-timeline { flex: 1; min-width: 80px; }
+#replay-bar #rp-pos { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 7ch; text-align: right; }
 /* AI Plans (PlanBrowserDialog) */
 #plans .plan-table-wrap, #simulator .plan-table-wrap { overflow-x: auto; border: 1px solid #444; border-radius: 6px; }
 #plans .plan-table, #simulator .plan-table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
@@ -111,6 +131,10 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 .pe-ok { color: #7ccb6b; margin: 0.2em 0; }
 #plan-save-feedback .plan-error { color: #e06c6c; margin: 0.2em 0; } #plan-save-feedback .plan-note { color: #d9b44a; margin: 0.2em 0; }
 @media (max-width: 760px) {
+  #replay-top #rp-title { display: none; }
+  #replay-bar { flex-wrap: wrap; }
+  #replay-bar #rp-timeline { order: 10; flex-basis: 100%; }
+  #replay-bar button { flex: 1; min-width: 0; padding: 0.45em 0.3em; }
   body { font-size: 14px; }
   .screen { padding: 0.7em; }
   .menu-buttons button { min-width: 0; flex: 1 1 45%; }

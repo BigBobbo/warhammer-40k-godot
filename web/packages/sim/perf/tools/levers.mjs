@@ -14,7 +14,7 @@ const L = [
   ['L4c AI movement driver: staging + confirming model moves (incl. the engine validation it triggers)', anyFn(/^(executeAiMovement|tryStageAndConfirm)$/)],
   ['L4a AI thinking: movement', (ch) => ch.some((f) => /ai\/src\/phases\/movement/.test(f.url)) && !ch.some((f) => /core\/pipeline\.ts/.test(f.url))],
   ['L4b AI thinking: other decisions', (ch) => { const a = ch.findIndex((f) => f.url.includes('/ai/src/')); const d = ch.findIndex((f, i) => i > a && /core\/pipeline\.ts/.test(f.url)); return a >= 0 && d < 0; }],
-  ['L6 clone family (structuredClone / cloneValue)', leaf((f) => /structuredClone|cloneValue|dupJson/.test(f.functionName) || /js_transferable/.test(f.url))],
+  ['L6 clone family (structuredClone / cloneValue)', leaf((f) => /structuredClone|cloneValue|dupJson|cloneStructured|cloneForState/.test(f.functionName) || /js_transferable|core\/structured-clone\.ts/.test(f.url))],
   ['L7 GC', leaf((f) => f.functionName === '(garbage collector)')],
   ['L8 geometry kernels (engine side: move validation, terrain penalty, bases)', leaf((f) => /engine\/src\/geometry\/|rules\/state-geometry|movement\/geometry/.test(f.url))],
   ['L9 engagement scans', leaf((f) => /rules\/engagement/.test(f.url))],

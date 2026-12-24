@@ -22,7 +22,14 @@ import { browserPlanFiles } from '../plans/storage.ts';
 import { prepareEditorState } from '../plans/editor-model.ts';
 import { SimulatorView } from '../plans/simulator.ts';
 import { PlayScreen } from './play.ts';
+import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
+import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
+import type { WhatIfHandoff } from '../core/handoff.ts';
 import type { GameConfig } from './play.ts';
+import { bundleSource, isBundle, isStoredReplay, memoryReplayStore, PHASE_NAMES as REPLAY_PHASE_NAMES, replaySource } from '../core/replay.ts';
+import type { ReplayMeta, ReplaySource, ReplayStore } from '../core/replay.ts';
+import { idbReplayStore } from './replay-store.ts';
+import { ReplayViewer } from './replay-viewer.ts';
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', host: 'Host an online game', join: 'Join an online game' };
@@ -37,6 +44,9 @@ export class App {
   private installPrompt: { prompt(): Promise<void> } | null = null;
   /** The Battle Simulator while it is open (tests read it). */
   simulator: SimulatorView | null = null;
+  /** Recorded games (Godot ReplayManager's user://replays/): IndexedDB, in memory where the browser has none. */
+  readonly replays: ReplayStore = typeof indexedDB === 'undefined' ? memoryReplayStore() : idbReplayStore();
+  private viewer: ReplayViewer | null = null;
   /** The AI Plans screen's model while it is open (tests read it). */
   plans: PlanBrowserModel | null = null;
   /** The P2 AI Plan picker's last value (MainMenu keeps the previous selection across refreshes). */
@@ -66,8 +76,75 @@ export class App {
   async start(): Promise<void> {
     // an invite link opened while the app is already open is a same-document navigation
     window.addEventListener('hashchange', () => void this.fromInvite());
+    window.addEventListener('hashchange', () => void this.fromWhatIf());
     if (await this.fromInvite()) return;
+    if (this.fromWhatIf()) return;
     this.menu();
+  }
+
+  /**
+   * The page's #whatif=<key> (the what-if's "Play this branch", core/handoff.ts): take the one-time record (it is
+   * deleted), clear the hash so a reload does not take it again, and offer to play the branch.
+   */
+  private fromWhatIf(): boolean {
+    const key = parseWhatIfHash(location.hash);
+    if (key === null) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (this.play !== null) return true; // already in a game: ignore
+    const r = takeHandoff(localStorage, key);
+    if (!r.ok) {
+      this.log(`what-if branch ${key}: ${r.error}`);
+      this.screen('whatif-start', `<h2>Play this branch</h2><p id="whatif-error" class="problem">${esc(r.error)}</p><button id="btn-back">Main menu</button>`);
+      document.getElementById('btn-back')?.addEventListener('click', () => this.menu());
+      return true;
+    }
+    this.log(`what-if branch ${key}: "${r.rec.label}" at ${branchWhere(r.rec.state, PHASE_NAMES)} (hash ${r.rec.stateHash})`);
+    this.whatIfScreen(r.rec);
+    return true;
+  }
+
+  /** "Play this branch": where it starts, hot-seat or versus the AI (you choose your side, default the side to
+   *  move; the AI takes the other: GameConfig.aiSeat, Y1), Start. */
+  private whatIfScreen(rec: WhatIfHandoff): void {
+    const mover = branchMover(rec.state);
+    this.screen('whatif-start', `<h2>Play this branch</h2>
+      <p id="whatif-label"><b>${esc(rec.label)}</b></p>
+      ${rec.steps.length ? `<p id="whatif-steps" class="small">${rec.steps.map(esc).join(' → ')}</p>` : ''}
+      <p id="whatif-where" data-hash="${esc(rec.stateHash)}">Starts at ${esc(branchWhere(rec.state, PHASE_NAMES))}, exactly as the what-if left it.</p>
+      <form id="whatif-form" onsubmit="return false">
+        <label>Mode <select id="whatif-mode"><option value="hotseat">${esc(MODE_LABELS.hotseat)}</option><option value="vs_ai">${esc(MODE_LABELS.vs_ai)}</option></select></label>
+        <label id="whatif-side-row" style="display:none">You play <select id="whatif-side"><option value="1"${mover === 1 ? ' selected' : ''}>Player 1</option><option value="2"${mover === 2 ? ' selected' : ''}>Player 2</option></select></label>
+        <p class="small" id="whatif-vs-ai-note" style="display:none">The AI plays the other side. Player ${mover} is to move.</p>
+        <div class="row"><button id="btn-back" type="button">Main menu</button><button id="btn-whatif-start" class="primary" type="button">Start</button></div>
+        <p id="whatif-problem" class="problem"></p>
+      </form>`);
+    const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+    // (CSS overrides [hidden] on these rows, so style.display; the AI seat is GameConfig.aiSeat: play.ts aiSeats)
+    $('whatif-mode').addEventListener('change', () => {
+      const show = $('whatif-mode').value === 'vs_ai' ? '' : 'none';
+      for (const id of ['whatif-vs-ai-note', 'whatif-side-row']) (document.getElementById(id) as HTMLElement).style.display = show;
+    });
+    $('btn-back').addEventListener('click', () => this.menu());
+    $('btn-whatif-start').addEventListener('click', async () => {
+      ($('btn-whatif-start') as unknown as HTMLButtonElement).disabled = true;
+      try {
+        await this.getTables();
+        const mode = $('whatif-mode').value === 'vs_ai' ? 'vs_ai' : 'hotseat';
+        const ai: 1 | 2 | null = mode === 'vs_ai' ? ($('whatif-side').value === '2' ? 1 : 2) : null;
+        // the dice of the game go on from the room's own seed (a played branch rolls its own; Y1)
+        const seed = Math.floor(Math.random() * 1e9);
+        const cfg: GameConfig = { mode, label: `What-if: ${rec.label}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2, origin: originNote(rec), ...(ai !== null ? { aiSeat: ai } : {}) };
+        const roomId = `g-${randomToken(9)}`;
+        this.play = new PlayScreen(this.deps(), cfg, roomId);
+        this.log(`what-if branch: start ${mode}${ai ? ` (AI player ${ai})` : ''}, seed ${seed}`);
+        await this.play.startNew(withSeats(rec.state, ai), undefined, { midGame: true });
+      } catch (e) {
+        this.log(`what-if branch failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+        const p = document.getElementById('whatif-problem');
+        if (p) p.textContent = `Could not start: ${String(e)}`;
+        ($('btn-whatif-start') as unknown as HTMLButtonElement).disabled = false;
+      }
+    });
   }
 
   /** The page's #join=… invite, if any: join it (the hash is cleared so a reload does not re-join). */
@@ -120,6 +197,7 @@ export class App {
       <nav class="menu-buttons">
         <button id="btn-new" class="primary">New game</button>
         <button id="btn-join">Join online game</button>
+        <button id="btn-replays">Replays</button>
         <button id="btn-plans">AI Plans</button>
         <button id="btn-simulator" title="Run the same battle again and again, AI vs AI, to compare plans">Battle Simulator</button>
         <button id="btn-plan-editor" title="Set an army up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done.">Plan Editor</button>
@@ -136,6 +214,7 @@ export class App {
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
     on('btn-join', () => this.joinScreen());
+    on('btn-replays', () => void this.replaysScreen());
     on('btn-plans', () => void this.plansScreen());
     on('btn-plan-editor', () => void this.planEditorScreen());
     on('btn-simulator', () => void this.simulatorScreen());
@@ -301,7 +380,7 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu() };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays };
   }
 
   // ── resume / join ────────────────────────────────────────────────────
@@ -354,6 +433,69 @@ export class App {
       this.log(`join failed: ${String(e)}`);
       this.joinScreen(`Could not join ${formatCode(c)}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  // ── replays (Godot MainMenu._show_replay_browser + ReplayUI) ─────────
+
+  async replaysScreen(msg = ''): Promise<void> {
+    this.viewer?.close();
+    this.viewer = null;
+    this.screen('replays', '<p class="loading">Loading the replays…</p>');
+    let list: ReplayMeta[] = [];
+    try {
+      list = await this.replays.list();
+    } catch (e) {
+      msg = `Could not read the replays: ${String(e)}`;
+    }
+    const when = (t: number): string => new Date(t).toLocaleString();
+    this.screen('replays', `<h2>Replays</h2>
+      <p class="hint">Every game played on this device is recorded; the newest 5 are kept.</p>
+      <div id="replay-list">${list.length ? list.map((m) => `<div class="replay-row" data-id="${esc(m.id)}">
+        <div class="replay-info"><b>${esc(m.title || m.label)}</b>
+          <small>${esc(m.label)} · ${esc(when(m.createdAt))} · Round ${m.battleRound || '?'} · Score: ${m.vp[1]}-${m.vp[2]} · ${m.steps} events${m.status === 'complete' ? ` · ${m.winner ? `P${m.winner} won` : 'ended'}` : ' · in progress'}</small></div>
+        <button class="primary" data-watch="${esc(m.id)}">Watch</button>
+        <button class="small" data-delete="${esc(m.id)}" title="Delete replay">✕</button>
+      </div>`).join('') : '<p id="no-replays">No replays yet. Play a game and it is recorded here.</p>'}</div>
+      <label class="file">Open a recording file (.json / .json.gz) <input id="replay-file" type="file" accept=".json,.gz,application/json,application/gzip"></label>
+      <div class="buttons"><button id="btn-back">Back</button></div>
+      <p id="replay-status" class="warn">${esc(msg)}</p>`);
+    document.getElementById('btn-back')!.addEventListener('click', () => this.menu());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-watch]').forEach((b) => b.addEventListener('click', () => void this.watchStored(b.dataset.watch!)));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach((b) => b.addEventListener('click', () => void this.replays.remove(b.dataset.delete!).then(() => this.replaysScreen())));
+    document.getElementById('replay-file')!.addEventListener('change', (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (f) void this.watchFile(f);
+    });
+  }
+
+  private async watchStored(id: string): Promise<void> {
+    const r = await this.replays.load(id);
+    if (r === null) return this.replaysScreen('That replay is gone.');
+    await this.watch(replaySource(r));
+  }
+
+  /** A recording file: a parity bundle (w40k-replay-bundle, .json or .json.gz) or an exported web replay. */
+  async watchFile(f: Blob & { name?: string }): Promise<void> {
+    try {
+      const gz = (f.name ?? '').endsWith('.gz') || new Uint8Array(await f.slice(0, 2).arrayBuffer()).join(',') === '31,139';
+      const text = gz ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
+      const v = parseGodotJson(text) as unknown;
+      const name = (f.name ?? 'recording').replace(/\.json(\.gz)?$/, '');
+      if (isStoredReplay(v)) return await this.watch(replaySource(v));
+      if (isBundle(v)) return await this.watch(bundleSource(v, `${name}`));
+      await this.replaysScreen(`${f.name ?? 'That file'} is not a replay or a recording bundle.`);
+    } catch (e) {
+      this.log(`replay file: ${String(e)}`);
+      await this.replaysScreen(`Could not open ${f.name ?? 'the file'}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async watch(source: ReplaySource): Promise<void> {
+    this.screen('replay-viewer', '<p class="loading">Loading the replay…</p>');
+    const tables = await this.getTables();
+    this.log(`replay: watching "${source.title}" (${source.count} events, ${REPLAY_PHASE_NAMES[Number(source.stateAt(0).meta?.phase)] ?? '?'} start)`);
+    const host = this.root.querySelector('#replay-viewer') as HTMLElement;
+    this.viewer = new ReplayViewer({ root: host, source, tables: tables as never, onExit: () => void this.replaysScreen(), log: (l) => this.log(l) });
   }
 
   // ── settings ─────────────────────────────────────────────────────────

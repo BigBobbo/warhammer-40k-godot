@@ -19,7 +19,7 @@ import type { AttackSummary } from '../src/attack/summary.ts';
 import { fromBundle } from '../src/replay/source.ts';
 import type { ReplayStep } from '../src/replay/source.ts';
 import { engineContextFor } from '../src/replay/engine-context.ts';
-import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
+import { nodeTokenStamper } from '../src/replay/godot-ui-effects.ts';
 import { caseEnv } from './support/attack-goldens.ts';
 
 type O = { [k: string]: any };
@@ -179,6 +179,12 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
     const src = fromBundle(JSON.parse(gunzipSync(readFileSync(url)).toString()), name);
     const state = cloneValue(src.initialState) as O;
     let prev: ReplayStep | undefined;
+    // Godot's board-token stamping as the full replays run it (godot-ui-effects.ts nodeTokenStamper): it tracks the
+    // units that left a transport, which have no token (and no stamp) until Godot's recording shows one (g219's
+    // Beast Snagga Boyz off their Trukk, g70-g73's Burna Boyz / Lootas). Tracked on every recorded state (atHashPoint
+    // with no batches only tracks); the stamp before a SHOOT runs on that SHOOT's own copy.
+    const stamper = nodeTokenStamper();
+    stamper.atHashPoint(state as never, {});
     // the last reproduced SHOOT's writes after action_taken, for the next action step (index), and their RNG draws
     let deferred: { at: number; units: Array<[string[], unknown]>; draws: number } | null = null;
     for (const [si, s] of src.steps.entries()) {
@@ -193,7 +199,7 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
         for (const [p, v] of carry?.units ?? []) setPath(pre.units, p, v);
         // Godot's UI-side loadout stamping before the action, as the replays apply it (godot-ui-effects.ts).
         try {
-          applyTokenLoadoutStamping(pre as never);
+          stamper.beforeAction(pre as never);
         } catch (e) {
           // Until Y4 d9d755d8c lands (wave 9: the Select-Shooter stamping gets the stratagem tables), stamping an
           // Advanced GRAV-ASSAULT Custodes unit (ADVANCED STABILISERS) throws in R1's replay-coverage games (cp13 added
@@ -204,15 +210,18 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
         if (stampBlocked.at(-1) !== key) {
         let r: ReturnType<typeof dispatch>;
         let taken: { units: O; counter: number } | null = null;
+        // the dispatch writes the state it is given in place: its changes AND the in-place loadout resolution a rule
+        // makes while it reads weapons (Godot's _ensure_loadout_resolved, an unrecorded write; g207 #274 stamps the
+        // reserve Beast Snagga Boyz), which r.changes does not list. The post-state is that object.
+        const live = cloneValue(pre) as O;
         try {
-          r = dispatch(ctx, cloneValue(pre) as never, cloneValue(a) as never, { observer: { actionTaken: (st) => { if (taken === null) taken = { units: cloneValue((st as O).units) as O, counter: ctx.seeds.counter }; } } });
+          r = dispatch(ctx, live as never, cloneValue(a) as never, { observer: { actionTaken: (st) => { if (taken === null) taken = { units: cloneValue((st as O).units) as O, counter: ctx.seeds.counter }; } } });
         } catch {
           r = { success: false } as never;
         }
         const recorded = cloneValue(state) as O;
         for (const b of s.batches) applyStateChanges(recorded as never, b.changes);
-        const after = cloneValue(pre) as O;
-        if (r.success) applyStateChanges(after as never, r.changes);
+        const after = r.success ? live : (cloneValue(pre) as O);
         const atTaken = taken as { units: O; counter: number } | null;
         const compared = atTaken === null ? after : { ...after, units: atTaken.units };
         const dice = ((r.result as O | undefined)?.dice ?? []) as O[];
@@ -275,6 +284,7 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
       }
       for (const b of s.batches ?? []) applyStateChanges(state as never, b.changes);
       if (s.residual && s.residual.length > 0) applyStrictOps(state as never, s.residual);
+      stamper.atHashPoint(state as never, {});
       prev = s;
     }
   }

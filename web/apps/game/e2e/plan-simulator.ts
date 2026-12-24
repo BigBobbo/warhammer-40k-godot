@@ -109,7 +109,8 @@ try {
   // Watch game 2: that game, recorded (the seed re-run with recording on), the same game as the row
   const row2 = rows[1];
   const [rdl] = await Promise.all([d.waitForEvent('download', { timeout: GAME_TIMEOUT }), d.click('button[data-watch="2"]')]);
-  const rec = JSON.parse(readFileSync(await rdl.path(), 'utf8'));
+  const recPath = await rdl.path();
+  const rec = JSON.parse(readFileSync(recPath, 'utf8'));
   const { applyBatches } = await import('@w40k/net');
   const last = structuredClone(rec.initial);
   delete last.__seq;
@@ -136,6 +137,21 @@ try {
   const crows = await rowsOf(d);
   check(cp === 'Cancelled after 1 game(s).' && crows.length === 1, `the game in flight finishes and the run stops (${cp}, ${crows.length} row(s))`);
   await d.screenshot({ path: join(out, 'sim-desktop-3-cancelled.png') });
+
+  // the recording in R1's replay viewer (Replays > Open a recording file): its last step is the row's game
+  await d.click('#btn-back');
+  await d.click('#btn-replays');
+  await d.waitForSelector('#replays #replay-list', { timeout: 30000 });
+  await d.setInputFiles('#replay-file', recPath);
+  await d.waitForSelector('#replay #replay-board svg', { timeout: 90000 });
+  await d.keyboard.press('End');
+  await d.waitForTimeout(500);
+  const endHash = Number(await d.locator('#replay-board').getAttribute('data-hash'));
+  const endStep = Number(await d.locator('#replay-board').getAttribute('data-step'));
+  check(lr?.hash !== undefined && endHash === lr.hash && endStep === rec.meta.steps, `R1's viewer plays Watch game 2 to the sim's final state (step ${endStep}/${rec.meta.steps}, hash ${endHash} = ${lr?.hash})`);
+  await d.screenshot({ path: join(out, 'sim-desktop-4-viewer-end.png') });
+  await d.keyboard.press('Escape');
+  await d.waitForSelector('#replays #replay-list', { timeout: 30000 });
 
   // ── phone (iPhone 13) ──────────────────────────────────────────────────
   const ph = await newPage('phone', { ...devices['iPhone 13'] });
