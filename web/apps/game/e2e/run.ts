@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
 import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
+import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
 
 /** What the page exposes to tests (main.ts: window.__game = the App), as read inside page.evaluate. */
 interface GameWindow {
@@ -181,6 +182,11 @@ try {
   await d.click('#btn-start');
   await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
   check(true, 'hot-seat game started: board mounted inside the HUD');
+  // a NEW game plays this build's rules fixes (C1 defect switch: meta.rules_profile; absent when the build has none)
+  const profile = (pg: Page): Promise<unknown> => pg.evaluate(() => (window as unknown as { __game: { play: { mounted: { ui: { session: { state: { meta?: { rules_profile?: unknown } } } } } } } }).__game.play.mounted.ui.session.state.meta?.rules_profile ?? null);
+  const expectProfile = FIXED_DEFECT_IDS.length ? { fixed: [...FIXED_DEFECT_IDS].sort() } : null;
+  const hsProfile = await profile(d);
+  check(JSON.stringify(hsProfile) === JSON.stringify(expectProfile), `new hot-seat game: meta.rules_profile ${JSON.stringify(hsProfile)} (this build's fixes: ${JSON.stringify(expectProfile)})`);
   const shields = await d.locator('#board-host svg g.cover-shields g.cover-shield').count();
   check(shields > 0, `hot-seat: Terrain cover labels on -> ${shields} cover shields on the board`);
   await d.waitForFunction(() => Number(document.getElementById('net-strip')?.dataset.seq) >= 1, null, { timeout: 30000 });
@@ -373,6 +379,8 @@ try {
   check((await strip(p, 'mode')) === 'join' && (await strip(p, 'seat')) === '2', 'the phone joined from the invite link as P2');
   await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
   check(await d.locator('#lobby-panel').count() === 0 && /P2 online/.test(String(await d.locator('#presence').textContent())), 'the host sees P2 online (lobby panel closed)');
+  const onProfiles = [await profile(d), await profile(p)];
+  check(onProfiles.every((x) => JSON.stringify(x) === JSON.stringify(expectProfile)), `new online game: meta.rules_profile on host ${JSON.stringify(onProfiles[0])}, phone ${JSON.stringify(onProfiles[1])}`);
   // Battle Formations over the relay: the host (P1) confirms its form, then the PHONE (P2) gets its own and declares
   const fh = await declareFormations(d, 'desktop-7b-host-formations');
   const f2 = await declareFormations(p, 'phone-0-formations');

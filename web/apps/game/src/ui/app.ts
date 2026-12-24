@@ -4,6 +4,8 @@
 // initializeMission), Join (code / invite link), Resume (games stored in this browser),
 // Settings. The game screen is PlayScreen (play.ts).
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
+import { applyChanges } from '@w40k/engine/core';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
@@ -173,6 +175,11 @@ export class App {
         const seed = this.settings.newGame.seed;
         const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+        // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
+        // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
+        const profile = rulesProfileChange();
+        applyChanges(state as never, profile as never);
+        if (profile.length) this.log(`rules profile: fixed ${JSON.stringify((profile[0].value as { fixed: string[] }).fixed)}`);
         const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
         const cfg: GameConfig = { mode, label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
         const roomId = `g-${randomToken(9)}`;
