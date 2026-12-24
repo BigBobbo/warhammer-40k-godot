@@ -501,6 +501,20 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };
   const u = DECLINE_UNLESS_CARD.exec(src);
   if (u) return { what: `StratagemDialog Decline unless ${u[1]} is offered`, map: 'decline_pending_window', args: { unless_card: u[1], returns: true } };
+  // (Z4) FormationsDialog hidden so the DatasheetModal is on top (Godot: the modal formations dialog would cover it). The web
+  // game has no modal over the board at this point: nothing to hide (harness.ts formations_hide).
+  if (/^var (\w+) ?= ?tree\.root\.get_node_or_null\("Main\/FormationsDialog"\)\nif \1 != null:\n\t\1\.hide\(\)\nreturn true$/.test(src.trim())) return { what: 'FormationsDialog.hide()', map: 'formations_hide', args: { returns: true } };
+  // (Z4) DatasheetModal (harness.ts datasheetStep, support/scenarios/datasheet.ts): opened by the T39 "I" press, read back.
+  const dsPress = /^var (\w+) ?= ?tree\.root\.get_node_or_null\("Main\/DatasheetModal"\)\nreturn \1 != null and \1\.t39_synthesize_i_press\("([A-Za-z0-9_\-]+)"\)$/.exec(src.trim());
+  if (dsPress) return { what: `DatasheetModal.t39_synthesize_i_press(${dsPress[2]})`, map: 'datasheet', args: { op: 'open', unit_id: dsPress[2] } };
+  const dsRead = /^var (\w+) ?= ?tree\.root\.get_node(?:_or_null)?\("Main\/DatasheetModal"\)\nreturn \1\.(stats_text|weapons_text|current_unit_id)(?:\.contains\("([^"\\]*)"\))?$/.exec(src.trim());
+  if (dsRead) return { what: `DatasheetModal.${dsRead[2]}${dsRead[3] !== undefined ? ` contains "${dsRead[3]}"` : ''}`, map: 'datasheet', args: { op: 'read', field: dsRead[2], ...(dsRead[3] !== undefined ? { contains: dsRead[3] } : {}) } };
+  const DS_NODE = '(?:tree\\.root\\.get_node(?:_or_null)?\\("Main\\/DatasheetModal"\\)|tree\\.current_scene\\.get_node\\("DatasheetModal"\\)|main\\.get_node\\("DatasheetModal"\\)|get_node\\("\\/root\\/Main\\/DatasheetModal"\\))';
+  const dsOne = new RegExp(`^${DS_NODE}\\.(visible|stats_text|weapons_text|current_unit_id)(?:\\.contains\\("([^"\\\\]*)"\\))?$`).exec(src.trim());
+  if (dsOne) return { what: `DatasheetModal.${dsOne[1]}${dsOne[2] !== undefined ? ` contains "${dsOne[2]}"` : ''}`, map: 'datasheet', args: { op: 'read', field: dsOne[1], ...(dsOne[2] !== undefined ? { contains: dsOne[2] } : {}) } };
+  const dsOpen = new RegExp(`^${DS_NODE}\\.open_for\\("([A-Za-z0-9_\\-]*)"\\)$`).exec(src.trim());
+  if (dsOpen) return { what: `DatasheetModal.open_for(${dsOpen[1]})`, map: 'datasheet', args: { op: 'open', unit_id: dsOpen[1] } };
+  if (new RegExp(`^${DS_NODE}\\.close\\(\\)$`).test(src.trim())) return { what: 'DatasheetModal.close()', map: 'datasheet', args: { op: 'close' } };
   // The S panel hidden by script (StratagemPanel.hide(), Y5): harness.ts sPanelOpen = false.
   if (src.trim() === 'var p = tree.root.get_node_or_null("Main/StratagemPanel")\nif p and p.visible:\n\tp.hide()\nreturn true') return { what: 'StratagemPanel.hide()', map: 's_panel_hide', args: { returns: true } };
   if (src.trim() === 'main.get_node("StratagemPanel").hide()') return { what: 'StratagemPanel.hide()', map: 's_panel_hide' };
@@ -750,6 +764,8 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (ENGINE_ACTS.has(s.act)) return r('engine');
   // expect_node_visible /root/DisembarkDialog (AI3): the emulated dialog's visibility (harness.ts disembarkDialogStep).
   if (s.act === 'expect_node_visible' && s.node === '/root/DisembarkDialog') return r('mapped', 'expect_node_visible /root/DisembarkDialog', 'disembark_dialog_visible');
+  // (Z4) expect_node_visible /root/Main/DatasheetModal: the emulated modal is open (harness.ts datasheetStep).
+  if (s.act === 'expect_node_visible' && s.node === '/root/Main/DatasheetModal') return r('mapped', 'expect_node_visible /root/Main/DatasheetModal', 'datasheet', { op: 'visible' });
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
   // The DisembarkDialog's own buttons by their text (ConfirmationDialog OK "Disembark" / Cancel "Stay Embarked"; AI3).
   if (s.act === 'click_node' && !s.node && s.button_text === 'Disembark') return r('mapped', 'click_node "Disembark" (DisembarkDialog OK)', 'disembark_dialog_ok');

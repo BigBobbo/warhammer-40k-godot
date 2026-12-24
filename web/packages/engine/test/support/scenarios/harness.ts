@@ -152,6 +152,7 @@ import { autoAssignSoleTarget, soleAutoAssignTarget, unassignedWeapons } from '.
 import type { AllocationSession } from '../../../src/damage/allocate-saves.ts';
 import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-command.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
+import { datasheetStatsText, datasheetWeaponsText } from './datasheet.ts';
 import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/movement/transports.ts';
@@ -2810,6 +2811,12 @@ export class ScenarioRun {
           this.examining = false;
           return { status: 'pass' };
         }
+        // (Z4) Main._run_pause_menu_cascade: an open DatasheetModal closes (after the suggestion card's own _input and the
+        // board-examine return, before the overlays below it).
+        if (this.card === null && this.datasheetUnit !== '') {
+          this.datasheetUnit = '';
+          return { status: 'pass' };
+        }
         if (this.card === null) throw new UnsupportedScript('Escape with no AI suggestion card open (its other handlers are not modelled)');
         this.card = null;
         return { status: 'pass' };
@@ -3958,6 +3965,41 @@ export class ScenarioRun {
       return { status: 'pass' };
     }
     return this.windowDispatch(action, `reactive StratagemDialog ${button}`);
+  }
+
+  // ── (Z4) DatasheetModal (40k/scripts/DatasheetModal.gd): open_for / t39_synthesize_i_press, visible, its text mirrors ──
+
+  /** DatasheetModal.current_unit_id ('' = closed: open_for sets it and shows the modal, close() hides it). */
+  private datasheetUnit = '';
+
+  /** DatasheetModal: op open (t39_synthesize_i_press(uid) = open_for(uid): false for an unknown unit), visible, read. */
+  private datasheetStep(s: ScenarioStep): StepOutcome {
+    const op = String(s.op ?? '');
+    if (op === 'open') {
+      const uid = String(s.unit_id ?? '');
+      const unit = (this.state.units as Dict)[uid];
+      const ok = uid !== '' && unit !== null && typeof unit === 'object' && Object.keys(unit).length > 0;
+      if (ok) this.datasheetUnit = uid;
+      return this.mappedOutcome(s, { status: 'pass' }, ok);
+    }
+    if (op === 'close') {
+      this.datasheetUnit = '';
+      return this.mappedOutcome(s, { status: 'pass' }, null);
+    }
+    if (op === 'visible') return this.datasheetUnit !== '' ? { status: 'pass' } : { status: 'fail', error: 'expected node /root/Main/DatasheetModal to be visible (the datasheet is not open)' };
+    if (op === 'read') {
+      const field = String(s.field ?? '');
+      const unit = (this.state.units as Dict)[this.datasheetUnit];
+      let text: string;
+      if (field === 'visible') return this.mappedOutcome(s, { status: 'pass' }, this.datasheetUnit !== '');
+      if (field === 'current_unit_id') text = this.datasheetUnit;
+      else if (unit === null || typeof unit !== 'object') return { status: 'fail', error: `DatasheetModal.${field}: the datasheet was never opened` };
+      else if (field === 'stats_text') text = datasheetStatsText(unit);
+      else if (field === 'weapons_text') text = datasheetWeaponsText(unit, this.ctx.data.loadout?.resolver);
+      else throw new UnsupportedScript(`DatasheetModal.${field}`);
+      return this.mappedOutcome(s, { status: 'pass' }, s.contains !== undefined ? text.includes(String(s.contains)) : text);
+    }
+    throw new UnsupportedScript(`DatasheetModal op ${op}`);
   }
 
   // ── The S (Stratagem) panel (Y5): StratagemPanelButton -> Use_<sid> -> Main's prompt chain -> StratagemManager.use_stratagem ──
@@ -5973,6 +6015,10 @@ export class ScenarioRun {
         }
         case 'formations_grant':
           return this.formationGrantStep(s);
+        case 'formations_hide':
+          return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+        case 'datasheet':
+          return this.datasheetStep(s);
         case 'main_unit_list_read':
           return this.mainUnitListRead(s);
         case 'sw_doctrine_read':

@@ -33877,18 +33877,13 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 8,
+  "keptSteps": 9,
   "asserts": 2,
   "dropped": [
    {
     "index": 4,
     "act": "expect_token_visible",
     "why": "expect_token_visible"
-   },
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
    },
    {
     "index": 10,
@@ -33923,6 +33918,13 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 3
+   },
+   {
+    "act": "datasheet",
+    "_i": 5,
+    "op": "read",
+    "field": "visible",
+    "equals": false
    },
    {
     "act": "click_unit_board",
@@ -34050,18 +34052,13 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 9,
+  "keptSteps": 10,
   "asserts": 2,
   "dropped": [
    {
     "index": 4,
     "act": "expect_token_visible",
     "why": "expect_token_visible"
-   },
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
    },
    {
     "index": 8,
@@ -34102,6 +34099,13 @@
     "act": "expect_phase",
     "equals": 7,
     "_i": 3
+   },
+   {
+    "act": "datasheet",
+    "_i": 5,
+    "op": "read",
+    "field": "visible",
+    "equals": false
    },
    {
     "act": "click_unit_board",
